@@ -1,0 +1,36 @@
+﻿using KanbanCore.Application.Interfaces;
+using KanbanCore.Domain.Entities;
+using KanbanCore.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+
+namespace KanbanCore.Infrastructure.Repositories
+{
+    public sealed class ProjectRepository : IProjectRepository
+    {
+        private readonly KanbanDbContext _dbContext;
+
+        public ProjectRepository(KanbanDbContext dbContext)
+        {
+            _dbContext = dbContext;
+        }
+
+        public Task AddAsync(Project project, CancellationToken ct)
+            => _dbContext.AddAsync(project, ct).AsTask();
+
+        public Task SaveChangesAsync(CancellationToken ct)
+            => _dbContext.SaveChangesAsync(ct);
+
+        public Task<bool> ProjectNameExistsForOwnerAsync(string ownerUserId, string name, CancellationToken ct)
+            => _dbContext.Projects.AnyAsync(p => p.OwnerUserId == ownerUserId && p.Name == name, ct);
+
+        public async Task<List<Project>> GetOwnProjectAsync(string userId, CancellationToken ct)
+        {
+            // Owned OR a member
+            return await _dbContext.Projects
+                .AsNoTracking()
+                .Where(p => p.OwnerUserId == userId || p.Members.Any(m => m.UserId == userId))
+                .OrderByDescending(p => p.UpdatedAt)
+                .ToListAsync();
+        }
+    }
+}
