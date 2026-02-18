@@ -1,6 +1,6 @@
 ﻿namespace KanbanCore.Application.DTOs
 {
-    public record RegisterRequest(string Email, string Password);
-    public record LoginRequest(string Email, string Password);
-    public record AuthResponse(string Token, DateTime ExpiresAt);
+    public sealed record RegisterRequest(string Email, string Password);
+    public sealed record LoginRequest(string Email, string Password);
+    public sealed record AuthResponse(string Token, DateTime ExpiresAt);
 }
