@@ -1,6 +1,9 @@
+using KanbanCore.Api.Auth;
 using KanbanCore.Api.Seeding;
+using KanbanCore.Application.Features.Projects;
 using KanbanCore.Application.Interfaces;
 using KanbanCore.Infrastructure;
+using KanbanCore.Infrastructure.Repositories;
 using KanbanCore.Infrastructure.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
@@ -84,6 +87,12 @@ public partial class Program
 
         // JWT service impl from Infrastructure, exposed via Application interface
         builder.Services.AddScoped<IJwtTokenService, JwtTokenService>();
+
+        // Application Dependency Injection
+        builder.Services.AddScoped<ICurrentUser, CurrentUser>();
+        builder.Services.AddScoped<IProjectRepository, ProjectRepository>();
+        builder.Services.AddScoped<CreateProjectHandler>();
+        builder.Services.AddScoped<ViewProjectHandler>();
 
         var app = builder.Build();
 
