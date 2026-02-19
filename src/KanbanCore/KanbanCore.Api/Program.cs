@@ -6,6 +6,7 @@ using KanbanCore.Infrastructure;
 using KanbanCore.Infrastructure.Repositories;
 using KanbanCore.Infrastructure.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
 using System.Text;
@@ -103,6 +104,29 @@ public partial class Program
             app.UseSwagger();
             app.UseSwaggerUI();
         }
+
+        app.UseExceptionHandler(errorApp =>
+        {
+            errorApp.Run(async context =>
+            {
+                var exception = context.Features.Get<IExceptionHandlerFeature>()?.Error;
+
+                context.Response.ContentType = "application/json";
+
+                context.Response.StatusCode = exception switch
+                {
+                    ArgumentException => StatusCodes.Status400BadRequest,
+                    InvalidOperationException => StatusCodes.Status400BadRequest,
+                    UnauthorizedAccessException => StatusCodes.Status403Forbidden,
+                    _ => StatusCodes.Status500InternalServerError
+                };
+
+                await context.Response.WriteAsJsonAsync(new
+                {
+                    error = exception?.Message ?? "An unexpected error occurred."
+                });
+            });
+        });
 
         app.UseHttpsRedirection();
         app.UseAuthentication();
