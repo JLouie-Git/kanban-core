@@ -28,8 +28,7 @@ namespace KanbanCore.Infrastructure.Persistence.Configurations
                 .HasForeignKey(m => m.ProjectId)
                 .OnDelete(DeleteBehavior.Cascade);
 
-            b.HasIndex(x => x.OwnerUserId);
-            b.HasIndex(x => new { x.OwnerUserId, x.Name }).IsUnique(false);
+            b.HasIndex(x => new { x.OwnerUserId, x.Name }).IsUnique();
         }
     }
 }
