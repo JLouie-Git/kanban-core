@@ -14,7 +14,12 @@ namespace KanbanCore.Infrastructure
             var conn = config.GetConnectionString("DefaultConnection")
                 ?? throw new InvalidOperationException("Missing connection string: DefaultConnection");
 
+            // Identity DbContext
             services.AddDbContext<AppDbContext>(opt => opt.UseNpgsql(conn));
+
+            // Kanban DbContext
+            services.AddDbContext<KanbanDbContext>(opt => opt.UseNpgsql(conn));
+
 
             services.AddIdentityCore<ApplicationUser>(options =>
             {
