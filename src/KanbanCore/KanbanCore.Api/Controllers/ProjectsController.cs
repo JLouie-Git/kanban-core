@@ -1,5 +1,6 @@
-﻿using KanbanCore.Application.DTOs;
-using KanbanCore.Application.Features.Projects;
+﻿using KanbanCore.Application.Features.Auth.Login;
+using KanbanCore.Application.Features.Projects.Create;
+using KanbanCore.Application.Features.Projects.GetMine;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -21,8 +22,8 @@ namespace KanbanCore.Api.Controllers
         }
 
         [HttpGet]
-        public async Task<ActionResult<List<OwnProjectSummary>>> GetMine(
-            [FromServices] ViewProjectHandler handler,
+        public async Task<ActionResult<List<MyProjectSummary>>> GetMine(
+            [FromServices] GetMyProjectHandler handler,
             CancellationToken ct)
         {
             var result = await handler.HandleAsync(ct);

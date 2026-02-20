@@ -1,4 +1,4 @@
-﻿using KanbanCore.Application.Interfaces;
+﻿using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
 using KanbanCore.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -23,7 +23,7 @@ namespace KanbanCore.Infrastructure.Repositories
         public Task<bool> ProjectNameExistsForOwnerAsync(string ownerUserId, string name, CancellationToken ct)
             => _dbContext.Projects.AnyAsync(p => p.OwnerUserId == ownerUserId && p.Name == name, ct);
 
-        public async Task<List<Project>> GetOwnProjectAsync(string userId, CancellationToken ct)
+        public async Task<List<Project>> GetMyProjectAsync(string userId, CancellationToken ct)
         {
             // Owned OR a member
             return await _dbContext.Projects

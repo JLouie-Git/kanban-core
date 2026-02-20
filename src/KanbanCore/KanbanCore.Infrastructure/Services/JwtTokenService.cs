@@ -1,10 +1,10 @@
-﻿using KanbanCore.Application.DTOs;
-using KanbanCore.Application.Interfaces;
-using Microsoft.Extensions.Configuration;
+﻿using Microsoft.Extensions.Configuration;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
 using Microsoft.IdentityModel.Tokens;
+using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Features.Auth.Common;
 
 namespace KanbanCore.Infrastructure.Services
 {

@@ -1,9 +1,10 @@
-﻿using KanbanCore.Application.DTOs;
-using KanbanCore.Application.Interfaces;
+﻿using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Features.Auth.Login;
+using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Constants;
 using KanbanCore.Domain.Entities;
 
-namespace KanbanCore.Application.Features.Projects
+namespace KanbanCore.Application.Features.Projects.Create
 {
     public sealed class CreateProjectHandler
     {

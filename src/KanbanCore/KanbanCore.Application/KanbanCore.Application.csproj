@@ -10,9 +10,4 @@
     <ProjectReference Include="..\KanbanCore.Domain\KanbanCore.Domain.csproj" />
   </ItemGroup>
 
-  <ItemGroup>
-    <Folder Include="Validators\" />
-    <Folder Include="Services\" />
-  </ItemGroup>
-
 </Project>

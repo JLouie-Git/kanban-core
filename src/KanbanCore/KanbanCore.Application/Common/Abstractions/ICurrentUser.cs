@@ -1,4 +1,4 @@
-﻿namespace KanbanCore.Application.Interfaces
+﻿namespace KanbanCore.Application.Common.Abstractions
 {
     public interface ICurrentUser
     {

@@ -1,4 +1,4 @@
-﻿using KanbanCore.Application.Interfaces;
+﻿using KanbanCore.Application.Common.Abstractions;
 using System.Security.Claims;
 
 namespace KanbanCore.Api.Auth

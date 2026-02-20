@@ -1,9 +1,6 @@
-﻿using KanbanCore.Application.DTOs;
-using System;
-using System.Collections.Generic;
-using System.Text;
+﻿using KanbanCore.Application.Features.Auth.Common;
 
-namespace KanbanCore.Application.Interfaces
+namespace KanbanCore.Application.Common.Abstractions
 {
     public interface IJwtTokenService
     {

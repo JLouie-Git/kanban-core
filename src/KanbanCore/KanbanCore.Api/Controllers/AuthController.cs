@@ -1,5 +1,6 @@
-﻿using KanbanCore.Application.DTOs;
-using KanbanCore.Application.Interfaces;
+﻿using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Features.Auth.Login;
+using KanbanCore.Application.Features.Auth.Register;
 using KanbanCore.Infrastructure.Identity;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
