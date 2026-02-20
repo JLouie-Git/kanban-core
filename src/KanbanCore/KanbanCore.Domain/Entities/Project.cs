@@ -1,4 +1,6 @@
-﻿namespace KanbanCore.Domain.Entities
+﻿using KanbanCore.Domain.Constants;
+
+namespace KanbanCore.Domain.Entities
 {
     public class Project
     {
@@ -28,39 +30,45 @@
             if (string.IsNullOrWhiteSpace(ownerUserId))
                 throw new ArgumentException("Project owner ID is required.", nameof(ownerUserId));
 
+            ValidateDates(startDate, endDate);
+
             Id = Guid.NewGuid();
-            Name = name.Trim();
-            Description = description.Trim();
-            OwnerUserId = ownerUserId.Trim();
+            Name = name;
+            Description = description;
+            OwnerUserId = ownerUserId;
+
+            IsActive = true;
 
             StartDate = startDate;
             EndDate = endDate;
 
             CreatedAt = DateTime.UtcNow;
             UpdatedAt = DateTime.UtcNow;
+
+            // Auto-add owner
+            Members.Add(new ProjectMember(Id, ownerUserId, ProjectRoles.Owner));
         }
 
         public void UpdateInfo(string? name = null, string? description = null)
         {
+            EnsureProjectIsActive();
+
             if (string.IsNullOrWhiteSpace(name) && string.IsNullOrWhiteSpace(description))
                 return;
 
             if (!string.IsNullOrWhiteSpace(name))
-                Name = name.Trim();
+                Name = name;
 
             if (!string.IsNullOrWhiteSpace(description))
-                Description = description.Trim();
+                Description = description;
 
             Touch();
         }
 
-        public void SetDates(DateTime? startDate = null, DateTime? endDate = null)
+        public void SetDates(DateTime? startDate, DateTime? endDate)
         {
-            if (!startDate.HasValue && endDate.HasValue)
-                throw new ArgumentException("StartDate cannot be empty.");
-
-            if (startDate.HasValue && endDate.HasValue && endDate.Value < startDate.Value)
-                throw new ArgumentException("EndDate cannot be earlier than StartData.");
+            EnsureProjectIsActive();
+            ValidateDates(startDate, endDate);
 
             StartDate = startDate;
             EndDate = endDate;
@@ -69,7 +77,7 @@
 
         public void Deactivate()
         {
-            if (!IsActive) 
+            if (!IsActive)
                 return;
 
             IsActive = false;
@@ -85,44 +93,35 @@
             Touch();
         }
 
-        public void AddMember(string userId, string role)
+        public void AddMember(string userId)
         {
+            EnsureProjectIsActive();
+
             if (string.IsNullOrWhiteSpace(userId))
                 throw new ArgumentException("User ID is required.", nameof(userId));
-
-            if (string.IsNullOrWhiteSpace(role))
-                throw new ArgumentException("Role is required.", nameof(role));
 
             var existing = Members.FirstOrDefault(m => m.UserId == userId);
             if (existing is null)
             {
-                Members.Add(new ProjectMember(Id, userId.Trim(), role.Trim()));
+                Members.Add(new ProjectMember(Id, userId, ProjectRoles.Member));
                 Touch();
                 return;
             }
 
+            if (existing.IsActive)
+                throw new InvalidOperationException("User is already an active member.");
 
-            if (!existing.IsActive)
-            {
-                existing.Rejoin();
-                existing.ChangeRole(role.Trim());
-                Touch();
-                return;
-            }
-
-            if (string.Equals(existing.ProjectRole, role.Trim(), StringComparison.Ordinal))
-                return;
-
-            existing.ChangeRole(role.Trim());
+            existing.Rejoin();
             Touch();
+            return;
         }
 
-        public void ChangeMemberRole(string actingUserId, string targetUserId, string newRole)
+        public void ChangeMemberRole(string targetUserId, string newRole)
         {
-            EnsureOwner(actingUserId);
+            EnsureProjectIsActive();
 
-            if (string.IsNullOrWhiteSpace(targetUserId))
-                throw new ArgumentException("Target user ID is required.", nameof(targetUserId));
+            if (string.IsNullOrWhiteSpace(newRole))
+                throw new ArgumentException("Role is required.", nameof(newRole));
 
             var member = Members.FirstOrDefault(m => m.UserId == targetUserId);
             if (member is null)
@@ -136,33 +135,39 @@
             Touch();
         }
 
-        public void RemoveMember(string actingUserId, string targetUserId)
+        public void RemoveMember(string targetUserId)
         {
-            EnsureOwner(actingUserId);
+            EnsureProjectIsActive();
 
             if (targetUserId == OwnerUserId)
                 throw new InvalidOperationException("Cannot remove the project owner.");
 
             var member = Members.FirstOrDefault(m => m.UserId == targetUserId);
             if (member is null)
-                return;
+                throw new InvalidOperationException("User is not a member of this project.");
 
             member.Leave();
             Touch();
         }
 
-        private void EnsureOwner(string actingUserId)
-        {
-            if (string.IsNullOrWhiteSpace(actingUserId))
-                throw new ArgumentException("Acting user ID is required.", nameof(actingUserId));
-
-            if (!string.Equals(OwnerUserId, actingUserId.Trim(), StringComparison.Ordinal))
-                throw new UnauthorizedAccessException("Only the project owner can perform this action.");
-        }
-
         private void Touch()
         {
             UpdatedAt = DateTime.UtcNow;
+        }
+
+        private void EnsureProjectIsActive()
+        {
+            if (!IsActive)
+                throw new InvalidOperationException("Project is inactive.");
+        }
+
+        private void ValidateDates(DateTime? startDate, DateTime? endDate)
+        {
+            if (!startDate.HasValue && endDate.HasValue)
+                throw new ArgumentException("StartDate cannot be empty.");
+
+            if (startDate.HasValue && endDate.HasValue && endDate.Value < startDate.Value)
+                throw new ArgumentException("EndDate cannot be earlier than StartData.");
         }
     }
 }
