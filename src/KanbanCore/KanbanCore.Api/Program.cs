@@ -2,6 +2,7 @@ using KanbanCore.Api.Auth;
 using KanbanCore.Api.Seeding;
 using KanbanCore.Application;
 using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Infrastructure;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Diagnostics;
@@ -108,6 +109,7 @@ public partial class Program
 
                 context.Response.StatusCode = exception switch
                 {
+                    NotFoundException => StatusCodes.Status404NotFound,
                     ArgumentException => StatusCodes.Status400BadRequest,
                     InvalidOperationException => StatusCodes.Status400BadRequest,
                     UnauthorizedAccessException => StatusCodes.Status403Forbidden,

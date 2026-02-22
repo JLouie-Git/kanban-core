@@ -30,7 +30,15 @@ namespace KanbanCore.Infrastructure.Repositories
                 .AsNoTracking()
                 .Where(p => p.OwnerUserId == userId || p.Members.Any(m => m.UserId == userId))
                 .OrderByDescending(p => p.UpdatedAt)
-                .ToListAsync();
+                .ToListAsync(ct);
+        }
+
+        public async Task<Project?> GetByIdForUserAsync(Guid projectId, string userId, CancellationToken ct)
+        {
+            return await _dbContext.Projects
+                .AsNoTracking()
+                .Where(p => p.Id == projectId && (p.OwnerUserId == userId || p.Members.Any(pm => pm.UserId == userId && pm.IsActive)))
+                .FirstOrDefaultAsync(ct);
         }
     }
 }
