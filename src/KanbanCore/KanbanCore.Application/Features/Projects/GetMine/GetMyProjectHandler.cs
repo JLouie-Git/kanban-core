@@ -14,10 +14,10 @@ namespace KanbanCore.Application.Features.Projects.GetMine
             _currentUser = currentUser;
         }
 
-        public async Task<List<MyProjectSummary>> HandleAsync(CancellationToken ct)
+        public async Task<List<GetMyProjectResponse>> HandleAsync(CancellationToken ct)
         {
             var projects = await _repository.GetMyProjectAsync(_currentUser.UserId, ct);
-            return projects.Select(p => new MyProjectSummary(p.Id, p.Name, p.Description)).ToList();
+            return projects.Select(p => new GetMyProjectResponse(p.Id, p.Name, p.Description)).ToList();
         }
     }
 }

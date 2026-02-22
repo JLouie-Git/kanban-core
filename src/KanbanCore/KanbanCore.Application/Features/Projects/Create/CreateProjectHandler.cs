@@ -1,5 +1,4 @@
 ﻿using KanbanCore.Application.Common.Abstractions;
-using KanbanCore.Application.Features.Auth.Login;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
 
