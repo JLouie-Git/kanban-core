@@ -1,6 +1,7 @@
 ﻿using KanbanCore.Application.Features.Projects.Create;
 using KanbanCore.Application.Features.Projects.GetDetails;
 using KanbanCore.Application.Features.Projects.GetMine;
+using KanbanCore.Application.Features.Projects.Update;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace KanbanCore.Application
@@ -12,6 +13,7 @@ namespace KanbanCore.Application
             services.AddScoped<CreateProjectHandler>();
             services.AddScoped<GetMyProjectHandler>();
             services.AddScoped<GetProjectDetailsHandler>();
+            services.AddScoped<UpdateProjectHandler>();
 
             return services;
         }

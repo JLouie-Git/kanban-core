@@ -49,19 +49,23 @@ namespace KanbanCore.Domain.Entities
             Members.Add(new ProjectMember(Id, ownerUserId, ProjectRoles.Owner));
         }
 
-        public void UpdateInfo(string? name = null, string? description = null)
+        public void UpdateInfo(string name, string description, DateTime? startDate, DateTime? endDate)
         {
             EnsureProjectIsActive();
 
-            if (string.IsNullOrWhiteSpace(name) && string.IsNullOrWhiteSpace(description))
-                return;
+            if (string.IsNullOrWhiteSpace(name))
+                throw new ArgumentException("Project name is required.", nameof(name));
 
-            if (!string.IsNullOrWhiteSpace(name))
-                Name = name;
+            if (string.IsNullOrWhiteSpace(description))
+                throw new ArgumentException("Project description is required.", nameof(description));
 
-            if (!string.IsNullOrWhiteSpace(description))
-                Description = description;
+            ValidateDates(startDate, endDate);
 
+            Name = name;
+            Description = description;
+
+            StartDate = startDate;
+            EndDate = endDate;
             Touch();
         }
 
@@ -166,8 +170,15 @@ namespace KanbanCore.Domain.Entities
             if (!startDate.HasValue && endDate.HasValue)
                 throw new ArgumentException("StartDate cannot be empty.");
 
+            if (startDate.HasValue && startDate.Value.Kind != DateTimeKind.Utc)
+                throw new ArgumentException("StartDate must be UTC.");
+
+            if (endDate.HasValue && endDate.Value.Kind != DateTimeKind.Utc)
+                throw new ArgumentException("EndDate must be UTC.");
+
             if (startDate.HasValue && endDate.HasValue && endDate.Value < startDate.Value)
-                throw new ArgumentException("EndDate cannot be earlier than StartData.");
+                throw new ArgumentException("EndDate cannot be earlier than StartDate.");
+
         }
     }
 }

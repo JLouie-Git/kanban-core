@@ -23,7 +23,7 @@ namespace KanbanCore.Infrastructure.Repositories
         public Task<bool> ProjectNameExistsForOwnerAsync(string ownerUserId, string name, CancellationToken ct)
             => _dbContext.Projects.AnyAsync(p => p.OwnerUserId == ownerUserId && p.Name == name, ct);
 
-        public async Task<List<Project>> GetMyProjectAsync(string userId, CancellationToken ct)
+        public async Task<List<Project>> GetMyProjectReadOnlyAsync(string userId, CancellationToken ct)
         {
             // Owned OR a member
             return await _dbContext.Projects
@@ -33,11 +33,20 @@ namespace KanbanCore.Infrastructure.Repositories
                 .ToListAsync(ct);
         }
 
-        public async Task<Project?> GetByIdForUserAsync(Guid projectId, string userId, CancellationToken ct)
+        public async Task<Project?> GetByIdForUserReadOnlyAsync(Guid projectId, string userId, CancellationToken ct)
         {
             return await _dbContext.Projects
+                .Where(p => p.Id == projectId &&
+                    (p.OwnerUserId == userId ||
+                     p.Members.Any(pm => pm.UserId == userId && pm.IsActive)))
                 .AsNoTracking()
-                .Where(p => p.Id == projectId && (p.OwnerUserId == userId || p.Members.Any(pm => pm.UserId == userId && pm.IsActive)))
+                .FirstOrDefaultAsync(ct);
+        }
+
+        public async Task<Project?> GetByIdForOwnedProjectAsync(Guid projectId, string userId, CancellationToken ct)
+        {
+            return await _dbContext.Projects
+                .Where(p => p.Id == projectId && p.OwnerUserId == userId)
                 .FirstOrDefaultAsync(ct);
         }
     }

@@ -19,7 +19,7 @@ namespace KanbanCore.Application.Features.Projects.GetDetails
         public async Task<GetProjectDetailsResponse> HandleAsync(Guid projectId, CancellationToken ct)
         {
             var userId = _currentUser.UserId;
-            var project = await _repository.GetByIdForUserAsync(projectId, userId, ct);
+            var project = await _repository.GetByIdForUserReadOnlyAsync(projectId, userId, ct);
 
             if (project is null)
                 throw new NotFoundException("Project not found.");
