@@ -29,6 +29,13 @@ namespace KanbanCore.Infrastructure.Persistence.Configurations
                 .OnDelete(DeleteBehavior.Cascade);
 
             b.HasIndex(x => new { x.OwnerUserId, x.Name }).IsUnique();
+
+            // Concurrency
+            b.Property(p => p.xmin)
+                .HasColumnName("xmin")
+                .HasColumnType("xid")
+                .ValueGeneratedOnAddOrUpdate()
+                .IsConcurrencyToken();
         }
     }
 }

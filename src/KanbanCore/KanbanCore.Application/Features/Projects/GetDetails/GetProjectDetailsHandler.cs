@@ -31,7 +31,8 @@ namespace KanbanCore.Application.Features.Projects.GetDetails
                 project.StartDate, 
                 project.EndDate, 
                 project.CreatedAt, 
-                project.UpdatedAt);
+                project.UpdatedAt,
+                project.xmin);
         }
     }
 }

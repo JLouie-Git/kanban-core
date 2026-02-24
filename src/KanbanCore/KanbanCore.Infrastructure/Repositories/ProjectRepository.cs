@@ -1,4 +1,5 @@
-﻿using KanbanCore.Application.Persistence;
+﻿using KanbanCore.Application.Common.Exceptions;
+using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
 using KanbanCore.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -17,11 +18,17 @@ namespace KanbanCore.Infrastructure.Repositories
         public Task AddAsync(Project project, CancellationToken ct)
             => _dbContext.AddAsync(project, ct).AsTask();
 
-        public Task SaveChangesAsync(CancellationToken ct)
-            => _dbContext.SaveChangesAsync(ct);
-
         public Task<bool> ProjectNameExistsForOwnerAsync(string ownerUserId, string name, CancellationToken ct)
             => _dbContext.Projects.AnyAsync(p => p.OwnerUserId == ownerUserId && p.Name == name, ct);
+
+        public async Task SaveChangesAsync(CancellationToken ct)
+        {
+            try {
+                await _dbContext.SaveChangesAsync(ct);
+            } catch (DbUpdateConcurrencyException) {
+                throw new ConcurrencyException("Project was modified by another user.");
+            }
+        }
 
         public async Task<List<Project>> GetMyProjectReadOnlyAsync(string userId, CancellationToken ct)
         {
@@ -48,6 +55,13 @@ namespace KanbanCore.Infrastructure.Repositories
             return await _dbContext.Projects
                 .Where(p => p.Id == projectId && p.OwnerUserId == userId)
                 .FirstOrDefaultAsync(ct);
+        }
+
+        public void SetOriginalXmin(Project project, uint version)
+        {
+            _dbContext.Entry(project)
+                .Property(p => p.xmin)
+                .OriginalValue = version;
         }
     }
 }

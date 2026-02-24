@@ -23,11 +23,13 @@ namespace KanbanCore.Application.Features.Projects.Update
             if (project == null)
                 throw new NotFoundException("Project not found.");
 
+            _repository.SetOriginalXmin(project, request.Version);
+
             project.UpdateInfo(request.Name.Trim(), request.Description.Trim(), request.StartDate, request.EndDate);
 
             await _repository.SaveChangesAsync(ct);
 
-            return new UpdateProjectResponse(project.Name, project.Description, project.StartDate, project.EndDate);
+            return new UpdateProjectResponse(project.Name, project.Description, project.StartDate, project.EndDate, project.xmin);
         }
     }
 }

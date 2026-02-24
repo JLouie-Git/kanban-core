@@ -7,6 +7,7 @@
         DateTime? StartDate, 
         DateTime? EndDate, 
         DateTime CreatedAt, 
-        DateTime UpdatedAt
+        DateTime UpdatedAt,
+        uint Version
         );
 }

@@ -9,11 +9,11 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 
 #nullable disable
 
-namespace KanbanCore.Infrastructure.Migrations
+namespace KanbanCore.Infrastructure.Migrations.KanbanDb
 {
     [DbContext(typeof(KanbanDbContext))]
-    [Migration("20260219132704_AddProjects")]
-    partial class AddProjects
+    [Migration("20260224162428_InitialKanban")]
+    partial class InitialKanban
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -60,6 +60,12 @@ namespace KanbanCore.Infrastructure.Migrations
 
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
 
                     b.HasKey("Id");
 

@@ -4,5 +4,7 @@
         string Name,
         string Description,
         DateTime? StartDate,
-        DateTime? EndDate);
+        DateTime? EndDate,
+        uint Version
+    );
 }

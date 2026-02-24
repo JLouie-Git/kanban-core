@@ -17,6 +17,9 @@ namespace KanbanCore.Domain.Entities
         // Navigation
         public ICollection<ProjectMember> Members { get; private set; } = new List<ProjectMember>();
 
+        // Concurrency Token
+        public uint xmin { get; private set; }
+
         private Project() { } // EF Core
 
         public Project(string name, string description, string ownerUserId, DateTime? startDate = null, DateTime? endDate = null)

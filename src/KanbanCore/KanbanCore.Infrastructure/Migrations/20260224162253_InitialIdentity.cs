@@ -4,7 +4,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 
 #nullable disable
 
-namespace KanbanCore.Infrastructure.Persistence.Migrations
+namespace KanbanCore.Infrastructure.Migrations
 {
     /// <inheritdoc />
     public partial class InitialIdentity : Migration
