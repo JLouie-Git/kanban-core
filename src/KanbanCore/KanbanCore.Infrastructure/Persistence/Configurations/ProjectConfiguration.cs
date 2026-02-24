@@ -31,7 +31,7 @@ namespace KanbanCore.Infrastructure.Persistence.Configurations
             b.HasIndex(x => new { x.OwnerUserId, x.Name }).IsUnique();
 
             // Concurrency
-            b.Property(p => p.xmin)
+            b.Property(p => p.Version)
                 .HasColumnName("xmin")
                 .HasColumnType("xid")
                 .ValueGeneratedOnAddOrUpdate()

@@ -29,7 +29,7 @@ namespace KanbanCore.Application.Features.Projects.Update
 
             await _repository.SaveChangesAsync(ct);
 
-            return new UpdateProjectResponse(project.Name, project.Description, project.StartDate, project.EndDate, project.xmin);
+            return new UpdateProjectResponse(project.Name, project.Description, project.StartDate, project.EndDate, project.Version);
         }
     }
 }

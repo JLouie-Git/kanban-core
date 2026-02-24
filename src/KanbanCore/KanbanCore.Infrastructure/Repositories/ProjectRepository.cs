@@ -60,7 +60,7 @@ namespace KanbanCore.Infrastructure.Repositories
         public void SetOriginalXmin(Project project, uint version)
         {
             _dbContext.Entry(project)
-                .Property(p => p.xmin)
+                .Property(p => p.Version)
                 .OriginalValue = version;
         }
     }
