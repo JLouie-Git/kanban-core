@@ -39,7 +39,7 @@ namespace KanbanCore.Infrastructure.Repositories
             // Owned OR a member
             return await _dbContext.Projects
                 .AsNoTracking()
-                .Where(p => p.OwnerUserId == userId || p.Members.Any(m => m.UserId == userId))
+                .Where(p => p.OwnerUserId == userId || p.Members.Any(m => m.UserId == userId && m.IsActive))
                 .OrderByDescending(p => p.UpdatedAt)
                 .ToListAsync(ct);
         }
@@ -49,7 +49,7 @@ namespace KanbanCore.Infrastructure.Repositories
             return await _dbContext.Projects
                 .Where(p => p.Id == projectId &&
                     (p.OwnerUserId == userId ||
-                     p.Members.Any(pm => pm.UserId == userId && pm.IsActive)))
+                     p.Members.Any(m => m.UserId == userId && m.IsActive)))
                 .AsNoTracking()
                 .FirstOrDefaultAsync(ct);
         }
