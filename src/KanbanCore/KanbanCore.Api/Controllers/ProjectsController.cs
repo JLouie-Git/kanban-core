@@ -5,6 +5,7 @@ using KanbanCore.Application.Features.Projects.Update;
 using KanbanCore.Application.Features.Projects.Deactivate;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using KanbanCore.Application.Features.Projects.Reactivate;
 
 namespace KanbanCore.Api.Controllers
 {
@@ -32,7 +33,7 @@ namespace KanbanCore.Api.Controllers
             return Ok(result);
         }
 
-        [HttpGet("{projectId:guid}/details")]
+        [HttpGet("{projectId:guid}")]
         public async Task<ActionResult<GetProjectDetailsResponse>> GetDetails(
             Guid projectId,
             [FromServices] GetProjectDetailsHandler handler,
@@ -58,6 +59,17 @@ namespace KanbanCore.Api.Controllers
             Guid projectId,
             [FromQuery] uint version,
             [FromServices] DeactivateProjectHandler handler,
+            CancellationToken ct)
+        {
+            await handler.HandleAsync(projectId, version, ct);
+            return NoContent();
+        }
+
+        [HttpPost("{projectId:guid}/reactivate")]
+        public async Task<IActionResult> Reactivate(
+            Guid projectId,
+            [FromQuery] uint version,
+            [FromServices] ReactivateProjectHandler handler,
             CancellationToken ct)
         {
             await handler.HandleAsync(projectId, version, ct);

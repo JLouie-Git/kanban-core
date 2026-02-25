@@ -2,6 +2,7 @@
 using KanbanCore.Application.Features.Projects.Deactivate;
 using KanbanCore.Application.Features.Projects.GetDetails;
 using KanbanCore.Application.Features.Projects.GetMine;
+using KanbanCore.Application.Features.Projects.Reactivate;
 using KanbanCore.Application.Features.Projects.Update;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -16,6 +17,7 @@ namespace KanbanCore.Application
             services.AddScoped<GetProjectDetailsHandler>();
             services.AddScoped<UpdateProjectHandler>();
             services.AddScoped<DeactivateProjectHandler>();
+            services.AddScoped<ReactivateProjectHandler>();
 
             return services;
         }
