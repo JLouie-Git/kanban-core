@@ -1,4 +1,5 @@
-﻿using KanbanCore.Domain.Entities;
+﻿using KanbanCore.Domain.Constants;
+using KanbanCore.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -11,9 +12,9 @@ namespace KanbanCore.Infrastructure.Persistence.Configurations
             b.ToTable("Projects");
 
             b.HasKey(x => x.Id);
-            b.Property(x => x.Name).HasMaxLength(128).IsRequired();
-            b.Property(x => x.Description).HasMaxLength(1024).IsRequired();
-            b.Property(x => x.OwnerUserId).HasMaxLength(512).IsRequired();
+            b.Property(x => x.Name).HasMaxLength(ProjectConstants.NameMaxLength).IsRequired();
+            b.Property(x => x.Description).HasMaxLength(ProjectConstants.DescriptionMaxLength).IsRequired();
+            b.Property(x => x.OwnerUserId).IsRequired();
 
             b.Property(x => x.IsActive).IsRequired();
 

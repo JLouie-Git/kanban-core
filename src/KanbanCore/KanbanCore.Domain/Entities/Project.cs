@@ -25,11 +25,8 @@ namespace KanbanCore.Domain.Entities
 
         public Project(string name, string description, string ownerUserId, DateTime? startDate = null, DateTime? endDate = null)
         {
-            if (string.IsNullOrWhiteSpace(name))
-                throw new ArgumentException("Project name is required.", nameof(name));
-
-            if (string.IsNullOrWhiteSpace(description))
-                throw new ArgumentException("Project description is required.", nameof(description));
+            ValidateProjectName(name);
+            ValidateProjectDescription(description);
 
             if (string.IsNullOrWhiteSpace(ownerUserId))
                 throw new ArgumentException("Project owner ID is required.", nameof(ownerUserId));
@@ -57,11 +54,8 @@ namespace KanbanCore.Domain.Entities
         {
             EnsureProjectIsActive();
 
-            if (string.IsNullOrWhiteSpace(name))
-                throw new ArgumentException("Project name is required.", nameof(name));
-
-            if (string.IsNullOrWhiteSpace(description))
-                throw new ArgumentException("Project description is required.", nameof(description));
+            ValidateProjectName(name);
+            ValidateProjectDescription(description);
 
             ValidateDates(startDate, endDate);
 
@@ -185,6 +179,24 @@ namespace KanbanCore.Domain.Entities
             if (startDate.HasValue && endDate.HasValue && endDate.Value < startDate.Value)
                 throw new ArgumentException("EndDate cannot be earlier than StartDate.");
 
+        }
+
+        private void ValidateProjectName(string name)
+        {
+            if (string.IsNullOrWhiteSpace(name))
+                throw new ArgumentException("OProject name is required.");
+
+            if (name.Length > ProjectConstants.NameMaxLength)
+                throw new ArgumentException($"Project name must be at most {ProjectConstants.NameMaxLength} characters.");
+        }
+
+        private void ValidateProjectDescription(string description)
+        {
+            if (string.IsNullOrWhiteSpace(description))
+                throw new ArgumentException("Project description is required.");
+
+            if (description.Length > ProjectConstants.DescriptionMaxLength)
+                throw new ArgumentException($"Project description must be at most {ProjectConstants.DescriptionMaxLength} characters.");
         }
     }
 }
