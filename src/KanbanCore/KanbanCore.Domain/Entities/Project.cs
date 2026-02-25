@@ -13,6 +13,7 @@ namespace KanbanCore.Domain.Entities
         public DateTime? EndDate { get; private set; }
         public DateTime CreatedAt { get; private set; }
         public DateTime UpdatedAt { get; private set; }
+        public DateTime? DeactivatedAt { get; private set; }
 
         // Navigation
         public ICollection<ProjectMember> Members { get; private set; } = new List<ProjectMember>();
@@ -88,6 +89,7 @@ namespace KanbanCore.Domain.Entities
                 return;
 
             IsActive = false;
+            DeactivatedAt = DateTime.UtcNow;
             Touch();
         }
 
@@ -97,6 +99,7 @@ namespace KanbanCore.Domain.Entities
                 return;
 
             IsActive = true;
+            DeactivatedAt = null;
             Touch();
         }
 

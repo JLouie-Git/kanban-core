@@ -2,6 +2,7 @@
 using KanbanCore.Application.Features.Projects.GetDetails;
 using KanbanCore.Application.Features.Projects.GetMine;
 using KanbanCore.Application.Features.Projects.Update;
+using KanbanCore.Application.Features.Projects.Deactivate;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -42,14 +43,25 @@ namespace KanbanCore.Api.Controllers
         }
 
         [HttpPut("{projectId:guid}")]
-        public async Task<ActionResult<UpdateProjectResponse>> Update(
+        public async Task<IActionResult> Update(
             Guid projectId,
             [FromServices] UpdateProjectHandler handler,
             [FromBody] UpdateProjectRequest request,
             CancellationToken ct)
         {
-            var result = await handler.HandleAsync(projectId, request, ct);
-            return Ok(result);
+            await handler.HandleAsync(projectId, request, ct);
+            return NoContent();
+        }
+
+        [HttpDelete("{projectId:guid}")]
+        public async Task<IActionResult> Deactivate(
+            Guid projectId,
+            [FromQuery] uint version,
+            [FromServices] DeactivateProjectHandler handler,
+            CancellationToken ct)
+        {
+            await handler.HandleAsync(projectId, version, ct);
+            return NoContent();
         }
     }
 }

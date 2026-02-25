@@ -32,6 +32,7 @@ namespace KanbanCore.Application.Features.Projects.GetDetails
                 project.EndDate, 
                 project.CreatedAt, 
                 project.UpdatedAt,
+                project.DeactivatedAt,
                 project.Version);
         }
     }

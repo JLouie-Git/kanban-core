@@ -15,7 +15,7 @@ namespace KanbanCore.Application.Features.Projects.Update
             _currentUser = currentUser;
         }
 
-        public async Task<UpdateProjectResponse> HandleAsync(Guid projectId, UpdateProjectRequest request, CancellationToken ct)
+        public async Task HandleAsync(Guid projectId, UpdateProjectRequest request, CancellationToken ct)
         {
             var userId = _currentUser.UserId;
 
@@ -28,8 +28,6 @@ namespace KanbanCore.Application.Features.Projects.Update
             project.UpdateInfo(request.Name.Trim(), request.Description.Trim(), request.StartDate, request.EndDate);
 
             await _repository.SaveChangesAsync(ct);
-
-            return new UpdateProjectResponse(project.Name, project.Description, project.StartDate, project.EndDate, project.Version);
         }
     }
 }

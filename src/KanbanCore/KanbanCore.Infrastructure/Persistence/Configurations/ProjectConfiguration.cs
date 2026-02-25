@@ -23,6 +23,8 @@ namespace KanbanCore.Infrastructure.Persistence.Configurations
             b.Property(x => x.CreatedAt).IsRequired();
             b.Property(x => x.UpdatedAt).IsRequired();
 
+            b.Property(x => x.DeactivatedAt);
+
             b.HasMany(x => x.Members)
                 .WithOne(m => m.Project)
                 .HasForeignKey(m => m.ProjectId)

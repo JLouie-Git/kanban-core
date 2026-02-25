@@ -8,6 +8,7 @@
         DateTime? EndDate, 
         DateTime CreatedAt, 
         DateTime UpdatedAt,
+        DateTime? DeactivatedAt,
         uint Version
         );
 }
