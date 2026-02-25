@@ -114,6 +114,7 @@ public partial class Program
                     InvalidOperationException => StatusCodes.Status400BadRequest,
                     UnauthorizedAccessException => StatusCodes.Status403Forbidden,
                     ConcurrencyException => StatusCodes.Status409Conflict,
+                    DuplicateProjectNameException => StatusCodes.Status409Conflict,
                     _ => StatusCodes.Status500InternalServerError
                 };
 

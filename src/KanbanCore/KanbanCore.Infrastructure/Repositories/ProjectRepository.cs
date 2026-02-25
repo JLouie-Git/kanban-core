@@ -3,6 +3,7 @@ using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
 using KanbanCore.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace KanbanCore.Infrastructure.Repositories
 {
@@ -27,6 +28,9 @@ namespace KanbanCore.Infrastructure.Repositories
                 await _dbContext.SaveChangesAsync(ct);
             } catch (DbUpdateConcurrencyException) {
                 throw new ConcurrencyException("Project was modified by another user.");
+            } catch (DbUpdateException ex) 
+                when (ex.InnerException is PostgresException pgEx && pgEx.SqlState == PostgresErrorCodes.UniqueViolation) {
+                throw new DuplicateProjectNameException("Project name already exists.");
             }
         }
 
