@@ -3,7 +3,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
 
-namespace KanbanCore.Infrastructure.Migrations.KanbanDb
+namespace KanbanCore.Infrastructure.Persistence.Migrations.KanbanDb
 {
     /// <inheritdoc />
     public partial class InitialKanban : Migration

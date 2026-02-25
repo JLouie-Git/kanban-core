@@ -8,7 +8,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 
 #nullable disable
 
-namespace KanbanCore.Infrastructure.Migrations.KanbanDb
+namespace KanbanCore.Infrastructure.Persistence.Migrations.KanbanDb
 {
     [DbContext(typeof(KanbanDbContext))]
     partial class KanbanDbContextModelSnapshot : ModelSnapshot
@@ -58,7 +58,7 @@ namespace KanbanCore.Infrastructure.Migrations.KanbanDb
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<uint>("xmin")
+                    b.Property<uint>("Version")
                         .IsConcurrencyToken()
                         .ValueGeneratedOnAddOrUpdate()
                         .HasColumnType("xid")

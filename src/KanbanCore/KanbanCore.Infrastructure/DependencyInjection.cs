@@ -19,10 +19,16 @@ namespace KanbanCore.Infrastructure
                 ?? throw new InvalidOperationException("Missing connection string: DefaultConnection");
 
             // Identity DbContext
-            services.AddDbContext<AppDbContext>(opt => opt.UseNpgsql(conn));
+            services.AddDbContext<AppDbContext>(opt => opt.UseNpgsql(conn, x =>
+            {
+                x.MigrationsHistoryTable("__EFMigrationHistory_Identity");
+            }));
 
             // Kanban DbContext
-            services.AddDbContext<KanbanDbContext>(opt => opt.UseNpgsql(conn));
+            services.AddDbContext<KanbanDbContext>(opt => opt.UseNpgsql(conn, x => 
+            {
+                x.MigrationsHistoryTable("__EFMigrationHistory_Kanban");
+            }));
 
             services.AddIdentityCore<ApplicationUser>(options =>
             {
