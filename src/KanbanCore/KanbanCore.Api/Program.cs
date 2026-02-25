@@ -107,7 +107,7 @@ public partial class Program
 
                 context.Response.ContentType = "application/json";
 
-                context.Response.StatusCode = exception switch
+                var statusCode = exception switch
                 {
                     NotFoundException => StatusCodes.Status404NotFound,
                     ArgumentException => StatusCodes.Status400BadRequest,
@@ -118,10 +118,10 @@ public partial class Program
                     _ => StatusCodes.Status500InternalServerError
                 };
 
-                await context.Response.WriteAsJsonAsync(new
-                {
-                    error = exception?.Message ?? "An unexpected error occurred."
-                });
+                context.Response.StatusCode = statusCode;
+
+                var message = statusCode >= 500 ? "An unexpected error occurred." : exception?.Message ?? "An error occurred.";
+                await context.Response.WriteAsJsonAsync(new { error = message });
             });
         });
 
