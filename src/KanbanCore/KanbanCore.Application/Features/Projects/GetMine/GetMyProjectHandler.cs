@@ -17,7 +17,7 @@ namespace KanbanCore.Application.Features.Projects.GetMine
         public async Task<List<GetMyProjectResponse>> HandleAsync(CancellationToken ct)
         {
             var projects = await _repository.GetMyProjectReadOnlyAsync(_currentUser.UserId, ct);
-            return projects.Select(p => new GetMyProjectResponse(p.Id, p.Name, p.Description)).ToList();
+            return projects.Select(p => new GetMyProjectResponse(p.Id, p.Name, p.Description, p.IsActive)).ToList();
         }
     }
 }
