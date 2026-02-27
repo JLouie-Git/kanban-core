@@ -1,8 +1,11 @@
+using KanbanCore.Api.Auth;
 using KanbanCore.Api.Seeding;
-using KanbanCore.Application.Interfaces;
+using KanbanCore.Application;
+using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Infrastructure;
-using KanbanCore.Infrastructure.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
 using System.Text;
@@ -58,6 +61,7 @@ public partial class Program
 
         builder.Services.AddAuthorization();
         builder.Services.AddControllers();
+        builder.Services.AddHttpContextAccessor();
 
         // Learn more about configuring Swagger/OpenAPI at https://aka.ms/aspnetcore/swashbuckle
         builder.Services.AddEndpointsApiExplorer();
@@ -79,11 +83,12 @@ public partial class Program
             });
         });
 
-        // Infrastructure (Db + Identity)
-        builder.Services.AddInfrastructure(builder.Configuration);
+        // API Services
+        builder.Services.AddScoped<ICurrentUser, CurrentUser>();
 
-        // JWT service impl from Infrastructure, exposed via Application interface
-        builder.Services.AddScoped<IJwtTokenService, JwtTokenService>();
+        // Layer registrations
+        builder.Services.AddInfrastructure(builder.Configuration);
+        builder.Services.AddApplication();
 
         var app = builder.Build();
 
@@ -93,6 +98,32 @@ public partial class Program
             app.UseSwagger();
             app.UseSwaggerUI();
         }
+
+        app.UseExceptionHandler(errorApp =>
+        {
+            errorApp.Run(async context =>
+            {
+                var exception = context.Features.Get<IExceptionHandlerFeature>()?.Error;
+
+                context.Response.ContentType = "application/json";
+
+                var statusCode = exception switch
+                {
+                    NotFoundException => StatusCodes.Status404NotFound,
+                    ArgumentException => StatusCodes.Status400BadRequest,
+                    InvalidOperationException => StatusCodes.Status400BadRequest,
+                    UnauthorizedAccessException => StatusCodes.Status403Forbidden,
+                    ConcurrencyException => StatusCodes.Status409Conflict,
+                    DuplicateProjectNameException => StatusCodes.Status409Conflict,
+                    _ => StatusCodes.Status500InternalServerError
+                };
+
+                context.Response.StatusCode = statusCode;
+
+                var message = statusCode >= 500 ? "An unexpected error occurred." : exception?.Message ?? "An error occurred.";
+                await context.Response.WriteAsJsonAsync(new { error = message });
+            });
+        });
 
         app.UseHttpsRedirection();
         app.UseAuthentication();

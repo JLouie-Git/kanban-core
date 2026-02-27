@@ -1,0 +1,70 @@
+﻿using KanbanCore.Application.Common.Exceptions;
+using KanbanCore.Application.Persistence;
+using KanbanCore.Domain.Entities;
+using KanbanCore.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+
+namespace KanbanCore.Infrastructure.Repositories
+{
+    public sealed class ProjectRepository : IProjectRepository
+    {
+        private readonly KanbanDbContext _dbContext;
+
+        public ProjectRepository(KanbanDbContext dbContext)
+        {
+            _dbContext = dbContext;
+        }
+
+        public Task AddAsync(Project project, CancellationToken ct)
+            => _dbContext.AddAsync(project, ct).AsTask();
+
+        public Task<bool> ProjectNameExistsForOwnerAsync(string ownerUserId, string name, CancellationToken ct)
+            => _dbContext.Projects.AnyAsync(p => p.OwnerUserId == ownerUserId && p.Name == name, ct);
+
+        public async Task SaveChangesAsync(CancellationToken ct)
+        {
+            try {
+                await _dbContext.SaveChangesAsync(ct);
+            } catch (DbUpdateConcurrencyException) {
+                throw new ConcurrencyException("Project was modified by another user.");
+            } catch (DbUpdateException ex) 
+                when (ex.InnerException is PostgresException pgEx && pgEx.SqlState == PostgresErrorCodes.UniqueViolation) {
+                throw new DuplicateProjectNameException("Project name already exists.");
+            }
+        }
+
+        public async Task<List<Project>> GetMyProjectReadOnlyAsync(string userId, CancellationToken ct)
+        {
+            // Owned OR a member
+            return await _dbContext.Projects
+                .AsNoTracking()
+                .Where(p => p.OwnerUserId == userId || (p.IsActive && p.Members.Any(m => m.UserId == userId && m.IsActive)))
+                .OrderByDescending(p => p.UpdatedAt)
+                .ToListAsync(ct);
+        }
+
+        public async Task<Project?> GetByIdForUserReadOnlyAsync(Guid projectId, string userId, CancellationToken ct)
+        {
+            return await _dbContext.Projects
+                .Where(p => p.Id == projectId &&
+                    (p.OwnerUserId == userId || (p.IsActive && p.Members.Any(m => m.UserId == userId && m.IsActive))))
+                .AsNoTracking()
+                .FirstOrDefaultAsync(ct);
+        }
+
+        public async Task<Project?> GetByIdForOwnedProjectAsync(Guid projectId, string userId, CancellationToken ct)
+        {
+            return await _dbContext.Projects
+                .Where(p => p.Id == projectId && p.OwnerUserId == userId)
+                .FirstOrDefaultAsync(ct);
+        }
+
+        public void SetOriginalXmin(Project project, uint version)
+        {
+            _dbContext.Entry(project)
+                .Property(p => p.Version)
+                .OriginalValue = version;
+        }
+    }
+}

@@ -33,7 +33,7 @@ namespace KanbanCore.Api.Seeding
                     EmailConfirmed = true
                 };
 
-                var create = await userManager.CreateAsync(admin, "Admin1234");
+                var create = await userManager.CreateAsync(admin, "Admin:12345!");
                 if (!create.Succeeded)
                 {
                     var msg = string.Join("; ", create.Errors.Select(e => $"{e.Code}:{e.Description}"));

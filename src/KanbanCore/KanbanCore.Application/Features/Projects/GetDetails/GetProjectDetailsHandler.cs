@@ -1,0 +1,39 @@
+﻿using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Common.Exceptions;
+using KanbanCore.Application.Features.Projects.Create;
+using KanbanCore.Application.Persistence;
+
+namespace KanbanCore.Application.Features.Projects.GetDetails
+{
+    public sealed class GetProjectDetailsHandler
+    {
+        private readonly IProjectRepository _repository;
+        private readonly ICurrentUser _currentUser;
+
+        public GetProjectDetailsHandler(IProjectRepository repository, ICurrentUser currentUser)
+        {
+            _repository = repository;
+            _currentUser = currentUser;
+        }
+
+        public async Task<GetProjectDetailsResponse> HandleAsync(Guid projectId, CancellationToken ct)
+        {
+            var userId = _currentUser.UserId;
+            var project = await _repository.GetByIdForUserReadOnlyAsync(projectId, userId, ct);
+
+            if (project is null)
+                throw new NotFoundException("Project not found.");
+
+            return new GetProjectDetailsResponse(
+                project.Name, 
+                project.Description, 
+                project.IsActive, 
+                project.StartDate, 
+                project.EndDate, 
+                project.CreatedAt, 
+                project.UpdatedAt,
+                project.DeactivatedAt,
+                project.Version);
+        }
+    }
+}

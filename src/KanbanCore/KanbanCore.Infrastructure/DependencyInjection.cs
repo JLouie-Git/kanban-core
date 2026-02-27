@@ -1,5 +1,9 @@
-﻿using KanbanCore.Infrastructure.Identity;
+﻿using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Persistence;
+using KanbanCore.Infrastructure.Identity;
 using KanbanCore.Infrastructure.Persistence;
+using KanbanCore.Infrastructure.Repositories;
+using KanbanCore.Infrastructure.Services;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -14,7 +18,17 @@ namespace KanbanCore.Infrastructure
             var conn = config.GetConnectionString("DefaultConnection")
                 ?? throw new InvalidOperationException("Missing connection string: DefaultConnection");
 
-            services.AddDbContext<AppDbContext>(opt => opt.UseNpgsql(conn));
+            // Identity DbContext
+            services.AddDbContext<AppDbContext>(opt => opt.UseNpgsql(conn, x =>
+            {
+                x.MigrationsHistoryTable("__EFMigrationHistory_Identity");
+            }));
+
+            // Kanban DbContext
+            services.AddDbContext<KanbanDbContext>(opt => opt.UseNpgsql(conn, x => 
+            {
+                x.MigrationsHistoryTable("__EFMigrationHistory_Kanban");
+            }));
 
             services.AddIdentityCore<ApplicationUser>(options =>
             {
@@ -29,6 +43,12 @@ namespace KanbanCore.Infrastructure
                 .AddRoles<IdentityRole>()
                 .AddEntityFrameworkStores<AppDbContext>()
                 .AddDefaultTokenProviders();
+
+            // JWT service impl
+            services.AddScoped<IJwtTokenService, JwtTokenService>();
+
+            // Repository registration
+            services.AddScoped<IProjectRepository, ProjectRepository>();
 
             return services;
         }
