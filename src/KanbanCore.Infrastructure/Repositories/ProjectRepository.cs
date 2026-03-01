@@ -39,7 +39,7 @@ namespace KanbanCore.Infrastructure.Repositories
             // Owned OR a member
             return await _dbContext.Projects
                 .AsNoTracking()
-                .Where(p => p.OwnerUserId == userId || (p.IsActive && p.Members.Any(m => m.UserId == userId && m.IsActive)))
+                .Where(p => p.OwnerUserId == userId || p.Members.Any(m => m.UserId == userId))
                 .OrderByDescending(p => p.UpdatedAt)
                 .ToListAsync(ct);
         }
@@ -47,9 +47,9 @@ namespace KanbanCore.Infrastructure.Repositories
         public async Task<Project?> GetByIdForUserReadOnlyAsync(Guid projectId, string userId, CancellationToken ct)
         {
             return await _dbContext.Projects
-                .Where(p => p.Id == projectId &&
-                    (p.OwnerUserId == userId || (p.IsActive && p.Members.Any(m => m.UserId == userId && m.IsActive))))
                 .AsNoTracking()
+                .Where(p => p.Id == projectId &&
+                    (p.OwnerUserId == userId || p.Members.Any(m => m.UserId == userId)))
                 .FirstOrDefaultAsync(ct);
         }
 
