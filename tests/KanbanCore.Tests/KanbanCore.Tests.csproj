@@ -27,9 +27,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Folder Include="TestDoubles\" />
-    <Folder Include="Application\Projects\Deactivate\" />
-    <Folder Include="Application\Projects\GetDetails\" />
     <Folder Include="Application\Projects\GetMine\" />
     <Folder Include="Application\Projects\Update\" />
     <Folder Include="Application\Projects\Reactivate\" />
