@@ -1,38 +1,39 @@
 ﻿using FluentAssertions;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
-using KanbanCore.Application.Features.Projects.Deactivate;
+using KanbanCore.Application.Features.Projects.Reactivate;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
 using Moq;
 
-namespace KanbanCore.Tests.Application.Projects.Deactivate
+namespace KanbanCore.Tests.Application.Projects
 {
-    public class DeactivateProjectHandlerTests
+    public class ReactivateProjectHandlerTests
     {
         private readonly Mock<IProjectRepository> _repository;
         private readonly Mock<ICurrentUser> _currentUser;
-        private readonly DeactivateProjectHandler _handler;
+        private readonly ReactivateProjectHandler _handler;
 
         private readonly string _userId = "User-123";
         private readonly string _projectName = "Test Project";
         private readonly string _projectDescription = "Test Description";
 
-        public DeactivateProjectHandlerTests()
+        public ReactivateProjectHandlerTests()
         {
             _repository = new Mock<IProjectRepository>();
             _currentUser = new Mock<ICurrentUser>();
 
             _currentUser.Setup(x => x.UserId).Returns(_userId);
 
-            _handler = new DeactivateProjectHandler(_repository.Object, _currentUser.Object);
+            _handler = new ReactivateProjectHandler(_repository.Object, _currentUser.Object);
         }
 
         [Fact]
-        public async Task HandleAsync_ShouldDeactivateProject()
+        public async Task HandleAsync_ShouldReactivateProject()
         {
             var project = new Project(_projectName, _projectDescription, _userId);
-            var deactivatedAt = project.DeactivatedAt;
+            project.Deactivate();
+
             var updatedAt = project.UpdatedAt;
             const uint version = 1;
 
@@ -41,15 +42,12 @@ namespace KanbanCore.Tests.Application.Projects.Deactivate
             _repository.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()))
                 .Returns(Task.CompletedTask);
 
-            project.DeactivatedAt.Should().BeNull();
+            project.DeactivatedAt.Should().NotBeNull();
 
             await _handler.HandleAsync(project.Id, version, CancellationToken.None);
 
-            project.IsActive.Should().BeFalse();
-
-            project.DeactivatedAt.Should().NotBeNull();
-            project.DeactivatedAt.Should().BeAfter(deactivatedAt ?? DateTime.MinValue);
-
+            project.IsActive.Should().BeTrue();
+            project.DeactivatedAt.Should().BeNull();
             project.UpdatedAt.Should().BeAfter(updatedAt);
 
             _repository.Verify(x => x.SetOriginalXmin(project, version), Times.Once);

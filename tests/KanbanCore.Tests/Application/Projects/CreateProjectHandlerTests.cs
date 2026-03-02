@@ -6,7 +6,7 @@ using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
 using Moq;
 
-namespace KanbanCore.Tests.Application.Projects.Create
+namespace KanbanCore.Tests.Application.Projects
 {
     public class CreateProjectHandlerTests
     {

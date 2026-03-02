@@ -5,7 +5,7 @@ using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
 using Moq;
 
-namespace KanbanCore.Tests.Application.Projects.GetMine
+namespace KanbanCore.Tests.Application.Projects
 {
     public class GetMyProjectHandlerTests
     {
