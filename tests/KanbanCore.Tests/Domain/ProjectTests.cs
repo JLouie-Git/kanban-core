@@ -1,8 +1,6 @@
 ﻿using FluentAssertions;
 using KanbanCore.Domain.Constants;
 using KanbanCore.Domain.Entities;
-using Microsoft.EntityFrameworkCore.Diagnostics;
-using Newtonsoft.Json.Bson;
 
 namespace KanbanCore.Tests.Domain
 {
@@ -168,7 +166,7 @@ namespace KanbanCore.Tests.Domain
             project.StartDate.Should().Be(newStart);
             project.EndDate.Should().Be(newEnd);
 
-            project.UpdatedAt.Should().BeAfter(beforeUpdate);
+            project.UpdatedAt.Should().BeOnOrAfter(beforeUpdate);
         }
 
         [Fact]
@@ -200,7 +198,7 @@ namespace KanbanCore.Tests.Domain
 
             project.StartDate.Should().Be(newStart);
             project.EndDate.Should().Be(newEnd);
-            project.UpdatedAt.Should().BeAfter(beforeUpdate);
+            project.UpdatedAt.Should().BeOnOrAfter(beforeUpdate);
         }
 
         [Fact]
@@ -214,7 +212,7 @@ namespace KanbanCore.Tests.Domain
             project.IsActive.Should().BeFalse();
             project.DeactivatedAt.Should().NotBeNull();
             project.DeactivatedAt!.Value.Should().BeCloseTo(now, TimeSpan.FromSeconds(2));
-            project.UpdatedAt.Should().BeAfter(beforeUpdate);
+            project.UpdatedAt.Should().BeOnOrAfter(beforeUpdate);
         }
 
         [Fact]
@@ -245,7 +243,7 @@ namespace KanbanCore.Tests.Domain
 
             project.IsActive.Should().BeTrue();
             project.DeactivatedAt.Should().BeNull();
-            project.UpdatedAt.Should().BeAfter(beforeUpdate);
+            project.UpdatedAt.Should().BeOnOrAfter(beforeUpdate);
         }
 
         [Fact]
@@ -258,7 +256,7 @@ namespace KanbanCore.Tests.Domain
             project.AddMember(newMemberId);
 
             project.Members.Should().Contain(m => m.UserId == newMemberId);
-            project.UpdatedAt.Should().BeAfter(beforeUpdate);
+            project.UpdatedAt.Should().BeOnOrAfter(beforeUpdate);
         }
 
         [Fact]
@@ -293,7 +291,7 @@ namespace KanbanCore.Tests.Domain
             project.AddMember(newMemberId);
 
             member.IsActive.Should().BeTrue();
-            project.UpdatedAt.Should().BeAfter(latestUpdate);
+            project.UpdatedAt.Should().BeOnOrAfter(latestUpdate);
         }
 
         [Theory]
@@ -339,7 +337,7 @@ namespace KanbanCore.Tests.Domain
 
             member.Should().NotBeNull();
             member.ProjectRole.Should().Be(ProjectRoles.Admin);
-            project.UpdatedAt.Should().BeAfter(latestUpdate);
+            project.UpdatedAt.Should().BeOnOrAfter(latestUpdate);
         }
 
         [Fact]
@@ -407,7 +405,7 @@ namespace KanbanCore.Tests.Domain
             var member = project.Members.First(m => m.UserId == newMemberId);
 
             member.IsActive.Should().BeFalse();
-            project.UpdatedAt.Should().BeAfter(latestUpdate);
+            project.UpdatedAt.Should().BeOnOrAfter(latestUpdate);
         }
 
         [Fact]

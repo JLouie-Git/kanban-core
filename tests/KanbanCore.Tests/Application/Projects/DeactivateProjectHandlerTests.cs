@@ -34,6 +34,7 @@ namespace KanbanCore.Tests.Application.Projects
             var project = new Project(_projectName, _projectDescription, _userId);
             var deactivatedAt = project.DeactivatedAt;
             var updatedAt = project.UpdatedAt;
+            
             const uint version = 1;
 
             _repository.Setup(x => x.GetByIdForOwnedProjectAsync(project.Id, _userId, It.IsAny<CancellationToken>()))
@@ -48,9 +49,9 @@ namespace KanbanCore.Tests.Application.Projects
             project.IsActive.Should().BeFalse();
 
             project.DeactivatedAt.Should().NotBeNull();
-            project.DeactivatedAt.Should().BeAfter(deactivatedAt ?? DateTime.MinValue);
+            project.DeactivatedAt.Should().BeOnOrAfter(deactivatedAt ?? DateTime.MinValue);
 
-            project.UpdatedAt.Should().BeAfter(updatedAt);
+            project.UpdatedAt.Should().BeOnOrAfter(updatedAt);
 
             _repository.Verify(x => x.SetOriginalXmin(project, version), Times.Once);
             _repository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);

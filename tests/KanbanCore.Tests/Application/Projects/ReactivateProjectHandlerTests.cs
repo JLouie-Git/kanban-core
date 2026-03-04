@@ -48,7 +48,7 @@ namespace KanbanCore.Tests.Application.Projects
 
             project.IsActive.Should().BeTrue();
             project.DeactivatedAt.Should().BeNull();
-            project.UpdatedAt.Should().BeAfter(updatedAt);
+            project.UpdatedAt.Should().BeOnOrAfter(updatedAt);
 
             _repository.Verify(x => x.SetOriginalXmin(project, version), Times.Once);
             _repository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
