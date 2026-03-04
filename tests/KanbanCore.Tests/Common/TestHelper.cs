@@ -1,0 +1,50 @@
+﻿using KanbanCore.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+
+namespace KanbanCore.Tests.Common
+{
+    public sealed class ConcurrencyThrowingKanbanDbContext : KanbanDbContext
+    {
+        public ConcurrencyThrowingKanbanDbContext(DbContextOptions<KanbanDbContext> options) : base(options) { }
+
+        public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+        {
+            throw new DbUpdateConcurrencyException("Simulated concurrency failure.");
+        }
+    }
+
+    public sealed class UniqueViolationThrowingKanbanDbContext : KanbanDbContext
+    {
+        public UniqueViolationThrowingKanbanDbContext(DbContextOptions<KanbanDbContext> options) : base(options) { }
+
+        public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+        {
+            var pg = CreateUniqueViolationPostgresException();
+
+            throw new DbUpdateException("Simulated unique violation.", pg);
+        }
+
+        private static PostgresException CreateUniqueViolationPostgresException()
+        {
+            return new PostgresException(
+                messageText: "duplicate key value violates unique constraint",
+                severity: "ERROR",
+                invariantSeverity: "ERROR",
+                sqlState: PostgresErrorCodes.UniqueViolation,
+                detail: null,
+                hint: null,
+                position: 0,
+                where: null,
+                schemaName: null,
+                tableName: null,
+                columnName: null,
+                dataTypeName: null,
+                constraintName: null,
+                file: null,
+                line: null,
+                routine: null
+            );
+        }
+    }
+}

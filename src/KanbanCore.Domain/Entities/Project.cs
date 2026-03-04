@@ -184,7 +184,7 @@ namespace KanbanCore.Domain.Entities
         private void ValidateProjectName(string name)
         {
             if (string.IsNullOrWhiteSpace(name))
-                throw new ArgumentException("OProject name is required.");
+                throw new ArgumentException("Project name is required.");
 
             if (name.Length > ProjectConstants.NameMaxLength)
                 throw new ArgumentException($"Project name must be at most {ProjectConstants.NameMaxLength} characters.");

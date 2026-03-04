@@ -1,0 +1,251 @@
+﻿using FluentAssertions;
+using KanbanCore.Application.Common.Exceptions;
+using KanbanCore.Domain.Entities;
+using KanbanCore.Infrastructure.Persistence;
+using KanbanCore.Infrastructure.Repositories;
+using KanbanCore.Tests.Common;
+using Microsoft.EntityFrameworkCore;
+
+namespace KanbanCore.Tests.Infrastructure
+{
+    public class ProjectRepositoryTests
+    {
+        private readonly string _ownerId = "User-123";
+        private readonly string _otherId = "Other-123";
+
+        private static DbContextOptions<KanbanDbContext> NewInMemoryOptions()
+        {
+            return new DbContextOptionsBuilder<KanbanDbContext>()
+                .UseInMemoryDatabase(databaseName: $"kanban-tests-{Guid.NewGuid()}")
+                .EnableSensitiveDataLogging()
+                .Options;
+        }
+
+        [Fact]
+        public async Task AddAsync_AddNewProject()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            var p1 = new Project("Test Project", "Description", _ownerId);
+
+            var repo = new ProjectRepository(ctx);
+            await repo.AddAsync(p1, CancellationToken.None);
+            await repo.SaveChangesAsync(CancellationToken.None);
+
+            var result = await repo.GetByIdForOwnedProjectAsync(p1.Id, _ownerId, CancellationToken.None);
+
+            result.Should().NotBeNull();
+            result.Id.Should().Be(p1.Id);
+            result.Name.Should().Be("Test Project");
+            result.OwnerUserId.Should().Be(p1.OwnerUserId);
+        }
+
+        [Fact]
+        public async Task ProjectNameExistsForOwnerAsync_ReturnsTrue_WhenNameExist()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            var p1 = new Project("Test Project 1", "Description 1", _ownerId);
+            var p2 = new Project("Test Project 2", "Description 2", _otherId);
+
+            ctx.Projects.Add(p1);
+            ctx.Projects.Add(p2);
+            await ctx.SaveChangesAsync();
+
+            var repo = new ProjectRepository(ctx);
+            var result = await repo.ProjectNameExistsForOwnerAsync(_ownerId, "Test Project 1", CancellationToken.None);
+
+            result.Should().BeTrue();
+        }
+
+        [Fact]
+        public async Task ProjectNameExistsForOwnerAsync_ReturnsFalse_WhenNameDoesNotExist()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            var p1 = new Project("Test Project", "Description", _otherId);
+
+            ctx.Projects.Add(p1);
+            await ctx.SaveChangesAsync();
+
+            var repo = new ProjectRepository(ctx);
+            var result = await repo.ProjectNameExistsForOwnerAsync(_ownerId, "Test Project", CancellationToken.None);
+
+            result.Should().BeFalse();
+        }
+
+        [Fact]
+        public async Task GetMyProjectReadOnlyAsync_GetProjectsOwnedOrMember()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            var p1 = new Project("Test Project 1", "Description 1", _ownerId);
+            var p2 = new Project("Test Project 2", "Description 2", _ownerId);
+
+            ctx.Projects.Add(p1);
+            ctx.Projects.Add(p2);
+            await ctx.SaveChangesAsync();
+
+            var repo = new ProjectRepository(ctx);
+            var result = await repo.GetMyProjectReadOnlyAsync(_ownerId, CancellationToken.None);
+
+            result.Should().HaveCount(2);
+        }
+
+        [Fact]
+        public async Task GetMyProjectReadOnlyAsync_GetProjectsAsMember()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            var p1 = new Project("Test Project 1", "Description 1", _ownerId);
+            p1.AddMember(_otherId);
+            var p2 = new Project("Test Project 2", "Description 2", _ownerId);
+            p2.AddMember(_otherId);
+
+            ctx.Projects.Add(p1);
+            ctx.Projects.Add(p2);
+            await ctx.SaveChangesAsync();
+
+            var repo = new ProjectRepository(ctx);
+            var result = await repo.GetMyProjectReadOnlyAsync(_otherId, CancellationToken.None);
+
+            result.Should().HaveCount(2);
+        }
+
+        [Fact]
+        public async Task GetByIdForUserReadOnlyAsync_GetProjectOwnedOrMember()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            var p1 = new Project("Test Project 1", "Description 1", _ownerId);
+
+            ctx.Projects.Add(p1);
+            await ctx.SaveChangesAsync();
+
+            var repo = new ProjectRepository(ctx);
+            var result = await repo.GetByIdForUserReadOnlyAsync(p1.Id, _ownerId, CancellationToken.None);
+
+            result.Should().NotBeNull();
+            result.Name.Should().Be(p1.Name);
+            result.Description.Should().Be(p1.Description);
+            result.OwnerUserId.Should().Be(p1.OwnerUserId);
+        }
+
+        [Fact]
+        public async Task GetByIdForUserReadOnlyAsync_GetProjectAsMember()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            var p1 = new Project("Test Project 1", "Description 1", _ownerId);
+            p1.AddMember(_otherId);
+
+            ctx.Projects.Add(p1);
+            await ctx.SaveChangesAsync();
+
+            var repo = new ProjectRepository(ctx);
+            var result = await repo.GetByIdForUserReadOnlyAsync(p1.Id, _otherId, CancellationToken.None);
+
+            result.Should().NotBeNull();
+            result.Name.Should().Be(p1.Name);
+            result.Description.Should().Be(p1.Description);
+            result.OwnerUserId.Should().Be(p1.OwnerUserId);
+        }
+
+        [Fact]
+        public async Task GetByIdForOwnedProjectAsync_GetProjectOwned()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            var p1 = new Project("Test Project 1", "Description 1", _ownerId);
+
+            ctx.Projects.Add(p1);
+            await ctx.SaveChangesAsync();
+
+            var repo = new ProjectRepository(ctx);
+            var result = await repo.GetByIdForOwnedProjectAsync(p1.Id, _ownerId, CancellationToken.None);
+
+            result.Should().NotBeNull();
+            result.Name.Should().Be(p1.Name);
+            result.Description.Should().Be(p1.Description);
+            result.OwnerUserId.Should().Be(p1.OwnerUserId);
+        }
+
+        [Fact]
+        public async Task GetByIdForOwnedProjectAsync_GetProjectAsMember()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            var p1 = new Project("Test Project 1", "Description 1", _ownerId);
+            p1.AddMember(_otherId);
+
+            ctx.Projects.Add(p1);
+            await ctx.SaveChangesAsync();
+
+            var repo = new ProjectRepository(ctx);
+            var result = await repo.GetByIdForOwnedProjectAsync(p1.Id, _otherId, CancellationToken.None);
+
+            result.Should().BeNull();
+        }
+
+        [Fact]
+        public void SetOriginalXmin_SetOriginalValue_ForVersionProperty()
+        {
+            var options = NewInMemoryOptions();
+            using var ctx = new KanbanDbContext(options);
+
+            var p1 = new Project("Test Project 1", "Description 1", _ownerId);
+            ctx.Attach(p1);
+
+            var repo = new ProjectRepository(ctx);
+            const uint expectedVersion = 123;
+
+            repo.SetOriginalXmin(p1, expectedVersion);
+
+            var original = ctx.Entry(p1).Property(p => p.Version).OriginalValue;
+            original.Should().Be(expectedVersion);
+        }
+
+        [Fact]
+        public async Task SaveChangesAsync_ThrowsConcurrencyExeption()
+        {
+            var options = new DbContextOptionsBuilder<KanbanDbContext>()
+                .UseInMemoryDatabase($"concurrency-{Guid.NewGuid()}")
+                .Options;
+
+            using var ctx = new ConcurrencyThrowingKanbanDbContext(options);
+            var repo = new ProjectRepository(ctx);
+
+            var act = async () => await repo.SaveChangesAsync(CancellationToken.None);
+
+            await act.Should()
+                .ThrowAsync<ConcurrencyException>()
+                .WithMessage("*modified by another user*");
+        }
+
+        [Fact]
+        public async Task SaveChangesAsync_ThrowsDuplicateProjectNameExeption()
+        {
+            var options = new DbContextOptionsBuilder<KanbanDbContext>()
+                .UseInMemoryDatabase($"concurrency-{Guid.NewGuid()}")
+                .Options;
+
+            using var ctx = new UniqueViolationThrowingKanbanDbContext(options);
+            var repo = new ProjectRepository(ctx);
+
+            var act = async () => await repo.SaveChangesAsync(CancellationToken.None);
+
+            await act.Should()
+                .ThrowAsync<DuplicateProjectNameException>()
+                .WithMessage("*already exists*");
+        }
+    }
+}

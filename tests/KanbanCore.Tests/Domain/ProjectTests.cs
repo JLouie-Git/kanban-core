@@ -1,0 +1,448 @@
+﻿using FluentAssertions;
+using KanbanCore.Domain.Constants;
+using KanbanCore.Domain.Entities;
+
+namespace KanbanCore.Tests.Domain
+{
+    public class ProjectTests
+    {
+        private readonly string _projectName = "Test Project";
+        private readonly string _projectDescription = "Test Description";
+        private readonly string _ownerId = "User-123";
+
+        private static Project CreateValidProject(
+            string name = "Test Project",
+            string description = "Test Description",
+            string ownerUserId = "User-123",
+            DateTime? startDate = null,
+            DateTime? endDate = null)
+        {
+            return new Project(name, description, ownerUserId, startDate, endDate);
+        }
+
+        [Fact]
+        public void Ctor_ShouldCreateActiveProject_WithTimestamps_AndAtLeastOneMember()
+        {
+            var project = CreateValidProject();
+
+            project.Id.Should().NotBeEmpty();
+            project.IsActive.Should().BeTrue();
+
+            var now = DateTime.UtcNow;
+            project.CreatedAt.Should().BeCloseTo(now, TimeSpan.FromSeconds(2));
+            project.UpdatedAt.Should().BeCloseTo(now, TimeSpan.FromSeconds(2));
+
+            project.OwnerUserId.Should().Be(_ownerId);
+
+            project.Members.Should().NotBeNull();
+            project.Members.Should().NotBeEmpty();
+        }
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData("")]
+        [InlineData("   ")]
+        public void Ctor_ShouldThrow_WhenOwnerUserIdIsInvalid(string ownerUserId)
+        {
+            var act = () => new Project(_projectName, _projectDescription, ownerUserId);
+
+            act.Should()
+                .Throw<ArgumentException>()
+                .WithMessage("*required*");
+        }
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData("")]
+        [InlineData("   ")]
+        public void Ctor_ShouldThrow_WhenNameIsInvalid(string name)
+        {
+            var act = () => new Project(name!, _projectDescription, _ownerId);
+
+            act.Should()
+                .Throw<ArgumentException>()
+                .WithMessage("*required*");
+        }
+
+        [Fact]
+        public void Ctor_ShouldThrow_WhenNameExceedsMaxLength()
+        {
+            var tooLong = new string('A', ProjectConstants.NameMaxLength + 1);
+            var act = () => new Project(tooLong, _projectDescription, _ownerId);
+
+            act.Should()
+                .Throw<ArgumentException>()
+                .WithMessage($"*at most {ProjectConstants.NameMaxLength}*");
+        }
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData("")]
+        [InlineData("   ")]
+        public void Ctor_ShouldThrow_WhenDescriptionIsInvalid(string description)
+        {
+            var act = () => new Project(_projectName, description!, _ownerId);
+
+            act.Should()
+                .Throw<ArgumentException>()
+                .WithMessage("*required*");
+        }
+
+        [Fact]
+        public void Ctor_ShouldThrow_WhenDescriptionExceedsMaxLength()
+        {
+            var tooLong = new string('A', ProjectConstants.DescriptionMaxLength + 1);
+
+            var act = () => new Project(_projectName, tooLong, _ownerId);
+
+            act.Should()
+                .Throw<ArgumentException>()
+                .WithMessage($"*at most {ProjectConstants.DescriptionMaxLength}*");
+        }
+
+        [Fact]
+        public void Ctor_ShouldThrow_WhenEndDateProvidedWithoutStartDate()
+        {
+            var act = () => new Project(_projectName, _projectDescription, _ownerId, startDate: null, endDate: DateTime.UtcNow);
+
+            act.Should()
+                .Throw<ArgumentException>()
+                .WithMessage("*cannot be empty*");
+        }
+
+        [Fact]
+        public void Ctor_ShouldThrow_WhenStartDateIsNotUtc()
+        {
+            var start = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Local);
+            var act = () => new Project(_projectName, _projectDescription, _ownerId, startDate: start);
+
+            act.Should()
+                .Throw<ArgumentException>()
+                .WithMessage("*must be UTC*");
+        }
+
+        [Fact]
+        public void Ctor_ShouldThrow_WhenEndDateIsNotUtc()
+        {
+            var start = DateTime.UtcNow;
+            var end = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Local);
+
+            var act = () => new Project(_projectName, _projectDescription, _ownerId, startDate: start, endDate: end);
+
+            act.Should()
+                .Throw<ArgumentException>()
+                .WithMessage("*must be UTC*");
+        }
+
+        [Fact]
+        public void Ctor_ShouldThrow_WhenEndDateEarlierThanStartDate()
+        {
+            var start = DateTime.UtcNow;
+            var end = DateTime.UtcNow.AddDays(-1);
+
+            var act = () => new Project(_projectName, _projectDescription, _ownerId, startDate: start, endDate: end);
+
+            act.Should()
+                .Throw<ArgumentException>()
+                .WithMessage("*cannot be earlier*");
+        }
+
+        [Fact]
+        public void UpdateInfo_ShouldUpdateFields_AndTouchUpdatedIt()
+        {
+            var project = CreateValidProject();
+            var beforeUpdate = project.UpdatedAt;
+
+            var newStart = DateTime.UtcNow;
+            var newEnd = newStart.AddMonths(1);
+
+            var newName = "Updated Name";
+            var newDescription = "Updated Description";
+
+            project.UpdateInfo(newName, newDescription, newStart, newEnd);
+
+            project.Name.Should().Be(newName);
+            project.Description.Should().Be(newDescription);
+            project.StartDate.Should().Be(newStart);
+            project.EndDate.Should().Be(newEnd);
+
+            project.UpdatedAt.Should().BeOnOrAfter(beforeUpdate);
+        }
+
+        [Fact]
+        public void UpdateInfo_ShouldThrow_WhenProjectInactive()
+        {
+            var project = CreateValidProject();
+            project.Deactivate();
+
+            var newName = "Updated Name";
+            var newDescription = "Updated Description";
+
+            var act = () => project.UpdateInfo(newName, newDescription, null, null);
+
+            act.Should()
+                .Throw<InvalidOperationException>()
+                .WithMessage("*inactive*");
+        }
+
+        [Fact]
+        public void SetDates_ShouldSetDates_AndTouchUpdatedAt()
+        {
+            var project = CreateValidProject();
+            var beforeUpdate = project.UpdatedAt;
+
+            var newStart = DateTime.UtcNow;
+            var newEnd = newStart.AddMonths(1);
+
+            project.SetDates(newStart, newEnd);
+
+            project.StartDate.Should().Be(newStart);
+            project.EndDate.Should().Be(newEnd);
+            project.UpdatedAt.Should().BeOnOrAfter(beforeUpdate);
+        }
+
+        [Fact]
+        public void Deactivate_ShouldSetInactive_DeactivatedAt_AndTouchUpdatedAt()
+        {
+            var project = CreateValidProject();
+            var beforeUpdate = project.UpdatedAt;
+            var now = DateTime.UtcNow;
+            project.Deactivate();
+
+            project.IsActive.Should().BeFalse();
+            project.DeactivatedAt.Should().NotBeNull();
+            project.DeactivatedAt!.Value.Should().BeCloseTo(now, TimeSpan.FromSeconds(2));
+            project.UpdatedAt.Should().BeOnOrAfter(beforeUpdate);
+        }
+
+        [Fact]
+        public void Deactivate_Should_BeIdempotent()
+        {
+            var project = CreateValidProject();
+            project.Deactivate();
+
+            var deactivatedAt = project.DeactivatedAt;
+            var updatedAt = project.UpdatedAt;
+
+            project.Deactivate();
+
+            project.IsActive.Should().BeFalse();
+            project.DeactivatedAt.Should().Be(deactivatedAt);
+            project.UpdatedAt.Should().Be(updatedAt);
+        }
+
+        [Fact]
+        public void Activate_ShouldSetActive_ClearDeactivatedAt_AndTouchUpdatedAt()
+        {
+            var project = CreateValidProject();
+            project.Deactivate();
+
+            var beforeUpdate = project.UpdatedAt;
+
+            project.Activate();
+
+            project.IsActive.Should().BeTrue();
+            project.DeactivatedAt.Should().BeNull();
+            project.UpdatedAt.Should().BeOnOrAfter(beforeUpdate);
+        }
+
+        [Fact]
+        public void AddMember_ShouldAddMember_AndTouchUpdatedAt()
+        {
+            var project = CreateValidProject();
+            var beforeUpdate = project.UpdatedAt;
+            var newMemberId = "NewMember";
+
+            project.AddMember(newMemberId);
+
+            project.Members.Should().Contain(m => m.UserId == newMemberId);
+            project.UpdatedAt.Should().BeOnOrAfter(beforeUpdate);
+        }
+
+        [Fact]
+        public void AddMember_ShouldThrow_WhenMemberExistAndActive()
+        {
+            var project = CreateValidProject();
+            var newMemberId = "NewMember";
+
+            project.AddMember(newMemberId);
+
+            var act = () => project.AddMember(newMemberId);
+
+            act.Should()
+                .Throw<InvalidOperationException>()
+                .WithMessage("*active member*");
+        }
+
+        [Fact]
+        public void AddMember_ShouldRejoinMember_AndTouchUpdatedAt()
+        {
+            var project = CreateValidProject();
+            var newMemberId = "NewMember";
+
+            project.AddMember(newMemberId);
+            var latestUpdate = project.UpdatedAt;
+
+            var member = project.Members.First(m => m.UserId == newMemberId);
+
+            member.Should().NotBeNull();
+
+            member.Leave();
+            project.AddMember(newMemberId);
+
+            member.IsActive.Should().BeTrue();
+            project.UpdatedAt.Should().BeOnOrAfter(latestUpdate);
+        }
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData("")]
+        [InlineData("   ")]
+        public void AddMember_ShouldThrow_WhenUserIdIsNullOrEmpty(string userId)
+        {
+            var project = CreateValidProject();
+
+            var act = () => project.AddMember(userId);
+            
+            act.Should()
+                .Throw<ArgumentException>()
+                .WithMessage("*required*");
+        }
+
+        [Fact]
+        public void AddMember_ShouldThrow_WhenProjectInactive()
+        {
+            var project = CreateValidProject();
+            project.Deactivate();
+
+            var act = () => project.AddMember("AnotherUser");
+
+            act.Should()
+                .Throw<InvalidOperationException>()
+                .WithMessage("*inactive*");
+        }
+
+        [Fact]
+        public void ChangeMemberRole_ShouldChangeMemberRole_AndTouchUpdatedAt()
+        {
+            var project = CreateValidProject();
+            var newMemberId = "NewMember";
+
+            project.AddMember(newMemberId);
+            var latestUpdate = project.UpdatedAt;
+
+            project.ChangeMemberRole(newMemberId, ProjectRoles.Admin);
+
+            var member = project.Members.First(m => m.UserId == newMemberId);
+
+            member.Should().NotBeNull();
+            member.ProjectRole.Should().Be(ProjectRoles.Admin);
+            project.UpdatedAt.Should().BeOnOrAfter(latestUpdate);
+        }
+
+        [Fact]
+        public void ChangeMemberRole_ShouldThrow_WhenProjectInactive()
+        {
+            var project = CreateValidProject();
+            project.Deactivate();
+
+            var act = () => project.ChangeMemberRole("AnotherUser", ProjectRoles.Member);
+
+            act.Should()
+                .Throw<InvalidOperationException>()
+                .WithMessage("*inactive*");
+        }
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData("")]
+        [InlineData("   ")]
+        public void ChangeMemberRole_ShouldThrow_WhenRoleIsNullOrEmpty(string role)
+        {
+            var project = CreateValidProject();
+
+            var act = () => project.ChangeMemberRole(_ownerId, role);
+
+            act.Should()
+                .Throw<ArgumentException>()
+                .WithMessage("*required*");
+        }
+
+        [Fact]
+        public void ChangeMemberRole_ShouldThrow_WhenMemberDoesNotExist()
+        {
+            var project = CreateValidProject();
+
+            var act = () => project.ChangeMemberRole("AnotherUser", ProjectRoles.Admin);
+
+            act.Should()
+                .Throw<InvalidOperationException>()
+                .WithMessage("*not found*");
+        }
+
+        [Fact]
+        public void ChangeMemberRole_ShouldThrow_WhenMemberIsOwner()
+        {
+            var project = CreateValidProject();
+
+            var act = () => project.ChangeMemberRole(_ownerId, ProjectRoles.Admin);
+
+            act.Should()
+                .Throw<InvalidOperationException>()
+                .WithMessage("*Cannot change role*");
+        }
+
+        [Fact]
+        public void RemoveMember_ShouldRemoveMember_AndTouchUpdatedAt()
+        {
+            var project = CreateValidProject();
+            var newMemberId = "NewMember";
+
+            project.AddMember(newMemberId);
+            var latestUpdate = project.UpdatedAt;
+
+            project.RemoveMember(newMemberId);
+            var member = project.Members.First(m => m.UserId == newMemberId);
+
+            member.IsActive.Should().BeFalse();
+            project.UpdatedAt.Should().BeOnOrAfter(latestUpdate);
+        }
+
+        [Fact]
+        public void RemoveMember_ShouldThrow_WhenProjectInactive()
+        {
+            var project = CreateValidProject();
+            project.Deactivate();
+
+            var act = () => project.RemoveMember("AnotherUser");
+
+            act.Should()
+                .Throw<InvalidOperationException>()
+                .WithMessage("*inactive*");
+        }
+
+        [Fact]
+        public void RemoveMember_ShouldThrow_WhenMemberDoesNotExist()
+        {
+            var project = CreateValidProject();
+
+            var act = () => project.RemoveMember("AnotherUser");
+
+            act.Should()
+                .Throw<InvalidOperationException>()
+                .WithMessage("*not a member*");
+        }
+
+        [Fact]
+        public void RemoveMember_ShouldThrow_WhenMemberIsOwner()
+        {
+            var project = CreateValidProject();
+
+            var act = () => project.RemoveMember(_ownerId);
+
+            act.Should()
+                .Throw<InvalidOperationException>()
+                .WithMessage("*Cannot remove*");
+        }
+    }
+}
