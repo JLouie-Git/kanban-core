@@ -19,5 +19,20 @@ namespace KanbanCore.IntegrationTests.Helpers
 
             return new KanbanDbContext(options);
         }
+
+        public static AppDbContext CreateAppDbContext(string connectionString)
+        {
+            var options = new DbContextOptionsBuilder<AppDbContext>()
+                .UseNpgsql(connectionString, npgsql =>
+                {
+                    npgsql.MigrationsAssembly(typeof(AppDbContext).Assembly.FullName);
+                    npgsql.MigrationsHistoryTable("__EFMigrationHistory_Identity");
+                    npgsql.EnableRetryOnFailure();
+                })
+                .EnableSensitiveDataLogging()
+                .Options;
+
+            return new AppDbContext(options);
+        }
     }
 }

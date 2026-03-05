@@ -18,10 +18,15 @@ namespace KanbanCore.IntegrationTests.Smoke
         [Fact]
         public async Task Database_Should_BeMigrated()
         {
-            await using var db = DbContextFactory.CreateKanbanDbContext(_postgres.ConnectionString);
-            var pending = await db.Database.GetPendingMigrationsAsync();
+            await using var identity = DbContextFactory.CreateAppDbContext(_postgres.ConnectionString);
+            var pendingIdentity = await identity.Database.GetPendingMigrationsAsync();
 
-            pending.Should().BeEmpty();
+            pendingIdentity.Should().BeEmpty();
+
+            await using var kanban = DbContextFactory.CreateKanbanDbContext(_postgres.ConnectionString);
+            var pendingKanban = await kanban.Database.GetPendingMigrationsAsync();
+
+            pendingKanban.Should().BeEmpty();
         }
     }
 }

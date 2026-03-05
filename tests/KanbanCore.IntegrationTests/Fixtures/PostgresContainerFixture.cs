@@ -2,6 +2,7 @@
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Respawn;
+using Respawn.Graph;
 using Testcontainers.PostgreSql;
 
 namespace KanbanCore.IntegrationTests.Fixtures
@@ -10,6 +11,11 @@ namespace KanbanCore.IntegrationTests.Fixtures
     {
         private readonly PostgreSqlContainer _container;
         private Respawner? _respawner;
+        private readonly Table[] _tablesToIgnore =
+        {
+            new("public", "__EFMigrationHistory_Kanban"),
+            new("public", "__EFMigrationHistory_Identity")
+        };
 
         public string ConnectionString => _container.GetConnectionString();
 
@@ -30,9 +36,14 @@ namespace KanbanCore.IntegrationTests.Fixtures
         {
             await _container.StartAsync();
 
-            await using (var db = DbContextFactory.CreateKanbanDbContext(ConnectionString))
+            await using (var identity = DbContextFactory.CreateAppDbContext(ConnectionString))
             {
-                await db.Database.MigrateAsync();
+                await identity.Database.MigrateAsync();
+            }
+
+            await using (var kanban = DbContextFactory.CreateKanbanDbContext(ConnectionString))
+            {
+                await kanban.Database.MigrateAsync();
             }
 
             await using var conn = new NpgsqlConnection(ConnectionString);
@@ -42,7 +53,7 @@ namespace KanbanCore.IntegrationTests.Fixtures
             {
                 DbAdapter = DbAdapter.Postgres,
                 SchemasToInclude = ["public"],
-                TablesToIgnore = ["__EFMigrationHistory_Kanban"]
+                TablesToIgnore = _tablesToIgnore
             });
         }
 
