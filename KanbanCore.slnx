@@ -6,6 +6,7 @@
     <Project Path="src/KanbanCore.Infrastructure/KanbanCore.Infrastructure.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/KanbanCore.IntegrationTests/KanbanCore.IntegrationTests.csproj" Id="5c8f8cab-075c-4999-9afe-7c59dc53a38b" />
     <Project Path="tests/KanbanCore.Tests/KanbanCore.Tests.csproj" Id="c7b8786d-941e-4d1b-ab51-75d4605776b9" />
   </Folder>
 </Solution>
