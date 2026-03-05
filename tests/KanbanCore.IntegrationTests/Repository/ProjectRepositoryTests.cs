@@ -12,16 +12,24 @@ namespace KanbanCore.IntegrationTests.Repository
         public async Task Should_InsertAndLoadProject()
         {
             const string ownerId = "User-123";
-            await using var db = CreateDbContext();
+            Guid projectId;
 
-            var project = new Project("Test Project", "Test Description", ownerId);
-            db.Projects.Add(project);
-            await db.SaveChangesAsync();
+            await using (var db = CreateDbContext())
+            {
+                var project = new Project("Test Project", "Test Description", ownerId);
+                db.Projects.Add(project);
+                await db.SaveChangesAsync();
 
-            var loaded = await db.Projects.FindAsync(project.Id);
+                projectId = project.Id;
+            }
 
-            loaded.Should().NotBeNull();
-            loaded.OwnerUserId.Should().Be(ownerId);
+            await using (var verifyDb = CreateDbContext())
+            {
+                var loaded = await verifyDb.Projects.FindAsync(projectId);
+
+                loaded.Should().NotBeNull();
+                loaded.OwnerUserId.Should().Be(ownerId);
+            }
         }
     }
 }
