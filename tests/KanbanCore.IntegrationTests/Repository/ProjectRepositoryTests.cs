@@ -295,7 +295,7 @@ namespace KanbanCore.IntegrationTests.Repository
             project1.UpdateInfo("Updated in db1", _projectDescription, null, null);
             await repo1.SaveChangesAsync(CancellationToken.None);
 
-            repo2.SetOriginalXmin(project1, staleVersion);
+            repo2.SetOriginalXmin(project2, staleVersion);
             project2.UpdateInfo("Updated in db2", _projectDescription, null, null);
 
             var act = async () => await repo2.SaveChangesAsync(CancellationToken.None);
