@@ -7,7 +7,6 @@
         string? DisplayName,
         string? PhoneNumber,
         string? ConcurrencyStamp,
-        bool IsActive,
         DateTime CreatedAt,
         DateTime UpdatedAt
     );

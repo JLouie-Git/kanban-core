@@ -28,7 +28,6 @@ namespace KanbanCore.Infrastructure.Services
                 result.DisplayName,
                 result.PhoneNumber,
                 result.ConcurrencyStamp,
-                result.IsActive,
                 result.CreatedAt,
                 result.UpdatedAt
             );
