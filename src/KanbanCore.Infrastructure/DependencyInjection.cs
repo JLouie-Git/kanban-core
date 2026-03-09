@@ -47,6 +47,9 @@ namespace KanbanCore.Infrastructure
             // JWT service impl
             services.AddScoped<IJwtTokenService, JwtTokenService>();
 
+            // Identity related services
+            services.AddScoped<IUserProfileService, UserProfileService>();
+
             // Repository registration
             services.AddScoped<IProjectRepository, ProjectRepository>();
 

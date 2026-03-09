@@ -1,4 +1,5 @@
-﻿using KanbanCore.Application.Features.Projects.Create;
+﻿using KanbanCore.Application.Features.Me.GetMyProfile;
+using KanbanCore.Application.Features.Projects.Create;
 using KanbanCore.Application.Features.Projects.Deactivate;
 using KanbanCore.Application.Features.Projects.GetDetails;
 using KanbanCore.Application.Features.Projects.GetMine;
@@ -19,6 +20,7 @@ namespace KanbanCore.Application
             services.AddScoped<DeactivateProjectHandler>();
             services.AddScoped<ReactivateProjectHandler>();
 
+            services.AddScoped<GetMyProfileHandler>();
             return services;
         }
     }
