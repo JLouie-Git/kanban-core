@@ -13,15 +13,10 @@ namespace KanbanCore.Application.Features.Me.GetMyProfile
             _userProfileService = userProfileService;
         }
 
-        public async Task<GetMyProfileResponse> HandleAsync(CancellationToken ct)
+        public async Task<GetMyProfileResponse> HandleAsync()
         {
             var userId = _currentUser.UserId;
-            var profile = await _userProfileService.GetByIdAsync(userId, ct);
-
-            if (profile == null)
-                throw new InvalidOperationException("User not found.");
-
-            return profile;
+            return await _userProfileService.GetByIdAsync(userId);
         }
     }
 }

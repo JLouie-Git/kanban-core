@@ -1,25 +1,31 @@
 ﻿using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.Me.GetMyProfile;
+using KanbanCore.Application.Features.Me.Update;
 using KanbanCore.Infrastructure.Identity;
+using KanbanCore.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 
 namespace KanbanCore.Infrastructure.Services
 {
     public sealed class UserProfileService : IUserProfileService
     {
         private readonly UserManager<ApplicationUser> _userManager;
+        private readonly AppDbContext _dbContext;
 
-        public UserProfileService(UserManager<ApplicationUser> userManager)
+        public UserProfileService(UserManager<ApplicationUser> userManager, AppDbContext dbContext)
         {
             _userManager = userManager;
+            _dbContext = dbContext;
         }
 
-        public async Task<GetMyProfileResponse?> GetByIdAsync(string userId, CancellationToken ct)
+        public async Task<GetMyProfileResponse> GetByIdAsync(string userId)
         {
             var result = await _userManager.FindByIdAsync(userId);
 
             if (result == null)
-                return null;
+                throw new InvalidOperationException("User not found.");
 
             return new GetMyProfileResponse(
                 result.Email,
@@ -30,6 +36,59 @@ namespace KanbanCore.Infrastructure.Services
                 result.CreatedAt,
                 result.UpdatedAt
             );
+        }
+
+        public async Task UpdateProfileByIdAsync(UpdateMyProfileRequest request, string userId, CancellationToken ct)
+        {
+            var userProfile = await _userManager.FindByIdAsync(userId);
+
+            if (userProfile == null)
+                throw new ArgumentException("User not found.");
+
+            if (!userProfile.IsActive)
+                throw new UnauthorizedAccessException("Your account is deactivated and cannot perform this action.");
+
+            userProfile.SetDisplayName(request.DisplayName);
+
+            if (!string.Equals(userProfile.Email, request.Email, StringComparison.Ordinal)) {
+                userProfile.Email = request.Email;
+                userProfile.NormalizedEmail = _userManager.NormalizeEmail(request.Email);
+                userProfile.EmailConfirmed = false;
+            }
+
+            if (!string.Equals(userProfile.UserName, request.UserName, StringComparison.Ordinal)) {
+                userProfile.UserName = request.UserName;
+                userProfile.NormalizedUserName = _userManager.NormalizeName(request.UserName);
+            }
+
+            if (!string.Equals(userProfile.PhoneNumber, request.PhoneNumber, StringComparison.Ordinal)) {
+                userProfile.PhoneNumber = request.PhoneNumber;
+                userProfile.PhoneNumberConfirmed = false;
+            }
+
+            _dbContext.Entry(userProfile)
+                .Property(x => x.ConcurrencyStamp).OriginalValue = request.ConcurrencyStamp;
+
+            // Set new concurrency stamp
+            userProfile.ConcurrencyStamp = await _userManager.GenerateConcurrencyStampAsync(userProfile);
+
+            try {
+                await _dbContext.SaveChangesAsync(ct);
+            } catch (DbUpdateConcurrencyException) {
+                throw new ConcurrencyException("User was modified by another request.");
+            }
+        }
+
+        public async Task<bool> UsernameExist(string userId, string username, CancellationToken ct)
+        {
+            var normalizedUsername = _userManager.NormalizeName(username);
+            return await _dbContext.Users.AnyAsync(x => x.NormalizedUserName == normalizedUsername && x.Id != userId, ct);
+        }
+
+        public async Task<bool> EmailExist(string userId, string email, CancellationToken ct)
+        {
+            var normalizedEmail = _userManager.NormalizeEmail(email);
+            return await _dbContext.Users.AnyAsync(x => x.NormalizedEmail == normalizedEmail && x.Id != userId, ct);
         }
     }
 }

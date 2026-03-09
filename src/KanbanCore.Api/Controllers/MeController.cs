@@ -1,4 +1,5 @@
 ﻿using KanbanCore.Application.Features.Me.GetMyProfile;
+using KanbanCore.Application.Features.Me.Update;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -11,12 +12,20 @@ namespace KanbanCore.Api.Controllers
     {
         [HttpGet]
         public async Task<ActionResult<GetMyProfileResponse>> Get(
-            [FromServices] GetMyProfileHandler handler,
-            CancellationToken ct)
+            [FromServices] GetMyProfileHandler handler)
         {
-            var result = await handler.HandleAsync(ct);
+            var result = await handler.HandleAsync();
             return Ok(result);
         }
-        
+
+        [HttpPut]
+        public async Task<IActionResult> Update(
+            [FromServices] UpdateMyProfileHandler handler,
+            [FromBody] UpdateMyProfileRequest request,
+            CancellationToken ct)
+        {
+            await handler.HandleAsync(request, ct);
+            return NoContent();
+        }
     }
 }

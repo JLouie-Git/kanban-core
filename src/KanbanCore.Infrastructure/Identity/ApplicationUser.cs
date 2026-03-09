@@ -17,7 +17,7 @@ namespace KanbanCore.Infrastructure.Identity
         public void SetDisplayName(string displayName)
         {
             if (string.IsNullOrWhiteSpace(displayName))
-                throw new ArgumentException("Dusplay name cannot be empty", nameof(displayName));
+                throw new ArgumentException("Display name is required", nameof(displayName));
 
             if (displayName.Length > DisplayNameMaxLength)
                 throw new ArgumentException($"Display name must not exceed {DisplayNameMaxLength} characters.", nameof(displayName));
