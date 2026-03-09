@@ -22,7 +22,6 @@ namespace KanbanCore.Infrastructure.Services
                 return null;
 
             return new GetMyProfileResponse(
-                result.Id,
                 result.Email,
                 result.UserName,
                 result.DisplayName,
