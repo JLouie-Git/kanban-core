@@ -73,9 +73,10 @@ namespace KanbanCore.Api.Controllers
 
             ApplicationUser? user;
 
-            user = await _userManager.FindByNameAsync(identifier);
-            if (user == null)
+            if (identifier.Contains('@'))
                 user = await _userManager.FindByEmailAsync(identifier);
+            else
+                user = await _userManager.FindByNameAsync(identifier);
 
             if (user == null)
                 return Unauthorized("Invalid credentials.");

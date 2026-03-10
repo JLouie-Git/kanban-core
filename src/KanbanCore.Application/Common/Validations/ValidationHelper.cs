@@ -44,7 +44,7 @@ namespace KanbanCore.Application.Common.Validations
             if (userName.Length < 3 || userName.Length > 32)
                 return false;
 
-            if (!Regex.IsMatch(userName, @"^[a-zA-Z0-9\-._@+]+$"))
+            if (!Regex.IsMatch(userName, @"^[a-zA-Z0-9\-._]+$"))
                 return false;
 
             return true;
