@@ -12,10 +12,15 @@ namespace KanbanCore.Infrastructure.Identity.Configurations
                 .IsRequired(false);
 
             builder.Property(x => x.IsActive)
+                .HasDefaultValue(true)
                 .IsRequired();
 
-            builder.Property(x => x.CreatedAt).IsRequired();
-            builder.Property(x => x.UpdatedAt).IsRequired();
+            builder.Property(x => x.CreatedAt)
+                .HasDefaultValueSql("NOW()")
+                .IsRequired();
+            builder.Property(x => x.UpdatedAt)
+                .HasDefaultValueSql("NOW()")
+                .IsRequired();
 
             builder.Property(x => x.DeactivatedAt);
         }

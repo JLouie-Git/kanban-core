@@ -27,7 +27,8 @@ namespace KanbanCore.Infrastructure.Persistence.Migrations.IdentityDb
             migrationBuilder.AddColumn<string>(
                 name: "DisplayName",
                 table: "AspNetUsers",
-                type: "text",
+                type: "character varying(50)",
+                maxLength: 50,
                 nullable: true);
 
             migrationBuilder.AddColumn<bool>(
@@ -35,7 +36,7 @@ namespace KanbanCore.Infrastructure.Persistence.Migrations.IdentityDb
                 table: "AspNetUsers",
                 type: "boolean",
                 nullable: false,
-                defaultValue: false);
+                defaultValue: true);
 
             migrationBuilder.AddColumn<DateTime>(
                 name: "UpdatedAt",

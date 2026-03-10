@@ -12,8 +12,11 @@ namespace KanbanCore.Infrastructure.Persistence
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
-            modelBuilder.ApplyConfigurationsFromAssembly(typeof(KanbanDbContext).Assembly);
             base.OnModelCreating(modelBuilder);
+
+            modelBuilder.ApplyConfigurationsFromAssembly(
+                typeof(KanbanDbContext).Assembly, 
+                t => t.Namespace == "KanbanCore.Infrastructure.Persistence.Configurations");
         }
     }
 }
