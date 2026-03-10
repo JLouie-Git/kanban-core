@@ -106,8 +106,12 @@ namespace KanbanCore.Infrastructure.Services
             if (!userProfile.IsActive)
                 throw new UnauthorizedAccessException("Your account is deactivated and cannot perform this action.");
 
-            var verify = _userManager.PasswordHasher.VerifyHashedPassword(userProfile, userProfile.PasswordHash!, request.NewPassword);
-            if (verify != PasswordVerificationResult.Failed)
+            var verifyCurrentPassword = await _userManager.CheckPasswordAsync(userProfile, request.CurrentPassword);
+            if (!verifyCurrentPassword)
+                throw new ArgumentException("Current password is incorrect");
+
+            var verifyNewPassword = _userManager.PasswordHasher.VerifyHashedPassword(userProfile, userProfile.PasswordHash!, request.NewPassword);
+            if (verifyNewPassword != PasswordVerificationResult.Failed)
                 throw new ArgumentException("New password must be different from the current password.");
 
             var result = await _userManager.ChangePasswordAsync(userProfile, request.CurrentPassword, request.NewPassword);
