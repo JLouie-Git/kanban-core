@@ -7,6 +7,7 @@ using KanbanCore.Infrastructure.Identity;
 using KanbanCore.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace KanbanCore.Infrastructure.Services
 {
@@ -77,6 +78,9 @@ namespace KanbanCore.Infrastructure.Services
                 await _dbContext.SaveChangesAsync(ct);
             } catch (DbUpdateConcurrencyException) {
                 throw new ConcurrencyException("User was modified by another request.");
+            } catch (DbUpdateException ex) 
+                when (ex.InnerException is PostgresException pgEx && pgEx.SqlState == PostgresErrorCodes.UniqueViolation) {
+                throw new ConflictException("Username is already taken.");
             }
         }
 
