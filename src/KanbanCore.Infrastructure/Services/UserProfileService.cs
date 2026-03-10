@@ -80,7 +80,11 @@ namespace KanbanCore.Infrastructure.Services
                 throw new ConcurrencyException("User was modified by another request.");
             } catch (DbUpdateException ex) 
                 when (ex.InnerException is PostgresException pgEx && pgEx.SqlState == PostgresErrorCodes.UniqueViolation) {
-                throw new ConflictException("Username is already taken.");
+                throw pgEx.ConstraintName switch {
+                    "UserNameIndex" => new ConflictException("Username is already taken."),
+                    "EmailIndex" => new ConflictException("Email is already taken."),
+                    _ => new ConflictException("A unique value is already in use.")
+                };
             }
         }
 
