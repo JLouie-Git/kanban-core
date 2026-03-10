@@ -1,5 +1,6 @@
 ﻿using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
+using KanbanCore.Application.Features.Me.ChangePassword;
 using KanbanCore.Application.Features.Me.GetMyProfile;
 using KanbanCore.Application.Features.Me.Update;
 using KanbanCore.Infrastructure.Identity;
@@ -89,6 +90,25 @@ namespace KanbanCore.Infrastructure.Services
         {
             var normalizedEmail = _userManager.NormalizeEmail(email);
             return await _dbContext.Users.AnyAsync(x => x.NormalizedEmail == normalizedEmail && x.Id != userId, ct);
+        }
+
+        public async Task ChangeMyPassword(ChangeMyPasswordRequest request, string userId)
+        {
+            var userProfile = await _userManager.FindByIdAsync(userId);
+
+            if (userProfile == null)
+                throw new ArgumentException("User not found.");
+
+            if (!userProfile.IsActive)
+                throw new UnauthorizedAccessException("Your account is deactivated and cannot perform this action.");
+
+            var verify = _userManager.PasswordHasher.VerifyHashedPassword(userProfile, userProfile.PasswordHash!, request.NewPassword);
+            if (verify != PasswordVerificationResult.Failed)
+                throw new ArgumentException("New password must be different from the current password.");
+
+            var result = await _userManager.ChangePasswordAsync(userProfile, request.CurrentPassword, request.NewPassword);
+            if (!result.Succeeded)
+                throw new InvalidOperationException(string.Join(", ", result.Errors.Select(e => e.Description)));
         }
     }
 }

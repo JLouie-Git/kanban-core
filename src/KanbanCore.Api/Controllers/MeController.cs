@@ -1,4 +1,5 @@
-﻿using KanbanCore.Application.Features.Me.GetMyProfile;
+﻿using KanbanCore.Application.Features.Me.ChangePassword;
+using KanbanCore.Application.Features.Me.GetMyProfile;
 using KanbanCore.Application.Features.Me.Update;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -25,6 +26,15 @@ namespace KanbanCore.Api.Controllers
             CancellationToken ct)
         {
             await handler.HandleAsync(request, ct);
+            return NoContent();
+        }
+
+        [HttpPost("change-password")]
+        public async Task<IActionResult> ChangePassword(
+            [FromServices] ChangeMyPasswordHandler handler,
+            [FromBody] ChangeMyPasswordRequest request)
+        {
+            await handler.HandleAsync(request);
             return NoContent();
         }
     }
