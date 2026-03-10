@@ -84,6 +84,9 @@ namespace KanbanCore.Api.Controllers
             if (!ok)
                 return Unauthorized("Invalid credentials.");
 
+            if (!user.IsActive)
+                return Unauthorized("Your account is deactivated and cannot perform this action.");
+
             var roles = await _userManager.GetRolesAsync(user);
             var token = await _jwt.CreateTokenAsync(user.Id, user.Email!, user.UserName!, roles);
 
