@@ -28,8 +28,8 @@ namespace KanbanCore.Infrastructure.Persistence.Migrations.IdentityDb
                 )
                 UPDATE "AspNetUsers" AS u
                 SET
-                    "Email" = NULL,
-                    "NormalizedEmail" = null
+                    "Email" = u."Id" || '@email.invalid',
+                    "NormalizedEmail" = UPPER(u."Id" || '@email.invalid')
                 FROM duplicates AS d
                 WHERE u."Id" = d."Id"
                 AND d.rn > 1;
