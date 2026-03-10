@@ -76,7 +76,7 @@ namespace KanbanCore.Tests.Application.Projects
             var request = new CreateProjectRequest(_projectName, _projectDescription);
             Func<Task> act = () => _handler.HandleAsync(request, CancellationToken.None);
 
-            await act.Should().ThrowAsync<DuplicateProjectNameException>()
+            await act.Should().ThrowAsync<ConflictException>()
                 .WithMessage("*exists*");
 
             _repository.Verify(x => x.AddAsync(It.IsAny<Project>(), It.IsAny<CancellationToken>()), Times.Never);

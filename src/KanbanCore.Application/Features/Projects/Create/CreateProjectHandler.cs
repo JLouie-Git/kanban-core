@@ -31,7 +31,7 @@ namespace KanbanCore.Application.Features.Projects.Create
             // Prevent duplicate project names per owner
             var exists = await _repository.ProjectNameExistsForOwnerAsync(ownerId, name, ct);
             if (exists)
-                throw new DuplicateProjectNameException("Project name already exists.");
+                throw new ConflictException("Project name already exists.");
 
             var project = new Project(name, description, ownerId);
 
