@@ -14,6 +14,27 @@ namespace KanbanCore.Infrastructure.Persistence.Migrations.IdentityDb
                 name: "EmailIndex",
                 table: "AspNetUsers");
 
+            migrationBuilder.Sql("""
+                WITH duplicates AS (
+                    SELECT
+                        "Id",
+                        "NormalizedEmail",
+                        ROW_NUMBER() OVER (
+                            PARTITION BY "NormalizedEmail"
+                            ORDER BY "CreatedAt", "Id"
+                        ) AS rn
+                    FROM "AspNetUsers"
+                    WHERE "NormalizedEmail" IS NOT NULL
+                )
+                UPDATE "AspNetUsers" AS u
+                SET
+                    "Email" = NULL,
+                    "NormalizedEmail" = null
+                FROM duplicates AS d
+                WHERE u."Id" = d."Id"
+                AND d.rn > 1;
+             """);
+
             migrationBuilder.CreateIndex(
                 name: "EmailIndex",
                 table: "AspNetUsers",
