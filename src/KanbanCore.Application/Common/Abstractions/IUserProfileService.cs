@@ -10,10 +10,8 @@ namespace KanbanCore.Application.Common.Abstractions
 
         Task UpdateProfileByIdAsync(UpdateMyProfileRequest request, string userId, CancellationToken ct);
 
-        Task<bool> UsernameExist(string userId, string username, CancellationToken ct);
+        Task ChangeMyPasswordAsync(ChangeMyPasswordRequest request, string userId);
 
-        Task<bool> EmailExist(string userId, string email, CancellationToken ct);
-
-        Task ChangeMyPassword(ChangeMyPasswordRequest request, string userId);
+        Task<IList<string>> GetUserRolesAsync(string userId);
     }
 }

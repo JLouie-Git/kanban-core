@@ -1,4 +1,6 @@
-﻿using KanbanCore.Application.Features.Me.ChangePassword;
+﻿using KanbanCore.Application.Features.Auth.Login;
+using KanbanCore.Application.Features.Auth.Register;
+using KanbanCore.Application.Features.Me.ChangePassword;
 using KanbanCore.Application.Features.Me.GetMyProfile;
 using KanbanCore.Application.Features.Me.Update;
 using KanbanCore.Application.Features.Projects.Create;
@@ -25,6 +27,9 @@ namespace KanbanCore.Application
             services.AddScoped<GetMyProfileHandler>();
             services.AddScoped<UpdateMyProfileHandler>();
             services.AddScoped<ChangeMyPasswordHandler>();
+
+            services.AddScoped<RegisterHandler>();
+            services.AddScoped<LoginHandler>();
             return services;
         }
     }

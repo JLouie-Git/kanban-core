@@ -88,19 +88,7 @@ namespace KanbanCore.Infrastructure.Services
             }
         }
 
-        public async Task<bool> UsernameExist(string userId, string username, CancellationToken ct)
-        {
-            var normalizedUsername = _userManager.NormalizeName(username);
-            return await _dbContext.Users.AnyAsync(x => x.NormalizedUserName == normalizedUsername && x.Id != userId, ct);
-        }
-
-        public async Task<bool> EmailExist(string userId, string email, CancellationToken ct)
-        {
-            var normalizedEmail = _userManager.NormalizeEmail(email);
-            return await _dbContext.Users.AnyAsync(x => x.NormalizedEmail == normalizedEmail && x.Id != userId, ct);
-        }
-
-        public async Task ChangeMyPassword(ChangeMyPasswordRequest request, string userId)
+        public async Task ChangeMyPasswordAsync(ChangeMyPasswordRequest request, string userId)
         {
             var userProfile = await _userManager.FindByIdAsync(userId);
 
@@ -121,6 +109,15 @@ namespace KanbanCore.Infrastructure.Services
             var result = await _userManager.ChangePasswordAsync(userProfile, request.CurrentPassword, request.NewPassword);
             if (!result.Succeeded)
                 throw new InvalidOperationException(string.Join(", ", result.Errors.Select(e => e.Description)));
+        }
+
+        public async Task<IList<string>> GetUserRolesAsync(string userId)
+        {
+            var userProfile = await _userManager.FindByIdAsync(userId);
+            if (userProfile is null)
+                throw new ArgumentException("User not found.");
+
+            return await _userManager.GetRolesAsync(userProfile);
         }
     }
 }
