@@ -47,14 +47,6 @@ namespace KanbanCore.Application.Features.Me.Update
             if (!ValidationHelper.IsValidPhoneNumber(cleanedRequest.PhoneNumber))
                 throw new ArgumentException("Invalid phone number.");
 
-            var emailExist = await _userProfileService.EmailExist(userId, cleanedRequest.Email, ct);
-            if (emailExist)
-                throw new ConflictException("Email is already taken.");
-
-            var usernameExist = await _userProfileService.UsernameExist(userId, cleanedRequest.UserName, ct);
-            if (usernameExist)
-                throw new ConflictException("Username is already taken.");
-
             await _userProfileService.UpdateProfileByIdAsync(cleanedRequest, userId, ct);
         }
     }

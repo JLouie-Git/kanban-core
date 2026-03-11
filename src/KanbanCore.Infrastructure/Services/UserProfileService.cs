@@ -88,18 +88,6 @@ namespace KanbanCore.Infrastructure.Services
             }
         }
 
-        public async Task<bool> UsernameExist(string userId, string username, CancellationToken ct)
-        {
-            var normalizedUsername = _userManager.NormalizeName(username);
-            return await _dbContext.Users.AnyAsync(x => x.NormalizedUserName == normalizedUsername && x.Id != userId, ct);
-        }
-
-        public async Task<bool> EmailExist(string userId, string email, CancellationToken ct)
-        {
-            var normalizedEmail = _userManager.NormalizeEmail(email);
-            return await _dbContext.Users.AnyAsync(x => x.NormalizedEmail == normalizedEmail && x.Id != userId, ct);
-        }
-
         public async Task ChangeMyPassword(ChangeMyPasswordRequest request, string userId)
         {
             var userProfile = await _userManager.FindByIdAsync(userId);
