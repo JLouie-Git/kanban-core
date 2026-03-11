@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace KanbanCore.Infrastructure.Persistence.Migrations.KanbanDb
 {
     [DbContext(typeof(KanbanDbContext))]
-    [Migration("20260225200221_AddProjectDeactivate")]
-    partial class AddProjectDeactivate
+    [Migration("20260311041424_InitialKanban")]
+    partial class InitialKanban
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -55,8 +55,7 @@ namespace KanbanCore.Infrastructure.Persistence.Migrations.KanbanDb
 
                     b.Property<string>("OwnerUserId")
                         .IsRequired()
-                        .HasMaxLength(512)
-                        .HasColumnType("character varying(512)");
+                        .HasColumnType("text");
 
                     b.Property<DateTime?>("StartDate")
                         .HasColumnType("timestamp with time zone");

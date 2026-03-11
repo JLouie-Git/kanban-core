@@ -16,18 +16,14 @@ namespace KanbanCore.Infrastructure.Identity.Configurations
                 .IsRequired();
 
             builder.Property(x => x.CreatedAt)
-                .HasDefaultValueSql("NOW()")
                 .IsRequired();
             builder.Property(x => x.UpdatedAt)
-                .HasDefaultValueSql("NOW()")
                 .IsRequired();
 
             builder.Property(x => x.DeactivatedAt);
 
             builder.HasIndex(x => x.NormalizedEmail)
-                .IsUnique()
-                .HasDatabaseName("EmailIndex")
-                .HasFilter("\"NormalizedEmail\" IS NOT NULL");
+                .IsUnique();
         }
     }
 }
