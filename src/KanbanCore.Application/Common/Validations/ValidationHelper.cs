@@ -10,13 +10,16 @@ namespace KanbanCore.Application.Common.Validations
             if (string.IsNullOrWhiteSpace(phone))
                 return false;
 
-            // Only allow digits, +, space, dash
-            if (!Regex.IsMatch(phone, @"^[0-9+\-\s]+$"))
+            if (!Regex.IsMatch(phone, @"^\+?[0-9\s-]+$"))
                 return false;
 
-            // Count digits only
-            var digitCount = phone.Count(char.IsDigit);
+            if (phone.Count(c => c == '+') > 1)
+                return false;
 
+            if (phone.Contains('+') && !phone.StartsWith('+'))
+                return false;
+
+            var digitCount = phone.Count(char.IsDigit);
             return digitCount >= 7 && digitCount <= 15;
         }
 
