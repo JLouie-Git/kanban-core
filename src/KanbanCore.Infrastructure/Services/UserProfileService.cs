@@ -90,7 +90,7 @@ namespace KanbanCore.Infrastructure.Services
             }
         }
 
-        public async Task ChangeMyPassword(ChangeMyPasswordRequest request, string userId)
+        public async Task ChangeMyPasswordAsync(ChangeMyPasswordRequest request, string userId)
         {
             var userProfile = await _userManager.FindByIdAsync(userId);
 
@@ -111,6 +111,15 @@ namespace KanbanCore.Infrastructure.Services
             var result = await _userManager.ChangePasswordAsync(userProfile, request.CurrentPassword, request.NewPassword);
             if (!result.Succeeded)
                 throw new InvalidOperationException(string.Join(", ", result.Errors.Select(e => e.Description)));
+        }
+
+        public async Task<IList<string>> GetUserRolesAsync(string userId)
+        {
+            var userProfile = await _userManager.FindByIdAsync(userId);
+            if (userProfile is null)
+                throw new ArgumentException("User not found.");
+
+            return await _userManager.GetRolesAsync(userProfile);
         }
     }
 }

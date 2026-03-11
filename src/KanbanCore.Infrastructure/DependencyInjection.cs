@@ -50,6 +50,7 @@ namespace KanbanCore.Infrastructure
 
             // Identity related services
             services.AddScoped<IUserProfileService, UserProfileService>();
+            services.AddScoped<IAuthService, AuthService>();
 
             // Repository registration
             services.AddScoped<IProjectRepository, ProjectRepository>();

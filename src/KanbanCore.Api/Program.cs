@@ -115,6 +115,7 @@ public partial class Program
                     UnauthorizedAccessException => StatusCodes.Status403Forbidden,
                     ConcurrencyException => StatusCodes.Status409Conflict,
                     ConflictException => StatusCodes.Status409Conflict,
+                    InvalidInputException => StatusCodes.Status400BadRequest,
                     _ => StatusCodes.Status500InternalServerError
                 };
 

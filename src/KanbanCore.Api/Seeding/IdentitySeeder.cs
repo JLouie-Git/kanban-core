@@ -1,4 +1,5 @@
 ﻿using KanbanCore.Infrastructure.Identity;
+using KanbanCore.Infrastructure.Identity.Constants;
 using Microsoft.AspNetCore.Identity;
 
 namespace KanbanCore.Api.Seeding
@@ -12,7 +13,12 @@ namespace KanbanCore.Api.Seeding
             var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
 
             // Roles
-            string[] roles = ["Admin", "Manager", "User"];
+            string[] roles = [
+                ApplicationUserRoles.Admin, 
+                ApplicationUserRoles.Manager, 
+                ApplicationUserRoles.User
+            ];
+
             foreach (var role in roles)
             {
                 if (!await roleManager.RoleExistsAsync(role))
