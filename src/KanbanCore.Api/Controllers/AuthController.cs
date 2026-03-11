@@ -28,10 +28,10 @@ namespace KanbanCore.Api.Controllers
         public async Task<IActionResult> Register(RegisterRequest request)
         {
             if (!ValidationHelper.IsValidEmail(request.Email))
-                return Problem("Invalid Email");
+                return ValidationProblem("Invalid Email");
 
             if (!ValidationHelper.IsValidUsername(request.Username))
-                return Problem("Invalid Username");
+                return ValidationProblem("Invalid Username");
 
             var email = request.Email.Trim();
             var username = request.Username.Trim();
@@ -67,7 +67,7 @@ namespace KanbanCore.Api.Controllers
         public async Task<IActionResult> Login(LoginRequest req)
         {
             if (string.IsNullOrWhiteSpace(req.Identifier))
-                return Problem("Invalid login");
+                return ValidationProblem("Invalid login");
 
             var identifier = req.Identifier.Trim();
 
