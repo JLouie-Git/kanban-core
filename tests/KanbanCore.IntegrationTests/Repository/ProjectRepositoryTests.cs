@@ -19,7 +19,7 @@ namespace KanbanCore.IntegrationTests.Repository
         {
             Guid projectId;
 
-            await using (var db = CreateDbContext())
+            await using (var db = CreateKanbanDbContext())
             {
                 var repository = new ProjectRepository(db);
                 var project = new Project(_projectName, _projectDescription, _userId);
@@ -30,7 +30,7 @@ namespace KanbanCore.IntegrationTests.Repository
                 projectId = project.Id;
             }
 
-            await using (var verifyDb = CreateDbContext())
+            await using (var verifyDb = CreateKanbanDbContext())
             {
                 var loaded = await verifyDb.Projects.FindAsync(projectId);
 
@@ -44,13 +44,13 @@ namespace KanbanCore.IntegrationTests.Repository
         [Fact]
         public async Task ProjectNameExistsForOwnerAsync_Should_ReturnTrue_WhenNameExistsForOwner() 
         {
-            await using (var db = CreateDbContext())
+            await using (var db = CreateKanbanDbContext())
             {
                 db.Projects.Add(new Project(_projectName, _projectDescription, _userId));
                 await db.SaveChangesAsync();
             }
 
-            await using (var verifyDb = CreateDbContext())
+            await using (var verifyDb = CreateKanbanDbContext())
             {
                 var repository = new ProjectRepository(verifyDb);
                 var exists = await repository.ProjectNameExistsForOwnerAsync(_userId, _projectName, CancellationToken.None);
@@ -63,13 +63,13 @@ namespace KanbanCore.IntegrationTests.Repository
 
         public async Task ProjectNameExistsForOwnerAsync_Should_ReturnFalse_WhenNameExistForDifferentOwner()
         {
-            await using (var db = CreateDbContext())
+            await using (var db = CreateKanbanDbContext())
             {
                 db.Projects.Add(new Project(_projectName, _projectDescription, _userId));
                 await db.SaveChangesAsync();
             }
 
-            await using (var verifyDb = CreateDbContext())
+            await using (var verifyDb = CreateKanbanDbContext())
             {
                 var repository = new ProjectRepository(verifyDb);
                 var exists = await repository.ProjectNameExistsForOwnerAsync("Other-User", _projectName, CancellationToken.None);
@@ -83,7 +83,7 @@ namespace KanbanCore.IntegrationTests.Repository
         {
             Guid excludedProjectId;
 
-            await using (var db = CreateDbContext())
+            await using (var db = CreateKanbanDbContext())
             {
                 var p1 = new Project("Project 1", "Description 1", _userId);
                 var p2 = new Project("Project 2", "Description 2", "Other-User");
@@ -100,7 +100,7 @@ namespace KanbanCore.IntegrationTests.Repository
                 excludedProjectId = p3.Id;
             }
 
-            await using (var verifyDb = CreateDbContext())
+            await using (var verifyDb = CreateKanbanDbContext())
             {
                 var repository = new ProjectRepository(verifyDb);
 
@@ -117,7 +117,7 @@ namespace KanbanCore.IntegrationTests.Repository
         {
             Guid projectId;
 
-            await using (var db = CreateDbContext())
+            await using (var db = CreateKanbanDbContext())
             {
                 var p = new Project(_projectName, _projectDescription, _userId);
 
@@ -128,7 +128,7 @@ namespace KanbanCore.IntegrationTests.Repository
                 projectId = p.Id;
             }
 
-            await using (var verifyDb = CreateDbContext())
+            await using (var verifyDb = CreateKanbanDbContext())
             {
                 var repository = new ProjectRepository(verifyDb);
 
@@ -144,7 +144,7 @@ namespace KanbanCore.IntegrationTests.Repository
         {
             Guid projectId;
 
-            await using (var db = CreateDbContext())
+            await using (var db = CreateKanbanDbContext())
             {
                 var p = new Project(_projectName, _projectDescription, _userId);
                 p.AddMember("Other-User");
@@ -155,7 +155,7 @@ namespace KanbanCore.IntegrationTests.Repository
                 projectId = p.Id;
             }
 
-            await using (var verifyDb = CreateDbContext())
+            await using (var verifyDb = CreateKanbanDbContext())
             {
                 var repository = new ProjectRepository(verifyDb);
 
@@ -172,7 +172,7 @@ namespace KanbanCore.IntegrationTests.Repository
         {
             Guid projectId;
 
-            await using (var db = CreateDbContext())
+            await using (var db = CreateKanbanDbContext())
             {
                 var p = new Project(_projectName, _projectDescription, _userId);
                 db.Projects.Add(p);
@@ -182,7 +182,7 @@ namespace KanbanCore.IntegrationTests.Repository
                 projectId = p.Id;
             }
 
-            await using (var verifyDb = CreateDbContext())
+            await using (var verifyDb = CreateKanbanDbContext())
             {
                 var repository = new ProjectRepository(verifyDb);
 
@@ -196,7 +196,7 @@ namespace KanbanCore.IntegrationTests.Repository
         {
             Guid projectId;
 
-            await using (var db = CreateDbContext())
+            await using (var db = CreateKanbanDbContext())
             {
                 var p = new Project(_projectName, _projectDescription, _userId);
 
@@ -207,7 +207,7 @@ namespace KanbanCore.IntegrationTests.Repository
                 projectId = p.Id;
             }
 
-            await using (var verifyDb = CreateDbContext())
+            await using (var verifyDb = CreateKanbanDbContext())
             {
                 var repository = new ProjectRepository(verifyDb);
 
@@ -223,7 +223,7 @@ namespace KanbanCore.IntegrationTests.Repository
         {
             Guid projectId;
 
-            await using (var db = CreateDbContext())
+            await using (var db = CreateKanbanDbContext())
             {
                 var p = new Project(_projectName, _projectDescription, _userId);
                 p.AddMember("Other-User");
@@ -234,7 +234,7 @@ namespace KanbanCore.IntegrationTests.Repository
                 projectId = p.Id;
             }
 
-            await using (var verifyDb = CreateDbContext())
+            await using (var verifyDb = CreateKanbanDbContext())
             {
                 var repository = new ProjectRepository(verifyDb);
 
@@ -246,13 +246,13 @@ namespace KanbanCore.IntegrationTests.Repository
         [Fact]
         public async Task SaveChangesAsync_Should_Throw_Exception_WhenNameExistForOwner()
         {
-            await using (var db = CreateDbContext())
+            await using (var db = CreateKanbanDbContext())
             {
                 db.Projects.Add(new Project(_projectName, _projectDescription, _userId));
                 await db.SaveChangesAsync();
             }
 
-            await using (var verifyDb = CreateDbContext())
+            await using (var verifyDb = CreateKanbanDbContext())
             {
                 var repository = new ProjectRepository(verifyDb);
                 await repository.AddAsync(new Project(_projectName, "Other Description", _userId), CancellationToken.None);
@@ -269,7 +269,7 @@ namespace KanbanCore.IntegrationTests.Repository
         {
             Guid projectId;
 
-            await using (var seedDb = CreateDbContext())
+            await using (var seedDb = CreateKanbanDbContext())
             {
                 var project = new Project(_projectName, _projectDescription, _userId);
                 seedDb.Projects.Add(project);
@@ -278,8 +278,8 @@ namespace KanbanCore.IntegrationTests.Repository
                 projectId = project.Id;
             }
 
-            await using var db1 = CreateDbContext();
-            await using var db2 = CreateDbContext();
+            await using var db1 = CreateKanbanDbContext();
+            await using var db2 = CreateKanbanDbContext();
 
             var repo1 = new ProjectRepository(db1);
             var repo2 = new ProjectRepository(db2);
