@@ -23,7 +23,7 @@ namespace KanbanCore.Api.Seeding
             // Subject to change (for later)
             var adminUsername = "Administrator";
             var adminEmail = "admin@local.test";
-            var admin = await userManager.FindByEmailAsync(adminEmail) ?? await userManager.FindByNameAsync(adminUsername);
+            var admin = await userManager.FindByEmailAsync(adminEmail);
 
             if (admin is null)
             {
