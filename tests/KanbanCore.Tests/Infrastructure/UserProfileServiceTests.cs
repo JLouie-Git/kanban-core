@@ -93,7 +93,7 @@ namespace KanbanCore.Tests.Infrastructure
             var service = new UserProfileService(userManagerMock.Object, dbContext);
 
             var act = async () => await service.GetByIdAsync("missing-user");
-            await act.Should().ThrowAsync<InvalidOperationException>()
+            await act.Should().ThrowAsync<NotFoundException>()
                 .WithMessage("*not found*");
         }
 
@@ -117,7 +117,7 @@ namespace KanbanCore.Tests.Infrastructure
             );
 
             var act = async () => await service.UpdateProfileByIdAsync(request, "missing-user", CancellationToken.None);
-            await act.Should().ThrowAsync<ArgumentException>()
+            await act.Should().ThrowAsync<NotFoundException>()
                 .WithMessage("*not found*");
         }
 
@@ -406,7 +406,7 @@ namespace KanbanCore.Tests.Infrastructure
             );
 
             var act = async () => await service.ChangeMyPassword(request, "missing-user");
-            await act.Should().ThrowAsync<ArgumentException>()
+            await act.Should().ThrowAsync<NotFoundException>()
                 .WithMessage("*not found*");
         }
 

@@ -67,8 +67,8 @@ namespace KanbanCore.IntegrationTests.Services
 
             var act = async () => await service.GetByIdAsync("missing-user");
 
-            await act.Should().ThrowAsync<InvalidOperationException>()
-                .WithMessage("User not found.");
+            await act.Should().ThrowAsync<NotFoundException>()
+                .WithMessage("*not found*");
         }
 
         [Fact]
@@ -151,8 +151,8 @@ namespace KanbanCore.IntegrationTests.Services
 
             var act = async () => await service.UpdateProfileByIdAsync(request, "missing-user", CancellationToken.None);
 
-            await act.Should().ThrowAsync<ArgumentException>()
-                .WithMessage("User not found.");
+            await act.Should().ThrowAsync<NotFoundException>()
+                .WithMessage("*not found*");
         }
 
         [Fact]
