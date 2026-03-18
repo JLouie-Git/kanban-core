@@ -554,5 +554,54 @@ namespace KanbanCore.Tests.Infrastructure
 
             userManagerMock.Verify(x => x.ChangePasswordAsync(user, "OldPass123!", "NewPass123!"), Times.Once);
         }
+
+        [Fact]
+        public async Task GetUserRolesAsync_ShouldThrow_WhenUserNotFound()
+        {
+            var options = NewInMemoryOptions();
+            await using var dbContext = new AppDbContext(options);
+
+            var userId = "user-123";
+            var userManagerMock = CreateUserManagerMock();
+
+            userManagerMock.Setup(x => x.FindByIdAsync(userId))
+                .ReturnsAsync((ApplicationUser?)null);
+
+            var service = new UserProfileService(userManagerMock.Object, dbContext);
+
+            Func<Task> act = () => service.GetUserRolesAsync(userId);
+
+            await act.Should().ThrowAsync<NotFoundException>()
+                .WithMessage("*User not found*");
+
+            userManagerMock.Verify(x => x.FindByIdAsync(userId), Times.Once);
+            userManagerMock.Verify(x => x.GetRolesAsync(It.IsAny<ApplicationUser>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task GetUserRolesAsync_ShouldReturnRoles_WhenUserExists()
+        {
+            var options = NewInMemoryOptions();
+            await using var dbContext = new AppDbContext(options);
+
+            var userId = "user-123";
+            var user = CreateUser();
+            var roles = new List<string> { "Admin", "User" };
+            var userManagerMock = CreateUserManagerMock();
+
+            userManagerMock.Setup(x => x.FindByIdAsync(userId))
+                .ReturnsAsync(user);
+
+            userManagerMock.Setup(x => x.GetRolesAsync(user))
+                .ReturnsAsync(roles);
+
+            var service = new UserProfileService(userManagerMock.Object, dbContext);
+            var result = await service.GetUserRolesAsync(userId);
+
+            result.Should().BeEquivalentTo(roles);
+
+            userManagerMock.Verify(x => x.FindByIdAsync(userId), Times.Once);
+            userManagerMock.Verify(x => x.GetRolesAsync(user), Times.Once);
+        }
     }
 }
