@@ -117,7 +117,7 @@ namespace KanbanCore.Infrastructure.Services
         {
             var userProfile = await _userManager.FindByIdAsync(userId);
             if (userProfile is null)
-                throw new ArgumentException("User not found.");
+                throw new NotFoundException("User not found.");
 
             return await _userManager.GetRolesAsync(userProfile);
         }
