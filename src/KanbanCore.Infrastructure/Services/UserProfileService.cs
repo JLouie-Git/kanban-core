@@ -52,15 +52,17 @@ namespace KanbanCore.Infrastructure.Services
 
             userProfile.SetDisplayName(request.DisplayName);
 
-            if (!string.Equals(userProfile.Email, request.Email, StringComparison.Ordinal)) {
+            var normalizedEmailNew = _userManager.NormalizeEmail(request.Email);
+            if (!string.Equals(userProfile.NormalizedEmail, normalizedEmailNew, StringComparison.Ordinal)) {
                 userProfile.Email = request.Email;
-                userProfile.NormalizedEmail = _userManager.NormalizeEmail(request.Email);
+                userProfile.NormalizedEmail = normalizedEmailNew;
                 userProfile.EmailConfirmed = false;
             }
 
-            if (!string.Equals(userProfile.UserName, request.UserName, StringComparison.Ordinal)) {
+            var normalizedUserNameNew = _userManager.NormalizeName(request.UserName);
+            if (!string.Equals(userProfile.NormalizedUserName, normalizedUserNameNew, StringComparison.Ordinal)) {
                 userProfile.UserName = request.UserName;
-                userProfile.NormalizedUserName = _userManager.NormalizeName(request.UserName);
+                userProfile.NormalizedUserName = normalizedUserNameNew;
             }
 
             if (!string.Equals(userProfile.PhoneNumber, request.PhoneNumber, StringComparison.Ordinal)) {
