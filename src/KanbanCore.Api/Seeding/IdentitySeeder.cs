@@ -21,28 +21,51 @@ namespace KanbanCore.Api.Seeding
 
             // Seeded admin (safe dev default) --- Optional
             // Subject to change (for later)
+            var adminUsername = "Administrator";
             var adminEmail = "admin@local.test";
-            var admin = await userManager.FindByEmailAsync(adminEmail);
+            var adminByEmail = await userManager.FindByEmailAsync(adminEmail);
 
-            if (admin is null)
+            if (adminByEmail is not null)
             {
-                admin = new ApplicationUser
+                if (!await userManager.IsInRoleAsync(adminByEmail, "Admin"))
                 {
-                    UserName = adminEmail,
-                    Email = adminEmail,
-                    EmailConfirmed = true
-                };
-
-                var create = await userManager.CreateAsync(admin, "Admin:12345!");
-                if (!create.Succeeded)
-                {
-                    var msg = string.Join("; ", create.Errors.Select(e => $"{e.Code}:{e.Description}"));
-                    throw new InvalidOperationException($"Admin seed failed: {msg}");
+                    var addToRole = await userManager.AddToRoleAsync(adminByEmail, "Admin");
+                    if (!addToRole.Succeeded)
+                    {
+                        var msg = string.Join("; ", addToRole.Errors.Select(e => $"{e.Code}:{e.Description}"));
+                        throw new InvalidOperationException($"Admin role seed failed: {msg}");
+                    }
                 }
+
+                return;
             }
 
-            if (!await userManager.IsInRoleAsync(admin, "Admin"))
-                await userManager.AddToRoleAsync(admin, "Admin");
+            var existingByUsername = await userManager.FindByNameAsync(adminUsername);
+            if (existingByUsername is not null)
+            {
+                throw new InvalidOperationException($"Cannot seed default admin. Username '{adminUsername}' is already in use by a non-canonical account.");
+            }
+
+            var admin = new ApplicationUser
+            {
+                UserName = adminUsername,
+                Email = adminEmail,
+                EmailConfirmed = true
+            };
+
+            var create = await userManager.CreateAsync(admin, "Admin:12345!");
+            if (!create.Succeeded)
+            {
+                var msg = string.Join("; ", create.Errors.Select(e => $"{e.Code}:{e.Description}"));
+                throw new InvalidOperationException($"Admin seed failed: {msg}");
+            }
+
+            var addRole = await userManager.AddToRoleAsync(admin, "Admin");
+            if (!addRole.Succeeded)
+            {
+                var msg = string.Join("; ", addRole.Errors.Select(e => $"{e.Code}:{e.Description}"));
+                throw new InvalidOperationException($"Admin role seed failed: {msg}");
+            }
         }
     }
 }

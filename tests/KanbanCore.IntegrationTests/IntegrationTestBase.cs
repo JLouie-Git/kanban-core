@@ -14,8 +14,11 @@ namespace KanbanCore.IntegrationTests
             _postgres = postgres;
         }
 
-        protected KanbanDbContext CreateDbContext()
+        protected KanbanDbContext CreateKanbanDbContext()
             => DbContextFactory.CreateKanbanDbContext(_postgres.ConnectionString);
+
+        protected AppDbContext CreateAppDbContext()
+            => DbContextFactory.CreateAppDbContext(_postgres.ConnectionString);
 
         public async Task InitializeAsync()
         {

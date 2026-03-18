@@ -1,0 +1,557 @@
+﻿using FluentAssertions;
+using KanbanCore.Application.Common.Exceptions;
+using KanbanCore.Application.Features.Me.ChangePassword;
+using KanbanCore.Application.Features.Me.Update;
+using KanbanCore.Infrastructure.Identity;
+using KanbanCore.Infrastructure.Persistence;
+using KanbanCore.Infrastructure.Services;
+using KanbanCore.IntegrationTests.Fixtures;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+
+namespace KanbanCore.IntegrationTests.Services
+{
+    public sealed class UserProfileServiceTests : IntegrationTestBase
+    {
+        public UserProfileServiceTests(PostgresContainerFixture postgres) : base(postgres) { }
+
+        [Fact]
+        public async Task GetByIdAsync_Should_Return_Profile()
+        {
+            string userId;
+
+            await using (var db = CreateAppDbContext())
+            {
+                var userManager = CreateUserManager(db);
+
+                var user = new ApplicationUser
+                {
+                    UserName = "testuser",
+                    Email = "test@example.com",
+                    PhoneNumber = "09171234567"
+                };
+                user.SetDisplayName("Test User");
+
+                var result = await userManager.CreateAsync(user, "Password123!");
+                result.Succeeded.Should().BeTrue();
+
+                userId = user.Id;
+            }
+
+            await using (var verifyDb = CreateAppDbContext())
+            {
+                var userManager = CreateUserManager(verifyDb);
+                var service = new UserProfileService(userManager, verifyDb);
+
+                var result = await service.GetByIdAsync(userId);
+
+                result.Should().NotBeNull();
+                result.Email.Should().Be("test@example.com");
+                result.UserName.Should().Be("testuser");
+                result.DisplayName.Should().Be("Test User");
+                result.PhoneNumber.Should().Be("09171234567");
+                result.ConcurrencyStamp.Should().NotBeNullOrWhiteSpace();
+            }
+        }
+
+        [Fact]
+        public async Task GetByIdAsync_Should_Throw_When_User_Not_Found()
+        {
+            await using var db = CreateAppDbContext();
+            var userManager = CreateUserManager(db);
+            var service = new UserProfileService(userManager, db);
+
+            var act = async () => await service.GetByIdAsync("missing-user");
+
+            await act.Should().ThrowAsync<NotFoundException>()
+                .WithMessage("*not found*");
+        }
+
+        [Fact]
+        public async Task UpdateProfileByIdAsync_Should_Update_Profile()
+        {
+            string userId;
+            string concurrencyStamp;
+
+            await using (var db = CreateAppDbContext())
+            {
+                var userManager = CreateUserManager(db);
+
+                var user = new ApplicationUser
+                {
+                    UserName = "olduser",
+                    Email = "old@example.com",
+                    PhoneNumber = "09170000000",
+                    EmailConfirmed = true,
+                    PhoneNumberConfirmed = true
+                };
+                user.SetDisplayName("Old Name");
+
+                var createResult = await userManager.CreateAsync(user, "Password123!");
+                createResult.Succeeded.Should().BeTrue();
+
+                userId = user.Id;
+                concurrencyStamp = user.ConcurrencyStamp!;
+            }
+
+            await using (var verifyDb = CreateAppDbContext())
+            {
+                var userManager = CreateUserManager(verifyDb);
+                var service = new UserProfileService(userManager, verifyDb);
+
+                var request = new UpdateMyProfileRequest(
+                    Email: "new@example.com",
+                    UserName: "newuser",
+                    DisplayName: "New Name",
+                    PhoneNumber: "09179999999",
+                    ConcurrencyStamp: concurrencyStamp
+                );
+
+                await service.UpdateProfileByIdAsync(request, userId, CancellationToken.None);
+            }
+
+            await using (var assertDb = CreateAppDbContext())
+            {
+                var updated = await assertDb.Users.SingleAsync(x => x.Id == userId);
+
+                updated.Email.Should().Be("new@example.com");
+                updated.NormalizedEmail.Should().Be("NEW@EXAMPLE.COM");
+                updated.EmailConfirmed.Should().BeFalse();
+
+                updated.UserName.Should().Be("newuser");
+                updated.NormalizedUserName.Should().Be("NEWUSER");
+
+                updated.DisplayName.Should().Be("New Name");
+
+                updated.PhoneNumber.Should().Be("09179999999");
+                updated.PhoneNumberConfirmed.Should().BeFalse();
+
+                updated.ConcurrencyStamp.Should().NotBe(concurrencyStamp);
+            }
+        }
+
+        [Fact]
+        public async Task UpdateProfileByIdAsync_Should_Throw_When_User_Not_Found()
+        {
+            await using var db = CreateAppDbContext();
+            var userManager = CreateUserManager(db);
+            var service = new UserProfileService(userManager, db);
+
+            var request = new UpdateMyProfileRequest(
+                Email: "new@example.com",
+                UserName: "newuser",
+                DisplayName: "New Name",
+                PhoneNumber: "09179999999",
+                ConcurrencyStamp: Guid.NewGuid().ToString()
+            );
+
+            var act = async () => await service.UpdateProfileByIdAsync(request, "missing-user", CancellationToken.None);
+
+            await act.Should().ThrowAsync<NotFoundException>()
+                .WithMessage("*not found*");
+        }
+
+        [Fact]
+        public async Task UpdateProfileByIdAsync_Should_Throw_When_User_Is_Deactivated()
+        {
+            string userId;
+            string concurrencyStamp;
+
+            await using (var db = CreateAppDbContext())
+            {
+                var userManager = CreateUserManager(db);
+
+                var user = new ApplicationUser
+                {
+                    UserName = "inactiveuser",
+                    Email = "inactive@example.com"
+                };
+                user.SetDisplayName("Inactive User");
+                user.Deactivate();
+
+                var createResult = await userManager.CreateAsync(user, "Password123!");
+                createResult.Succeeded.Should().BeTrue();
+
+                userId = user.Id;
+                concurrencyStamp = user.ConcurrencyStamp!;
+            }
+
+            await using (var verifyDb = CreateAppDbContext())
+            {
+                var userManager = CreateUserManager(verifyDb);
+                var service = new UserProfileService(userManager, verifyDb);
+
+                var request = new UpdateMyProfileRequest(
+                    Email: "new@example.com",
+                    UserName: "newuser",
+                    DisplayName: "New Name",
+                    PhoneNumber: "09179999999",
+                    ConcurrencyStamp: concurrencyStamp
+                );
+
+                var act = async () => await service.UpdateProfileByIdAsync(request, userId, CancellationToken.None);
+
+                await act.Should().ThrowAsync<UnauthorizedAccessException>()
+                    .WithMessage("Your account is deactivated and cannot perform this action.");
+            }
+        }
+
+        [Fact]
+        public async Task UpdateProfileByIdAsync_Should_Throw_Conflict_When_Email_Is_Already_Taken()
+        {
+            string user1Id;
+            string user1ConcurrencyStamp;
+
+            await using (var db = CreateAppDbContext())
+            {
+                var userManager = CreateUserManager(db);
+
+                var user1 = new ApplicationUser
+                {
+                    UserName = "user1",
+                    Email = "user1@example.com"
+                };
+                user1.SetDisplayName("User One");
+
+                var user2 = new ApplicationUser
+                {
+                    UserName = "user2",
+                    Email = "user2@example.com"
+                };
+                user2.SetDisplayName("User Two");
+
+                (await userManager.CreateAsync(user1, "Password123!")).Succeeded.Should().BeTrue();
+                (await userManager.CreateAsync(user2, "Password123!")).Succeeded.Should().BeTrue();
+
+                user1Id = user1.Id;
+                user1ConcurrencyStamp = user1.ConcurrencyStamp!;
+            }
+
+            await using (var verifyDb = CreateAppDbContext())
+            {
+                var userManager = CreateUserManager(verifyDb);
+                var service = new UserProfileService(userManager, verifyDb);
+
+                var request = new UpdateMyProfileRequest(
+                    Email: "user2@example.com",
+                    UserName: "user1",
+                    DisplayName: "Updated User One",
+                    PhoneNumber: "",
+                    ConcurrencyStamp: user1ConcurrencyStamp
+                );
+
+                var act = async () => await service.UpdateProfileByIdAsync(request, user1Id, CancellationToken.None);
+
+                await act.Should().ThrowAsync<ConflictException>()
+                    .WithMessage("Email is already taken.");
+            }
+        }
+
+        [Fact]
+        public async Task UpdateProfileByIdAsync_Should_Throw_Conflict_When_UserName_Is_Already_Taken()
+        {
+            string user1Id;
+            string user1ConcurrencyStamp;
+
+            await using (var db = CreateAppDbContext())
+            {
+                var userManager = CreateUserManager(db);
+
+                var user1 = new ApplicationUser
+                {
+                    UserName = "user1",
+                    Email = "user1@example.com"
+                };
+                user1.SetDisplayName("User One");
+
+                var user2 = new ApplicationUser
+                {
+                    UserName = "user2",
+                    Email = "user2@example.com"
+                };
+                user2.SetDisplayName("User Two");
+
+                (await userManager.CreateAsync(user1, "Password123!")).Succeeded.Should().BeTrue();
+                (await userManager.CreateAsync(user2, "Password123!")).Succeeded.Should().BeTrue();
+
+                user1Id = user1.Id;
+                user1ConcurrencyStamp = user1.ConcurrencyStamp!;
+            }
+
+            await using (var verifyDb = CreateAppDbContext())
+            {
+                var userManager = CreateUserManager(verifyDb);
+                var service = new UserProfileService(userManager, verifyDb);
+
+                var request = new UpdateMyProfileRequest(
+                    Email: "user1@example.com",
+                    UserName: "user2",
+                    DisplayName: "Updated User One",
+                    PhoneNumber: "",
+                    ConcurrencyStamp: user1ConcurrencyStamp
+                );
+
+                var act = async () => await service.UpdateProfileByIdAsync(request, user1Id, CancellationToken.None);
+
+                await act.Should().ThrowAsync<ConflictException>()
+                    .WithMessage("Username is already taken.");
+            }
+        }
+
+        [Fact]
+        public async Task UpdateProfileByIdAsync_Should_Throw_ConcurrencyException_When_ConcurrencyStamp_Is_Stale()
+        {
+            string userId;
+            string staleConcurrencyStamp;
+
+            await using (var seedDb = CreateAppDbContext())
+            {
+                var userManager = CreateUserManager(seedDb);
+
+                var user = new ApplicationUser
+                {
+                    UserName = "concurrencyuser",
+                    Email = "concurrency@example.com"
+                };
+                user.SetDisplayName("Concurrency User");
+
+                var createResult = await userManager.CreateAsync(user, "Password123!");
+                createResult.Succeeded.Should().BeTrue();
+
+                userId = user.Id;
+                staleConcurrencyStamp = user.ConcurrencyStamp!;
+            }
+
+            await using (var db1 = CreateAppDbContext())
+            await using (var db2 = CreateAppDbContext())
+            {
+                var userManager1 = CreateUserManager(db1);
+                var userManager2 = CreateUserManager(db2);
+
+                var service1 = new UserProfileService(userManager1, db1);
+                var service2 = new UserProfileService(userManager2, db2);
+
+                var request1 = new UpdateMyProfileRequest(
+                    Email: "updated1@example.com",
+                    UserName: "concurrencyuser",
+                    DisplayName: "Updated Once",
+                    PhoneNumber: "",
+                    ConcurrencyStamp: staleConcurrencyStamp
+                );
+
+                await service1.UpdateProfileByIdAsync(request1, userId, CancellationToken.None);
+
+                var request2 = new UpdateMyProfileRequest(
+                    Email: "updated2@example.com",
+                    UserName: "concurrencyuser",
+                    DisplayName: "Updated Twice",
+                    PhoneNumber: "",
+                    ConcurrencyStamp: staleConcurrencyStamp
+                );
+
+                var act = async () => await service2.UpdateProfileByIdAsync(request2, userId, CancellationToken.None);
+
+                await act.Should().ThrowAsync<ConcurrencyException>()
+                    .WithMessage("User was modified by another request.");
+            }
+        }
+
+        [Fact]
+        public async Task ChangeMyPassword_Should_Change_Password()
+        {
+            string userId;
+
+            await using (var db = CreateAppDbContext())
+            {
+                var userManager = CreateUserManager(db);
+
+                var user = new ApplicationUser
+                {
+                    UserName = "changepassuser",
+                    Email = "changepass@example.com"
+                };
+                user.SetDisplayName("Change Password User");
+
+                var createResult = await userManager.CreateAsync(user, "OldPassword123!");
+                createResult.Succeeded.Should().BeTrue();
+
+                userId = user.Id;
+            }
+
+            await using (var verifyDb = CreateAppDbContext())
+            {
+                var userManager = CreateUserManager(verifyDb);
+                var service = new UserProfileService(userManager, verifyDb);
+
+                var request = new ChangeMyPasswordRequest(
+                    "OldPassword123!",
+                    "NewPassword123!"
+                );
+
+                await service.ChangeMyPassword(request, userId);
+
+                var user = await userManager.FindByIdAsync(userId);
+                user.Should().NotBeNull();
+
+                (await userManager.CheckPasswordAsync(user!, "OldPassword123!")).Should().BeFalse();
+                (await userManager.CheckPasswordAsync(user!, "NewPassword123!")).Should().BeTrue();
+            }
+        }
+
+        [Fact]
+        public async Task ChangeMyPassword_Should_Throw_When_CurrentPassword_Is_Wrong()
+        {
+            string userId;
+
+            await using (var db = CreateAppDbContext())
+            {
+                var userManager = CreateUserManager(db);
+
+                var user = new ApplicationUser
+                {
+                    UserName = "wrongpassuser",
+                    Email = "wrongpass@example.com"
+                };
+                user.SetDisplayName("Wrong Pass User");
+
+                var createResult = await userManager.CreateAsync(user, "OldPassword123!");
+                createResult.Succeeded.Should().BeTrue();
+
+                userId = user.Id;
+            }
+
+            await using (var verifyDb = CreateAppDbContext())
+            {
+                var userManager = CreateUserManager(verifyDb);
+                var service = new UserProfileService(userManager, verifyDb);
+
+                var request = new ChangeMyPasswordRequest(
+                    "WrongPassword123!",
+                    "NewPassword123!"
+                );
+
+                var act = async () => await service.ChangeMyPassword(request, userId);
+
+                await act.Should().ThrowAsync<ArgumentException>()
+                    .WithMessage("Current password is incorrect");
+            }
+        }
+
+        [Fact]
+        public async Task ChangeMyPassword_Should_Throw_When_NewPassword_Is_Same_As_Current()
+        {
+            string userId;
+
+            await using (var db = CreateAppDbContext())
+            {
+                var userManager = CreateUserManager(db);
+
+                var user = new ApplicationUser
+                {
+                    UserName = "samepassuser",
+                    Email = "samepass@example.com"
+                };
+                user.SetDisplayName("Same Pass User");
+
+                var createResult = await userManager.CreateAsync(user, "SamePassword123!");
+                createResult.Succeeded.Should().BeTrue();
+
+                userId = user.Id;
+            }
+
+            await using (var verifyDb = CreateAppDbContext())
+            {
+                var userManager = CreateUserManager(verifyDb);
+                var service = new UserProfileService(userManager, verifyDb);
+
+                var request = new ChangeMyPasswordRequest(
+                    "SamePassword123!",
+                    "SamePassword123!"
+                );
+
+                var act = async () => await service.ChangeMyPassword(request, userId);
+
+                await act.Should().ThrowAsync<ArgumentException>()
+                    .WithMessage("New password must be different from the current password.");
+            }
+        }
+
+        [Fact]
+        public async Task ChangeMyPassword_Should_Throw_When_User_Is_Deactivated()
+        {
+            string userId;
+
+            await using (var db = CreateAppDbContext())
+            {
+                var userManager = CreateUserManager(db);
+
+                var user = new ApplicationUser
+                {
+                    UserName = "inactivepassuser",
+                    Email = "inactivepass@example.com"
+                };
+                user.SetDisplayName("Inactive Password User");
+                user.Deactivate();
+
+                var createResult = await userManager.CreateAsync(user, "OldPassword123!");
+                createResult.Succeeded.Should().BeTrue();
+
+                userId = user.Id;
+            }
+
+            await using (var verifyDb = CreateAppDbContext())
+            {
+                var userManager = CreateUserManager(verifyDb);
+                var service = new UserProfileService(userManager, verifyDb);
+
+                var request = new ChangeMyPasswordRequest(
+                    "OldPassword123!",
+                    "NewPassword123!"
+                );
+
+                var act = async () => await service.ChangeMyPassword(request, userId);
+
+                await act.Should().ThrowAsync<UnauthorizedAccessException>()
+                    .WithMessage("Your account is deactivated and cannot perform this action.");
+            }
+        }
+
+        private static UserManager<ApplicationUser> CreateUserManager(AppDbContext dbContext)
+        {
+            var store = new UserStore<ApplicationUser, IdentityRole, AppDbContext, string>(dbContext);
+
+            var options = Options.Create(new IdentityOptions());
+            var passwordHasher = new PasswordHasher<ApplicationUser>();
+
+            var userValidators = new List<IUserValidator<ApplicationUser>>
+            {
+                new UserValidator<ApplicationUser>()
+            };
+
+            var passwordValidators = new List<IPasswordValidator<ApplicationUser>>
+            {
+                new PasswordValidator<ApplicationUser>()
+            };
+
+            var normalizer = new UpperInvariantLookupNormalizer();
+            var errors = new IdentityErrorDescriber();
+            var services = new ServiceCollection().BuildServiceProvider();
+            var logger = new LoggerFactory().CreateLogger<UserManager<ApplicationUser>>();
+
+            return new UserManager<ApplicationUser>(
+                store,
+                options,
+                passwordHasher,
+                userValidators,
+                passwordValidators,
+                normalizer,
+                errors,
+                services,
+                logger);
+        }
+    }
+}

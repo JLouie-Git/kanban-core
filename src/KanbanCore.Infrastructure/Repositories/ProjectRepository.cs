@@ -30,7 +30,7 @@ namespace KanbanCore.Infrastructure.Repositories
                 throw new ConcurrencyException("Project was modified by another user.");
             } catch (DbUpdateException ex) 
                 when (ex.InnerException is PostgresException pgEx && pgEx.SqlState == PostgresErrorCodes.UniqueViolation) {
-                throw new DuplicateProjectNameException("Project name already exists.");
+                throw new ConflictException("Project name already exists.");
             }
         }
 

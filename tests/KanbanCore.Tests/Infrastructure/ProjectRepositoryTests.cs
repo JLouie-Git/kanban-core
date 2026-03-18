@@ -244,7 +244,7 @@ namespace KanbanCore.Tests.Infrastructure
             var act = async () => await repo.SaveChangesAsync(CancellationToken.None);
 
             await act.Should()
-                .ThrowAsync<DuplicateProjectNameException>()
+                .ThrowAsync<ConflictException>()
                 .WithMessage("*already exists*");
         }
     }

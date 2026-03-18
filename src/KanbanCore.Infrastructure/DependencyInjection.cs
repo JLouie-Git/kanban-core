@@ -39,6 +39,7 @@ namespace KanbanCore.Infrastructure
                 options.Password.RequireDigit = true;
 
                 options.User.RequireUniqueEmail = true;
+                options.User.AllowedUserNameCharacters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._";
             })
                 .AddRoles<IdentityRole>()
                 .AddEntityFrameworkStores<AppDbContext>()
@@ -46,6 +47,9 @@ namespace KanbanCore.Infrastructure
 
             // JWT service impl
             services.AddScoped<IJwtTokenService, JwtTokenService>();
+
+            // Identity related services
+            services.AddScoped<IUserProfileService, UserProfileService>();
 
             // Repository registration
             services.AddScoped<IProjectRepository, ProjectRepository>();
