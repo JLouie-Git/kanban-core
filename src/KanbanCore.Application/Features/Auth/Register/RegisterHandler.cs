@@ -26,7 +26,7 @@ namespace KanbanCore.Application.Features.Auth.Register
             if (!ValidationHelper.IsValidEmail(email))
                 throw new InvalidInputException("Invalid Email");
 
-            if (!ValidationHelper.IsValidUsername(request.Username))
+            if (!ValidationHelper.IsValidUsername(username))
                 throw new InvalidInputException("Invalid Username");
 
             var existingEmail = await _authService.EmailExistAsync(email);
