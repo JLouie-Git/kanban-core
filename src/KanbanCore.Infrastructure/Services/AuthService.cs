@@ -1,4 +1,5 @@
 ﻿using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.Auth.Login;
 using KanbanCore.Application.Features.Auth.Register;
 using KanbanCore.Infrastructure.Identity;
@@ -48,11 +49,11 @@ namespace KanbanCore.Infrastructure.Services
                 user = await _userManager.FindByNameAsync(request.Identifier);
 
             if (user is null)
-                throw new UnauthorizedAccessException("Invalid credentials.");
+                throw new InvalidCredentialsException("Invalid credentials.");
 
             var ok = await _userManager.CheckPasswordAsync(user, request.Password);
             if (!ok || !user.IsActive)
-                throw new UnauthorizedAccessException("Invalid credentials.");
+                throw new InvalidCredentialsException("Invalid credentials.");
 
             return new LoginUserInfo(user.Id, user.Email!, user.UserName!);
         }

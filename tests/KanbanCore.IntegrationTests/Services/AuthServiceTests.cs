@@ -1,4 +1,5 @@
 ﻿using FluentAssertions;
+using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.Auth.Login;
 using KanbanCore.Application.Features.Auth.Register;
 using KanbanCore.Infrastructure.Identity;
@@ -165,7 +166,7 @@ namespace KanbanCore.IntegrationTests.Services
 
             var act = async () => await service.VerifyLoginCredentialsAsync(request);
 
-            await act.Should().ThrowAsync<UnauthorizedAccessException>()
+            await act.Should().ThrowAsync<InvalidCredentialsException>()
                 .WithMessage("Invalid credentials.");
         }
 
@@ -197,7 +198,7 @@ namespace KanbanCore.IntegrationTests.Services
 
                 var act = async () => await service.VerifyLoginCredentialsAsync(request);
 
-                await act.Should().ThrowAsync<UnauthorizedAccessException>()
+                await act.Should().ThrowAsync<InvalidCredentialsException>()
                     .WithMessage("Invalid credentials.");
             }
         }
@@ -231,7 +232,7 @@ namespace KanbanCore.IntegrationTests.Services
 
                 var act = async () => await service.VerifyLoginCredentialsAsync(request);
 
-                await act.Should().ThrowAsync<UnauthorizedAccessException>()
+                await act.Should().ThrowAsync<InvalidCredentialsException>()
                     .WithMessage("Invalid credentials.");
             }
         }
