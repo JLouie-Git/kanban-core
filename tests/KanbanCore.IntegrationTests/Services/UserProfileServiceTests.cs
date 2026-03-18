@@ -520,6 +520,95 @@ namespace KanbanCore.IntegrationTests.Services
             }
         }
 
+        [Fact]
+        public async Task GetUserRolesAsync_Should_Return_User_Roles()
+        {
+            string userId;
+
+            await using (var db = CreateAppDbContext())
+            {
+                var userManager = CreateUserManager(db);
+
+                var user = new ApplicationUser
+                {
+                    UserName = "roleuser",
+                    Email = "roleuser@example.com"
+                };
+                user.SetDisplayName("Role User");
+
+                var createResult = await userManager.CreateAsync(user, "Password123!");
+                createResult.Succeeded.Should().BeTrue();
+
+                var roleStore = db.Set<IdentityRole>();
+                roleStore.Add(new IdentityRole{Name = "Admin", NormalizedName = "ADMIN"});
+                roleStore.Add(new IdentityRole{Name = "User", NormalizedName = "USER"});
+                await db.SaveChangesAsync();
+
+                (await userManager.AddToRoleAsync(user, "Admin")).Succeeded.Should().BeTrue();
+                (await userManager.AddToRoleAsync(user, "User")).Succeeded.Should().BeTrue();
+
+                userId = user.Id;
+            }
+
+            await using (var verifyDb = CreateAppDbContext())
+            {
+                var userManager = CreateUserManager(verifyDb);
+                var service = new UserProfileService(userManager, verifyDb);
+
+                var result = await service.GetUserRolesAsync(userId);
+
+                result.Should().NotBeNull();
+                result.Should().BeEquivalentTo(["Admin", "User"]);
+            }
+        }
+
+        [Fact]
+        public async Task GetUserRolesAsync_Should_Return_Empty_When_User_Has_No_Roles()
+        {
+            string userId;
+
+            await using (var db = CreateAppDbContext())
+            {
+                var userManager = CreateUserManager(db);
+
+                var user = new ApplicationUser
+                {
+                    UserName = "noroleuser",
+                    Email = "noroleuser@example.com"
+                };
+                user.SetDisplayName("No Role User");
+
+                var createResult = await userManager.CreateAsync(user, "Password123!");
+                createResult.Succeeded.Should().BeTrue();
+
+                userId = user.Id;
+            }
+
+            await using (var verifyDb = CreateAppDbContext())
+            {
+                var userManager = CreateUserManager(verifyDb);
+                var service = new UserProfileService(userManager, verifyDb);
+
+                var result = await service.GetUserRolesAsync(userId);
+
+                result.Should().NotBeNull();
+                result.Should().BeEmpty();
+            }
+        }
+
+        [Fact]
+        public async Task GetUserRolesAsync_Should_Throw_When_User_Not_Found()
+        {
+            await using var db = CreateAppDbContext();
+            var userManager = CreateUserManager(db);
+            var service = new UserProfileService(userManager, db);
+
+            var act = async () => await service.GetUserRolesAsync("missing-user");
+
+            await act.Should().ThrowAsync<NotFoundException>()
+                .WithMessage("*not found*");
+        }
+
         private static UserManager<ApplicationUser> CreateUserManager(AppDbContext dbContext)
         {
             var store = new UserStore<ApplicationUser, IdentityRole, AppDbContext, string>(dbContext);
