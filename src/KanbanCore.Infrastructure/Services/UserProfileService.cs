@@ -27,7 +27,7 @@ namespace KanbanCore.Infrastructure.Services
             var result = await _userManager.FindByIdAsync(userId);
 
             if (result == null)
-                throw new InvalidOperationException("User not found.");
+                throw new NotFoundException("User not found.");
 
             return new GetMyProfileResponse(
                 result.Email,
@@ -45,7 +45,7 @@ namespace KanbanCore.Infrastructure.Services
             var userProfile = await _userManager.FindByIdAsync(userId);
 
             if (userProfile == null)
-                throw new ArgumentException("User not found.");
+                throw new NotFoundException("User not found.");
 
             if (!userProfile.IsActive)
                 throw new UnauthorizedAccessException("Your account is deactivated and cannot perform this action.");
@@ -93,7 +93,7 @@ namespace KanbanCore.Infrastructure.Services
             var userProfile = await _userManager.FindByIdAsync(userId);
 
             if (userProfile == null)
-                throw new ArgumentException("User not found.");
+                throw new NotFoundException("User not found.");
 
             if (!userProfile.IsActive)
                 throw new UnauthorizedAccessException("Your account is deactivated and cannot perform this action.");
