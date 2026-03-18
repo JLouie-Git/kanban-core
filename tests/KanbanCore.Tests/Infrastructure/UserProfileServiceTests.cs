@@ -238,9 +238,8 @@ namespace KanbanCore.Tests.Infrastructure
             user.DisplayName.Should().Be(request.DisplayName);
             user.ConcurrencyStamp.Should().Be("new-stamp");
 
-            userManagerMock.Verify(x => x.NormalizeEmail(It.IsAny<string>()), Times.Never);
-            userManagerMock.Verify(x => x.NormalizeName(It.IsAny<string>()), Times.Never);
-
+            userManagerMock.Verify(x => x.NormalizeEmail(It.IsAny<string>()), Times.Once);
+            userManagerMock.Verify(x => x.NormalizeName(It.IsAny<string>()), Times.Once);
         }
 
         [Fact]
