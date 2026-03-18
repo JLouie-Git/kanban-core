@@ -51,11 +51,8 @@ namespace KanbanCore.Infrastructure.Services
                 throw new UnauthorizedAccessException("Invalid credentials.");
 
             var ok = await _userManager.CheckPasswordAsync(user, request.Password);
-            if (!ok)
+            if (!ok || !user.IsActive)
                 throw new UnauthorizedAccessException("Invalid credentials.");
-
-            if (!user.IsActive)
-                throw new UnauthorizedAccessException("Your account is deactivated and cannot perform this action.");
 
             return new LoginUserInfo(user.Id, user.Email!, user.UserName!);
         }
