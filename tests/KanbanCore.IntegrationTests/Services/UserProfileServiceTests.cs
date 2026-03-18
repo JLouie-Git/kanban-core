@@ -392,7 +392,7 @@ namespace KanbanCore.IntegrationTests.Services
                     "NewPassword123!"
                 );
 
-                await service.ChangeMyPassword(request, userId);
+                await service.ChangeMyPasswordAsync(request, userId);
 
                 var user = await userManager.FindByIdAsync(userId);
                 user.Should().NotBeNull();
@@ -434,7 +434,7 @@ namespace KanbanCore.IntegrationTests.Services
                     "NewPassword123!"
                 );
 
-                var act = async () => await service.ChangeMyPassword(request, userId);
+                var act = async () => await service.ChangeMyPasswordAsync(request, userId);
 
                 await act.Should().ThrowAsync<ArgumentException>()
                     .WithMessage("Current password is incorrect");
@@ -473,7 +473,7 @@ namespace KanbanCore.IntegrationTests.Services
                     "SamePassword123!"
                 );
 
-                var act = async () => await service.ChangeMyPassword(request, userId);
+                var act = async () => await service.ChangeMyPasswordAsync(request, userId);
 
                 await act.Should().ThrowAsync<ArgumentException>()
                     .WithMessage("New password must be different from the current password.");
@@ -513,7 +513,7 @@ namespace KanbanCore.IntegrationTests.Services
                     "NewPassword123!"
                 );
 
-                var act = async () => await service.ChangeMyPassword(request, userId);
+                var act = async () => await service.ChangeMyPasswordAsync(request, userId);
 
                 await act.Should().ThrowAsync<UnauthorizedAccessException>()
                     .WithMessage("Your account is deactivated and cannot perform this action.");

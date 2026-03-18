@@ -27,12 +27,12 @@ namespace KanbanCore.Tests.Application.Me
         public async Task HandleAsync_Should_Succeed()
         {
             var request = new ChangeMyPasswordRequest("current password", "new password");
-            _userProfileService.Setup(x => x.ChangeMyPassword(request, _userId))
+            _userProfileService.Setup(x => x.ChangeMyPasswordAsync(request, _userId))
                 .Returns(Task.CompletedTask);
 
             await _handler.HandleAsync(request);
 
-            _userProfileService.Verify(x => x.ChangeMyPassword(request, _userId), Times.Once);
+            _userProfileService.Verify(x => x.ChangeMyPasswordAsync(request, _userId), Times.Once);
         }
     }
 }
