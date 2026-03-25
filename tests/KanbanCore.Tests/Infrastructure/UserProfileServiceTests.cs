@@ -404,7 +404,7 @@ namespace KanbanCore.Tests.Infrastructure
                 "NewPass123!"
             );
 
-            var act = async () => await service.ChangeMyPassword(request, "missing-user");
+            var act = async () => await service.ChangeMyPasswordAsync(request, "missing-user");
             await act.Should().ThrowAsync<NotFoundException>()
                 .WithMessage("*not found*");
         }
@@ -428,7 +428,7 @@ namespace KanbanCore.Tests.Infrastructure
                 "NewPass123!"
             );
 
-            var act = async () => await service.ChangeMyPassword(request, user.Id);
+            var act = async () => await service.ChangeMyPasswordAsync(request, user.Id);
             await act.Should().ThrowAsync<UnauthorizedAccessException>()
                 .WithMessage("*deactivated*");
         }
@@ -454,7 +454,7 @@ namespace KanbanCore.Tests.Infrastructure
                 "NewPass123!"
             );
 
-            var act = async () => await service.ChangeMyPassword(request, user.Id);
+            var act = async () => await service.ChangeMyPasswordAsync(request, user.Id);
             await act.Should().ThrowAsync<ArgumentException>()
                 .WithMessage("*password is incorrect*");
         }
@@ -483,7 +483,7 @@ namespace KanbanCore.Tests.Infrastructure
                 "OldPass123!"
             );
 
-            var act = async () => await service.ChangeMyPassword(request, user.Id);
+            var act = async () => await service.ChangeMyPasswordAsync(request, user.Id);
             await act.Should().ThrowAsync<ArgumentException>()
                 .WithMessage("New password must be different from the current password.");
         }
@@ -518,7 +518,7 @@ namespace KanbanCore.Tests.Infrastructure
                 "NewPass123!"
             );
 
-            var act = async () => await service.ChangeMyPassword(request, user.Id);
+            var act = async () => await service.ChangeMyPasswordAsync(request, user.Id);
             await act.Should().ThrowAsync<InvalidOperationException>()
                 .WithMessage("Password must contain a special character., Password must contain a number.");
         }
@@ -550,9 +550,58 @@ namespace KanbanCore.Tests.Infrastructure
                 "NewPass123!"
             );
 
-            await service.ChangeMyPassword(request, user.Id);
+            await service.ChangeMyPasswordAsync(request, user.Id);
 
             userManagerMock.Verify(x => x.ChangePasswordAsync(user, "OldPass123!", "NewPass123!"), Times.Once);
+        }
+
+        [Fact]
+        public async Task GetUserRolesAsync_ShouldThrow_WhenUserNotFound()
+        {
+            var options = NewInMemoryOptions();
+            await using var dbContext = new AppDbContext(options);
+
+            var userId = "user-123";
+            var userManagerMock = CreateUserManagerMock();
+
+            userManagerMock.Setup(x => x.FindByIdAsync(userId))
+                .ReturnsAsync((ApplicationUser?)null);
+
+            var service = new UserProfileService(userManagerMock.Object, dbContext);
+
+            Func<Task> act = () => service.GetUserRolesAsync(userId);
+
+            await act.Should().ThrowAsync<NotFoundException>()
+                .WithMessage("*User not found*");
+
+            userManagerMock.Verify(x => x.FindByIdAsync(userId), Times.Once);
+            userManagerMock.Verify(x => x.GetRolesAsync(It.IsAny<ApplicationUser>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task GetUserRolesAsync_ShouldReturnRoles_WhenUserExists()
+        {
+            var options = NewInMemoryOptions();
+            await using var dbContext = new AppDbContext(options);
+
+            var userId = "user-123";
+            var user = CreateUser();
+            var roles = new List<string> { "Admin", "User" };
+            var userManagerMock = CreateUserManagerMock();
+
+            userManagerMock.Setup(x => x.FindByIdAsync(userId))
+                .ReturnsAsync(user);
+
+            userManagerMock.Setup(x => x.GetRolesAsync(user))
+                .ReturnsAsync(roles);
+
+            var service = new UserProfileService(userManagerMock.Object, dbContext);
+            var result = await service.GetUserRolesAsync(userId);
+
+            result.Should().BeEquivalentTo(roles);
+
+            userManagerMock.Verify(x => x.FindByIdAsync(userId), Times.Once);
+            userManagerMock.Verify(x => x.GetRolesAsync(user), Times.Once);
         }
     }
 }

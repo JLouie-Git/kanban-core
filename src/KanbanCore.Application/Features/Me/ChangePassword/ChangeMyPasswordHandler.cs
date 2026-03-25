@@ -17,7 +17,7 @@ namespace KanbanCore.Application.Features.Me.ChangePassword
         {
             var userId = _currentUser.UserId;
 
-            await _userProfileService.ChangeMyPassword(request, userId);
+            await _userProfileService.ChangeMyPasswordAsync(request, userId);
         }
     }
 }

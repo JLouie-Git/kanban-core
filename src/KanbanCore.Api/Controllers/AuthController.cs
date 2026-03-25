@@ -25,69 +25,20 @@ namespace KanbanCore.Api.Controllers
         }
 
         [HttpPost("register")]
-        public async Task<IActionResult> Register(RegisterRequest request)
+        public async Task<IActionResult> Register(
+            [FromServices] RegisterHandler handler,
+            [FromBody] RegisterRequest request)
         {
-            if (!ValidationHelper.IsValidEmail(request.Email))
-                return ValidationProblem("Invalid Email");
-
-            if (!ValidationHelper.IsValidUsername(request.Username))
-                return ValidationProblem("Invalid Username");
-
-            var email = request.Email.Trim();
-            var username = request.Username.Trim();
-
-            var existingEmail = await _userManager.FindByEmailAsync(email);
-            if (existingEmail != null)
-                return Conflict("Email already registered.");
-
-            var existingUsername = await _userManager.FindByNameAsync(username);
-            if (existingUsername != null)
-                return Conflict("Username already taken.");
-
-            var user = new ApplicationUser { Email = email, UserName = username };
-
-            var result = await _userManager.CreateAsync(user, request.Password);
-            if (!result.Succeeded)
-                return BadRequest(result.Errors);
-
-            const string defaultRole = "User";
-
-            if (!await _roleManager.RoleExistsAsync(defaultRole))
-                await _roleManager.CreateAsync(new IdentityRole(defaultRole));
-
-            await _userManager.AddToRoleAsync(user, defaultRole);
-
-            var roles = await _userManager.GetRolesAsync(user);
-            var token = await _jwt.CreateTokenAsync(user.Id, user.Email!, user.UserName!, roles);
-
+            var token = await handler.HandlerAsync(request);
             return Ok(token);
         }
 
         [HttpPost("login")]
-        public async Task<IActionResult> Login(LoginRequest req)
+        public async Task<IActionResult> Login(
+            [FromServices] LoginHandler handler,
+            [FromBody] LoginRequest request)
         {
-            if (string.IsNullOrWhiteSpace(req.Identifier))
-                return ValidationProblem("Invalid login");
-
-            var identifier = req.Identifier.Trim();
-
-            ApplicationUser? user;
-
-            if (identifier.Contains('@'))
-                user = await _userManager.FindByEmailAsync(identifier);
-            else
-                user = await _userManager.FindByNameAsync(identifier);
-
-            if (user == null)
-                return Unauthorized("Invalid credentials.");
-
-            var ok = await _userManager.CheckPasswordAsync(user, req.Password);
-            if (!ok || !user.IsActive)
-                return Unauthorized("Invalid credentials.");
-
-            var roles = await _userManager.GetRolesAsync(user);
-            var token = await _jwt.CreateTokenAsync(user.Id, user.Email!, user.UserName!, roles);
-
+            var token = await handler.HandleAsync(request);
             return Ok(token);
         }
     }
