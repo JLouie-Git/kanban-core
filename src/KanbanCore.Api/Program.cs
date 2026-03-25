@@ -4,8 +4,11 @@ using KanbanCore.Application;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Infrastructure;
+using KanbanCore.Infrastructure.Identity;
+using KanbanCore.Infrastructure.Persistence.Seeder;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
 using System.Text;
@@ -91,6 +94,18 @@ public partial class Program
         builder.Services.AddApplication();
 
         var app = builder.Build();
+
+        // TEst Seeder
+        if (app.Environment.IsDevelopment() &&
+            builder.Configuration.GetValue<bool>("Seeding:EnableTestUsers"))
+        {
+            using var scope = app.Services.CreateScope();
+
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
+
+            await TestUserSeeder.SeedAsync(userManager, roleManager);
+        }
 
         // Configure the HTTP request pipeline.
         if (app.Environment.IsDevelopment())
