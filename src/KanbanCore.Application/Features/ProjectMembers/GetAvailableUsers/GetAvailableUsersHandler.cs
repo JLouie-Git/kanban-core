@@ -22,6 +22,12 @@ namespace KanbanCore.Application.Features.ProjectMembers.GetAvailableUsers
         {
             var requestor = _currentUser.UserId;
 
+            if (request.Page < 1)
+                throw new ArgumentOutOfRangeException(nameof(request.Page), "Page must be greater than or equal to 1.");
+
+            if (request.PageSize < 1 || request.PageSize > 100)
+                throw new ArgumentOutOfRangeException(nameof(request.PageSize), "PageSize must be between 1 and 100.");
+
             if (!await _projectRepository.IsProjectOwner(request.ProjectId, requestor, ct))
                 throw new ForbiddenException("You are not authorized to access this resource.");
 

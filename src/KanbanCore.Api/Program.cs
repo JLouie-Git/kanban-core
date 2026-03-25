@@ -125,14 +125,18 @@ public partial class Program
                 var statusCode = exception switch
                 {
                     NotFoundException => StatusCodes.Status404NotFound,
+
                     ArgumentException => StatusCodes.Status400BadRequest,
-                    InvalidOperationException => StatusCodes.Status400BadRequest,
-                    UnauthorizedAccessException => StatusCodes.Status403Forbidden,
-                    ConcurrencyException => StatusCodes.Status409Conflict,
-                    ConflictException => StatusCodes.Status409Conflict,
                     InvalidInputException => StatusCodes.Status400BadRequest,
+                    InvalidOperationException => StatusCodes.Status400BadRequest,
+
                     InvalidCredentialsException => StatusCodes.Status401Unauthorized,
+                    UnauthorizedAccessException => StatusCodes.Status403Forbidden,
                     ForbiddenException => StatusCodes.Status403Forbidden,
+
+                    ConflictException => StatusCodes.Status409Conflict,
+                    ConcurrencyException => StatusCodes.Status409Conflict,
+
                     _ => StatusCodes.Status500InternalServerError
                 };
                     

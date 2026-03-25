@@ -53,16 +53,39 @@ namespace KanbanCore.Infrastructure.Services
                 .Distinct()
                 .ToList();
 
+            var adminUserIds = _appDbContext.UserRoles
+                .Join(
+                    _appDbContext.Roles,
+                    ur => ur.RoleId,
+                    r => r.Id,
+                    (ur, r) => new { ur.UserId, r.NormalizedName }
+                )
+                .Where(x => x.NormalizedName == "ADMIN")
+                .Select(x => x.UserId);
+
             var query = _appDbContext.Users
                 .AsNoTracking()
-                .Where(u => u.IsActive && !excludeUserIds.Contains(u.Id));
+                .Where(u =>
+                    u.IsActive &&
+                    !excludeUserIds.Contains(u.Id) &&
+                    !adminUserIds.Contains(u.Id));
 
             if (!string.IsNullOrWhiteSpace(search))
             {
-                query = query.Where(u =>
-                    (u.UserName != null && EF.Functions.ILike(u.UserName, $"%{search}")) ||
-                    (u.Email != null && EF.Functions.ILike(u.Email, $"%{search}")) ||
-                    (u.DisplayName != null && EF.Functions.ILike(u.DisplayName, $"%{search}")));
+                var terms = search?
+                    .Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    ?? Array.Empty<string>();
+
+                foreach (var term in terms)
+                {
+                    var pattern = $"%{term}%";
+
+                    query = query.Where(u =>
+                        (u.UserName != null && EF.Functions.ILike(u.UserName, pattern)) ||
+                        (u.Email != null && EF.Functions.ILike(u.Email, pattern)) ||
+                        (u.DisplayName != null && EF.Functions.ILike(u.DisplayName, pattern))
+                    );
+                }
             }
 
             var totalCount = await query.CountAsync(ct);
@@ -70,7 +93,7 @@ namespace KanbanCore.Infrastructure.Services
 
             var items = await query
                 .OrderBy(u => u.DisplayName ?? u.UserName)
-                .Skip(page * pageSize)
+                .Skip((page - 1) * pageSize)
                 .Take(pageSize)
                 .Select(u => new AvailableUserDto(
                     u.Id,
