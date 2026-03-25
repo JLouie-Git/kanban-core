@@ -117,9 +117,10 @@ public partial class Program
                     ConflictException => StatusCodes.Status409Conflict,
                     InvalidInputException => StatusCodes.Status400BadRequest,
                     InvalidCredentialsException => StatusCodes.Status401Unauthorized,
+                    ForbiddenException => StatusCodes.Status403Forbidden,
                     _ => StatusCodes.Status500InternalServerError
                 };
-
+                    
                 context.Response.StatusCode = statusCode;
 
                 var message = statusCode >= 500 ? "An unexpected error occurred." : exception?.Message ?? "An error occurred.";

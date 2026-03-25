@@ -1,0 +1,15 @@
+﻿using KanbanCore.Application.Common.Pagination;
+using KanbanCore.Application.Features.ProjectMembers.GetAvailableUsers;
+
+namespace KanbanCore.Application.Common.Abstractions
+{
+    public interface IUserService
+    {
+        Task<PagedResponse<AvailableUserDto>> GetAvailableUsersForProjectAsync(
+            Guid projectId,
+            string? search,
+            int page,
+            int pageSize,
+            CancellationToken ct);
+    }
+}

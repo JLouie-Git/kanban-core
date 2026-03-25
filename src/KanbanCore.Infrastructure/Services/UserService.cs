@@ -1,0 +1,91 @@
+﻿using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Common.Pagination;
+using KanbanCore.Application.Features.ProjectMembers.GetAvailableUsers;
+using KanbanCore.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+
+namespace KanbanCore.Infrastructure.Services
+{
+    public sealed class UserService : IUserService
+    {
+        private readonly KanbanDbContext _kanbanDbContext;
+        private readonly AppDbContext _appDbContext;
+
+        public UserService(KanbanDbContext kanbanDbContext, AppDbContext appDbContext)
+        {
+            _kanbanDbContext = kanbanDbContext;
+            _appDbContext = appDbContext;
+        }
+
+        public async Task<PagedResponse<AvailableUserDto>> GetAvailableUsersForProjectAsync(
+            Guid projectId,
+            string? search,
+            int page,
+            int pageSize,
+            CancellationToken ct)
+        {
+            const int MAX_PROJECTS = 5;
+            search = search?.Trim();
+
+            var activeMemberUserIds = await _kanbanDbContext.ProjectMembers
+                .AsNoTracking()
+                .Where(pm => pm.ProjectId == projectId && pm.IsActive)
+                .Select(pm => pm.UserId)
+                .ToListAsync(ct);
+
+            var usersWithTooManyProjects = await _kanbanDbContext.ProjectMembers
+                .AsNoTracking()
+                .Where(pm => pm.IsActive)
+                .Join(
+                    _kanbanDbContext.Projects.AsNoTracking().Where(p => p.IsActive),
+                    pm => pm.ProjectId,
+                    p => p.Id,
+                    (pm, p) => new { pm.UserId, pm.ProjectId, p.OwnerUserId }
+                )
+                .Where(x => x.OwnerUserId != x.UserId)
+                .GroupBy(x => x.UserId)
+                .Where(g => g.Select(x => x.ProjectId).Distinct().Count() >= MAX_PROJECTS)
+                .Select(g => g.Key)
+                .ToListAsync(ct);
+
+            var excludeUserIds = activeMemberUserIds
+                .Concat(usersWithTooManyProjects)
+                .Distinct()
+                .ToList();
+
+            var query = _appDbContext.Users
+                .AsNoTracking()
+                .Where(u => u.IsActive && !excludeUserIds.Contains(u.Id));
+
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                query = query.Where(u =>
+                    (u.UserName != null && EF.Functions.ILike(u.UserName, $"%{search}")) ||
+                    (u.Email != null && EF.Functions.ILike(u.Email, $"%{search}")) ||
+                    (u.DisplayName != null && EF.Functions.ILike(u.DisplayName, $"%{search}")));
+            }
+
+            var totalCount = await query.CountAsync(ct);
+            var totalPages = (int)Math.Ceiling((double)totalCount / pageSize);
+
+            var items = await query
+                .OrderBy(u => u.DisplayName ?? u.UserName)
+                .Skip(page * pageSize)
+                .Take(pageSize)
+                .Select(u => new AvailableUserDto(
+                    u.Id,
+                    u.DisplayName,
+                    u.UserName!,
+                    u.Email!))
+                .ToListAsync(ct);
+
+            return new PagedResponse<AvailableUserDto>(
+                items,
+                page,
+                pageSize,
+                totalCount,
+                totalPages
+            );
+        }
+    }
+}

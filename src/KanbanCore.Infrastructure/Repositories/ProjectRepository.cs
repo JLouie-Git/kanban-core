@@ -66,5 +66,11 @@ namespace KanbanCore.Infrastructure.Repositories
                 .Property(p => p.Version)
                 .OriginalValue = version;
         }
+
+        public async Task<bool> IsProjectOwner(Guid projectId, string userId, CancellationToken ct) 
+            => await _dbContext.Projects.AsNoTracking().AnyAsync(p => p.Id == projectId && p.OwnerUserId == userId, ct);
+    
+        public async Task<bool> IsProjectActive(Guid projectId, CancellationToken ct)
+            => await _dbContext.Projects.AsNoTracking().AnyAsync(p => p.Id == projectId && p.IsActive == true);
     }
 }
