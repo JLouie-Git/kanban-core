@@ -12,7 +12,7 @@ namespace KanbanCore.Api.Controllers
     public class ProjectMembersController : ControllerBase
     {
         [HttpGet]
-        public async Task<ActionResult> GetMembers(
+        public async Task<ActionResult<PagedResponse<ProjectMemberDto>>> GetMembers(
             Guid projectId,
             [FromServices] GetProjectMembersHandler handler,
             [FromQuery] PaginationRequest pagination,
@@ -23,7 +23,7 @@ namespace KanbanCore.Api.Controllers
         }
 
         [HttpGet("available-users")]
-        public async Task<ActionResult> GetAvailableUsers(
+        public async Task<ActionResult<PagedResponse<ProjectMemberDto>>> GetAvailableUsers(
             Guid projectId,
             [FromServices] GetAvailableUsersHandler handler,
             [FromQuery] string? search,

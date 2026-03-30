@@ -44,7 +44,7 @@ namespace KanbanCore.Api.Controllers
         }
 
         [HttpPut("{projectId:guid}")]
-        public async Task<IActionResult> Update(
+        public async Task<ActionResult> Update(
             Guid projectId,
             [FromServices] UpdateProjectHandler handler,
             [FromBody] UpdateProjectRequest request,
@@ -55,7 +55,7 @@ namespace KanbanCore.Api.Controllers
         }
 
         [HttpDelete("{projectId:guid}")]
-        public async Task<IActionResult> Deactivate(
+        public async Task<ActionResult> Deactivate(
             Guid projectId,
             [FromQuery] uint version,
             [FromServices] DeactivateProjectHandler handler,
@@ -66,7 +66,7 @@ namespace KanbanCore.Api.Controllers
         }
 
         [HttpPost("{projectId:guid}/reactivate")]
-        public async Task<IActionResult> Reactivate(
+        public async Task<ActionResult> Reactivate(
             Guid projectId,
             [FromQuery] uint version,
             [FromServices] ReactivateProjectHandler handler,

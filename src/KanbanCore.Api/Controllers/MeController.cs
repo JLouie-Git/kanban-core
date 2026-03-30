@@ -20,7 +20,7 @@ namespace KanbanCore.Api.Controllers
         }
 
         [HttpPut]
-        public async Task<IActionResult> Update(
+        public async Task<ActionResult> Update(
             [FromServices] UpdateMyProfileHandler handler,
             [FromBody] UpdateMyProfileRequest request,
             CancellationToken ct)
@@ -30,7 +30,7 @@ namespace KanbanCore.Api.Controllers
         }
 
         [HttpPost("change-password")]
-        public async Task<IActionResult> ChangePassword(
+        public async Task<ActionResult> ChangePassword(
             [FromServices] ChangeMyPasswordHandler handler,
             [FromBody] ChangeMyPasswordRequest request)
         {
