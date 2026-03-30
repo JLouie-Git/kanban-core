@@ -4,6 +4,7 @@ using KanbanCore.Application.Features.Me.ChangePassword;
 using KanbanCore.Application.Features.Me.GetMyProfile;
 using KanbanCore.Application.Features.Me.Update;
 using KanbanCore.Application.Features.ProjectMembers.GetAvailableUsers;
+using KanbanCore.Application.Features.ProjectMembers.GetMembers;
 using KanbanCore.Application.Features.Projects.Create;
 using KanbanCore.Application.Features.Projects.Deactivate;
 using KanbanCore.Application.Features.Projects.GetDetails;
@@ -37,6 +38,7 @@ namespace KanbanCore.Application
 
             // Project Members
             services.AddScoped<GetAvailableUsersHandler>();
+            services.AddScoped<GetProjectMembersHandler>();
             return services;
         }
     }

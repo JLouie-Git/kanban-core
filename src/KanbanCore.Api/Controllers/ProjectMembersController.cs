@@ -1,5 +1,6 @@
 ﻿using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.ProjectMembers.GetAvailableUsers;
+using KanbanCore.Application.Features.ProjectMembers.GetMembers;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -10,6 +11,17 @@ namespace KanbanCore.Api.Controllers
     [Authorize]
     public class ProjectMembersController : ControllerBase
     {
+        [HttpGet]
+        public async Task<ActionResult> GetMembers(
+            Guid projectId,
+            [FromServices] GetProjectMembersHandler handler,
+            [FromQuery] PaginationRequest pagination,
+            CancellationToken ct)
+        {
+            var result = await handler.HandleAsync(projectId, pagination, ct);
+            return Ok(result);
+        }
+
         [HttpGet("available-users")]
         public async Task<ActionResult> GetAvailableUsers(
             Guid projectId,
