@@ -26,11 +26,17 @@ namespace KanbanCore.Application.Features.ProjectMembers.GetAvailableUsers
             var pagination = new PaginationRequest(request.Page, request.PageSize);
             PaginationValidator.Validate(pagination);
 
-            if (!await _projectRepository.IsProjectOwner(request.ProjectId, requestor, ct))
-                throw new ForbiddenException("You are not authorized to access this resource.");
+            // Returns not found
+            // even if project exist but requestor is not the owner.
+            if (!await _projectRepository.IsProjectOwnerAsync(request.ProjectId, requestor, ct))
+                throw new NotFoundException("Project not found.");
 
-            if (!await _projectRepository.IsProjectActive(request.ProjectId, ct))
-                throw new InvalidOperationException("Project is inactive.");
+            var projectStatus = await _projectRepository.GetProjectStatusAsync(request.ProjectId, ct);
+            if (!projectStatus.Exists)
+                throw new NotFoundException("Project not found.");
+
+            if (!projectStatus.IsActive)
+                throw new ConflictException("Project is inactive.");
 
             return await _userService.GetAvailableUsersForProjectAsync(
                 request.ProjectId,

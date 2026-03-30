@@ -11,5 +11,7 @@ namespace KanbanCore.Application.Common.Abstractions
             int page,
             int pageSize,
             CancellationToken ct);
+
+        Task<bool> UserExistsAsync(string userId, CancellationToken ct);
     }
 }

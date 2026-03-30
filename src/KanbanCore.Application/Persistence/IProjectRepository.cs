@@ -11,7 +11,7 @@ namespace KanbanCore.Application.Persistence
         Task<Project?> GetByIdForUserReadOnlyAsync(Guid projectId, string userId, CancellationToken ct);
         Task SaveChangesAsync(CancellationToken ct);
         void SetOriginalXmin(Project project, uint version);
-        Task<bool> IsProjectOwner(Guid projectId, string userId, CancellationToken ct);
-        Task<bool> IsProjectActive(Guid projectId, CancellationToken ct);
+        Task<bool> IsProjectOwnerAsync(Guid projectId, string userId, CancellationToken ct);
+        Task<(bool Exists, bool IsActive)> GetProjectStatusAsync(Guid projectId, CancellationToken ct);
     }
 }

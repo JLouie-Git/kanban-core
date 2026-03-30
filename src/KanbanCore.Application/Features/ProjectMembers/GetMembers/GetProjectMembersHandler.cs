@@ -1,4 +1,5 @@
 ﻿using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Common.Validations;
 using KanbanCore.Application.Persistence;
@@ -24,7 +25,11 @@ namespace KanbanCore.Application.Features.ProjectMembers.GetMembers
 
             PaginationValidator.Validate(pagination);
 
-            if (!await _projectRepository.IsProjectActive(projectId, ct))
+            var projectStatus = await _projectRepository.GetProjectStatusAsync(projectId, ct);
+            if (!projectStatus.Exists)
+                throw new NotFoundException("Project not found.");
+
+            if (!projectStatus.IsActive)
                 throw new InvalidOperationException("Project is inactive.");
 
             return await _projectMemberRepository.GetProjectMembersAsync(

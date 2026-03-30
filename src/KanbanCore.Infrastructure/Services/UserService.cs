@@ -110,5 +110,8 @@ namespace KanbanCore.Infrastructure.Services
                 totalPages
             );
         }
+
+        public async Task<bool> UserExistsAsync(string userId, CancellationToken ct)
+            => await _appDbContext.Users.AsNoTracking().AnyAsync(u => u.Id == userId, ct);
     }
 }

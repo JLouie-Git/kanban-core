@@ -1,4 +1,5 @@
 ﻿using KanbanCore.Application.Common.Pagination;
+using KanbanCore.Application.Features.ProjectMembers.AddMember;
 using KanbanCore.Application.Features.ProjectMembers.GetAvailableUsers;
 using KanbanCore.Application.Features.ProjectMembers.GetMembers;
 using Microsoft.AspNetCore.Authorization;
@@ -39,6 +40,17 @@ namespace KanbanCore.Api.Controllers
 
             var result = await handler.HandleAsync(request, ct);
             return Ok(result);
+        }
+
+        [HttpPost]
+        public async Task<ActionResult> AddMember(
+            Guid projectId,
+            string newMemberId,
+            [FromServices] AddProjectMemberHandler handler,
+            CancellationToken ct)
+        {
+            await handler.HandleAsync(projectId, newMemberId, ct);
+            return NoContent();
         }
     }
 }
