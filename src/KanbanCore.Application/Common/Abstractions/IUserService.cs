@@ -1,4 +1,5 @@
 ﻿using KanbanCore.Application.Common.Pagination;
+using KanbanCore.Application.Features.ProjectMembers.AddMembers;
 using KanbanCore.Application.Features.ProjectMembers.GetAvailableUsers;
 
 namespace KanbanCore.Application.Common.Abstractions
@@ -11,7 +12,7 @@ namespace KanbanCore.Application.Common.Abstractions
             int page,
             int pageSize,
             CancellationToken ct);
-
+        Task<List<ExistingUserDto>> GetExistingUsersStatusAsync(IReadOnlyCollection<string> userIds, CancellationToken ct);
         Task<bool> UserExistsAsync(string userId, CancellationToken ct);
     }
 }

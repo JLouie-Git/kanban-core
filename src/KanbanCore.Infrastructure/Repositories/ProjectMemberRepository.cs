@@ -1,6 +1,7 @@
 ﻿using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.ProjectMembers.GetMembers;
 using KanbanCore.Application.Persistence;
+using KanbanCore.Infrastructure.Identity.Constants;
 using KanbanCore.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -76,6 +77,58 @@ namespace KanbanCore.Infrastructure.Repositories
                 totalCount,
                 totalPages
             );
+        }
+
+        public async Task<Dictionary<string, int>> GetJoinedProjectCountsAsync(
+            IReadOnlyCollection<string> userIds,
+            CancellationToken ct)
+        {
+            if (userIds.Count == 0)
+                return new Dictionary<string, int>();
+
+            return await _kanbanDbContext.ProjectMembers
+                .AsNoTracking()
+                .Where(pm => pm.IsActive && userIds.Contains(pm.UserId))
+                .Join(
+                    _kanbanDbContext.Projects.AsNoTracking().Where(p => p.IsActive),
+                    pm => pm.ProjectId,
+                    p => p.Id,
+                    (pm, p) => new { pm.UserId, pm.ProjectId, p.OwnerUserId }
+                )
+                .Where(x => x.OwnerUserId != x.UserId)
+                .GroupBy(x => x.UserId)
+                .Select(g => new
+                {
+                    UserId = g.Key,
+                    Count = g.Select(x => x.ProjectId).Distinct().Count()
+                })
+                .ToDictionaryAsync(x => x.UserId, x => x.Count, ct);
+        }
+
+        public async Task<List<string>> GetUserIdsNotCurrentlyActiveMembersAsync(
+            Guid projectId, 
+            IReadOnlyCollection<string> userIds, 
+            CancellationToken ct)
+        {
+            var requestedIds = userIds
+                .Where(id => !string.IsNullOrWhiteSpace(id))
+                .Distinct()
+                .ToHashSet();
+
+            if (requestedIds.Count == 0)
+                return new List<string>();
+
+            var existingMemberIds = await _kanbanDbContext.ProjectMembers
+                .AsNoTracking()
+                .Where(pm => pm.ProjectId == projectId &&
+                     pm.IsActive &&
+                     requestedIds.Contains(pm.UserId))
+                .Select(pm => pm.UserId)
+                .ToListAsync(ct);
+
+            return requestedIds
+                .Except(existingMemberIds)
+                .ToList();
         }
     }
 }

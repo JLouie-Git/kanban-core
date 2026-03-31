@@ -10,5 +10,14 @@ namespace KanbanCore.Application.Persistence
             int page,
             int pageSize,
             CancellationToken ct);
+
+        Task<Dictionary<string, int>> GetJoinedProjectCountsAsync(
+            IReadOnlyCollection<string> userIds,
+            CancellationToken ct);
+
+        Task<List<string>> GetUserIdsNotCurrentlyActiveMembersAsync(
+            Guid projectId,
+            IReadOnlyCollection<string> userIds, 
+            CancellationToken ct);
     }
 }

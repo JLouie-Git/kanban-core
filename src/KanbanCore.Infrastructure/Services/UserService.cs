@@ -1,5 +1,7 @@
 ﻿using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Common.Constants;
 using KanbanCore.Application.Common.Pagination;
+using KanbanCore.Application.Features.ProjectMembers.AddMembers;
 using KanbanCore.Application.Features.ProjectMembers.GetAvailableUsers;
 using KanbanCore.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -24,7 +26,6 @@ namespace KanbanCore.Infrastructure.Services
             int pageSize,
             CancellationToken ct)
         {
-            const int MAX_PROJECTS = 5;
             search = search?.Trim();
 
             var activeMemberUserIds = await _kanbanDbContext.ProjectMembers
@@ -44,7 +45,7 @@ namespace KanbanCore.Infrastructure.Services
                 )
                 .Where(x => x.OwnerUserId != x.UserId)
                 .GroupBy(x => x.UserId)
-                .Where(g => g.Select(x => x.ProjectId).Distinct().Count() >= MAX_PROJECTS)
+                .Where(g => g.Select(x => x.ProjectId).Distinct().Count() >= Constants.MaxProjects)
                 .Select(g => g.Key)
                 .ToListAsync(ct);
 
@@ -109,6 +110,17 @@ namespace KanbanCore.Infrastructure.Services
                 totalCount,
                 totalPages
             );
+        }
+
+        public async Task<List<ExistingUserDto>> GetExistingUsersStatusAsync(IReadOnlyCollection<string> userIds, CancellationToken ct)
+        {
+            var userIdSet = userIds.ToHashSet();
+
+            return await _appDbContext.Users
+                .AsNoTracking()
+                .Where(u => userIdSet.Contains(u.Id))
+                .Select(u => new ExistingUserDto( u.Id, u.IsActive ))
+                .ToListAsync(ct);
         }
 
         public async Task<bool> UserExistsAsync(string userId, CancellationToken ct)

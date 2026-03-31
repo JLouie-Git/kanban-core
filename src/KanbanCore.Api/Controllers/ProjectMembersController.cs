@@ -1,5 +1,7 @@
 ﻿using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.ProjectMembers.AddMember;
+using KanbanCore.Application.Features.ProjectMembers.AddMembers;
+using KanbanCore.Application.Features.ProjectMembers.AddMembersBulk;
 using KanbanCore.Application.Features.ProjectMembers.GetAvailableUsers;
 using KanbanCore.Application.Features.ProjectMembers.GetMembers;
 using Microsoft.AspNetCore.Authorization;
@@ -51,6 +53,17 @@ namespace KanbanCore.Api.Controllers
         {
             await handler.HandleAsync(projectId, newMemberId, ct);
             return NoContent();
+        }
+
+        [HttpPost("bulk")]
+        public async Task<ActionResult<AddProjectMembersResponse>> AddMembersBulk(
+            Guid projectId,
+            [FromServices] AddProjectMembersHandler handler,
+            [FromBody] AddProjectMembersRequest request,
+            CancellationToken ct)
+        {
+            var result = await handler.HandleAsync(projectId, request, ct);
+            return Ok(result);
         }
     }
 }
