@@ -4,6 +4,7 @@ using KanbanCore.Application.Persistence;
 using KanbanCore.Infrastructure.Identity.Constants;
 using KanbanCore.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using System.Runtime.CompilerServices;
 
 namespace KanbanCore.Infrastructure.Repositories
 {
@@ -139,6 +140,23 @@ namespace KanbanCore.Infrastructure.Repositories
                     pm.UserId == userId && 
                     pm.IsActive, ct
                 );
+        }
+
+        public async Task<int> GetJoinedProjectCountsAsync(string userId, CancellationToken ct)
+        {
+            return await _kanbanDbContext.ProjectMembers
+                .AsNoTracking()
+                .Where(pm => pm.UserId == userId && pm.IsActive)
+                .Join(
+                    _kanbanDbContext.Projects.AsNoTracking().Where(p => p.IsActive),
+                    pm => pm.ProjectId,
+                    p => p.Id,
+                    (pm, p) => new { pm.UserId, pm.ProjectId, p.OwnerUserId }
+                )
+                .Where(x => x.OwnerUserId != x.UserId)
+                .Select(x => x.ProjectId)
+                .Distinct()
+                .CountAsync(ct);
         }
     }
 }

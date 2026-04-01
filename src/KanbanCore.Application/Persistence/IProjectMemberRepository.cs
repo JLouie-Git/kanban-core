@@ -24,5 +24,9 @@ namespace KanbanCore.Application.Persistence
             Guid projectId,
             string userId,
             CancellationToken ct);
+
+        Task<int> GetJoinedProjectCountsAsync(
+            string userId, 
+            CancellationToken ct);
     }
 }

@@ -1,4 +1,5 @@
 ﻿using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Common.Constants;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Persistence;
 
@@ -8,12 +9,14 @@ namespace KanbanCore.Application.Features.ProjectMembers.AddMember
     {
         private readonly IUserService _userService;
         private readonly IProjectRepository _projectRepository;
+        private readonly IProjectMemberRepository _projectMemberRepository;
         private readonly ICurrentUser _currentUser;
 
-        public AddProjectMemberHandler(IUserService userService, IProjectRepository projectRepository, ICurrentUser currentUser)
+        public AddProjectMemberHandler(IUserService userService, IProjectRepository projectRepository, IProjectMemberRepository projectMemberRepository, ICurrentUser currentUser)
         {
             _userService = userService;
             _projectRepository = projectRepository;
+            _projectMemberRepository = projectMemberRepository;
             _currentUser = currentUser;
         }
 
@@ -27,6 +30,10 @@ namespace KanbanCore.Application.Features.ProjectMembers.AddMember
 
             if (!await _userService.UserExistsAsync(newMemberId, ct))
                 throw new NotFoundException("User not found.");
+
+            var currentProjects = await _projectMemberRepository.GetJoinedProjectCountsAsync(requestor, ct);
+            if (currentProjects >= Constants.MaxProjects)
+                throw new InvalidOperationException("User has reached the maximum number of projects.");
 
             project.AddMember(newMemberId);
             await _projectRepository.SaveChangesAsync(ct);
