@@ -37,7 +37,7 @@ namespace KanbanCore.Application.Features.ProjectMembers.AddMembers
             if (requestedIds.Count == 0)
                 throw new ArgumentException("At least one valid user ID is required.", nameof(request.UserIds));
 
-            var project = await _projectRepository.GetByIdForOwnedProjectAsync(projectId, requestor, ct);
+            var project = await _projectRepository.GetByIdForOwnedProjectWithMembersAsync(projectId, requestor, ct);
             if (project is null)
                 throw new NotFoundException("Project not found.");
 
@@ -50,8 +50,14 @@ namespace KanbanCore.Application.Features.ProjectMembers.AddMembers
                 .Select(u => u.UserId)
                 .ToList();
 
-            var candidateMemberUserIds = await _projectMemberRepository
-                .GetUserIdsNotCurrentlyActiveMembersAsync(projectId, activeExistingUserIds, ct);
+            var activeMemberUserIds = project.Members
+                .Where(m => m.IsActive)
+                .Select(m => m.UserId)
+                .ToHashSet();
+
+            var candidateMemberUserIds = activeExistingUserIds
+                .Where(id => !activeMemberUserIds.Contains(id))
+                .ToList();
 
             var joinedProjectCounts = await _projectMemberRepository
                 .GetJoinedProjectCountsAsync(candidateMemberUserIds, ct);
@@ -84,6 +90,7 @@ namespace KanbanCore.Application.Features.ProjectMembers.AddMembers
             var inactiveUsers = users
                 .Where(u => !u.IsActive)
                 .Select(u => u.UserId);
+
             foreach (var inactiveUser in inactiveUsers)
                 statuses[inactiveUser] = AddProjectMemberStatus.Inactive;
 
@@ -94,9 +101,8 @@ namespace KanbanCore.Application.Features.ProjectMembers.AddMembers
             foreach (var notFoundUser in notFoundUsers)
                 statuses[notFoundUser] = AddProjectMemberStatus.NotFound;
 
-            var candidateMemberUserIdSet = candidateMemberUserIds.ToHashSet();
             var alreadyMembers = activeExistingUserIds
-                .Where(id => !candidateMemberUserIdSet.Contains(id));
+                .Where(id => !candidateMemberUserIds.Contains(id));
 
             foreach (var alreadyMember in alreadyMembers)
                 statuses[alreadyMember] = AddProjectMemberStatus.AlreadyMember;

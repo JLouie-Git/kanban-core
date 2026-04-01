@@ -24,7 +24,7 @@ namespace KanbanCore.Application.Features.ProjectMembers.AddMember
         {
             var requestor = _currentUser.UserId;
 
-            var project = await _projectRepository.GetByIdForOwnedProjectAsync(projectId, requestor, ct);
+            var project = await _projectRepository.GetByIdForOwnedProjectWithMembersAsync(projectId, requestor, ct);
             if (project is null)
                 throw new NotFoundException("Project not found.");
 

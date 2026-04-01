@@ -83,5 +83,15 @@ namespace KanbanCore.Infrastructure.Repositories
                 : (true, result.Value);
         }
 
+        public async Task<Project?> GetByIdForOwnedProjectWithMembersAsync(
+            Guid projectId,
+            string userId,
+            CancellationToken ct)
+        {
+            return await _dbContext.Projects
+                .Include(p => p.Members)
+                .Where(p => p.Id == projectId && p.OwnerUserId == userId)
+                .FirstOrDefaultAsync(ct);
+        }
     }
 }
