@@ -28,9 +28,17 @@ namespace KanbanCore.Infrastructure.Repositories
                 await _dbContext.SaveChangesAsync(ct);
             } catch (DbUpdateConcurrencyException) {
                 throw new ConcurrencyException("Project was modified by another user.");
-            } catch (DbUpdateException ex) 
-                when (ex.InnerException is PostgresException pgEx && pgEx.SqlState == PostgresErrorCodes.UniqueViolation) {
-                throw new ConflictException("Project name already exists.");
+            } catch (DbUpdateException ex)
+                when (ex.InnerException is PostgresException pgEx &&
+                    pgEx.SqlState == PostgresErrorCodes.UniqueViolation)
+            {
+                var message = pgEx.ConstraintName switch {
+                    "IX_Projects_OwnerUserId_Name" => "Project name already exists.",
+                    "PK_ProjectMembers" => "User is already a member of this project.",
+                    _ => "A duplicate record already exists."
+                };
+
+                throw new ConflictException(message);
             }
         }
 
