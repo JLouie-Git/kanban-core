@@ -113,7 +113,7 @@ namespace KanbanCore.Infrastructure.Services
             );
         }
 
-        public async Task<List<ExistingUserDto>> GetExistingUsersStatusAsync(
+        public async Task<List<ExistingUserStatusDto>> GetExistingUsersStatusAsync(
             IReadOnlyCollection<string> userIds,
             CancellationToken ct)
         {
@@ -145,7 +145,7 @@ namespace KanbanCore.Infrastructure.Services
                 .ToListAsync(ct);
 
             return users
-                .Select(u => new ExistingUserDto(
+                .Select(u => new ExistingUserStatusDto(
                     u.Id,
                     u.IsActive,
                     adminUserIdSet.Contains(u.Id)))
@@ -158,7 +158,7 @@ namespace KanbanCore.Infrastructure.Services
         public async Task<bool> IsActiveUserAsync(string userId, CancellationToken ct)
             => await _appDbContext.Users.AsNoTracking().AnyAsync(u => u.Id == userId && u.IsActive, ct);
 
-        public async Task<ExistingUserDto?> GetUserStatusAsync(
+        public async Task<ExistingUserStatusDto?> GetUserStatusAsync(
             string userId,
             CancellationToken ct)
         {
@@ -171,7 +171,7 @@ namespace KanbanCore.Infrastructure.Services
             return await _appDbContext.Users
                 .AsNoTracking()
                 .Where(u => u.Id == userId)
-                .Select(u => new ExistingUserDto(
+                .Select(u => new ExistingUserStatusDto(
                     u.Id,
                     u.IsActive,
                     adminRoleId != null &&

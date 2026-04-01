@@ -13,13 +13,13 @@ namespace KanbanCore.Application.Common.Abstractions
             int pageSize,
             CancellationToken ct);
 
-        Task<List<ExistingUserDto>> GetExistingUsersStatusAsync(IReadOnlyCollection<string> userIds, CancellationToken ct);
+        Task<List<ExistingUserStatusDto>> GetExistingUsersStatusAsync(IReadOnlyCollection<string> userIds, CancellationToken ct);
 
         Task<bool> UserExistsAsync(string userId, CancellationToken ct);
 
         Task<bool> IsActiveUserAsync(string userId, CancellationToken ct);
 
-        Task<ExistingUserDto?> GetUserStatusAsync(string userId, CancellationToken ct);
+        Task<ExistingUserStatusDto?> GetUserStatusAsync(string userId, CancellationToken ct);
 
         Task<bool> IsAdminAsync(string userId, CancellationToken ct);
     }
