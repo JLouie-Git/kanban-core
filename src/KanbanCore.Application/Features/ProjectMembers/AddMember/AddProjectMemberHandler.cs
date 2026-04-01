@@ -31,8 +31,15 @@ namespace KanbanCore.Application.Features.ProjectMembers.AddMember
             if (!project.IsActive)
                 throw new InvalidOperationException("Cannot modify an inactive project.");
 
-            if (!await _userService.UserExistsAsync(newMemberId, ct))
+            if (project.OwnerUserId == newMemberId)
+                throw new InvalidOperationException("Project owner cannot be added as a member.");
+
+            var newMemberStatus = await _userService.GetUserStatusAsync(newMemberId, ct);
+            if (newMemberStatus is null)
                 throw new NotFoundException("User not found.");
+
+            if (newMemberStatus.IsActive)
+                throw new InvalidOperationException("Target user is inactive.");
 
             var currentProjects = await _projectMemberRepository.GetJoinedProjectCountsAsync(newMemberId, ct);
             if (currentProjects >= Constants.MaxProjects)

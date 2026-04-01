@@ -125,5 +125,17 @@ namespace KanbanCore.Infrastructure.Services
 
         public async Task<bool> UserExistsAsync(string userId, CancellationToken ct)
             => await _appDbContext.Users.AsNoTracking().AnyAsync(u => u.Id == userId, ct);
+
+        public async Task<bool> IsActiveUserAsync(string userId, CancellationToken ct)
+            => await _appDbContext.Users.AsNoTracking().AnyAsync(u => u.Id == userId && u.IsActive, ct);
+
+        public async Task<ExistingUserDto?> GetUserStatusAsync(string userId, CancellationToken ct)
+        {
+            return await _appDbContext.Users
+                .AsNoTracking()
+                .Where(u => u.Id == userId)
+                .Select(u => new ExistingUserDto(u.Id, u.IsActive))
+                .FirstOrDefaultAsync(ct);
+        }
     }
 }
