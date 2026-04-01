@@ -1,8 +1,9 @@
 ﻿using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Constants;
 using KanbanCore.Application.Common.Pagination;
-using KanbanCore.Application.Features.ProjectMembers.AddMembers;
+using KanbanCore.Application.Features.ProjectMembers.Common;
 using KanbanCore.Application.Features.ProjectMembers.GetAvailableUsers;
+using KanbanCore.Infrastructure.Identity.Constants;
 using KanbanCore.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -136,6 +137,19 @@ namespace KanbanCore.Infrastructure.Services
                 .Where(u => u.Id == userId)
                 .Select(u => new ExistingUserDto(u.Id, u.IsActive))
                 .FirstOrDefaultAsync(ct);
+        }
+
+        public async Task<bool> IsAdminAsync(string userId, CancellationToken ct)
+        {
+            return await _appDbContext.UserRoles
+                .AsNoTracking()
+                .Join(
+                    _appDbContext.Roles.AsNoTracking(),
+                    userRole => userRole.RoleId,
+                    role => role.Id,
+                    (userRole, role) => new { userRole.UserId, role.Name }
+                )
+                .AnyAsync(x => x.UserId == userId && x.Name == ApplicationUserRoles.Admin, ct);
         }
     }
 }
