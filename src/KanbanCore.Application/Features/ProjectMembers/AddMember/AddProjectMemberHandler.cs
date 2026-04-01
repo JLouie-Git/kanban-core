@@ -41,7 +41,7 @@ namespace KanbanCore.Application.Features.ProjectMembers.AddMember
             if (!newMemberStatus.IsActive)
                 throw new InvalidOperationException("Target user is inactive.");
 
-            if (await _userService.IsAdminAsync(newMemberId, ct))
+            if (newMemberStatus.IsAdmin)
                 throw new InvalidOperationException("Admin users cannot be added as project members.");
 
             var currentProjects = await _projectMemberRepository.GetJoinedProjectCountsAsync(newMemberId, ct);

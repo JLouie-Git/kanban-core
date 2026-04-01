@@ -113,15 +113,43 @@ namespace KanbanCore.Infrastructure.Services
             );
         }
 
-        public async Task<List<ExistingUserDto>> GetExistingUsersStatusAsync(IReadOnlyCollection<string> userIds, CancellationToken ct)
+        public async Task<List<ExistingUserDto>> GetExistingUsersStatusAsync(
+            IReadOnlyCollection<string> userIds,
+            CancellationToken ct)
         {
             var userIdSet = userIds.ToHashSet();
 
-            return await _appDbContext.Users
+            var adminRoleId = await _appDbContext.Roles
+                .AsNoTracking()
+                .Where(r => r.Name == ApplicationUserRoles.Admin)
+                .Select(r => r.Id)
+                .SingleOrDefaultAsync(ct);
+
+            var adminUserIdSet = adminRoleId is null
+                ? new HashSet<string>()
+                : (await _appDbContext.UserRoles
+                    .AsNoTracking()
+                    .Where(ur => ur.RoleId == adminRoleId && userIdSet.Contains(ur.UserId))
+                    .Select(ur => ur.UserId)
+                    .ToListAsync(ct))
+                    .ToHashSet();
+
+            var users = await _appDbContext.Users
                 .AsNoTracking()
                 .Where(u => userIdSet.Contains(u.Id))
-                .Select(u => new ExistingUserDto( u.Id, u.IsActive ))
+                .Select(u => new
+                {
+                    u.Id,
+                    u.IsActive
+                })
                 .ToListAsync(ct);
+
+            return users
+                .Select(u => new ExistingUserDto(
+                    u.Id,
+                    u.IsActive,
+                    adminUserIdSet.Contains(u.Id)))
+                .ToList();
         }
 
         public async Task<bool> UserExistsAsync(string userId, CancellationToken ct)
@@ -130,12 +158,25 @@ namespace KanbanCore.Infrastructure.Services
         public async Task<bool> IsActiveUserAsync(string userId, CancellationToken ct)
             => await _appDbContext.Users.AsNoTracking().AnyAsync(u => u.Id == userId && u.IsActive, ct);
 
-        public async Task<ExistingUserDto?> GetUserStatusAsync(string userId, CancellationToken ct)
+        public async Task<ExistingUserDto?> GetUserStatusAsync(
+            string userId,
+            CancellationToken ct)
         {
+            var adminRoleId = await _appDbContext.Roles
+                .AsNoTracking()
+                .Where(r => r.Name == ApplicationUserRoles.Admin)
+                .Select(r => r.Id)
+                .SingleOrDefaultAsync(ct);
+
             return await _appDbContext.Users
                 .AsNoTracking()
                 .Where(u => u.Id == userId)
-                .Select(u => new ExistingUserDto(u.Id, u.IsActive))
+                .Select(u => new ExistingUserDto(
+                    u.Id,
+                    u.IsActive,
+                    adminRoleId != null &&
+                    _appDbContext.UserRoles
+                        .Any(ur => ur.UserId == u.Id && ur.RoleId == adminRoleId)))
                 .FirstOrDefaultAsync(ct);
         }
 

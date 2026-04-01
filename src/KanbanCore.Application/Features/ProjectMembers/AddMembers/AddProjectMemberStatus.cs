@@ -8,6 +8,7 @@
         ProjectLimitReached,
         Invalid,
         Inactive,
-        CannotAddOwner
+        CannotAddOwner,
+        AdminNotAllowed
     }
 }

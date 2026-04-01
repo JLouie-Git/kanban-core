@@ -45,7 +45,7 @@ namespace KanbanCore.Application.Features.ProjectMembers.AddMembers
                 throw new InvalidOperationException("Cannot modify an inactive project.");
 
             var users = await _userService.GetExistingUsersStatusAsync(requestedIds, ct);
-            var userStatusMap = users.ToDictionary(u => u.UserId, u => u.IsActive);
+            var userStatusMap = users.ToDictionary(u => u.UserId);
 
             var activeMemberUserIds = project.Members
                 .Where(m => m.IsActive)
@@ -54,8 +54,8 @@ namespace KanbanCore.Application.Features.ProjectMembers.AddMembers
 
             var candidateMemberUserIds = requestedIds
                 .Where(id =>
-                    userStatusMap.TryGetValue(id, out var isActive) &&
-                    isActive &&
+                    userStatusMap.TryGetValue(id, out var user) &&
+                    user.IsActive &&
                     id != project.OwnerUserId &&
                     !activeMemberUserIds.Contains(id))
                 .ToList();
@@ -68,18 +68,23 @@ namespace KanbanCore.Application.Features.ProjectMembers.AddMembers
 
             foreach (var id in requestedIds)
             {
-                if (!userStatusMap.TryGetValue(id, out var isActive)) {
+                if (!userStatusMap.TryGetValue(id, out var user)) {
                     statuses[id] = AddProjectMemberStatus.NotFound;
                     continue;
                 }
 
-                if (!isActive) {
+                if (!user.IsActive) {
                     statuses[id] = AddProjectMemberStatus.Inactive;
                     continue;
                 }
 
                 if (id == project.OwnerUserId) {
                     statuses[id] = AddProjectMemberStatus.CannotAddOwner;
+                    continue;
+                }
+
+                if (user.IsAdmin) {
+                    statuses[id] = AddProjectMemberStatus.AdminNotAllowed;
                     continue;
                 }
 
