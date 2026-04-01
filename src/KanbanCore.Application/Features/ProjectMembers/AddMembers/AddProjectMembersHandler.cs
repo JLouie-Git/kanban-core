@@ -41,7 +41,7 @@ namespace KanbanCore.Application.Features.ProjectMembers.AddMembers
             if (project is null)
                 throw new NotFoundException("Project not found.");
 
-            if (project.IsActive)
+            if (!project.IsActive)
                 throw new InvalidOperationException("Cannot modify an inactive project.");
 
             var users = await _userService.GetExistingUsersStatusAsync(requestedIds, ct);

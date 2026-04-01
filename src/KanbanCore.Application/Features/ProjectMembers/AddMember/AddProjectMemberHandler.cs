@@ -28,6 +28,9 @@ namespace KanbanCore.Application.Features.ProjectMembers.AddMember
             if (project is null)
                 throw new NotFoundException("Project not found.");
 
+            if (!project.IsActive)
+                throw new InvalidOperationException("Cannot modify an inactive project.");
+
             if (!await _userService.UserExistsAsync(newMemberId, ct))
                 throw new NotFoundException("User not found.");
 
