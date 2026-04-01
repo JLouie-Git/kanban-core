@@ -45,18 +45,19 @@ namespace KanbanCore.Application.Features.ProjectMembers.AddMembers
                 throw new InvalidOperationException("Cannot modify an inactive project.");
 
             var users = await _userService.GetExistingUsersStatusAsync(requestedIds, ct);
-            var activeExistingUserIds = users
-                .Where(u => u.IsActive)
-                .Select(u => u.UserId)
-                .ToList();
+            var userStatusMap = users.ToDictionary(u => u.UserId, u => u.IsActive);
 
             var activeMemberUserIds = project.Members
                 .Where(m => m.IsActive)
                 .Select(m => m.UserId)
                 .ToHashSet();
 
-            var candidateMemberUserIds = activeExistingUserIds
-                .Where(id => !activeMemberUserIds.Contains(id))
+            var candidateMemberUserIds = requestedIds
+                .Where(id =>
+                    userStatusMap.TryGetValue(id, out var isActive) &&
+                    isActive &&
+                    id != project.OwnerUserId &&
+                    !activeMemberUserIds.Contains(id))
                 .ToList();
 
             var joinedProjectCounts = await _projectMemberRepository
@@ -64,48 +65,42 @@ namespace KanbanCore.Application.Features.ProjectMembers.AddMembers
 
             var statuses = new Dictionary<string, AddProjectMemberStatus>();
             var hasChanges = false;
-            foreach (var candidateMemberUserId in candidateMemberUserIds)
+
+            foreach (var id in requestedIds)
             {
-                if (candidateMemberUserId == project.OwnerUserId) 
-                {
-                    statuses[candidateMemberUserId] = AddProjectMemberStatus.CannotAddOwner;
+                if (!userStatusMap.TryGetValue(id, out var isActive)) {
+                    statuses[id] = AddProjectMemberStatus.NotFound;
                     continue;
                 }
 
-                var numberOfProjects = joinedProjectCounts.GetValueOrDefault(candidateMemberUserId);
-                if (numberOfProjects >= Constants.MaxProjects) 
-                {
-                    statuses[candidateMemberUserId] = AddProjectMemberStatus.ProjectLimitReached;
+                if (!isActive) {
+                    statuses[id] = AddProjectMemberStatus.Inactive;
                     continue;
                 }
 
-                project.AddMember(candidateMemberUserId);
-                statuses[candidateMemberUserId] = AddProjectMemberStatus.Added; 
+                if (id == project.OwnerUserId) {
+                    statuses[id] = AddProjectMemberStatus.CannotAddOwner;
+                    continue;
+                }
+
+                if (activeMemberUserIds.Contains(id)) {
+                    statuses[id] = AddProjectMemberStatus.AlreadyMember;
+                    continue;
+                }
+
+                var numberOfProjects = joinedProjectCounts.GetValueOrDefault(id);
+                if (numberOfProjects >= Constants.MaxProjects) {
+                    statuses[id] = AddProjectMemberStatus.ProjectLimitReached;
+                    continue;
+                }
+
+                project.AddMember(id);
+                statuses[id] = AddProjectMemberStatus.Added;
                 hasChanges = true;
             }
 
             if (hasChanges)
                 await _projectRepository.SaveChangesAsync(ct);
-
-            var inactiveUsers = users
-                .Where(u => !u.IsActive)
-                .Select(u => u.UserId);
-
-            foreach (var inactiveUser in inactiveUsers)
-                statuses[inactiveUser] = AddProjectMemberStatus.Inactive;
-
-            var foundUserIds = users.Select(u => u.UserId).ToHashSet();
-            var notFoundUsers = requestedIds
-                .Where(id => !foundUserIds.Contains(id));
-
-            foreach (var notFoundUser in notFoundUsers)
-                statuses[notFoundUser] = AddProjectMemberStatus.NotFound;
-
-            var alreadyMembers = activeExistingUserIds
-                .Where(id => !candidateMemberUserIds.Contains(id));
-
-            foreach (var alreadyMember in alreadyMembers)
-                statuses[alreadyMember] = AddProjectMemberStatus.AlreadyMember;
 
             var result = requestedIds
                 .Select(id => new AddProjectMemberResult(
