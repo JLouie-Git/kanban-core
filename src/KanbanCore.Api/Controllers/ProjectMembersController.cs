@@ -26,7 +26,7 @@ namespace KanbanCore.Api.Controllers
         }
 
         [HttpGet("available-users")]
-        public async Task<ActionResult<PagedResponse<ProjectMemberDto>>> GetAvailableUsers(
+        public async Task<ActionResult<PagedResponse<AvailableUserDto>>> GetAvailableUsers(
             Guid projectId,
             [FromServices] GetAvailableUsersHandler handler,
             [FromQuery] string? search,

@@ -130,5 +130,15 @@ namespace KanbanCore.Infrastructure.Repositories
                 .Except(existingMemberIds)
                 .ToList();
         }
+
+        public async Task<bool> IsProjectMember(Guid projectId, string userId, CancellationToken ct)
+        {
+            return await _kanbanDbContext.ProjectMembers
+                .AnyAsync(pm => 
+                    pm.ProjectId == projectId && 
+                    pm.UserId == userId && 
+                    pm.IsActive, ct
+                );
+        }
     }
 }

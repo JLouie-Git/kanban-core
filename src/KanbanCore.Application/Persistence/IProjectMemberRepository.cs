@@ -19,5 +19,10 @@ namespace KanbanCore.Application.Persistence
             Guid projectId,
             IReadOnlyCollection<string> userIds, 
             CancellationToken ct);
+
+        Task<bool> IsProjectMember(
+            Guid projectId,
+            string userId,
+            CancellationToken ct);
     }
 }

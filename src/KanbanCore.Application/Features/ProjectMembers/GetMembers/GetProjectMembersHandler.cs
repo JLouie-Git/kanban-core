@@ -3,6 +3,7 @@ using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Common.Validations;
 using KanbanCore.Application.Persistence;
+using System.ComponentModel.DataAnnotations;
 
 namespace KanbanCore.Application.Features.ProjectMembers.GetMembers
 {
@@ -22,6 +23,9 @@ namespace KanbanCore.Application.Features.ProjectMembers.GetMembers
         public async Task<PagedResponse<ProjectMemberDto>> HandleAsync(Guid projectId, PaginationRequest pagination, CancellationToken ct)
         {
             var requestor = _currentUser.UserId;
+
+            if (!await _projectMemberRepository.IsProjectMember(projectId, requestor, ct))
+                throw new NotFoundException("Project not found.");
 
             PaginationValidator.Validate(pagination);
 
