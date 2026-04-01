@@ -31,7 +31,7 @@ namespace KanbanCore.Application.Features.ProjectMembers.AddMember
             if (!await _userService.UserExistsAsync(newMemberId, ct))
                 throw new NotFoundException("User not found.");
 
-            var currentProjects = await _projectMemberRepository.GetJoinedProjectCountsAsync(requestor, ct);
+            var currentProjects = await _projectMemberRepository.GetJoinedProjectCountsAsync(newMemberId, ct);
             if (currentProjects >= Constants.MaxProjects)
                 throw new InvalidOperationException("User has reached the maximum number of projects.");
 
