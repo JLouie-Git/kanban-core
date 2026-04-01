@@ -38,7 +38,7 @@ namespace KanbanCore.Application.Features.ProjectMembers.AddMember
             if (newMemberStatus is null)
                 throw new NotFoundException("User not found.");
 
-            if (newMemberStatus.IsActive)
+            if (!newMemberStatus.IsActive)
                 throw new InvalidOperationException("Target user is inactive.");
 
             var currentProjects = await _projectMemberRepository.GetJoinedProjectCountsAsync(newMemberId, ct);
