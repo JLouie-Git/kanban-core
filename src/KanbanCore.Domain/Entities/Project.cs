@@ -163,6 +163,27 @@ namespace KanbanCore.Domain.Entities
             Touch();
         }
 
+        public void RejoinMember(string targetUserId)
+        {
+            EnsureProjectIsActive();
+
+            if (string.IsNullOrWhiteSpace(targetUserId))
+                throw new ArgumentException("Target user ID is required.", nameof(targetUserId));
+
+            if (targetUserId == OwnerUserId)
+                throw new InvalidOperationException("Owner cannot be rejoined as a member.");
+
+            var member = Members.FirstOrDefault(m => m.UserId == targetUserId);
+            if (member is null)
+                throw new InvalidOperationException("User is not a member of this project.");
+
+            if (member.IsActive)
+                throw new InvalidOperationException("User is already an active member.");
+
+            member.Rejoin();
+            Touch();
+        }
+
         private void Touch()
         {
             UpdatedAt = DateTime.UtcNow;

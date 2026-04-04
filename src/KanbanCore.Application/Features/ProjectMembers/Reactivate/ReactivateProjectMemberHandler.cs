@@ -1,17 +1,18 @@
 ﻿using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Common.Constants;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Persistence;
 
-namespace KanbanCore.Application.Features.ProjectMembers.RemoveMember
+namespace KanbanCore.Application.Features.ProjectMembers.Reactivate
 {
-    public sealed class RemoveProjectMemberHandler
+    public sealed class ReactivateProjectMemberHandler
     {
         private readonly IUserService _userService;
         private readonly IProjectRepository _projectRepository;
         private readonly IProjectMemberRepository _projectMemberRepository;
         private readonly ICurrentUser _currentUser;
 
-        public RemoveProjectMemberHandler(IUserService userService, IProjectRepository projectRepository, IProjectMemberRepository projectMemberRepository, ICurrentUser currentUser)
+        public ReactivateProjectMemberHandler(IUserService userService, IProjectRepository projectRepository, IProjectMemberRepository projectMemberRepository, ICurrentUser currentUser)
         {
             _userService = userService;
             _projectRepository = projectRepository;
@@ -37,11 +38,23 @@ namespace KanbanCore.Application.Features.ProjectMembers.RemoveMember
                 throw new InvalidOperationException("Cannot modify an inactive project.");
 
             if (project.OwnerUserId == memberId)
-                throw new InvalidOperationException("Project owner cannot be removed as a member.");
+                throw new InvalidOperationException("wner cannot be rejoined as a member.");
 
-            // Whether member account is active or inactive
-            // member access to a project can be removed
-            project.RemoveMember(memberId);
+            var memberStatus = await _userService.GetUserStatusAsync(memberId, ct);
+            if (memberStatus is null)
+                throw new NotFoundException("User not found.");
+
+            if (!memberStatus.IsActive)
+                throw new InvalidOperationException("Target user is inactive.");
+
+            if (memberStatus.IsAdmin)
+                throw new InvalidOperationException("Admin users cannot be added as project members.");
+
+            var currentProjects = await _projectMemberRepository.GetJoinedProjectCountsAsync(memberId, ct);
+            if (currentProjects >= Constants.MaxProjects)
+                throw new InvalidOperationException("User has reached the maximum number of projects.");
+
+            project.RejoinMember(memberId);
             await _projectRepository.SaveChangesAsync(ct);
         }
     }

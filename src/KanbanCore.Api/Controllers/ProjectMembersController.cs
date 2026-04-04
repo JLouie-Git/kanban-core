@@ -4,7 +4,8 @@ using KanbanCore.Application.Features.ProjectMembers.AddMembers;
 using KanbanCore.Application.Features.ProjectMembers.AddMembersBulk;
 using KanbanCore.Application.Features.ProjectMembers.GetAvailableUsers;
 using KanbanCore.Application.Features.ProjectMembers.GetMembers;
-using KanbanCore.Application.Features.ProjectMembers.RemoveMember;
+using KanbanCore.Application.Features.ProjectMembers.Reactivate;
+using KanbanCore.Application.Features.ProjectMembers.Remove;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -72,6 +73,17 @@ namespace KanbanCore.Api.Controllers
             Guid projectId,
             string userId,
             [FromServices] RemoveProjectMemberHandler handler,
+            CancellationToken ct)
+        {
+            await handler.HandleAsync(projectId, userId, ct);
+            return NoContent();
+        }
+
+        [HttpPatch("{userId}/reactivate")]
+        public async Task<ActionResult> ReactivateMember(
+            Guid projectId,
+            string userId,
+            [FromServices] ReactivateProjectMemberHandler handler,
             CancellationToken ct)
         {
             await handler.HandleAsync(projectId, userId, ct);
