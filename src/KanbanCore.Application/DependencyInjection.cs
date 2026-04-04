@@ -7,6 +7,7 @@ using KanbanCore.Application.Features.ProjectMembers.AddMember;
 using KanbanCore.Application.Features.ProjectMembers.AddMembers;
 using KanbanCore.Application.Features.ProjectMembers.GetAvailableUsers;
 using KanbanCore.Application.Features.ProjectMembers.GetMembers;
+using KanbanCore.Application.Features.ProjectMembers.RemoveMember;
 using KanbanCore.Application.Features.Projects.Create;
 using KanbanCore.Application.Features.Projects.Deactivate;
 using KanbanCore.Application.Features.Projects.GetDetails;
@@ -43,6 +44,7 @@ namespace KanbanCore.Application
             services.AddScoped<GetProjectMembersHandler>();
             services.AddScoped<AddProjectMemberHandler>();
             services.AddScoped<AddProjectMembersHandler>();
+            services.AddScoped<RemoveProjectMemberHandler>();
             return services;
         }
     }

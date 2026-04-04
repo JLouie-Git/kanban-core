@@ -24,6 +24,12 @@ namespace KanbanCore.Application.Features.ProjectMembers.AddMember
         {
             var requestor = _currentUser.UserId;
 
+            if (projectId == Guid.Empty)
+                throw new ArgumentException("Project ID is required.", nameof(projectId));
+
+            if (string.IsNullOrWhiteSpace(newMemberId))
+                throw new ArgumentException("Member Id is required.", nameof(newMemberId));
+
             var project = await _projectRepository.GetByIdForOwnedProjectWithMembersAsync(projectId, requestor, ct);
             if (project is null)
                 throw new NotFoundException("Project not found.");

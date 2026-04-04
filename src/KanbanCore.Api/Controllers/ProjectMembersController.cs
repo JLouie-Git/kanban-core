@@ -4,6 +4,7 @@ using KanbanCore.Application.Features.ProjectMembers.AddMembers;
 using KanbanCore.Application.Features.ProjectMembers.AddMembersBulk;
 using KanbanCore.Application.Features.ProjectMembers.GetAvailableUsers;
 using KanbanCore.Application.Features.ProjectMembers.GetMembers;
+using KanbanCore.Application.Features.ProjectMembers.RemoveMember;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -64,6 +65,17 @@ namespace KanbanCore.Api.Controllers
         {
             var result = await handler.HandleAsync(projectId, request, ct);
             return Ok(result);
+        }
+
+        [HttpDelete("{userId}")]
+        public async Task<ActionResult> RemoveMember(
+            Guid projectId,
+            string userId,
+            [FromServices] RemoveProjectMemberHandler handler,
+            CancellationToken ct)
+        {
+            await handler.HandleAsync(projectId, userId, ct);
+            return NoContent();
         }
     }
 }

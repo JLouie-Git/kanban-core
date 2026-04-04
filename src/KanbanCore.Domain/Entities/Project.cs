@@ -124,6 +124,9 @@ namespace KanbanCore.Domain.Entities
         {
             EnsureProjectIsActive();
 
+            if (string.IsNullOrWhiteSpace(targetUserId))
+                throw new ArgumentException("Target user ID is required.", nameof(targetUserId));
+
             if (string.IsNullOrWhiteSpace(newRole))
                 throw new ArgumentException("Role is required.", nameof(newRole));
 
@@ -143,12 +146,18 @@ namespace KanbanCore.Domain.Entities
         {
             EnsureProjectIsActive();
 
+            if (string.IsNullOrWhiteSpace(targetUserId))
+                throw new ArgumentException("Target user ID is required.", nameof(targetUserId));
+
             if (targetUserId == OwnerUserId)
                 throw new InvalidOperationException("Cannot remove the project owner.");
 
             var member = Members.FirstOrDefault(m => m.UserId == targetUserId);
             if (member is null)
                 throw new InvalidOperationException("User is not a member of this project.");
+
+            if (!member.IsActive)
+                return;
 
             member.Leave();
             Touch();
