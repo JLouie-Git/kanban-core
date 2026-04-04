@@ -18,6 +18,10 @@ namespace KanbanCore.Application.Features.Projects.Deactivate
         public async Task HandleAsync(Guid projectId, uint version, CancellationToken ct)
         {
             var userId = _currentUSer.UserId;
+
+            if (projectId == Guid.Empty)
+                throw new ArgumentException("Project ID is required.", nameof(projectId));
+
             var project = await _repository.GetByIdForOwnedProjectAsync(projectId, userId, ct);
 
             if (project == null)

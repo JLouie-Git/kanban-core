@@ -19,13 +19,25 @@ namespace KanbanCore.Application.Features.Projects.Update
         {
             var userId = _currentUser.UserId;
 
+            if (projectId == Guid.Empty)
+                throw new ArgumentException("Project ID is required.", nameof(projectId));
+
+            var requestName = request.Name.Trim();
+            var requestDescription = request.Description.Trim();
+
+            if (string.IsNullOrWhiteSpace(requestName))
+                throw new ArgumentException("Project name is required.", nameof(requestName));
+
+            if (string.IsNullOrWhiteSpace(requestDescription))
+                throw new ArgumentException("Project name is required.", nameof(requestDescription));
+
             var project = await _repository.GetByIdForOwnedProjectAsync(projectId, userId, ct);
             if (project == null)
                 throw new NotFoundException("Project not found.");
 
             _repository.SetOriginalXmin(project, request.Version);
 
-            project.UpdateInfo(request.Name.Trim(), request.Description.Trim(), request.StartDate, request.EndDate);
+            project.UpdateInfo(requestName, requestDescription, request.StartDate, request.EndDate);
 
             await _repository.SaveChangesAsync(ct);
         }
