@@ -18,7 +18,7 @@ namespace KanbanCore.Api.Controllers
     {
         [HttpGet]
         public async Task<ActionResult<PagedResponse<ProjectMemberDto>>> GetMembers(
-            Guid projectId,
+            [FromRoute] Guid projectId,
             [FromServices] GetProjectMembersHandler handler,
             [FromQuery] PaginationRequest pagination,
             CancellationToken ct)
@@ -29,7 +29,7 @@ namespace KanbanCore.Api.Controllers
 
         [HttpGet("available-users")]
         public async Task<ActionResult<PagedResponse<AvailableUserDto>>> GetAvailableUsers(
-            Guid projectId,
+            [FromRoute] Guid projectId,
             [FromServices] GetAvailableUsersHandler handler,
             [FromQuery] string? search,
             [FromQuery] PaginationRequest pagination,
@@ -48,18 +48,18 @@ namespace KanbanCore.Api.Controllers
 
         [HttpPost]
         public async Task<ActionResult> AddMember(
-            Guid projectId,
-            string newMemberId,
+            [FromRoute] Guid projectId,
+            [FromBody] AddProjectMemberRequest request,
             [FromServices] AddProjectMemberHandler handler,
             CancellationToken ct)
         {
-            await handler.HandleAsync(projectId, newMemberId, ct);
+            await handler.HandleAsync(projectId, request.NewMemberId, ct);
             return NoContent();
         }
 
         [HttpPost("bulk")]
         public async Task<ActionResult<AddProjectMembersResponse>> AddMembersBulk(
-            Guid projectId,
+            [FromRoute] Guid projectId,
             [FromServices] AddProjectMembersHandler handler,
             [FromBody] AddProjectMembersRequest request,
             CancellationToken ct)
@@ -70,8 +70,8 @@ namespace KanbanCore.Api.Controllers
 
         [HttpDelete("{userId}")]
         public async Task<ActionResult> RemoveMember(
-            Guid projectId,
-            string userId,
+            [FromRoute] Guid projectId,
+            [FromRoute] string userId,
             [FromServices] RemoveProjectMemberHandler handler,
             CancellationToken ct)
         {
@@ -81,8 +81,8 @@ namespace KanbanCore.Api.Controllers
 
         [HttpPatch("{userId}/reactivate")]
         public async Task<ActionResult> ReactivateMember(
-            Guid projectId,
-            string userId,
+            [FromRoute] Guid projectId,
+            [FromRoute] string userId,
             [FromServices] ReactivateProjectMemberHandler handler,
             CancellationToken ct)
         {
