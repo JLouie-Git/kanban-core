@@ -9,6 +9,7 @@
         Invalid,
         Inactive,
         CannotAddOwner,
-        AdminNotAllowed
+        AdminNotAllowed,
+        Conflict
     }
 }

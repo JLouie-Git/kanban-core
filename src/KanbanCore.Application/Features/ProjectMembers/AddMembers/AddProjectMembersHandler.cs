@@ -3,7 +3,6 @@ using KanbanCore.Application.Common.Constants;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.ProjectMembers.AddMembersBulk;
 using KanbanCore.Application.Persistence;
-using System.Security.Cryptography;
 
 namespace KanbanCore.Application.Features.ProjectMembers.AddMembers
 {
@@ -56,6 +55,7 @@ namespace KanbanCore.Application.Features.ProjectMembers.AddMembers
                 .Where(id =>
                     userStatusMap.TryGetValue(id, out var user) &&
                     user.IsActive &&
+                    !user.IsAdmin &&
                     id != project.OwnerUserId &&
                     !activeMemberUserIds.Contains(id))
                 .ToList();
@@ -64,7 +64,7 @@ namespace KanbanCore.Application.Features.ProjectMembers.AddMembers
                 .GetJoinedProjectCountsAsync(candidateMemberUserIds, ct);
 
             var statuses = new Dictionary<string, AddProjectMemberStatus>();
-            var hasChanges = false;
+            var pendingAdds = new List<string>();
 
             foreach (var id in requestedIds)
             {
@@ -100,12 +100,35 @@ namespace KanbanCore.Application.Features.ProjectMembers.AddMembers
                 }
 
                 project.AddMember(id);
-                statuses[id] = AddProjectMemberStatus.Added;
-                hasChanges = true;
+                pendingAdds.Add(id);
             }
 
-            if (hasChanges)
-                await _projectRepository.SaveChangesAsync(ct);
+            if (pendingAdds.Count > 0) {
+                try {
+                    await _projectRepository.SaveChangesAsync(ct);
+
+                    foreach (var id in pendingAdds)
+                        statuses[id] = AddProjectMemberStatus.Added;
+                } catch (ConflictException) {
+                    var latestProject = await _projectRepository
+                        .GetByIdForOwnedProjectWithMembersAsync(projectId, requestor, ct);
+
+                    if (latestProject is null)
+                        throw new NotFoundException("Project not found.");
+
+                    var latestActiveMemberUserIds = latestProject.Members
+                        .Where(m => m.IsActive)
+                        .Select(m => m.UserId)
+                        .ToHashSet();
+
+                    foreach (var id in pendingAdds)
+                    {
+                        statuses[id] = latestActiveMemberUserIds.Contains(id)
+                            ? AddProjectMemberStatus.AlreadyMember
+                            : AddProjectMemberStatus.Conflict;
+                    }
+                }
+            }
 
             var result = requestedIds
                 .Select(id => new AddProjectMemberResult(
