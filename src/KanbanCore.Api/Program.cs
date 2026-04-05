@@ -4,8 +4,11 @@ using KanbanCore.Application;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Infrastructure;
+using KanbanCore.Infrastructure.Identity;
+using KanbanCore.Infrastructure.Persistence.Seeder;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
 using System.Text;
@@ -60,7 +63,13 @@ public partial class Program
         });
 
         builder.Services.AddAuthorization();
-        builder.Services.AddControllers();
+        builder.Services.AddControllers()
+            .AddJsonOptions(options =>
+            {
+                options.JsonSerializerOptions.Converters.Add(
+                    new System.Text.Json.Serialization.JsonStringEnumConverter());
+            });
+
         builder.Services.AddHttpContextAccessor();
 
         // Learn more about configuring Swagger/OpenAPI at https://aka.ms/aspnetcore/swashbuckle
@@ -92,6 +101,18 @@ public partial class Program
 
         var app = builder.Build();
 
+        // TEst Seeder
+        if (app.Environment.IsDevelopment() &&
+            builder.Configuration.GetValue<bool>("Seeding:EnableTestUsers"))
+        {
+            using var scope = app.Services.CreateScope();
+
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
+
+            await TestUserSeeder.SeedAsync(userManager, roleManager);
+        }
+
         // Configure the HTTP request pipeline.
         if (app.Environment.IsDevelopment())
         {
@@ -110,16 +131,21 @@ public partial class Program
                 var statusCode = exception switch
                 {
                     NotFoundException => StatusCodes.Status404NotFound,
+
                     ArgumentException => StatusCodes.Status400BadRequest,
-                    InvalidOperationException => StatusCodes.Status400BadRequest,
-                    UnauthorizedAccessException => StatusCodes.Status403Forbidden,
-                    ConcurrencyException => StatusCodes.Status409Conflict,
-                    ConflictException => StatusCodes.Status409Conflict,
                     InvalidInputException => StatusCodes.Status400BadRequest,
+                    InvalidOperationException => StatusCodes.Status400BadRequest,
+
                     InvalidCredentialsException => StatusCodes.Status401Unauthorized,
+                    UnauthorizedAccessException => StatusCodes.Status403Forbidden,
+                    ForbiddenException => StatusCodes.Status403Forbidden,
+
+                    ConflictException => StatusCodes.Status409Conflict,
+                    ConcurrencyException => StatusCodes.Status409Conflict,
+
                     _ => StatusCodes.Status500InternalServerError
                 };
-
+                    
                 context.Response.StatusCode = statusCode;
 
                 var message = statusCode >= 500 ? "An unexpected error occurred." : exception?.Message ?? "An error occurred.";

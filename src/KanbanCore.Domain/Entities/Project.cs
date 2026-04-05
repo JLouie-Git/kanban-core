@@ -99,8 +99,6 @@ namespace KanbanCore.Domain.Entities
 
         public void AddMember(string userId)
         {
-            EnsureProjectIsActive();
-
             if (string.IsNullOrWhiteSpace(userId))
                 throw new ArgumentException("User ID is required.", nameof(userId));
 
@@ -108,7 +106,6 @@ namespace KanbanCore.Domain.Entities
             if (existing is null)
             {
                 Members.Add(new ProjectMember(Id, userId, ProjectRoles.Member));
-                Touch();
                 return;
             }
 
@@ -116,13 +113,13 @@ namespace KanbanCore.Domain.Entities
                 throw new InvalidOperationException("User is already an active member.");
 
             existing.Rejoin();
-            Touch();
             return;
         }
 
         public void ChangeMemberRole(string targetUserId, string newRole)
         {
-            EnsureProjectIsActive();
+            if (string.IsNullOrWhiteSpace(targetUserId))
+                throw new ArgumentException("Target user ID is required.", nameof(targetUserId));
 
             if (string.IsNullOrWhiteSpace(newRole))
                 throw new ArgumentException("Role is required.", nameof(newRole));
@@ -136,12 +133,12 @@ namespace KanbanCore.Domain.Entities
                 throw new InvalidOperationException("Cannot change role of the project owner.");
 
             member.ChangeRole(newRole);
-            Touch();
         }
 
         public void RemoveMember(string targetUserId)
         {
-            EnsureProjectIsActive();
+            if (string.IsNullOrWhiteSpace(targetUserId))
+                throw new ArgumentException("Target user ID is required.", nameof(targetUserId));
 
             if (targetUserId == OwnerUserId)
                 throw new InvalidOperationException("Cannot remove the project owner.");
@@ -150,8 +147,28 @@ namespace KanbanCore.Domain.Entities
             if (member is null)
                 throw new InvalidOperationException("User is not a member of this project.");
 
+            if (!member.IsActive)
+                return;
+
             member.Leave();
-            Touch();
+        }
+
+        public void RejoinMember(string targetUserId)
+        {
+            if (string.IsNullOrWhiteSpace(targetUserId))
+                throw new ArgumentException("Target user ID is required.", nameof(targetUserId));
+
+            if (targetUserId == OwnerUserId)
+                throw new InvalidOperationException("Owner cannot be rejoined as a member.");
+
+            var member = Members.FirstOrDefault(m => m.UserId == targetUserId);
+            if (member is null)
+                throw new InvalidOperationException("User is not a member of this project.");
+
+            if (member.IsActive)
+                throw new InvalidOperationException("User is already an active member.");
+
+            member.Rejoin();
         }
 
         private void Touch()

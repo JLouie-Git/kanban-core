@@ -104,7 +104,7 @@ namespace KanbanCore.IntegrationTests.Repository
             {
                 var repository = new ProjectRepository(verifyDb);
 
-                var projectList = await repository.GetMyProjectReadOnlyAsync(_userId, CancellationToken.None);
+                var projectList = await repository.GetMyProjectOverviewsAsync(_userId, CancellationToken.None);
 
                 projectList.Should().NotBeNull();
                 projectList.Should().HaveCount(2);
@@ -132,7 +132,7 @@ namespace KanbanCore.IntegrationTests.Repository
             {
                 var repository = new ProjectRepository(verifyDb);
 
-                var loaded = await repository.GetByIdForUserReadOnlyAsync(projectId, _userId, CancellationToken.None);
+                var loaded = await repository.GetProjectOverviewForUserAsync(projectId, _userId, CancellationToken.None);
                 loaded.Should().NotBeNull();
                 loaded.Name.Should().Be(_projectName);
                 loaded.Description.Should().Be(_projectDescription);
@@ -159,7 +159,7 @@ namespace KanbanCore.IntegrationTests.Repository
             {
                 var repository = new ProjectRepository(verifyDb);
 
-                var loaded = await repository.GetByIdForUserReadOnlyAsync(projectId, "Other-User", CancellationToken.None);
+                var loaded = await repository.GetProjectOverviewForUserAsync(projectId, "Other-User", CancellationToken.None);
                 loaded.Should().NotBeNull();
                 loaded.Name.Should().Be(_projectName);
                 loaded.Description.Should().Be(_projectDescription);
@@ -186,7 +186,7 @@ namespace KanbanCore.IntegrationTests.Repository
             {
                 var repository = new ProjectRepository(verifyDb);
 
-                var loaded = await repository.GetByIdForUserReadOnlyAsync(projectId, "Other-User", CancellationToken.None);
+                var loaded = await repository.GetProjectOverviewForUserAsync(projectId, "Other-User", CancellationToken.None);
                 loaded.Should().BeNull();
             }
         }

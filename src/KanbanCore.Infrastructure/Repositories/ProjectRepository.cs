@@ -28,13 +28,21 @@ namespace KanbanCore.Infrastructure.Repositories
                 await _dbContext.SaveChangesAsync(ct);
             } catch (DbUpdateConcurrencyException) {
                 throw new ConcurrencyException("Project was modified by another user.");
-            } catch (DbUpdateException ex) 
-                when (ex.InnerException is PostgresException pgEx && pgEx.SqlState == PostgresErrorCodes.UniqueViolation) {
-                throw new ConflictException("Project name already exists.");
+            } catch (DbUpdateException ex)
+                when (ex.InnerException is PostgresException pgEx &&
+                    pgEx.SqlState == PostgresErrorCodes.UniqueViolation)
+            {
+                var message = pgEx.ConstraintName switch {
+                    "IX_Projects_OwnerUserId_Name" => "Project name already exists.",
+                    "PK_ProjectMembers" => "User is already a member of this project.",
+                    _ => "A duplicate record already exists."
+                };
+
+                throw new ConflictException(message);
             }
         }
 
-        public async Task<List<Project>> GetMyProjectReadOnlyAsync(string userId, CancellationToken ct)
+        public async Task<List<Project>> GetMyProjectOverviewsAsync(string userId, CancellationToken ct)
         {
             // Owned OR a member
             return await _dbContext.Projects
@@ -44,7 +52,7 @@ namespace KanbanCore.Infrastructure.Repositories
                 .ToListAsync(ct);
         }
 
-        public async Task<Project?> GetByIdForUserReadOnlyAsync(Guid projectId, string userId, CancellationToken ct)
+        public async Task<Project?> GetProjectOverviewForUserAsync(Guid projectId, string userId, CancellationToken ct)
         {
             return await _dbContext.Projects
                 .AsNoTracking()
@@ -65,6 +73,45 @@ namespace KanbanCore.Infrastructure.Repositories
             _dbContext.Entry(project)
                 .Property(p => p.Version)
                 .OriginalValue = version;
+        }
+
+        public async Task<bool> IsProjectOwnerAsync(Guid projectId, string userId, CancellationToken ct) 
+            => await _dbContext.Projects.AsNoTracking().AnyAsync(p => p.Id == projectId && p.OwnerUserId == userId, ct);
+    
+        public async Task<(bool Exists, bool IsActive)> GetProjectStatusAsync(Guid projectId, CancellationToken ct)
+        {
+            var result = await _dbContext.Projects
+                .AsNoTracking()
+                .Where(p => p.Id == projectId)
+                .Select(p => (bool?)p.IsActive)
+                .FirstOrDefaultAsync(ct);
+
+            return result is null
+                ? (false, false)
+                : (true, result.Value);
+        }
+
+        public async Task<Project?> GetByIdForOwnedProjectWithMembersAsync(
+            Guid projectId,
+            string userId,
+            CancellationToken ct)
+        {
+            return await _dbContext.Projects
+                .Include(p => p.Members)
+                .Where(p => p.Id == projectId && p.OwnerUserId == userId)
+                .FirstOrDefaultAsync(ct);
+        }
+
+        public async Task<Project?> GetByIdForOwnedProjectWithMembersNoTrackingAsync(
+            Guid projectId,
+            string userId,
+            CancellationToken ct)
+        {
+            return await _dbContext.Projects
+                .AsNoTracking()
+                .Include(p => p.Members)
+                .Where(p => p.Id == projectId && p.OwnerUserId == userId)
+                .FirstOrDefaultAsync(ct);
         }
     }
 }

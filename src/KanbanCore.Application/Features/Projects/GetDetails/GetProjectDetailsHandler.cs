@@ -1,6 +1,5 @@
 ﻿using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
-using KanbanCore.Application.Features.Projects.Create;
 using KanbanCore.Application.Persistence;
 
 namespace KanbanCore.Application.Features.Projects.GetDetails
@@ -19,7 +18,11 @@ namespace KanbanCore.Application.Features.Projects.GetDetails
         public async Task<GetProjectDetailsResponse> HandleAsync(Guid projectId, CancellationToken ct)
         {
             var userId = _currentUser.UserId;
-            var project = await _repository.GetByIdForUserReadOnlyAsync(projectId, userId, ct);
+
+            if (projectId == Guid.Empty)
+                throw new ArgumentException("Project ID is required.", nameof(projectId));
+
+            var project = await _repository.GetProjectOverviewForUserAsync(projectId, userId, ct);
 
             if (project is null)
                 throw new NotFoundException("Project not found.");

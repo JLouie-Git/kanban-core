@@ -1,5 +1,6 @@
 ﻿using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Validations;
+using KanbanCore.Application.Features.Auth.Common;
 using KanbanCore.Application.Features.Auth.Login;
 using KanbanCore.Application.Features.Auth.Register;
 using KanbanCore.Infrastructure.Identity;
@@ -25,7 +26,7 @@ namespace KanbanCore.Api.Controllers
         }
 
         [HttpPost("register")]
-        public async Task<IActionResult> Register(
+        public async Task<ActionResult<AuthResponse>> Register(
             [FromServices] RegisterHandler handler,
             [FromBody] RegisterRequest request)
         {
@@ -34,7 +35,7 @@ namespace KanbanCore.Api.Controllers
         }
 
         [HttpPost("login")]
-        public async Task<IActionResult> Login(
+        public async Task<ActionResult<AuthResponse>> Login(
             [FromServices] LoginHandler handler,
             [FromBody] LoginRequest request)
         {

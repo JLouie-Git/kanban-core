@@ -33,7 +33,7 @@ namespace KanbanCore.Tests.Application.Projects
                 new Project("Project B", "Description B", _userId)
             };
 
-            _repository.Setup(x => x.GetMyProjectReadOnlyAsync(_userId, It.IsAny<CancellationToken>()))
+            _repository.Setup(x => x.GetMyProjectOverviewsAsync(_userId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(projects);
 
             var result = await _handler.HandleAsync(CancellationToken.None);
@@ -54,20 +54,20 @@ namespace KanbanCore.Tests.Application.Projects
                 projects[1].IsActive
             ));
 
-            _repository.Verify(x => x.GetMyProjectReadOnlyAsync(_userId, It.IsAny<CancellationToken>()), Times.Once);
+            _repository.Verify(x => x.GetMyProjectOverviewsAsync(_userId, It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Fact]
         public async Task HandleAsync_ShouldGetNoProjects()
         {
-            _repository.Setup(x => x.GetMyProjectReadOnlyAsync(_userId, It.IsAny<CancellationToken>()))
+            _repository.Setup(x => x.GetMyProjectOverviewsAsync(_userId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new List<Project>());
 
             var result = await _handler.HandleAsync(CancellationToken.None);
 
             result.Should().BeEmpty();
 
-            _repository.Verify(x => x.GetMyProjectReadOnlyAsync(_userId, It.IsAny<CancellationToken>()), Times.Once);
+            _repository.Verify(x => x.GetMyProjectOverviewsAsync(_userId, It.IsAny<CancellationToken>()), Times.Once);
         }
     }
 }

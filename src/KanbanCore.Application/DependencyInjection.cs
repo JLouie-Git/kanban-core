@@ -3,6 +3,12 @@ using KanbanCore.Application.Features.Auth.Register;
 using KanbanCore.Application.Features.Me.ChangePassword;
 using KanbanCore.Application.Features.Me.GetMyProfile;
 using KanbanCore.Application.Features.Me.Update;
+using KanbanCore.Application.Features.ProjectMembers.AddMember;
+using KanbanCore.Application.Features.ProjectMembers.AddMembers;
+using KanbanCore.Application.Features.ProjectMembers.GetAvailableUsers;
+using KanbanCore.Application.Features.ProjectMembers.GetMembers;
+using KanbanCore.Application.Features.ProjectMembers.Reactivate;
+using KanbanCore.Application.Features.ProjectMembers.Remove;
 using KanbanCore.Application.Features.Projects.Create;
 using KanbanCore.Application.Features.Projects.Deactivate;
 using KanbanCore.Application.Features.Projects.GetDetails;
@@ -17,6 +23,7 @@ namespace KanbanCore.Application
     {
         public static IServiceCollection AddApplication(this IServiceCollection services)
         {
+            // Project
             services.AddScoped<CreateProjectHandler>();
             services.AddScoped<GetMyProjectHandler>();
             services.AddScoped<GetProjectDetailsHandler>();
@@ -24,12 +31,22 @@ namespace KanbanCore.Application
             services.AddScoped<DeactivateProjectHandler>();
             services.AddScoped<ReactivateProjectHandler>();
 
+            // User
             services.AddScoped<GetMyProfileHandler>();
             services.AddScoped<UpdateMyProfileHandler>();
             services.AddScoped<ChangeMyPasswordHandler>();
 
+            // Auth
             services.AddScoped<RegisterHandler>();
             services.AddScoped<LoginHandler>();
+
+            // Project Members
+            services.AddScoped<GetAvailableUsersHandler>();
+            services.AddScoped<GetProjectMembersHandler>();
+            services.AddScoped<AddProjectMemberHandler>();
+            services.AddScoped<AddProjectMembersHandler>();
+            services.AddScoped<RemoveProjectMemberHandler>();
+            services.AddScoped<ReactivateProjectMemberHandler>();
             return services;
         }
     }

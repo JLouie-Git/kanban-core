@@ -35,7 +35,7 @@ namespace KanbanCore.Api.Controllers
 
         [HttpGet("{projectId:guid}")]
         public async Task<ActionResult<GetProjectDetailsResponse>> GetDetails(
-            Guid projectId,
+            [FromRoute] Guid projectId,
             [FromServices] GetProjectDetailsHandler handler,
             CancellationToken ct)
         {
@@ -44,8 +44,8 @@ namespace KanbanCore.Api.Controllers
         }
 
         [HttpPut("{projectId:guid}")]
-        public async Task<IActionResult> Update(
-            Guid projectId,
+        public async Task<ActionResult> Update(
+            [FromRoute] Guid projectId,
             [FromServices] UpdateProjectHandler handler,
             [FromBody] UpdateProjectRequest request,
             CancellationToken ct)
@@ -55,8 +55,8 @@ namespace KanbanCore.Api.Controllers
         }
 
         [HttpDelete("{projectId:guid}")]
-        public async Task<IActionResult> Deactivate(
-            Guid projectId,
+        public async Task<ActionResult> Deactivate(
+            [FromRoute] Guid projectId,
             [FromQuery] uint version,
             [FromServices] DeactivateProjectHandler handler,
             CancellationToken ct)
@@ -66,8 +66,8 @@ namespace KanbanCore.Api.Controllers
         }
 
         [HttpPost("{projectId:guid}/reactivate")]
-        public async Task<IActionResult> Reactivate(
-            Guid projectId,
+        public async Task<ActionResult> Reactivate(
+            [FromRoute] Guid projectId,
             [FromQuery] uint version,
             [FromServices] ReactivateProjectHandler handler,
             CancellationToken ct)
