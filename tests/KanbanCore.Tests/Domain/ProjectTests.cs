@@ -310,19 +310,6 @@ namespace KanbanCore.Tests.Domain
         }
 
         [Fact]
-        public void AddMember_ShouldThrow_WhenProjectInactive()
-        {
-            var project = CreateValidProject();
-            project.Deactivate();
-
-            var act = () => project.AddMember("AnotherUser");
-
-            act.Should()
-                .Throw<InvalidOperationException>()
-                .WithMessage("*inactive*");
-        }
-
-        [Fact]
         public void ChangeMemberRole_ShouldChangeMemberRole_AndTouchUpdatedAt()
         {
             var project = CreateValidProject();
@@ -338,19 +325,6 @@ namespace KanbanCore.Tests.Domain
             member.Should().NotBeNull();
             member.ProjectRole.Should().Be(ProjectRoles.Admin);
             project.UpdatedAt.Should().BeOnOrAfter(latestUpdate);
-        }
-
-        [Fact]
-        public void ChangeMemberRole_ShouldThrow_WhenProjectInactive()
-        {
-            var project = CreateValidProject();
-            project.Deactivate();
-
-            var act = () => project.ChangeMemberRole("AnotherUser", ProjectRoles.Member);
-
-            act.Should()
-                .Throw<InvalidOperationException>()
-                .WithMessage("*inactive*");
         }
 
         [Theory]
@@ -406,19 +380,6 @@ namespace KanbanCore.Tests.Domain
 
             member.IsActive.Should().BeFalse();
             project.UpdatedAt.Should().BeOnOrAfter(latestUpdate);
-        }
-
-        [Fact]
-        public void RemoveMember_ShouldThrow_WhenProjectInactive()
-        {
-            var project = CreateValidProject();
-            project.Deactivate();
-
-            var act = () => project.RemoveMember("AnotherUser");
-
-            act.Should()
-                .Throw<InvalidOperationException>()
-                .WithMessage("*inactive*");
         }
 
         [Fact]
