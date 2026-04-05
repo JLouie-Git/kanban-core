@@ -101,5 +101,17 @@ namespace KanbanCore.Infrastructure.Repositories
                 .Where(p => p.Id == projectId && p.OwnerUserId == userId)
                 .FirstOrDefaultAsync(ct);
         }
+
+        public async Task<Project?> GetByIdForOwnedProjectWithMembersNoTrackingAsync(
+            Guid projectId,
+            string userId,
+            CancellationToken ct)
+        {
+            return await _dbContext.Projects
+                .AsNoTracking()
+                .Include(p => p.Members)
+                .Where(p => p.Id == projectId && p.OwnerUserId == userId)
+                .FirstOrDefaultAsync(ct);
+        }
     }
 }

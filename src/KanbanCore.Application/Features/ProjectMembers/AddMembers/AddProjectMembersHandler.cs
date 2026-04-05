@@ -111,7 +111,7 @@ namespace KanbanCore.Application.Features.ProjectMembers.AddMembers
                         statuses[id] = AddProjectMemberStatus.Added;
                 } catch (ConflictException) {
                     var latestProject = await _projectRepository
-                        .GetByIdForOwnedProjectWithMembersAsync(projectId, requestor, ct);
+                        .GetByIdForOwnedProjectWithMembersNoTrackingAsync(projectId, requestor, ct);
 
                     if (latestProject is null)
                         throw new NotFoundException("Project not found.");
