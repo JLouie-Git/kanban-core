@@ -38,7 +38,7 @@ namespace KanbanCore.Application.Features.ProjectMembers.Reactivate
                 throw new InvalidOperationException("Cannot modify an inactive project.");
 
             if (project.OwnerUserId == memberId)
-                throw new InvalidOperationException("wner cannot be rejoined as a member.");
+                throw new InvalidOperationException("Owner cannot be rejoined as a member.");
 
             var memberStatus = await _userService.GetUserStatusAsync(memberId, ct);
             if (memberStatus is null)
@@ -51,14 +51,16 @@ namespace KanbanCore.Application.Features.ProjectMembers.Reactivate
                 throw new InvalidOperationException("Admin users cannot be added as project members.");
 
             var existingMember = project.Members.FirstOrDefault(m => m.UserId == memberId);
-            if (existingMember?.IsActive == true)
+            if (existingMember is null)
+                throw new NotFoundException("User is not a member of this project.");
+
+            if (existingMember.IsActive)
                 throw new InvalidOperationException("User is already a member.");
 
-            if (existingMember is null) {
-                var currentProjects = await _projectMemberRepository.GetJoinedProjectCountsAsync(memberId, ct);
-                if (currentProjects >= Constants.MaxProjects)
-                    throw new InvalidOperationException("User has reached the maximum number of projects.");
-            }
+            // Check applies both for brand-new adds and reactivating inactive memberships.
+            var currentProjects = await _projectMemberRepository.GetJoinedProjectCountsAsync(memberId, ct);
+            if (currentProjects >= Constants.MaxProjects)
+                throw new InvalidOperationException("User has reached the maximum number of projects.");
 
             project.RejoinMember(memberId);
             await _projectRepository.SaveChangesAsync(ct);
