@@ -91,7 +91,7 @@ namespace KanbanCore.Tests.Infrastructure
             await ctx.SaveChangesAsync();
 
             var repo = new ProjectRepository(ctx);
-            var result = await repo.GetMyProjectReadOnlyAsync(_ownerId, CancellationToken.None);
+            var result = await repo.GetMyProjectOverviewsAsync(_ownerId, CancellationToken.None);
 
             result.Should().HaveCount(2);
         }
@@ -112,7 +112,7 @@ namespace KanbanCore.Tests.Infrastructure
             await ctx.SaveChangesAsync();
 
             var repo = new ProjectRepository(ctx);
-            var result = await repo.GetMyProjectReadOnlyAsync(_otherId, CancellationToken.None);
+            var result = await repo.GetMyProjectOverviewsAsync(_otherId, CancellationToken.None);
 
             result.Should().HaveCount(2);
         }
@@ -129,7 +129,7 @@ namespace KanbanCore.Tests.Infrastructure
             await ctx.SaveChangesAsync();
 
             var repo = new ProjectRepository(ctx);
-            var result = await repo.GetByIdForUserReadOnlyAsync(p1.Id, _ownerId, CancellationToken.None);
+            var result = await repo.GetProjectOverviewForUserAsync(p1.Id, _ownerId, CancellationToken.None);
 
             result.Should().NotBeNull();
             result.Name.Should().Be(p1.Name);
@@ -150,7 +150,7 @@ namespace KanbanCore.Tests.Infrastructure
             await ctx.SaveChangesAsync();
 
             var repo = new ProjectRepository(ctx);
-            var result = await repo.GetByIdForUserReadOnlyAsync(p1.Id, _otherId, CancellationToken.None);
+            var result = await repo.GetProjectOverviewForUserAsync(p1.Id, _otherId, CancellationToken.None);
 
             result.Should().NotBeNull();
             result.Name.Should().Be(p1.Name);

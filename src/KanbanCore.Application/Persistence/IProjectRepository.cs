@@ -6,9 +6,9 @@ namespace KanbanCore.Application.Persistence
     {
         Task AddAsync(Project project, CancellationToken ct);
         Task<bool> ProjectNameExistsForOwnerAsync(string ownerUserId, string name, CancellationToken ct);
-        Task<List<Project>> GetMyProjectReadOnlyAsync(string userId, CancellationToken ct);
+        Task<List<Project>> GetMyProjectOverviewsAsync(string userId, CancellationToken ct);
         Task<Project?> GetByIdForOwnedProjectAsync(Guid projectId, string userId, CancellationToken ct);
-        Task<Project?> GetByIdForUserReadOnlyAsync(Guid projectId, string userId, CancellationToken ct);
+        Task<Project?> GetProjectOverviewForUserAsync(Guid projectId, string userId, CancellationToken ct);
         Task SaveChangesAsync(CancellationToken ct);
         void SetOriginalXmin(Project project, uint version);
         Task<bool> IsProjectOwnerAsync(Guid projectId, string userId, CancellationToken ct);

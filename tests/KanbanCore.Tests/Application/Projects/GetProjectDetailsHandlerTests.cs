@@ -33,7 +33,7 @@ namespace KanbanCore.Tests.Application.Projects
         {
             var project = new Project(_projectName, _projectDescription, _userId);
 
-            _repository.Setup(x => x.GetByIdForUserReadOnlyAsync(project.Id, _userId, It.IsAny<CancellationToken>()))
+            _repository.Setup(x => x.GetProjectOverviewForUserAsync(project.Id, _userId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(project);
 
             var result = await _handler.HandleAsync(project.Id, CancellationToken.None);
@@ -50,7 +50,7 @@ namespace KanbanCore.Tests.Application.Projects
                 project.Version
             ));
 
-            _repository.Verify(x => x.GetByIdForUserReadOnlyAsync(project.Id, _userId, It.IsAny<CancellationToken>()), Times.Once);
+            _repository.Verify(x => x.GetProjectOverviewForUserAsync(project.Id, _userId, It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Fact]
@@ -58,7 +58,7 @@ namespace KanbanCore.Tests.Application.Projects
         {
             var projectId = Guid.NewGuid();
 
-            _repository.Setup(x => x.GetByIdForUserReadOnlyAsync(projectId, _userId, It.IsAny<CancellationToken>()))
+            _repository.Setup(x => x.GetProjectOverviewForUserAsync(projectId, _userId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync((Project?)null);
             
             Func<Task> act = () => _handler.HandleAsync(projectId, CancellationToken.None);
@@ -66,7 +66,7 @@ namespace KanbanCore.Tests.Application.Projects
             await act.Should().ThrowAsync<NotFoundException>()
                 .WithMessage("*not found*");
 
-            _repository.Verify(x => x.GetByIdForUserReadOnlyAsync(projectId, _userId, It.IsAny<CancellationToken>()), Times.Once);
+            _repository.Verify(x => x.GetProjectOverviewForUserAsync(projectId, _userId, It.IsAny<CancellationToken>()), Times.Once);
         }
     }
 }

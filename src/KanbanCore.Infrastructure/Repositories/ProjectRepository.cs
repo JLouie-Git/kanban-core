@@ -42,7 +42,7 @@ namespace KanbanCore.Infrastructure.Repositories
             }
         }
 
-        public async Task<List<Project>> GetMyProjectReadOnlyAsync(string userId, CancellationToken ct)
+        public async Task<List<Project>> GetMyProjectOverviewsAsync(string userId, CancellationToken ct)
         {
             // Owned OR a member
             return await _dbContext.Projects
@@ -52,7 +52,7 @@ namespace KanbanCore.Infrastructure.Repositories
                 .ToListAsync(ct);
         }
 
-        public async Task<Project?> GetByIdForUserReadOnlyAsync(Guid projectId, string userId, CancellationToken ct)
+        public async Task<Project?> GetProjectOverviewForUserAsync(Guid projectId, string userId, CancellationToken ct)
         {
             return await _dbContext.Projects
                 .AsNoTracking()

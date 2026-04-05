@@ -22,7 +22,7 @@ namespace KanbanCore.Application.Features.Projects.GetDetails
             if (projectId == Guid.Empty)
                 throw new ArgumentException("Project ID is required.", nameof(projectId));
 
-            var project = await _repository.GetByIdForUserReadOnlyAsync(projectId, userId, ct);
+            var project = await _repository.GetProjectOverviewForUserAsync(projectId, userId, ct);
 
             if (project is null)
                 throw new NotFoundException("Project not found.");
