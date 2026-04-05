@@ -113,6 +113,33 @@ namespace KanbanCore.IntegrationTests.Repository
         }
 
         [Fact]
+        public async Task GetMyProjectOverviewsAsync_Should_Include_Project_ForInactiveFormerMember()
+        {
+            Guid projectId;
+
+            await using (var db = CreateKanbanDbContext())
+            {
+                var project = new Project(_projectName, _projectDescription, _userId);
+                project.AddMember("Former-User");
+                project.RemoveMember("Former-User");
+
+                db.Projects.Add(project);
+                await db.SaveChangesAsync();
+
+                projectId = project.Id;
+            }
+
+            await using (var verifyDb = CreateKanbanDbContext())
+            {
+                var repository = new ProjectRepository(verifyDb);
+
+                var projectList = await repository.GetMyProjectOverviewsAsync("Former-User", CancellationToken.None);
+
+                projectList.Should().ContainSingle(x => x.Id == projectId);
+            }
+        }
+
+        [Fact]
         public async Task GetByIdForUserReadOnlyAsync_Should_ReturnProjectOwned()
         {
             Guid projectId;
@@ -164,6 +191,34 @@ namespace KanbanCore.IntegrationTests.Repository
                 loaded.Name.Should().Be(_projectName);
                 loaded.Description.Should().Be(_projectDescription);
                 loaded.OwnerUserId.Should().Be(_userId);
+            }
+        }
+
+        [Fact]
+        public async Task GetProjectOverviewForUserAsync_Should_ReturnProject_ForInactiveFormerMember()
+        {
+            Guid projectId;
+
+            await using (var db = CreateKanbanDbContext())
+            {
+                var project = new Project(_projectName, _projectDescription, _userId);
+                project.AddMember("Former-User");
+                project.RemoveMember("Former-User");
+
+                db.Projects.Add(project);
+                await db.SaveChangesAsync();
+
+                projectId = project.Id;
+            }
+
+            await using (var verifyDb = CreateKanbanDbContext())
+            {
+                var repository = new ProjectRepository(verifyDb);
+
+                var loaded = await repository.GetProjectOverviewForUserAsync(projectId, "Former-User", CancellationToken.None);
+
+                loaded.Should().NotBeNull();
+                loaded!.Id.Should().Be(projectId);
             }
         }
 

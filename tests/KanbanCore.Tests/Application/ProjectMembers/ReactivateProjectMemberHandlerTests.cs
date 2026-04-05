@@ -1,0 +1,116 @@
+using FluentAssertions;
+using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Common.Constants;
+using KanbanCore.Application.Common.Exceptions;
+using KanbanCore.Application.Features.ProjectMembers.Common;
+using KanbanCore.Application.Features.ProjectMembers.Reactivate;
+using KanbanCore.Application.Persistence;
+using KanbanCore.Domain.Entities;
+using Moq;
+
+namespace KanbanCore.Tests.Application.ProjectMembers
+{
+    public class ReactivateProjectMemberHandlerTests
+    {
+        private readonly Mock<IUserService> _userService;
+        private readonly Mock<IProjectRepository> _projectRepository;
+        private readonly Mock<IProjectMemberRepository> _projectMemberRepository;
+        private readonly Mock<ICurrentUser> _currentUser;
+        private readonly ReactivateProjectMemberHandler _handler;
+
+        private const string OwnerId = "owner-user";
+        private const string MemberId = "member-user";
+
+        public ReactivateProjectMemberHandlerTests()
+        {
+            _userService = new Mock<IUserService>();
+            _projectRepository = new Mock<IProjectRepository>();
+            _projectMemberRepository = new Mock<IProjectMemberRepository>();
+            _currentUser = new Mock<ICurrentUser>();
+
+            _currentUser.Setup(x => x.UserId).Returns(OwnerId);
+
+            _handler = new ReactivateProjectMemberHandler(
+                _userService.Object,
+                _projectRepository.Object,
+                _projectMemberRepository.Object,
+                _currentUser.Object);
+        }
+
+        [Fact]
+        public async Task HandleAsync_ShouldReactivateInactiveMember_WhenUserIsEligible()
+        {
+            var project = CreateOwnedProject();
+            project.AddMember(MemberId);
+            project.RemoveMember(MemberId);
+
+            _projectRepository.Setup(x => x.GetByIdForOwnedProjectWithMembersAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(project);
+            _userService.Setup(x => x.GetUserStatusAsync(MemberId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ExistingUserStatusDto(MemberId, true, false));
+            _projectMemberRepository.Setup(x => x.GetJoinedProjectCountsAsync(MemberId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(Constants.MaxProjects - 1);
+
+            await _handler.HandleAsync(project.Id, MemberId, CancellationToken.None);
+
+            project.Members.Single(x => x.UserId == MemberId).IsActive.Should().BeTrue();
+            _projectRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Fact]
+        public async Task HandleAsync_ShouldThrow_WhenUserIsNotAMember()
+        {
+            var project = CreateOwnedProject();
+
+            _projectRepository.Setup(x => x.GetByIdForOwnedProjectWithMembersAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(project);
+            _userService.Setup(x => x.GetUserStatusAsync(MemberId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ExistingUserStatusDto(MemberId, true, false));
+
+            var act = () => _handler.HandleAsync(project.Id, MemberId, CancellationToken.None);
+
+            await act.Should().ThrowAsync<NotFoundException>()
+                .WithMessage("*not a member*");
+        }
+
+        [Fact]
+        public async Task HandleAsync_ShouldThrow_WhenMemberIsAlreadyActive()
+        {
+            var project = CreateOwnedProject();
+            project.AddMember(MemberId);
+
+            _projectRepository.Setup(x => x.GetByIdForOwnedProjectWithMembersAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(project);
+            _userService.Setup(x => x.GetUserStatusAsync(MemberId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ExistingUserStatusDto(MemberId, true, false));
+
+            var act = () => _handler.HandleAsync(project.Id, MemberId, CancellationToken.None);
+
+            await act.Should().ThrowAsync<InvalidOperationException>()
+                .WithMessage("*already a member*");
+        }
+
+        [Fact]
+        public async Task HandleAsync_ShouldThrow_WhenTargetUserReachedProjectLimit()
+        {
+            var project = CreateOwnedProject();
+            project.AddMember(MemberId);
+            project.RemoveMember(MemberId);
+
+            _projectRepository.Setup(x => x.GetByIdForOwnedProjectWithMembersAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(project);
+            _userService.Setup(x => x.GetUserStatusAsync(MemberId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ExistingUserStatusDto(MemberId, true, false));
+            _projectMemberRepository.Setup(x => x.GetJoinedProjectCountsAsync(MemberId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(Constants.MaxProjects);
+
+            var act = () => _handler.HandleAsync(project.Id, MemberId, CancellationToken.None);
+
+            await act.Should().ThrowAsync<InvalidOperationException>()
+                .WithMessage("*maximum number of projects*");
+        }
+
+        private static Project CreateOwnedProject()
+            => new("Project", "Description", OwnerId);
+    }
+}
