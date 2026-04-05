@@ -54,6 +54,35 @@ namespace KanbanCore.Tests.Application.Projects
         }
 
         [Fact]
+        public async Task HandleAsync_ShouldGetProject_ForInactiveFormerMember()
+        {
+            const string formerMemberId = "Former-User";
+            var project = new Project(_projectName, _projectDescription, "Owner-User");
+            project.AddMember(formerMemberId);
+            project.RemoveMember(formerMemberId);
+
+            _currentUser.Setup(x => x.UserId).Returns(formerMemberId);
+            _repository.Setup(x => x.GetProjectOverviewForUserAsync(project.Id, formerMemberId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(project);
+
+            var result = await _handler.HandleAsync(project.Id, CancellationToken.None);
+
+            result.Should().BeEquivalentTo(new GetProjectDetailsResponse(
+                project.Name,
+                project.Description,
+                project.IsActive,
+                project.StartDate,
+                project.EndDate,
+                project.CreatedAt,
+                project.UpdatedAt,
+                project.DeactivatedAt,
+                project.Version
+            ));
+
+            _repository.Verify(x => x.GetProjectOverviewForUserAsync(project.Id, formerMemberId, It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Fact]
         public async Task HandleAsync_ShouldThrow_WhenProjectIsNotFound()
         {
             var projectId = Guid.NewGuid();
