@@ -29,7 +29,7 @@ namespace KanbanCore.Application.Features.Projects.Update
                 throw new ArgumentException("Project name is required.", nameof(requestName));
 
             if (string.IsNullOrWhiteSpace(requestDescription))
-                throw new ArgumentException("Project name is required.", nameof(requestDescription));
+                throw new ArgumentException("Project description is required.", nameof(requestDescription));
 
             var project = await _repository.GetByIdForOwnedProjectAsync(projectId, userId, ct);
             if (project == null)
