@@ -114,6 +114,25 @@ namespace KanbanCore.Tests.Application.ProjectMembers
         }
 
         [Fact]
+        public async Task HandleAsync_ShouldThrow_WhenTargetUserIsAdmin()
+        {
+            var project = CreateOwnedProject();
+
+            _projectRepository.Setup(x => x.GetByIdForOwnedProjectWithMembersAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(project);
+            _userService.Setup(x => x.GetUserStatusAsync(MemberId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ExistingUserStatusDto(MemberId, true, true));
+
+            var act = () => _handler.HandleAsync(project.Id, MemberId, CancellationToken.None);
+
+            await act.Should().ThrowAsync<InvalidOperationException>()
+                .WithMessage("*Admin users cannot be added as project members*");
+
+            _projectMemberRepository.Verify(x => x.GetJoinedProjectCountsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+            _projectRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Fact]
         public async Task HandleAsync_ShouldThrow_WhenTargetUserReachedProjectLimit()
         {
             var project = CreateOwnedProject();
