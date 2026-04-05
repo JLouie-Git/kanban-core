@@ -50,9 +50,15 @@ namespace KanbanCore.Application.Features.ProjectMembers.Reactivate
             if (memberStatus.IsAdmin)
                 throw new InvalidOperationException("Admin users cannot be added as project members.");
 
-            var currentProjects = await _projectMemberRepository.GetJoinedProjectCountsAsync(memberId, ct);
-            if (currentProjects >= Constants.MaxProjects)
-                throw new InvalidOperationException("User has reached the maximum number of projects.");
+            var existingMember = project.Members.FirstOrDefault(m => m.UserId == memberId);
+            if (existingMember?.IsActive == true)
+                throw new InvalidOperationException("User is already a member.");
+
+            if (existingMember is null) {
+                var currentProjects = await _projectMemberRepository.GetJoinedProjectCountsAsync(memberId, ct);
+                if (currentProjects >= Constants.MaxProjects)
+                    throw new InvalidOperationException("User has reached the maximum number of projects.");
+            }
 
             project.RejoinMember(memberId);
             await _projectRepository.SaveChangesAsync(ct);
