@@ -108,7 +108,6 @@ namespace KanbanCore.Domain.Entities
             if (existing is null)
             {
                 Members.Add(new ProjectMember(Id, userId, ProjectRoles.Member));
-                Touch();
                 return;
             }
 
@@ -116,7 +115,6 @@ namespace KanbanCore.Domain.Entities
                 throw new InvalidOperationException("User is already an active member.");
 
             existing.Rejoin();
-            Touch();
             return;
         }
 
@@ -139,7 +137,6 @@ namespace KanbanCore.Domain.Entities
                 throw new InvalidOperationException("Cannot change role of the project owner.");
 
             member.ChangeRole(newRole);
-            Touch();
         }
 
         public void RemoveMember(string targetUserId)
@@ -160,7 +157,6 @@ namespace KanbanCore.Domain.Entities
                 return;
 
             member.Leave();
-            Touch();
         }
 
         public void RejoinMember(string targetUserId)
@@ -181,7 +177,6 @@ namespace KanbanCore.Domain.Entities
                 throw new InvalidOperationException("User is already an active member.");
 
             member.Rejoin();
-            Touch();
         }
 
         private void Touch()
