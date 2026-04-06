@@ -162,6 +162,35 @@ namespace KanbanCore.Tests.Infrastructure
         }
 
         [Fact]
+        public async Task CreateUserWithDefaultRoleAsync_ShouldThrowIdentityConflictException_WhenCreateUserFailsWithDuplicateIdentityError()
+        {
+            var userManagerMock = CreateUserManagerMock();
+            var roleManagerMock = CreateRoleManagerMock();
+
+            var request = new RegisterRequest(
+                "test@test.com",
+                "testuser",
+                "Password123!"
+            );
+
+            userManagerMock.Setup(x => x.CreateAsync(It.IsAny<ApplicationUser>(), request.Password))
+                .ReturnsAsync(IdentityResult.Failed(
+                    new IdentityError { Code = "DuplicateEmail", Description = "Email is already taken." },
+                    new IdentityError { Code = "DuplicateUserName", Description = "Username is already taken." }
+                ));
+
+            var service = new AuthService(userManagerMock.Object, roleManagerMock.Object);
+
+            var act = async () => await service.CreateUserWithDefaultRoleAsync(request);
+
+            await act.Should().ThrowAsync<IdentityConflictException>()
+                .WithMessage("Unable to complete registration.");
+
+            roleManagerMock.Verify(x => x.RoleExistsAsync(It.IsAny<string>()), Times.Never);
+            userManagerMock.Verify(x => x.AddToRoleAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>()), Times.Never);
+        }
+
+        [Fact]
         public async Task CreateUserWithDefaultRoleAsync_ShouldRollbackAndThrow_WhenCreatingDefaultRoleFails()
         {
             var userManagerMock = CreateUserManagerMock();

@@ -141,6 +141,7 @@ public partial class Program
                     UnauthorizedAccessException => StatusCodes.Status403Forbidden,
                     ForbiddenException => StatusCodes.Status403Forbidden,
 
+                    IdentityConflictException => StatusCodes.Status409Conflict,
                     ConflictException => StatusCodes.Status409Conflict,
                     ConcurrencyException => StatusCodes.Status409Conflict,
 

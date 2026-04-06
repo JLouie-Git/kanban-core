@@ -29,7 +29,13 @@ namespace KanbanCore.Infrastructure.Services
 
             var result = await _userManager.CreateAsync(user, request.Password);
             if (!result.Succeeded)
-                throw IdentityOperationException.FromErrors(result.Errors.Select(e => e.Description));
+            {
+                var errors = result.Errors.ToList();
+                if (errors.Any(e => e.Code is "DuplicateEmail" or "DuplicateUserName"))
+                    throw new IdentityConflictException("Unable to complete registration.");
+
+                throw IdentityOperationException.FromErrors(errors.Select(e => e.Description));
+            }
 
             if (!await _roleManager.RoleExistsAsync(ApplicationUserRoles.User))
             {
