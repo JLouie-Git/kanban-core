@@ -31,11 +31,11 @@ namespace KanbanCore.Application.Features.Auth.Register
 
             var existingEmail = await _authService.EmailExistAsync(email);
             if (existingEmail)
-                throw new ConflictException("Email already registered.");
+                throw new IdentityConflictException("Unable to complete registration.");
 
             var existingUsername = await _authService.UsernameExistAsync(username);
             if (existingUsername)
-                throw new ConflictException("Username already taken.");
+                throw new IdentityConflictException("Unable to complete registration.");
 
             var cleanedRequest = new RegisterRequest(email, username, request.Password);
             var userId = await _authService.CreateUserWithDefaultRoleAsync(cleanedRequest);

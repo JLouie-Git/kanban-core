@@ -134,12 +134,14 @@ public partial class Program
 
                     ArgumentException => StatusCodes.Status400BadRequest,
                     InvalidInputException => StatusCodes.Status400BadRequest,
+                    IdentityOperationException => StatusCodes.Status400BadRequest,
                     InvalidOperationException => StatusCodes.Status400BadRequest,
 
                     InvalidCredentialsException => StatusCodes.Status401Unauthorized,
                     UnauthorizedAccessException => StatusCodes.Status403Forbidden,
                     ForbiddenException => StatusCodes.Status403Forbidden,
 
+                    IdentityConflictException => StatusCodes.Status409Conflict,
                     ConflictException => StatusCodes.Status409Conflict,
                     ConcurrencyException => StatusCodes.Status409Conflict,
 

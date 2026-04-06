@@ -29,12 +29,30 @@ namespace KanbanCore.Infrastructure.Services
 
             var result = await _userManager.CreateAsync(user, request.Password);
             if (!result.Succeeded)
-                throw new InvalidOperationException(string.Join(", ", result.Errors.Select(e => e.Description)));
+            {
+                var errors = result.Errors.ToList();
+                if (errors.Any(e => e.Code is "DuplicateEmail" or "DuplicateUserName"))
+                    throw new IdentityConflictException("Unable to complete registration.");
+
+                throw IdentityOperationException.FromErrors(errors.Select(e => e.Description));
+            }
 
             if (!await _roleManager.RoleExistsAsync(ApplicationUserRoles.User))
-                await _roleManager.CreateAsync(new IdentityRole(ApplicationUserRoles.User));
+            {
+                var createRoleResult = await _roleManager.CreateAsync(new IdentityRole(ApplicationUserRoles.User));
+                if (!createRoleResult.Succeeded)
+                {
+                    await RollbackUserCreationAsync(user);
+                    throw IdentityOperationException.FromErrors(createRoleResult.Errors.Select(e => e.Description));
+                }
+            }
 
-            await _userManager.AddToRoleAsync(user, ApplicationUserRoles.User);
+            var addToRoleResult = await _userManager.AddToRoleAsync(user, ApplicationUserRoles.User);
+            if (!addToRoleResult.Succeeded)
+            {
+                await RollbackUserCreationAsync(user);
+                throw IdentityOperationException.FromErrors(addToRoleResult.Errors.Select(e => e.Description));
+            }
 
             return user.Id;
         }
@@ -74,6 +92,13 @@ namespace KanbanCore.Infrastructure.Services
                 return true;
             else
                 return false;
+        }
+
+        private async Task RollbackUserCreationAsync(ApplicationUser user)
+        {
+            var deleteResult = await _userManager.DeleteAsync(user);
+            if (!deleteResult.Succeeded)
+                throw IdentityOperationException.FromErrors(deleteResult.Errors.Select(e => e.Description));
         }
     }
 }
