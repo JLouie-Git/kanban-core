@@ -133,7 +133,7 @@ namespace KanbanCore.Tests.Infrastructure
         }
 
         [Fact]
-        public async Task CreateUserWithDefaultRoleAsync_ShouldThrowInvalidOperationException_WhenCreateUserFails()
+        public async Task CreateUserWithDefaultRoleAsync_ShouldThrowIdentityOperationException_WhenCreateUserFails()
         {
             var userManagerMock = CreateUserManagerMock();
             var roleManagerMock = CreateRoleManagerMock();
@@ -154,11 +154,84 @@ namespace KanbanCore.Tests.Infrastructure
 
             var act = async () => await service.CreateUserWithDefaultRoleAsync(request);
 
-            await act.Should().ThrowAsync<InvalidOperationException>()
+            await act.Should().ThrowAsync<IdentityOperationException>()
                 .WithMessage("Email is already taken., Username is already taken.");
 
             roleManagerMock.Verify(x => x.RoleExistsAsync(It.IsAny<string>()), Times.Never);
             userManagerMock.Verify(x => x.AddToRoleAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task CreateUserWithDefaultRoleAsync_ShouldRollbackAndThrow_WhenCreatingDefaultRoleFails()
+        {
+            var userManagerMock = CreateUserManagerMock();
+            var roleManagerMock = CreateRoleManagerMock();
+
+            var request = new RegisterRequest(
+                "test@test.com",
+                "testuser",
+                "Password123!"
+            );
+
+            userManagerMock.Setup(x => x.CreateAsync(It.IsAny<ApplicationUser>(), request.Password))
+                .ReturnsAsync(IdentityResult.Success);
+
+            roleManagerMock.Setup(x => x.RoleExistsAsync(ApplicationUserRoles.User))
+                .ReturnsAsync(false);
+
+            roleManagerMock.Setup(x => x.CreateAsync(It.Is<IdentityRole>(r => r.Name == ApplicationUserRoles.User)))
+                .ReturnsAsync(IdentityResult.Failed(
+                    new IdentityError { Description = "Unable to create default role." }
+                ));
+
+            userManagerMock.Setup(x => x.DeleteAsync(It.IsAny<ApplicationUser>()))
+                .ReturnsAsync(IdentityResult.Success);
+
+            var service = new AuthService(userManagerMock.Object, roleManagerMock.Object);
+
+            var act = async () => await service.CreateUserWithDefaultRoleAsync(request);
+
+            await act.Should().ThrowAsync<IdentityOperationException>()
+                .WithMessage("Unable to create default role.");
+
+            userManagerMock.Verify(x => x.DeleteAsync(It.IsAny<ApplicationUser>()), Times.Once);
+            userManagerMock.Verify(x => x.AddToRoleAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task CreateUserWithDefaultRoleAsync_ShouldRollbackAndThrow_WhenAddingDefaultRoleFails()
+        {
+            var userManagerMock = CreateUserManagerMock();
+            var roleManagerMock = CreateRoleManagerMock();
+
+            var request = new RegisterRequest(
+                "test@test.com",
+                "testuser",
+                "Password123!"
+            );
+
+            userManagerMock.Setup(x => x.CreateAsync(It.IsAny<ApplicationUser>(), request.Password))
+                .ReturnsAsync(IdentityResult.Success);
+
+            roleManagerMock.Setup(x => x.RoleExistsAsync(ApplicationUserRoles.User))
+                .ReturnsAsync(true);
+
+            userManagerMock.Setup(x => x.AddToRoleAsync(It.IsAny<ApplicationUser>(), ApplicationUserRoles.User))
+                .ReturnsAsync(IdentityResult.Failed(
+                    new IdentityError { Description = "Unable to assign default role." }
+                ));
+
+            userManagerMock.Setup(x => x.DeleteAsync(It.IsAny<ApplicationUser>()))
+                .ReturnsAsync(IdentityResult.Success);
+
+            var service = new AuthService(userManagerMock.Object, roleManagerMock.Object);
+
+            var act = async () => await service.CreateUserWithDefaultRoleAsync(request);
+
+            await act.Should().ThrowAsync<IdentityOperationException>()
+                .WithMessage("Unable to assign default role.");
+
+            userManagerMock.Verify(x => x.DeleteAsync(It.IsAny<ApplicationUser>()), Times.Once);
         }
 
         [Fact]
