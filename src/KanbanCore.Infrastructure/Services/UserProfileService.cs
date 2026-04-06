@@ -22,8 +22,9 @@ namespace KanbanCore.Infrastructure.Services
             _dbContext = dbContext;
         }
 
-        public async Task<GetMyProfileResponse> GetByIdAsync(string userId)
+        public async Task<GetMyProfileResponse> GetByIdAsync(string userId, CancellationToken ct)
         {
+            ct.ThrowIfCancellationRequested();
             var result = await _userManager.FindByIdAsync(userId);
 
             if (result == null)
@@ -103,8 +104,9 @@ namespace KanbanCore.Infrastructure.Services
             }
         }
 
-        public async Task ChangeMyPasswordAsync(ChangeMyPasswordRequest request, string userId)
+        public async Task ChangeMyPasswordAsync(ChangeMyPasswordRequest request, string userId, CancellationToken ct)
         {
+            ct.ThrowIfCancellationRequested();
             var userProfile = await _userManager.FindByIdAsync(userId);
 
             if (userProfile == null)
@@ -121,6 +123,7 @@ namespace KanbanCore.Infrastructure.Services
             if (verifyNewPassword != PasswordVerificationResult.Failed)
                 throw new ArgumentException("New password must be different from the current password.");
 
+            ct.ThrowIfCancellationRequested();
             var result = await _userManager.ChangePasswordAsync(userProfile, request.CurrentPassword, request.NewPassword);
             if (!result.Succeeded)
                 throw new InvalidOperationException(string.Join(", ", result.Errors.Select(e => e.Description)));

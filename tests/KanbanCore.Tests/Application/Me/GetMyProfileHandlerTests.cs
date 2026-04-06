@@ -26,6 +26,7 @@ namespace KanbanCore.Tests.Application.Me
         [Fact]
         public async Task HandleAsync_Should_GetUserProfile()
         {
+            var ct = new CancellationTokenSource().Token;
             var profile = new GetMyProfileResponse(
                 "Unit@test.com",
                 "UnitTest",
@@ -36,10 +37,10 @@ namespace KanbanCore.Tests.Application.Me
                 DateTime.UtcNow
             );
 
-            _userProfileService.Setup(x => x.GetByIdAsync(_userId))
+            _userProfileService.Setup(x => x.GetByIdAsync(_userId, ct))
                 .ReturnsAsync(profile);
 
-            var result = await _handler.HandleAsync();
+            var result = await _handler.HandleAsync(ct);
 
             result.Should().BeEquivalentTo(new GetMyProfileResponse(
                 profile.Email,
@@ -51,7 +52,7 @@ namespace KanbanCore.Tests.Application.Me
                 profile.UpdatedAt
             ));
 
-            _userProfileService.Verify(x => x.GetByIdAsync(_userId), Times.Once);
+            _userProfileService.Verify(x => x.GetByIdAsync(_userId, ct), Times.Once);
         }
     }
 }

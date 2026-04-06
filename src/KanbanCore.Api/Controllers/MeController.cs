@@ -13,9 +13,10 @@ namespace KanbanCore.Api.Controllers
     {
         [HttpGet]
         public async Task<ActionResult<GetMyProfileResponse>> Get(
-            [FromServices] GetMyProfileHandler handler)
+            [FromServices] GetMyProfileHandler handler,
+            CancellationToken ct)
         {
-            var result = await handler.HandleAsync();
+            var result = await handler.HandleAsync(ct);
             return Ok(result);
         }
 
@@ -32,9 +33,10 @@ namespace KanbanCore.Api.Controllers
         [HttpPost("change-password")]
         public async Task<ActionResult> ChangePassword(
             [FromServices] ChangeMyPasswordHandler handler,
-            [FromBody] ChangeMyPasswordRequest request)
+            [FromBody] ChangeMyPasswordRequest request,
+            CancellationToken ct)
         {
-            await handler.HandleAsync(request);
+            await handler.HandleAsync(request, ct);
             return NoContent();
         }
     }

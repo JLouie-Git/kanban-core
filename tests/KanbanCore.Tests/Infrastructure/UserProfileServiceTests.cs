@@ -68,7 +68,7 @@ namespace KanbanCore.Tests.Infrastructure
                 .ReturnsAsync(user);
 
             var service = new UserProfileService(userManagerMock.Object, dbContext);
-            var result = await service.GetByIdAsync(user.Id);
+            var result = await service.GetByIdAsync(user.Id, CancellationToken.None);
 
             result.Should().NotBeNull();
             result.Email.Should().Be(user.Email);
@@ -92,7 +92,7 @@ namespace KanbanCore.Tests.Infrastructure
 
             var service = new UserProfileService(userManagerMock.Object, dbContext);
 
-            var act = async () => await service.GetByIdAsync("missing-user");
+            var act = async () => await service.GetByIdAsync("missing-user", CancellationToken.None);
             await act.Should().ThrowAsync<NotFoundException>()
                 .WithMessage("*not found*");
         }
@@ -447,7 +447,7 @@ namespace KanbanCore.Tests.Infrastructure
                 "NewPass123!"
             );
 
-            var act = async () => await service.ChangeMyPasswordAsync(request, "missing-user");
+            var act = async () => await service.ChangeMyPasswordAsync(request, "missing-user", CancellationToken.None);
             await act.Should().ThrowAsync<NotFoundException>()
                 .WithMessage("*not found*");
         }
@@ -471,7 +471,7 @@ namespace KanbanCore.Tests.Infrastructure
                 "NewPass123!"
             );
 
-            var act = async () => await service.ChangeMyPasswordAsync(request, user.Id);
+            var act = async () => await service.ChangeMyPasswordAsync(request, user.Id, CancellationToken.None);
             await act.Should().ThrowAsync<UnauthorizedAccessException>()
                 .WithMessage("*deactivated*");
         }
@@ -497,7 +497,7 @@ namespace KanbanCore.Tests.Infrastructure
                 "NewPass123!"
             );
 
-            var act = async () => await service.ChangeMyPasswordAsync(request, user.Id);
+            var act = async () => await service.ChangeMyPasswordAsync(request, user.Id, CancellationToken.None);
             await act.Should().ThrowAsync<ArgumentException>()
                 .WithMessage("*password is incorrect*");
         }
@@ -526,7 +526,7 @@ namespace KanbanCore.Tests.Infrastructure
                 "OldPass123!"
             );
 
-            var act = async () => await service.ChangeMyPasswordAsync(request, user.Id);
+            var act = async () => await service.ChangeMyPasswordAsync(request, user.Id, CancellationToken.None);
             await act.Should().ThrowAsync<ArgumentException>()
                 .WithMessage("New password must be different from the current password.");
         }
@@ -561,7 +561,7 @@ namespace KanbanCore.Tests.Infrastructure
                 "NewPass123!"
             );
 
-            var act = async () => await service.ChangeMyPasswordAsync(request, user.Id);
+            var act = async () => await service.ChangeMyPasswordAsync(request, user.Id, CancellationToken.None);
             await act.Should().ThrowAsync<InvalidOperationException>()
                 .WithMessage("Password must contain a special character., Password must contain a number.");
         }
@@ -593,7 +593,7 @@ namespace KanbanCore.Tests.Infrastructure
                 "NewPass123!"
             );
 
-            await service.ChangeMyPasswordAsync(request, user.Id);
+            await service.ChangeMyPasswordAsync(request, user.Id, CancellationToken.None);
 
             userManagerMock.Verify(x => x.ChangePasswordAsync(user, "OldPass123!", "NewPass123!"), Times.Once);
         }

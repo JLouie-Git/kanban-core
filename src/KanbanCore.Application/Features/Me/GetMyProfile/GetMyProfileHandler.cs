@@ -13,10 +13,10 @@ namespace KanbanCore.Application.Features.Me.GetMyProfile
             _userProfileService = userProfileService;
         }
 
-        public async Task<GetMyProfileResponse> HandleAsync()
+        public async Task<GetMyProfileResponse> HandleAsync(CancellationToken ct)
         {
             var userId = _currentUser.UserId;
-            return await _userProfileService.GetByIdAsync(userId);
+            return await _userProfileService.GetByIdAsync(userId, ct);
         }
     }
 }

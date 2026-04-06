@@ -13,11 +13,11 @@ namespace KanbanCore.Application.Features.Me.ChangePassword
             _userProfileService = userProfileService;
         }
 
-        public async Task HandleAsync(ChangeMyPasswordRequest request)
+        public async Task HandleAsync(ChangeMyPasswordRequest request, CancellationToken ct)
         {
             var userId = _currentUser.UserId;
 
-            await _userProfileService.ChangeMyPasswordAsync(request, userId);
+            await _userProfileService.ChangeMyPasswordAsync(request, userId, ct);
         }
     }
 }
