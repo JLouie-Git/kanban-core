@@ -247,7 +247,7 @@ namespace KanbanCore.Tests.Domain
         }
 
         [Fact]
-        public void AddMember_ShouldAddMember_AndTouchUpdatedAt()
+        public void AddMember_ShouldAddMember_WithoutTouchingUpdatedAt()
         {
             var project = CreateValidProject();
             var beforeUpdate = project.UpdatedAt;
@@ -256,7 +256,7 @@ namespace KanbanCore.Tests.Domain
             project.AddMember(newMemberId);
 
             project.Members.Should().Contain(m => m.UserId == newMemberId);
-            project.UpdatedAt.Should().BeOnOrAfter(beforeUpdate);
+            project.UpdatedAt.Should().Be(beforeUpdate);
         }
 
         [Fact]
@@ -275,7 +275,7 @@ namespace KanbanCore.Tests.Domain
         }
 
         [Fact]
-        public void AddMember_ShouldRejoinMember_AndTouchUpdatedAt()
+        public void AddMember_ShouldRejoinMember_WithoutTouchingUpdatedAt()
         {
             var project = CreateValidProject();
             var newMemberId = "NewMember";
@@ -291,7 +291,7 @@ namespace KanbanCore.Tests.Domain
             project.AddMember(newMemberId);
 
             member.IsActive.Should().BeTrue();
-            project.UpdatedAt.Should().BeOnOrAfter(latestUpdate);
+            project.UpdatedAt.Should().Be(latestUpdate);
         }
 
         [Theory]
@@ -367,7 +367,7 @@ namespace KanbanCore.Tests.Domain
         }
 
         [Fact]
-        public void RemoveMember_ShouldRemoveMember_AndTouchUpdatedAt()
+        public void RemoveMember_ShouldRemoveMember_WithoutTouchingUpdatedAt()
         {
             var project = CreateValidProject();
             var newMemberId = "NewMember";
@@ -379,7 +379,25 @@ namespace KanbanCore.Tests.Domain
             var member = project.Members.First(m => m.UserId == newMemberId);
 
             member.IsActive.Should().BeFalse();
-            project.UpdatedAt.Should().BeOnOrAfter(latestUpdate);
+            project.UpdatedAt.Should().Be(latestUpdate);
+        }
+
+        [Fact]
+        public void RemoveMember_ShouldBeIdempotent_WhenMemberAlreadyInactive()
+        {
+            var project = CreateValidProject();
+            const string memberId = "NewMember";
+
+            project.AddMember(memberId);
+            project.RemoveMember(memberId);
+
+            var member = project.Members.First(m => m.UserId == memberId);
+            var leftAt = member.LeftAt;
+
+            project.RemoveMember(memberId);
+
+            member.IsActive.Should().BeFalse();
+            member.LeftAt.Should().Be(leftAt);
         }
 
         [Fact]
@@ -404,6 +422,60 @@ namespace KanbanCore.Tests.Domain
             act.Should()
                 .Throw<InvalidOperationException>()
                 .WithMessage("*Cannot remove*");
+        }
+
+        [Fact]
+        public void RejoinMember_ShouldReactivateInactiveMember()
+        {
+            var project = CreateValidProject();
+            const string memberId = "NewMember";
+
+            project.AddMember(memberId);
+            project.RemoveMember(memberId);
+
+            project.RejoinMember(memberId);
+
+            var member = project.Members.First(m => m.UserId == memberId);
+            member.IsActive.Should().BeTrue();
+            member.LeftAt.Should().BeNull();
+        }
+
+        [Fact]
+        public void RejoinMember_ShouldThrow_WhenMemberDoesNotExist()
+        {
+            var project = CreateValidProject();
+
+            var act = () => project.RejoinMember("AnotherUser");
+
+            act.Should()
+                .Throw<InvalidOperationException>()
+                .WithMessage("*not a member*");
+        }
+
+        [Fact]
+        public void RejoinMember_ShouldThrow_WhenMemberAlreadyActive()
+        {
+            var project = CreateValidProject();
+            const string memberId = "NewMember";
+            project.AddMember(memberId);
+
+            var act = () => project.RejoinMember(memberId);
+
+            act.Should()
+                .Throw<InvalidOperationException>()
+                .WithMessage("*already an active member*");
+        }
+
+        [Fact]
+        public void RejoinMember_ShouldThrow_WhenMemberIsOwner()
+        {
+            var project = CreateValidProject();
+
+            var act = () => project.RejoinMember(_ownerId);
+
+            act.Should()
+                .Throw<InvalidOperationException>()
+                .WithMessage("*Owner cannot be rejoined*");
         }
     }
 }

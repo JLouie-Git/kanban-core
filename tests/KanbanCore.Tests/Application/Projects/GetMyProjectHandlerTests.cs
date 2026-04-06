@@ -58,6 +58,39 @@ namespace KanbanCore.Tests.Application.Projects
         }
 
         [Fact]
+        public async Task HandleAsync_ShouldIncludeProjectsVisibleToInactiveFormerMember()
+        {
+            const string formerMemberId = "Former-User";
+
+            var ownedProject = new Project("Owned Project", "Owned Description", formerMemberId);
+            var formerMemberProject = new Project("Former Member Project", "Description", "Owner-User");
+            formerMemberProject.AddMember(formerMemberId);
+            formerMemberProject.RemoveMember(formerMemberId);
+
+            _currentUser.Setup(x => x.UserId).Returns(formerMemberId);
+            _repository.Setup(x => x.GetMyProjectOverviewsAsync(formerMemberId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new List<Project> { ownedProject, formerMemberProject });
+
+            var result = await _handler.HandleAsync(CancellationToken.None);
+
+            result.Should().BeEquivalentTo(new[]
+            {
+                new GetMyProjectResponse(
+                    ownedProject.Id,
+                    ownedProject.Name,
+                    ownedProject.Description,
+                    ownedProject.IsActive),
+                new GetMyProjectResponse(
+                    formerMemberProject.Id,
+                    formerMemberProject.Name,
+                    formerMemberProject.Description,
+                    formerMemberProject.IsActive)
+            });
+
+            _repository.Verify(x => x.GetMyProjectOverviewsAsync(formerMemberId, It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Fact]
         public async Task HandleAsync_ShouldGetNoProjects()
         {
             _repository.Setup(x => x.GetMyProjectOverviewsAsync(_userId, It.IsAny<CancellationToken>()))
