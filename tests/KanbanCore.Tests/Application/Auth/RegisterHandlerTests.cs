@@ -90,7 +90,7 @@ namespace KanbanCore.Tests.Application.Auth
         }
 
         [Fact]
-        public async Task HandlerAsync_ShouldThrow_WhenEmailAlreadyExists()
+        public async Task HandlerAsync_ShouldThrowGenericConflict_WhenEmailAlreadyExists()
         {
             var request = new RegisterRequest("test@test.com", "validuser", "Password123!");
 
@@ -99,8 +99,8 @@ namespace KanbanCore.Tests.Application.Auth
 
             Func<Task> act = () => _handler.HandlerAsync(request);
 
-            await act.Should().ThrowAsync<ConflictException>()
-                .WithMessage("*Email already registered*");
+            await act.Should().ThrowAsync<IdentityConflictException>()
+                .WithMessage("Unable to complete registration.");
 
             _authService.Verify(x => x.EmailExistAsync("test@test.com"), Times.Once);
             _authService.Verify(x => x.UsernameExistAsync(It.IsAny<string>()), Times.Never);
@@ -114,7 +114,7 @@ namespace KanbanCore.Tests.Application.Auth
         }
 
         [Fact]
-        public async Task HandlerAsync_ShouldThrow_WhenUsernameAlreadyExists()
+        public async Task HandlerAsync_ShouldThrowGenericConflict_WhenUsernameAlreadyExists()
         {
             var request = new RegisterRequest("test@test.com", "validuser", "Password123!");
 
@@ -126,8 +126,8 @@ namespace KanbanCore.Tests.Application.Auth
 
             Func<Task> act = () => _handler.HandlerAsync(request);
 
-            await act.Should().ThrowAsync<ConflictException>()
-                .WithMessage("*Username already taken*");
+            await act.Should().ThrowAsync<IdentityConflictException>()
+                .WithMessage("Unable to complete registration.");
 
             _authService.Verify(x => x.EmailExistAsync("test@test.com"), Times.Once);
             _authService.Verify(x => x.UsernameExistAsync("validuser"), Times.Once);
