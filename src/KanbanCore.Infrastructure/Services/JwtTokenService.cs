@@ -10,19 +10,23 @@ namespace KanbanCore.Infrastructure.Services
 {
     public class JwtTokenService : IJwtTokenService
     {
-        private readonly IConfiguration _config;
+        private readonly SigningCredentials _signingCredentials;
+        private readonly string _issuer;
+        private readonly string _audience;
 
         public JwtTokenService(IConfiguration config)
         {
-            _config = config;
+            var jwt = config.GetSection("Jwt");
+            var key = GetRequiredValue(jwt, "Key");
+            _issuer = GetRequiredValue(jwt, "Issuer");
+            _audience = GetRequiredValue(jwt, "Audience");
+
+            var securityKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(key));
+            _signingCredentials = new SigningCredentials(securityKey, SecurityAlgorithms.HmacSha256);
         }
 
         public Task<AuthResponse> CreateTokenAsync(string userId, string email, string userName, IEnumerable<string> roles)
         {
-            var jwt = _config.GetSection("Jwt");
-            var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwt["Key"]!));
-            var creds = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
-
             var claims = new List<Claim>
             {
                 new(JwtRegisteredClaimNames.Sub, userId),
@@ -37,14 +41,23 @@ namespace KanbanCore.Infrastructure.Services
             var expires = DateTime.UtcNow.AddHours(2);
 
             var token = new JwtSecurityToken(
-                issuer: jwt["Issuer"],
-                audience: jwt["Audience"],
+                issuer: _issuer,
+                audience: _audience,
                 claims: claims,
                 expires: expires,
-                signingCredentials: creds
+                signingCredentials: _signingCredentials
                 );
 
             return Task.FromResult(new AuthResponse(new JwtSecurityTokenHandler().WriteToken(token), expires));
+        }
+
+        private static string GetRequiredValue(IConfigurationSection section, string key)
+        {
+            var value = section[key];
+            if (string.IsNullOrWhiteSpace(value))
+                throw new InvalidOperationException($"JWT {key} is not configured.");
+
+            return value;
         }
     }
 }
