@@ -1,7 +1,6 @@
 ﻿using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Features.Me.ChangePassword;
 using Moq;
-using static System.Runtime.InteropServices.JavaScript.JSType;
 
 namespace KanbanCore.Tests.Application.Me
 {
@@ -26,13 +25,14 @@ namespace KanbanCore.Tests.Application.Me
         [Fact]
         public async Task HandleAsync_Should_Succeed()
         {
+            var ct = new CancellationTokenSource().Token;
             var request = new ChangeMyPasswordRequest("current password", "new password");
-            _userProfileService.Setup(x => x.ChangeMyPasswordAsync(request, _userId))
+            _userProfileService.Setup(x => x.ChangeMyPasswordAsync(request, _userId, ct))
                 .Returns(Task.CompletedTask);
 
-            await _handler.HandleAsync(request);
+            await _handler.HandleAsync(request, ct);
 
-            _userProfileService.Verify(x => x.ChangeMyPasswordAsync(request, _userId), Times.Once);
+            _userProfileService.Verify(x => x.ChangeMyPasswordAsync(request, _userId, ct), Times.Once);
         }
     }
 }

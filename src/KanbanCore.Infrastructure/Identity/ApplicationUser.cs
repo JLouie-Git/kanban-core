@@ -46,6 +46,11 @@ namespace KanbanCore.Infrastructure.Identity
             Touch();
         }
 
+        public void MarkUpdated()
+        {
+            Touch();
+        }
+
         private void Touch()
         {
             UpdatedAt = DateTime.UtcNow;

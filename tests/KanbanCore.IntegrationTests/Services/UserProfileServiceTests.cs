@@ -47,7 +47,7 @@ namespace KanbanCore.IntegrationTests.Services
                 var userManager = CreateUserManager(verifyDb);
                 var service = new UserProfileService(userManager, verifyDb);
 
-                var result = await service.GetByIdAsync(userId);
+                var result = await service.GetByIdAsync(userId, CancellationToken.None);
 
                 result.Should().NotBeNull();
                 result.Email.Should().Be("test@example.com");
@@ -65,7 +65,7 @@ namespace KanbanCore.IntegrationTests.Services
             var userManager = CreateUserManager(db);
             var service = new UserProfileService(userManager, db);
 
-            var act = async () => await service.GetByIdAsync("missing-user");
+            var act = async () => await service.GetByIdAsync("missing-user", CancellationToken.None);
 
             await act.Should().ThrowAsync<NotFoundException>()
                 .WithMessage("*not found*");
@@ -153,6 +153,58 @@ namespace KanbanCore.IntegrationTests.Services
 
             await act.Should().ThrowAsync<NotFoundException>()
                 .WithMessage("*not found*");
+        }
+
+        [Fact]
+        public async Task UpdateProfileByIdAsync_Should_Update_UpdatedAt_When_Only_Email_Changes()
+        {
+            string userId;
+            string concurrencyStamp;
+            DateTime updatedAtBefore;
+
+            await using (var db = CreateAppDbContext())
+            {
+                var userManager = CreateUserManager(db);
+
+                var user = new ApplicationUser
+                {
+                    UserName = "sameuser",
+                    Email = "same@example.com",
+                    PhoneNumber = "09170000000"
+                };
+                user.SetDisplayName("Same Name");
+
+                var createResult = await userManager.CreateAsync(user, "Password123!");
+                createResult.Succeeded.Should().BeTrue();
+
+                userId = user.Id;
+                concurrencyStamp = user.ConcurrencyStamp!;
+                updatedAtBefore = user.UpdatedAt;
+            }
+
+            await Task.Delay(10);
+
+            await using (var verifyDb = CreateAppDbContext())
+            {
+                var userManager = CreateUserManager(verifyDb);
+                var service = new UserProfileService(userManager, verifyDb);
+
+                var request = new UpdateMyProfileRequest(
+                    Email: "updated@example.com",
+                    UserName: "sameuser",
+                    DisplayName: "Same Name",
+                    PhoneNumber: "09170000000",
+                    ConcurrencyStamp: concurrencyStamp
+                );
+
+                await service.UpdateProfileByIdAsync(request, userId, CancellationToken.None);
+            }
+
+            await using (var assertDb = CreateAppDbContext())
+            {
+                var updated = await assertDb.Users.SingleAsync(x => x.Id == userId);
+                updated.UpdatedAt.Should().BeAfter(updatedAtBefore);
+            }
         }
 
         [Fact]
@@ -392,7 +444,7 @@ namespace KanbanCore.IntegrationTests.Services
                     "NewPassword123!"
                 );
 
-                await service.ChangeMyPasswordAsync(request, userId);
+                await service.ChangeMyPasswordAsync(request, userId, CancellationToken.None);
 
                 var user = await userManager.FindByIdAsync(userId);
                 user.Should().NotBeNull();
@@ -434,7 +486,7 @@ namespace KanbanCore.IntegrationTests.Services
                     "NewPassword123!"
                 );
 
-                var act = async () => await service.ChangeMyPasswordAsync(request, userId);
+                var act = async () => await service.ChangeMyPasswordAsync(request, userId, CancellationToken.None);
 
                 await act.Should().ThrowAsync<ArgumentException>()
                     .WithMessage("Current password is incorrect");
@@ -473,7 +525,7 @@ namespace KanbanCore.IntegrationTests.Services
                     "SamePassword123!"
                 );
 
-                var act = async () => await service.ChangeMyPasswordAsync(request, userId);
+                var act = async () => await service.ChangeMyPasswordAsync(request, userId, CancellationToken.None);
 
                 await act.Should().ThrowAsync<ArgumentException>()
                     .WithMessage("New password must be different from the current password.");
@@ -513,7 +565,7 @@ namespace KanbanCore.IntegrationTests.Services
                     "NewPassword123!"
                 );
 
-                var act = async () => await service.ChangeMyPasswordAsync(request, userId);
+                var act = async () => await service.ChangeMyPasswordAsync(request, userId, CancellationToken.None);
 
                 await act.Should().ThrowAsync<UnauthorizedAccessException>()
                     .WithMessage("Your account is deactivated and cannot perform this action.");

@@ -6,11 +6,11 @@ namespace KanbanCore.Application.Common.Abstractions
 {
     public interface IUserProfileService
     {
-        Task<GetMyProfileResponse> GetByIdAsync(string userId);
+        Task<GetMyProfileResponse> GetByIdAsync(string userId, CancellationToken ct);
 
         Task UpdateProfileByIdAsync(UpdateMyProfileRequest request, string userId, CancellationToken ct);
 
-        Task ChangeMyPasswordAsync(ChangeMyPasswordRequest request, string userId);
+        Task ChangeMyPasswordAsync(ChangeMyPasswordRequest request, string userId, CancellationToken ct);
 
         Task<IList<string>> GetUserRolesAsync(string userId);
     }
