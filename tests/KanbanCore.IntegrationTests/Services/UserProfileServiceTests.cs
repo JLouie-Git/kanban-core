@@ -156,6 +156,58 @@ namespace KanbanCore.IntegrationTests.Services
         }
 
         [Fact]
+        public async Task UpdateProfileByIdAsync_Should_Update_UpdatedAt_When_Only_Email_Changes()
+        {
+            string userId;
+            string concurrencyStamp;
+            DateTime updatedAtBefore;
+
+            await using (var db = CreateAppDbContext())
+            {
+                var userManager = CreateUserManager(db);
+
+                var user = new ApplicationUser
+                {
+                    UserName = "sameuser",
+                    Email = "same@example.com",
+                    PhoneNumber = "09170000000"
+                };
+                user.SetDisplayName("Same Name");
+
+                var createResult = await userManager.CreateAsync(user, "Password123!");
+                createResult.Succeeded.Should().BeTrue();
+
+                userId = user.Id;
+                concurrencyStamp = user.ConcurrencyStamp!;
+                updatedAtBefore = user.UpdatedAt;
+            }
+
+            await Task.Delay(10);
+
+            await using (var verifyDb = CreateAppDbContext())
+            {
+                var userManager = CreateUserManager(verifyDb);
+                var service = new UserProfileService(userManager, verifyDb);
+
+                var request = new UpdateMyProfileRequest(
+                    Email: "updated@example.com",
+                    UserName: "sameuser",
+                    DisplayName: "Same Name",
+                    PhoneNumber: "09170000000",
+                    ConcurrencyStamp: concurrencyStamp
+                );
+
+                await service.UpdateProfileByIdAsync(request, userId, CancellationToken.None);
+            }
+
+            await using (var assertDb = CreateAppDbContext())
+            {
+                var updated = await assertDb.Users.SingleAsync(x => x.Id == userId);
+                updated.UpdatedAt.Should().BeAfter(updatedAtBefore);
+            }
+        }
+
+        [Fact]
         public async Task UpdateProfileByIdAsync_Should_Throw_When_User_Is_Deactivated()
         {
             string userId;

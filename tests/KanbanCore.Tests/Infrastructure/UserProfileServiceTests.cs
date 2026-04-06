@@ -243,6 +243,49 @@ namespace KanbanCore.Tests.Infrastructure
         }
 
         [Fact]
+        public async Task UpdateProfileByIdAsync_UpdatesUpdatedAt_WhenOnlyEmailChanges()
+        {
+            var options = NewInMemoryOptions();
+            await using var dbContext = new AppDbContext(options);
+            var userManagerMock = CreateUserManagerMock();
+
+            var user = CreateUser();
+            user.SetDisplayName("Same Display");
+            user.PhoneNumber = "09123456789";
+
+            dbContext.Users.Add(user);
+            await dbContext.SaveChangesAsync();
+
+            var updatedAtBefore = user.UpdatedAt;
+
+            userManagerMock.Setup(x => x.FindByIdAsync(user.Id))
+                .ReturnsAsync(user);
+
+            userManagerMock.Setup(x => x.NormalizeEmail(It.IsAny<string>()))
+                .Returns<string>(x => x.ToUpper());
+
+            userManagerMock.Setup(x => x.NormalizeName(It.IsAny<string>()))
+                .Returns<string>(x => x.ToUpper());
+
+            userManagerMock.Setup(x => x.GenerateConcurrencyStampAsync(user))
+                .ReturnsAsync("new-stamp");
+
+            var service = new UserProfileService(userManagerMock.Object, dbContext);
+            var request = new UpdateMyProfileRequest(
+                "updated@test.com",
+                user.UserName!,
+                "Same Display",
+                user.PhoneNumber!,
+                user.ConcurrencyStamp!
+            );
+
+            await Task.Delay(10);
+            await service.UpdateProfileByIdAsync(request, user.Id, CancellationToken.None);
+
+            user.UpdatedAt.Should().BeAfter(updatedAtBefore);
+        }
+
+        [Fact]
         public async Task UpdateProfileByIdAsync_ThrowsConcurrencyException()
         {
             var options = NewInMemoryOptions();
