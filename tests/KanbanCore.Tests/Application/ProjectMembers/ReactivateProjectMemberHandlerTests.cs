@@ -120,12 +120,12 @@ namespace KanbanCore.Tests.Application.ProjectMembers
             var project = CreateOwnedProject();
 
             _projectAccessService.Setup(x => x.GetActiveOwnedProjectWithMembersAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
-                .ThrowsAsync(new InvalidOperationException("Cannot modify an inactive project."));
+                .ThrowsAsync(new ConflictException("Project is inactive."));
 
             var act = () => _handler.HandleAsync(project.Id, MemberId, CancellationToken.None);
 
-            await act.Should().ThrowAsync<InvalidOperationException>()
-                .WithMessage("*inactive project*");
+            await act.Should().ThrowAsync<ConflictException>()
+                .WithMessage("Project is inactive.");
 
             _userService.Verify(x => x.GetUserStatusAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
             _projectMemberRepository.Verify(x => x.GetJoinedProjectCountsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);

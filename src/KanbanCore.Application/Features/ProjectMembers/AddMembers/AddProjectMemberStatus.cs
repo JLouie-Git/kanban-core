@@ -4,6 +4,7 @@
     {
         Added,
         AlreadyMember,
+        ReactivateRequired,
         NotFound,
         ProjectLimitReached,
         Invalid,

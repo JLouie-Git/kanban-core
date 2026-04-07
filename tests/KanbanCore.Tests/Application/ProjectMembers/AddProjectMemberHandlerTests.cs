@@ -59,7 +59,7 @@ namespace KanbanCore.Tests.Application.ProjectMembers
         }
 
         [Fact]
-        public async Task HandleAsync_ShouldRejoinInactiveMember_WhenUserIsEligible()
+        public async Task HandleAsync_ShouldThrow_WhenUserIsAnInactiveFormerMember()
         {
             var project = CreateOwnedProject();
             project.AddMember(MemberId);
@@ -69,13 +69,14 @@ namespace KanbanCore.Tests.Application.ProjectMembers
                 .ReturnsAsync(project);
             _userService.Setup(x => x.GetUserStatusAsync(MemberId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new ExistingUserStatusDto(MemberId, true, false));
-            _projectMemberRepository.Setup(x => x.GetJoinedProjectCountsAsync(MemberId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(Constants.MaxProjects - 1);
+            var act = () => _handler.HandleAsync(project.Id, MemberId, CancellationToken.None);
 
-            await _handler.HandleAsync(project.Id, MemberId, CancellationToken.None);
+            await act.Should().ThrowAsync<InvalidOperationException>()
+                .WithMessage("*reactivate member endpoint*");
 
-            project.Members.Single(x => x.UserId == MemberId).IsActive.Should().BeTrue();
-            _projectRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+            project.Members.Single(x => x.UserId == MemberId).IsActive.Should().BeFalse();
+            _projectMemberRepository.Verify(x => x.GetJoinedProjectCountsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+            _projectRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
         }
 
         [Fact]
@@ -122,12 +123,12 @@ namespace KanbanCore.Tests.Application.ProjectMembers
             var project = CreateOwnedProject();
 
             _projectAccessService.Setup(x => x.GetActiveOwnedProjectWithMembersAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
-                .ThrowsAsync(new InvalidOperationException("Cannot modify an inactive project."));
+                .ThrowsAsync(new ConflictException("Project is inactive."));
 
             var act = () => _handler.HandleAsync(project.Id, MemberId, CancellationToken.None);
 
-            await act.Should().ThrowAsync<InvalidOperationException>()
-                .WithMessage("*inactive project*");
+            await act.Should().ThrowAsync<ConflictException>()
+                .WithMessage("Project is inactive.");
 
             _userService.Verify(x => x.GetUserStatusAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
             _projectMemberRepository.Verify(x => x.GetJoinedProjectCountsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);

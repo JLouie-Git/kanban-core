@@ -112,8 +112,8 @@ namespace KanbanCore.Domain.Entities
             if (existing.IsActive)
                 throw new InvalidOperationException("User is already an active member.");
 
-            existing.Rejoin();
-            return;
+            throw new InvalidOperationException(
+                "User is an inactive former member. Use RejoinMember to reactivate.");
         }
 
         public void ChangeMemberRole(string targetUserId, string newRole)

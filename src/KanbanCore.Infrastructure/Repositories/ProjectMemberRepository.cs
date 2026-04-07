@@ -23,11 +23,17 @@ namespace KanbanCore.Infrastructure.Repositories
             Guid projectId,
             int page,
             int pageSize,
+            bool includeInactive,
             CancellationToken ct)
         {
             var baseQuery = _kanbanDbContext.ProjectMembers
                 .AsNoTracking()
                 .Where(pm => pm.ProjectId == projectId);
+
+            if (!includeInactive)
+            {
+                baseQuery = baseQuery.Where(pm => pm.IsActive);
+            }
 
             var totalCount = await baseQuery.CountAsync(ct);
             var totalPages = (int)Math.Ceiling((double)totalCount / pageSize);

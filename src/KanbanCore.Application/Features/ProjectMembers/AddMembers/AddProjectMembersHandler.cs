@@ -49,13 +49,19 @@ namespace KanbanCore.Application.Features.ProjectMembers.AddMembers
                 .Select(m => m.UserId)
                 .ToHashSet();
 
+            var inactiveFormerMemberUserIds = project.Members
+                .Where(m => !m.IsActive)
+                .Select(m => m.UserId)
+                .ToHashSet();
+
             var candidateMemberUserIds = requestedIds
                 .Where(id =>
                     userStatusMap.TryGetValue(id, out var user) &&
                     user.IsActive &&
                     !user.IsAdmin &&
                     id != project.OwnerUserId &&
-                    !activeMemberUserIds.Contains(id))
+                    !activeMemberUserIds.Contains(id) &&
+                    !inactiveFormerMemberUserIds.Contains(id))
                 .ToList();
 
             var joinedProjectCounts = await _projectMemberRepository
@@ -88,6 +94,11 @@ namespace KanbanCore.Application.Features.ProjectMembers.AddMembers
 
                 if (activeMemberUserIds.Contains(id)) {
                     statuses[id] = AddProjectMemberStatus.AlreadyMember;
+                    continue;
+                }
+
+                if (inactiveFormerMemberUserIds.Contains(id)) {
+                    statuses[id] = AddProjectMemberStatus.ReactivateRequired;
                     continue;
                 }
 

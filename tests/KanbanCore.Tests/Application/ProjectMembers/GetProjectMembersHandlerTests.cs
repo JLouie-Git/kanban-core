@@ -16,6 +16,7 @@ namespace KanbanCore.Tests.Application.ProjectMembers
         private readonly GetProjectMembersHandler _handler;
 
         private const string RequestorId = "member-user";
+        private const string OwnerId = "owner-user";
 
         public GetProjectMembersHandlerTests()
         {
@@ -48,9 +49,11 @@ namespace KanbanCore.Tests.Application.ProjectMembers
 
             _projectMemberRepository.Setup(x => x.IsProjectMember(projectId, RequestorId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(true);
+            _projectRepository.Setup(x => x.IsProjectOwnerAsync(projectId, RequestorId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(false);
             _projectRepository.Setup(x => x.GetProjectStatusAsync(projectId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync((true, true));
-            _projectMemberRepository.Setup(x => x.GetProjectMembersAsync(projectId, 1, 10, It.IsAny<CancellationToken>()))
+            _projectMemberRepository.Setup(x => x.GetProjectMembersAsync(projectId, 1, 10, false, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(expected);
 
             var result = await _handler.HandleAsync(projectId, pagination, CancellationToken.None);
@@ -59,11 +62,43 @@ namespace KanbanCore.Tests.Application.ProjectMembers
         }
 
         [Fact]
+        public async Task HandleAsync_ShouldReturnAllMembers_WhenRequestorIsOwner()
+        {
+            var projectId = Guid.NewGuid();
+            var pagination = new PaginationRequest(1, 10);
+            var expected = new PagedResponse<ProjectMemberDto>(
+                new List<ProjectMemberDto>
+                {
+                    new(OwnerId, "Owner", "owner", "owner@test.com", DateTime.UtcNow, true),
+                    new("former-member", "Former Member", "former", "former@test.com", DateTime.UtcNow.AddDays(-1), false)
+                },
+                1,
+                10,
+                2,
+                1);
+
+            _currentUser.Setup(x => x.UserId).Returns(OwnerId);
+            _projectRepository.Setup(x => x.IsProjectOwnerAsync(projectId, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
+            _projectRepository.Setup(x => x.GetProjectStatusAsync(projectId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync((true, true));
+            _projectMemberRepository.Setup(x => x.GetProjectMembersAsync(projectId, 1, 10, true, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(expected);
+
+            var result = await _handler.HandleAsync(projectId, pagination, CancellationToken.None);
+
+            result.Should().BeEquivalentTo(expected);
+            _projectMemberRepository.Verify(x => x.IsProjectMember(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Fact]
         public async Task HandleAsync_ShouldThrowNotFound_WhenRequestorIsNotAMember()
         {
             var projectId = Guid.NewGuid();
             var pagination = new PaginationRequest(1, 10);
 
+            _projectRepository.Setup(x => x.IsProjectOwnerAsync(projectId, RequestorId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(false);
             _projectMemberRepository.Setup(x => x.IsProjectMember(projectId, RequestorId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(false);
 
@@ -73,7 +108,7 @@ namespace KanbanCore.Tests.Application.ProjectMembers
                 .WithMessage("*Project not found*");
 
             _projectRepository.Verify(x => x.GetProjectStatusAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
-            _projectMemberRepository.Verify(x => x.GetProjectMembersAsync(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
+            _projectMemberRepository.Verify(x => x.GetProjectMembersAsync(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
         }
 
         [Fact]
@@ -82,6 +117,8 @@ namespace KanbanCore.Tests.Application.ProjectMembers
             var projectId = Guid.NewGuid();
             var pagination = new PaginationRequest(1, 10);
 
+            _projectRepository.Setup(x => x.IsProjectOwnerAsync(projectId, RequestorId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(false);
             _projectMemberRepository.Setup(x => x.IsProjectMember(projectId, RequestorId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(false);
 
@@ -91,7 +128,7 @@ namespace KanbanCore.Tests.Application.ProjectMembers
                 .WithMessage("*Project not found*");
 
             _projectRepository.Verify(x => x.GetProjectStatusAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
-            _projectMemberRepository.Verify(x => x.GetProjectMembersAsync(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
+            _projectMemberRepository.Verify(x => x.GetProjectMembersAsync(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
         }
 
         [Fact]
@@ -100,6 +137,8 @@ namespace KanbanCore.Tests.Application.ProjectMembers
             var projectId = Guid.NewGuid();
             var pagination = new PaginationRequest(1, 10);
 
+            _projectRepository.Setup(x => x.IsProjectOwnerAsync(projectId, RequestorId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(false);
             _projectMemberRepository.Setup(x => x.IsProjectMember(projectId, RequestorId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(true);
             _projectRepository.Setup(x => x.GetProjectStatusAsync(projectId, It.IsAny<CancellationToken>()))
@@ -110,7 +149,7 @@ namespace KanbanCore.Tests.Application.ProjectMembers
             await act.Should().ThrowAsync<NotFoundException>()
                 .WithMessage("*Project not found*");
 
-            _projectMemberRepository.Verify(x => x.GetProjectMembersAsync(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
+            _projectMemberRepository.Verify(x => x.GetProjectMembersAsync(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
         }
 
         [Fact]
@@ -119,6 +158,8 @@ namespace KanbanCore.Tests.Application.ProjectMembers
             var projectId = Guid.NewGuid();
             var pagination = new PaginationRequest(1, 10);
 
+            _projectRepository.Setup(x => x.IsProjectOwnerAsync(projectId, RequestorId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(false);
             _projectMemberRepository.Setup(x => x.IsProjectMember(projectId, RequestorId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(true);
             _projectRepository.Setup(x => x.GetProjectStatusAsync(projectId, It.IsAny<CancellationToken>()))
@@ -126,10 +167,10 @@ namespace KanbanCore.Tests.Application.ProjectMembers
 
             var act = () => _handler.HandleAsync(projectId, pagination, CancellationToken.None);
 
-            await act.Should().ThrowAsync<InvalidOperationException>()
+            await act.Should().ThrowAsync<ConflictException>()
                 .WithMessage("*inactive*");
 
-            _projectMemberRepository.Verify(x => x.GetProjectMembersAsync(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
+            _projectMemberRepository.Verify(x => x.GetProjectMembersAsync(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
         }
     }
 }

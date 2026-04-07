@@ -275,7 +275,7 @@ namespace KanbanCore.Tests.Domain
         }
 
         [Fact]
-        public void AddMember_ShouldRejoinMember_WithoutTouchingUpdatedAt()
+        public void AddMember_ShouldThrow_WhenMemberExistsButIsInactive()
         {
             var project = CreateValidProject();
             var newMemberId = "NewMember";
@@ -288,9 +288,13 @@ namespace KanbanCore.Tests.Domain
             member.Should().NotBeNull();
 
             member.Leave();
-            project.AddMember(newMemberId);
+            var act = () => project.AddMember(newMemberId);
 
-            member.IsActive.Should().BeTrue();
+            act.Should()
+                .Throw<InvalidOperationException>()
+                .WithMessage("*Use RejoinMember*");
+
+            member.IsActive.Should().BeFalse();
             project.UpdatedAt.Should().Be(latestUpdate);
         }
 
