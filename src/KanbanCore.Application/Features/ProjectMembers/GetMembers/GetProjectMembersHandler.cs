@@ -29,7 +29,9 @@ namespace KanbanCore.Application.Features.ProjectMembers.GetMembers
             if (projectId == Guid.Empty)
                 throw new ArgumentException("Project ID is required.", nameof(projectId));
 
-            if (!await _projectMemberRepository.IsProjectMember(projectId, requestor, ct))
+            var isOwner = await _projectRepository.IsProjectOwnerAsync(projectId, requestor, ct);
+
+            if (!isOwner && !await _projectMemberRepository.IsProjectMember(projectId, requestor, ct))
                 throw new NotFoundException("Project not found.");
 
             var projectStatus = await _projectRepository.GetProjectStatusAsync(projectId, ct);
@@ -37,12 +39,13 @@ namespace KanbanCore.Application.Features.ProjectMembers.GetMembers
                 throw new NotFoundException("Project not found.");
 
             if (!projectStatus.IsActive)
-                throw new InvalidOperationException("Project is inactive.");
+                throw new ConflictException("Project is inactive.");
 
             return await _projectMemberRepository.GetProjectMembersAsync(
                 projectId,
                 pagination.Page,
                 pagination.PageSize,
+                includeInactive: isOwner,
                 ct
             );
         }

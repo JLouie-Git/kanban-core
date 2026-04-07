@@ -30,7 +30,7 @@ namespace KanbanCore.Application.Common.Services
             // at the cost of a narrow read-then-write race if the project is deactivated
             // between validation and commit.
             if (!project.IsActive)
-                throw new InvalidOperationException("Cannot modify an inactive project.");
+                throw new ConflictException("Project is inactive.");
 
             return project;
         }

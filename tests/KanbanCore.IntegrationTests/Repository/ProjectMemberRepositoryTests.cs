@@ -79,5 +79,106 @@ namespace KanbanCore.IntegrationTests.Repository
                 result.Should().BeEquivalentTo(new[] { "Former-User", "New-User" });
             }
         }
+
+        [Fact]
+        public async Task GetProjectMembersAsync_ShouldReturnOnlyActiveMembers()
+        {
+            Guid projectId;
+
+            await using (var kanbanDb = CreateKanbanDbContext())
+            await using (var appDb = CreateAppDbContext())
+            {
+                var project = new Project("Project", "Description", "Owner-User");
+                project.AddMember("Active-User");
+                project.AddMember("Former-User");
+                project.RemoveMember("Former-User");
+
+                kanbanDb.Projects.Add(project);
+
+                appDb.Users.AddRange(
+                    CreateUser("Owner-User"),
+                    CreateUser("Active-User"),
+                    CreateUser("Former-User"));
+
+                await kanbanDb.SaveChangesAsync();
+                await appDb.SaveChangesAsync();
+
+                projectId = project.Id;
+            }
+
+            await using (var verifyDb = CreateKanbanDbContext())
+            await using (var verifyAppDb = CreateAppDbContext())
+            {
+                var repository = new ProjectMemberRepository(verifyDb, verifyAppDb);
+
+                var result = await repository.GetProjectMembersAsync(
+                    projectId,
+                    1,
+                    10,
+                    false,
+                    CancellationToken.None);
+
+                result.TotalCount.Should().Be(2);
+                result.Items.Select(x => x.UserId).Should().BeEquivalentTo(new[] { "Owner-User", "Active-User" });
+                result.Items.Should().OnlyContain(x => x.IsActive);
+            }
+        }
+
+        [Fact]
+        public async Task GetProjectMembersAsync_ShouldIncludeInactiveMembers_WhenRequested()
+        {
+            Guid projectId;
+
+            await using (var kanbanDb = CreateKanbanDbContext())
+            await using (var appDb = CreateAppDbContext())
+            {
+                var project = new Project("Project", "Description", "Owner-User");
+                project.AddMember("Active-User");
+                project.AddMember("Former-User");
+                project.RemoveMember("Former-User");
+
+                kanbanDb.Projects.Add(project);
+
+                appDb.Users.AddRange(
+                    CreateUser("Owner-User"),
+                    CreateUser("Active-User"),
+                    CreateUser("Former-User"));
+
+                await kanbanDb.SaveChangesAsync();
+                await appDb.SaveChangesAsync();
+
+                projectId = project.Id;
+            }
+
+            await using (var verifyDb = CreateKanbanDbContext())
+            await using (var verifyAppDb = CreateAppDbContext())
+            {
+                var repository = new ProjectMemberRepository(verifyDb, verifyAppDb);
+
+                var result = await repository.GetProjectMembersAsync(
+                    projectId,
+                    1,
+                    10,
+                    true,
+                    CancellationToken.None);
+
+                result.TotalCount.Should().Be(3);
+                result.Items.Select(x => x.UserId).Should().BeEquivalentTo(new[] { "Owner-User", "Active-User", "Former-User" });
+                result.Items.Should().Contain(x => !x.IsActive && x.UserId == "Former-User");
+            }
+        }
+
+        private static Infrastructure.Identity.ApplicationUser CreateUser(string userId)
+        {
+            return new Infrastructure.Identity.ApplicationUser
+            {
+                Id = userId,
+                UserName = userId,
+                NormalizedUserName = userId.ToUpperInvariant(),
+                Email = $"{userId}@test.com",
+                NormalizedEmail = $"{userId}@test.com".ToUpperInvariant(),
+                EmailConfirmed = true
+            };
+        }
     }
 }

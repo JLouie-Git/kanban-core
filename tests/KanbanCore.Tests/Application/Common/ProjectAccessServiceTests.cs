@@ -58,8 +58,8 @@ namespace KanbanCore.Tests.Application.Common
 
             var act = () => _service.GetActiveOwnedProjectWithMembersAsync(project.Id, OwnerId, CancellationToken.None);
 
-            await act.Should().ThrowAsync<InvalidOperationException>()
-                .WithMessage("*inactive project*");
+            await act.Should().ThrowAsync<ConflictException>()
+                .WithMessage("Project is inactive.");
         }
     }
 }
