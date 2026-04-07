@@ -125,6 +125,8 @@ namespace KanbanCore.Tests.Api
                 .ReturnsAsync(new ExistingUserStatusDto(MemberId, true, false));
             projectMemberRepository.Setup(x => x.GetJoinedProjectCountsAsync(MemberId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(0);
+            projectRepository.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()))
+                .Returns(Task.CompletedTask);
 
             var handler = new AddProjectMemberHandler(
                 userService.Object,
@@ -169,6 +171,8 @@ namespace KanbanCore.Tests.Api
                     It.Is<IReadOnlyCollection<string>>(ids => ids.Count == 1 && ids.Contains("eligible-user")),
                     It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new Dictionary<string, int>());
+            projectRepository.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()))
+                .Returns(Task.CompletedTask);
 
             var handler = new AddProjectMembersHandler(
                 projectMemberRepository.Object,
@@ -204,6 +208,8 @@ namespace KanbanCore.Tests.Api
             currentUser.Setup(x => x.UserId).Returns(OwnerId);
             projectAccessService.Setup(x => x.GetActiveOwnedProjectWithMembersAsync(projectId, OwnerId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(project);
+            projectRepository.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()))
+                .Returns(Task.CompletedTask);
 
             var handler = new RemoveProjectMemberHandler(
                 projectAccessService.Object,
@@ -239,6 +245,8 @@ namespace KanbanCore.Tests.Api
                 .ReturnsAsync(new ExistingUserStatusDto(MemberId, true, false));
             projectMemberRepository.Setup(x => x.GetJoinedProjectCountsAsync(MemberId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(0);
+            projectRepository.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()))
+                .Returns(Task.CompletedTask);
 
             var handler = new ReactivateProjectMemberHandler(
                 userService.Object,
