@@ -10,13 +10,15 @@ namespace KanbanCore.Application.Features.ProjectMembers.AddMember
         private readonly IUserService _userService;
         private readonly IProjectRepository _projectRepository;
         private readonly IProjectMemberRepository _projectMemberRepository;
+        private readonly IProjectAccessService _projectAccessService;
         private readonly ICurrentUser _currentUser;
 
-        public AddProjectMemberHandler(IUserService userService, IProjectRepository projectRepository, IProjectMemberRepository projectMemberRepository, ICurrentUser currentUser)
+        public AddProjectMemberHandler(IUserService userService, IProjectRepository projectRepository, IProjectMemberRepository projectMemberRepository, IProjectAccessService projectAccessService, ICurrentUser currentUser)
         {
             _userService = userService;
             _projectRepository = projectRepository;
             _projectMemberRepository = projectMemberRepository;
+            _projectAccessService = projectAccessService;
             _currentUser = currentUser;
         }
 
@@ -30,16 +32,8 @@ namespace KanbanCore.Application.Features.ProjectMembers.AddMember
             if (string.IsNullOrWhiteSpace(newMemberId))
                 throw new ArgumentException("Member Id is required.", nameof(newMemberId));
 
-            var project = await _projectRepository.GetByIdForOwnedProjectWithMembersAsync(projectId, requestor, ct);
-            if (project is null)
-                throw new NotFoundException("Project not found.");
-
-            // Intentionally validate project activity here without coupling child writes
-            // to project-row concurrency. This avoids unrelated contention on Projects
-            // at the cost of a narrow read-then-write race if the project is deactivated
-            // between validation and commit.
-            if (!project.IsActive)
-                throw new InvalidOperationException("Cannot modify an inactive project.");
+            var project = await _projectAccessService
+                .GetActiveOwnedProjectWithMembersAsync(projectId, requestor, ct);
 
             if (project.OwnerUserId == newMemberId)
                 throw new InvalidOperationException("Project owner cannot be added as a member.");

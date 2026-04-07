@@ -6,11 +6,13 @@ namespace KanbanCore.Application.Features.ProjectMembers.Remove
 {
     public sealed class RemoveProjectMemberHandler
     {
+        private readonly IProjectAccessService _projectAccessService;
         private readonly IProjectRepository _projectRepository;
         private readonly ICurrentUser _currentUser;
 
-        public RemoveProjectMemberHandler(IProjectRepository projectRepository, ICurrentUser currentUser)
+        public RemoveProjectMemberHandler(IProjectAccessService projectAccessService, IProjectRepository projectRepository, ICurrentUser currentUser)
         {
+            _projectAccessService = projectAccessService;
             _projectRepository = projectRepository;
             _currentUser = currentUser;
         }
@@ -25,16 +27,8 @@ namespace KanbanCore.Application.Features.ProjectMembers.Remove
             if (string.IsNullOrWhiteSpace(memberId))
                 throw new ArgumentException("Member Id is required.", nameof(memberId));
 
-            var project = await _projectRepository.GetByIdForOwnedProjectWithMembersAsync(projectId, requestor, ct);
-            if (project is null)
-                throw new NotFoundException("Project not found.");
-
-            // Intentionally validate project activity here without coupling child writes
-            // to project-row concurrency. This avoids unrelated contention on Projects
-            // at the cost of a narrow read-then-write race if the project is deactivated
-            // between validation and commit.
-            if (!project.IsActive)
-                throw new InvalidOperationException("Cannot modify an inactive project.");
+            var project = await _projectAccessService
+                .GetActiveOwnedProjectWithMembersAsync(projectId, requestor, ct);
 
             if (project.OwnerUserId == memberId)
                 throw new InvalidOperationException("Project owner cannot be removed as a member.");

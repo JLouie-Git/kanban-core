@@ -10,6 +10,7 @@ namespace KanbanCore.Tests.Application.ProjectMembers
 {
     public class RemoveProjectMemberHandlerTests
     {
+        private readonly Mock<IProjectAccessService> _projectAccessService;
         private readonly Mock<IProjectRepository> _projectRepository;
         private readonly Mock<ICurrentUser> _currentUser;
         private readonly RemoveProjectMemberHandler _handler;
@@ -19,12 +20,13 @@ namespace KanbanCore.Tests.Application.ProjectMembers
 
         public RemoveProjectMemberHandlerTests()
         {
+            _projectAccessService = new Mock<IProjectAccessService>();
             _projectRepository = new Mock<IProjectRepository>();
             _currentUser = new Mock<ICurrentUser>();
 
             _currentUser.Setup(x => x.UserId).Returns(OwnerId);
 
-            _handler = new RemoveProjectMemberHandler(_projectRepository.Object, _currentUser.Object);
+            _handler = new RemoveProjectMemberHandler(_projectAccessService.Object, _projectRepository.Object, _currentUser.Object);
         }
 
         [Fact]
@@ -33,7 +35,7 @@ namespace KanbanCore.Tests.Application.ProjectMembers
             var project = CreateOwnedProject();
             project.AddMember(MemberId);
 
-            _projectRepository.Setup(x => x.GetByIdForOwnedProjectWithMembersAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
+            _projectAccessService.Setup(x => x.GetActiveOwnedProjectWithMembersAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(project);
 
             await _handler.HandleAsync(project.Id, MemberId, CancellationToken.None);
@@ -47,7 +49,7 @@ namespace KanbanCore.Tests.Application.ProjectMembers
         {
             var project = CreateOwnedProject();
 
-            _projectRepository.Setup(x => x.GetByIdForOwnedProjectWithMembersAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
+            _projectAccessService.Setup(x => x.GetActiveOwnedProjectWithMembersAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(project);
 
             var act = () => _handler.HandleAsync(project.Id, OwnerId, CancellationToken.None);
@@ -60,11 +62,9 @@ namespace KanbanCore.Tests.Application.ProjectMembers
         public async Task HandleAsync_ShouldThrow_WhenProjectIsInactive()
         {
             var project = CreateOwnedProject();
-            project.AddMember(MemberId);
-            project.Deactivate();
 
-            _projectRepository.Setup(x => x.GetByIdForOwnedProjectWithMembersAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(project);
+            _projectAccessService.Setup(x => x.GetActiveOwnedProjectWithMembersAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new InvalidOperationException("Cannot modify an inactive project."));
 
             var act = () => _handler.HandleAsync(project.Id, MemberId, CancellationToken.None);
 
@@ -77,8 +77,8 @@ namespace KanbanCore.Tests.Application.ProjectMembers
         [Fact]
         public async Task HandleAsync_ShouldThrow_WhenProjectIsNotFound()
         {
-            _projectRepository.Setup(x => x.GetByIdForOwnedProjectWithMembersAsync(It.IsAny<Guid>(), OwnerId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync((Project?)null);
+            _projectAccessService.Setup(x => x.GetActiveOwnedProjectWithMembersAsync(It.IsAny<Guid>(), OwnerId, It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new NotFoundException("Project not found."));
 
             var act = () => _handler.HandleAsync(Guid.NewGuid(), MemberId, CancellationToken.None);
 
