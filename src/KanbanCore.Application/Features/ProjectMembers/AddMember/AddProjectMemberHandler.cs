@@ -52,7 +52,10 @@ namespace KanbanCore.Application.Features.ProjectMembers.AddMember
             if (existingMember?.IsActive == true)
                 throw new InvalidOperationException("User is already a member.");
 
-            // Check applies both for brand-new adds and reactivating inactive memberships.
+            if (existingMember is not null)
+                throw new InvalidOperationException(
+                    "User is an inactive former member. Use the reactivate member endpoint.");
+
             var currentProjects = await _projectMemberRepository.GetJoinedProjectCountsAsync(newMemberId, ct);
             if (currentProjects >= Constants.MaxProjects)
                 throw new InvalidOperationException("User has reached the maximum number of projects.");

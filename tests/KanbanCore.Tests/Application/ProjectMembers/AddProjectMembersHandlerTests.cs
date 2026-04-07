@@ -45,11 +45,14 @@ namespace KanbanCore.Tests.Application.ProjectMembers
         {
             var project = CreateOwnedProject();
             project.AddMember("already-member");
+            project.AddMember("former-member");
+            project.RemoveMember("former-member");
 
             var requestedIds = new[]
             {
                 "eligible-user",
                 "already-member",
+                "former-member",
                 "inactive-user",
                 "admin-user",
                 OwnerId,
@@ -65,6 +68,7 @@ namespace KanbanCore.Tests.Application.ProjectMembers
                 {
                     new("eligible-user", true, false),
                     new("already-member", true, false),
+                    new("former-member", true, false),
                     new("inactive-user", false, false),
                     new("admin-user", true, true),
                     new(OwnerId, true, false),
@@ -74,7 +78,8 @@ namespace KanbanCore.Tests.Application.ProjectMembers
                     It.Is<IReadOnlyCollection<string>>(ids =>
                         ids.Contains("eligible-user") &&
                         ids.Contains("limit-user") &&
-                        !ids.Contains("already-member")),
+                        !ids.Contains("already-member") &&
+                        !ids.Contains("former-member")),
                     It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new Dictionary<string, int>
                 {
@@ -87,6 +92,7 @@ namespace KanbanCore.Tests.Application.ProjectMembers
             {
                 new AddProjectMemberResult("eligible-user", AddProjectMemberStatus.Added),
                 new AddProjectMemberResult("already-member", AddProjectMemberStatus.AlreadyMember),
+                new AddProjectMemberResult("former-member", AddProjectMemberStatus.ReactivateRequired),
                 new AddProjectMemberResult("inactive-user", AddProjectMemberStatus.Inactive),
                 new AddProjectMemberResult("admin-user", AddProjectMemberStatus.AdminNotAllowed),
                 new AddProjectMemberResult(OwnerId, AddProjectMemberStatus.CannotAddOwner),
@@ -95,6 +101,7 @@ namespace KanbanCore.Tests.Application.ProjectMembers
             });
 
             project.Members.Should().Contain(x => x.UserId == "eligible-user" && x.IsActive);
+            project.Members.Single(x => x.UserId == "former-member").IsActive.Should().BeFalse();
             _projectRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
         }
 
