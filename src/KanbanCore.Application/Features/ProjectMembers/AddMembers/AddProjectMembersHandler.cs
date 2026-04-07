@@ -10,13 +10,15 @@ namespace KanbanCore.Application.Features.ProjectMembers.AddMembers
     {
         private readonly IProjectMemberRepository _projectMemberRepository;
         private readonly IProjectRepository _projectRepository;
+        private readonly IProjectAccessService _projectAccessService;
         private readonly IUserService _userService;
         private readonly ICurrentUser _currentUser;
        
-        public AddProjectMembersHandler(IProjectMemberRepository projectMemberRepository, IProjectRepository projectRepository, IUserService userService, ICurrentUser currentUser)
+        public AddProjectMembersHandler(IProjectMemberRepository projectMemberRepository, IProjectRepository projectRepository, IProjectAccessService projectAccessService, IUserService userService, ICurrentUser currentUser)
         {
             _projectMemberRepository = projectMemberRepository;
             _projectRepository = projectRepository;
+            _projectAccessService = projectAccessService;
             _userService = userService;
             _currentUser = currentUser;
         }
@@ -36,12 +38,8 @@ namespace KanbanCore.Application.Features.ProjectMembers.AddMembers
             if (requestedIds.Count == 0)
                 throw new ArgumentException("At least one valid user ID is required.", nameof(request.UserIds));
 
-            var project = await _projectRepository.GetByIdForOwnedProjectWithMembersAsync(projectId, requestor, ct);
-            if (project is null)
-                throw new NotFoundException("Project not found.");
-
-            if (!project.IsActive)
-                throw new InvalidOperationException("Cannot modify an inactive project.");
+            var project = await _projectAccessService
+                .GetActiveOwnedProjectWithMembersAsync(projectId, requestor, ct);
 
             var users = await _userService.GetExistingUsersStatusAsync(requestedIds, ct);
             var userStatusMap = users.ToDictionary(u => u.UserId);

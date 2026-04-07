@@ -15,6 +15,7 @@ namespace KanbanCore.Tests.Application.ProjectMembers
     {
         private readonly Mock<IProjectMemberRepository> _projectMemberRepository;
         private readonly Mock<IProjectRepository> _projectRepository;
+        private readonly Mock<IProjectAccessService> _projectAccessService;
         private readonly Mock<IUserService> _userService;
         private readonly Mock<ICurrentUser> _currentUser;
         private readonly AddProjectMembersHandler _handler;
@@ -25,6 +26,7 @@ namespace KanbanCore.Tests.Application.ProjectMembers
         {
             _projectMemberRepository = new Mock<IProjectMemberRepository>();
             _projectRepository = new Mock<IProjectRepository>();
+            _projectAccessService = new Mock<IProjectAccessService>();
             _userService = new Mock<IUserService>();
             _currentUser = new Mock<ICurrentUser>();
 
@@ -33,6 +35,7 @@ namespace KanbanCore.Tests.Application.ProjectMembers
             _handler = new AddProjectMembersHandler(
                 _projectMemberRepository.Object,
                 _projectRepository.Object,
+                _projectAccessService.Object,
                 _userService.Object,
                 _currentUser.Object);
         }
@@ -55,7 +58,7 @@ namespace KanbanCore.Tests.Application.ProjectMembers
                 "eligible-user"
             };
 
-            _projectRepository.Setup(x => x.GetByIdForOwnedProjectWithMembersAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
+            _projectAccessService.Setup(x => x.GetActiveOwnedProjectWithMembersAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(project);
             _userService.Setup(x => x.GetExistingUsersStatusAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new List<ExistingUserStatusDto>
@@ -102,7 +105,7 @@ namespace KanbanCore.Tests.Application.ProjectMembers
             var latestProject = CreateOwnedProject(project.Id);
             latestProject.AddMember("race-user");
 
-            _projectRepository.Setup(x => x.GetByIdForOwnedProjectWithMembersAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
+            _projectAccessService.Setup(x => x.GetActiveOwnedProjectWithMembersAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(project);
             _userService.Setup(x => x.GetExistingUsersStatusAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new List<ExistingUserStatusDto>
@@ -127,6 +130,27 @@ namespace KanbanCore.Tests.Application.ProjectMembers
                 new AddProjectMemberResult("race-user", AddProjectMemberStatus.AlreadyMember),
                 new AddProjectMemberResult("other-user", AddProjectMemberStatus.Conflict)
             });
+        }
+
+        [Fact]
+        public async Task HandleAsync_ShouldThrow_WhenProjectIsInactive()
+        {
+            var project = CreateOwnedProject();
+
+            _projectAccessService.Setup(x => x.GetActiveOwnedProjectWithMembersAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new InvalidOperationException("Cannot modify an inactive project."));
+
+            var act = () => _handler.HandleAsync(
+                project.Id,
+                new AddProjectMembersRequest(new[] { "eligible-user" }),
+                CancellationToken.None);
+
+            await act.Should().ThrowAsync<InvalidOperationException>()
+                .WithMessage("*inactive project*");
+
+            _userService.Verify(x => x.GetExistingUsersStatusAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()), Times.Never);
+            _projectMemberRepository.Verify(x => x.GetJoinedProjectCountsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()), Times.Never);
+            _projectRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
         }
 
         private static Project CreateOwnedProject(Guid? projectId = null)

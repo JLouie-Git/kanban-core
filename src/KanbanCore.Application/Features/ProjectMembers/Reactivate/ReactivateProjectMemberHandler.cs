@@ -10,13 +10,15 @@ namespace KanbanCore.Application.Features.ProjectMembers.Reactivate
         private readonly IUserService _userService;
         private readonly IProjectRepository _projectRepository;
         private readonly IProjectMemberRepository _projectMemberRepository;
+        private readonly IProjectAccessService _projectAccessService;
         private readonly ICurrentUser _currentUser;
 
-        public ReactivateProjectMemberHandler(IUserService userService, IProjectRepository projectRepository, IProjectMemberRepository projectMemberRepository, ICurrentUser currentUser)
+        public ReactivateProjectMemberHandler(IUserService userService, IProjectRepository projectRepository, IProjectMemberRepository projectMemberRepository, IProjectAccessService projectAccessService, ICurrentUser currentUser)
         {
             _userService = userService;
             _projectRepository = projectRepository;
             _projectMemberRepository = projectMemberRepository;
+            _projectAccessService = projectAccessService;
             _currentUser = currentUser;
         }
 
@@ -30,12 +32,8 @@ namespace KanbanCore.Application.Features.ProjectMembers.Reactivate
             if (string.IsNullOrWhiteSpace(memberId))
                 throw new ArgumentException("Member Id is required.", nameof(memberId));
 
-            var project = await _projectRepository.GetByIdForOwnedProjectWithMembersAsync(projectId, requestor, ct);
-            if (project is null)
-                throw new NotFoundException("Project not found.");
-
-            if (!project.IsActive)
-                throw new InvalidOperationException("Cannot modify an inactive project.");
+            var project = await _projectAccessService
+                .GetActiveOwnedProjectWithMembersAsync(projectId, requestor, ct);
 
             if (project.OwnerUserId == memberId)
                 throw new InvalidOperationException("Owner cannot be rejoined as a member.");

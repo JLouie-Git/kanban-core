@@ -13,6 +13,7 @@ namespace KanbanCore.Tests.Application.ProjectMembers
     public class ReactivateProjectMemberHandlerTests
     {
         private readonly Mock<IUserService> _userService;
+        private readonly Mock<IProjectAccessService> _projectAccessService;
         private readonly Mock<IProjectRepository> _projectRepository;
         private readonly Mock<IProjectMemberRepository> _projectMemberRepository;
         private readonly Mock<ICurrentUser> _currentUser;
@@ -24,6 +25,7 @@ namespace KanbanCore.Tests.Application.ProjectMembers
         public ReactivateProjectMemberHandlerTests()
         {
             _userService = new Mock<IUserService>();
+            _projectAccessService = new Mock<IProjectAccessService>();
             _projectRepository = new Mock<IProjectRepository>();
             _projectMemberRepository = new Mock<IProjectMemberRepository>();
             _currentUser = new Mock<ICurrentUser>();
@@ -34,6 +36,7 @@ namespace KanbanCore.Tests.Application.ProjectMembers
                 _userService.Object,
                 _projectRepository.Object,
                 _projectMemberRepository.Object,
+                _projectAccessService.Object,
                 _currentUser.Object);
         }
 
@@ -44,7 +47,7 @@ namespace KanbanCore.Tests.Application.ProjectMembers
             project.AddMember(MemberId);
             project.RemoveMember(MemberId);
 
-            _projectRepository.Setup(x => x.GetByIdForOwnedProjectWithMembersAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
+            _projectAccessService.Setup(x => x.GetActiveOwnedProjectWithMembersAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(project);
             _userService.Setup(x => x.GetUserStatusAsync(MemberId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new ExistingUserStatusDto(MemberId, true, false));
@@ -62,7 +65,7 @@ namespace KanbanCore.Tests.Application.ProjectMembers
         {
             var project = CreateOwnedProject();
 
-            _projectRepository.Setup(x => x.GetByIdForOwnedProjectWithMembersAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
+            _projectAccessService.Setup(x => x.GetActiveOwnedProjectWithMembersAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(project);
             _userService.Setup(x => x.GetUserStatusAsync(MemberId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new ExistingUserStatusDto(MemberId, true, false));
@@ -79,7 +82,7 @@ namespace KanbanCore.Tests.Application.ProjectMembers
             var project = CreateOwnedProject();
             project.AddMember(MemberId);
 
-            _projectRepository.Setup(x => x.GetByIdForOwnedProjectWithMembersAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
+            _projectAccessService.Setup(x => x.GetActiveOwnedProjectWithMembersAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(project);
             _userService.Setup(x => x.GetUserStatusAsync(MemberId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new ExistingUserStatusDto(MemberId, true, false));
@@ -97,7 +100,7 @@ namespace KanbanCore.Tests.Application.ProjectMembers
             project.AddMember(MemberId);
             project.RemoveMember(MemberId);
 
-            _projectRepository.Setup(x => x.GetByIdForOwnedProjectWithMembersAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
+            _projectAccessService.Setup(x => x.GetActiveOwnedProjectWithMembersAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(project);
             _userService.Setup(x => x.GetUserStatusAsync(MemberId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new ExistingUserStatusDto(MemberId, true, true));
@@ -112,13 +115,31 @@ namespace KanbanCore.Tests.Application.ProjectMembers
         }
 
         [Fact]
+        public async Task HandleAsync_ShouldThrow_WhenProjectIsInactive()
+        {
+            var project = CreateOwnedProject();
+
+            _projectAccessService.Setup(x => x.GetActiveOwnedProjectWithMembersAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new InvalidOperationException("Cannot modify an inactive project."));
+
+            var act = () => _handler.HandleAsync(project.Id, MemberId, CancellationToken.None);
+
+            await act.Should().ThrowAsync<InvalidOperationException>()
+                .WithMessage("*inactive project*");
+
+            _userService.Verify(x => x.GetUserStatusAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+            _projectMemberRepository.Verify(x => x.GetJoinedProjectCountsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+            _projectRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Fact]
         public async Task HandleAsync_ShouldThrow_WhenTargetUserReachedProjectLimit()
         {
             var project = CreateOwnedProject();
             project.AddMember(MemberId);
             project.RemoveMember(MemberId);
 
-            _projectRepository.Setup(x => x.GetByIdForOwnedProjectWithMembersAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
+            _projectAccessService.Setup(x => x.GetActiveOwnedProjectWithMembersAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(project);
             _userService.Setup(x => x.GetUserStatusAsync(MemberId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new ExistingUserStatusDto(MemberId, true, false));
