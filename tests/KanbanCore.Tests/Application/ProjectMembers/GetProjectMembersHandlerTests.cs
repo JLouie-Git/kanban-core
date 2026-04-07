@@ -77,6 +77,24 @@ namespace KanbanCore.Tests.Application.ProjectMembers
         }
 
         [Fact]
+        public async Task HandleAsync_ShouldThrowNotFound_WhenRequestorIsAFormerMember()
+        {
+            var projectId = Guid.NewGuid();
+            var pagination = new PaginationRequest(1, 10);
+
+            _projectMemberRepository.Setup(x => x.IsProjectMember(projectId, RequestorId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(false);
+
+            var act = () => _handler.HandleAsync(projectId, pagination, CancellationToken.None);
+
+            await act.Should().ThrowAsync<NotFoundException>()
+                .WithMessage("*Project not found*");
+
+            _projectRepository.Verify(x => x.GetProjectStatusAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+            _projectMemberRepository.Verify(x => x.GetProjectMembersAsync(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Fact]
         public async Task HandleAsync_ShouldThrowNotFound_WhenProjectDoesNotExist()
         {
             var projectId = Guid.NewGuid();
