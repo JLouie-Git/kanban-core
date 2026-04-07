@@ -5,7 +5,7 @@ using KanbanCore.Domain.Entities;
 
 namespace KanbanCore.Application.Common.Services
 {
-    public sealed class ProjectAccessService : IProjectAccessService
+    internal sealed class ProjectAccessService : IProjectAccessService
     {
         private readonly IProjectRepository _projectRepository;
 
