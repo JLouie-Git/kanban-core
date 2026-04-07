@@ -112,6 +112,27 @@ namespace KanbanCore.Tests.Application.ProjectMembers
         }
 
         [Fact]
+        public async Task HandleAsync_ShouldThrow_WhenProjectIsInactive()
+        {
+            var project = CreateOwnedProject();
+            project.AddMember(MemberId);
+            project.RemoveMember(MemberId);
+            project.Deactivate();
+
+            _projectRepository.Setup(x => x.GetByIdForOwnedProjectWithMembersAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(project);
+
+            var act = () => _handler.HandleAsync(project.Id, MemberId, CancellationToken.None);
+
+            await act.Should().ThrowAsync<InvalidOperationException>()
+                .WithMessage("*inactive project*");
+
+            _userService.Verify(x => x.GetUserStatusAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+            _projectMemberRepository.Verify(x => x.GetJoinedProjectCountsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+            _projectRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Fact]
         public async Task HandleAsync_ShouldThrow_WhenTargetUserReachedProjectLimit()
         {
             var project = CreateOwnedProject();

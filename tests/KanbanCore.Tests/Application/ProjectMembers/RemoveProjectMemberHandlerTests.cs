@@ -57,6 +57,24 @@ namespace KanbanCore.Tests.Application.ProjectMembers
         }
 
         [Fact]
+        public async Task HandleAsync_ShouldThrow_WhenProjectIsInactive()
+        {
+            var project = CreateOwnedProject();
+            project.AddMember(MemberId);
+            project.Deactivate();
+
+            _projectRepository.Setup(x => x.GetByIdForOwnedProjectWithMembersAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(project);
+
+            var act = () => _handler.HandleAsync(project.Id, MemberId, CancellationToken.None);
+
+            await act.Should().ThrowAsync<InvalidOperationException>()
+                .WithMessage("*inactive project*");
+
+            _projectRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Fact]
         public async Task HandleAsync_ShouldThrow_WhenProjectIsNotFound()
         {
             _projectRepository.Setup(x => x.GetByIdForOwnedProjectWithMembersAsync(It.IsAny<Guid>(), OwnerId, It.IsAny<CancellationToken>()))
