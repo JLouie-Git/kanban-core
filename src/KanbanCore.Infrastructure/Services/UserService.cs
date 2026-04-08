@@ -1,6 +1,7 @@
 ﻿using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Constants;
 using KanbanCore.Application.Common.Pagination;
+using KanbanCore.Application.Features.AdminUsers.GetAll;
 using KanbanCore.Application.Features.ProjectMembers.Common;
 using KanbanCore.Application.Features.ProjectMembers.GetAvailableUsers;
 using KanbanCore.Infrastructure.Identity.Constants;
@@ -191,6 +192,41 @@ namespace KanbanCore.Infrastructure.Services
                     (userRole, role) => new { userRole.UserId, role.Name }
                 )
                 .AnyAsync(x => x.UserId == userId && x.Name == ApplicationUserRoles.Admin, ct);
+        }
+
+        public async Task<PagedResponse<UserDetailsDto>> GetAllUsersAsync(
+            int page,
+            int pageSize,
+            CancellationToken ct)
+        {
+            var query = _appDbContext.Users
+                .AsNoTracking();
+
+            var totalCount = await query.CountAsync(ct);
+            var totalPages = (int)Math.Ceiling((double)totalCount / pageSize);
+
+            var items = await query
+                .OrderBy(u => u.Email ?? u.UserName)
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
+                .Select(u => new UserDetailsDto(
+                    UserId: u.Id,
+                    Email: u.Email,
+                    UserName: u.UserName,
+                    DisplayName: u.DisplayName,
+                    CreatedAt: u.CreatedAt,
+                    UpdatedAt: u.UpdatedAt,
+                    IsActive: u.IsActive
+                ))
+                .ToListAsync(ct);
+
+            return new PagedResponse<UserDetailsDto>(
+                items,
+                page,
+                pageSize,
+                totalCount,
+                totalPages
+            );
         }
     }
 }

@@ -18,6 +18,7 @@ using KanbanCore.Application.Features.Projects.GetMine;
 using KanbanCore.Application.Features.Projects.Reactivate;
 using KanbanCore.Application.Features.Projects.Update;
 using Microsoft.Extensions.DependencyInjection;
+using KanbanCore.Application.Features.AdminUsers.GetAll;
 
 namespace KanbanCore.Application
 {
@@ -25,8 +26,6 @@ namespace KanbanCore.Application
     {
         public static IServiceCollection AddApplication(this IServiceCollection services)
         {
-            services.AddScoped<IProjectAccessService, ProjectAccessService>();
-
             // Project
             services.AddScoped<CreateProjectHandler>();
             services.AddScoped<GetMyProjectHandler>();
@@ -51,6 +50,12 @@ namespace KanbanCore.Application
             services.AddScoped<AddProjectMembersHandler>();
             services.AddScoped<RemoveProjectMemberHandler>();
             services.AddScoped<ReactivateProjectMemberHandler>();
+
+            // Admin-Users
+            services.AddScoped<GetAllUsersHandler>();
+
+            services.AddScoped<IProjectAccessService, ProjectAccessService>();
+
             return services;
         }
     }
