@@ -11,13 +11,21 @@ namespace KanbanCore.Api.Controllers
     public class AdminUsersController : ControllerBase
     {
         [HttpGet]
-        public async Task<ActionResult<PagedResponse<UserDetailsDto>>> GetAllUsers(
+        public async Task<ActionResult<PagedResponse<UserDetailsDto>>> GetAll(
             [FromQuery] PaginationRequest paginationRequest,
             [FromServices] GetAllUsersHandler handler,
             CancellationToken ct)
         {
             var result = await handler.HandleAsync(paginationRequest, ct);
             return Ok(result);
+        }
+
+        [HttpDelete("{userId}")]
+        public async Task<ActionResult> Deactivate(
+            string userId,
+            CancellationToken ct)
+        {
+            return NoContent();
         }
     }
 }

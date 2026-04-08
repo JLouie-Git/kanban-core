@@ -1,5 +1,6 @@
 ﻿using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Constants;
+using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.AdminUsers.GetAll;
 using KanbanCore.Application.Features.ProjectMembers.Common;
@@ -227,6 +228,20 @@ namespace KanbanCore.Infrastructure.Services
                 totalCount,
                 totalPages
             );
+        }
+
+        public async Task DeactivateUserAsync(string userId, CancellationToken ct)
+        {
+            var user = await _appDbContext.Users
+                .Where(u => u.Id == userId)
+                .FirstOrDefaultAsync(ct);
+
+            if (user is null)
+                throw new NotFoundException("User not found.");
+
+            user.Deactivate();
+
+            await _appDbContext.SaveChangesAsync(ct);
         }
     }
 }
