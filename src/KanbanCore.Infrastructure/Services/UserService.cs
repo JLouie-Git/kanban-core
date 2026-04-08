@@ -243,5 +243,19 @@ namespace KanbanCore.Infrastructure.Services
 
             await _appDbContext.SaveChangesAsync(ct);
         }
+
+        public async Task ReactivateUserAsync(string userId, CancellationToken ct)
+        {
+            var user = await _appDbContext.Users
+                .Where(u => u.Id == userId)
+                .FirstOrDefaultAsync(ct);
+
+            if (user is null)
+                throw new NotFoundException("User not found.");
+
+            user.Reactivate();
+
+            await _appDbContext.SaveChangesAsync(ct);
+        }
     }
 }

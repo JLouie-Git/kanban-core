@@ -19,6 +19,8 @@ using KanbanCore.Application.Features.Projects.Reactivate;
 using KanbanCore.Application.Features.Projects.Update;
 using Microsoft.Extensions.DependencyInjection;
 using KanbanCore.Application.Features.AdminUsers.GetAll;
+using KanbanCore.Application.Features.AdminUsers.Deactivate;
+using KanbanCore.Application.Features.AdminUsers.Reactivate;
 
 namespace KanbanCore.Application
 {
@@ -53,6 +55,8 @@ namespace KanbanCore.Application
 
             // Admin-Users
             services.AddScoped<GetAllUsersHandler>();
+            services.AddScoped<DeactivateUserHandler>();
+            services.AddScoped<ReactivateUserHandler>();
 
             services.AddScoped<IProjectAccessService, ProjectAccessService>();
 

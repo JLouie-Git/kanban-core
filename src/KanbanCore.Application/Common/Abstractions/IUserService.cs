@@ -28,6 +28,9 @@ namespace KanbanCore.Application.Common.Abstractions
             int page,
             int pageSize,
             CancellationToken ct);
+
         Task DeactivateUserAsync(string userId, CancellationToken ct);
+
+        Task ReactivateUserAsync(string userId, CancellationToken ct);
     }
 }

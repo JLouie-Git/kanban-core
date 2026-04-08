@@ -1,5 +1,7 @@
 ﻿using KanbanCore.Application.Common.Pagination;
+using KanbanCore.Application.Features.AdminUsers.Deactivate;
 using KanbanCore.Application.Features.AdminUsers.GetAll;
+using KanbanCore.Application.Features.AdminUsers.Reactivate;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -23,8 +25,20 @@ namespace KanbanCore.Api.Controllers
         [HttpDelete("{userId}")]
         public async Task<ActionResult> Deactivate(
             string userId,
+            [FromServices] DeactivateUserHandler handler,
             CancellationToken ct)
         {
+            await handler.HandleAsync(userId, ct);
+            return NoContent();
+        }
+
+        [HttpPatch("{userId}/reactivate")]
+        public async Task<ActionResult> Reactivate(
+            string userId,
+            [FromServices] ReactivateUserHandler handler,
+            CancellationToken ct)
+        {
+            await handler.HandleAsync(userId, ct);
             return NoContent();
         }
     }
