@@ -22,11 +22,11 @@ namespace KanbanCore.Application.Features.AdminUsers.Deactivate
             if (string.IsNullOrWhiteSpace(trimmedUserId))
                 throw new InvalidInputException("User ID is required.");
 
-            if (string.Equals(requestor, trimmedUserId, StringComparison.Ordinal))
-                throw new InvalidOperationException("Cannot deactivate self,");
-
             if (!await _userService.IsAdminAsync(requestor, ct))
                 throw new ForbiddenException("Unauthorized access.");
+
+            if (string.Equals(requestor, trimmedUserId, StringComparison.Ordinal))
+                throw new InvalidOperationException("Cannot deactivate self,");
 
             var userStatus = await _userService.GetUserStatusAsync(trimmedUserId, ct);
             if (userStatus is null)

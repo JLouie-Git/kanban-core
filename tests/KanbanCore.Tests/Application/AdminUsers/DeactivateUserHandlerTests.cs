@@ -62,12 +62,15 @@ namespace KanbanCore.Tests.Application.AdminUsers
         [Fact]
         public async Task HandleAsync_ShouldThrow_WhenRequestorDeactivatesSelf()
         {
+            _userService.Setup(x => x.IsAdminAsync(AdminUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
+
             var act = () => _handler.HandleAsync(AdminUserId, CancellationToken.None);
 
             await act.Should().ThrowAsync<InvalidOperationException>()
                 .WithMessage("Cannot deactivate self,*");
 
-            _userService.Verify(x => x.IsAdminAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+            _userService.Verify(x => x.IsAdminAsync(AdminUserId, It.IsAny<CancellationToken>()), Times.Once);
             _userService.Verify(x => x.DeactivateUserAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
         }
 
@@ -78,6 +81,21 @@ namespace KanbanCore.Tests.Application.AdminUsers
                 .ReturnsAsync(false);
 
             var act = () => _handler.HandleAsync(TargetUserId, CancellationToken.None);
+
+            await act.Should().ThrowAsync<ForbiddenException>()
+                .WithMessage("Unauthorized access.");
+
+            _userService.Verify(x => x.GetUserStatusAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+            _userService.Verify(x => x.DeactivateUserAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task HandleAsync_ShouldThrowForbidden_WhenNonAdminTargetsSelf()
+        {
+            _userService.Setup(x => x.IsAdminAsync(AdminUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(false);
+
+            var act = () => _handler.HandleAsync(AdminUserId, CancellationToken.None);
 
             await act.Should().ThrowAsync<ForbiddenException>()
                 .WithMessage("Unauthorized access.");
