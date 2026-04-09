@@ -30,7 +30,7 @@ namespace KanbanCore.Application.Features.AdminUsers.Reactivate
                 throw new NotFoundException("User not found.");
 
             if (userStatus.IsActive)
-                throw new InvalidOperationException("User is already inactive.");
+                throw new InvalidOperationException("User is already active.");
 
             await _userService.ReactivateUserAsync(trimmedUserId, ct);
         }

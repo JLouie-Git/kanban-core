@@ -25,6 +25,7 @@ namespace KanbanCore.Application.Features.AdminUsers.GetAll
                 throw new ForbiddenException("Unauthorized access.");
 
             return await _userService.GetAllUsersAsync(
+                requestor,
                 paginationRequest.Page, 
                 paginationRequest.PageSize, 
                 ct

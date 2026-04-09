@@ -196,12 +196,14 @@ namespace KanbanCore.Infrastructure.Services
         }
 
         public async Task<PagedResponse<UserDetailsDto>> GetAllUsersAsync(
+            string requestedBy,
             int page,
             int pageSize,
             CancellationToken ct)
         {
             var query = _appDbContext.Users
-                .AsNoTracking();
+                .AsNoTracking()
+                .Where(u => u.Id != requestedBy);
 
             var totalCount = await query.CountAsync(ct);
             var totalPages = (int)Math.Ceiling((double)totalCount / pageSize);

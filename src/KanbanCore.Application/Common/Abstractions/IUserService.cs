@@ -25,6 +25,7 @@ namespace KanbanCore.Application.Common.Abstractions
         Task<bool> IsAdminAsync(string userId, CancellationToken ct);
 
         Task<PagedResponse<UserDetailsDto>> GetAllUsersAsync(
+            string requestedBy,
             int page,
             int pageSize,
             CancellationToken ct);
