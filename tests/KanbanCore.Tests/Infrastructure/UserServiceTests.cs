@@ -143,6 +143,34 @@ namespace KanbanCore.Tests.Infrastructure
         }
 
         [Fact]
+        public async Task DeactivateUserAsync_ShouldThrowAlreadyInactive_BeforeLastAdminGuard()
+        {
+            var appOptions = NewAppOptions();
+            var kanbanOptions = NewKanbanOptions();
+
+            await using var appDb = new AppDbContext(appOptions);
+            await using var kanbanDb = new KanbanDbContext(kanbanOptions);
+
+            appDb.Roles.Add(new IdentityRole
+            {
+                Id = "role-admin",
+                Name = ApplicationUserRoles.Admin,
+                NormalizedName = ApplicationUserRoles.Admin.ToUpperInvariant()
+            });
+
+            appDb.Users.Add(CreateUser("inactive-admin", "inactive-admin@test.com", "inactive-admin", "Inactive Admin", isActive: false));
+            appDb.UserRoles.Add(new IdentityUserRole<string> { UserId = "inactive-admin", RoleId = "role-admin" });
+            await appDb.SaveChangesAsync();
+
+            var service = new UserService(kanbanDb, appDb);
+
+            var act = () => service.DeactivateUserAsync("inactive-admin", CancellationToken.None);
+
+            await act.Should().ThrowAsync<InvalidOperationException>()
+                .WithMessage("User is already inactive.");
+        }
+
+        [Fact]
         public async Task DeactivateUserAsync_ShouldMarkUserInactive()
         {
             var appOptions = NewAppOptions();

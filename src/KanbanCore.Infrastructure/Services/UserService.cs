@@ -294,6 +294,9 @@ namespace KanbanCore.Infrastructure.Services
             if (user is null)
                 throw new NotFoundException("User not found.");
 
+            if (!user.IsActive)
+                throw new InvalidOperationException("User is already inactive.");
+
             var isAdmin = await IsAdminAsync(userId, ct);
             if (isAdmin)
             {

@@ -192,6 +192,35 @@ namespace KanbanCore.IntegrationTests.Services
             }
         }
 
+        [Fact]
+        public async Task DeactivateUserAsync_ShouldThrowAlreadyInactive_WhenAdminIsAlreadyInactive()
+        {
+            await using (var appDb = CreateAppDbContext())
+            {
+                await SeedRoleAsync(appDb, ApplicationUserRoles.Admin, "role-admin");
+                await SeedUserAsync(appDb, "inactive-admin", false, "Inactive Admin");
+
+                appDb.UserRoles.Add(new IdentityUserRole<string>
+                {
+                    UserId = "inactive-admin",
+                    RoleId = "role-admin"
+                });
+
+                await appDb.SaveChangesAsync();
+            }
+
+            await using (var actionKanbanDb = CreateKanbanDbContext())
+            await using (var actionAppDb = CreateAppDbContext())
+            {
+                var service = new UserService(actionKanbanDb, actionAppDb);
+
+                var act = () => service.DeactivateUserAsync("inactive-admin", CancellationToken.None);
+
+                await act.Should().ThrowAsync<InvalidOperationException>()
+                    .WithMessage("User is already inactive.");
+            }
+        }
+
         private static async Task SeedRoleAsync(AppDbContext db, string roleName, string roleId)
         {
             db.Roles.Add(new IdentityRole
