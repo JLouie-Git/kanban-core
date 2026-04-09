@@ -3,7 +3,6 @@ using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Common.Validations;
 using KanbanCore.Application.Persistence;
-using System.ComponentModel.DataAnnotations;
 
 namespace KanbanCore.Application.Features.ProjectMembers.GetMembers
 {

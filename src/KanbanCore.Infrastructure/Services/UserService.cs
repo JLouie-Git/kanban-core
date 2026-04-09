@@ -1,11 +1,15 @@
 ﻿using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Constants;
+using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Common.Pagination;
+using KanbanCore.Application.Features.AdminUsers.GetAll;
 using KanbanCore.Application.Features.ProjectMembers.Common;
 using KanbanCore.Application.Features.ProjectMembers.GetAvailableUsers;
 using KanbanCore.Infrastructure.Identity.Constants;
 using KanbanCore.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using System.Data;
 
 namespace KanbanCore.Infrastructure.Services
 {
@@ -192,5 +196,135 @@ namespace KanbanCore.Infrastructure.Services
                 )
                 .AnyAsync(x => x.UserId == userId && x.Name == ApplicationUserRoles.Admin, ct);
         }
+
+        public async Task<int> CountActiveAdminsAsync(CancellationToken ct)
+        {
+            return await _appDbContext.Users
+                .AsNoTracking()
+                .Where(u => u.IsActive)
+                .Join(
+                    _appDbContext.UserRoles.AsNoTracking(),
+                    user => user.Id,
+                    userRole => userRole.UserId,
+                    (user, userRole) => new { user.Id, userRole.RoleId }
+                )
+                .Join(
+                    _appDbContext.Roles.AsNoTracking().Where(role => role.Name == ApplicationUserRoles.Admin),
+                    userRole => userRole.RoleId,
+                    role => role.Id,
+                    (userRole, role) => userRole.Id
+                )
+                .Distinct()
+                .CountAsync(ct);
+        }
+
+        public async Task<PagedResponse<UserDetailsDto>> GetAllUsersAsync(
+            string requestedBy,
+            int page,
+            int pageSize,
+            CancellationToken ct)
+        {
+            var query = _appDbContext.Users
+                .AsNoTracking()
+                .Where(u => u.Id != requestedBy);
+
+            var totalCount = await query.CountAsync(ct);
+            var totalPages = (int)Math.Ceiling((double)totalCount / pageSize);
+
+            var items = await query
+                .OrderBy(u => u.Email ?? u.UserName)
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
+                .Select(u => new UserDetailsDto(
+                    UserId: u.Id,
+                    Email: u.Email,
+                    UserName: u.UserName,
+                    DisplayName: u.DisplayName,
+                    CreatedAt: u.CreatedAt,
+                    UpdatedAt: u.UpdatedAt,
+                    IsActive: u.IsActive
+                ))
+                .ToListAsync(ct);
+
+            return new PagedResponse<UserDetailsDto>(
+                items,
+                page,
+                pageSize,
+                totalCount,
+                totalPages
+            );
+        }
+
+        public async Task DeactivateUserAsync(string userId, CancellationToken ct)
+        {
+            try
+            {
+                if (_appDbContext.Database.IsRelational())
+                {
+                    var executionStrategy = _appDbContext.Database.CreateExecutionStrategy();
+                    await executionStrategy.ExecuteAsync(async () =>
+                    {
+                        _appDbContext.ChangeTracker.Clear();
+                        await using var transaction = await _appDbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+                        await DeactivateUserCoreAsync(userId, ct);
+                        await transaction.CommitAsync(ct);
+                    });
+                    return;
+                }
+
+                await DeactivateUserCoreAsync(userId, ct);
+            }
+            catch (DbUpdateException ex) when (IsSerializationFailure(ex.InnerException))
+            {
+                throw new ConcurrencyException("User deactivation was interrupted by another concurrent request.");
+            }
+            catch (PostgresException ex) when (IsSerializationFailure(ex))
+            {
+                throw new ConcurrencyException("User deactivation was interrupted by another concurrent request.");
+            }
+        }
+
+        public async Task ReactivateUserAsync(string userId, CancellationToken ct)
+        {
+            var user = await _appDbContext.Users
+                .Where(u => u.Id == userId)
+                .FirstOrDefaultAsync(ct);
+
+            if (user is null)
+                throw new NotFoundException("User not found.");
+
+            user.Reactivate();
+
+            await _appDbContext.SaveChangesAsync(ct);
+        }
+
+        private async Task DeactivateUserCoreAsync(string userId, CancellationToken ct)
+        {
+            var user = await _appDbContext.Users
+                .Where(u => u.Id == userId)
+                .FirstOrDefaultAsync(ct);
+
+            if (user is null)
+                throw new NotFoundException("User not found.");
+
+            if (!user.IsActive)
+                throw new InvalidOperationException("User is already inactive.");
+
+            var isAdmin = await IsAdminAsync(userId, ct);
+            if (isAdmin)
+            {
+                var activeAdminCount = await CountActiveAdminsAsync(ct);
+                if (activeAdminCount <= 1)
+                    throw new InvalidOperationException("Cannot deactivate the last active admin.");
+            }
+
+            user.Deactivate();
+
+            await _appDbContext.SaveChangesAsync(ct);
+        }
+
+        private static bool IsSerializationFailure(Exception? ex)
+            => ex is PostgresException postgresException &&
+               postgresException.SqlState == PostgresErrorCodes.SerializationFailure;
     }
 }

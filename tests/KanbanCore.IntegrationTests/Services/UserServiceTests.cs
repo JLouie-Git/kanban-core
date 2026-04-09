@@ -111,6 +111,116 @@ namespace KanbanCore.IntegrationTests.Services
             }
         }
 
+        [Fact]
+        public async Task GetAllUsersAsync_ShouldExcludeRequestor_AndReturnPagedUsers()
+        {
+            await using (var appDb = CreateAppDbContext())
+            {
+                await SeedUserAsync(appDb, "admin-user", true, "Admin User");
+                await SeedUserAsync(appDb, "user-b", true, "Bravo User");
+                await SeedUserAsync(appDb, "user-a", false, "Alpha User");
+                await SeedUserAsync(appDb, "user-c", true, "Charlie User");
+            }
+
+            await using (var verifyKanbanDb = CreateKanbanDbContext())
+            await using (var verifyAppDb = CreateAppDbContext())
+            {
+                var service = new UserService(verifyKanbanDb, verifyAppDb);
+
+                var result = await service.GetAllUsersAsync(
+                    "admin-user",
+                    1,
+                    2,
+                    CancellationToken.None);
+
+                result.Page.Should().Be(1);
+                result.PageSize.Should().Be(2);
+                result.TotalCount.Should().Be(3);
+                result.TotalPages.Should().Be(2);
+                result.Items.Select(x => x.UserId).Should().Equal("user-a", "user-b");
+                result.Items.Select(x => x.IsActive).Should().Equal(false, true);
+            }
+        }
+
+        [Fact]
+        public async Task DeactivateUserAsync_ShouldMarkUserInactive()
+        {
+            await using (var appDb = CreateAppDbContext())
+            {
+                await SeedUserAsync(appDb, "target-user", true, "Target User");
+            }
+
+            await using (var actionKanbanDb = CreateKanbanDbContext())
+            await using (var actionAppDb = CreateAppDbContext())
+            {
+                var service = new UserService(actionKanbanDb, actionAppDb);
+
+                await service.DeactivateUserAsync("target-user", CancellationToken.None);
+            }
+
+            await using (var verifyAppDb = CreateAppDbContext())
+            {
+                var user = await verifyAppDb.Users.SingleAsync(x => x.Id == "target-user");
+
+                user.IsActive.Should().BeFalse();
+                user.DeactivatedAt.Should().NotBeNull();
+            }
+        }
+
+        [Fact]
+        public async Task ReactivateUserAsync_ShouldMarkUserActive()
+        {
+            await using (var appDb = CreateAppDbContext())
+            {
+                await SeedUserAsync(appDb, "target-user", false, "Target User");
+            }
+
+            await using (var actionKanbanDb = CreateKanbanDbContext())
+            await using (var actionAppDb = CreateAppDbContext())
+            {
+                var service = new UserService(actionKanbanDb, actionAppDb);
+
+                await service.ReactivateUserAsync("target-user", CancellationToken.None);
+            }
+
+            await using (var verifyAppDb = CreateAppDbContext())
+            {
+                var user = await verifyAppDb.Users.SingleAsync(x => x.Id == "target-user");
+
+                user.IsActive.Should().BeTrue();
+                user.DeactivatedAt.Should().BeNull();
+            }
+        }
+
+        [Fact]
+        public async Task DeactivateUserAsync_ShouldThrowAlreadyInactive_WhenAdminIsAlreadyInactive()
+        {
+            await using (var appDb = CreateAppDbContext())
+            {
+                await SeedRoleAsync(appDb, ApplicationUserRoles.Admin, "role-admin");
+                await SeedUserAsync(appDb, "inactive-admin", false, "Inactive Admin");
+
+                appDb.UserRoles.Add(new IdentityUserRole<string>
+                {
+                    UserId = "inactive-admin",
+                    RoleId = "role-admin"
+                });
+
+                await appDb.SaveChangesAsync();
+            }
+
+            await using (var actionKanbanDb = CreateKanbanDbContext())
+            await using (var actionAppDb = CreateAppDbContext())
+            {
+                var service = new UserService(actionKanbanDb, actionAppDb);
+
+                var act = () => service.DeactivateUserAsync("inactive-admin", CancellationToken.None);
+
+                await act.Should().ThrowAsync<InvalidOperationException>()
+                    .WithMessage("User is already inactive.");
+            }
+        }
+
         private static async Task SeedRoleAsync(AppDbContext db, string roleName, string roleId)
         {
             db.Roles.Add(new IdentityRole
