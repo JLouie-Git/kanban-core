@@ -1,5 +1,6 @@
 using FluentAssertions;
 using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.AdminUsers.GetAll;
 using Moq;
@@ -27,6 +28,8 @@ namespace KanbanCore.Tests.Application.AdminUsers
                 1);
 
             currentUser.Setup(x => x.UserId).Returns(AdminUserId);
+            userService.Setup(x => x.IsActiveUserAsync(AdminUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
             userService.Setup(x => x.IsAdminAsync(AdminUserId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(true);
             userService.Setup(x => x.GetAllUsersAsync(AdminUserId, pagination.Page, pagination.PageSize, It.IsAny<CancellationToken>()))
@@ -38,6 +41,25 @@ namespace KanbanCore.Tests.Application.AdminUsers
 
             result.Should().BeSameAs(response);
             userService.Verify(x => x.GetAllUsersAsync(AdminUserId, pagination.Page, pagination.PageSize, It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Fact]
+        public async Task HandleAsync_ShouldThrowForbidden_WhenRequestorIsInactive()
+        {
+            var currentUser = new Mock<ICurrentUser>();
+            var userService = new Mock<IUserService>();
+            var pagination = new PaginationRequest(1, 10);
+
+            currentUser.Setup(x => x.UserId).Returns(AdminUserId);
+            userService.Setup(x => x.IsActiveUserAsync(AdminUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(false);
+
+            var handler = new GetAllUsersHandler(currentUser.Object, userService.Object);
+
+            var act = () => handler.HandleAsync(pagination, CancellationToken.None);
+
+            await act.Should().ThrowAsync<ForbiddenException>()
+                .WithMessage("Unauthorized access.");
         }
     }
 }

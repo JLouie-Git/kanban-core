@@ -22,7 +22,8 @@ namespace KanbanCore.Application.Features.AdminUsers.Deactivate
             if (string.IsNullOrWhiteSpace(trimmedUserId))
                 throw new InvalidInputException("User ID is required.");
 
-            if (!await _userService.IsAdminAsync(requestor, ct))
+            if (!await _userService.IsActiveUserAsync(requestor, ct) ||
+                !await _userService.IsAdminAsync(requestor, ct))
                 throw new ForbiddenException("Unauthorized access.");
 
             if (string.Equals(requestor, trimmedUserId, StringComparison.Ordinal))

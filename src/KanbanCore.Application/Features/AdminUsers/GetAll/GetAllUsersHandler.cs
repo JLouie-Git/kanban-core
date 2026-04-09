@@ -21,7 +21,8 @@ namespace KanbanCore.Application.Features.AdminUsers.GetAll
 
             PaginationValidator.Validate(paginationRequest);
 
-            if (!await _userService.IsAdminAsync(requestor, ct))
+            if (!await _userService.IsActiveUserAsync(requestor, ct) ||
+                !await _userService.IsAdminAsync(requestor, ct))
                 throw new ForbiddenException("Unauthorized access.");
 
             return await _userService.GetAllUsersAsync(

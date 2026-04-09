@@ -34,6 +34,8 @@ namespace KanbanCore.Tests.Api
             var currentUser = new Mock<ICurrentUser>();
             var userService = new Mock<IUserService>();
             currentUser.Setup(x => x.UserId).Returns(AdminUserId);
+            userService.Setup(x => x.IsActiveUserAsync(AdminUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
             userService.Setup(x => x.IsAdminAsync(AdminUserId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(true);
             userService.Setup(x => x.GetAllUsersAsync(AdminUserId, pagination.Page, pagination.PageSize, It.IsAny<CancellationToken>()))
@@ -54,6 +56,8 @@ namespace KanbanCore.Tests.Api
             var currentUser = new Mock<ICurrentUser>();
             var userService = new Mock<IUserService>();
             currentUser.Setup(x => x.UserId).Returns(AdminUserId);
+            userService.Setup(x => x.IsActiveUserAsync(AdminUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
             userService.Setup(x => x.IsAdminAsync(AdminUserId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(true);
             userService.Setup(x => x.GetUserStatusAsync(TargetUserId, It.IsAny<CancellationToken>()))
@@ -74,6 +78,8 @@ namespace KanbanCore.Tests.Api
             var currentUser = new Mock<ICurrentUser>();
             var userService = new Mock<IUserService>();
             currentUser.Setup(x => x.UserId).Returns(AdminUserId);
+            userService.Setup(x => x.IsActiveUserAsync(AdminUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
             userService.Setup(x => x.IsAdminAsync(AdminUserId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(true);
             userService.Setup(x => x.GetUserStatusAsync(TargetUserId, It.IsAny<CancellationToken>()))

@@ -1,5 +1,6 @@
 using FluentAssertions;
 using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.AdminUsers.Reactivate;
 using KanbanCore.Application.Features.ProjectMembers.Common;
 using Moq;
@@ -28,6 +29,8 @@ namespace KanbanCore.Tests.Application.AdminUsers
         [Fact]
         public async Task HandleAsync_ShouldReactivateUser_WhenTargetIsInactive()
         {
+            _userService.Setup(x => x.IsActiveUserAsync(AdminUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
             _userService.Setup(x => x.IsAdminAsync(AdminUserId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(true);
             _userService.Setup(x => x.GetUserStatusAsync(TargetUserId, It.IsAny<CancellationToken>()))
@@ -43,6 +46,8 @@ namespace KanbanCore.Tests.Application.AdminUsers
         [Fact]
         public async Task HandleAsync_ShouldThrow_WhenTargetIsAlreadyActive()
         {
+            _userService.Setup(x => x.IsActiveUserAsync(AdminUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
             _userService.Setup(x => x.IsAdminAsync(AdminUserId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(true);
             _userService.Setup(x => x.GetUserStatusAsync(TargetUserId, It.IsAny<CancellationToken>()))
@@ -53,6 +58,21 @@ namespace KanbanCore.Tests.Application.AdminUsers
             await act.Should().ThrowAsync<InvalidOperationException>()
                 .WithMessage("User is already active.");
 
+            _userService.Verify(x => x.ReactivateUserAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task HandleAsync_ShouldThrowForbidden_WhenRequestorIsInactive()
+        {
+            _userService.Setup(x => x.IsActiveUserAsync(AdminUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(false);
+
+            var act = () => _handler.HandleAsync(TargetUserId, CancellationToken.None);
+
+            await act.Should().ThrowAsync<ForbiddenException>()
+                .WithMessage("Unauthorized access.");
+
+            _userService.Verify(x => x.IsAdminAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
             _userService.Verify(x => x.ReactivateUserAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
         }
     }

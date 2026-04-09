@@ -258,9 +258,13 @@ namespace KanbanCore.Infrastructure.Services
         {
             if (_appDbContext.Database.IsRelational())
             {
-                await using var transaction = await _appDbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
-                await DeactivateUserCoreAsync(userId, ct);
-                await transaction.CommitAsync(ct);
+                var executionStrategy = _appDbContext.Database.CreateExecutionStrategy();
+                await executionStrategy.ExecuteAsync(async () =>
+                {
+                    await using var transaction = await _appDbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+                    await DeactivateUserCoreAsync(userId, ct);
+                    await transaction.CommitAsync(ct);
+                });
                 return;
             }
 
