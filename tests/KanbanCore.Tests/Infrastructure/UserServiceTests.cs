@@ -1,0 +1,123 @@
+using FluentAssertions;
+using KanbanCore.Infrastructure.Identity;
+using KanbanCore.Infrastructure.Persistence;
+using KanbanCore.Infrastructure.Services;
+using Microsoft.EntityFrameworkCore;
+
+namespace KanbanCore.Tests.Infrastructure
+{
+    public class UserServiceTests
+    {
+        private static DbContextOptions<AppDbContext> NewAppOptions()
+        {
+            return new DbContextOptionsBuilder<AppDbContext>()
+                .UseInMemoryDatabase(databaseName: $"app-user-service-tests-{Guid.NewGuid()}")
+                .EnableSensitiveDataLogging()
+                .Options;
+        }
+
+        private static DbContextOptions<KanbanDbContext> NewKanbanOptions()
+        {
+            return new DbContextOptionsBuilder<KanbanDbContext>()
+                .UseInMemoryDatabase(databaseName: $"kanban-user-service-tests-{Guid.NewGuid()}")
+                .EnableSensitiveDataLogging()
+                .Options;
+        }
+
+        private static ApplicationUser CreateUser(
+            string id,
+            string email,
+            string username,
+            string displayName,
+            bool isActive = true)
+        {
+            var user = new ApplicationUser
+            {
+                Id = id,
+                Email = email,
+                UserName = username,
+                NormalizedEmail = email.ToUpperInvariant(),
+                NormalizedUserName = username.ToUpperInvariant()
+            };
+
+            user.SetDisplayName(displayName);
+
+            if (!isActive)
+            {
+                user.Deactivate();
+            }
+
+            return user;
+        }
+
+        [Fact]
+        public async Task GetAllUsersAsync_ShouldExcludeRequestor_AndReturnPagedUsers()
+        {
+            var appOptions = NewAppOptions();
+            var kanbanOptions = NewKanbanOptions();
+
+            await using var appDb = new AppDbContext(appOptions);
+            await using var kanbanDb = new KanbanDbContext(kanbanOptions);
+
+            appDb.Users.AddRange(
+                CreateUser("admin-user", "admin@test.com", "admin", "Admin User"),
+                CreateUser("user-b", "bravo@test.com", "bravo", "Bravo User"),
+                CreateUser("user-a", "alpha@test.com", "alpha", "Alpha User", isActive: false),
+                CreateUser("user-c", "charlie@test.com", "charlie", "Charlie User"));
+            await appDb.SaveChangesAsync();
+
+            var service = new UserService(kanbanDb, appDb);
+
+            var result = await service.GetAllUsersAsync("admin-user", 1, 2, CancellationToken.None);
+
+            result.Page.Should().Be(1);
+            result.PageSize.Should().Be(2);
+            result.TotalCount.Should().Be(3);
+            result.TotalPages.Should().Be(2);
+            result.Items.Select(x => x.UserId).Should().Equal("user-a", "user-b");
+            result.Items.Select(x => x.IsActive).Should().Equal(false, true);
+        }
+
+        [Fact]
+        public async Task DeactivateUserAsync_ShouldMarkUserInactive()
+        {
+            var appOptions = NewAppOptions();
+            var kanbanOptions = NewKanbanOptions();
+
+            await using var appDb = new AppDbContext(appOptions);
+            await using var kanbanDb = new KanbanDbContext(kanbanOptions);
+
+            var user = CreateUser("target-user", "target@test.com", "target", "Target User");
+            appDb.Users.Add(user);
+            await appDb.SaveChangesAsync();
+
+            var service = new UserService(kanbanDb, appDb);
+
+            await service.DeactivateUserAsync("target-user", CancellationToken.None);
+
+            user.IsActive.Should().BeFalse();
+            user.DeactivatedAt.Should().NotBeNull();
+        }
+
+        [Fact]
+        public async Task ReactivateUserAsync_ShouldMarkUserActive()
+        {
+            var appOptions = NewAppOptions();
+            var kanbanOptions = NewKanbanOptions();
+
+            await using var appDb = new AppDbContext(appOptions);
+            await using var kanbanDb = new KanbanDbContext(kanbanOptions);
+
+            var user = CreateUser("target-user", "target@test.com", "target", "Target User", isActive: false);
+            appDb.Users.Add(user);
+            await appDb.SaveChangesAsync();
+
+            var service = new UserService(kanbanDb, appDb);
+
+            await service.ReactivateUserAsync("target-user", CancellationToken.None);
+
+            user.IsActive.Should().BeTrue();
+            user.DeactivatedAt.Should().BeNull();
+        }
+    }
+}
