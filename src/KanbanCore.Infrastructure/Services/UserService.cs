@@ -8,6 +8,7 @@ using KanbanCore.Application.Features.ProjectMembers.GetAvailableUsers;
 using KanbanCore.Infrastructure.Identity.Constants;
 using KanbanCore.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using System.Data;
 
 namespace KanbanCore.Infrastructure.Services
 {
@@ -255,16 +256,15 @@ namespace KanbanCore.Infrastructure.Services
 
         public async Task DeactivateUserAsync(string userId, CancellationToken ct)
         {
-            var user = await _appDbContext.Users
-                .Where(u => u.Id == userId)
-                .FirstOrDefaultAsync(ct);
+            if (_appDbContext.Database.IsRelational())
+            {
+                await using var transaction = await _appDbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+                await DeactivateUserCoreAsync(userId, ct);
+                await transaction.CommitAsync(ct);
+                return;
+            }
 
-            if (user is null)
-                throw new NotFoundException("User not found.");
-
-            user.Deactivate();
-
-            await _appDbContext.SaveChangesAsync(ct);
+            await DeactivateUserCoreAsync(userId, ct);
         }
 
         public async Task ReactivateUserAsync(string userId, CancellationToken ct)
@@ -277,6 +277,28 @@ namespace KanbanCore.Infrastructure.Services
                 throw new NotFoundException("User not found.");
 
             user.Reactivate();
+
+            await _appDbContext.SaveChangesAsync(ct);
+        }
+
+        private async Task DeactivateUserCoreAsync(string userId, CancellationToken ct)
+        {
+            var user = await _appDbContext.Users
+                .Where(u => u.Id == userId)
+                .FirstOrDefaultAsync(ct);
+
+            if (user is null)
+                throw new NotFoundException("User not found.");
+
+            var isAdmin = await IsAdminAsync(userId, ct);
+            if (isAdmin)
+            {
+                var activeAdminCount = await CountActiveAdminsAsync(ct);
+                if (activeAdminCount <= 1)
+                    throw new InvalidOperationException("Cannot deactivate the last active admin.");
+            }
+
+            user.Deactivate();
 
             await _appDbContext.SaveChangesAsync(ct);
         }

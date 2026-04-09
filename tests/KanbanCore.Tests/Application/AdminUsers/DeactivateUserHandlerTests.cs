@@ -48,15 +48,15 @@ namespace KanbanCore.Tests.Application.AdminUsers
                 .ReturnsAsync(true);
             _userService.Setup(x => x.GetUserStatusAsync(TargetUserId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new ExistingUserStatusDto(TargetUserId, true, true));
-            _userService.Setup(x => x.CountActiveAdminsAsync(It.IsAny<CancellationToken>()))
-                .ReturnsAsync(1);
+            _userService.Setup(x => x.DeactivateUserAsync(TargetUserId, It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new InvalidOperationException("Cannot deactivate the last active admin."));
 
             var act = () => _handler.HandleAsync(TargetUserId, CancellationToken.None);
 
             await act.Should().ThrowAsync<InvalidOperationException>()
                 .WithMessage("Cannot deactivate the last active admin.");
 
-            _userService.Verify(x => x.DeactivateUserAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+            _userService.Verify(x => x.DeactivateUserAsync(TargetUserId, It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Fact]

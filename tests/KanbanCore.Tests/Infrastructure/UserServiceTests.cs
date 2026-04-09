@@ -115,6 +115,34 @@ namespace KanbanCore.Tests.Infrastructure
         }
 
         [Fact]
+        public async Task DeactivateUserAsync_ShouldThrow_WhenTargetIsLastActiveAdmin()
+        {
+            var appOptions = NewAppOptions();
+            var kanbanOptions = NewKanbanOptions();
+
+            await using var appDb = new AppDbContext(appOptions);
+            await using var kanbanDb = new KanbanDbContext(kanbanOptions);
+
+            appDb.Roles.Add(new IdentityRole
+            {
+                Id = "role-admin",
+                Name = ApplicationUserRoles.Admin,
+                NormalizedName = ApplicationUserRoles.Admin.ToUpperInvariant()
+            });
+
+            appDb.Users.Add(CreateUser("active-admin", "active-admin@test.com", "active-admin", "Active Admin"));
+            appDb.UserRoles.Add(new IdentityUserRole<string> { UserId = "active-admin", RoleId = "role-admin" });
+            await appDb.SaveChangesAsync();
+
+            var service = new UserService(kanbanDb, appDb);
+
+            var act = () => service.DeactivateUserAsync("active-admin", CancellationToken.None);
+
+            await act.Should().ThrowAsync<InvalidOperationException>()
+                .WithMessage("Cannot deactivate the last active admin.");
+        }
+
+        [Fact]
         public async Task DeactivateUserAsync_ShouldMarkUserInactive()
         {
             var appOptions = NewAppOptions();
