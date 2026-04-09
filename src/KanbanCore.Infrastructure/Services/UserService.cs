@@ -264,6 +264,7 @@ namespace KanbanCore.Infrastructure.Services
                     var executionStrategy = _appDbContext.Database.CreateExecutionStrategy();
                     await executionStrategy.ExecuteAsync(async () =>
                     {
+                        _appDbContext.ChangeTracker.Clear();
                         await using var transaction = await _appDbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
                         await DeactivateUserCoreAsync(userId, ct);
                         await transaction.CommitAsync(ct);
