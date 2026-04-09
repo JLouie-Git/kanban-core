@@ -8,6 +8,7 @@ using KanbanCore.Application.Features.ProjectMembers.GetAvailableUsers;
 using KanbanCore.Infrastructure.Identity.Constants;
 using KanbanCore.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using System.Data;
 
 namespace KanbanCore.Infrastructure.Services
@@ -256,19 +257,30 @@ namespace KanbanCore.Infrastructure.Services
 
         public async Task DeactivateUserAsync(string userId, CancellationToken ct)
         {
-            if (_appDbContext.Database.IsRelational())
+            try
             {
-                var executionStrategy = _appDbContext.Database.CreateExecutionStrategy();
-                await executionStrategy.ExecuteAsync(async () =>
+                if (_appDbContext.Database.IsRelational())
                 {
-                    await using var transaction = await _appDbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
-                    await DeactivateUserCoreAsync(userId, ct);
-                    await transaction.CommitAsync(ct);
-                });
-                return;
-            }
+                    var executionStrategy = _appDbContext.Database.CreateExecutionStrategy();
+                    await executionStrategy.ExecuteAsync(async () =>
+                    {
+                        await using var transaction = await _appDbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+                        await DeactivateUserCoreAsync(userId, ct);
+                        await transaction.CommitAsync(ct);
+                    });
+                    return;
+                }
 
-            await DeactivateUserCoreAsync(userId, ct);
+                await DeactivateUserCoreAsync(userId, ct);
+            }
+            catch (DbUpdateException ex) when (IsSerializationFailure(ex.InnerException))
+            {
+                throw new ConcurrencyException("User deactivation was interrupted by another concurrent request.");
+            }
+            catch (PostgresException ex) when (IsSerializationFailure(ex))
+            {
+                throw new ConcurrencyException("User deactivation was interrupted by another concurrent request.");
+            }
         }
 
         public async Task ReactivateUserAsync(string userId, CancellationToken ct)
@@ -309,5 +321,9 @@ namespace KanbanCore.Infrastructure.Services
 
             await _appDbContext.SaveChangesAsync(ct);
         }
+
+        private static bool IsSerializationFailure(Exception? ex)
+            => ex is PostgresException postgresException &&
+               postgresException.SqlState == PostgresErrorCodes.SerializationFailure;
     }
 }

@@ -1,10 +1,13 @@
 using FluentAssertions;
+using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Infrastructure.Identity;
 using KanbanCore.Infrastructure.Identity.Constants;
 using KanbanCore.Infrastructure.Persistence;
 using KanbanCore.Infrastructure.Services;
+using KanbanCore.Tests.Common;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Data.Sqlite;
 
 namespace KanbanCore.Tests.Infrastructure
 {
@@ -22,6 +25,15 @@ namespace KanbanCore.Tests.Infrastructure
         {
             return new DbContextOptionsBuilder<KanbanDbContext>()
                 .UseInMemoryDatabase(databaseName: $"kanban-user-service-tests-{Guid.NewGuid()}")
+                .EnableSensitiveDataLogging()
+                .Options;
+        }
+
+        // SQLite is required here so the test exercises the relational transaction path.
+        private static DbContextOptions<AppDbContext> NewSqliteAppOptions(SqliteConnection connection)
+        {
+            return new DbContextOptionsBuilder<AppDbContext>()
+                .UseSqlite(connection)
                 .EnableSensitiveDataLogging()
                 .Options;
         }
@@ -210,6 +222,33 @@ namespace KanbanCore.Tests.Infrastructure
 
             user.IsActive.Should().BeTrue();
             user.DeactivatedAt.Should().BeNull();
+        }
+
+        [Fact]
+        public async Task DeactivateUserAsync_ShouldTranslateSerializationFailure_ToConcurrencyException()
+        {
+            using var connection = new SqliteConnection("Data Source=:memory:");
+            await connection.OpenAsync();
+
+            var appOptions = NewSqliteAppOptions(connection);
+            var kanbanOptions = NewKanbanOptions();
+
+            await using (var seedDb = new AppDbContext(appOptions))
+            {
+                await seedDb.Database.EnsureCreatedAsync();
+                seedDb.Users.Add(CreateUser("target-user", "target@test.com", "target", "Target User"));
+                await seedDb.SaveChangesAsync();
+            }
+
+            await using var appDb = new SerializationFailureThrowingAppDbContext(appOptions);
+            await using var kanbanDb = new KanbanDbContext(kanbanOptions);
+
+            var service = new UserService(kanbanDb, appDb);
+
+            var act = () => service.DeactivateUserAsync("target-user", CancellationToken.None);
+
+            await act.Should().ThrowAsync<ConcurrencyException>()
+                .WithMessage("User deactivation was interrupted by another concurrent request.");
         }
     }
 }

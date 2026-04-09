@@ -53,6 +53,35 @@ namespace KanbanCore.Tests.Common
         }
     }
 
+    public sealed class SerializationFailureThrowingAppDbContext : AppDbContext
+    {
+        public SerializationFailureThrowingAppDbContext(DbContextOptions<AppDbContext> options) : base(options) { }
+
+        public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+        {
+            var pg = new PostgresException(
+                messageText: "could not serialize access due to read/write dependencies among transactions",
+                severity: "ERROR",
+                invariantSeverity: "ERROR",
+                sqlState: PostgresErrorCodes.SerializationFailure,
+                detail: null,
+                hint: null,
+                position: 0,
+                where: null,
+                schemaName: null,
+                tableName: null,
+                columnName: null,
+                dataTypeName: null,
+                constraintName: null,
+                file: null,
+                line: null,
+                routine: null
+            );
+
+            throw new DbUpdateException("Simulated serialization failure.", pg);
+        }
+    }
+
     public sealed class ConcurrencyThrowingKanbanDbContext : KanbanDbContext
     {
         public ConcurrencyThrowingKanbanDbContext(DbContextOptions<KanbanDbContext> options) : base(options) { }
