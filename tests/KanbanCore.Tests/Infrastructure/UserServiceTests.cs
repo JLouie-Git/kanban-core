@@ -1,7 +1,9 @@
 using FluentAssertions;
 using KanbanCore.Infrastructure.Identity;
+using KanbanCore.Infrastructure.Identity.Constants;
 using KanbanCore.Infrastructure.Persistence;
 using KanbanCore.Infrastructure.Services;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
 namespace KanbanCore.Tests.Infrastructure
@@ -76,6 +78,40 @@ namespace KanbanCore.Tests.Infrastructure
             result.TotalPages.Should().Be(2);
             result.Items.Select(x => x.UserId).Should().Equal("user-a", "user-b");
             result.Items.Select(x => x.IsActive).Should().Equal(false, true);
+        }
+
+        [Fact]
+        public async Task CountActiveAdminsAsync_ShouldCountOnlyActiveAdminUsers()
+        {
+            var appOptions = NewAppOptions();
+            var kanbanOptions = NewKanbanOptions();
+
+            await using var appDb = new AppDbContext(appOptions);
+            await using var kanbanDb = new KanbanDbContext(kanbanOptions);
+
+            appDb.Roles.Add(new IdentityRole
+            {
+                Id = "role-admin",
+                Name = ApplicationUserRoles.Admin,
+                NormalizedName = ApplicationUserRoles.Admin.ToUpperInvariant()
+            });
+
+            appDb.Users.AddRange(
+                CreateUser("active-admin", "active-admin@test.com", "active-admin", "Active Admin"),
+                CreateUser("inactive-admin", "inactive-admin@test.com", "inactive-admin", "Inactive Admin", isActive: false),
+                CreateUser("active-user", "active-user@test.com", "active-user", "Active User"));
+
+            appDb.UserRoles.AddRange(
+                new IdentityUserRole<string> { UserId = "active-admin", RoleId = "role-admin" },
+                new IdentityUserRole<string> { UserId = "inactive-admin", RoleId = "role-admin" });
+
+            await appDb.SaveChangesAsync();
+
+            var service = new UserService(kanbanDb, appDb);
+
+            var result = await service.CountActiveAdminsAsync(CancellationToken.None);
+
+            result.Should().Be(1);
         }
 
         [Fact]

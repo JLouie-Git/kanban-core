@@ -195,6 +195,27 @@ namespace KanbanCore.Infrastructure.Services
                 .AnyAsync(x => x.UserId == userId && x.Name == ApplicationUserRoles.Admin, ct);
         }
 
+        public async Task<int> CountActiveAdminsAsync(CancellationToken ct)
+        {
+            return await _appDbContext.Users
+                .AsNoTracking()
+                .Where(u => u.IsActive)
+                .Join(
+                    _appDbContext.UserRoles.AsNoTracking(),
+                    user => user.Id,
+                    userRole => userRole.UserId,
+                    (user, userRole) => new { user.Id, userRole.RoleId }
+                )
+                .Join(
+                    _appDbContext.Roles.AsNoTracking().Where(role => role.Name == ApplicationUserRoles.Admin),
+                    userRole => userRole.RoleId,
+                    role => role.Id,
+                    (userRole, role) => userRole.Id
+                )
+                .Distinct()
+                .CountAsync(ct);
+        }
+
         public async Task<PagedResponse<UserDetailsDto>> GetAllUsersAsync(
             string requestedBy,
             int page,

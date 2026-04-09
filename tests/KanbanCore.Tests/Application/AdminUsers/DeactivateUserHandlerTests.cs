@@ -42,6 +42,24 @@ namespace KanbanCore.Tests.Application.AdminUsers
         }
 
         [Fact]
+        public async Task HandleAsync_ShouldThrow_WhenTargetIsLastActiveAdmin()
+        {
+            _userService.Setup(x => x.IsAdminAsync(AdminUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
+            _userService.Setup(x => x.GetUserStatusAsync(TargetUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ExistingUserStatusDto(TargetUserId, true, true));
+            _userService.Setup(x => x.CountActiveAdminsAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(1);
+
+            var act = () => _handler.HandleAsync(TargetUserId, CancellationToken.None);
+
+            await act.Should().ThrowAsync<InvalidOperationException>()
+                .WithMessage("Cannot deactivate the last active admin.");
+
+            _userService.Verify(x => x.DeactivateUserAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Fact]
         public async Task HandleAsync_ShouldThrow_WhenRequestorDeactivatesSelf()
         {
             var act = () => _handler.HandleAsync(AdminUserId, CancellationToken.None);

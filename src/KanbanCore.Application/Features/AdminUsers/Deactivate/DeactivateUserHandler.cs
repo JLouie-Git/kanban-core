@@ -35,6 +35,9 @@ namespace KanbanCore.Application.Features.AdminUsers.Deactivate
             if (!userStatus.IsActive)
                 throw new InvalidOperationException("User is already inactive.");
 
+            if (userStatus.IsAdmin && await _userService.CountActiveAdminsAsync(ct) <= 1)
+                throw new InvalidOperationException("Cannot deactivate the last active admin.");
+
             await _userService.DeactivateUserAsync(trimmedUserId, ct);
         }
     }
