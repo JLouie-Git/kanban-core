@@ -1,5 +1,7 @@
 ﻿using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Admin.Projects.GetAll;
+using KanbanCore.Application.Features.Admin.Projects.GetMembers;
+using KanbanCore.Application.Features.Admin.Projects.Reactivate;
 using KanbanCore.Application.Features.Admin.Projects.Transfer;
 using KanbanCore.Application.Features.ProjectMembers.GetMembers;
 using Microsoft.AspNetCore.Authorization;
@@ -26,7 +28,7 @@ namespace KanbanCore.Api.Controllers
         public async Task<ActionResult<PagedResponse<ProjectMemberDto>>> GetProjectMembers(
             [FromRoute] Guid projectId,
             [FromQuery] PaginationRequest paginationRequest,
-            [FromServices] Application.Features.Admin.Projects.GetMembers.GetProjectMembersHandler handler,
+            [FromServices] GetProjectMembersAsAdminHandler handler,
             CancellationToken ct)
         {
             var result = await handler.HandleAsync(projectId, paginationRequest, ct);
@@ -38,6 +40,17 @@ namespace KanbanCore.Api.Controllers
             [FromRoute] Guid projectId,
             [FromRoute] string userId,
             [FromServices] TransferProjectOwnershipHandler handler,
+            CancellationToken ct)
+        {
+            await handler.HandleAsync(projectId, userId, ct);
+            return NoContent();
+        }
+
+        [HttpPatch("{projectId:guid}/{userId}/reactivate")]
+        public async Task<ActionResult> ReactivateProject(
+            [FromRoute] Guid projectId,
+            [FromRoute] string userId,
+            [FromServices] ReactivateProjectAsAdminHandler handler,
             CancellationToken ct)
         {
             await handler.HandleAsync(projectId, userId, ct);

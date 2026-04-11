@@ -187,5 +187,12 @@ namespace KanbanCore.Infrastructure.Repositories
                 .Where(p => p.Id == projectId)
                 .FirstOrDefaultAsync(ct);
         }
+
+        public async Task<Project?> GetProjectOverviewAsync(Guid projectId, CancellationToken ct)
+        {
+            return await _kanbanDbContext.Projects
+                .Where(p => p.Id == projectId)
+                .FirstOrDefaultAsync(ct);
+        }
     }
 }

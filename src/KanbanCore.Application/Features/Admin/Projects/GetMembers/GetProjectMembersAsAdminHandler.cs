@@ -7,14 +7,14 @@ using KanbanCore.Application.Persistence;
 
 namespace KanbanCore.Application.Features.Admin.Projects.GetMembers
 {
-    public sealed class GetProjectMembersHandler
+    public sealed class GetProjectMembersAsAdminHandler
     {
         private readonly ICurrentUser _currentUser;
         private readonly IUserService _userService;
         private readonly IProjectRepository _projectRepository;
         private readonly IProjectMemberRepository _projectMemberRepository;
 
-        public GetProjectMembersHandler(ICurrentUser currentUser, IUserService userService, IProjectRepository projectRepository, IProjectMemberRepository projectMemberRepository)
+        public GetProjectMembersAsAdminHandler(ICurrentUser currentUser, IUserService userService, IProjectRepository projectRepository, IProjectMemberRepository projectMemberRepository)
         {
             _currentUser = currentUser;
             _userService = userService;
