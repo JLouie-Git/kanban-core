@@ -2,7 +2,8 @@ using FluentAssertions;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Common.Pagination;
-using KanbanCore.Application.Features.AdminUsers.GetAll;
+using KanbanCore.Application.Features.Admin.Common;
+using KanbanCore.Application.Features.Admin.Users.GetAll;
 using Moq;
 
 namespace KanbanCore.Tests.Application.AdminUsers

@@ -2,25 +2,21 @@
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Common.Validations;
-using KanbanCore.Application.Features.AdminUsers.GetAll;
-using KanbanCore.Application.Persistence;
+using KanbanCore.Application.Features.Admin.Common;
 
-namespace KanbanCore.Application.Features.AdminProjects.GetAll
+namespace KanbanCore.Application.Features.Admin.Users.GetAll
 {
-    public sealed class GetAllProjectsHandler
+    public sealed class GetAllUsersHandler
     {
         private readonly ICurrentUser _currentUser;
         private readonly IUserService _userService;
-        private readonly IProjectRepository _projectRepository;
 
-        public GetAllProjectsHandler(ICurrentUser currentUser, IUserService userService, IProjectRepository projectRepository)
+        public GetAllUsersHandler(ICurrentUser currentUser, IUserService userService) 
         {
             _currentUser = currentUser;
             _userService = userService;
-            _projectRepository = projectRepository;
         }
-
-        public async Task<PagedResponse<ProjectDetailsDto>> HandleAsync(PaginationRequest paginationRequest, CancellationToken ct)
+        public async Task<PagedResponse<UserDetailsDto>> HandleAsync(PaginationRequest paginationRequest, CancellationToken ct)
         {
             var requestor = _currentUser.UserId;
 
@@ -30,9 +26,10 @@ namespace KanbanCore.Application.Features.AdminProjects.GetAll
                 !await _userService.IsAdminAsync(requestor, ct))
                 throw new ForbiddenException("Unauthorized access.");
 
-            return await _projectRepository.GetAllProjectsAsync(
-                paginationRequest.Page,
-                paginationRequest.PageSize,
+            return await _userService.GetAllUsersAsync(
+                requestor,
+                paginationRequest.Page, 
+                paginationRequest.PageSize, 
                 ct
             );
         }

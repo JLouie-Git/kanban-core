@@ -2,7 +2,7 @@
 using KanbanCore.Application.Common.Constants;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Common.Pagination;
-using KanbanCore.Application.Features.AdminUsers.GetAll;
+using KanbanCore.Application.Features.Admin.Common;
 using KanbanCore.Application.Features.ProjectMembers.Common;
 using KanbanCore.Application.Features.ProjectMembers.GetAvailableUsers;
 using KanbanCore.Infrastructure.Identity.Constants;

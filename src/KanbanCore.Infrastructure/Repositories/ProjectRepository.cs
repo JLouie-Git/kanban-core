@@ -1,6 +1,6 @@
 ﻿using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Common.Pagination;
-using KanbanCore.Application.Features.AdminProjects.GetAll;
+using KanbanCore.Application.Features.Admin.Projects.GetAll;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
 using KanbanCore.Infrastructure.Persistence;

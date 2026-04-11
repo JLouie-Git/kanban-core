@@ -1,7 +1,8 @@
 ﻿using KanbanCore.Application.Common.Pagination;
-using KanbanCore.Application.Features.AdminUsers.Deactivate;
-using KanbanCore.Application.Features.AdminUsers.GetAll;
-using KanbanCore.Application.Features.AdminUsers.Reactivate;
+using KanbanCore.Application.Features.Admin.Common;
+using KanbanCore.Application.Features.Admin.Users.Deactivate;
+using KanbanCore.Application.Features.Admin.Users.GetAll;
+using KanbanCore.Application.Features.Admin.Users.Reactivate;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 

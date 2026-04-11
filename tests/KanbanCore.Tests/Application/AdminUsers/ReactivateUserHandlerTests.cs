@@ -1,7 +1,7 @@
 using FluentAssertions;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
-using KanbanCore.Application.Features.AdminUsers.Reactivate;
+using KanbanCore.Application.Features.Admin.Users.Reactivate;
 using KanbanCore.Application.Features.ProjectMembers.Common;
 using Moq;
 

@@ -25,6 +25,6 @@ namespace KanbanCore.IntegrationTests
             await _postgres.ResetDatabaseAsync();
         }
 
-        public Task DisposeAsync() => Task.CompletedTask;
+        public virtual Task DisposeAsync() => Task.CompletedTask;
     }
 }

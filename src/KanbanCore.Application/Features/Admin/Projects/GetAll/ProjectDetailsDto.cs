@@ -1,4 +1,4 @@
-﻿namespace KanbanCore.Application.Features.AdminProjects.GetAll
+﻿namespace KanbanCore.Application.Features.Admin.Projects.GetAll
 {
     public sealed record ProjectDetailsDto(
         Guid ProjectId,

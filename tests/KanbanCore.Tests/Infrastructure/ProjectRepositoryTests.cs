@@ -8,10 +8,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace KanbanCore.Tests.Infrastructure
 {
-    public class ProjectRepositoryTests
+    public class ProjectRepositoryTests : IDisposable
     {
         private readonly string _ownerId = "User-123";
         private readonly string _otherId = "Other-123";
+        private readonly AppDbContext _appDbContext = NewAppInMemoryContext();
 
         private static DbContextOptions<KanbanDbContext> NewInMemoryOptions()
         {
@@ -19,6 +20,22 @@ namespace KanbanCore.Tests.Infrastructure
                 .UseInMemoryDatabase(databaseName: $"kanban-tests-{Guid.NewGuid()}")
                 .EnableSensitiveDataLogging()
                 .Options;
+        }
+
+        private static AppDbContext NewAppInMemoryContext()
+        {
+            var options = new DbContextOptionsBuilder<AppDbContext>()
+                .UseInMemoryDatabase(databaseName: $"app-tests-{Guid.NewGuid()}")
+                .EnableSensitiveDataLogging()
+                .Options;
+
+            return new AppDbContext(options);
+        }
+
+        public void Dispose()
+        {
+            _appDbContext.Dispose();
+            GC.SuppressFinalize(this);
         }
 
         [Fact]
@@ -29,7 +46,7 @@ namespace KanbanCore.Tests.Infrastructure
 
             var p1 = new Project("Test Project", "Description", _ownerId);
 
-            var repo = new ProjectRepository(ctx);
+            var repo = new ProjectRepository(ctx, _appDbContext);
             await repo.AddAsync(p1, CancellationToken.None);
             await repo.SaveChangesAsync(CancellationToken.None);
 
@@ -54,7 +71,7 @@ namespace KanbanCore.Tests.Infrastructure
             ctx.Projects.Add(p2);
             await ctx.SaveChangesAsync();
 
-            var repo = new ProjectRepository(ctx);
+            var repo = new ProjectRepository(ctx, _appDbContext);
             var result = await repo.ProjectNameExistsForOwnerAsync(_ownerId, "Test Project 1", CancellationToken.None);
 
             result.Should().BeTrue();
@@ -71,7 +88,7 @@ namespace KanbanCore.Tests.Infrastructure
             ctx.Projects.Add(p1);
             await ctx.SaveChangesAsync();
 
-            var repo = new ProjectRepository(ctx);
+            var repo = new ProjectRepository(ctx, _appDbContext);
             var result = await repo.ProjectNameExistsForOwnerAsync(_ownerId, "Test Project", CancellationToken.None);
 
             result.Should().BeFalse();
@@ -90,7 +107,7 @@ namespace KanbanCore.Tests.Infrastructure
             ctx.Projects.Add(p2);
             await ctx.SaveChangesAsync();
 
-            var repo = new ProjectRepository(ctx);
+            var repo = new ProjectRepository(ctx, _appDbContext);
             var result = await repo.GetMyProjectOverviewsAsync(_ownerId, CancellationToken.None);
 
             result.Should().HaveCount(2);
@@ -111,7 +128,7 @@ namespace KanbanCore.Tests.Infrastructure
             ctx.Projects.Add(p2);
             await ctx.SaveChangesAsync();
 
-            var repo = new ProjectRepository(ctx);
+            var repo = new ProjectRepository(ctx, _appDbContext);
             var result = await repo.GetMyProjectOverviewsAsync(_otherId, CancellationToken.None);
 
             result.Should().HaveCount(2);
@@ -128,7 +145,7 @@ namespace KanbanCore.Tests.Infrastructure
             ctx.Projects.Add(p1);
             await ctx.SaveChangesAsync();
 
-            var repo = new ProjectRepository(ctx);
+            var repo = new ProjectRepository(ctx, _appDbContext);
             var result = await repo.GetProjectOverviewForUserAsync(p1.Id, _ownerId, CancellationToken.None);
 
             result.Should().NotBeNull();
@@ -149,7 +166,7 @@ namespace KanbanCore.Tests.Infrastructure
             ctx.Projects.Add(p1);
             await ctx.SaveChangesAsync();
 
-            var repo = new ProjectRepository(ctx);
+            var repo = new ProjectRepository(ctx, _appDbContext);
             var result = await repo.GetProjectOverviewForUserAsync(p1.Id, _otherId, CancellationToken.None);
 
             result.Should().NotBeNull();
@@ -169,7 +186,7 @@ namespace KanbanCore.Tests.Infrastructure
             ctx.Projects.Add(p1);
             await ctx.SaveChangesAsync();
 
-            var repo = new ProjectRepository(ctx);
+            var repo = new ProjectRepository(ctx, _appDbContext);
             var result = await repo.GetByIdForOwnedProjectAsync(p1.Id, _ownerId, CancellationToken.None);
 
             result.Should().NotBeNull();
@@ -190,7 +207,7 @@ namespace KanbanCore.Tests.Infrastructure
             ctx.Projects.Add(p1);
             await ctx.SaveChangesAsync();
 
-            var repo = new ProjectRepository(ctx);
+            var repo = new ProjectRepository(ctx, _appDbContext);
             var result = await repo.GetByIdForOwnedProjectAsync(p1.Id, _otherId, CancellationToken.None);
 
             result.Should().BeNull();
@@ -205,7 +222,7 @@ namespace KanbanCore.Tests.Infrastructure
             var p1 = new Project("Test Project 1", "Description 1", _ownerId);
             ctx.Attach(p1);
 
-            var repo = new ProjectRepository(ctx);
+            var repo = new ProjectRepository(ctx, _appDbContext);
             const uint expectedVersion = 123;
 
             repo.SetOriginalXmin(p1, expectedVersion);
@@ -222,7 +239,7 @@ namespace KanbanCore.Tests.Infrastructure
                 .Options;
 
             using var ctx = new ConcurrencyThrowingKanbanDbContext(options);
-            var repo = new ProjectRepository(ctx);
+            var repo = new ProjectRepository(ctx, _appDbContext);
 
             var act = async () => await repo.SaveChangesAsync(CancellationToken.None);
 
@@ -239,7 +256,7 @@ namespace KanbanCore.Tests.Infrastructure
                 .Options;
 
             using var ctx = new UniqueViolationThrowingKanbanDbContext(options);
-            var repo = new ProjectRepository(ctx);
+            var repo = new ProjectRepository(ctx, _appDbContext);
 
             var act = async () => await repo.SaveChangesAsync(CancellationToken.None);
 
