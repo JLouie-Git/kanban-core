@@ -179,5 +179,13 @@ namespace KanbanCore.Infrastructure.Repositories
                 TotalPages: totalPages
             );
         }
+
+        public async Task<Project?> GetProjectWithMembersAsync(Guid projectId, CancellationToken ct)
+        {
+            return await _kanbanDbContext.Projects
+                .Include(p => p.Members)
+                .Where(p => p.Id == projectId)
+                .FirstOrDefaultAsync(ct);
+        }
     }
 }

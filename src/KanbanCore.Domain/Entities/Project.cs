@@ -132,6 +132,9 @@ namespace KanbanCore.Domain.Entities
             if (targetUserId == OwnerUserId)
                 throw new InvalidOperationException("Cannot change role of the project owner.");
 
+            if (string.Equals(newRole, ProjectRoles.Owner, StringComparison.OrdinalIgnoreCase))
+                OwnerUserId = targetUserId;
+
             member.ChangeRole(newRole);
         }
 

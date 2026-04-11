@@ -18,5 +18,6 @@ namespace KanbanCore.Application.Persistence
         Task<Project?> GetByIdForOwnedProjectWithMembersAsync(Guid projectId, string userId, CancellationToken ct);
         Task<Project?> GetByIdForOwnedProjectWithMembersNoTrackingAsync(Guid projectId, string userId, CancellationToken ct);
         Task<PagedResponse<ProjectDetailsDto>> GetAllProjectsAsync(int page, int pageSize, CancellationToken ct);
+        Task<Project?> GetProjectWithMembersAsync(Guid projectId, CancellationToken ct);
     }
 }

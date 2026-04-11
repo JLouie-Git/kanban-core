@@ -21,6 +21,7 @@ using KanbanCore.Application.Features.Admin.Projects.GetAll;
 using KanbanCore.Application.Features.Admin.Users.GetAll;
 using KanbanCore.Application.Features.Admin.Users.Reactivate;
 using KanbanCore.Application.Features.Admin.Users.Deactivate;
+using KanbanCore.Application.Features.Admin.Projects.Transfer;
 
 namespace KanbanCore.Application
 {
@@ -61,6 +62,7 @@ namespace KanbanCore.Application
             // Admin-Projects
             services.AddScoped<GetAllProjectsHandler>();
             services.AddScoped<Features.Admin.Projects.GetMembers.GetProjectMembersHandler>();
+            services.AddScoped<TransferProjectOwnershipHandler>();
 
             services.AddScoped<IProjectAccessService, ProjectAccessService>();
 

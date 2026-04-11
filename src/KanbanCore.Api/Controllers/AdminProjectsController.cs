@@ -1,5 +1,6 @@
 ﻿using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Admin.Projects.GetAll;
+using KanbanCore.Application.Features.Admin.Projects.Transfer;
 using KanbanCore.Application.Features.ProjectMembers.GetMembers;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -23,13 +24,24 @@ namespace KanbanCore.Api.Controllers
 
         [HttpGet("{projectId:guid}/members")]
         public async Task<ActionResult<PagedResponse<ProjectMemberDto>>> GetProjectMembers(
-            Guid projectId,
+            [FromRoute] Guid projectId,
             [FromQuery] PaginationRequest paginationRequest,
             [FromServices] Application.Features.Admin.Projects.GetMembers.GetProjectMembersHandler handler,
             CancellationToken ct)
         {
             var result = await handler.HandleAsync(projectId, paginationRequest, ct);
             return Ok(result);
+        }
+
+        [HttpPatch("{projectId:guid}/{userId}/ownership")]
+        public async Task<ActionResult> TransferOwnership(
+            [FromRoute] Guid projectId,
+            [FromRoute] string userId,
+            [FromServices] TransferProjectOwnershipHandler handler,
+            CancellationToken ct)
+        {
+            await handler.HandleAsync(projectId, userId, ct);
+            return NoContent();
         }
     }
 }
