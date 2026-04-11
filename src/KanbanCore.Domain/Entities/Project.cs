@@ -124,6 +124,8 @@ namespace KanbanCore.Domain.Entities
             if (string.IsNullOrWhiteSpace(newRole))
                 throw new ArgumentException("Role is required.", nameof(newRole));
 
+            var normalizedRole = newRole.Trim();
+
             var member = Members.FirstOrDefault(m => m.UserId == targetUserId);
             if (member is null)
                 throw new InvalidOperationException("Member not found in this project.");
@@ -132,10 +134,10 @@ namespace KanbanCore.Domain.Entities
             if (targetUserId == OwnerUserId)
                 throw new InvalidOperationException("Cannot change role of the project owner.");
 
-            if (string.Equals(newRole, ProjectRoles.Owner, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(normalizedRole, ProjectRoles.Owner, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("Use TransferOwnership to assign project ownership.");
 
-            member.ChangeRole(newRole);
+            member.ChangeRole(normalizedRole);
         }
 
         public void TransferOwnership(string targetUserId)

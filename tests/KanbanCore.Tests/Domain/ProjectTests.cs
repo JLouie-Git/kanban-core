@@ -370,14 +370,16 @@ namespace KanbanCore.Tests.Domain
                 .WithMessage("*Cannot change role*");
         }
 
-        [Fact]
-        public void ChangeMemberRole_ShouldThrow_WhenAssigningOwnerRole()
+        [Theory]
+        [InlineData(ProjectRoles.Owner)]
+        [InlineData(" owner ")]
+        public void ChangeMemberRole_ShouldThrow_WhenAssigningOwnerRole(string role)
         {
             var project = CreateValidProject();
             var newOwnerId = "NewOwner";
             project.AddMember(newOwnerId);
 
-            var act = () => project.ChangeMemberRole(newOwnerId, ProjectRoles.Owner);
+            var act = () => project.ChangeMemberRole(newOwnerId, role);
 
             act.Should()
                 .Throw<InvalidOperationException>()
