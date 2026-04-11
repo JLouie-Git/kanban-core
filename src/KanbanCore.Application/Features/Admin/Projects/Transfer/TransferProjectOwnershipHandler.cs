@@ -39,6 +39,16 @@ namespace KanbanCore.Application.Features.Admin.Projects.Transfer
             if (!project.IsActive)
                 throw new ConflictException("Project is inactive.");
 
+            var targetUserStatus = await _userService.GetUserStatusAsync(trimmedUserId, ct);
+            if (targetUserStatus is null)
+                throw new NotFoundException("User not found.");
+
+            if (!targetUserStatus.IsActive)
+                throw new InvalidOperationException("Target user is inactive.");
+
+            if (targetUserStatus.IsAdmin)
+                throw new InvalidOperationException("Admin users cannot own projects.");
+
             project.TransferOwnership(trimmedUserId);
             await _projectRepository.SaveChangesAsync(ct);
         }
