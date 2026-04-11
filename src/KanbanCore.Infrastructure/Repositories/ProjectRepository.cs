@@ -128,6 +128,7 @@ namespace KanbanCore.Infrastructure.Repositories
 
             var projectsList = await projectsQuery
                 .OrderBy(p => p.Name)
+                .ThenBy(p => p.OwnerUserId)
                 .Skip((page - 1) * pageSize)
                 .Take(pageSize)
                 .Select(p => new {
