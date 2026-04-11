@@ -130,7 +130,7 @@ namespace KanbanCore.Infrastructure.Repositories
                 .OrderBy(p => p.Name)
                 .Skip((page - 1) * pageSize)
                 .Take(pageSize)
-                .Select(p => new { 
+                .Select(p => new {
                     p.Id,
                     p.Name,
                     p.OwnerUserId,
