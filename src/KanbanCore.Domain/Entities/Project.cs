@@ -124,6 +124,8 @@ namespace KanbanCore.Domain.Entities
             if (string.IsNullOrWhiteSpace(newRole))
                 throw new ArgumentException("Role is required.", nameof(newRole));
 
+            var normalizedRole = newRole.Trim();
+
             var member = Members.FirstOrDefault(m => m.UserId == targetUserId);
             if (member is null)
                 throw new InvalidOperationException("Member not found in this project.");
@@ -132,7 +134,48 @@ namespace KanbanCore.Domain.Entities
             if (targetUserId == OwnerUserId)
                 throw new InvalidOperationException("Cannot change role of the project owner.");
 
-            member.ChangeRole(newRole);
+            if (string.Equals(normalizedRole, ProjectRoles.Owner, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Use TransferOwnership to assign project ownership.");
+
+            member.ChangeRole(normalizedRole);
+        }
+
+        public void TransferOwnership(string targetUserId)
+        {
+            if (string.IsNullOrWhiteSpace(targetUserId))
+                throw new ArgumentException("Target user ID is required.", nameof(targetUserId));
+
+            if (targetUserId == OwnerUserId)
+                throw new InvalidOperationException("Target user is already the project owner.");
+
+            var currentOwnerId = OwnerUserId;
+            var currentOwner = Members.FirstOrDefault(m => m.UserId == currentOwnerId);
+            var newOwner = Members.FirstOrDefault(m => m.UserId == targetUserId);
+
+            if (newOwner is null)
+                throw new InvalidOperationException("Member not found in this project.");
+
+            if (!newOwner.IsActive)
+                throw new InvalidOperationException("Cannot transfer ownership to an inactive member.");
+
+            if (currentOwner is not null && !currentOwner.IsActive)
+                throw new InvalidOperationException("Cannot transfer ownership from an inactive owner.");
+
+            var ownersToDemote = Members
+                .Where(m =>
+                    m.UserId != targetUserId &&
+                    string.Equals(m.ProjectRole, ProjectRoles.Owner, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+
+            if (ownersToDemote.Any(m => !m.IsActive))
+                throw new InvalidOperationException("Cannot transfer ownership while an inactive member has the owner role.");
+
+            OwnerUserId = targetUserId;
+            foreach (var owner in ownersToDemote)
+                owner.ChangeRole(ProjectRoles.Admin);
+
+            newOwner.ChangeRole(ProjectRoles.Owner);
+            Touch();
         }
 
         public void RemoveMember(string targetUserId)

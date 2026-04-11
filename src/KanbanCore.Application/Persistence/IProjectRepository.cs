@@ -1,4 +1,6 @@
-﻿using KanbanCore.Domain.Entities;
+﻿using KanbanCore.Application.Common.Pagination;
+using KanbanCore.Application.Features.Admin.Projects.GetAll;
+using KanbanCore.Domain.Entities;
 
 namespace KanbanCore.Application.Persistence
 {
@@ -15,5 +17,8 @@ namespace KanbanCore.Application.Persistence
         Task<(bool Exists, bool IsActive)> GetProjectStatusAsync(Guid projectId, CancellationToken ct);
         Task<Project?> GetByIdForOwnedProjectWithMembersAsync(Guid projectId, string userId, CancellationToken ct);
         Task<Project?> GetByIdForOwnedProjectWithMembersNoTrackingAsync(Guid projectId, string userId, CancellationToken ct);
+        Task<PagedResponse<ProjectDetailsDto>> GetAllProjectsAsync(int page, int pageSize, CancellationToken ct);
+        Task<Project?> GetProjectWithMembersAsync(Guid projectId, CancellationToken ct);
+        Task<Project?> GetProjectOverviewAsync(Guid projectId, CancellationToken ct);
     }
 }

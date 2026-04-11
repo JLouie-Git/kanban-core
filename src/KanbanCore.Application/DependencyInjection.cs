@@ -8,7 +8,6 @@ using KanbanCore.Application.Features.Me.Update;
 using KanbanCore.Application.Features.ProjectMembers.AddMember;
 using KanbanCore.Application.Features.ProjectMembers.AddMembers;
 using KanbanCore.Application.Features.ProjectMembers.GetAvailableUsers;
-using KanbanCore.Application.Features.ProjectMembers.GetMembers;
 using KanbanCore.Application.Features.ProjectMembers.Reactivate;
 using KanbanCore.Application.Features.ProjectMembers.Remove;
 using KanbanCore.Application.Features.Projects.Create;
@@ -18,9 +17,14 @@ using KanbanCore.Application.Features.Projects.GetMine;
 using KanbanCore.Application.Features.Projects.Reactivate;
 using KanbanCore.Application.Features.Projects.Update;
 using Microsoft.Extensions.DependencyInjection;
-using KanbanCore.Application.Features.AdminUsers.GetAll;
-using KanbanCore.Application.Features.AdminUsers.Deactivate;
-using KanbanCore.Application.Features.AdminUsers.Reactivate;
+using KanbanCore.Application.Features.Admin.Projects.GetAll;
+using KanbanCore.Application.Features.Admin.Users.GetAll;
+using KanbanCore.Application.Features.Admin.Users.Reactivate;
+using KanbanCore.Application.Features.Admin.Users.Deactivate;
+using KanbanCore.Application.Features.Admin.Projects.Transfer;
+using KanbanCore.Application.Features.ProjectMembers.GetMembers;
+using KanbanCore.Application.Features.Admin.Projects.GetMembers;
+using KanbanCore.Application.Features.Admin.Projects.Reactivate;
 
 namespace KanbanCore.Application
 {
@@ -57,6 +61,12 @@ namespace KanbanCore.Application
             services.AddScoped<GetAllUsersHandler>();
             services.AddScoped<DeactivateUserHandler>();
             services.AddScoped<ReactivateUserHandler>();
+
+            // Admin-Projects
+            services.AddScoped<GetAllProjectsHandler>();
+            services.AddScoped<GetProjectMembersAsAdminHandler>();
+            services.AddScoped<TransferProjectOwnershipHandler>();
+            services.AddScoped<ReactivateProjectAsAdminHandler>();
 
             services.AddScoped<IProjectAccessService, ProjectAccessService>();
 

@@ -1,4 +1,4 @@
-﻿namespace KanbanCore.Application.Features.AdminUsers.GetAll
+﻿namespace KanbanCore.Application.Features.Admin.Users.GetAll
 {
     public sealed record UserDetailsDto(
         string UserId,

@@ -1,14 +1,14 @@
 ﻿using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 
-namespace KanbanCore.Application.Features.AdminUsers.Deactivate
+namespace KanbanCore.Application.Features.Admin.Users.Reactivate
 {
-    public sealed class DeactivateUserHandler
+    public sealed class ReactivateUserHandler
     {
         private readonly ICurrentUser _currentUser;
         private readonly IUserService _userService;
 
-        public DeactivateUserHandler(ICurrentUser currentUser, IUserService userService)
+        public ReactivateUserHandler(ICurrentUser currentUser, IUserService userService)
         {
             _currentUser = currentUser;
             _userService = userService;
@@ -26,17 +26,14 @@ namespace KanbanCore.Application.Features.AdminUsers.Deactivate
                 !await _userService.IsAdminAsync(requestor, ct))
                 throw new ForbiddenException("Unauthorized access.");
 
-            if (string.Equals(requestor, trimmedUserId, StringComparison.Ordinal))
-                throw new InvalidOperationException("Cannot deactivate self,");
-
             var userStatus = await _userService.GetUserStatusAsync(trimmedUserId, ct);
             if (userStatus is null)
                 throw new NotFoundException("User not found.");
 
-            if (!userStatus.IsActive)
-                throw new InvalidOperationException("User is already inactive.");
+            if (userStatus.IsActive)
+                throw new InvalidOperationException("User is already active.");
 
-            await _userService.DeactivateUserAsync(trimmedUserId, ct);
+            await _userService.ReactivateUserAsync(trimmedUserId, ct);
         }
     }
 }
