@@ -46,14 +46,13 @@ namespace KanbanCore.Api.Controllers
             return NoContent();
         }
 
-        [HttpPatch("{projectId:guid}/{userId}/reactivate")]
+        [HttpPatch("{projectId:guid}/reactivate")]
         public async Task<ActionResult> ReactivateProject(
             [FromRoute] Guid projectId,
-            [FromRoute] string userId,
             [FromServices] ReactivateProjectAsAdminHandler handler,
             CancellationToken ct)
         {
-            await handler.HandleAsync(projectId, userId, ct);
+            await handler.HandleAsync(projectId, ct);
             return NoContent();
         }
     }

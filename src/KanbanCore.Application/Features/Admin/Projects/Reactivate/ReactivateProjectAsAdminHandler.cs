@@ -17,16 +17,12 @@ namespace KanbanCore.Application.Features.Admin.Projects.Reactivate
             _projectRepository = projectRepository;
         }
 
-        public async Task HandleAsync(Guid projectId, string userId, CancellationToken ct)
+        public async Task HandleAsync(Guid projectId, CancellationToken ct)
         {
             var requestor = _currentUser.UserId;
-            var trimmedUserId = userId.Trim();
 
             if (projectId == Guid.Empty)
                 throw new ArgumentException("Project ID is required.", nameof(projectId));
-
-            if (string.IsNullOrWhiteSpace(trimmedUserId))
-                throw new ArgumentException("User ID is required.", nameof(trimmedUserId));
 
             if (!await _userService.IsActiveUserAsync(requestor, ct) ||
                 !await _userService.IsAdminAsync(requestor, ct))
