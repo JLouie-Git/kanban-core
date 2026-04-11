@@ -1,7 +1,6 @@
 ﻿using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Persistence;
-using KanbanCore.Domain.Constants;
 
 namespace KanbanCore.Application.Features.Admin.Projects.Transfer
 {
@@ -40,7 +39,7 @@ namespace KanbanCore.Application.Features.Admin.Projects.Transfer
             if (!project.IsActive)
                 throw new ConflictException("Project is inactive.");
 
-            project.ChangeMemberRole(trimmedUserId, ProjectRoles.Owner);
+            project.TransferOwnership(trimmedUserId);
             await _projectRepository.SaveChangesAsync(ct);
         }
     }

@@ -371,6 +371,39 @@ namespace KanbanCore.Tests.Domain
         }
 
         [Fact]
+        public void ChangeMemberRole_ShouldThrow_WhenAssigningOwnerRole()
+        {
+            var project = CreateValidProject();
+            var newOwnerId = "NewOwner";
+            project.AddMember(newOwnerId);
+
+            var act = () => project.ChangeMemberRole(newOwnerId, ProjectRoles.Owner);
+
+            act.Should()
+                .Throw<InvalidOperationException>()
+                .WithMessage("*TransferOwnership*");
+        }
+
+        [Fact]
+        public void TransferOwnership_ShouldPromoteNewOwner_AndDemotePreviousOwner()
+        {
+            var project = CreateValidProject();
+            var newOwnerId = "NewOwner";
+
+            project.AddMember(newOwnerId);
+
+            project.TransferOwnership(newOwnerId);
+
+            var previousOwner = project.Members.First(m => m.UserId == _ownerId);
+            var newOwner = project.Members.First(m => m.UserId == newOwnerId);
+
+            project.OwnerUserId.Should().Be(newOwnerId);
+            newOwner.ProjectRole.Should().Be(ProjectRoles.Owner);
+            previousOwner.ProjectRole.Should().Be(ProjectRoles.Admin);
+            project.Members.Count(m => m.ProjectRole == ProjectRoles.Owner).Should().Be(1);
+        }
+
+        [Fact]
         public void RemoveMember_ShouldRemoveMember_WithoutTouchingUpdatedAt()
         {
             var project = CreateValidProject();
