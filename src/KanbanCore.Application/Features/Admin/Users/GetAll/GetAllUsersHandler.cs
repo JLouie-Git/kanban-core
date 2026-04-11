@@ -2,7 +2,6 @@
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Common.Validations;
-using KanbanCore.Application.Features.Admin.Common;
 
 namespace KanbanCore.Application.Features.Admin.Users.GetAll
 {

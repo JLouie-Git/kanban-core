@@ -1,10 +1,8 @@
 ﻿using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.ProjectMembers.GetMembers;
 using KanbanCore.Application.Persistence;
-using KanbanCore.Infrastructure.Identity.Constants;
 using KanbanCore.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
-using System.Runtime.CompilerServices;
 
 namespace KanbanCore.Infrastructure.Repositories
 {

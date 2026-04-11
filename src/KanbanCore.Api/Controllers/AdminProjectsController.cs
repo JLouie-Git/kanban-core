@@ -1,7 +1,6 @@
 ﻿using KanbanCore.Application.Common.Pagination;
-using KanbanCore.Application.Features.Admin.Common;
 using KanbanCore.Application.Features.Admin.Projects.GetAll;
-using KanbanCore.Application.Features.Admin.Projects.GetMembers;
+using KanbanCore.Application.Features.ProjectMembers.GetMembers;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -23,12 +22,14 @@ namespace KanbanCore.Api.Controllers
         }
 
         [HttpGet("{projectId:guid}/members")]
-        public async Task<ActionResult<PagedResponse<UserDetailsDto>>> GetProjectMembers(
+        public async Task<ActionResult<PagedResponse<ProjectMemberDto>>> GetProjectMembers(
+            Guid projectId,
             [FromQuery] PaginationRequest paginationRequest,
-            [FromServices] GetProjectMembersHandler handler,
+            [FromServices] Application.Features.Admin.Projects.GetMembers.GetProjectMembersHandler handler,
             CancellationToken ct)
         {
-            throw new NotImplementedException();
+            var result = await handler.HandleAsync(projectId, paginationRequest, ct);
+            return Ok(result);
         }
     }
 }
