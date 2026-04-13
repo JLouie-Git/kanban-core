@@ -1,5 +1,6 @@
 ﻿using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
+using KanbanCore.Application.Persistence;
 
 namespace KanbanCore.Application.Features.Admin.Users.Deactivate
 {
@@ -7,11 +8,16 @@ namespace KanbanCore.Application.Features.Admin.Users.Deactivate
     {
         private readonly ICurrentUser _currentUser;
         private readonly IUserService _userService;
+        private readonly IProjectRepository _projectRepository;
 
-        public DeactivateUserHandler(ICurrentUser currentUser, IUserService userService)
+        public DeactivateUserHandler(
+            ICurrentUser currentUser,
+            IUserService userService,
+            IProjectRepository projectRepository)
         {
             _currentUser = currentUser;
             _userService = userService;
+            _projectRepository = projectRepository;
         }
 
         public async Task HandleAsync(string userId, CancellationToken ct)
@@ -35,6 +41,14 @@ namespace KanbanCore.Application.Features.Admin.Users.Deactivate
 
             if (!userStatus.IsActive)
                 throw new InvalidOperationException("User is already inactive.");
+
+            var activeOwnedProjectNames = await _projectRepository.GetActiveProjectNamesOwnedByUserAsync(trimmedUserId, ct);
+            if (activeOwnedProjectNames.Count > 0)
+            {
+                var projectNames = string.Join(", ", activeOwnedProjectNames);
+                throw new ConflictException(
+                    $"Cannot deactivate user because they own active projects. Transfer ownership first for: {projectNames}.");
+            }
 
             await _userService.DeactivateUserAsync(trimmedUserId, ct);
         }

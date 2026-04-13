@@ -46,7 +46,7 @@ namespace KanbanCore.Infrastructure.Repositories
             }
         }
 
-        public async Task<List<Project>> GetMyProjectOverviewsAsync(string userId, CancellationToken ct)
+        public async Task<IReadOnlyList<Project>> GetMyProjectOverviewsAsync(string userId, CancellationToken ct)
         {
             // Owned OR a member
             return await _kanbanDbContext.Projects
@@ -194,6 +194,16 @@ namespace KanbanCore.Infrastructure.Repositories
             return await _kanbanDbContext.Projects
                 .Where(p => p.Id == projectId)
                 .FirstOrDefaultAsync(ct);
+        }
+
+        public async Task<IReadOnlyList<string>> GetActiveProjectNamesOwnedByUserAsync(string userId, CancellationToken ct)
+        {
+            return await _kanbanDbContext.Projects
+                .AsNoTracking()
+                .Where(p => p.OwnerUserId == userId && p.IsActive)
+                .OrderBy(p => p.Name)
+                .Select(p => p.Name)
+                .ToListAsync(ct);
         }
     }
 }
