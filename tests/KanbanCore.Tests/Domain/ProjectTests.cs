@@ -42,9 +42,9 @@ namespace KanbanCore.Tests.Domain
         [InlineData(null)]
         [InlineData("")]
         [InlineData("   ")]
-        public void Ctor_ShouldThrow_WhenOwnerUserIdIsInvalid(string ownerUserId)
+        public void Ctor_ShouldThrow_WhenOwnerUserIdIsInvalid(string? ownerUserId)
         {
-            var act = () => new Project(_projectName, _projectDescription, ownerUserId);
+            var act = () => new Project(_projectName, _projectDescription, ownerUserId!);
 
             act.Should()
                 .Throw<ArgumentException>()
@@ -55,7 +55,7 @@ namespace KanbanCore.Tests.Domain
         [InlineData(null)]
         [InlineData("")]
         [InlineData("   ")]
-        public void Ctor_ShouldThrow_WhenNameIsInvalid(string name)
+        public void Ctor_ShouldThrow_WhenNameIsInvalid(string? name)
         {
             var act = () => new Project(name!, _projectDescription, _ownerId);
 
@@ -79,7 +79,7 @@ namespace KanbanCore.Tests.Domain
         [InlineData(null)]
         [InlineData("")]
         [InlineData("   ")]
-        public void Ctor_ShouldThrow_WhenDescriptionIsInvalid(string description)
+        public void Ctor_ShouldThrow_WhenDescriptionIsInvalid(string? description)
         {
             var act = () => new Project(_projectName, description!, _ownerId);
 
@@ -315,11 +315,11 @@ namespace KanbanCore.Tests.Domain
         [InlineData(null)]
         [InlineData("")]
         [InlineData("   ")]
-        public void AddMember_ShouldThrow_WhenUserIdIsNullOrEmpty(string userId)
+        public void AddMember_ShouldThrow_WhenUserIdIsNullOrEmpty(string? userId)
         {
             var project = CreateValidProject();
 
-            var act = () => project.AddMember(userId);
+            var act = () => project.AddMember(userId!);
             
             act.Should()
                 .Throw<ArgumentException>()
@@ -348,11 +348,11 @@ namespace KanbanCore.Tests.Domain
         [InlineData(null)]
         [InlineData("")]
         [InlineData("   ")]
-        public void ChangeMemberRole_ShouldThrow_WhenRoleIsNullOrEmpty(string role)
+        public void ChangeMemberRole_ShouldThrow_WhenRoleIsNullOrEmpty(string? role)
         {
             var project = CreateValidProject();
 
-            var act = () => project.ChangeMemberRole(_ownerId, role);
+            var act = () => project.ChangeMemberRole(_ownerId, role!);
 
             act.Should()
                 .Throw<ArgumentException>()
