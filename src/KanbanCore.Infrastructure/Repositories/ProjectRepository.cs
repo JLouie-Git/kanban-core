@@ -1,6 +1,7 @@
 ﻿using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Admin.Projects.GetAll;
+using KanbanCore.Application.Features.Admin.Users.Deactivate;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
 using KanbanCore.Infrastructure.Persistence;
@@ -198,13 +199,13 @@ namespace KanbanCore.Infrastructure.Repositories
                 .FirstOrDefaultAsync(ct);
         }
 
-        public async Task<IReadOnlyList<string>> GetActiveProjectNamesOwnedByUserAsync(string userId, CancellationToken ct)
+        public async Task<IReadOnlyList<ActiveOwnedProjectDto>> GetActiveProjectsOwnedByUserAsync(string userId, CancellationToken ct)
         {
             return await _kanbanDbContext.Projects
                 .AsNoTracking()
                 .Where(p => p.OwnerUserId == userId && p.IsActive)
                 .OrderBy(p => p.Name)
-                .Select(p => p.Name)
+                .Select(p => new ActiveOwnedProjectDto(p.Id, p.Name))
                 .ToListAsync(ct);
         }
     }

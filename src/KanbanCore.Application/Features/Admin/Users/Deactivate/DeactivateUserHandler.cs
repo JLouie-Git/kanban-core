@@ -42,10 +42,10 @@ namespace KanbanCore.Application.Features.Admin.Users.Deactivate
             if (!userStatus.IsActive)
                 throw new InvalidOperationException("User is already inactive.");
 
-            var activeOwnedProjectNames = await _projectRepository.GetActiveProjectNamesOwnedByUserAsync(trimmedUserId, ct);
-            if (activeOwnedProjectNames.Count > 0)
+            var activeOwnedProjects = await _projectRepository.GetActiveProjectsOwnedByUserAsync(trimmedUserId, ct);
+            if (activeOwnedProjects.Count > 0)
             {
-                var projectNames = string.Join(", ", activeOwnedProjectNames);
+                var projectNames = string.Join(", ", activeOwnedProjects.Select(p => $"{p.ProjectName} ({p.ProjectId})"));
                 throw new ConflictException(
                     $"Cannot deactivate user because they own active projects. Transfer ownership first for: {projectNames}.");
             }
