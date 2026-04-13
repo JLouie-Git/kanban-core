@@ -22,7 +22,7 @@ namespace KanbanCore.Application.Features.Projects.Deactivate
             if (projectId == Guid.Empty)
                 throw new ArgumentException("Project ID is required.", nameof(projectId));
 
-            var project = await _repository.GetByIdForOwnedProjectAsync(projectId, userId, ct);
+            var project = await _repository.GetByIdForOwnedProjectWithMembersAsync(projectId, userId, ct);
 
             if (project == null)
                 throw new NotFoundException("Project not found.");

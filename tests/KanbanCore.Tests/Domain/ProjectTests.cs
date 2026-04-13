@@ -216,6 +216,19 @@ namespace KanbanCore.Tests.Domain
         }
 
         [Fact]
+        public void Deactivate_ShouldSetAllMembersInactive()
+        {
+            var project = CreateValidProject();
+            project.AddMember("Member-1");
+            project.AddMember("Member-2");
+
+            project.Deactivate();
+
+            project.Members.Should().OnlyContain(m => !m.IsActive);
+            project.Members.Should().OnlyContain(m => m.LeftAt.HasValue);
+        }
+
+        [Fact]
         public void Deactivate_Should_BeIdempotent()
         {
             var project = CreateValidProject();
