@@ -42,9 +42,9 @@ namespace KanbanCore.Tests.Domain
         [InlineData(null)]
         [InlineData("")]
         [InlineData("   ")]
-        public void Ctor_ShouldThrow_WhenOwnerUserIdIsInvalid(string ownerUserId)
+        public void Ctor_ShouldThrow_WhenOwnerUserIdIsInvalid(string? ownerUserId)
         {
-            var act = () => new Project(_projectName, _projectDescription, ownerUserId);
+            var act = () => new Project(_projectName, _projectDescription, ownerUserId!);
 
             act.Should()
                 .Throw<ArgumentException>()
@@ -55,7 +55,7 @@ namespace KanbanCore.Tests.Domain
         [InlineData(null)]
         [InlineData("")]
         [InlineData("   ")]
-        public void Ctor_ShouldThrow_WhenNameIsInvalid(string name)
+        public void Ctor_ShouldThrow_WhenNameIsInvalid(string? name)
         {
             var act = () => new Project(name!, _projectDescription, _ownerId);
 
@@ -79,7 +79,7 @@ namespace KanbanCore.Tests.Domain
         [InlineData(null)]
         [InlineData("")]
         [InlineData("   ")]
-        public void Ctor_ShouldThrow_WhenDescriptionIsInvalid(string description)
+        public void Ctor_ShouldThrow_WhenDescriptionIsInvalid(string? description)
         {
             var act = () => new Project(_projectName, description!, _ownerId);
 
@@ -216,6 +216,22 @@ namespace KanbanCore.Tests.Domain
         }
 
         [Fact]
+        public void Deactivate_ShouldSetNonOwnerMembersInactive()
+        {
+            var project = CreateValidProject();
+            project.AddMember("Member-1");
+            project.AddMember("Member-2");
+
+            project.Deactivate();
+
+            project.Members.Where(m => m.UserId != _ownerId)
+                .Should().OnlyContain(m => !m.IsActive && m.LeftAt.HasValue);
+
+            project.Members.Single(m => m.UserId == _ownerId).IsActive.Should().BeTrue();
+            project.Members.Single(m => m.UserId == _ownerId).LeftAt.Should().BeNull();
+        }
+
+        [Fact]
         public void Deactivate_Should_BeIdempotent()
         {
             var project = CreateValidProject();
@@ -302,11 +318,11 @@ namespace KanbanCore.Tests.Domain
         [InlineData(null)]
         [InlineData("")]
         [InlineData("   ")]
-        public void AddMember_ShouldThrow_WhenUserIdIsNullOrEmpty(string userId)
+        public void AddMember_ShouldThrow_WhenUserIdIsNullOrEmpty(string? userId)
         {
             var project = CreateValidProject();
 
-            var act = () => project.AddMember(userId);
+            var act = () => project.AddMember(userId!);
             
             act.Should()
                 .Throw<ArgumentException>()
@@ -335,11 +351,11 @@ namespace KanbanCore.Tests.Domain
         [InlineData(null)]
         [InlineData("")]
         [InlineData("   ")]
-        public void ChangeMemberRole_ShouldThrow_WhenRoleIsNullOrEmpty(string role)
+        public void ChangeMemberRole_ShouldThrow_WhenRoleIsNullOrEmpty(string? role)
         {
             var project = CreateValidProject();
 
-            var act = () => project.ChangeMemberRole(_ownerId, role);
+            var act = () => project.ChangeMemberRole(_ownerId, role!);
 
             act.Should()
                 .Throw<ArgumentException>()
@@ -403,6 +419,28 @@ namespace KanbanCore.Tests.Domain
             newOwner.ProjectRole.Should().Be(ProjectRoles.Owner);
             previousOwner.ProjectRole.Should().Be(ProjectRoles.Admin);
             project.Members.Count(m => m.ProjectRole == ProjectRoles.Owner).Should().Be(1);
+        }
+
+        [Fact]
+        public void TransferOwnership_ShouldWorkAfterDeactivateAndReactivate()
+        {
+            var project = CreateValidProject();
+            var newOwnerId = "NewOwner";
+
+            project.AddMember(newOwnerId);
+            project.Deactivate();
+            project.Activate();
+            project.RejoinMember(newOwnerId);
+
+            project.TransferOwnership(newOwnerId);
+
+            var previousOwner = project.Members.First(m => m.UserId == _ownerId);
+            var newOwner = project.Members.First(m => m.UserId == newOwnerId);
+
+            project.OwnerUserId.Should().Be(newOwnerId);
+            previousOwner.IsActive.Should().BeTrue();
+            previousOwner.ProjectRole.Should().Be(ProjectRoles.Admin);
+            newOwner.ProjectRole.Should().Be(ProjectRoles.Owner);
         }
 
         [Fact]

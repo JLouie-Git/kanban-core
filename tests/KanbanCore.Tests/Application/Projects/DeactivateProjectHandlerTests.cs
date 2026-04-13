@@ -37,7 +37,7 @@ namespace KanbanCore.Tests.Application.Projects
             
             const uint version = 1;
 
-            _repository.Setup(x => x.GetByIdForOwnedProjectAsync(project.Id, _userId, It.IsAny<CancellationToken>()))
+            _repository.Setup(x => x.GetByIdForOwnedProjectWithMembersAsync(project.Id, _userId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(project);
             _repository.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()))
                 .Returns(Task.CompletedTask);
@@ -47,6 +47,7 @@ namespace KanbanCore.Tests.Application.Projects
             await _handler.HandleAsync(project.Id, version, CancellationToken.None);
 
             project.IsActive.Should().BeFalse();
+            project.Members.Single(m => m.UserId == _userId).IsActive.Should().BeTrue();
 
             project.DeactivatedAt.Should().NotBeNull();
             project.DeactivatedAt.Should().BeOnOrAfter(deactivatedAt ?? DateTime.MinValue);
@@ -63,7 +64,7 @@ namespace KanbanCore.Tests.Application.Projects
             var projectId = Guid.NewGuid();
             const uint version = 1;
 
-            _repository.Setup(x => x.GetByIdForOwnedProjectAsync(projectId, _userId, It.IsAny<CancellationToken>()))
+            _repository.Setup(x => x.GetByIdForOwnedProjectWithMembersAsync(projectId, _userId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync((Project?)null);
 
             Func<Task> act = () => _handler.HandleAsync(projectId, version, CancellationToken.None);

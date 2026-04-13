@@ -29,7 +29,7 @@ namespace KanbanCore.Tests.Infrastructure.Identity
         [InlineData(null)]
         [InlineData("")]
         [InlineData("   ")]
-        public void SetDisplayName_ShouldThrow_WhenDisplayNameIsInvalid(string displayName)
+        public void SetDisplayName_ShouldThrow_WhenDisplayNameIsInvalid(string? displayName)
         {
             var user = CreateValidUser();
 
