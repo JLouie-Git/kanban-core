@@ -151,7 +151,8 @@ namespace KanbanCore.Infrastructure.Repositories
                     u.Id,
                     u.Email,
                     u.UserName,
-                    u.DisplayName
+                    u.DisplayName,
+                    u.IsActive
                 })
                 .ToDictionaryAsync(u => u.Id, ct);
 
@@ -167,7 +168,8 @@ namespace KanbanCore.Infrastructure.Repositories
                         OwnerEmail: owner?.Email,
                         OwnerUserName: owner?.UserName,
                         OwnerDisplayName: owner?.DisplayName,
-                        IsActive: p.IsActive
+                        IsActive: p.IsActive,
+                        OwnerIsActive: owner?.IsActive
                     );
                 })
                 .ToList();
