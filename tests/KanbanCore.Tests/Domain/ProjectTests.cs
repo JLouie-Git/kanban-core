@@ -460,6 +460,22 @@ namespace KanbanCore.Tests.Domain
         }
 
         [Fact]
+        public void TransferOwnership_ShouldThrow_WhenTargetMemberIsInactive()
+        {
+            var project = CreateValidProject();
+            var newOwnerId = "NewOwner";
+
+            project.AddMember(newOwnerId);
+            project.Members.Single(m => m.UserId == newOwnerId).Leave();
+
+            var act = () => project.TransferOwnership(newOwnerId);
+
+            act.Should()
+                .Throw<InvalidOperationException>()
+                .WithMessage("Cannot transfer ownership to an inactive member.");
+        }
+
+        [Fact]
         public void TransferOwnershipAsAdmin_ShouldTransfer_WhenCurrentOwnerMembershipIsInactive()
         {
             var project = CreateValidProject();
@@ -476,6 +492,27 @@ namespace KanbanCore.Tests.Domain
             project.OwnerUserId.Should().Be(newOwnerId);
             previousOwner.IsActive.Should().BeFalse();
             previousOwner.ProjectRole.Should().Be(ProjectRoles.Member);
+            newOwner.ProjectRole.Should().Be(ProjectRoles.Owner);
+        }
+
+        [Fact]
+        public void TransferOwnershipAsAdmin_ShouldReactivateTargetMember_WhenTargetMembershipIsInactive()
+        {
+            var project = CreateValidProject();
+            var newOwnerId = "NewOwner";
+
+            project.AddMember(newOwnerId);
+            project.Members.Single(m => m.UserId == newOwnerId).Leave();
+
+            project.TransferOwnershipAsAdmin(newOwnerId);
+
+            var previousOwner = project.Members.First(m => m.UserId == _ownerId);
+            var newOwner = project.Members.First(m => m.UserId == newOwnerId);
+
+            project.OwnerUserId.Should().Be(newOwnerId);
+            previousOwner.ProjectRole.Should().Be(ProjectRoles.Member);
+            newOwner.IsActive.Should().BeTrue();
+            newOwner.LeftAt.Should().BeNull();
             newOwner.ProjectRole.Should().Be(ProjectRoles.Owner);
         }
 

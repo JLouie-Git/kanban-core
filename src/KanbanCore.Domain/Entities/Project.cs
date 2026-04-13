@@ -141,18 +141,32 @@ namespace KanbanCore.Domain.Entities
 
         public void TransferOwnership(string targetUserId)
         {
-            var (newOwner, ownersToDemote) = PrepareOwnershipTransfer(targetUserId);
+            var (newOwner, ownersToDemote) = PrepareOwnershipTransfer(
+                targetUserId,
+                allowInactiveTargetMember: false);
 
             EnsureOwnerMembershipsCanBeDemoted(ownersToDemote);
 
-            ApplyOwnershipTransfer(targetUserId, newOwner, ownersToDemote, allowInactiveOwnerDemotion: false);
+            ApplyOwnershipTransfer(
+                targetUserId,
+                newOwner,
+                ownersToDemote,
+                allowInactiveOwnerDemotion: false,
+                reactivateInactiveTargetMember: false);
         }
 
         public void TransferOwnershipAsAdmin(string targetUserId)
         {
-            var (newOwner, ownersToDemote) = PrepareOwnershipTransfer(targetUserId);
+            var (newOwner, ownersToDemote) = PrepareOwnershipTransfer(
+                targetUserId,
+                allowInactiveTargetMember: true);
 
-            ApplyOwnershipTransfer(targetUserId, newOwner, ownersToDemote, allowInactiveOwnerDemotion: true);
+            ApplyOwnershipTransfer(
+                targetUserId,
+                newOwner,
+                ownersToDemote,
+                allowInactiveOwnerDemotion: true,
+                reactivateInactiveTargetMember: true);
         }
 
         public void RemoveMember(string targetUserId)
@@ -196,7 +210,9 @@ namespace KanbanCore.Domain.Entities
                 throw new InvalidOperationException("Project is inactive.");
         }
 
-        private (ProjectMember NewOwner, List<ProjectMember> OwnersToDemote) PrepareOwnershipTransfer(string targetUserId)
+        private (ProjectMember NewOwner, List<ProjectMember> OwnersToDemote) PrepareOwnershipTransfer(
+            string targetUserId,
+            bool allowInactiveTargetMember)
         {
             DomainGuard.AgainstNullOrWhiteSpace(targetUserId, nameof(targetUserId), "Target user ID is required.");
 
@@ -205,7 +221,7 @@ namespace KanbanCore.Domain.Entities
 
             var newOwner = GetRequiredMember(targetUserId, "Member not found in this project.");
 
-            if (!newOwner.IsActive)
+            if (!allowInactiveTargetMember && !newOwner.IsActive)
                 throw new InvalidOperationException("Cannot transfer ownership to an inactive member.");
 
             var ownersToDemote = Members
@@ -230,7 +246,8 @@ namespace KanbanCore.Domain.Entities
             string targetUserId,
             ProjectMember newOwner,
             IReadOnlyCollection<ProjectMember> ownersToDemote,
-            bool allowInactiveOwnerDemotion)
+            bool allowInactiveOwnerDemotion,
+            bool reactivateInactiveTargetMember)
         {
             OwnerUserId = targetUserId;
 
@@ -241,6 +258,9 @@ namespace KanbanCore.Domain.Entities
                 else
                     owner.ChangeRole(ProjectRoles.Member);
             }
+
+            if (reactivateInactiveTargetMember && !newOwner.IsActive)
+                newOwner.Rejoin();
 
             newOwner.ChangeRole(ProjectRoles.Owner);
             Touch();
