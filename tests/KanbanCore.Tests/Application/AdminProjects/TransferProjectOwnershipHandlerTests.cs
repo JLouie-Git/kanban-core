@@ -78,6 +78,26 @@ namespace KanbanCore.Tests.Application.AdminProjects
         }
 
         [Fact]
+        public async Task HandleAsync_ShouldTransferOwnership_WhenCurrentOwnerUserIsInactive()
+        {
+            var project = CreateProjectWithTargetMember();
+            _projectRepository.Setup(x => x.GetProjectWithMembersAsync(project.Id, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(project);
+            _userService.Setup(x => x.GetUserStatusAsync(TargetUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ExistingUserStatusDto(TargetUserId, true, false));
+            _userService.Setup(x => x.GetUserStatusAsync(OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ExistingUserStatusDto(OwnerId, false, false));
+
+            await _handler.HandleAsync(project.Id, TargetUserId, CancellationToken.None);
+
+            project.OwnerUserId.Should().Be(TargetUserId);
+            project.Members.Single(m => m.UserId == OwnerId).ProjectRole.Should().Be(ProjectRoles.Member);
+            project.Members.Single(m => m.UserId == TargetUserId).ProjectRole.Should().Be(ProjectRoles.Owner);
+            _userService.Verify(x => x.GetUserStatusAsync(OwnerId, It.IsAny<CancellationToken>()), Times.Never);
+            _projectRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Fact]
         public async Task HandleAsync_ShouldTransferOwnership_AndReactivateTargetMember_WhenTargetMembershipIsInactive()
         {
             var project = CreateProjectWithTargetMember();
