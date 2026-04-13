@@ -1,6 +1,7 @@
 ﻿using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Admin.Projects.GetAll;
+using KanbanCore.Application.Features.Admin.Users.Deactivate;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
 using KanbanCore.Infrastructure.Persistence;
@@ -46,7 +47,7 @@ namespace KanbanCore.Infrastructure.Repositories
             }
         }
 
-        public async Task<List<Project>> GetMyProjectOverviewsAsync(string userId, CancellationToken ct)
+        public async Task<IReadOnlyList<Project>> GetMyProjectOverviewsAsync(string userId, CancellationToken ct)
         {
             // Owned OR a member
             return await _kanbanDbContext.Projects
@@ -151,7 +152,8 @@ namespace KanbanCore.Infrastructure.Repositories
                     u.Id,
                     u.Email,
                     u.UserName,
-                    u.DisplayName
+                    u.DisplayName,
+                    u.IsActive
                 })
                 .ToDictionaryAsync(u => u.Id, ct);
 
@@ -167,7 +169,8 @@ namespace KanbanCore.Infrastructure.Repositories
                         OwnerEmail: owner?.Email,
                         OwnerUserName: owner?.UserName,
                         OwnerDisplayName: owner?.DisplayName,
-                        IsActive: p.IsActive
+                        IsActive: p.IsActive,
+                        OwnerIsActive: owner?.IsActive
                     );
                 })
                 .ToList();
@@ -194,6 +197,16 @@ namespace KanbanCore.Infrastructure.Repositories
             return await _kanbanDbContext.Projects
                 .Where(p => p.Id == projectId)
                 .FirstOrDefaultAsync(ct);
+        }
+
+        public async Task<IReadOnlyList<ActiveOwnedProjectDto>> GetActiveProjectsOwnedByUserAsync(string userId, CancellationToken ct)
+        {
+            return await _kanbanDbContext.Projects
+                .AsNoTracking()
+                .Where(p => p.OwnerUserId == userId && p.IsActive)
+                .OrderBy(p => p.Name)
+                .Select(p => new ActiveOwnedProjectDto(p.Id, p.Name))
+                .ToListAsync(ct);
         }
     }
 }

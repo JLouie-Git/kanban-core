@@ -38,7 +38,7 @@ namespace KanbanCore.Tests.Application.AdminProjects
             var response = new PagedResponse<ProjectDetailsDto>(
                 new List<ProjectDetailsDto>
                 {
-                    new(Guid.NewGuid(), "Project", "owner-user", "owner@test.com", "owner", "Owner User", true)
+                    new(Guid.NewGuid(), "Project", "owner-user", "owner@test.com", "owner", "Owner User", true, true)
                 },
                 request.Page,
                 request.PageSize,

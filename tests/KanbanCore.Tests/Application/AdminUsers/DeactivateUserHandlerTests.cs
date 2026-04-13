@@ -3,6 +3,7 @@ using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.Admin.Users.Deactivate;
 using KanbanCore.Application.Features.ProjectMembers.Common;
+using KanbanCore.Application.Persistence;
 using Moq;
 
 namespace KanbanCore.Tests.Application.AdminUsers
@@ -14,16 +15,25 @@ namespace KanbanCore.Tests.Application.AdminUsers
 
         private readonly Mock<ICurrentUser> _currentUser;
         private readonly Mock<IUserService> _userService;
+        private readonly Mock<IProjectRepository> _projectRepository;
         private readonly DeactivateUserHandler _handler;
 
         public DeactivateUserHandlerTests()
         {
             _currentUser = new Mock<ICurrentUser>();
             _userService = new Mock<IUserService>();
+            _projectRepository = new Mock<IProjectRepository>();
 
             _currentUser.Setup(x => x.UserId).Returns(AdminUserId);
+            _projectRepository.Setup(x => x.GetActiveProjectsOwnedByUserAsync(
+                    It.IsAny<string>(),
+                    It.IsAny<CancellationToken>()))
+                .ReturnsAsync(Array.Empty<ActiveOwnedProjectDto>());
 
-            _handler = new DeactivateUserHandler(_currentUser.Object, _userService.Object);
+            _handler = new DeactivateUserHandler(
+                _currentUser.Object,
+                _userService.Object,
+                _projectRepository.Object);
         }
 
         [Fact]
@@ -41,6 +51,27 @@ namespace KanbanCore.Tests.Application.AdminUsers
             await _handler.HandleAsync(TargetUserId, CancellationToken.None);
 
             _userService.Verify(x => x.DeactivateUserAsync(TargetUserId, It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Fact]
+        public async Task HandleAsync_ShouldThrowConflict_WhenTargetOwnsActiveProjects()
+        {
+            _userService.Setup(x => x.IsActiveUserAsync(AdminUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
+            _userService.Setup(x => x.IsAdminAsync(AdminUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
+            _userService.Setup(x => x.GetUserStatusAsync(TargetUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ExistingUserStatusDto(TargetUserId, true, false));
+            var projectId = Guid.NewGuid();
+            _projectRepository.Setup(x => x.GetActiveProjectsOwnedByUserAsync(TargetUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new[] { new ActiveOwnedProjectDto(projectId, "Owned Active Project") });
+
+            var act = () => _handler.HandleAsync(TargetUserId, CancellationToken.None);
+
+            await act.Should().ThrowAsync<ConflictException>()
+                .WithMessage($"*Transfer ownership first*Owned Active Project*{projectId}*");
+
+            _userService.Verify(x => x.DeactivateUserAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
         }
 
         [Fact]

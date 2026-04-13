@@ -49,7 +49,7 @@ namespace KanbanCore.Application.Features.Admin.Projects.Transfer
             if (targetUserStatus.IsAdmin)
                 throw new InvalidOperationException("Admin users cannot own projects.");
 
-            project.TransferOwnership(trimmedUserId);
+            project.TransferOwnershipAsAdmin(trimmedUserId);
             await _projectRepository.SaveChangesAsync(ct);
         }
     }

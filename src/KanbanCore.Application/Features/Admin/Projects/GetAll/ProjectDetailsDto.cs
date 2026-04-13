@@ -7,6 +7,7 @@
         string? OwnerEmail,
         string? OwnerUserName,
         string? OwnerDisplayName,
-        bool IsActive
+        bool IsActive,
+        bool? OwnerIsActive
     );
 }

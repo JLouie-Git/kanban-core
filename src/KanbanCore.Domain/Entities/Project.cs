@@ -1,5 +1,7 @@
 ﻿using KanbanCore.Domain.Constants;
 
+using KanbanCore.Domain.Common;
+
 namespace KanbanCore.Domain.Entities
 {
     public class Project
@@ -28,8 +30,7 @@ namespace KanbanCore.Domain.Entities
             ValidateProjectName(name);
             ValidateProjectDescription(description);
 
-            if (string.IsNullOrWhiteSpace(ownerUserId))
-                throw new ArgumentException("Project owner ID is required.", nameof(ownerUserId));
+            DomainGuard.AgainstNullOrWhiteSpace(ownerUserId, nameof(ownerUserId), "Project owner ID is required.");
 
             ValidateDates(startDate, endDate);
 
@@ -103,8 +104,7 @@ namespace KanbanCore.Domain.Entities
 
         public void AddMember(string userId)
         {
-            if (string.IsNullOrWhiteSpace(userId))
-                throw new ArgumentException("User ID is required.", nameof(userId));
+            DomainGuard.AgainstNullOrWhiteSpace(userId, nameof(userId), "User ID is required.");
 
             var existing = Members.FirstOrDefault(m => m.UserId == userId);
             if (existing is null)
@@ -122,17 +122,12 @@ namespace KanbanCore.Domain.Entities
 
         public void ChangeMemberRole(string targetUserId, string newRole)
         {
-            if (string.IsNullOrWhiteSpace(targetUserId))
-                throw new ArgumentException("Target user ID is required.", nameof(targetUserId));
-
-            if (string.IsNullOrWhiteSpace(newRole))
-                throw new ArgumentException("Role is required.", nameof(newRole));
+            DomainGuard.AgainstNullOrWhiteSpace(targetUserId, nameof(targetUserId), "Target user ID is required.");
+            DomainGuard.AgainstNullOrWhiteSpace(newRole, nameof(newRole), "Role is required.");
 
             var normalizedRole = newRole.Trim();
 
-            var member = Members.FirstOrDefault(m => m.UserId == targetUserId);
-            if (member is null)
-                throw new InvalidOperationException("Member not found in this project.");
+            var member = GetRequiredMember(targetUserId, "Member not found in this project.");
 
             // disallow changing owner role if self is the owner.
             if (targetUserId == OwnerUserId)
@@ -146,53 +141,42 @@ namespace KanbanCore.Domain.Entities
 
         public void TransferOwnership(string targetUserId)
         {
-            if (string.IsNullOrWhiteSpace(targetUserId))
-                throw new ArgumentException("Target user ID is required.", nameof(targetUserId));
+            var (newOwner, ownersToDemote) = PrepareOwnershipTransfer(
+                targetUserId,
+                allowInactiveTargetMember: false);
 
-            if (targetUserId == OwnerUserId)
-                throw new InvalidOperationException("Target user is already the project owner.");
+            EnsureOwnerMembershipsCanBeDemoted(ownersToDemote);
 
-            var currentOwnerId = OwnerUserId;
-            var currentOwner = Members.FirstOrDefault(m => m.UserId == currentOwnerId);
-            var newOwner = Members.FirstOrDefault(m => m.UserId == targetUserId);
+            ApplyOwnershipTransfer(
+                targetUserId,
+                newOwner,
+                ownersToDemote,
+                allowInactiveOwnerDemotion: false,
+                reactivateInactiveTargetMember: false);
+        }
 
-            if (newOwner is null)
-                throw new InvalidOperationException("Member not found in this project.");
+        public void TransferOwnershipAsAdmin(string targetUserId)
+        {
+            var (newOwner, ownersToDemote) = PrepareOwnershipTransfer(
+                targetUserId,
+                allowInactiveTargetMember: true);
 
-            if (!newOwner.IsActive)
-                throw new InvalidOperationException("Cannot transfer ownership to an inactive member.");
-
-            if (currentOwner is not null && !currentOwner.IsActive)
-                throw new InvalidOperationException("Cannot transfer ownership from an inactive owner.");
-
-            var ownersToDemote = Members
-                .Where(m =>
-                    m.UserId != targetUserId &&
-                    string.Equals(m.ProjectRole, ProjectRoles.Owner, StringComparison.OrdinalIgnoreCase))
-                .ToList();
-
-            if (ownersToDemote.Any(m => !m.IsActive))
-                throw new InvalidOperationException("Cannot transfer ownership while an inactive member has the owner role.");
-
-            OwnerUserId = targetUserId;
-            foreach (var owner in ownersToDemote)
-                owner.ChangeRole(ProjectRoles.Admin);
-
-            newOwner.ChangeRole(ProjectRoles.Owner);
-            Touch();
+            ApplyOwnershipTransfer(
+                targetUserId,
+                newOwner,
+                ownersToDemote,
+                allowInactiveOwnerDemotion: true,
+                reactivateInactiveTargetMember: true);
         }
 
         public void RemoveMember(string targetUserId)
         {
-            if (string.IsNullOrWhiteSpace(targetUserId))
-                throw new ArgumentException("Target user ID is required.", nameof(targetUserId));
+            DomainGuard.AgainstNullOrWhiteSpace(targetUserId, nameof(targetUserId), "Target user ID is required.");
 
             if (targetUserId == OwnerUserId)
                 throw new InvalidOperationException("Cannot remove the project owner.");
 
-            var member = Members.FirstOrDefault(m => m.UserId == targetUserId);
-            if (member is null)
-                throw new InvalidOperationException("User is not a member of this project.");
+            var member = GetRequiredMember(targetUserId, "User is not a member of this project.");
 
             if (!member.IsActive)
                 return;
@@ -202,15 +186,12 @@ namespace KanbanCore.Domain.Entities
 
         public void RejoinMember(string targetUserId)
         {
-            if (string.IsNullOrWhiteSpace(targetUserId))
-                throw new ArgumentException("Target user ID is required.", nameof(targetUserId));
+            DomainGuard.AgainstNullOrWhiteSpace(targetUserId, nameof(targetUserId), "Target user ID is required.");
 
             if (targetUserId == OwnerUserId)
                 throw new InvalidOperationException("Owner cannot be rejoined as a member.");
 
-            var member = Members.FirstOrDefault(m => m.UserId == targetUserId);
-            if (member is null)
-                throw new InvalidOperationException("User is not a member of this project.");
+            var member = GetRequiredMember(targetUserId, "User is not a member of this project.");
 
             if (member.IsActive)
                 throw new InvalidOperationException("User is already an active member.");
@@ -227,6 +208,68 @@ namespace KanbanCore.Domain.Entities
         {
             if (!IsActive)
                 throw new InvalidOperationException("Project is inactive.");
+        }
+
+        private (ProjectMember NewOwner, List<ProjectMember> OwnersToDemote) PrepareOwnershipTransfer(
+            string targetUserId,
+            bool allowInactiveTargetMember)
+        {
+            DomainGuard.AgainstNullOrWhiteSpace(targetUserId, nameof(targetUserId), "Target user ID is required.");
+
+            if (targetUserId == OwnerUserId)
+                throw new InvalidOperationException("Target user is already the project owner.");
+
+            var newOwner = GetRequiredMember(targetUserId, "Member not found in this project.");
+
+            if (!allowInactiveTargetMember && !newOwner.IsActive)
+                throw new InvalidOperationException("Cannot transfer ownership to an inactive member.");
+
+            var ownersToDemote = Members
+                .Where(m =>
+                    m.UserId != targetUserId &&
+                    string.Equals(m.ProjectRole, ProjectRoles.Owner, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+
+            return (newOwner, ownersToDemote);
+        }
+
+        private void EnsureOwnerMembershipsCanBeDemoted(IReadOnlyCollection<ProjectMember> ownersToDemote)
+        {
+            if (ownersToDemote.Any(m => m.UserId == OwnerUserId && !m.IsActive))
+                throw new InvalidOperationException("Cannot transfer ownership from an inactive owner.");
+
+            if (ownersToDemote.Any(m => !m.IsActive))
+                throw new InvalidOperationException("Cannot transfer ownership while an inactive member has the owner role.");
+        }
+
+        private void ApplyOwnershipTransfer(
+            string targetUserId,
+            ProjectMember newOwner,
+            IReadOnlyCollection<ProjectMember> ownersToDemote,
+            bool allowInactiveOwnerDemotion,
+            bool reactivateInactiveTargetMember)
+        {
+            OwnerUserId = targetUserId;
+
+            foreach (var owner in ownersToDemote)
+            {
+                if (allowInactiveOwnerDemotion)
+                    owner.ChangeRoleForAdminRecovery(ProjectRoles.Member);
+                else
+                    owner.ChangeRole(ProjectRoles.Member);
+            }
+
+            if (reactivateInactiveTargetMember && !newOwner.IsActive)
+                newOwner.Rejoin();
+
+            newOwner.ChangeRole(ProjectRoles.Owner);
+            Touch();
+        }
+
+        private ProjectMember GetRequiredMember(string userId, string notFoundMessage)
+        {
+            return Members.FirstOrDefault(m => m.UserId == userId)
+                ?? throw new InvalidOperationException(notFoundMessage);
         }
 
         private void ValidateDates(DateTime? startDate, DateTime? endDate)
@@ -247,8 +290,7 @@ namespace KanbanCore.Domain.Entities
 
         private void ValidateProjectName(string name)
         {
-            if (string.IsNullOrWhiteSpace(name))
-                throw new ArgumentException("Project name is required.");
+            DomainGuard.AgainstNullOrWhiteSpace(name, nameof(name), "Project name is required.");
 
             if (name.Length > ProjectConstants.NameMaxLength)
                 throw new ArgumentException($"Project name must be at most {ProjectConstants.NameMaxLength} characters.");
@@ -256,8 +298,7 @@ namespace KanbanCore.Domain.Entities
 
         private void ValidateProjectDescription(string description)
         {
-            if (string.IsNullOrWhiteSpace(description))
-                throw new ArgumentException("Project description is required.");
+            DomainGuard.AgainstNullOrWhiteSpace(description, nameof(description), "Project description is required.");
 
             if (description.Length > ProjectConstants.DescriptionMaxLength)
                 throw new ArgumentException($"Project description must be at most {ProjectConstants.DescriptionMaxLength} characters.");

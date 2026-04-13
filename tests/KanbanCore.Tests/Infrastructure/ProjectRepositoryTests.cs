@@ -1,6 +1,7 @@
 ﻿using FluentAssertions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Domain.Entities;
+using KanbanCore.Infrastructure.Identity;
 using KanbanCore.Infrastructure.Persistence;
 using KanbanCore.Infrastructure.Repositories;
 using KanbanCore.Tests.Common;
@@ -229,6 +230,38 @@ namespace KanbanCore.Tests.Infrastructure
 
             var original = ctx.Entry(p1).Property(p => p.Version).OriginalValue;
             original.Should().Be(expectedVersion);
+        }
+
+        [Fact]
+        public async Task GetAllProjectsAsync_ShouldIncludeOwnerActiveStatus()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            var owner = new ApplicationUser
+            {
+                Id = _ownerId,
+                UserName = "owner",
+                Email = "owner@test.com"
+            };
+            owner.SetDisplayName("Owner User");
+            owner.Deactivate();
+
+            var project = new Project("Test Project", "Description", _ownerId);
+
+            _appDbContext.Users.Add(owner);
+            ctx.Projects.Add(project);
+            await _appDbContext.SaveChangesAsync();
+            await ctx.SaveChangesAsync();
+
+            var repo = new ProjectRepository(ctx, _appDbContext);
+
+            var result = await repo.GetAllProjectsAsync(1, 10, CancellationToken.None);
+
+            var item = result.Items.Should().ContainSingle().Subject;
+            item.OwnerIsActive.Should().BeFalse();
+            item.OwnerEmail.Should().Be("owner@test.com");
+            item.OwnerDisplayName.Should().Be("Owner User");
         }
 
         [Fact]

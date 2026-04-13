@@ -2,6 +2,7 @@ using FluentAssertions;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.Admin.Projects.Reactivate;
+using KanbanCore.Application.Features.ProjectMembers.Common;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
 using Moq;
@@ -50,6 +51,28 @@ namespace KanbanCore.Tests.Application.AdminProjects
             project.IsActive.Should().BeTrue();
             project.DeactivatedAt.Should().BeNull();
             _projectRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Fact]
+        public async Task HandleAsync_ShouldReactivateProject_WhenOwnerIsInactive()
+        {
+            var project = new Project("Project", "Description", OwnerId);
+            project.Deactivate();
+
+            _userService.Setup(x => x.IsActiveUserAsync(AdminUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
+            _userService.Setup(x => x.IsAdminAsync(AdminUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
+            _userService.Setup(x => x.GetUserStatusAsync(OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ExistingUserStatusDto(OwnerId, false, false));
+            _projectRepository.Setup(x => x.GetProjectOverviewAsync(project.Id, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(project);
+
+            await _handler.HandleAsync(project.Id, CancellationToken.None);
+
+            project.IsActive.Should().BeTrue();
+            _projectRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+            _userService.Verify(x => x.GetUserStatusAsync(OwnerId, It.IsAny<CancellationToken>()), Times.Never);
         }
 
         [Fact]

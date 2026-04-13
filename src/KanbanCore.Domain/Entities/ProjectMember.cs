@@ -1,5 +1,7 @@
 ﻿namespace KanbanCore.Domain.Entities
 {
+    using KanbanCore.Domain.Common;
+
     public class ProjectMember
     {
         public Guid ProjectId { get; private set; }
@@ -16,14 +18,10 @@
 
         public ProjectMember(Guid projectId, string userId, string projectRole)
         {
-            if (projectId == Guid.Empty)
-                throw new ArgumentException("Project ID is required.", nameof(projectId));
+            DomainGuard.AgainstEmptyGuid(projectId, nameof(projectId), "Project ID is required.");
 
-            if (string.IsNullOrWhiteSpace(userId))
-                throw new ArgumentException("User ID is required.", nameof(userId));
-
-            if (string.IsNullOrWhiteSpace(projectRole))
-                throw new ArgumentException("Project Role is required.", nameof(projectRole));
+            DomainGuard.AgainstNullOrWhiteSpace(userId, nameof(userId), "User ID is required.");
+            DomainGuard.AgainstNullOrWhiteSpace(projectRole, nameof(projectRole), "Project Role is required.");
 
             ProjectId = projectId;
             UserId = userId;
@@ -39,8 +37,17 @@
             if (!IsActive)
                 throw new InvalidOperationException("Cannot change role of inactive member.");
 
-            if (string.IsNullOrWhiteSpace(newRole))
-                throw new ArgumentException("Project Role is required.", nameof(newRole));
+            SetRole(newRole);
+        }
+
+        internal void ChangeRoleForAdminRecovery(string newRole)
+        {
+            SetRole(newRole);
+        }
+
+        private void SetRole(string newRole)
+        {
+            DomainGuard.AgainstNullOrWhiteSpace(newRole, nameof(newRole), "Project Role is required.");
 
             ProjectRole = newRole.Trim();
         }

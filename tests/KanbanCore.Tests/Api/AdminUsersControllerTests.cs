@@ -6,6 +6,7 @@ using KanbanCore.Application.Features.Admin.Users.Deactivate;
 using KanbanCore.Application.Features.Admin.Users.GetAll;
 using KanbanCore.Application.Features.Admin.Users.Reactivate;
 using KanbanCore.Application.Features.ProjectMembers.Common;
+using KanbanCore.Application.Persistence;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Moq;
@@ -55,6 +56,7 @@ namespace KanbanCore.Tests.Api
         {
             var currentUser = new Mock<ICurrentUser>();
             var userService = new Mock<IUserService>();
+            var projectRepository = new Mock<IProjectRepository>();
             currentUser.Setup(x => x.UserId).Returns(AdminUserId);
             userService.Setup(x => x.IsActiveUserAsync(AdminUserId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(true);
@@ -62,8 +64,10 @@ namespace KanbanCore.Tests.Api
                 .ReturnsAsync(true);
             userService.Setup(x => x.GetUserStatusAsync(TargetUserId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new ExistingUserStatusDto(TargetUserId, true, false));
+            projectRepository.Setup(x => x.GetActiveProjectsOwnedByUserAsync(TargetUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(Array.Empty<ActiveOwnedProjectDto>());
 
-            var handler = new DeactivateUserHandler(currentUser.Object, userService.Object);
+            var handler = new DeactivateUserHandler(currentUser.Object, userService.Object, projectRepository.Object);
             var controller = new AdminUsersController();
 
             var result = await controller.Deactivate(TargetUserId, handler, CancellationToken.None);
