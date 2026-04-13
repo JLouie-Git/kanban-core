@@ -52,7 +52,28 @@ namespace KanbanCore.Tests.Application.AdminProjects
 
             project.OwnerUserId.Should().Be(TargetUserId);
             project.Members.Single(m => m.UserId == TargetUserId).ProjectRole.Should().Be(ProjectRoles.Owner);
-            project.Members.Single(m => m.UserId == OwnerId).ProjectRole.Should().Be(ProjectRoles.Admin);
+            project.Members.Single(m => m.UserId == OwnerId).ProjectRole.Should().Be(ProjectRoles.Member);
+            _projectRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Fact]
+        public async Task HandleAsync_ShouldTransferOwnership_WhenCurrentOwnerMembershipIsInactive()
+        {
+            var project = CreateProjectWithTargetMember();
+            project.Members.Single(m => m.UserId == OwnerId).Leave();
+            _projectRepository.Setup(x => x.GetProjectWithMembersAsync(project.Id, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(project);
+            _userService.Setup(x => x.GetUserStatusAsync(TargetUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ExistingUserStatusDto(TargetUserId, true, false));
+
+            await _handler.HandleAsync(project.Id, TargetUserId, CancellationToken.None);
+
+            var previousOwner = project.Members.Single(m => m.UserId == OwnerId);
+
+            project.OwnerUserId.Should().Be(TargetUserId);
+            previousOwner.IsActive.Should().BeFalse();
+            previousOwner.ProjectRole.Should().Be(ProjectRoles.Member);
+            project.Members.Single(m => m.UserId == TargetUserId).ProjectRole.Should().Be(ProjectRoles.Owner);
             _projectRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
         }
 

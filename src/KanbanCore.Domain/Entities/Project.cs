@@ -176,7 +176,37 @@ namespace KanbanCore.Domain.Entities
 
             OwnerUserId = targetUserId;
             foreach (var owner in ownersToDemote)
-                owner.ChangeRole(ProjectRoles.Admin);
+                owner.ChangeRole(ProjectRoles.Member);
+
+            newOwner.ChangeRole(ProjectRoles.Owner);
+            Touch();
+        }
+
+        public void TransferOwnershipAsAdmin(string targetUserId)
+        {
+            if (string.IsNullOrWhiteSpace(targetUserId))
+                throw new ArgumentException("Target user ID is required.", nameof(targetUserId));
+
+            if (targetUserId == OwnerUserId)
+                throw new InvalidOperationException("Target user is already the project owner.");
+
+            var newOwner = Members.FirstOrDefault(m => m.UserId == targetUserId);
+
+            if (newOwner is null)
+                throw new InvalidOperationException("Member not found in this project.");
+
+            if (!newOwner.IsActive)
+                throw new InvalidOperationException("Cannot transfer ownership to an inactive member.");
+
+            var ownersToDemote = Members
+                .Where(m =>
+                    m.UserId != targetUserId &&
+                    string.Equals(m.ProjectRole, ProjectRoles.Owner, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+
+            OwnerUserId = targetUserId;
+            foreach (var owner in ownersToDemote)
+                owner.ChangeRoleForAdminRecovery(ProjectRoles.Member);
 
             newOwner.ChangeRole(ProjectRoles.Owner);
             Touch();

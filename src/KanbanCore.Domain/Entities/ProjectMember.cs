@@ -39,6 +39,16 @@
             if (!IsActive)
                 throw new InvalidOperationException("Cannot change role of inactive member.");
 
+            SetRole(newRole);
+        }
+
+        internal void ChangeRoleForAdminRecovery(string newRole)
+        {
+            SetRole(newRole);
+        }
+
+        private void SetRole(string newRole)
+        {
             if (string.IsNullOrWhiteSpace(newRole))
                 throw new ArgumentException("Project Role is required.", nameof(newRole));
 

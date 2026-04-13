@@ -338,12 +338,12 @@ namespace KanbanCore.Tests.Domain
             project.AddMember(newMemberId);
             var latestUpdate = project.UpdatedAt;
 
-            project.ChangeMemberRole(newMemberId, ProjectRoles.Admin);
+            project.ChangeMemberRole(newMemberId, ProjectRoles.Member);
 
             var member = project.Members.First(m => m.UserId == newMemberId);
 
             member.Should().NotBeNull();
-            member.ProjectRole.Should().Be(ProjectRoles.Admin);
+            member.ProjectRole.Should().Be(ProjectRoles.Member);
             project.UpdatedAt.Should().BeOnOrAfter(latestUpdate);
         }
 
@@ -367,7 +367,7 @@ namespace KanbanCore.Tests.Domain
         {
             var project = CreateValidProject();
 
-            var act = () => project.ChangeMemberRole("AnotherUser", ProjectRoles.Admin);
+            var act = () => project.ChangeMemberRole("AnotherUser", ProjectRoles.Member);
 
             act.Should()
                 .Throw<InvalidOperationException>()
@@ -379,7 +379,7 @@ namespace KanbanCore.Tests.Domain
         {
             var project = CreateValidProject();
 
-            var act = () => project.ChangeMemberRole(_ownerId, ProjectRoles.Admin);
+            var act = () => project.ChangeMemberRole(_ownerId, ProjectRoles.Member);
 
             act.Should()
                 .Throw<InvalidOperationException>()
@@ -417,7 +417,7 @@ namespace KanbanCore.Tests.Domain
 
             project.OwnerUserId.Should().Be(newOwnerId);
             newOwner.ProjectRole.Should().Be(ProjectRoles.Owner);
-            previousOwner.ProjectRole.Should().Be(ProjectRoles.Admin);
+            previousOwner.ProjectRole.Should().Be(ProjectRoles.Member);
             project.Members.Count(m => m.ProjectRole == ProjectRoles.Owner).Should().Be(1);
         }
 
@@ -439,7 +439,43 @@ namespace KanbanCore.Tests.Domain
 
             project.OwnerUserId.Should().Be(newOwnerId);
             previousOwner.IsActive.Should().BeTrue();
-            previousOwner.ProjectRole.Should().Be(ProjectRoles.Admin);
+            previousOwner.ProjectRole.Should().Be(ProjectRoles.Member);
+            newOwner.ProjectRole.Should().Be(ProjectRoles.Owner);
+        }
+
+        [Fact]
+        public void TransferOwnership_ShouldThrow_WhenCurrentOwnerMembershipIsInactive()
+        {
+            var project = CreateValidProject();
+            var newOwnerId = "NewOwner";
+
+            project.AddMember(newOwnerId);
+            project.Members.Single(m => m.UserId == _ownerId).Leave();
+
+            var act = () => project.TransferOwnership(newOwnerId);
+
+            act.Should()
+                .Throw<InvalidOperationException>()
+                .WithMessage("Cannot transfer ownership from an inactive owner.");
+        }
+
+        [Fact]
+        public void TransferOwnershipAsAdmin_ShouldTransfer_WhenCurrentOwnerMembershipIsInactive()
+        {
+            var project = CreateValidProject();
+            var newOwnerId = "NewOwner";
+
+            project.AddMember(newOwnerId);
+            project.Members.Single(m => m.UserId == _ownerId).Leave();
+
+            project.TransferOwnershipAsAdmin(newOwnerId);
+
+            var previousOwner = project.Members.First(m => m.UserId == _ownerId);
+            var newOwner = project.Members.First(m => m.UserId == newOwnerId);
+
+            project.OwnerUserId.Should().Be(newOwnerId);
+            previousOwner.IsActive.Should().BeFalse();
+            previousOwner.ProjectRole.Should().Be(ProjectRoles.Member);
             newOwner.ProjectRole.Should().Be(ProjectRoles.Owner);
         }
 
