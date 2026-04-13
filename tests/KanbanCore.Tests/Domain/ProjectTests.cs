@@ -216,7 +216,7 @@ namespace KanbanCore.Tests.Domain
         }
 
         [Fact]
-        public void Deactivate_ShouldSetAllMembersInactive()
+        public void Deactivate_ShouldSetNonOwnerMembersInactive()
         {
             var project = CreateValidProject();
             project.AddMember("Member-1");
@@ -224,8 +224,11 @@ namespace KanbanCore.Tests.Domain
 
             project.Deactivate();
 
-            project.Members.Should().OnlyContain(m => !m.IsActive);
-            project.Members.Should().OnlyContain(m => m.LeftAt.HasValue);
+            project.Members.Where(m => m.UserId != _ownerId)
+                .Should().OnlyContain(m => !m.IsActive && m.LeftAt.HasValue);
+
+            project.Members.Single(m => m.UserId == _ownerId).IsActive.Should().BeTrue();
+            project.Members.Single(m => m.UserId == _ownerId).LeftAt.Should().BeNull();
         }
 
         [Fact]
@@ -416,6 +419,28 @@ namespace KanbanCore.Tests.Domain
             newOwner.ProjectRole.Should().Be(ProjectRoles.Owner);
             previousOwner.ProjectRole.Should().Be(ProjectRoles.Admin);
             project.Members.Count(m => m.ProjectRole == ProjectRoles.Owner).Should().Be(1);
+        }
+
+        [Fact]
+        public void TransferOwnership_ShouldWorkAfterDeactivateAndReactivate()
+        {
+            var project = CreateValidProject();
+            var newOwnerId = "NewOwner";
+
+            project.AddMember(newOwnerId);
+            project.Deactivate();
+            project.Activate();
+            project.RejoinMember(newOwnerId);
+
+            project.TransferOwnership(newOwnerId);
+
+            var previousOwner = project.Members.First(m => m.UserId == _ownerId);
+            var newOwner = project.Members.First(m => m.UserId == newOwnerId);
+
+            project.OwnerUserId.Should().Be(newOwnerId);
+            previousOwner.IsActive.Should().BeTrue();
+            previousOwner.ProjectRole.Should().Be(ProjectRoles.Admin);
+            newOwner.ProjectRole.Should().Be(ProjectRoles.Owner);
         }
 
         [Fact]

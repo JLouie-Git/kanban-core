@@ -47,7 +47,7 @@ namespace KanbanCore.Tests.Application.Projects
             await _handler.HandleAsync(project.Id, version, CancellationToken.None);
 
             project.IsActive.Should().BeFalse();
-            project.Members.Should().OnlyContain(m => !m.IsActive);
+            project.Members.Single(m => m.UserId == _userId).IsActive.Should().BeTrue();
 
             project.DeactivatedAt.Should().NotBeNull();
             project.DeactivatedAt.Should().BeOnOrAfter(deactivatedAt ?? DateTime.MinValue);

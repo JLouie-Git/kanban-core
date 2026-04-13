@@ -85,7 +85,7 @@ namespace KanbanCore.Domain.Entities
             IsActive = false;
             DeactivatedAt = DateTime.UtcNow;
 
-            foreach (var member in Members)
+            foreach (var member in Members.Where(m => m.UserId != OwnerUserId))
                 member.Leave();
 
             Touch();
