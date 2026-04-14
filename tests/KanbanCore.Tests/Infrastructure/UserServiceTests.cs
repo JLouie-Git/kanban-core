@@ -156,7 +156,7 @@ namespace KanbanCore.Tests.Infrastructure
         }
 
         [Fact]
-        public async Task DeactivateUserAsync_ShouldThrowAlreadyInactive_BeforeLastAdminGuard()
+        public async Task DeactivateUserAsync_ShouldSucceed_WhenUserIsAlreadyInactive()
         {
             var appOptions = NewAppOptions();
             var kanbanOptions = NewKanbanOptions();
@@ -177,10 +177,7 @@ namespace KanbanCore.Tests.Infrastructure
 
             var service = new UserService(kanbanDb, appDb);
 
-            var act = () => service.DeactivateUserAsync("inactive-admin", CancellationToken.None);
-
-            await act.Should().ThrowAsync<InvalidOperationException>()
-                .WithMessage("User is already inactive.");
+            await service.DeactivateUserAsync("inactive-admin", CancellationToken.None);
         }
 
         [Fact]
@@ -257,10 +254,7 @@ namespace KanbanCore.Tests.Infrastructure
 
             var service = new UserService(kanbanDb, appDb);
 
-            var act = () => service.DeactivateUserAsync("target-user", CancellationToken.None);
-
-            await act.Should().ThrowAsync<InvalidOperationException>()
-                .WithMessage("User is already inactive.");
+            await service.DeactivateUserAsync("target-user", CancellationToken.None);
 
             var revokedMembership = memberProject.Members.Single(m => m.UserId == "target-user");
             revokedMembership.IsActive.Should().BeFalse();

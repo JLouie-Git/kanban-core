@@ -9,14 +9,11 @@ using KanbanCore.Infrastructure.Identity.Constants;
 using KanbanCore.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
-using System.Data;
 
 namespace KanbanCore.Infrastructure.Services
 {
     public sealed class UserService : IUserService
     {
-        private const string UserAlreadyInactiveMessage = "User is already inactive.";
-
         private readonly KanbanDbContext _kanbanDbContext;
         private readonly AppDbContext _appDbContext;
 
@@ -261,36 +258,33 @@ namespace KanbanCore.Infrastructure.Services
         {
             try
             {
-                bool userWasDeactivated;
-
                 if (_appDbContext.Database.IsRelational())
                 {
                     var executionStrategy = _appDbContext.Database.CreateExecutionStrategy();
-                    userWasDeactivated = await executionStrategy.ExecuteAsync(async () =>
+                    await executionStrategy.ExecuteAsync(async () =>
                     {
                         _appDbContext.ChangeTracker.Clear();
-                        await using var transaction = await _appDbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
-                        var wasDeactivated = await DeactivateUserCoreAsync(userId, ct);
+                        _kanbanDbContext.ChangeTracker.Clear();
 
-                        if (wasDeactivated)
-                            await transaction.CommitAsync(ct);
+                        using var transaction = new System.Transactions.TransactionScope(
+                            System.Transactions.TransactionScopeOption.Required,
+                            new System.Transactions.TransactionOptions
+                            {
+                                IsolationLevel = System.Transactions.IsolationLevel.Serializable
+                            },
+                            System.Transactions.TransactionScopeAsyncFlowOption.Enabled);
 
-                        return wasDeactivated;
+                        await DeactivateUserCoreAsync(userId, ct);
+                        await RevokeActiveProjectMembershipsAsync(userId, ct);
+
+                        transaction.Complete();
                     });
-
-                    await RevokeActiveProjectMembershipsAsync(userId, ct);
-
-                    if (!userWasDeactivated)
-                        throw new InvalidOperationException(UserAlreadyInactiveMessage);
 
                     return;
                 }
 
-                userWasDeactivated = await DeactivateUserCoreAsync(userId, ct);
+                await DeactivateUserCoreAsync(userId, ct);
                 await RevokeActiveProjectMembershipsAsync(userId, ct);
-
-                if (!userWasDeactivated)
-                    throw new InvalidOperationException(UserAlreadyInactiveMessage);
             }
             catch (DbUpdateException ex) when (IsSerializationFailure(ex.InnerException))
             {
@@ -316,7 +310,7 @@ namespace KanbanCore.Infrastructure.Services
             await _appDbContext.SaveChangesAsync(ct);
         }
 
-        private async Task<bool> DeactivateUserCoreAsync(string userId, CancellationToken ct)
+        private async Task DeactivateUserCoreAsync(string userId, CancellationToken ct)
         {
             var user = await _appDbContext.Users
                 .Where(u => u.Id == userId)
@@ -326,7 +320,7 @@ namespace KanbanCore.Infrastructure.Services
                 throw new NotFoundException("User not found.");
 
             if (!user.IsActive)
-                return false;
+                return;
 
             var isAdmin = await IsAdminAsync(userId, ct);
             if (isAdmin)
@@ -339,8 +333,6 @@ namespace KanbanCore.Infrastructure.Services
             user.Deactivate();
 
             await _appDbContext.SaveChangesAsync(ct);
-
-            return true;
         }
 
         private async Task RevokeActiveProjectMembershipsAsync(string userId, CancellationToken ct)

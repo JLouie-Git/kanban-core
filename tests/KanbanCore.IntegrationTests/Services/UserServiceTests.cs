@@ -193,7 +193,7 @@ namespace KanbanCore.IntegrationTests.Services
         }
 
         [Fact]
-        public async Task DeactivateUserAsync_ShouldThrowAlreadyInactive_WhenAdminIsAlreadyInactive()
+        public async Task DeactivateUserAsync_ShouldSucceed_WhenAdminIsAlreadyInactive()
         {
             await using (var appDb = CreateAppDbContext())
             {
@@ -214,10 +214,7 @@ namespace KanbanCore.IntegrationTests.Services
             {
                 var service = new UserService(actionKanbanDb, actionAppDb);
 
-                var act = () => service.DeactivateUserAsync("inactive-admin", CancellationToken.None);
-
-                await act.Should().ThrowAsync<InvalidOperationException>()
-                    .WithMessage("User is already inactive.");
+                await service.DeactivateUserAsync("inactive-admin", CancellationToken.None);
             }
         }
 
