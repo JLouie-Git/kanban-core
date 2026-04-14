@@ -276,6 +276,10 @@ namespace KanbanCore.Infrastructure.Repositories
             }
 
             guard.Touch();
+            _kanbanDbContext.Entry(guard)
+                .Property(x => x.UpdatedAt)
+                .IsModified = true;
+
             await SaveChangesAsync(ct);
         }
 
