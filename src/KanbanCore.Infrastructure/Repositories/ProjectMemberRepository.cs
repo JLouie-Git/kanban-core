@@ -3,6 +3,10 @@ using KanbanCore.Application.Features.ProjectMembers.GetMembers;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using KanbanCore.Application.Common.Exceptions;
+using KanbanCore.Application.Common.Enums;
+using KanbanCore.Domain.Entities;
+using Npgsql;
 
 namespace KanbanCore.Infrastructure.Repositories
 {
@@ -162,5 +166,150 @@ namespace KanbanCore.Infrastructure.Repositories
                 .Distinct()
                 .CountAsync(ct);
         }
+
+        public Task<bool> AddMemberIfWithinProjectLimitAsync(
+            Project project,
+            string userId,
+            int maxProjects,
+            CancellationToken ct)
+        {
+            return SaveMembershipChangeIfWithinProjectLimitAsync(
+                project,
+                userId,
+                maxProjects,
+                MembershipChange.Add,
+                ct);
+        }
+
+        public Task<bool> RejoinMemberIfWithinProjectLimitAsync(
+            Project project,
+            string userId,
+            int maxProjects,
+            CancellationToken ct)
+        {
+            return SaveMembershipChangeIfWithinProjectLimitAsync(
+                project,
+                userId,
+                maxProjects,
+                MembershipChange.Rejoin,
+                ct);
+        }
+
+        private async Task<bool> SaveMembershipChangeIfWithinProjectLimitAsync(
+            Project project,
+            string userId,
+            int maxProjects,
+            MembershipChange change,
+            CancellationToken ct)
+        {
+            var strategy = _kanbanDbContext.Database.CreateExecutionStrategy();
+
+            return await strategy.ExecuteAsync(async () =>
+            {
+                await using var transaction = await _kanbanDbContext.Database.BeginTransactionAsync(ct);
+
+                await LockMembershipLimitGuardForUserAsync(userId, ct);
+
+                var currentProjects = await GetJoinedProjectCountsAsync(userId, ct);
+                if (currentProjects >= maxProjects)
+                    return false;
+
+                try {
+                    ApplyMembershipChange(project, userId, change);
+                    await SaveChangesAsync(ct);
+                    await transaction.CommitAsync(ct);
+                } catch {
+                    DetachPendingAddedMembership(userId);
+                    throw;
+                }
+
+                return true;
+            });
+        }
+
+        private static void ApplyMembershipChange(Project project, string userId, MembershipChange change)
+        {
+            switch (change)
+            {
+                case MembershipChange.Add:
+                    project.AddMember(userId);
+                    break;
+                case MembershipChange.Rejoin:
+                    project.RejoinMember(userId);
+                    break;
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(change), change, "Unsupported membership change.");
+            }
+        }
+
+        private void DetachPendingAddedMembership(string userId)
+        {
+            var pendingMemberEntries = _kanbanDbContext.ChangeTracker
+                .Entries<ProjectMember>()
+                .Where(entry =>
+                    entry.State == EntityState.Added &&
+                    entry.Entity.UserId == userId)
+                .ToList();
+
+            foreach (var entry in pendingMemberEntries)
+                entry.State = EntityState.Detached;
+        }
+
+        private async Task LockMembershipLimitGuardForUserAsync(string userId, CancellationToken ct)
+        {
+            var guard = await _kanbanDbContext.ProjectMembershipLimitGuards
+                .SingleOrDefaultAsync(x => x.UserId == userId, ct);
+
+            if (guard is null)
+            {
+                guard = new ProjectMembershipLimitGuard(userId);
+                _kanbanDbContext.ProjectMembershipLimitGuards.Add(guard);
+
+                try {
+                    await SaveChangesAsync(ct);
+                    return;
+                } catch (ConflictException) {
+                    DetachPendingAddedMembershipLimitGuard(userId);
+                    guard = await _kanbanDbContext.ProjectMembershipLimitGuards
+                        .SingleAsync(x => x.UserId == userId, ct);
+                }
+            }
+
+            guard.Touch();
+            await SaveChangesAsync(ct);
+        }
+
+        private void DetachPendingAddedMembershipLimitGuard(string userId)
+        {
+            var pendingGuardEntries = _kanbanDbContext.ChangeTracker
+                .Entries<ProjectMembershipLimitGuard>()
+                .Where(entry =>
+                    entry.State == EntityState.Added &&
+                    entry.Entity.UserId == userId)
+                .ToList();
+
+            foreach (var entry in pendingGuardEntries)
+                entry.State = EntityState.Detached;
+        }
+
+        private async Task SaveChangesAsync(CancellationToken ct)
+        {
+            try {
+                await _kanbanDbContext.SaveChangesAsync(ct);
+            } catch (DbUpdateConcurrencyException) {
+                throw new ConcurrencyException("Project was modified by another user.");
+            } catch (DbUpdateException ex)
+                when (ex.InnerException is PostgresException pgEx &&
+                    pgEx.SqlState == PostgresErrorCodes.UniqueViolation)
+            {
+                var message = pgEx.ConstraintName switch {
+                    "PK_ProjectMembers" => "User is already a member of this project.",
+                    _ => "A duplicate record already exists."
+                };
+
+                throw new ConflictException(message);
+            }
+        }
+
     }
 }

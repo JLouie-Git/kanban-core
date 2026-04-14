@@ -53,11 +53,14 @@ namespace KanbanCore.Tests.Application.ProjectMembers
                 .ReturnsAsync(new ExistingUserStatusDto(MemberId, true, false));
             _projectMemberRepository.Setup(x => x.GetJoinedProjectCountsAsync(MemberId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(Constants.MaxProjects - 1);
+            _projectMemberRepository.Setup(x => x.RejoinMemberIfWithinProjectLimitAsync(project, MemberId, Constants.MaxProjects, It.IsAny<CancellationToken>()))
+                .Callback<Project, string, int, CancellationToken>((p, userId, _, _) => p.RejoinMember(userId))
+                .ReturnsAsync(true);
 
             await _handler.HandleAsync(project.Id, MemberId, CancellationToken.None);
 
             project.Members.Single(x => x.UserId == MemberId).IsActive.Should().BeTrue();
-            _projectRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+            _projectMemberRepository.Verify(x => x.RejoinMemberIfWithinProjectLimitAsync(project, MemberId, Constants.MaxProjects, It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Fact]
@@ -150,6 +153,30 @@ namespace KanbanCore.Tests.Application.ProjectMembers
 
             await act.Should().ThrowAsync<InvalidOperationException>()
                 .WithMessage("*maximum number of projects*");
+        }
+
+        [Fact]
+        public async Task HandleAsync_ShouldThrow_WhenAtomicLimitCheckFails()
+        {
+            var project = CreateOwnedProject();
+            project.AddMember(MemberId);
+            project.RemoveMember(MemberId);
+
+            _projectAccessService.Setup(x => x.GetActiveOwnedProjectWithMembersAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(project);
+            _userService.Setup(x => x.GetUserStatusAsync(MemberId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ExistingUserStatusDto(MemberId, true, false));
+            _projectMemberRepository.Setup(x => x.GetJoinedProjectCountsAsync(MemberId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(Constants.MaxProjects - 1);
+            _projectMemberRepository.Setup(x => x.RejoinMemberIfWithinProjectLimitAsync(project, MemberId, Constants.MaxProjects, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(false);
+
+            var act = () => _handler.HandleAsync(project.Id, MemberId, CancellationToken.None);
+
+            await act.Should().ThrowAsync<InvalidOperationException>()
+                .WithMessage("*maximum number of projects*");
+
+            project.Members.Single(x => x.UserId == MemberId).IsActive.Should().BeFalse();
         }
 
         private static Project CreateOwnedProject()

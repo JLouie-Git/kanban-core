@@ -51,11 +51,14 @@ namespace KanbanCore.Tests.Application.ProjectMembers
                 .ReturnsAsync(new ExistingUserStatusDto(MemberId, true, false));
             _projectMemberRepository.Setup(x => x.GetJoinedProjectCountsAsync(MemberId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(Constants.MaxProjects - 1);
+            _projectMemberRepository.Setup(x => x.AddMemberIfWithinProjectLimitAsync(project, MemberId, Constants.MaxProjects, It.IsAny<CancellationToken>()))
+                .Callback<Project, string, int, CancellationToken>((p, userId, _, _) => p.AddMember(userId))
+                .ReturnsAsync(true);
 
             await _handler.HandleAsync(project.Id, MemberId, CancellationToken.None);
 
             project.Members.Should().Contain(x => x.UserId == MemberId && x.IsActive);
-            _projectRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+            _projectMemberRepository.Verify(x => x.AddMemberIfWithinProjectLimitAsync(project, MemberId, Constants.MaxProjects, It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Fact]
@@ -77,6 +80,28 @@ namespace KanbanCore.Tests.Application.ProjectMembers
             project.Members.Single(x => x.UserId == MemberId).IsActive.Should().BeFalse();
             _projectMemberRepository.Verify(x => x.GetJoinedProjectCountsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
             _projectRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task HandleAsync_ShouldThrow_WhenAtomicLimitCheckFails()
+        {
+            var project = CreateOwnedProject();
+
+            _projectAccessService.Setup(x => x.GetActiveOwnedProjectWithMembersAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(project);
+            _userService.Setup(x => x.GetUserStatusAsync(MemberId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ExistingUserStatusDto(MemberId, true, false));
+            _projectMemberRepository.Setup(x => x.GetJoinedProjectCountsAsync(MemberId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(Constants.MaxProjects - 1);
+            _projectMemberRepository.Setup(x => x.AddMemberIfWithinProjectLimitAsync(project, MemberId, Constants.MaxProjects, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(false);
+
+            var act = () => _handler.HandleAsync(project.Id, MemberId, CancellationToken.None);
+
+            await act.Should().ThrowAsync<InvalidOperationException>()
+                .WithMessage("*maximum number of projects*");
+
+            project.Members.Should().NotContain(x => x.UserId == MemberId);
         }
 
         [Fact]

@@ -9,6 +9,7 @@ namespace KanbanCore.Infrastructure.Persistence
 
         public DbSet<Project> Projects => Set<Project>();
         public DbSet<ProjectMember> ProjectMembers => Set<ProjectMember>();
+        public DbSet<ProjectMembershipLimitGuard> ProjectMembershipLimitGuards => Set<ProjectMembershipLimitGuard>();
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {

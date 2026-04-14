@@ -1,5 +1,6 @@
 ﻿using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.ProjectMembers.GetMembers;
+using KanbanCore.Domain.Entities;
 
 namespace KanbanCore.Application.Persistence
 {
@@ -28,6 +29,18 @@ namespace KanbanCore.Application.Persistence
 
         Task<int> GetJoinedProjectCountsAsync(
             string userId, 
+            CancellationToken ct);
+
+        Task<bool> AddMemberIfWithinProjectLimitAsync(
+            Project project,
+            string userId,
+            int maxProjects,
+            CancellationToken ct);
+
+        Task<bool> RejoinMemberIfWithinProjectLimitAsync(
+            Project project,
+            string userId,
+            int maxProjects,
             CancellationToken ct);
     }
 }

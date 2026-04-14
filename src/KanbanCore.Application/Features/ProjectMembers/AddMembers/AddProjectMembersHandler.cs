@@ -68,7 +68,6 @@ namespace KanbanCore.Application.Features.ProjectMembers.AddMembers
                 .GetJoinedProjectCountsAsync(candidateMemberUserIds, ct);
 
             var statuses = new Dictionary<string, AddProjectMemberStatus>();
-            var pendingAdds = new List<string>();
 
             foreach (var id in requestedIds)
             {
@@ -108,16 +107,16 @@ namespace KanbanCore.Application.Features.ProjectMembers.AddMembers
                     continue;
                 }
 
-                project.AddMember(id);
-                pendingAdds.Add(id);
-            }
-
-            if (pendingAdds.Count > 0) {
                 try {
-                    await _projectRepository.SaveChangesAsync(ct);
+                    var added = await _projectMemberRepository.AddMemberIfWithinProjectLimitAsync(
+                        project,
+                        id,
+                        Constants.MaxProjects,
+                        ct);
 
-                    foreach (var id in pendingAdds)
-                        statuses[id] = AddProjectMemberStatus.Added;
+                    statuses[id] = added
+                        ? AddProjectMemberStatus.Added
+                        : AddProjectMemberStatus.ProjectLimitReached;
                 } catch (ConflictException) {
                     var latestProject = await _projectRepository
                         .GetByIdForOwnedProjectWithMembersNoTrackingAsync(projectId, requestor, ct);
@@ -130,12 +129,9 @@ namespace KanbanCore.Application.Features.ProjectMembers.AddMembers
                         .Select(m => m.UserId)
                         .ToHashSet();
 
-                    foreach (var id in pendingAdds)
-                    {
-                        statuses[id] = latestActiveMemberUserIds.Contains(id)
-                            ? AddProjectMemberStatus.AlreadyMember
-                            : AddProjectMemberStatus.Conflict;
-                    }
+                    statuses[id] = latestActiveMemberUserIds.Contains(id)
+                        ? AddProjectMemberStatus.AlreadyMember
+                        : AddProjectMemberStatus.Conflict;
                 }
             }
 
