@@ -104,6 +104,20 @@ namespace KanbanCore.Infrastructure.Persistence.Migrations.KanbanDb
                     b.ToTable("ProjectMembers", (string)null);
                 });
 
+            modelBuilder.Entity("KanbanCore.Domain.Entities.ProjectMembershipLimitGuard", b =>
+                {
+                    b.Property<string>("UserId")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("UserId");
+
+                    b.ToTable("ProjectMembershipLimitGuards", (string)null);
+                });
+
             modelBuilder.Entity("KanbanCore.Domain.Entities.ProjectMember", b =>
                 {
                     b.HasOne("KanbanCore.Domain.Entities.Project", "Project")

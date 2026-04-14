@@ -60,8 +60,14 @@ namespace KanbanCore.Application.Features.ProjectMembers.AddMember
             if (currentProjects >= Constants.MaxProjects)
                 throw new InvalidOperationException("User has reached the maximum number of projects.");
 
-            project.AddMember(newMemberId);
-            await _projectRepository.SaveChangesAsync(ct);
+            var added = await _projectMemberRepository.AddMemberIfWithinProjectLimitAsync(
+                project,
+                newMemberId,
+                Constants.MaxProjects,
+                ct);
+
+            if (!added)
+                throw new InvalidOperationException("User has reached the maximum number of projects.");
         }
     }
 }

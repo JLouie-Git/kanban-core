@@ -125,8 +125,9 @@ namespace KanbanCore.Tests.Api
                 .ReturnsAsync(new ExistingUserStatusDto(MemberId, true, false));
             projectMemberRepository.Setup(x => x.GetJoinedProjectCountsAsync(MemberId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(0);
-            projectRepository.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()))
-                .Returns(Task.CompletedTask);
+            projectMemberRepository.Setup(x => x.AddMemberIfWithinProjectLimitAsync(project, MemberId, It.IsAny<int>(), It.IsAny<CancellationToken>()))
+                .Callback<Project, string, int, CancellationToken>((p, userId, _, _) => p.AddMember(userId))
+                .ReturnsAsync(true);
 
             var handler = new AddProjectMemberHandler(
                 userService.Object,
@@ -140,7 +141,7 @@ namespace KanbanCore.Tests.Api
             var result = await controller.AddMember(projectId, request, handler, CancellationToken.None);
 
             result.Should().BeOfType<NoContentResult>();
-            projectRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+            projectMemberRepository.Verify(x => x.AddMemberIfWithinProjectLimitAsync(project, MemberId, It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Fact]
@@ -171,8 +172,9 @@ namespace KanbanCore.Tests.Api
                     It.Is<IReadOnlyCollection<string>>(ids => ids.Count == 1 && ids.Contains("eligible-user")),
                     It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new Dictionary<string, int>());
-            projectRepository.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()))
-                .Returns(Task.CompletedTask);
+            projectMemberRepository.Setup(x => x.AddMemberIfWithinProjectLimitAsync(project, "eligible-user", It.IsAny<int>(), It.IsAny<CancellationToken>()))
+                .Callback<Project, string, int, CancellationToken>((p, userId, _, _) => p.AddMember(userId))
+                .ReturnsAsync(true);
 
             var handler = new AddProjectMembersHandler(
                 projectMemberRepository.Object,
@@ -245,8 +247,9 @@ namespace KanbanCore.Tests.Api
                 .ReturnsAsync(new ExistingUserStatusDto(MemberId, true, false));
             projectMemberRepository.Setup(x => x.GetJoinedProjectCountsAsync(MemberId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(0);
-            projectRepository.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()))
-                .Returns(Task.CompletedTask);
+            projectMemberRepository.Setup(x => x.RejoinMemberIfWithinProjectLimitAsync(project, MemberId, It.IsAny<int>(), It.IsAny<CancellationToken>()))
+                .Callback<Project, string, int, CancellationToken>((p, userId, _, _) => p.RejoinMember(userId))
+                .ReturnsAsync(true);
 
             var handler = new ReactivateProjectMemberHandler(
                 userService.Object,
@@ -260,7 +263,7 @@ namespace KanbanCore.Tests.Api
             var result = await controller.ReactivateMember(projectId, MemberId, handler, CancellationToken.None);
 
             result.Should().BeOfType<NoContentResult>();
-            projectRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+            projectMemberRepository.Verify(x => x.RejoinMemberIfWithinProjectLimitAsync(project, MemberId, It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Fact]

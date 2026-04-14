@@ -85,6 +85,9 @@ namespace KanbanCore.Tests.Application.ProjectMembers
                 {
                     ["limit-user"] = Constants.MaxProjects
                 });
+            _projectMemberRepository.Setup(x => x.AddMemberIfWithinProjectLimitAsync(project, "eligible-user", Constants.MaxProjects, It.IsAny<CancellationToken>()))
+                .Callback<Project, string, int, CancellationToken>((p, userId, _, _) => p.AddMember(userId))
+                .ReturnsAsync(true);
 
             var result = await _handler.HandleAsync(project.Id, new AddProjectMembersRequest(requestedIds), CancellationToken.None);
 
@@ -102,7 +105,7 @@ namespace KanbanCore.Tests.Application.ProjectMembers
 
             project.Members.Should().Contain(x => x.UserId == "eligible-user" && x.IsActive);
             project.Members.Single(x => x.UserId == "former-member").IsActive.Should().BeFalse();
-            _projectRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+            _projectMemberRepository.Verify(x => x.AddMemberIfWithinProjectLimitAsync(project, "eligible-user", Constants.MaxProjects, It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Fact]
@@ -122,7 +125,9 @@ namespace KanbanCore.Tests.Application.ProjectMembers
                 });
             _projectMemberRepository.Setup(x => x.GetJoinedProjectCountsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new Dictionary<string, int>());
-            _projectRepository.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()))
+            _projectMemberRepository.Setup(x => x.AddMemberIfWithinProjectLimitAsync(project, "race-user", Constants.MaxProjects, It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new ConflictException("duplicate"));
+            _projectMemberRepository.Setup(x => x.AddMemberIfWithinProjectLimitAsync(project, "other-user", Constants.MaxProjects, It.IsAny<CancellationToken>()))
                 .ThrowsAsync(new ConflictException("duplicate"));
             _projectRepository.Setup(x => x.GetByIdForOwnedProjectWithMembersNoTrackingAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(latestProject);

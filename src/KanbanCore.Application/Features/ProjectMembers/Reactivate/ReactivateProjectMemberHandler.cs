@@ -60,8 +60,14 @@ namespace KanbanCore.Application.Features.ProjectMembers.Reactivate
             if (currentProjects >= Constants.MaxProjects)
                 throw new InvalidOperationException("User has reached the maximum number of projects.");
 
-            project.RejoinMember(memberId);
-            await _projectRepository.SaveChangesAsync(ct);
+            var rejoined = await _projectMemberRepository.RejoinMemberIfWithinProjectLimitAsync(
+                project,
+                memberId,
+                Constants.MaxProjects,
+                ct);
+
+            if (!rejoined)
+                throw new InvalidOperationException("User has reached the maximum number of projects.");
         }
     }
 }
