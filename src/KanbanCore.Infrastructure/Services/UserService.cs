@@ -8,6 +8,7 @@ using KanbanCore.Application.Features.ProjectMembers.GetAvailableUsers;
 using KanbanCore.Infrastructure.Identity.Constants;
 using KanbanCore.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 using System.Data;
 
@@ -265,14 +266,45 @@ namespace KanbanCore.Infrastructure.Services
                     await executionStrategy.ExecuteAsync(async () =>
                     {
                         _appDbContext.ChangeTracker.Clear();
-                        await using var transaction = await _appDbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
-                        await DeactivateUserCoreAsync(userId, ct);
-                        await transaction.CommitAsync(ct);
+                        _kanbanDbContext.ChangeTracker.Clear();
+
+                        if (_kanbanDbContext.Database.IsRelational())
+                        {
+                            _kanbanDbContext.Database.SetDbConnection(_appDbContext.Database.GetDbConnection());
+                        }
+
+                        await using var transaction = await _appDbContext.Database.BeginTransactionAsync(
+                            IsolationLevel.Serializable,
+                            ct);
+
+                        if (_kanbanDbContext.Database.IsRelational())
+                        {
+                            await _kanbanDbContext.Database.UseTransactionAsync(
+                                transaction.GetDbTransaction(),
+                                ct);
+                        }
+
+                        try
+                        {
+                            await DeactivateUserCoreAsync(userId, ct);
+                            await RevokeActiveProjectMembershipsAsync(userId, ct);
+
+                            await transaction.CommitAsync(ct);
+                        }
+                        finally
+                        {
+                            if (_kanbanDbContext.Database.IsRelational())
+                            {
+                                await _kanbanDbContext.Database.UseTransactionAsync(null, ct);
+                            }
+                        }
                     });
+
                     return;
                 }
 
                 await DeactivateUserCoreAsync(userId, ct);
+                await RevokeActiveProjectMembershipsAsync(userId, ct);
             }
             catch (DbUpdateException ex) when (IsSerializationFailure(ex.InnerException))
             {
@@ -308,7 +340,7 @@ namespace KanbanCore.Infrastructure.Services
                 throw new NotFoundException("User not found.");
 
             if (!user.IsActive)
-                throw new InvalidOperationException("User is already inactive.");
+                return;
 
             var isAdmin = await IsAdminAsync(userId, ct);
             if (isAdmin)
@@ -321,6 +353,28 @@ namespace KanbanCore.Infrastructure.Services
             user.Deactivate();
 
             await _appDbContext.SaveChangesAsync(ct);
+        }
+
+        private async Task RevokeActiveProjectMembershipsAsync(string userId, CancellationToken ct)
+        {
+            var memberships = await _kanbanDbContext.ProjectMembers
+                .Where(pm => pm.UserId == userId && pm.IsActive)
+                .Join(
+                    _kanbanDbContext.Projects.Where(p => p.IsActive && p.OwnerUserId != userId),
+                    pm => pm.ProjectId,
+                    p => p.Id,
+                    (pm, _) => pm)
+                .ToListAsync(ct);
+
+            if (memberships.Count == 0)
+                return;
+
+            foreach (var membership in memberships)
+            {
+                membership.Leave();
+            }
+
+            await _kanbanDbContext.SaveChangesAsync(ct);
         }
 
         private static bool IsSerializationFailure(Exception? ex)
