@@ -1,5 +1,6 @@
 using FluentAssertions;
 using KanbanCore.Application.Common.Exceptions;
+using KanbanCore.Domain.Entities;
 using KanbanCore.Infrastructure.Identity;
 using KanbanCore.Infrastructure.Identity.Constants;
 using KanbanCore.Infrastructure.Persistence;
@@ -201,6 +202,39 @@ namespace KanbanCore.Tests.Infrastructure
 
             user.IsActive.Should().BeFalse();
             user.DeactivatedAt.Should().NotBeNull();
+        }
+
+        [Fact]
+        public async Task DeactivateUserAsync_ShouldRevokeActiveNonOwnedProjectMemberships()
+        {
+            var appOptions = NewAppOptions();
+            var kanbanOptions = NewKanbanOptions();
+
+            await using var appDb = new AppDbContext(appOptions);
+            await using var kanbanDb = new KanbanDbContext(kanbanOptions);
+
+            var user = CreateUser("target-user", "target@test.com", "target", "Target User");
+            appDb.Users.Add(user);
+
+            var memberProject = new Project("Member Project", "Description", "owner-user");
+            memberProject.AddMember("target-user");
+
+            var ownedProject = new Project("Owned Project", "Description", "target-user");
+
+            kanbanDb.Projects.AddRange(memberProject, ownedProject);
+            await appDb.SaveChangesAsync();
+            await kanbanDb.SaveChangesAsync();
+
+            var service = new UserService(kanbanDb, appDb);
+
+            await service.DeactivateUserAsync("target-user", CancellationToken.None);
+
+            var revokedMembership = memberProject.Members.Single(m => m.UserId == "target-user");
+            var ownerMembership = ownedProject.Members.Single(m => m.UserId == "target-user");
+
+            revokedMembership.IsActive.Should().BeFalse();
+            revokedMembership.LeftAt.Should().NotBeNull();
+            ownerMembership.IsActive.Should().BeTrue();
         }
 
         [Fact]

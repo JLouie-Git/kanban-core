@@ -269,10 +269,13 @@ namespace KanbanCore.Infrastructure.Services
                         await DeactivateUserCoreAsync(userId, ct);
                         await transaction.CommitAsync(ct);
                     });
+
+                    await RevokeActiveProjectMembershipsAsync(userId, ct);
                     return;
                 }
 
                 await DeactivateUserCoreAsync(userId, ct);
+                await RevokeActiveProjectMembershipsAsync(userId, ct);
             }
             catch (DbUpdateException ex) when (IsSerializationFailure(ex.InnerException))
             {
@@ -321,6 +324,28 @@ namespace KanbanCore.Infrastructure.Services
             user.Deactivate();
 
             await _appDbContext.SaveChangesAsync(ct);
+        }
+
+        private async Task RevokeActiveProjectMembershipsAsync(string userId, CancellationToken ct)
+        {
+            var memberships = await _kanbanDbContext.ProjectMembers
+                .Where(pm => pm.UserId == userId && pm.IsActive)
+                .Join(
+                    _kanbanDbContext.Projects.Where(p => p.IsActive && p.OwnerUserId != userId),
+                    pm => pm.ProjectId,
+                    p => p.Id,
+                    (pm, _) => pm)
+                .ToListAsync(ct);
+
+            if (memberships.Count == 0)
+                return;
+
+            foreach (var membership in memberships)
+            {
+                membership.Leave();
+            }
+
+            await _kanbanDbContext.SaveChangesAsync(ct);
         }
 
         private static bool IsSerializationFailure(Exception? ex)
