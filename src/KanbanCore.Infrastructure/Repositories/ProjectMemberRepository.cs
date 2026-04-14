@@ -221,7 +221,7 @@ namespace KanbanCore.Infrastructure.Repositories
                     await SaveChangesAsync(ct);
                     await transaction.CommitAsync(ct);
                 } catch {
-                    DetachPendingAddedMembership(userId);
+                    RollBackPendingMembershipChange(project, userId, change);
                     throw;
                 }
 
@@ -244,17 +244,48 @@ namespace KanbanCore.Infrastructure.Repositories
             }
         }
 
-        private void DetachPendingAddedMembership(string userId)
+        private void RollBackPendingMembershipChange(Project project, string userId, MembershipChange change)
         {
-            var pendingMemberEntries = _kanbanDbContext.ChangeTracker
-                .Entries<ProjectMember>()
-                .Where(entry =>
-                    entry.State == EntityState.Added &&
-                    entry.Entity.UserId == userId)
+            switch (change)
+            {
+                case MembershipChange.Add:
+                    RemovePendingAddedMembership(project, userId);
+                    break;
+                case MembershipChange.Rejoin:
+                    RollBackPendingRejoin(project, userId);
+                    break;
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(change), change, "Unsupported membership change.");
+            }
+        }
+
+        private void RemovePendingAddedMembership(Project project, string userId)
+        {
+            var membersToRemove = project.Members
+                .Where(member => member.UserId == userId)
                 .ToList();
 
-            foreach (var entry in pendingMemberEntries)
-                entry.State = EntityState.Detached;
+            foreach (var member in membersToRemove)
+            {
+                var entry = _kanbanDbContext.Entry(member);
+                if (entry.State != EntityState.Detached)
+                    entry.State = EntityState.Detached;
+
+                project.Members.Remove(member);
+            }
+        }
+
+        private void RollBackPendingRejoin(Project project, string userId)
+        {
+            var member = project.Members.FirstOrDefault(m => m.UserId == userId);
+            if (member?.IsActive != true)
+                return;
+
+            member.Leave();
+            var entry = _kanbanDbContext.Entry(member);
+
+            if (entry.State != EntityState.Detached)
+                entry.State = EntityState.Unchanged;
         }
 
         private async Task EnsureMembershipLimitGuardExistsAsync(string userId, CancellationToken ct)
