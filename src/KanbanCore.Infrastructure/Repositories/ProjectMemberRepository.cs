@@ -206,9 +206,11 @@ namespace KanbanCore.Infrastructure.Repositories
 
             return await strategy.ExecuteAsync(async () =>
             {
+                await EnsureMembershipLimitGuardExistsAsync(userId, ct);
+
                 await using var transaction = await _kanbanDbContext.Database.BeginTransactionAsync(ct);
 
-                await LockMembershipLimitGuardForUserAsync(userId, ct);
+                await LockExistingMembershipLimitGuardForUserAsync(userId, ct);
 
                 var currentProjects = await GetJoinedProjectCountsAsync(userId, ct);
                 if (currentProjects >= maxProjects)
@@ -255,25 +257,28 @@ namespace KanbanCore.Infrastructure.Repositories
                 entry.State = EntityState.Detached;
         }
 
-        private async Task LockMembershipLimitGuardForUserAsync(string userId, CancellationToken ct)
+        private async Task EnsureMembershipLimitGuardExistsAsync(string userId, CancellationToken ct)
+        {
+            var exists = await _kanbanDbContext.ProjectMembershipLimitGuards
+                .AsNoTracking()
+                .AnyAsync(x => x.UserId == userId, ct);
+
+            if (exists)
+                return;
+
+            _kanbanDbContext.ProjectMembershipLimitGuards.Add(new ProjectMembershipLimitGuard(userId));
+
+            try {
+                await SaveChangesAsync(ct);
+            } catch (ConflictException) {
+                DetachPendingAddedMembershipLimitGuard(userId);
+            }
+        }
+
+        private async Task LockExistingMembershipLimitGuardForUserAsync(string userId, CancellationToken ct)
         {
             var guard = await _kanbanDbContext.ProjectMembershipLimitGuards
-                .SingleOrDefaultAsync(x => x.UserId == userId, ct);
-
-            if (guard is null)
-            {
-                guard = new ProjectMembershipLimitGuard(userId);
-                _kanbanDbContext.ProjectMembershipLimitGuards.Add(guard);
-
-                try {
-                    await SaveChangesAsync(ct);
-                    return;
-                } catch (ConflictException) {
-                    DetachPendingAddedMembershipLimitGuard(userId);
-                    guard = await _kanbanDbContext.ProjectMembershipLimitGuards
-                        .SingleAsync(x => x.UserId == userId, ct);
-                }
-            }
+                .SingleAsync(x => x.UserId == userId, ct);
 
             guard.Touch();
             _kanbanDbContext.Entry(guard)
