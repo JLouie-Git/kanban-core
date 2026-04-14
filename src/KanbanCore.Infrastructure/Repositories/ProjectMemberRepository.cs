@@ -211,6 +211,7 @@ namespace KanbanCore.Infrastructure.Repositories
                 await using var transaction = await _kanbanDbContext.Database.BeginTransactionAsync(ct);
 
                 await LockExistingMembershipLimitGuardForUserAsync(userId, ct);
+                await ThrowIfProjectMembershipIsAlreadyActiveAsync(project.Id, userId, ct);
 
                 var currentProjects = await GetJoinedProjectCountsAsync(userId, ct);
                 if (currentProjects >= maxProjects)
@@ -227,6 +228,23 @@ namespace KanbanCore.Infrastructure.Repositories
 
                 return true;
             });
+        }
+
+        private async Task ThrowIfProjectMembershipIsAlreadyActiveAsync(
+            Guid projectId,
+            string userId,
+            CancellationToken ct)
+        {
+            var isAlreadyActiveMember = await _kanbanDbContext.ProjectMembers
+                .AsNoTracking()
+                .AnyAsync(pm =>
+                    pm.ProjectId == projectId &&
+                    pm.UserId == userId &&
+                    pm.IsActive,
+                    ct);
+
+            if (isAlreadyActiveMember)
+                throw new ConflictException("User is already a member of this project.");
         }
 
         private static void ApplyMembershipChange(Project project, string userId, MembershipChange change)

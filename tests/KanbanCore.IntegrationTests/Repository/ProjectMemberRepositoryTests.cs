@@ -1,5 +1,6 @@
 using FluentAssertions;
 using KanbanCore.Application.Common.Constants;
+using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 using KanbanCore.Infrastructure.Repositories;
@@ -192,6 +193,55 @@ namespace KanbanCore.IntegrationTests.Repository
         }
 
         [Fact]
+        public async Task AddMemberIfWithinProjectLimitAsync_ShouldReturnConflict_WhenConcurrentAddAlreadyCreatedSameMembership()
+        {
+            const string userId = "Same-Project-Race-User";
+            Guid targetProjectId;
+
+            await using (var db = CreateKanbanDbContext())
+            {
+                for (var i = 0; i < Constants.MaxProjects - 1; i++)
+                {
+                    var project = new Project($"Same Membership Existing Project {i}", "Description", $"Same-Membership-Owner-{i}");
+                    project.AddMember(userId);
+                    db.Projects.Add(project);
+                }
+
+                var targetProject = new Project("Same Membership Target", "Description", "Same-Membership-Target-Owner");
+                db.Projects.Add(targetProject);
+
+                await db.SaveChangesAsync();
+
+                targetProjectId = targetProject.Id;
+            }
+
+            await using var db1 = CreateKanbanDbContext();
+            await using var db2 = CreateKanbanDbContext();
+            await using var appDb1 = CreateAppDbContext();
+            await using var appDb2 = CreateAppDbContext();
+
+            var project1 = await db1.Projects
+                .Include(p => p.Members)
+                .SingleAsync(p => p.Id == targetProjectId);
+
+            var project2 = await db2.Projects
+                .Include(p => p.Members)
+                .SingleAsync(p => p.Id == targetProjectId);
+
+            var repository1 = new ProjectMemberRepository(db1, appDb1);
+            var repository2 = new ProjectMemberRepository(db2, appDb2);
+
+            var task1 = CaptureConcurrentAddResult(repository1, project1, userId);
+            var task2 = CaptureConcurrentAddResult(repository2, project2, userId);
+
+            var results = await Task.WhenAll(task1, task2);
+
+            results.Should().ContainSingle(x => x == ConcurrentAddResult.Added);
+            results.Should().ContainSingle(x => x == ConcurrentAddResult.AlreadyMember);
+            results.Should().NotContain(ConcurrentAddResult.ProjectLimitReached);
+        }
+
+        [Fact]
         public async Task GetProjectMembersAsync_ShouldReturnOnlyActiveMembers()
         {
             Guid projectId;
@@ -290,6 +340,36 @@ namespace KanbanCore.IntegrationTests.Repository
                 NormalizedEmail = $"{userId}@test.com".ToUpperInvariant(),
                 EmailConfirmed = true
             };
+        }
+
+        private static async Task<ConcurrentAddResult> CaptureConcurrentAddResult(
+            ProjectMemberRepository repository,
+            Project project,
+            string userId)
+        {
+            try
+            {
+                var added = await repository.AddMemberIfWithinProjectLimitAsync(
+                    project,
+                    userId,
+                    Constants.MaxProjects,
+                    CancellationToken.None);
+
+                return added
+                    ? ConcurrentAddResult.Added
+                    : ConcurrentAddResult.ProjectLimitReached;
+            }
+            catch (ConflictException)
+            {
+                return ConcurrentAddResult.AlreadyMember;
+            }
+        }
+
+        private enum ConcurrentAddResult
+        {
+            Added,
+            AlreadyMember,
+            ProjectLimitReached
         }
     }
 }
