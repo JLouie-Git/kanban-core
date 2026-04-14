@@ -238,6 +238,36 @@ namespace KanbanCore.Tests.Infrastructure
         }
 
         [Fact]
+        public async Task DeactivateUserAsync_ShouldRevokeMemberships_WhenUserIsAlreadyInactive()
+        {
+            var appOptions = NewAppOptions();
+            var kanbanOptions = NewKanbanOptions();
+
+            await using var appDb = new AppDbContext(appOptions);
+            await using var kanbanDb = new KanbanDbContext(kanbanOptions);
+
+            appDb.Users.Add(CreateUser("target-user", "target@test.com", "target", "Target User", isActive: false));
+
+            var memberProject = new Project("Member Project", "Description", "owner-user");
+            memberProject.AddMember("target-user");
+
+            kanbanDb.Projects.Add(memberProject);
+            await appDb.SaveChangesAsync();
+            await kanbanDb.SaveChangesAsync();
+
+            var service = new UserService(kanbanDb, appDb);
+
+            var act = () => service.DeactivateUserAsync("target-user", CancellationToken.None);
+
+            await act.Should().ThrowAsync<InvalidOperationException>()
+                .WithMessage("User is already inactive.");
+
+            var revokedMembership = memberProject.Members.Single(m => m.UserId == "target-user");
+            revokedMembership.IsActive.Should().BeFalse();
+            revokedMembership.LeftAt.Should().NotBeNull();
+        }
+
+        [Fact]
         public async Task ReactivateUserAsync_ShouldMarkUserActive()
         {
             var appOptions = NewAppOptions();

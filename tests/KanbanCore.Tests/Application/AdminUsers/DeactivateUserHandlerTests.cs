@@ -95,6 +95,27 @@ namespace KanbanCore.Tests.Application.AdminUsers
         }
 
         [Fact]
+        public async Task HandleAsync_ShouldCallDeactivateUser_WhenTargetIsAlreadyInactive()
+        {
+            _userService.Setup(x => x.IsActiveUserAsync(AdminUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
+            _userService.Setup(x => x.IsAdminAsync(AdminUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
+            _userService.Setup(x => x.GetUserStatusAsync(TargetUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ExistingUserStatusDto(TargetUserId, false, false));
+            _userService.Setup(x => x.DeactivateUserAsync(TargetUserId, It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new InvalidOperationException("User is already inactive."));
+
+            var act = () => _handler.HandleAsync(TargetUserId, CancellationToken.None);
+
+            await act.Should().ThrowAsync<InvalidOperationException>()
+                .WithMessage("User is already inactive.");
+
+            _projectRepository.Verify(x => x.GetActiveProjectsOwnedByUserAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+            _userService.Verify(x => x.DeactivateUserAsync(TargetUserId, It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Fact]
         public async Task HandleAsync_ShouldThrow_WhenRequestorDeactivatesSelf()
         {
             _userService.Setup(x => x.IsActiveUserAsync(AdminUserId, It.IsAny<CancellationToken>()))
