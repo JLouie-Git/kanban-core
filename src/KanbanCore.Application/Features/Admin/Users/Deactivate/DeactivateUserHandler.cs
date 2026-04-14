@@ -39,15 +39,15 @@ namespace KanbanCore.Application.Features.Admin.Users.Deactivate
             if (userStatus is null)
                 throw new NotFoundException("User not found.");
 
-            if (!userStatus.IsActive)
-                throw new InvalidOperationException("User is already inactive.");
-
-            var activeOwnedProjects = await _projectRepository.GetActiveProjectsOwnedByUserAsync(trimmedUserId, ct);
-            if (activeOwnedProjects.Count > 0)
+            if (userStatus.IsActive)
             {
-                var projectNames = string.Join(", ", activeOwnedProjects.Select(p => $"{p.ProjectName} ({p.ProjectId})"));
-                throw new ConflictException(
-                    $"Cannot deactivate user because they own active projects. Transfer ownership first for: {projectNames}.");
+                var activeOwnedProjects = await _projectRepository.GetActiveProjectsOwnedByUserAsync(trimmedUserId, ct);
+                if (activeOwnedProjects.Count > 0)
+                {
+                    var projectNames = string.Join(", ", activeOwnedProjects.Select(p => $"{p.ProjectName} ({p.ProjectId})"));
+                    throw new ConflictException(
+                        $"Cannot deactivate user because they own active projects. Transfer ownership first for: {projectNames}.");
+                }
             }
 
             await _userService.DeactivateUserAsync(trimmedUserId, ct);
