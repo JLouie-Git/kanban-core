@@ -8,7 +8,9 @@ using KanbanCore.Application.Features.ProjectMembers.GetAvailableUsers;
 using KanbanCore.Infrastructure.Identity.Constants;
 using KanbanCore.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
+using System.Data;
 
 namespace KanbanCore.Infrastructure.Services
 {
@@ -266,18 +268,36 @@ namespace KanbanCore.Infrastructure.Services
                         _appDbContext.ChangeTracker.Clear();
                         _kanbanDbContext.ChangeTracker.Clear();
 
-                        using var transaction = new System.Transactions.TransactionScope(
-                            System.Transactions.TransactionScopeOption.Required,
-                            new System.Transactions.TransactionOptions
+                        if (_kanbanDbContext.Database.IsRelational())
+                        {
+                            _kanbanDbContext.Database.SetDbConnection(_appDbContext.Database.GetDbConnection());
+                        }
+
+                        await using var transaction = await _appDbContext.Database.BeginTransactionAsync(
+                            IsolationLevel.Serializable,
+                            ct);
+
+                        if (_kanbanDbContext.Database.IsRelational())
+                        {
+                            await _kanbanDbContext.Database.UseTransactionAsync(
+                                transaction.GetDbTransaction(),
+                                ct);
+                        }
+
+                        try
+                        {
+                            await DeactivateUserCoreAsync(userId, ct);
+                            await RevokeActiveProjectMembershipsAsync(userId, ct);
+
+                            await transaction.CommitAsync(ct);
+                        }
+                        finally
+                        {
+                            if (_kanbanDbContext.Database.IsRelational())
                             {
-                                IsolationLevel = System.Transactions.IsolationLevel.Serializable
-                            },
-                            System.Transactions.TransactionScopeAsyncFlowOption.Enabled);
-
-                        await DeactivateUserCoreAsync(userId, ct);
-                        await RevokeActiveProjectMembershipsAsync(userId, ct);
-
-                        transaction.Complete();
+                                await _kanbanDbContext.Database.UseTransactionAsync(null, ct);
+                            }
+                        }
                     });
 
                     return;
