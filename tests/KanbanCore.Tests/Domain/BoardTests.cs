@@ -50,11 +50,29 @@ namespace KanbanCore.Tests.Domain
             var board = CreateValidBoard();
             var tooLong = new string('A', BoardConstants.DescriptionMaxLength + 1);
 
-            var act = () => board.UpdateInfo("Updated Board", tooLong);
+            var act = () => board.UpdateInfo("Updated Board", tooLong, null, null);
 
             act.Should()
                 .Throw<ArgumentException>()
                 .WithMessage($"*at most {BoardConstants.DescriptionMaxLength}*");
+        }
+
+        [Fact]
+        public void UpdateInfo_ShouldUpdateAllEditableFields()
+        {
+            var board = CreateValidBoard();
+            var beforeUpdate = board.UpdatedAt;
+
+            var startDate = DateTime.UtcNow;
+            var endDate = startDate.AddDays(7);
+
+            board.UpdateInfo("Updated Board", "Updated Description", startDate, endDate);
+
+            board.Name.Should().Be("Updated Board");
+            board.Description.Should().Be("Updated Description");
+            board.StartDate.Should().Be(startDate);
+            board.EndDate.Should().Be(endDate);
+            board.UpdatedAt.Should().BeOnOrAfter(beforeUpdate);
         }
     }
 }

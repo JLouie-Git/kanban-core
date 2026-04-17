@@ -59,9 +59,9 @@ namespace KanbanCore.Domain.Entities
 
         public void UpdateInfo(
             string name,
-            string? description = null,
-            DateTime? startDate = null,
-            DateTime? endDate = null )
+            string? description,
+            DateTime? startDate,
+            DateTime? endDate)
         {
             EnsureBoardIsActive();
 
