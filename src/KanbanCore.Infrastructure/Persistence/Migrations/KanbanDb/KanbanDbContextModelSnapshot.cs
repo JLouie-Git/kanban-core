@@ -22,6 +22,58 @@ namespace KanbanCore.Infrastructure.Persistence.Migrations.KanbanDb
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("KanbanCore.Domain.Entities.Board", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("DeactivatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(2048)
+                        .HasColumnType("character varying(2048)");
+
+                    b.Property<DateTime?>("EndDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("StartDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProjectId");
+
+                    b.HasIndex("ProjectId", "Name")
+                        .IsUnique();
+
+                    b.ToTable("Boards", (string)null);
+                });
+
             modelBuilder.Entity("KanbanCore.Domain.Entities.Project", b =>
                 {
                     b.Property<Guid>("Id")
@@ -118,6 +170,17 @@ namespace KanbanCore.Infrastructure.Persistence.Migrations.KanbanDb
                     b.ToTable("ProjectMembershipLimitGuards", (string)null);
                 });
 
+            modelBuilder.Entity("KanbanCore.Domain.Entities.Board", b =>
+                {
+                    b.HasOne("KanbanCore.Domain.Entities.Project", "Project")
+                        .WithMany("Boards")
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Project");
+                });
+
             modelBuilder.Entity("KanbanCore.Domain.Entities.ProjectMember", b =>
                 {
                     b.HasOne("KanbanCore.Domain.Entities.Project", "Project")
@@ -131,6 +194,8 @@ namespace KanbanCore.Infrastructure.Persistence.Migrations.KanbanDb
 
             modelBuilder.Entity("KanbanCore.Domain.Entities.Project", b =>
                 {
+                    b.Navigation("Boards");
+
                     b.Navigation("Members");
                 });
 #pragma warning restore 612, 618

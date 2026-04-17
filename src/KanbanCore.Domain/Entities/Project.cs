@@ -1,5 +1,4 @@
 ﻿using KanbanCore.Domain.Constants;
-
 using KanbanCore.Domain.Common;
 
 namespace KanbanCore.Domain.Entities
@@ -19,6 +18,7 @@ namespace KanbanCore.Domain.Entities
 
         // Navigation
         public ICollection<ProjectMember> Members { get; private set; } = new List<ProjectMember>();
+        public ICollection<Board> Boards { get; private set; } = new List<Board>();
 
         // Concurrency Token
         public uint Version { get; private set; }
@@ -32,7 +32,7 @@ namespace KanbanCore.Domain.Entities
 
             DomainGuard.AgainstNullOrWhiteSpace(ownerUserId, nameof(ownerUserId), "Project owner ID is required.");
 
-            ValidateDates(startDate, endDate);
+            DomainGuard.ValidateDateRange(startDate, endDate);
 
             Id = Guid.NewGuid();
             Name = name;
@@ -58,7 +58,7 @@ namespace KanbanCore.Domain.Entities
             ValidateProjectName(name);
             ValidateProjectDescription(description);
 
-            ValidateDates(startDate, endDate);
+            DomainGuard.ValidateDateRange(startDate, endDate);
 
             Name = name;
             Description = description;
@@ -71,7 +71,7 @@ namespace KanbanCore.Domain.Entities
         public void SetDates(DateTime? startDate, DateTime? endDate)
         {
             EnsureProjectIsActive();
-            ValidateDates(startDate, endDate);
+            DomainGuard.ValidateDateRange(startDate, endDate);
 
             StartDate = startDate;
             EndDate = endDate;
@@ -270,22 +270,6 @@ namespace KanbanCore.Domain.Entities
         {
             return Members.FirstOrDefault(m => m.UserId == userId)
                 ?? throw new InvalidOperationException(notFoundMessage);
-        }
-
-        private void ValidateDates(DateTime? startDate, DateTime? endDate)
-        {
-            if (!startDate.HasValue && endDate.HasValue)
-                throw new ArgumentException("StartDate cannot be empty.");
-
-            if (startDate.HasValue && startDate.Value.Kind != DateTimeKind.Utc)
-                throw new ArgumentException("StartDate must be UTC.");
-
-            if (endDate.HasValue && endDate.Value.Kind != DateTimeKind.Utc)
-                throw new ArgumentException("EndDate must be UTC.");
-
-            if (startDate.HasValue && endDate.HasValue && endDate.Value < startDate.Value)
-                throw new ArgumentException("EndDate cannot be earlier than StartDate.");
-
         }
 
         private void ValidateProjectName(string name)
