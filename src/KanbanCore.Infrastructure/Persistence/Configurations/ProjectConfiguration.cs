@@ -11,27 +11,32 @@ namespace KanbanCore.Infrastructure.Persistence.Configurations
         {
             b.ToTable("Projects");
 
-            b.HasKey(x => x.Id);
-            b.Property(x => x.Name).HasMaxLength(ProjectConstants.NameMaxLength).IsRequired();
-            b.Property(x => x.Description).HasMaxLength(ProjectConstants.DescriptionMaxLength).IsRequired();
-            b.Property(x => x.OwnerUserId).IsRequired();
+            b.HasKey(p => p.Id);
+            b.Property(p => p.Name).HasMaxLength(ProjectConstants.NameMaxLength).IsRequired();
+            b.Property(p => p.Description).HasMaxLength(ProjectConstants.DescriptionMaxLength).IsRequired();
+            b.Property(p => p.OwnerUserId).IsRequired();
 
-            b.Property(x => x.IsActive).IsRequired();
+            b.Property(p => p.IsActive).IsRequired();
 
-            b.Property(x => x.StartDate);
-            b.Property(x => x.EndDate);
+            b.Property(p => p.StartDate);
+            b.Property(p => p.EndDate);
 
-            b.Property(x => x.CreatedAt).IsRequired();
-            b.Property(x => x.UpdatedAt).IsRequired();
+            b.Property(p => p.CreatedAt).IsRequired();
+            b.Property(p => p.UpdatedAt).IsRequired();
 
-            b.Property(x => x.DeactivatedAt);
+            b.Property(p => p.DeactivatedAt);
 
-            b.HasMany(x => x.Members)
+            b.HasMany(p => p.Members)
                 .WithOne(m => m.Project)
                 .HasForeignKey(m => m.ProjectId)
                 .OnDelete(DeleteBehavior.Cascade);
 
-            b.HasIndex(x => new { x.OwnerUserId, x.Name }).IsUnique();
+            b.HasMany(p => p.Boards)
+                .WithOne(b => b.Project)
+                .HasForeignKey(b => b.ProjectId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            b.HasIndex(p => new { p.OwnerUserId, p.Name }).IsUnique();
 
             // Concurrency
             b.Property(p => p.Version)
