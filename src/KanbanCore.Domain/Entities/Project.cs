@@ -32,7 +32,7 @@ namespace KanbanCore.Domain.Entities
 
             DomainGuard.AgainstNullOrWhiteSpace(ownerUserId, nameof(ownerUserId), "Project owner ID is required.");
 
-            DomainGuard.ValidateDateRange(startDate, endDate);
+            DomainGuard.ValidateUtcDateRange(startDate, endDate);
 
             Id = Guid.NewGuid();
             Name = name;
@@ -58,7 +58,7 @@ namespace KanbanCore.Domain.Entities
             ValidateProjectName(name);
             ValidateProjectDescription(description);
 
-            DomainGuard.ValidateDateRange(startDate, endDate);
+            DomainGuard.ValidateUtcDateRange(startDate, endDate);
 
             Name = name;
             Description = description;
@@ -71,7 +71,7 @@ namespace KanbanCore.Domain.Entities
         public void SetDates(DateTime? startDate, DateTime? endDate)
         {
             EnsureProjectIsActive();
-            DomainGuard.ValidateDateRange(startDate, endDate);
+            DomainGuard.ValidateUtcDateRange(startDate, endDate);
 
             StartDate = startDate;
             EndDate = endDate;

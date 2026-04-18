@@ -40,7 +40,7 @@ namespace KanbanCore.Domain.Entities
 
             ValidateBoardName(name);
             ValidateBoardDescription(description);
-            DomainGuard.ValidateDateRange(startDate, endDate);
+            DomainGuard.ValidateUtcDateRange(startDate, endDate);
 
             Id = Guid.NewGuid();
             ProjectId = projectId;
@@ -67,7 +67,7 @@ namespace KanbanCore.Domain.Entities
 
             ValidateBoardName(name);
             ValidateBoardDescription(description);
-            DomainGuard.ValidateDateRange(startDate, endDate);
+            DomainGuard.ValidateUtcDateRange(startDate, endDate);
 
             Name = name;
             Description = description;
