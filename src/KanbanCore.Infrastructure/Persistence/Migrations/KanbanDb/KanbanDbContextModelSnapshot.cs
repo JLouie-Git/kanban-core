@@ -120,8 +120,7 @@ namespace KanbanCore.Infrastructure.Persistence.Migrations.KanbanDb
 
                     b.HasKey("Id");
 
-                    b.HasIndex("OwnerUserId", "Name")
-                        .IsUnique();
+                    b.HasIndex("OwnerUserId", "Name");
 
                     b.ToTable("Projects", (string)null);
                 });

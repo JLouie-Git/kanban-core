@@ -44,7 +44,7 @@ namespace KanbanCore.Infrastructure.Repositories
                     pgEx.SqlState == PostgresErrorCodes.UniqueViolation)
             {
                 var message = pgEx.ConstraintName switch {
-                    "IX_Projects_OwnerUserId_Name" => "Project name already exists.",
+                    "IX_Projects_OwnerUserId_Name_CI" => "Project name already exists.",
                     "PK_ProjectMembers" => "User is already a member of this project.",
                     _ => "A duplicate record already exists."
                 };

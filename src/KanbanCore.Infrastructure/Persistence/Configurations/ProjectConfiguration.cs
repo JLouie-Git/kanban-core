@@ -36,7 +36,7 @@ namespace KanbanCore.Infrastructure.Persistence.Configurations
                 .HasForeignKey(b => b.ProjectId)
                 .OnDelete(DeleteBehavior.Cascade);
 
-            b.HasIndex(p => new { p.OwnerUserId, p.Name }).IsUnique();
+            b.HasIndex(p => new { p.OwnerUserId, p.Name });
 
             // Concurrency
             b.Property(p => p.Version)
