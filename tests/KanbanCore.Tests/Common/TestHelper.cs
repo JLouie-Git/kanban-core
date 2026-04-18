@@ -94,16 +94,23 @@ namespace KanbanCore.Tests.Common
 
     public sealed class UniqueViolationThrowingKanbanDbContext : KanbanDbContext
     {
-        public UniqueViolationThrowingKanbanDbContext(DbContextOptions<KanbanDbContext> options) : base(options) { }
+        private readonly string? _constraintName;
+
+        public UniqueViolationThrowingKanbanDbContext(
+            DbContextOptions<KanbanDbContext> options,
+            string? constraintName = null) : base(options)
+        {
+            _constraintName = constraintName;
+        }
 
         public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
         {
-            var pg = CreateUniqueViolationPostgresException();
+            var pg = CreateUniqueViolationPostgresException(_constraintName);
 
             throw new DbUpdateException("Simulated unique violation.", pg);
         }
 
-        private static PostgresException CreateUniqueViolationPostgresException()
+        private static PostgresException CreateUniqueViolationPostgresException(string? constraintName)
         {
             return new PostgresException(
                 messageText: "duplicate key value violates unique constraint",
@@ -118,7 +125,7 @@ namespace KanbanCore.Tests.Common
                 tableName: null,
                 columnName: null,
                 dataTypeName: null,
-                constraintName: null,
+                constraintName: constraintName,
                 file: null,
                 line: null,
                 routine: null

@@ -148,6 +148,19 @@ namespace KanbanCore.Tests.Domain
         }
 
         [Fact]
+        public void Ctor_ShouldThrow_WhenEndDateEarlierThanStartDateOnSameDate()
+        {
+            var start = new DateTime(2026, 4, 18, 23, 0, 0, DateTimeKind.Utc);
+            var end = new DateTime(2026, 4, 18, 1, 0, 0, DateTimeKind.Utc);
+
+            var act = () => new Project(_projectName, _projectDescription, _ownerId, startDate: start, endDate: end);
+
+            act.Should()
+                .Throw<ArgumentException>()
+                .WithMessage("*cannot be earlier*");
+        }
+
+        [Fact]
         public void UpdateInfo_ShouldUpdateFields_AndTouchUpdatedIt()
         {
             var project = CreateValidProject();

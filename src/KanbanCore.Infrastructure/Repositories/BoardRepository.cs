@@ -1,0 +1,55 @@
+using KanbanCore.Application.Common.Exceptions;
+using KanbanCore.Application.Persistence;
+using KanbanCore.Domain.Entities;
+using KanbanCore.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+
+namespace KanbanCore.Infrastructure.Repositories
+{
+    public sealed class BoardRepository : IBoardRepository
+    {
+        private readonly KanbanDbContext _kanbanDbContext;
+
+        public BoardRepository(KanbanDbContext kanbanDbContext)
+        {
+            _kanbanDbContext = kanbanDbContext;
+        }
+
+        public Task AddAsync(Board board, CancellationToken ct)
+            => _kanbanDbContext.Boards.AddAsync(board, ct).AsTask();
+
+        public Task<bool> BoardNameExistsAsync(Guid projectId, string name, CancellationToken ct)
+        {
+            var normalizedName = name.ToUpperInvariant();
+
+            return _kanbanDbContext.Boards
+                .AsNoTracking()
+                .AnyAsync(b => b.ProjectId == projectId && b.Name.ToUpper() == normalizedName, ct);
+        }
+
+        public async Task SaveChangesAsync(CancellationToken ct)
+        {
+            try
+            {
+                await _kanbanDbContext.SaveChangesAsync(ct);
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                throw new ConcurrencyException("Board was modified by another user.");
+            }
+            catch (DbUpdateException ex)
+                when (ex.InnerException is PostgresException pgEx &&
+                    pgEx.SqlState == PostgresErrorCodes.UniqueViolation)
+            {
+                var message = pgEx.ConstraintName switch
+                {
+                    "IX_Boards_ProjectId_Name_CI" => "Board name already exists.",
+                    _ => "A duplicate record already exists."
+                };
+
+                throw new ConflictException(message);
+            }
+        }
+    }
+}

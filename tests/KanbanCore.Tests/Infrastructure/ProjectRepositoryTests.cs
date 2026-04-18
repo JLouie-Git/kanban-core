@@ -297,5 +297,24 @@ namespace KanbanCore.Tests.Infrastructure
                 .ThrowAsync<ConflictException>()
                 .WithMessage("*already exists*");
         }
+
+        [Fact]
+        public async Task SaveChangesAsync_ThrowsDuplicateProjectNameException_ForCaseInsensitiveIndex()
+        {
+            var options = new DbContextOptionsBuilder<KanbanDbContext>()
+                .UseInMemoryDatabase($"concurrency-{Guid.NewGuid()}")
+                .Options;
+
+            using var ctx = new UniqueViolationThrowingKanbanDbContext(
+                options,
+                "IX_Projects_OwnerUserId_Name_CI");
+            var repo = new ProjectRepository(ctx, _appDbContext);
+
+            var act = async () => await repo.SaveChangesAsync(CancellationToken.None);
+
+            await act.Should()
+                .ThrowAsync<ConflictException>()
+                .WithMessage("Project name already exists.");
+        }
     }
 }

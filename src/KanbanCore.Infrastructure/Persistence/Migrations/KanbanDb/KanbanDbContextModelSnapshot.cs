@@ -68,8 +68,7 @@ namespace KanbanCore.Infrastructure.Persistence.Migrations.KanbanDb
 
                     b.HasIndex("ProjectId");
 
-                    b.HasIndex("ProjectId", "Name")
-                        .IsUnique();
+                    b.HasIndex("ProjectId", "Name");
 
                     b.ToTable("Boards", (string)null);
                 });
@@ -120,8 +119,7 @@ namespace KanbanCore.Infrastructure.Persistence.Migrations.KanbanDb
 
                     b.HasKey("Id");
 
-                    b.HasIndex("OwnerUserId", "Name")
-                        .IsUnique();
+                    b.HasIndex("OwnerUserId", "Name");
 
                     b.ToTable("Projects", (string)null);
                 });
