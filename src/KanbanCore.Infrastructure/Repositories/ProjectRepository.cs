@@ -25,7 +25,13 @@ namespace KanbanCore.Infrastructure.Repositories
             => _kanbanDbContext.AddAsync(project, ct).AsTask();
 
         public Task<bool> ProjectNameExistsForOwnerAsync(string ownerUserId, string name, CancellationToken ct)
-            => _kanbanDbContext.Projects.AnyAsync(p => p.OwnerUserId == ownerUserId && p.Name == name, ct);
+        {
+            var normalizedName = name.ToUpper();
+
+            return _kanbanDbContext.Projects
+                .AsNoTracking()
+                .AnyAsync(p => p.OwnerUserId == ownerUserId && p.Name.ToUpper() == normalizedName, ct);
+        } 
 
         public async Task SaveChangesAsync(CancellationToken ct)
         {
