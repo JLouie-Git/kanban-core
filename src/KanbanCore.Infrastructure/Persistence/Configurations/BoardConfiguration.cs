@@ -45,8 +45,7 @@ namespace KanbanCore.Infrastructure.Persistence.Configurations
             // Index
             b.HasIndex(b => b.ProjectId);
 
-            b.HasIndex(b => new { b.ProjectId, b.Name })
-                .IsUnique();
+            b.HasIndex(b => new { b.ProjectId, b.Name });
         }
     }
 }

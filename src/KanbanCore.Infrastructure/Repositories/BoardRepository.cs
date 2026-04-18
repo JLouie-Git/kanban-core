@@ -44,7 +44,7 @@ namespace KanbanCore.Infrastructure.Repositories
             {
                 var message = pgEx.ConstraintName switch
                 {
-                    "IX_Boards_ProjectId_Name" => "Board name already exists.",
+                    "IX_Boards_ProjectId_Name_CI" => "Board name already exists.",
                     _ => "A duplicate record already exists."
                 };
 
