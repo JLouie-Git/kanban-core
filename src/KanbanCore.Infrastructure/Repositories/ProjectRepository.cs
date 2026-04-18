@@ -26,7 +26,7 @@ namespace KanbanCore.Infrastructure.Repositories
 
         public Task<bool> ProjectNameExistsForOwnerAsync(string ownerUserId, string name, CancellationToken ct)
         {
-            var normalizedName = name.ToUpper();
+            var normalizedName = name.ToUpperInvariant();
 
             return _kanbanDbContext.Projects
                 .AsNoTracking()

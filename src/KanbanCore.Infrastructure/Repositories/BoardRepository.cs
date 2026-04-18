@@ -21,7 +21,7 @@ namespace KanbanCore.Infrastructure.Repositories
 
         public Task<bool> BoardNameExistsAsync(Guid projectId, string name, CancellationToken ct)
         {
-            var normalizedName = name.ToUpper();
+            var normalizedName = name.ToUpperInvariant();
 
             return _kanbanDbContext.Boards
                 .AsNoTracking()
