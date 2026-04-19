@@ -2,6 +2,7 @@ using FluentAssertions;
 using KanbanCore.Api.Controllers;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Features.Boards.Create;
+using KanbanCore.Application.Features.Boards.GetDetails;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
 using Microsoft.AspNetCore.Authorization;
@@ -44,6 +45,31 @@ namespace KanbanCore.Tests.Api
 
             var okResult = result.Result.Should().BeOfType<OkObjectResult>().Subject;
             var response = okResult.Value.Should().BeOfType<CreateBoardResponse>().Subject;
+            response.ProjectId.Should().Be(project.Id);
+            response.Name.Should().Be("Board");
+        }
+
+        [Fact]
+        public async Task GetDetails_ShouldReturnOk_WhenHandlerReturnsBoard()
+        {
+            var project = new Project("Project", "Description", OwnerId);
+            var board = new Board(project.Id, "Board", null, DateTime.UtcNow.Date, null);
+
+            var boardRepository = new Mock<IBoardRepository>();
+            var currentUser = new Mock<ICurrentUser>();
+
+            currentUser.Setup(x => x.UserId).Returns(OwnerId);
+            boardRepository.Setup(x => x.GetBoardDetailsForUserAsync(project.Id, board.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(board);
+
+            var handler = new GetBoardDetailsHandler(boardRepository.Object, currentUser.Object);
+            var controller = new BoardsController();
+
+            var result = await controller.GetDetails(project.Id, board.Id, handler, CancellationToken.None);
+
+            var okResult = result.Result.Should().BeOfType<OkObjectResult>().Subject;
+            var response = okResult.Value.Should().BeOfType<GetBoardDetailsResponse>().Subject;
+            response.Id.Should().Be(board.Id);
             response.ProjectId.Should().Be(project.Id);
             response.Name.Should().Be("Board");
         }
