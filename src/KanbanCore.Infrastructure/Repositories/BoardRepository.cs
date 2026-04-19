@@ -19,6 +19,22 @@ namespace KanbanCore.Infrastructure.Repositories
         public Task AddAsync(Board board, CancellationToken ct)
             => _kanbanDbContext.Boards.AddAsync(board, ct).AsTask();
 
+        public async Task<Board?> GetBoardDetailsForUserAsync(
+            Guid projectId,
+            Guid boardId,
+            string userId,
+            CancellationToken ct)
+        {
+            return await _kanbanDbContext.Boards
+                .AsNoTracking()
+                .Where(b =>
+                    b.Id == boardId &&
+                    b.ProjectId == projectId &&
+                    (b.Project.OwnerUserId == userId ||
+                        b.Project.Members.Any(m => m.UserId == userId && m.IsActive)))
+                .FirstOrDefaultAsync(ct);
+        }
+
         public Task<bool> BoardNameExistsAsync(Guid projectId, string name, CancellationToken ct)
         {
             var normalizedName = name.ToUpperInvariant();

@@ -2,6 +2,7 @@
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Services;
 using KanbanCore.Application.Features.Boards.Create;
+using KanbanCore.Application.Features.Boards.GetDetails;
 using KanbanCore.Application.Features.Auth.Register;
 using KanbanCore.Application.Features.Me.ChangePassword;
 using KanbanCore.Application.Features.Me.GetMyProfile;
@@ -43,6 +44,7 @@ namespace KanbanCore.Application
 
             // Board
             services.AddScoped<CreateBoardHandler>();
+            services.AddScoped<GetBoardDetailsHandler>();
 
             // User
             services.AddScoped<GetMyProfileHandler>();
