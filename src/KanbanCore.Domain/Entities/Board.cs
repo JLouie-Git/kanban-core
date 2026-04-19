@@ -1,5 +1,6 @@
 ﻿using KanbanCore.Domain.Common;
 using KanbanCore.Domain.Constants;
+using KanbanCore.Domain.Enums;
 
 namespace KanbanCore.Domain.Entities
 {
@@ -96,6 +97,19 @@ namespace KanbanCore.Domain.Entities
             IsActive = true;
             DeactivatedAt = null;
             Touch();
+        }
+
+        public BoardStatus GetStatus()
+        {
+            var today = DateTime.UtcNow.Date;
+
+            if (!StartDate.HasValue || today < StartDate.Value.Date)
+                return BoardStatus.Pending;
+
+            if (EndDate.HasValue && today > EndDate.Value.Date)
+                return BoardStatus.Overdue;
+
+            return BoardStatus.Ongoing;
         }
 
         private void Touch()
