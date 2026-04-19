@@ -1,13 +1,13 @@
 using FluentAssertions;
 using KanbanCore.Domain.Constants;
 using KanbanCore.Domain.Entities;
+using KanbanCore.Domain.Enums;
 
 namespace KanbanCore.Tests.Domain
 {
     public class BoardTests
     {
         private static readonly Guid ProjectId = Guid.NewGuid();
-
         private static Board CreateValidBoard(
             Guid? projectId = null,
             string name = "Test Board",
@@ -73,6 +73,93 @@ namespace KanbanCore.Tests.Domain
             board.StartDate.Should().Be(startDate);
             board.EndDate.Should().Be(endDate);
             board.UpdatedAt.Should().BeOnOrAfter(beforeUpdate);
+        }
+
+        [Fact]
+        public void GetStatus_ShouldReturnPending_WhenStartDateIsNull()
+        {
+            var board = CreateValidBoard();
+
+            var status = board.GetStatus();
+
+            status.Should().Be(BoardStatus.Pending);
+        }
+
+        [Fact]
+        public void GetStatus_ShouldReturnPending_WhenStartDateIsAfterCurrentUtcDate()
+        {
+            var today = DateTime.UtcNow.Date;
+            var board = CreateValidBoard(startDate: today.AddDays(1));
+
+            var status = board.GetStatus();
+
+            status.Should().Be(BoardStatus.Pending);
+        }
+
+        [Fact]
+        public void GetStatus_ShouldReturnOngoing_WhenStartDateIsCurrentUtcDateAndEndDateIsNull()
+        {
+            var today = DateTime.UtcNow.Date;
+            var board = CreateValidBoard(startDate: today);
+
+            var status = board.GetStatus();
+
+            status.Should().Be(BoardStatus.Ongoing);
+        }
+
+        [Fact]
+        public void GetStatus_ShouldReturnOngoing_WhenStartDateIsBeforeCurrentUtcDateAndEndDateIsAfterCurrentUtcDate()
+        {
+            var today = DateTime.UtcNow.Date;
+            var board = CreateValidBoard(startDate: today.AddDays(-1), endDate: today.AddDays(1));
+
+            var status = board.GetStatus();
+
+            status.Should().Be(BoardStatus.Ongoing);
+        }
+
+        [Fact]
+        public void GetStatus_ShouldReturnOngoing_WhenStartDateIsCurrentUtcDateAndEndDateIsAfterCurrentUtcDate()
+        {
+            var today = DateTime.UtcNow.Date;
+            var board = CreateValidBoard(startDate: today, endDate: today.AddDays(1));
+
+            var status = board.GetStatus();
+
+            status.Should().Be(BoardStatus.Ongoing);
+        }
+
+        [Fact]
+        public void GetStatus_ShouldReturnOngoing_WhenStartDateIsBeforeCurrentUtcDateAndEndDateIsCurrentUtcDate()
+        {
+            var today = DateTime.UtcNow.Date;
+            var board = CreateValidBoard(startDate: today.AddDays(-1), endDate: today);
+
+            var status = board.GetStatus();
+
+            status.Should().Be(BoardStatus.Ongoing);
+        }
+
+        [Fact]
+        public void GetStatus_ShouldReturnOngoing_WhenStartDateAndEndDateAreCurrentUtcDate()
+        {
+            var today = DateTime.UtcNow.Date;
+            var board = CreateValidBoard(startDate: today, endDate: today);
+
+            var status = board.GetStatus();
+
+            status.Should().Be(BoardStatus.Ongoing);
+        }
+
+        [Fact]
+        public void GetStatus_ShouldReturnOverdue_WhenEndDateIsBeforeCurrentUtcDate()
+        {
+            var today = DateTime.UtcNow.Date;
+            var board = CreateValidBoard(startDate: today.AddDays(-2), endDate: today.AddDays(-1));
+
+            var status = board.GetStatus();
+
+            status.Should().Be(BoardStatus.Overdue);
         }
     }
 }
