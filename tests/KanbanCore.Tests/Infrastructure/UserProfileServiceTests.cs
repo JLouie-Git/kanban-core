@@ -286,6 +286,55 @@ namespace KanbanCore.Tests.Infrastructure
         }
 
         [Fact]
+        public async Task UpdateProfileByIdAsync_ThrowsAndDoesNotSaveOrRotateStamp_WhenNoFieldsChange()
+        {
+            var options = NewInMemoryOptions();
+            await using var dbContext = new SaveCountingAppDbContext(options);
+            var userManagerMock = CreateUserManagerMock();
+
+            var user = CreateUser();
+            user.SetDisplayName("Same Display");
+            user.PhoneNumber = "09123456789";
+            user.ConcurrencyStamp = "original-stamp";
+            user.NormalizedEmail = user.Email!.ToUpperInvariant();
+            user.NormalizedUserName = user.UserName!.ToUpperInvariant();
+
+            dbContext.Users.Add(user);
+            await dbContext.SaveChangesAsync();
+            dbContext.SaveChangesAsyncCallCount.Should().Be(1);
+
+            var updatedAtBefore = user.UpdatedAt;
+
+            userManagerMock.Setup(x => x.FindByIdAsync(user.Id))
+                .ReturnsAsync(user);
+
+            userManagerMock.Setup(x => x.NormalizeEmail(It.IsAny<string>()))
+                .Returns<string>(x => x.ToUpperInvariant());
+
+            userManagerMock.Setup(x => x.NormalizeName(It.IsAny<string>()))
+                .Returns<string>(x => x.ToUpperInvariant());
+
+            var service = new UserProfileService(userManagerMock.Object, dbContext);
+            var request = new UpdateMyProfileRequest(
+                user.Email!,
+                user.UserName!,
+                user.DisplayName!,
+                user.PhoneNumber!,
+                user.ConcurrencyStamp!
+            );
+
+            var act = () => service.UpdateProfileByIdAsync(request, user.Id, CancellationToken.None);
+
+            await act.Should().ThrowAsync<InvalidInputException>()
+                .WithMessage("No changes detected.");
+
+            user.UpdatedAt.Should().Be(updatedAtBefore);
+            user.ConcurrencyStamp.Should().Be("original-stamp");
+            dbContext.SaveChangesAsyncCallCount.Should().Be(1);
+            userManagerMock.Verify(x => x.GenerateConcurrencyStampAsync(It.IsAny<ApplicationUser>()), Times.Never);
+        }
+
+        [Fact]
         public async Task UpdateProfileByIdAsync_ThrowsConcurrencyException()
         {
             var options = NewInMemoryOptions();

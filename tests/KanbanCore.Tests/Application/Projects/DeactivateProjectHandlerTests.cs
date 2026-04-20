@@ -59,6 +59,27 @@ namespace KanbanCore.Tests.Application.Projects
         }
 
         [Fact]
+        public async Task HandleAsync_ShouldSucceedWithoutSave_WhenProjectIsAlreadyInactive()
+        {
+            var project = new Project(_projectName, _projectDescription, _userId);
+            project.Deactivate();
+            var deactivatedAt = project.DeactivatedAt;
+            var updatedAt = project.UpdatedAt;
+            const uint version = 1;
+
+            _repository.Setup(x => x.GetByIdForOwnedProjectWithMembersAsync(project.Id, _userId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(project);
+
+            await _handler.HandleAsync(project.Id, version, CancellationToken.None);
+
+            project.IsActive.Should().BeFalse();
+            project.DeactivatedAt.Should().Be(deactivatedAt);
+            project.UpdatedAt.Should().Be(updatedAt);
+            _repository.Verify(x => x.SetOriginalXmin(It.IsAny<Project>(), It.IsAny<uint>()), Times.Never);
+            _repository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Fact]
         public async Task HandleAsync_ShouldThrow_WhenProjectIsNotFound()
         {
             var projectId = Guid.NewGuid();

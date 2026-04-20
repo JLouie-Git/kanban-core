@@ -45,6 +45,25 @@ namespace KanbanCore.Tests.Application.ProjectMembers
         }
 
         [Fact]
+        public async Task HandleAsync_ShouldSucceedWithoutSave_WhenMemberIsAlreadyInactive()
+        {
+            var project = CreateOwnedProject();
+            project.AddMember(MemberId);
+            project.RemoveMember(MemberId);
+            var member = project.Members.Single(x => x.UserId == MemberId);
+            var leftAt = member.LeftAt;
+
+            _projectAccessService.Setup(x => x.GetActiveOwnedProjectWithMembersAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(project);
+
+            await _handler.HandleAsync(project.Id, MemberId, CancellationToken.None);
+
+            member.IsActive.Should().BeFalse();
+            member.LeftAt.Should().Be(leftAt);
+            _projectRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Fact]
         public async Task HandleAsync_ShouldThrow_WhenTryingToRemoveOwner()
         {
             var project = CreateOwnedProject();

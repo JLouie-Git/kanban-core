@@ -27,6 +27,9 @@ namespace KanbanCore.Application.Features.Projects.Reactivate
             if (project == null)
                 throw new NotFoundException("Project not found.");
 
+            if (project.IsActive)
+                return;
+
             _repository.SetOriginalXmin(project, version);
 
             project.Activate();

@@ -33,6 +33,12 @@ namespace KanbanCore.Application.Features.ProjectMembers.Remove
             if (project.OwnerUserId == memberId)
                 throw new InvalidOperationException("Project owner cannot be removed as a member.");
 
+            var member = project.Members.FirstOrDefault(m => m.UserId == memberId)
+                ?? throw new InvalidOperationException("User is not a member of this project.");
+
+            if (!member.IsActive)
+                return;
+
             // Whether member account is active or inactive
             // member access to a project can be removed
             project.RemoveMember(memberId);

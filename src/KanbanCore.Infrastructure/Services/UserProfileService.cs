@@ -84,6 +84,9 @@ namespace KanbanCore.Infrastructure.Services
                 userProfile.MarkUpdated();
             }
 
+            if (!profileChanged)
+                throw new InvalidInputException("No changes detected.");
+
             _dbContext.Entry(userProfile)
                 .Property(x => x.ConcurrencyStamp).OriginalValue = request.ConcurrencyStamp;
 
