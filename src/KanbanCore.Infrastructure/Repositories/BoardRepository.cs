@@ -1,4 +1,6 @@
 using KanbanCore.Application.Common.Exceptions;
+using KanbanCore.Application.Common.Pagination;
+using KanbanCore.Application.Features.Boards.GetList;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
 using KanbanCore.Infrastructure.Persistence;
@@ -18,6 +20,47 @@ namespace KanbanCore.Infrastructure.Repositories
 
         public Task AddAsync(Board board, CancellationToken ct)
             => _kanbanDbContext.Boards.AddAsync(board, ct).AsTask();
+
+        public async Task<PagedResponse<BoardListItemReadModel>> GetBoardsForUserAsync(
+            Guid projectId,
+            string userId,
+            int page,
+            int pageSize,
+            CancellationToken ct)
+        {
+            var baseQuery = _kanbanDbContext.Boards
+                .AsNoTracking()
+                .Where(b =>
+                    b.ProjectId == projectId &&
+                    (b.Project.OwnerUserId == userId ||
+                        b.Project.Members.Any(m => m.UserId == userId && m.IsActive)));
+
+            var totalCount = await baseQuery.CountAsync(ct);
+            var totalPages = (int)Math.Ceiling((double)totalCount / pageSize);
+
+            var items = await baseQuery
+                .OrderByDescending(b => b.IsActive)
+                .ThenBy(b => b.StartDate.HasValue ? 0 : 1)
+                .ThenBy(b => b.StartDate)
+                .ThenByDescending(b => b.UpdatedAt)
+                .ThenBy(b => b.Id)
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
+                .Select(b => new BoardListItemReadModel(
+                    b.Id,
+                    b.Name,
+                    b.StartDate,
+                    b.EndDate,
+                    b.IsActive))
+                .ToListAsync(ct);
+
+            return new PagedResponse<BoardListItemReadModel>(
+                items,
+                page,
+                pageSize,
+                totalCount,
+                totalPages);
+        }
 
         public async Task<Board?> GetBoardDetailsForUserAsync(
             Guid projectId,

@@ -47,7 +47,7 @@ namespace KanbanCore.Tests.Application.ProjectMembers
                 1,
                 1);
 
-            _projectMemberRepository.Setup(x => x.IsProjectMember(projectId, RequestorId, It.IsAny<CancellationToken>()))
+            _projectRepository.Setup(x => x.CanAccessProjectAsync(projectId, RequestorId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(true);
             _projectRepository.Setup(x => x.IsProjectOwnerAsync(projectId, RequestorId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(false);
@@ -78,6 +78,8 @@ namespace KanbanCore.Tests.Application.ProjectMembers
                 1);
 
             _currentUser.Setup(x => x.UserId).Returns(OwnerId);
+            _projectRepository.Setup(x => x.CanAccessProjectAsync(projectId, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
             _projectRepository.Setup(x => x.IsProjectOwnerAsync(projectId, OwnerId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(true);
             _projectRepository.Setup(x => x.GetProjectStatusAsync(projectId, It.IsAny<CancellationToken>()))
@@ -97,9 +99,7 @@ namespace KanbanCore.Tests.Application.ProjectMembers
             var projectId = Guid.NewGuid();
             var pagination = new PaginationRequest(1, 10);
 
-            _projectRepository.Setup(x => x.IsProjectOwnerAsync(projectId, RequestorId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(false);
-            _projectMemberRepository.Setup(x => x.IsProjectMember(projectId, RequestorId, It.IsAny<CancellationToken>()))
+            _projectRepository.Setup(x => x.CanAccessProjectAsync(projectId, RequestorId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(false);
 
             var act = () => _handler.HandleAsync(projectId, pagination, CancellationToken.None);
@@ -117,9 +117,7 @@ namespace KanbanCore.Tests.Application.ProjectMembers
             var projectId = Guid.NewGuid();
             var pagination = new PaginationRequest(1, 10);
 
-            _projectRepository.Setup(x => x.IsProjectOwnerAsync(projectId, RequestorId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(false);
-            _projectMemberRepository.Setup(x => x.IsProjectMember(projectId, RequestorId, It.IsAny<CancellationToken>()))
+            _projectRepository.Setup(x => x.CanAccessProjectAsync(projectId, RequestorId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(false);
 
             var act = () => _handler.HandleAsync(projectId, pagination, CancellationToken.None);
@@ -137,9 +135,7 @@ namespace KanbanCore.Tests.Application.ProjectMembers
             var projectId = Guid.NewGuid();
             var pagination = new PaginationRequest(1, 10);
 
-            _projectRepository.Setup(x => x.IsProjectOwnerAsync(projectId, RequestorId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(false);
-            _projectMemberRepository.Setup(x => x.IsProjectMember(projectId, RequestorId, It.IsAny<CancellationToken>()))
+            _projectRepository.Setup(x => x.CanAccessProjectAsync(projectId, RequestorId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(true);
             _projectRepository.Setup(x => x.GetProjectStatusAsync(projectId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync((false, false));
@@ -158,9 +154,7 @@ namespace KanbanCore.Tests.Application.ProjectMembers
             var projectId = Guid.NewGuid();
             var pagination = new PaginationRequest(1, 10);
 
-            _projectRepository.Setup(x => x.IsProjectOwnerAsync(projectId, RequestorId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(false);
-            _projectMemberRepository.Setup(x => x.IsProjectMember(projectId, RequestorId, It.IsAny<CancellationToken>()))
+            _projectRepository.Setup(x => x.CanAccessProjectAsync(projectId, RequestorId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(true);
             _projectRepository.Setup(x => x.GetProjectStatusAsync(projectId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync((true, false));

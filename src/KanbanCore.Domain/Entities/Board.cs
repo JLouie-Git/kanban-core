@@ -1,6 +1,7 @@
 ﻿using KanbanCore.Domain.Common;
 using KanbanCore.Domain.Constants;
 using KanbanCore.Domain.Enums;
+using KanbanCore.Domain.Services;
 
 namespace KanbanCore.Domain.Entities
 {
@@ -100,17 +101,7 @@ namespace KanbanCore.Domain.Entities
         }
 
         public BoardStatus GetStatus()
-        {
-            var today = DateTime.UtcNow.Date;
-
-            if (!StartDate.HasValue || today < StartDate.Value.Date)
-                return BoardStatus.Pending;
-
-            if (EndDate.HasValue && today > EndDate.Value.Date)
-                return BoardStatus.Overdue;
-
-            return BoardStatus.Ongoing;
-        }
+            => BoardStatusCalculator.Calculate(StartDate, EndDate);
 
         private void Touch()
         {

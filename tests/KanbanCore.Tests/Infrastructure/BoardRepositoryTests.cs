@@ -133,6 +133,150 @@ namespace KanbanCore.Tests.Infrastructure
         }
 
         [Fact]
+        public async Task GetBoardsForUserAsync_ShouldReturnBoards_ForOwnerAndActiveMember()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            const string memberId = "member-user";
+            var project = new Project("Project", "Description", OwnerId);
+            project.AddMember(memberId);
+            var activeBoard = new Board(project.Id, "Active Board");
+            var inactiveBoard = new Board(project.Id, "Inactive Board");
+            inactiveBoard.Deactivate();
+
+            ctx.Projects.Add(project);
+            ctx.Boards.AddRange(activeBoard, inactiveBoard);
+            await ctx.SaveChangesAsync();
+
+            var repo = new BoardRepository(ctx);
+
+            var ownerResult = await repo.GetBoardsForUserAsync(project.Id, OwnerId, 1, 20, CancellationToken.None);
+            var memberResult = await repo.GetBoardsForUserAsync(project.Id, memberId, 1, 20, CancellationToken.None);
+
+            ownerResult.Items.Select(b => b.Id).Should().BeEquivalentTo(new[] { activeBoard.Id, inactiveBoard.Id });
+            memberResult.Items.Select(b => b.Id).Should().BeEquivalentTo(new[] { activeBoard.Id, inactiveBoard.Id });
+            ownerResult.Items.Should().Contain(b => !b.IsActive);
+            memberResult.Items.Should().Contain(b => !b.IsActive);
+            ownerResult.TotalCount.Should().Be(2);
+            memberResult.TotalCount.Should().Be(2);
+        }
+
+        [Fact]
+        public async Task GetBoardsForUserAsync_ShouldNotReturnBoards_ForInactiveMember()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            const string memberId = "member-user";
+            var project = new Project("Project", "Description", OwnerId);
+            project.AddMember(memberId);
+            project.RemoveMember(memberId);
+            var board = new Board(project.Id, "Sprint Board");
+
+            ctx.Projects.Add(project);
+            ctx.Boards.Add(board);
+            await ctx.SaveChangesAsync();
+
+            var repo = new BoardRepository(ctx);
+
+            var result = await repo.GetBoardsForUserAsync(project.Id, memberId, 1, 20, CancellationToken.None);
+
+            result.Items.Should().BeEmpty();
+            result.TotalCount.Should().Be(0);
+        }
+
+        [Fact]
+        public async Task GetBoardsForUserAsync_ShouldSortByActivityThenStartDatePresenceThenStartDateThenUpdatedAtThenId()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            var project = new Project("Project", "Description", OwnerId);
+            var sameStartOld = new Board(project.Id, "Same Start Old", startDate: DateTime.UtcNow.Date.AddDays(1));
+            var sameStartNew = new Board(project.Id, "Same Start New", startDate: DateTime.UtcNow.Date.AddDays(1));
+            var laterStart = new Board(project.Id, "Later Start", startDate: DateTime.UtcNow.Date.AddDays(2));
+            var noStartOld = new Board(project.Id, "No Start Old");
+            var noStartNew = new Board(project.Id, "No Start New");
+            noStartNew.Deactivate();
+            var inactiveEarlierStart = new Board(project.Id, "Inactive Earlier Start", startDate: DateTime.UtcNow.Date);
+            inactiveEarlierStart.Deactivate();
+
+            ctx.Projects.Add(project);
+            ctx.Boards.AddRange(laterStart, noStartOld, sameStartOld, noStartNew, sameStartNew, inactiveEarlierStart);
+            await ctx.SaveChangesAsync();
+
+            var repo = new BoardRepository(ctx);
+
+            var result = await repo.GetBoardsForUserAsync(project.Id, OwnerId, 1, 20, CancellationToken.None);
+
+            result.Items.Select(b => b.Id).Should().ContainInOrder(
+                sameStartNew.Id,
+                sameStartOld.Id,
+                laterStart.Id,
+                noStartOld.Id,
+                inactiveEarlierStart.Id,
+                noStartNew.Id);
+        }
+
+        [Fact]
+        public async Task GetBoardsForUserAsync_ShouldUseIdAsFinalTieBreaker()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            var project = new Project("Project", "Description", OwnerId);
+            var startDate = DateTime.UtcNow.Date.AddDays(1);
+            var updatedAt = DateTime.UtcNow.Date.AddHours(12);
+            var laterId = Guid.Parse("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
+            var earlierId = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+            var laterBoard = new Board(project.Id, "Later Id", startDate: startDate);
+            var earlierBoard = new Board(project.Id, "Earlier Id", startDate: startDate);
+
+            typeof(Board).GetProperty(nameof(Board.Id))!.SetValue(laterBoard, laterId);
+            typeof(Board).GetProperty(nameof(Board.Id))!.SetValue(earlierBoard, earlierId);
+            typeof(Board).GetProperty(nameof(Board.UpdatedAt))!.SetValue(laterBoard, updatedAt);
+            typeof(Board).GetProperty(nameof(Board.UpdatedAt))!.SetValue(earlierBoard, updatedAt);
+
+            ctx.Projects.Add(project);
+            ctx.Boards.AddRange(laterBoard, earlierBoard);
+            await ctx.SaveChangesAsync();
+
+            var repo = new BoardRepository(ctx);
+
+            var result = await repo.GetBoardsForUserAsync(project.Id, OwnerId, 1, 20, CancellationToken.None);
+
+            result.Items.Select(b => b.Id).Should().ContainInOrder(earlierId, laterId);
+        }
+
+        [Fact]
+        public async Task GetBoardsForUserAsync_ShouldReturnRequestedPage()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            var project = new Project("Project", "Description", OwnerId);
+            var first = new Board(project.Id, "First", startDate: DateTime.UtcNow.Date.AddDays(1));
+            var second = new Board(project.Id, "Second", startDate: DateTime.UtcNow.Date.AddDays(2));
+            var third = new Board(project.Id, "Third", startDate: DateTime.UtcNow.Date.AddDays(3));
+
+            ctx.Projects.Add(project);
+            ctx.Boards.AddRange(first, second, third);
+            await ctx.SaveChangesAsync();
+
+            var repo = new BoardRepository(ctx);
+
+            var result = await repo.GetBoardsForUserAsync(project.Id, OwnerId, 2, 1, CancellationToken.None);
+
+            result.Items.Should().ContainSingle();
+            result.Items[0].Id.Should().Be(second.Id);
+            result.Page.Should().Be(2);
+            result.PageSize.Should().Be(1);
+            result.TotalCount.Should().Be(3);
+            result.TotalPages.Should().Be(3);
+        }
+
+        [Fact]
         public async Task SaveChangesAsync_ThrowsDuplicateBoardNameException_ForCaseInsensitiveIndex()
         {
             var options = NewInMemoryOptions();

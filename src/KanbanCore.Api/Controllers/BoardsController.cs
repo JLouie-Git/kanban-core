@@ -1,5 +1,7 @@
+using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Boards.Create;
 using KanbanCore.Application.Features.Boards.GetDetails;
+using KanbanCore.Application.Features.Boards.GetList;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -18,6 +20,17 @@ namespace KanbanCore.Api.Controllers
             CancellationToken ct)
         {
             var result = await handler.HandleAsync(projectId, request, ct);
+            return Ok(result);
+        }
+
+        [HttpGet]
+        public async Task<ActionResult<PagedResponse<GetBoardListItemResponse>>> GetList(
+            [FromRoute] Guid projectId,
+            [FromQuery] PaginationRequest pagination,
+            [FromServices] GetBoardsHandler handler,
+            CancellationToken ct)
+        {
+            var result = await handler.HandleAsync(projectId, pagination, ct);
             return Ok(result);
         }
 

@@ -177,6 +177,63 @@ namespace KanbanCore.Tests.Infrastructure
         }
 
         [Fact]
+        public async Task CanAccessProjectAsync_ShouldReturnTrue_ForOwner()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            var project = new Project("Test Project", "Description", _ownerId);
+
+            ctx.Projects.Add(project);
+            await ctx.SaveChangesAsync();
+
+            var repo = new ProjectRepository(ctx, _appDbContext);
+
+            var result = await repo.CanAccessProjectAsync(project.Id, _ownerId, CancellationToken.None);
+
+            result.Should().BeTrue();
+        }
+
+        [Fact]
+        public async Task CanAccessProjectAsync_ShouldReturnTrue_ForActiveMember()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            var project = new Project("Test Project", "Description", _ownerId);
+            project.AddMember(_otherId);
+
+            ctx.Projects.Add(project);
+            await ctx.SaveChangesAsync();
+
+            var repo = new ProjectRepository(ctx, _appDbContext);
+
+            var result = await repo.CanAccessProjectAsync(project.Id, _otherId, CancellationToken.None);
+
+            result.Should().BeTrue();
+        }
+
+        [Fact]
+        public async Task CanAccessProjectAsync_ShouldReturnFalse_ForInactiveMember()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            var project = new Project("Test Project", "Description", _ownerId);
+            project.AddMember(_otherId);
+            project.RemoveMember(_otherId);
+
+            ctx.Projects.Add(project);
+            await ctx.SaveChangesAsync();
+
+            var repo = new ProjectRepository(ctx, _appDbContext);
+
+            var result = await repo.CanAccessProjectAsync(project.Id, _otherId, CancellationToken.None);
+
+            result.Should().BeFalse();
+        }
+
+        [Fact]
         public async Task GetByIdForOwnedProjectAsync_GetProjectOwned()
         {
             var options = NewInMemoryOptions();

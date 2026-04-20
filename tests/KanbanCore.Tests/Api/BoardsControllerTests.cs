@@ -1,8 +1,10 @@
 using FluentAssertions;
 using KanbanCore.Api.Controllers;
 using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Boards.Create;
 using KanbanCore.Application.Features.Boards.GetDetails;
+using KanbanCore.Application.Features.Boards.GetList;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
 using Microsoft.AspNetCore.Authorization;
@@ -47,6 +49,51 @@ namespace KanbanCore.Tests.Api
             var response = okResult.Value.Should().BeOfType<CreateBoardResponse>().Subject;
             response.ProjectId.Should().Be(project.Id);
             response.Name.Should().Be("Board");
+        }
+
+        [Fact]
+        public async Task GetList_ShouldReturnOk_WhenHandlerReturnsBoards()
+        {
+            var project = new Project("Project", "Description", OwnerId);
+            var board = new Board(project.Id, "Board", null, DateTime.UtcNow.Date, null);
+
+            var boardRepository = new Mock<IBoardRepository>();
+            var projectRepository = new Mock<IProjectRepository>();
+            var currentUser = new Mock<ICurrentUser>();
+
+            currentUser.Setup(x => x.UserId).Returns(OwnerId);
+            projectRepository.Setup(x => x.CanAccessProjectAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
+            boardRepository.Setup(x => x.GetBoardsForUserAsync(project.Id, OwnerId, 1, 20, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new PagedResponse<BoardListItemReadModel>(
+                    new List<BoardListItemReadModel>
+                    {
+                        new(
+                            board.Id,
+                            board.Name,
+                            board.StartDate,
+                            board.EndDate,
+                            board.IsActive)
+                    },
+                    1,
+                    20,
+                    1,
+                    1));
+
+            var handler = new GetBoardsHandler(
+                boardRepository.Object,
+                projectRepository.Object,
+                currentUser.Object);
+            var controller = new BoardsController();
+
+            var result = await controller.GetList(project.Id, new PaginationRequest(), handler, CancellationToken.None);
+
+            var okResult = result.Result.Should().BeOfType<OkObjectResult>().Subject;
+            var response = okResult.Value.Should().BeOfType<PagedResponse<GetBoardListItemResponse>>().Subject;
+            response.Items.Should().ContainSingle();
+            response.Items[0].Id.Should().Be(board.Id);
+            response.Items[0].Name.Should().Be("Board");
+            response.TotalCount.Should().Be(1);
         }
 
         [Fact]
