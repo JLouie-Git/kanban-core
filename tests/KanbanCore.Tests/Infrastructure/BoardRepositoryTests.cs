@@ -187,7 +187,7 @@ namespace KanbanCore.Tests.Infrastructure
         }
 
         [Fact]
-        public async Task GetBoardsForUserAsync_ShouldSortByActivityThenStartDatePresenceThenStartDateThenUpdatedAt()
+        public async Task GetBoardsForUserAsync_ShouldSortByActivityThenStartDatePresenceThenStartDateThenUpdatedAtThenId()
         {
             var options = NewInMemoryOptions();
             await using var ctx = new KanbanDbContext(options);
@@ -217,6 +217,36 @@ namespace KanbanCore.Tests.Infrastructure
                 noStartOld.Id,
                 inactiveEarlierStart.Id,
                 noStartNew.Id);
+        }
+
+        [Fact]
+        public async Task GetBoardsForUserAsync_ShouldUseIdAsFinalTieBreaker()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            var project = new Project("Project", "Description", OwnerId);
+            var startDate = DateTime.UtcNow.Date.AddDays(1);
+            var updatedAt = DateTime.UtcNow.Date.AddHours(12);
+            var laterId = Guid.Parse("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
+            var earlierId = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+            var laterBoard = new Board(project.Id, "Later Id", startDate: startDate);
+            var earlierBoard = new Board(project.Id, "Earlier Id", startDate: startDate);
+
+            typeof(Board).GetProperty(nameof(Board.Id))!.SetValue(laterBoard, laterId);
+            typeof(Board).GetProperty(nameof(Board.Id))!.SetValue(earlierBoard, earlierId);
+            typeof(Board).GetProperty(nameof(Board.UpdatedAt))!.SetValue(laterBoard, updatedAt);
+            typeof(Board).GetProperty(nameof(Board.UpdatedAt))!.SetValue(earlierBoard, updatedAt);
+
+            ctx.Projects.Add(project);
+            ctx.Boards.AddRange(laterBoard, earlierBoard);
+            await ctx.SaveChangesAsync();
+
+            var repo = new BoardRepository(ctx);
+
+            var result = await repo.GetBoardsForUserAsync(project.Id, OwnerId, 1, 20, CancellationToken.None);
+
+            result.Items.Select(b => b.Id).Should().ContainInOrder(earlierId, laterId);
         }
 
         [Fact]

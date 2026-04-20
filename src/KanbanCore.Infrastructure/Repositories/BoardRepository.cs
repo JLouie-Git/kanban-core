@@ -43,6 +43,7 @@ namespace KanbanCore.Infrastructure.Repositories
                 .ThenBy(b => b.StartDate.HasValue ? 0 : 1)
                 .ThenBy(b => b.StartDate)
                 .ThenByDescending(b => b.UpdatedAt)
+                .ThenBy(b => b.Id)
                 .Skip((page - 1) * pageSize)
                 .Take(pageSize)
                 .Select(b => new BoardListItemReadModel(
