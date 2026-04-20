@@ -325,6 +325,9 @@ namespace KanbanCore.Infrastructure.Services
             if (user is null)
                 throw new NotFoundException("User not found.");
 
+            if (user.IsActive)
+                return;
+
             user.Reactivate();
 
             await _appDbContext.SaveChangesAsync(ct);

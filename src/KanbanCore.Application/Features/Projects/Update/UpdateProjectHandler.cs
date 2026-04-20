@@ -35,11 +35,30 @@ namespace KanbanCore.Application.Features.Projects.Update
             if (project == null)
                 throw new NotFoundException("Project not found.");
 
+            if (!project.IsActive)
+                throw new ConflictException("Project is inactive.");
+
+            if (HasNoChanges(project, requestName, requestDescription, request.StartDate, request.EndDate))
+                throw new InvalidInputException("No changes detected.");
+
             _repository.SetOriginalXmin(project, request.Version);
 
             project.UpdateInfo(requestName, requestDescription, request.StartDate, request.EndDate);
 
             await _repository.SaveChangesAsync(ct);
+        }
+
+        private static bool HasNoChanges(
+            Domain.Entities.Project project,
+            string name,
+            string description,
+            DateTime? startDate,
+            DateTime? endDate)
+        {
+            return project.Name == name &&
+                project.Description == description &&
+                project.StartDate == startDate &&
+                project.EndDate == endDate;
         }
     }
 }

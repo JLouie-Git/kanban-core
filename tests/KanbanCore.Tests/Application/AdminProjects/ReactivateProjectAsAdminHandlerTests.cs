@@ -76,6 +76,26 @@ namespace KanbanCore.Tests.Application.AdminProjects
         }
 
         [Fact]
+        public async Task HandleAsync_ShouldSucceedWithoutSave_WhenProjectIsAlreadyActive()
+        {
+            var project = new Project("Project", "Description", OwnerId);
+            var updatedAt = project.UpdatedAt;
+
+            _userService.Setup(x => x.IsActiveUserAsync(AdminUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
+            _userService.Setup(x => x.IsAdminAsync(AdminUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
+            _projectRepository.Setup(x => x.GetProjectOverviewAsync(project.Id, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(project);
+
+            await _handler.HandleAsync(project.Id, CancellationToken.None);
+
+            project.IsActive.Should().BeTrue();
+            project.UpdatedAt.Should().Be(updatedAt);
+            _projectRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Fact]
         public async Task HandleAsync_ShouldThrowForbidden_WhenRequestorIsNotAdmin()
         {
             _userService.Setup(x => x.IsActiveUserAsync(AdminUserId, It.IsAny<CancellationToken>()))

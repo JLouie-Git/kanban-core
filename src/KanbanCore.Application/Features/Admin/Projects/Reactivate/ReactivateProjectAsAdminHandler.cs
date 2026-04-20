@@ -32,6 +32,9 @@ namespace KanbanCore.Application.Features.Admin.Projects.Reactivate
             if (project is null)
                 throw new NotFoundException("Project not found.");
 
+            if (project.IsActive)
+                return;
+
             project.Activate();
             await _projectRepository.SaveChangesAsync(ct);
         }

@@ -161,9 +161,10 @@ namespace KanbanCore.Tests.Infrastructure
             var appOptions = NewAppOptions();
             var kanbanOptions = NewKanbanOptions();
 
-            await using var appDb = new AppDbContext(appOptions);
+            await using var appDb = new SaveCountingAppDbContext(appOptions);
             await using var kanbanDb = new KanbanDbContext(kanbanOptions);
 
+            var user = CreateUser("inactive-admin", "inactive-admin@test.com", "inactive-admin", "Inactive Admin", isActive: false);
             appDb.Roles.Add(new IdentityRole
             {
                 Id = "role-admin",
@@ -171,13 +172,18 @@ namespace KanbanCore.Tests.Infrastructure
                 NormalizedName = ApplicationUserRoles.Admin.ToUpperInvariant()
             });
 
-            appDb.Users.Add(CreateUser("inactive-admin", "inactive-admin@test.com", "inactive-admin", "Inactive Admin", isActive: false));
+            appDb.Users.Add(user);
             appDb.UserRoles.Add(new IdentityUserRole<string> { UserId = "inactive-admin", RoleId = "role-admin" });
             await appDb.SaveChangesAsync();
+            var updatedAt = user.UpdatedAt;
 
             var service = new UserService(kanbanDb, appDb);
 
             await service.DeactivateUserAsync("inactive-admin", CancellationToken.None);
+
+            user.IsActive.Should().BeFalse();
+            user.UpdatedAt.Should().Be(updatedAt);
+            appDb.SaveChangesAsyncCallCount.Should().Be(1);
         }
 
         [Fact]
@@ -280,6 +286,30 @@ namespace KanbanCore.Tests.Infrastructure
 
             user.IsActive.Should().BeTrue();
             user.DeactivatedAt.Should().BeNull();
+        }
+
+        [Fact]
+        public async Task ReactivateUserAsync_ShouldSucceedWithoutSave_WhenUserIsAlreadyActive()
+        {
+            var appOptions = NewAppOptions();
+            var kanbanOptions = NewKanbanOptions();
+
+            await using var appDb = new SaveCountingAppDbContext(appOptions);
+            await using var kanbanDb = new KanbanDbContext(kanbanOptions);
+
+            var user = CreateUser("target-user", "target@test.com", "target", "Target User");
+            appDb.Users.Add(user);
+            await appDb.SaveChangesAsync();
+            var updatedAt = user.UpdatedAt;
+
+            var service = new UserService(kanbanDb, appDb);
+
+            await service.ReactivateUserAsync("target-user", CancellationToken.None);
+
+            user.IsActive.Should().BeTrue();
+            user.DeactivatedAt.Should().BeNull();
+            user.UpdatedAt.Should().Be(updatedAt);
+            appDb.SaveChangesAsyncCallCount.Should().Be(1);
         }
 
         [Fact]

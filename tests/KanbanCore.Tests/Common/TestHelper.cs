@@ -53,6 +53,19 @@ namespace KanbanCore.Tests.Common
         }
     }
 
+    public sealed class SaveCountingAppDbContext : AppDbContext
+    {
+        public int SaveChangesAsyncCallCount { get; private set; }
+
+        public SaveCountingAppDbContext(DbContextOptions<AppDbContext> options) : base(options) { }
+
+        public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+        {
+            SaveChangesAsyncCallCount++;
+            return await base.SaveChangesAsync(cancellationToken);
+        }
+    }
+
     public sealed class SerializationFailureThrowingAppDbContext : AppDbContext
     {
         public SerializationFailureThrowingAppDbContext(DbContextOptions<AppDbContext> options) : base(options) { }
