@@ -10,16 +10,16 @@ namespace KanbanCore.Application.Features.Boards.GetList
     public sealed class GetBoardsHandler
     {
         private readonly IBoardRepository _boardRepository;
-        private readonly IProjectMemberRepository _projectMemberRepository;
+        private readonly IProjectRepository _projectRepository;
         private readonly ICurrentUser _currentUser;
 
         public GetBoardsHandler(
             IBoardRepository boardRepository,
-            IProjectMemberRepository projectMemberRepository,
+            IProjectRepository projectRepository,
             ICurrentUser currentUser)
         {
             _boardRepository = boardRepository;
-            _projectMemberRepository = projectMemberRepository;
+            _projectRepository = projectRepository;
             _currentUser = currentUser;
         }
 
@@ -34,8 +34,8 @@ namespace KanbanCore.Application.Features.Boards.GetList
                 throw new ArgumentException("Project ID is required.", nameof(projectId));
 
             var requestor = _currentUser.UserId;
-            var isMember = await _projectMemberRepository.IsProjectMember(projectId, requestor, ct);
-            if (!isMember)
+            var canAccessProject = await _projectRepository.CanAccessProjectAsync(projectId, requestor, ct);
+            if (!canAccessProject)
                 throw new NotFoundException("Project not found.");
 
             var boards = await _boardRepository.GetBoardsForUserAsync(

@@ -88,6 +88,17 @@ namespace KanbanCore.Infrastructure.Repositories
 
         public async Task<bool> IsProjectOwnerAsync(Guid projectId, string userId, CancellationToken ct) 
             => await _kanbanDbContext.Projects.AsNoTracking().AnyAsync(p => p.Id == projectId && p.OwnerUserId == userId, ct);
+
+        public async Task<bool> CanAccessProjectAsync(Guid projectId, string userId, CancellationToken ct)
+        {
+            return await _kanbanDbContext.Projects
+                .AsNoTracking()
+                .AnyAsync(p =>
+                    p.Id == projectId &&
+                    (p.OwnerUserId == userId ||
+                        p.Members.Any(m => m.UserId == userId && m.IsActive)),
+                    ct);
+        }
     
         public async Task<(bool Exists, bool IsActive)> GetProjectStatusAsync(Guid projectId, CancellationToken ct)
         {

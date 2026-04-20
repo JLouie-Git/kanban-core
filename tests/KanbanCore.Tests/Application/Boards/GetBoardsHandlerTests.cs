@@ -14,21 +14,21 @@ namespace KanbanCore.Tests.Application.Boards
     {
         private const string UserId = "user-123";
         private readonly Mock<IBoardRepository> _boardRepository;
-        private readonly Mock<IProjectMemberRepository> _projectMemberRepository;
+        private readonly Mock<IProjectRepository> _projectRepository;
         private readonly Mock<ICurrentUser> _currentUser;
         private readonly GetBoardsHandler _handler;
 
         public GetBoardsHandlerTests()
         {
             _boardRepository = new Mock<IBoardRepository>();
-            _projectMemberRepository = new Mock<IProjectMemberRepository>();
+            _projectRepository = new Mock<IProjectRepository>();
             _currentUser = new Mock<ICurrentUser>();
 
             _currentUser.Setup(x => x.UserId).Returns(UserId);
 
             _handler = new GetBoardsHandler(
                 _boardRepository.Object,
-                _projectMemberRepository.Object,
+                _projectRepository.Object,
                 _currentUser.Object);
         }
 
@@ -43,7 +43,7 @@ namespace KanbanCore.Tests.Application.Boards
                 DateTime.UtcNow.Date.AddDays(-1),
                 DateTime.UtcNow.Date.AddDays(1));
 
-            _projectMemberRepository.Setup(x => x.IsProjectMember(projectId, UserId, It.IsAny<CancellationToken>()))
+            _projectRepository.Setup(x => x.CanAccessProjectAsync(projectId, UserId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(true);
             _boardRepository.Setup(x => x.GetBoardsForUserAsync(projectId, UserId, 1, 20, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new PagedResponse<BoardListItemReadModel>(
@@ -85,7 +85,7 @@ namespace KanbanCore.Tests.Application.Boards
         {
             var projectId = Guid.NewGuid();
 
-            _projectMemberRepository.Setup(x => x.IsProjectMember(projectId, UserId, It.IsAny<CancellationToken>()))
+            _projectRepository.Setup(x => x.CanAccessProjectAsync(projectId, UserId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(true);
             _boardRepository.Setup(x => x.GetBoardsForUserAsync(projectId, UserId, 2, 5, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new PagedResponse<BoardListItemReadModel>(
@@ -106,11 +106,32 @@ namespace KanbanCore.Tests.Application.Boards
         }
 
         [Fact]
+        public async Task HandleAsync_ShouldReturnBoards_WhenProjectIsAccessible()
+        {
+            var projectId = Guid.NewGuid();
+
+            _projectRepository.Setup(x => x.CanAccessProjectAsync(projectId, UserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
+            _boardRepository.Setup(x => x.GetBoardsForUserAsync(projectId, UserId, 1, 20, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new PagedResponse<BoardListItemReadModel>(
+                    Array.Empty<BoardListItemReadModel>(),
+                    1,
+                    20,
+                    0,
+                    0));
+
+            var result = await _handler.HandleAsync(projectId, new PaginationRequest(), CancellationToken.None);
+
+            result.Items.Should().BeEmpty();
+            _boardRepository.Verify(x => x.GetBoardsForUserAsync(projectId, UserId, 1, 20, It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Fact]
         public async Task HandleAsync_ShouldThrowNotFound_WhenProjectIsNotAccessible()
         {
             var projectId = Guid.NewGuid();
 
-            _projectMemberRepository.Setup(x => x.IsProjectMember(projectId, UserId, It.IsAny<CancellationToken>()))
+            _projectRepository.Setup(x => x.CanAccessProjectAsync(projectId, UserId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(false);
 
             var act = async () => await _handler.HandleAsync(projectId, new PaginationRequest(), CancellationToken.None);

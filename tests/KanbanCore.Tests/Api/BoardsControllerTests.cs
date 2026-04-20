@@ -58,11 +58,11 @@ namespace KanbanCore.Tests.Api
             var board = new Board(project.Id, "Board", null, DateTime.UtcNow.Date, null);
 
             var boardRepository = new Mock<IBoardRepository>();
-            var projectMemberRepository = new Mock<IProjectMemberRepository>();
+            var projectRepository = new Mock<IProjectRepository>();
             var currentUser = new Mock<ICurrentUser>();
 
             currentUser.Setup(x => x.UserId).Returns(OwnerId);
-            projectMemberRepository.Setup(x => x.IsProjectMember(project.Id, OwnerId, It.IsAny<CancellationToken>()))
+            projectRepository.Setup(x => x.CanAccessProjectAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(true);
             boardRepository.Setup(x => x.GetBoardsForUserAsync(project.Id, OwnerId, 1, 20, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new PagedResponse<BoardListItemReadModel>(
@@ -82,7 +82,7 @@ namespace KanbanCore.Tests.Api
 
             var handler = new GetBoardsHandler(
                 boardRepository.Object,
-                projectMemberRepository.Object,
+                projectRepository.Object,
                 currentUser.Object);
             var controller = new BoardsController();
 

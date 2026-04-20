@@ -43,10 +43,10 @@ namespace KanbanCore.Tests.Api
             var currentUser = new Mock<ICurrentUser>();
 
             currentUser.Setup(x => x.UserId).Returns(MemberId);
+            projectRepository.Setup(x => x.CanAccessProjectAsync(projectId, MemberId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
             projectRepository.Setup(x => x.IsProjectOwnerAsync(projectId, MemberId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(false);
-            projectMemberRepository.Setup(x => x.IsProjectMember(projectId, MemberId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(true);
             projectRepository.Setup(x => x.GetProjectStatusAsync(projectId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync((true, true));
             projectMemberRepository.Setup(x => x.GetProjectMembersAsync(projectId, 1, 10, false, It.IsAny<CancellationToken>()))
