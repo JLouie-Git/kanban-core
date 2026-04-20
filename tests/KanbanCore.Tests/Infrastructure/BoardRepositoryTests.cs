@@ -187,7 +187,7 @@ namespace KanbanCore.Tests.Infrastructure
         }
 
         [Fact]
-        public async Task GetBoardsForUserAsync_ShouldSortByStartDatePresenceThenStartDateThenUpdatedAt()
+        public async Task GetBoardsForUserAsync_ShouldSortByActivityThenStartDatePresenceThenStartDateThenUpdatedAt()
         {
             var options = NewInMemoryOptions();
             await using var ctx = new KanbanDbContext(options);
@@ -195,14 +195,15 @@ namespace KanbanCore.Tests.Infrastructure
             var project = new Project("Project", "Description", OwnerId);
             var sameStartOld = new Board(project.Id, "Same Start Old", startDate: DateTime.UtcNow.Date.AddDays(1));
             var sameStartNew = new Board(project.Id, "Same Start New", startDate: DateTime.UtcNow.Date.AddDays(1));
-            sameStartNew.Deactivate();
             var laterStart = new Board(project.Id, "Later Start", startDate: DateTime.UtcNow.Date.AddDays(2));
             var noStartOld = new Board(project.Id, "No Start Old");
             var noStartNew = new Board(project.Id, "No Start New");
             noStartNew.Deactivate();
+            var inactiveEarlierStart = new Board(project.Id, "Inactive Earlier Start", startDate: DateTime.UtcNow.Date);
+            inactiveEarlierStart.Deactivate();
 
             ctx.Projects.Add(project);
-            ctx.Boards.AddRange(laterStart, noStartOld, sameStartOld, noStartNew, sameStartNew);
+            ctx.Boards.AddRange(laterStart, noStartOld, sameStartOld, noStartNew, sameStartNew, inactiveEarlierStart);
             await ctx.SaveChangesAsync();
 
             var repo = new BoardRepository(ctx);
@@ -213,8 +214,9 @@ namespace KanbanCore.Tests.Infrastructure
                 sameStartNew.Id,
                 sameStartOld.Id,
                 laterStart.Id,
-                noStartNew.Id,
-                noStartOld.Id);
+                noStartOld.Id,
+                inactiveEarlierStart.Id,
+                noStartNew.Id);
         }
 
         [Fact]

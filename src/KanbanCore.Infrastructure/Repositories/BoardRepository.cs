@@ -39,7 +39,8 @@ namespace KanbanCore.Infrastructure.Repositories
             var totalPages = (int)Math.Ceiling((double)totalCount / pageSize);
 
             var items = await baseQuery
-                .OrderBy(b => b.StartDate.HasValue ? 0 : 1)
+                .OrderByDescending(b => b.IsActive)
+                .ThenBy(b => b.StartDate.HasValue ? 0 : 1)
                 .ThenBy(b => b.StartDate)
                 .ThenByDescending(b => b.UpdatedAt)
                 .Skip((page - 1) * pageSize)
