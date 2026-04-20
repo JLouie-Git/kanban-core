@@ -44,6 +44,52 @@ namespace KanbanCore.Tests.Infrastructure
         }
 
         [Fact]
+        public async Task BoardNameExistsAsync_ShouldExcludeCurrentBoard_WhenExcludedBoardIdIsProvided()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            var project = new Project("Project", "Description", OwnerId);
+            var board = new Board(project.Id, "Sprint Board");
+            var otherBoard = new Board(project.Id, "Planning Board");
+
+            ctx.Projects.Add(project);
+            ctx.Boards.AddRange(board, otherBoard);
+            await ctx.SaveChangesAsync();
+
+            var repo = new BoardRepository(ctx);
+
+            var ownNameResult = await repo.BoardNameExistsAsync(project.Id, "sprint board", board.Id, CancellationToken.None);
+            var otherNameResult = await repo.BoardNameExistsAsync(project.Id, "planning board", board.Id, CancellationToken.None);
+
+            ownNameResult.Should().BeFalse();
+            otherNameResult.Should().BeTrue();
+        }
+
+        [Fact]
+        public async Task GetByIdForProjectAsync_ShouldReturnTrackedBoard_ForMatchingProject()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            var project = new Project("Project", "Description", OwnerId);
+            var otherProject = new Project("Other Project", "Description", OwnerId);
+            var board = new Board(project.Id, "Sprint Board");
+
+            ctx.Projects.AddRange(project, otherProject);
+            ctx.Boards.Add(board);
+            await ctx.SaveChangesAsync();
+
+            var repo = new BoardRepository(ctx);
+
+            var matchingResult = await repo.GetByIdForProjectAsync(project.Id, board.Id, CancellationToken.None);
+            var wrongProjectResult = await repo.GetByIdForProjectAsync(otherProject.Id, board.Id, CancellationToken.None);
+
+            matchingResult.Should().BeSameAs(board);
+            wrongProjectResult.Should().BeNull();
+        }
+
+        [Fact]
         public async Task GetBoardDetailsForUserAsync_ShouldReturnBoard_ForOwner()
         {
             var options = NewInMemoryOptions();
