@@ -5,6 +5,7 @@ using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Boards.Create;
 using KanbanCore.Application.Features.Boards.GetDetails;
 using KanbanCore.Application.Features.Boards.GetList;
+using KanbanCore.Application.Features.Boards.Update;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
 using Microsoft.AspNetCore.Authorization;
@@ -119,6 +120,39 @@ namespace KanbanCore.Tests.Api
             response.Id.Should().Be(board.Id);
             response.ProjectId.Should().Be(project.Id);
             response.Name.Should().Be("Board");
+        }
+
+        [Fact]
+        public async Task Update_ShouldReturnNoContent_WhenHandlerUpdatesBoard()
+        {
+            var project = new Project("Project", "Description", OwnerId);
+            var board = new Board(project.Id, "Board", null, DateTime.UtcNow.Date, null);
+            var request = new UpdateBoardRequest("Updated Board", null, board.StartDate, board.EndDate, 1);
+
+            var boardRepository = new Mock<IBoardRepository>();
+            var projectRepository = new Mock<IProjectRepository>();
+            var currentUser = new Mock<ICurrentUser>();
+
+            currentUser.Setup(x => x.UserId).Returns(OwnerId);
+            projectRepository.Setup(x => x.GetByIdForOwnedProjectAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(project);
+            boardRepository.Setup(x => x.GetByIdForProjectAsync(project.Id, board.Id, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(board);
+            boardRepository.Setup(x => x.BoardNameExistsAsync(project.Id, "Updated Board", board.Id, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(false);
+            boardRepository.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()))
+                .Returns(Task.CompletedTask);
+
+            var handler = new UpdateBoardHandler(
+                boardRepository.Object,
+                projectRepository.Object,
+                currentUser.Object);
+            var controller = new BoardsController();
+
+            var result = await controller.Update(project.Id, board.Id, handler, request, CancellationToken.None);
+
+            result.Should().BeOfType<NoContentResult>();
+            boardRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Fact]

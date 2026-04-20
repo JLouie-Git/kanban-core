@@ -78,6 +78,16 @@ namespace KanbanCore.Infrastructure.Repositories
                 .FirstOrDefaultAsync(ct);
         }
 
+        public async Task<Board?> GetByIdForProjectAsync(
+            Guid projectId,
+            Guid boardId,
+            CancellationToken ct)
+        {
+            return await _kanbanDbContext.Boards
+                .Where(b => b.Id == boardId && b.ProjectId == projectId)
+                .FirstOrDefaultAsync(ct);
+        }
+
         public Task<bool> BoardNameExistsAsync(Guid projectId, string name, CancellationToken ct)
         {
             var normalizedName = name.ToUpperInvariant();
@@ -85,6 +95,30 @@ namespace KanbanCore.Infrastructure.Repositories
             return _kanbanDbContext.Boards
                 .AsNoTracking()
                 .AnyAsync(b => b.ProjectId == projectId && b.Name.ToUpper() == normalizedName, ct);
+        }
+
+        public Task<bool> BoardNameExistsAsync(
+            Guid projectId,
+            string name,
+            Guid excludedBoardId,
+            CancellationToken ct)
+        {
+            var normalizedName = name.ToUpperInvariant();
+
+            return _kanbanDbContext.Boards
+                .AsNoTracking()
+                .AnyAsync(
+                    b => b.ProjectId == projectId &&
+                        b.Id != excludedBoardId &&
+                        b.Name.ToUpper() == normalizedName,
+                    ct);
+        }
+
+        public void SetOriginalXmin(Board board, uint version)
+        {
+            _kanbanDbContext.Entry(board)
+                .Property(b => b.Version)
+                .OriginalValue = version;
         }
 
         public async Task SaveChangesAsync(CancellationToken ct)

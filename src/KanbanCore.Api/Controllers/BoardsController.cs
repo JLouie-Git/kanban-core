@@ -2,6 +2,7 @@ using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Boards.Create;
 using KanbanCore.Application.Features.Boards.GetDetails;
 using KanbanCore.Application.Features.Boards.GetList;
+using KanbanCore.Application.Features.Boards.Update;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -43,6 +44,18 @@ namespace KanbanCore.Api.Controllers
         {
             var result = await handler.HandleAsync(projectId, boardId, ct);
             return Ok(result);
+        }
+
+        [HttpPatch("{boardId:guid}")]
+        public async Task<ActionResult> Update(
+            [FromRoute] Guid projectId,
+            [FromRoute] Guid boardId,
+            [FromServices] UpdateBoardHandler handler,
+            [FromBody] UpdateBoardRequest request,
+            CancellationToken ct)
+        {
+            await handler.HandleAsync(projectId, boardId, request, ct);
+            return NoContent();
         }
     }
 }
