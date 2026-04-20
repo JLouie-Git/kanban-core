@@ -1,4 +1,5 @@
 using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Common.Validations;
 using KanbanCore.Application.Persistence;
@@ -9,11 +10,16 @@ namespace KanbanCore.Application.Features.Boards.GetList
     public sealed class GetBoardsHandler
     {
         private readonly IBoardRepository _boardRepository;
+        private readonly IProjectMemberRepository _projectMemberRepository;
         private readonly ICurrentUser _currentUser;
 
-        public GetBoardsHandler(IBoardRepository boardRepository, ICurrentUser currentUser)
+        public GetBoardsHandler(
+            IBoardRepository boardRepository,
+            IProjectMemberRepository projectMemberRepository,
+            ICurrentUser currentUser)
         {
             _boardRepository = boardRepository;
+            _projectMemberRepository = projectMemberRepository;
             _currentUser = currentUser;
         }
 
@@ -27,9 +33,14 @@ namespace KanbanCore.Application.Features.Boards.GetList
             if (projectId == Guid.Empty)
                 throw new ArgumentException("Project ID is required.", nameof(projectId));
 
+            var requestor = _currentUser.UserId;
+            var isMember = await _projectMemberRepository.IsProjectMember(projectId, requestor, ct);
+            if (!isMember)
+                throw new NotFoundException("Project not found.");
+
             var boards = await _boardRepository.GetBoardsForUserAsync(
                 projectId,
-                _currentUser.UserId,
+                requestor,
                 pagination.Page,
                 pagination.PageSize,
                 ct);

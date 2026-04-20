@@ -58,9 +58,12 @@ namespace KanbanCore.Tests.Api
             var board = new Board(project.Id, "Board", null, DateTime.UtcNow.Date, null);
 
             var boardRepository = new Mock<IBoardRepository>();
+            var projectMemberRepository = new Mock<IProjectMemberRepository>();
             var currentUser = new Mock<ICurrentUser>();
 
             currentUser.Setup(x => x.UserId).Returns(OwnerId);
+            projectMemberRepository.Setup(x => x.IsProjectMember(project.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
             boardRepository.Setup(x => x.GetBoardsForUserAsync(project.Id, OwnerId, 1, 20, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new PagedResponse<BoardListItemReadModel>(
                     new List<BoardListItemReadModel>
@@ -77,7 +80,10 @@ namespace KanbanCore.Tests.Api
                     1,
                     1));
 
-            var handler = new GetBoardsHandler(boardRepository.Object, currentUser.Object);
+            var handler = new GetBoardsHandler(
+                boardRepository.Object,
+                projectMemberRepository.Object,
+                currentUser.Object);
             var controller = new BoardsController();
 
             var result = await controller.GetList(project.Id, new PaginationRequest(), handler, CancellationToken.None);
