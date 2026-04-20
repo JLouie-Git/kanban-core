@@ -35,6 +35,9 @@ namespace KanbanCore.Application.Features.Projects.Update
             if (project == null)
                 throw new NotFoundException("Project not found.");
 
+            if (!project.IsActive)
+                throw new ConflictException("Project is inactive.");
+
             if (HasNoChanges(project, requestName, requestDescription, request.StartDate, request.EndDate))
                 throw new InvalidInputException("No changes detected.");
 
