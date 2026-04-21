@@ -28,7 +28,8 @@ namespace KanbanCore.IntegrationTests.Api
             await using var factory = new KanbanApiFactory(ConnectionString);
             using var client = factory.CreateClient(new()
             {
-                AllowAutoRedirect = false
+                AllowAutoRedirect = false,
+                BaseAddress = new Uri("https://localhost")
             });
 
             var token = await RegisterAndGetTokenAsync(client);
