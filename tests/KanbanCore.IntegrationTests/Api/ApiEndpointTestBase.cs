@@ -1,12 +1,15 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using FluentAssertions;
 using KanbanCore.Application.Features.Auth.Common;
 using KanbanCore.Application.Features.Auth.Login;
 using KanbanCore.Application.Features.Auth.Register;
 using KanbanCore.IntegrationTests.Fixtures;
-using Microsoft.EntityFrameworkCore;
 
 namespace KanbanCore.IntegrationTests.Api
 {
@@ -14,6 +17,10 @@ namespace KanbanCore.IntegrationTests.Api
     {
         protected const string Password = "Password:12345!";
         protected const string ChangedPassword = "Password:67890!";
+        protected static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
+        {
+            Converters = { new JsonStringEnumConverter() }
+        };
 
         protected ApiEndpointTestBase(PostgresContainerFixture postgres)
             : base(postgres)
@@ -38,13 +45,13 @@ namespace KanbanCore.IntegrationTests.Api
                 "/auth/register",
                 new RegisterRequest(email, username, Password));
 
-            await using var db = CreateAppDbContext();
-            var userId = await db.Users
-                .Where(x => x.Email == email)
-                .Select(x => x.Id)
-                .SingleAsync();
+            var token = new JwtSecurityTokenHandler().ReadJwtToken(auth.Token);
+            var userId = token.Claims.FirstOrDefault(x => x.Type == ClaimTypes.NameIdentifier)?.Value
+                ?? token.Claims.FirstOrDefault(x => x.Type == JwtRegisteredClaimNames.Sub)?.Value;
 
-            return new TestUser(userId, email, username, auth.Token);
+            userId.Should().NotBeNullOrWhiteSpace();
+
+            return new TestUser(userId!, email, username, auth.Token);
         }
 
         protected static async Task<AuthResponse> LoginAsync(HttpClient client, string identifier, string password)
@@ -61,7 +68,15 @@ namespace KanbanCore.IntegrationTests.Api
 
             response.StatusCode.Should().Be(HttpStatusCode.OK);
 
-            var value = await response.Content.ReadFromJsonAsync<T>();
+            var value = await response.Content.ReadFromJsonAsync<T>(JsonOptions);
+            value.Should().NotBeNull();
+
+            return value!;
+        }
+
+        protected static async Task<T> GetJsonAsync<T>(HttpClient client, string requestUri)
+        {
+            var value = await client.GetFromJsonAsync<T>(requestUri, JsonOptions);
             value.Should().NotBeNull();
 
             return value!;

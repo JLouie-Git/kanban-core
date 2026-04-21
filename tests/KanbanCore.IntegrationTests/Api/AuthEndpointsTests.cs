@@ -6,6 +6,7 @@ using KanbanCore.IntegrationTests.Fixtures;
 
 namespace KanbanCore.IntegrationTests.Api
 {
+    [Collection(IntegrationTestCollection.Name)]
     public sealed class AuthEndpointsTests : ApiEndpointTestBase
     {
         public AuthEndpointsTests(PostgresContainerFixture postgres)

@@ -9,6 +9,7 @@ using KanbanCore.IntegrationTests.Fixtures;
 
 namespace KanbanCore.IntegrationTests.Api
 {
+    [Collection(IntegrationTestCollection.Name)]
     public sealed class ProjectsEndpointsTests : ApiEndpointTestBase
     {
         public ProjectsEndpointsTests(PostgresContainerFixture postgres)

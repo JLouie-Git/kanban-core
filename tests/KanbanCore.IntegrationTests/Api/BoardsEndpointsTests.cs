@@ -1,10 +1,7 @@
 using System.Net;
-using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using FluentAssertions;
 using KanbanCore.Application.Common.Pagination;
-using KanbanCore.Application.Features.Auth.Common;
-using KanbanCore.Application.Features.Auth.Register;
 using KanbanCore.Application.Features.Boards.Create;
 using KanbanCore.Application.Features.Boards.GetDetails;
 using KanbanCore.Application.Features.Boards.GetList;
@@ -15,7 +12,8 @@ using KanbanCore.IntegrationTests.Fixtures;
 
 namespace KanbanCore.IntegrationTests.Api
 {
-    public sealed class BoardsEndpointsTests : IntegrationTestBase
+    [Collection(IntegrationTestCollection.Name)]
+    public sealed class BoardsEndpointsTests : ApiEndpointTestBase
     {
         public BoardsEndpointsTests(PostgresContainerFixture postgres)
             : base(postgres)
@@ -32,8 +30,8 @@ namespace KanbanCore.IntegrationTests.Api
                 BaseAddress = new Uri("https://localhost")
             });
 
-            var token = await RegisterAndGetTokenAsync(client);
-            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            var user = await RegisterAsync(client);
+            Authenticate(client, user.Token);
 
             var project = await PostJsonAsync<CreateProjectResponse>(
                 client,
@@ -61,7 +59,8 @@ namespace KanbanCore.IntegrationTests.Api
             firstBoard.Name.Should().Be("Sprint Board");
             firstBoard.ProjectId.Should().Be(project.Id);
 
-            var details = await client.GetFromJsonAsync<GetBoardDetailsResponse>(
+            var details = await GetJsonAsync<GetBoardDetailsResponse>(
+                client,
                 $"/api/projects/{project.Id}/boards/{firstBoard.Id}");
 
             details.Should().NotBeNull();
@@ -79,7 +78,8 @@ namespace KanbanCore.IntegrationTests.Api
 
             updateResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
 
-            details = await client.GetFromJsonAsync<GetBoardDetailsResponse>(
+            details = await GetJsonAsync<GetBoardDetailsResponse>(
+                client,
                 $"/api/projects/{project.Id}/boards/{firstBoard.Id}");
 
             details.Should().NotBeNull();
@@ -91,14 +91,16 @@ namespace KanbanCore.IntegrationTests.Api
 
             deactivateResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
 
-            details = await client.GetFromJsonAsync<GetBoardDetailsResponse>(
+            details = await GetJsonAsync<GetBoardDetailsResponse>(
+                client,
                 $"/api/projects/{project.Id}/boards/{firstBoard.Id}");
 
             details.Should().NotBeNull();
             details!.IsActive.Should().BeFalse();
             details.DeactivatedAt.Should().NotBeNull();
 
-            var list = await client.GetFromJsonAsync<PagedResponse<GetBoardListItemResponse>>(
+            var list = await GetJsonAsync<PagedResponse<GetBoardListItemResponse>>(
+                client,
                 $"/api/projects/{project.Id}/boards?page=1&pageSize=20");
 
             list.Should().NotBeNull();
@@ -112,37 +114,13 @@ namespace KanbanCore.IntegrationTests.Api
 
             reactivateResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
 
-            details = await client.GetFromJsonAsync<GetBoardDetailsResponse>(
+            details = await GetJsonAsync<GetBoardDetailsResponse>(
+                client,
                 $"/api/projects/{project.Id}/boards/{firstBoard.Id}");
 
             details.Should().NotBeNull();
             details!.IsActive.Should().BeTrue();
             details.DeactivatedAt.Should().BeNull();
-        }
-
-        private static async Task<string> RegisterAndGetTokenAsync(HttpClient client)
-        {
-            var auth = await PostJsonAsync<AuthResponse>(
-                client,
-                "/auth/register",
-                new RegisterRequest(
-                    $"user-{Guid.NewGuid():N}@example.test",
-                    $"user-{Guid.NewGuid():N}"[..16],
-                    "Password:12345!"));
-
-            return auth.Token;
-        }
-
-        private static async Task<T> PostJsonAsync<T>(HttpClient client, string requestUri, object payload)
-        {
-            var response = await client.PostAsJsonAsync(requestUri, payload);
-
-            response.StatusCode.Should().Be(HttpStatusCode.OK);
-
-            var value = await response.Content.ReadFromJsonAsync<T>();
-            value.Should().NotBeNull();
-
-            return value!;
         }
     }
 }
