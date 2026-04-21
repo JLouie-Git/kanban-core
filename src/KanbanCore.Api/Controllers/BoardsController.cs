@@ -3,6 +3,7 @@ using KanbanCore.Application.Features.Boards.Create;
 using KanbanCore.Application.Features.Boards.Deactivate;
 using KanbanCore.Application.Features.Boards.GetDetails;
 using KanbanCore.Application.Features.Boards.GetList;
+using KanbanCore.Application.Features.Boards.Reactivate;
 using KanbanCore.Application.Features.Boards.Update;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -65,6 +66,21 @@ namespace KanbanCore.Api.Controllers
             [FromRoute] Guid boardId,
             [FromQuery] uint? version,
             [FromServices] DeactivateBoardHandler handler,
+            CancellationToken ct)
+        {
+            if (version is null)
+                throw new ArgumentException("Version is required.", nameof(version));
+
+            await handler.HandleAsync(projectId, boardId, version.Value, ct);
+            return NoContent();
+        }
+
+        [HttpPatch("{boardId:guid}/reactivate")]
+        public async Task<ActionResult> Reactivate(
+            [FromRoute] Guid projectId,
+            [FromRoute] Guid boardId,
+            [FromQuery] uint? version,
+            [FromServices] ReactivateBoardHandler handler,
             CancellationToken ct)
         {
             if (version is null)
