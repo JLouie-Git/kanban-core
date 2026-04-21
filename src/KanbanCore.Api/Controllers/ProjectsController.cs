@@ -57,22 +57,28 @@ namespace KanbanCore.Api.Controllers
         [HttpDelete("{projectId:guid}")]
         public async Task<ActionResult> Deactivate(
             [FromRoute] Guid projectId,
-            [FromQuery] uint version,
+            [FromQuery] uint? version,
             [FromServices] DeactivateProjectHandler handler,
             CancellationToken ct)
         {
-            await handler.HandleAsync(projectId, version, ct);
+            if (version is null)
+                throw new ArgumentException("Version is required.", nameof(version));
+
+            await handler.HandleAsync(projectId, version.Value, ct);
             return NoContent();
         }
 
         [HttpPost("{projectId:guid}/reactivate")]
         public async Task<ActionResult> Reactivate(
             [FromRoute] Guid projectId,
-            [FromQuery] uint version,
+            [FromQuery] uint? version,
             [FromServices] ReactivateProjectHandler handler,
             CancellationToken ct)
         {
-            await handler.HandleAsync(projectId, version, ct);
+            if (version is null)
+                throw new ArgumentException("Version is required.", nameof(version));
+
+            await handler.HandleAsync(projectId, version.Value, ct);
             return NoContent();
         }
     }

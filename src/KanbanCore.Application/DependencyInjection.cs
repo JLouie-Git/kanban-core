@@ -2,6 +2,7 @@
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Services;
 using KanbanCore.Application.Features.Boards.Create;
+using KanbanCore.Application.Features.Boards.Deactivate;
 using KanbanCore.Application.Features.Boards.GetDetails;
 using KanbanCore.Application.Features.Boards.GetList;
 using KanbanCore.Application.Features.Boards.Update;
@@ -49,6 +50,7 @@ namespace KanbanCore.Application
             services.AddScoped<GetBoardDetailsHandler>();
             services.AddScoped<GetBoardsHandler>();
             services.AddScoped<UpdateBoardHandler>();
+            services.AddScoped<DeactivateBoardHandler>();
 
             // User
             services.AddScoped<GetMyProfileHandler>();

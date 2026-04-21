@@ -1,5 +1,6 @@
 using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Boards.Create;
+using KanbanCore.Application.Features.Boards.Deactivate;
 using KanbanCore.Application.Features.Boards.GetDetails;
 using KanbanCore.Application.Features.Boards.GetList;
 using KanbanCore.Application.Features.Boards.Update;
@@ -55,6 +56,21 @@ namespace KanbanCore.Api.Controllers
             CancellationToken ct)
         {
             await handler.HandleAsync(projectId, boardId, request, ct);
+            return NoContent();
+        }
+
+        [HttpDelete("{boardId:guid}")]
+        public async Task<ActionResult> Deactivate(
+            [FromRoute] Guid projectId,
+            [FromRoute] Guid boardId,
+            [FromQuery] uint? version,
+            [FromServices] DeactivateBoardHandler handler,
+            CancellationToken ct)
+        {
+            if (version is null)
+                throw new ArgumentException("Version is required.", nameof(version));
+
+            await handler.HandleAsync(projectId, boardId, version.Value, ct);
             return NoContent();
         }
     }
