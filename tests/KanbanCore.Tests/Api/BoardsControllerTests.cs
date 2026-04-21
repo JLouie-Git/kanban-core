@@ -3,6 +3,7 @@ using KanbanCore.Api.Controllers;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Boards.Create;
+using KanbanCore.Application.Features.Boards.Deactivate;
 using KanbanCore.Application.Features.Boards.GetDetails;
 using KanbanCore.Application.Features.Boards.GetList;
 using KanbanCore.Application.Features.Boards.Update;
@@ -152,6 +153,38 @@ namespace KanbanCore.Tests.Api
             var result = await controller.Update(project.Id, board.Id, handler, request, CancellationToken.None);
 
             result.Should().BeOfType<NoContentResult>();
+            boardRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Fact]
+        public async Task Deactivate_ShouldReturnNoContent_WhenHandlerDeactivatesBoard()
+        {
+            var project = new Project("Project", "Description", OwnerId);
+            var board = new Board(project.Id, "Board");
+
+            var boardRepository = new Mock<IBoardRepository>();
+            var projectRepository = new Mock<IProjectRepository>();
+            var currentUser = new Mock<ICurrentUser>();
+
+            currentUser.Setup(x => x.UserId).Returns(OwnerId);
+            projectRepository.Setup(x => x.GetByIdForOwnedProjectAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(project);
+            boardRepository.Setup(x => x.GetByIdForProjectAsync(project.Id, board.Id, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(board);
+            boardRepository.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()))
+                .Returns(Task.CompletedTask);
+
+            var handler = new DeactivateBoardHandler(
+                boardRepository.Object,
+                projectRepository.Object,
+                currentUser.Object);
+            var controller = new BoardsController();
+
+            var result = await controller.Deactivate(project.Id, board.Id, handler, CancellationToken.None);
+
+            result.Should().BeOfType<NoContentResult>();
+            board.IsActive.Should().BeFalse();
+            board.DeactivatedAt.Should().NotBeNull();
             boardRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
         }
 

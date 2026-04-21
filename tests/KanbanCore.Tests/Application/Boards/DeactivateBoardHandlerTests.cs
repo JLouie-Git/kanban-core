@@ -1,0 +1,130 @@
+using FluentAssertions;
+using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Common.Exceptions;
+using KanbanCore.Application.Features.Boards.Deactivate;
+using KanbanCore.Application.Persistence;
+using KanbanCore.Domain.Entities;
+using Moq;
+
+namespace KanbanCore.Tests.Application.Boards
+{
+    public class DeactivateBoardHandlerTests
+    {
+        private const string OwnerId = "owner-user";
+        private readonly Mock<IBoardRepository> _boardRepository;
+        private readonly Mock<IProjectRepository> _projectRepository;
+        private readonly Mock<ICurrentUser> _currentUser;
+        private readonly DeactivateBoardHandler _handler;
+
+        public DeactivateBoardHandlerTests()
+        {
+            _boardRepository = new Mock<IBoardRepository>();
+            _projectRepository = new Mock<IProjectRepository>();
+            _currentUser = new Mock<ICurrentUser>();
+
+            _currentUser.Setup(x => x.UserId).Returns(OwnerId);
+
+            _handler = new DeactivateBoardHandler(
+                _boardRepository.Object,
+                _projectRepository.Object,
+                _currentUser.Object);
+        }
+
+        [Fact]
+        public async Task HandleAsync_ShouldDeactivateBoard_WhenRequestorOwnsActiveProjectAndBoardIsActive()
+        {
+            var project = new Project("Project", "Description", OwnerId);
+            var board = new Board(project.Id, "Board");
+            var updatedAt = board.UpdatedAt;
+
+            _projectRepository.Setup(x => x.GetByIdForOwnedProjectAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(project);
+            _boardRepository.Setup(x => x.GetByIdForProjectAsync(project.Id, board.Id, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(board);
+            _boardRepository.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()))
+                .Returns(Task.CompletedTask);
+
+            await _handler.HandleAsync(project.Id, board.Id, CancellationToken.None);
+
+            board.IsActive.Should().BeFalse();
+            board.DeactivatedAt.Should().NotBeNull();
+            board.UpdatedAt.Should().BeOnOrAfter(updatedAt);
+            _boardRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Fact]
+        public async Task HandleAsync_ShouldThrowNotFound_WhenProjectIsNotOwnedOrMissing()
+        {
+            var projectId = Guid.NewGuid();
+            var boardId = Guid.NewGuid();
+
+            _projectRepository.Setup(x => x.GetByIdForOwnedProjectAsync(projectId, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync((Project?)null);
+
+            var act = async () => await _handler.HandleAsync(projectId, boardId, CancellationToken.None);
+
+            await act.Should().ThrowAsync<NotFoundException>()
+                .WithMessage("*not found*");
+            _boardRepository.Verify(x => x.GetByIdForProjectAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+            _boardRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task HandleAsync_ShouldThrowConflict_WhenProjectIsInactive()
+        {
+            var project = new Project("Project", "Description", OwnerId);
+            project.Deactivate();
+
+            _projectRepository.Setup(x => x.GetByIdForOwnedProjectAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(project);
+
+            var act = async () => await _handler.HandleAsync(project.Id, Guid.NewGuid(), CancellationToken.None);
+
+            await act.Should().ThrowAsync<ConflictException>()
+                .WithMessage("*inactive*");
+            _boardRepository.Verify(x => x.GetByIdForProjectAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+            _boardRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task HandleAsync_ShouldThrowNotFound_WhenBoardIsMissingFromProject()
+        {
+            var project = new Project("Project", "Description", OwnerId);
+            var boardId = Guid.NewGuid();
+
+            _projectRepository.Setup(x => x.GetByIdForOwnedProjectAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(project);
+            _boardRepository.Setup(x => x.GetByIdForProjectAsync(project.Id, boardId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync((Board?)null);
+
+            var act = async () => await _handler.HandleAsync(project.Id, boardId, CancellationToken.None);
+
+            await act.Should().ThrowAsync<NotFoundException>()
+                .WithMessage("*not found*");
+            _boardRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task HandleAsync_ShouldThrowConflict_WhenBoardIsInactive()
+        {
+            var project = new Project("Project", "Description", OwnerId);
+            var board = new Board(project.Id, "Board");
+            board.Deactivate();
+            var deactivatedAt = board.DeactivatedAt;
+            var updatedAt = board.UpdatedAt;
+
+            _projectRepository.Setup(x => x.GetByIdForOwnedProjectAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(project);
+            _boardRepository.Setup(x => x.GetByIdForProjectAsync(project.Id, board.Id, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(board);
+
+            var act = async () => await _handler.HandleAsync(project.Id, board.Id, CancellationToken.None);
+
+            await act.Should().ThrowAsync<ConflictException>()
+                .WithMessage("*inactive*");
+            board.DeactivatedAt.Should().Be(deactivatedAt);
+            board.UpdatedAt.Should().Be(updatedAt);
+            _boardRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+        }
+    }
+}
