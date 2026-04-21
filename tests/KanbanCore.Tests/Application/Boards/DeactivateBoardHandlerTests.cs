@@ -36,6 +36,7 @@ namespace KanbanCore.Tests.Application.Boards
             var project = new Project("Project", "Description", OwnerId);
             var board = new Board(project.Id, "Board");
             var updatedAt = board.UpdatedAt;
+            const uint version = 7;
 
             _projectRepository.Setup(x => x.GetByIdForOwnedProjectAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(project);
@@ -44,11 +45,12 @@ namespace KanbanCore.Tests.Application.Boards
             _boardRepository.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()))
                 .Returns(Task.CompletedTask);
 
-            await _handler.HandleAsync(project.Id, board.Id, CancellationToken.None);
+            await _handler.HandleAsync(project.Id, board.Id, version, CancellationToken.None);
 
             board.IsActive.Should().BeFalse();
             board.DeactivatedAt.Should().NotBeNull();
             board.UpdatedAt.Should().BeOnOrAfter(updatedAt);
+            _boardRepository.Verify(x => x.SetOriginalXmin(board, version), Times.Once);
             _boardRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
         }
 
@@ -61,11 +63,12 @@ namespace KanbanCore.Tests.Application.Boards
             _projectRepository.Setup(x => x.GetByIdForOwnedProjectAsync(projectId, OwnerId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync((Project?)null);
 
-            var act = async () => await _handler.HandleAsync(projectId, boardId, CancellationToken.None);
+            var act = async () => await _handler.HandleAsync(projectId, boardId, 1, CancellationToken.None);
 
             await act.Should().ThrowAsync<NotFoundException>()
                 .WithMessage("*not found*");
             _boardRepository.Verify(x => x.GetByIdForProjectAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+            _boardRepository.Verify(x => x.SetOriginalXmin(It.IsAny<Board>(), It.IsAny<uint>()), Times.Never);
             _boardRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
         }
 
@@ -78,11 +81,12 @@ namespace KanbanCore.Tests.Application.Boards
             _projectRepository.Setup(x => x.GetByIdForOwnedProjectAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(project);
 
-            var act = async () => await _handler.HandleAsync(project.Id, Guid.NewGuid(), CancellationToken.None);
+            var act = async () => await _handler.HandleAsync(project.Id, Guid.NewGuid(), 1, CancellationToken.None);
 
             await act.Should().ThrowAsync<ConflictException>()
                 .WithMessage("*inactive*");
             _boardRepository.Verify(x => x.GetByIdForProjectAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+            _boardRepository.Verify(x => x.SetOriginalXmin(It.IsAny<Board>(), It.IsAny<uint>()), Times.Never);
             _boardRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
         }
 
@@ -97,10 +101,11 @@ namespace KanbanCore.Tests.Application.Boards
             _boardRepository.Setup(x => x.GetByIdForProjectAsync(project.Id, boardId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync((Board?)null);
 
-            var act = async () => await _handler.HandleAsync(project.Id, boardId, CancellationToken.None);
+            var act = async () => await _handler.HandleAsync(project.Id, boardId, 1, CancellationToken.None);
 
             await act.Should().ThrowAsync<NotFoundException>()
                 .WithMessage("*not found*");
+            _boardRepository.Verify(x => x.SetOriginalXmin(It.IsAny<Board>(), It.IsAny<uint>()), Times.Never);
             _boardRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
         }
 
@@ -118,12 +123,13 @@ namespace KanbanCore.Tests.Application.Boards
             _boardRepository.Setup(x => x.GetByIdForProjectAsync(project.Id, board.Id, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(board);
 
-            var act = async () => await _handler.HandleAsync(project.Id, board.Id, CancellationToken.None);
+            var act = async () => await _handler.HandleAsync(project.Id, board.Id, 1, CancellationToken.None);
 
             await act.Should().ThrowAsync<ConflictException>()
                 .WithMessage("*inactive*");
             board.DeactivatedAt.Should().Be(deactivatedAt);
             board.UpdatedAt.Should().Be(updatedAt);
+            _boardRepository.Verify(x => x.SetOriginalXmin(It.IsAny<Board>(), It.IsAny<uint>()), Times.Never);
             _boardRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
         }
     }

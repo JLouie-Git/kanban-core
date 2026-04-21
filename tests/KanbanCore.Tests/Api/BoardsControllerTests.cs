@@ -161,6 +161,7 @@ namespace KanbanCore.Tests.Api
         {
             var project = new Project("Project", "Description", OwnerId);
             var board = new Board(project.Id, "Board");
+            const uint version = 3;
 
             var boardRepository = new Mock<IBoardRepository>();
             var projectRepository = new Mock<IProjectRepository>();
@@ -180,11 +181,12 @@ namespace KanbanCore.Tests.Api
                 currentUser.Object);
             var controller = new BoardsController();
 
-            var result = await controller.Deactivate(project.Id, board.Id, handler, CancellationToken.None);
+            var result = await controller.Deactivate(project.Id, board.Id, version, handler, CancellationToken.None);
 
             result.Should().BeOfType<NoContentResult>();
             board.IsActive.Should().BeFalse();
             board.DeactivatedAt.Should().NotBeNull();
+            boardRepository.Verify(x => x.SetOriginalXmin(board, version), Times.Once);
             boardRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
         }
 

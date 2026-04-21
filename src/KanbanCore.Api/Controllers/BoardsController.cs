@@ -63,10 +63,11 @@ namespace KanbanCore.Api.Controllers
         public async Task<ActionResult> Deactivate(
             [FromRoute] Guid projectId,
             [FromRoute] Guid boardId,
+            [FromQuery] uint version,
             [FromServices] DeactivateBoardHandler handler,
             CancellationToken ct)
         {
-            await handler.HandleAsync(projectId, boardId, ct);
+            await handler.HandleAsync(projectId, boardId, version, ct);
             return NoContent();
         }
     }

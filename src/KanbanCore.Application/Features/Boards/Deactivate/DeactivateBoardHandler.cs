@@ -20,7 +20,7 @@ namespace KanbanCore.Application.Features.Boards.Deactivate
             _currentUser = currentUser;
         }
 
-        public async Task HandleAsync(Guid projectId, Guid boardId, CancellationToken ct)
+        public async Task HandleAsync(Guid projectId, Guid boardId, uint version, CancellationToken ct)
         {
             if (projectId == Guid.Empty)
                 throw new ArgumentException("Project ID is required.", nameof(projectId));
@@ -43,6 +43,8 @@ namespace KanbanCore.Application.Features.Boards.Deactivate
 
             if (!board.IsActive)
                 throw new ConflictException("Board is inactive.");
+
+            _boardRepository.SetOriginalXmin(board, version);
 
             board.Deactivate();
 
