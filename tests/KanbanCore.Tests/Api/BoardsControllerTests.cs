@@ -6,6 +6,7 @@ using KanbanCore.Application.Features.Boards.Create;
 using KanbanCore.Application.Features.Boards.Deactivate;
 using KanbanCore.Application.Features.Boards.GetDetails;
 using KanbanCore.Application.Features.Boards.GetList;
+using KanbanCore.Application.Features.Boards.Reactivate;
 using KanbanCore.Application.Features.Boards.Update;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
@@ -213,6 +214,78 @@ namespace KanbanCore.Tests.Api
                 .WithMessage("*Version is required*");
             boardRepository.Verify(x => x.SetOriginalXmin(It.IsAny<Board>(), It.IsAny<uint>()), Times.Never);
             boardRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task Reactivate_ShouldReturnNoContent_WhenHandlerReactivatesBoard()
+        {
+            var project = new Project("Project", "Description", OwnerId);
+            var board = new Board(project.Id, "Board");
+            board.Deactivate();
+            const uint version = 4;
+
+            var boardRepository = new Mock<IBoardRepository>();
+            var projectRepository = new Mock<IProjectRepository>();
+            var currentUser = new Mock<ICurrentUser>();
+
+            currentUser.Setup(x => x.UserId).Returns(OwnerId);
+            projectRepository.Setup(x => x.GetByIdForOwnedProjectAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(project);
+            boardRepository.Setup(x => x.GetByIdForProjectAsync(project.Id, board.Id, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(board);
+            boardRepository.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()))
+                .Returns(Task.CompletedTask);
+
+            var handler = new ReactivateBoardHandler(
+                boardRepository.Object,
+                projectRepository.Object,
+                currentUser.Object);
+            var controller = new BoardsController();
+
+            var result = await controller.Reactivate(project.Id, board.Id, version, handler, CancellationToken.None);
+
+            result.Should().BeOfType<NoContentResult>();
+            board.IsActive.Should().BeTrue();
+            board.DeactivatedAt.Should().BeNull();
+            boardRepository.Verify(x => x.SetOriginalXmin(board, version), Times.Once);
+            boardRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Fact]
+        public async Task Reactivate_ShouldThrow_WhenVersionIsMissing()
+        {
+            var boardRepository = new Mock<IBoardRepository>();
+            var projectRepository = new Mock<IProjectRepository>();
+            var currentUser = new Mock<ICurrentUser>();
+            var handler = new ReactivateBoardHandler(
+                boardRepository.Object,
+                projectRepository.Object,
+                currentUser.Object);
+            var controller = new BoardsController();
+
+            var act = async () => await controller.Reactivate(
+                Guid.NewGuid(),
+                Guid.NewGuid(),
+                null,
+                handler,
+                CancellationToken.None);
+
+            await act.Should().ThrowAsync<ArgumentException>()
+                .WithMessage("*Version is required*");
+            boardRepository.Verify(x => x.SetOriginalXmin(It.IsAny<Board>(), It.IsAny<uint>()), Times.Never);
+            boardRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Fact]
+        public void Reactivate_ShouldUsePatchReactivateRoute()
+        {
+            var method = typeof(BoardsController).GetMethod(nameof(BoardsController.Reactivate));
+
+            var route = method!.GetCustomAttributes(typeof(HttpPatchAttribute), true)
+                .Cast<HttpPatchAttribute>()
+                .Single();
+
+            route.Template.Should().Be("{boardId:guid}/reactivate");
         }
 
         [Fact]
