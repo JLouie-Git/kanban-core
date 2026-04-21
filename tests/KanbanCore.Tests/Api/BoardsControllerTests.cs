@@ -191,6 +191,31 @@ namespace KanbanCore.Tests.Api
         }
 
         [Fact]
+        public async Task Deactivate_ShouldThrow_WhenVersionIsMissing()
+        {
+            var boardRepository = new Mock<IBoardRepository>();
+            var projectRepository = new Mock<IProjectRepository>();
+            var currentUser = new Mock<ICurrentUser>();
+            var handler = new DeactivateBoardHandler(
+                boardRepository.Object,
+                projectRepository.Object,
+                currentUser.Object);
+            var controller = new BoardsController();
+
+            var act = async () => await controller.Deactivate(
+                Guid.NewGuid(),
+                Guid.NewGuid(),
+                null,
+                handler,
+                CancellationToken.None);
+
+            await act.Should().ThrowAsync<ArgumentException>()
+                .WithMessage("*Version is required*");
+            boardRepository.Verify(x => x.SetOriginalXmin(It.IsAny<Board>(), It.IsAny<uint>()), Times.Never);
+            boardRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Fact]
         public void Controller_ShouldRequireAuthorization()
         {
             var attributes = typeof(BoardsController).GetCustomAttributes(typeof(AuthorizeAttribute), true);

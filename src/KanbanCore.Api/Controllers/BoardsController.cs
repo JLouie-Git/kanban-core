@@ -63,11 +63,14 @@ namespace KanbanCore.Api.Controllers
         public async Task<ActionResult> Deactivate(
             [FromRoute] Guid projectId,
             [FromRoute] Guid boardId,
-            [FromQuery] uint version,
+            [FromQuery] uint? version,
             [FromServices] DeactivateBoardHandler handler,
             CancellationToken ct)
         {
-            await handler.HandleAsync(projectId, boardId, version, ct);
+            if (version is null)
+                throw new ArgumentException("Version is required.", nameof(version));
+
+            await handler.HandleAsync(projectId, boardId, version.Value, ct);
             return NoContent();
         }
     }
