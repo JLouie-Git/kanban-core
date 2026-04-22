@@ -13,6 +13,7 @@ namespace KanbanCore.Infrastructure.Persistence.Configurations
 
             b.HasKey(p => p.Id);
             b.Property(p => p.Name).HasMaxLength(ProjectConstants.NameMaxLength).IsRequired();
+            b.Property(p => p.NormalizedName).HasMaxLength(ProjectConstants.NameMaxLength).IsRequired();
             b.Property(p => p.Description).HasMaxLength(ProjectConstants.DescriptionMaxLength).IsRequired();
             b.Property(p => p.OwnerUserId).IsRequired();
 
@@ -36,7 +37,8 @@ namespace KanbanCore.Infrastructure.Persistence.Configurations
                 .HasForeignKey(b => b.ProjectId)
                 .OnDelete(DeleteBehavior.Cascade);
 
-            b.HasIndex(p => new { p.OwnerUserId, p.Name });
+            b.HasIndex(p => new { p.OwnerUserId, p.NormalizedName })
+                .IsUnique();
 
             // Concurrency
             b.Property(p => p.Version)

@@ -76,6 +76,7 @@ namespace KanbanCore.Tests.Infrastructure
             var result = await repo.ProjectNameExistsForOwnerAsync(_ownerId, "Test Project 1", CancellationToken.None);
 
             result.Should().BeTrue();
+            p1.NormalizedName.Should().Be("TEST PROJECT 1");
         }
 
         [Fact]
@@ -93,6 +94,29 @@ namespace KanbanCore.Tests.Infrastructure
             var result = await repo.ProjectNameExistsForOwnerAsync(_ownerId, "Test Project", CancellationToken.None);
 
             result.Should().BeFalse();
+        }
+
+        [Fact]
+        public async Task ProjectNameExistsForOwnerAsync_UsesNormalizedName()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            var project = new Project("Test Project", "Description", _ownerId);
+
+            ctx.Projects.Add(project);
+            await ctx.SaveChangesAsync();
+
+            project.UpdateInfo("Release Project", "Description", null, null);
+            await ctx.SaveChangesAsync();
+
+            var repo = new ProjectRepository(ctx, _appDbContext);
+
+            var oldNameResult = await repo.ProjectNameExistsForOwnerAsync(_ownerId, "test project", CancellationToken.None);
+            var newNameResult = await repo.ProjectNameExistsForOwnerAsync(_ownerId, "release project", CancellationToken.None);
+
+            oldNameResult.Should().BeFalse();
+            newNameResult.Should().BeTrue();
         }
 
         [Fact]
@@ -365,6 +389,25 @@ namespace KanbanCore.Tests.Infrastructure
             using var ctx = new UniqueViolationThrowingKanbanDbContext(
                 options,
                 "IX_Projects_OwnerUserId_Name_CI");
+            var repo = new ProjectRepository(ctx, _appDbContext);
+
+            var act = async () => await repo.SaveChangesAsync(CancellationToken.None);
+
+            await act.Should()
+                .ThrowAsync<ConflictException>()
+                .WithMessage("Project name already exists.");
+        }
+
+        [Fact]
+        public async Task SaveChangesAsync_ThrowsDuplicateProjectNameException_ForNormalizedNameIndex()
+        {
+            var options = new DbContextOptionsBuilder<KanbanDbContext>()
+                .UseInMemoryDatabase($"concurrency-{Guid.NewGuid()}")
+                .Options;
+
+            using var ctx = new UniqueViolationThrowingKanbanDbContext(
+                options,
+                "IX_Projects_OwnerUserId_NormalizedName");
             var repo = new ProjectRepository(ctx, _appDbContext);
 
             var act = async () => await repo.SaveChangesAsync(CancellationToken.None);

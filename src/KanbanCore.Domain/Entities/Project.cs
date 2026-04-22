@@ -1,5 +1,6 @@
 ﻿using KanbanCore.Domain.Constants;
 using KanbanCore.Domain.Common;
+using KanbanCore.Domain.Services;
 
 namespace KanbanCore.Domain.Entities
 {
@@ -7,6 +8,7 @@ namespace KanbanCore.Domain.Entities
     {
         public Guid Id { get; private set; }
         public string Name { get; private set; } = default!;
+        public string NormalizedName { get; private set; } = default!;
         public string Description { get; private set; } = default!;
         public string OwnerUserId { get; private set; } = default!;
         public bool IsActive { get; private set; }
@@ -36,6 +38,7 @@ namespace KanbanCore.Domain.Entities
 
             Id = Guid.NewGuid();
             Name = name;
+            NormalizedName = NameNormalizer.Normalize(name);
             Description = description;
             OwnerUserId = ownerUserId;
 
@@ -61,6 +64,7 @@ namespace KanbanCore.Domain.Entities
             DomainGuard.ValidateUtcDateRange(startDate, endDate);
 
             Name = name;
+            NormalizedName = NameNormalizer.Normalize(name);
             Description = description;
 
             StartDate = startDate;
@@ -287,5 +291,6 @@ namespace KanbanCore.Domain.Entities
             if (description.Length > ProjectConstants.DescriptionMaxLength)
                 throw new ArgumentException($"Project description must be at most {ProjectConstants.DescriptionMaxLength} characters.");
         }
+
     }
 }

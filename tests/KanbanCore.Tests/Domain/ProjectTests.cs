@@ -27,6 +27,7 @@ namespace KanbanCore.Tests.Domain
 
             project.Id.Should().NotBeEmpty();
             project.IsActive.Should().BeTrue();
+            project.NormalizedName.Should().Be("TEST PROJECT");
 
             var now = DateTime.UtcNow;
             project.CreatedAt.Should().BeCloseTo(now, TimeSpan.FromSeconds(2));
@@ -175,6 +176,7 @@ namespace KanbanCore.Tests.Domain
             project.UpdateInfo(newName, newDescription, newStart, newEnd);
 
             project.Name.Should().Be(newName);
+            project.NormalizedName.Should().Be("UPDATED NAME");
             project.Description.Should().Be(newDescription);
             project.StartDate.Should().Be(newStart);
             project.EndDate.Should().Be(newEnd);

@@ -4,6 +4,7 @@ using KanbanCore.Application.Features.Admin.Projects.GetAll;
 using KanbanCore.Application.Features.Admin.Users.Deactivate;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
+using KanbanCore.Domain.Services;
 using KanbanCore.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -26,11 +27,11 @@ namespace KanbanCore.Infrastructure.Repositories
 
         public Task<bool> ProjectNameExistsForOwnerAsync(string ownerUserId, string name, CancellationToken ct)
         {
-            var normalizedName = name.ToUpperInvariant();
+            var normalizedName = NameNormalizer.Normalize(name);
 
             return _kanbanDbContext.Projects
                 .AsNoTracking()
-                .AnyAsync(p => p.OwnerUserId == ownerUserId && p.Name.ToUpper() == normalizedName, ct);
+                .AnyAsync(p => p.OwnerUserId == ownerUserId && p.NormalizedName == normalizedName, ct);
         } 
 
         public async Task SaveChangesAsync(CancellationToken ct)
@@ -44,6 +45,7 @@ namespace KanbanCore.Infrastructure.Repositories
                     pgEx.SqlState == PostgresErrorCodes.UniqueViolation)
             {
                 var message = pgEx.ConstraintName switch {
+                    "IX_Projects_OwnerUserId_NormalizedName" => "Project name already exists.",
                     "IX_Projects_OwnerUserId_Name_CI" => "Project name already exists.",
                     "PK_ProjectMembers" => "User is already a member of this project.",
                     _ => "A duplicate record already exists."
