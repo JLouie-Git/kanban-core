@@ -19,6 +19,9 @@ namespace KanbanCore.Infrastructure.Persistence.Configurations
             b.Property(b => b.Name)
                 .HasMaxLength(BoardConstants.NameMaxLength)
                 .IsRequired();
+            b.Property(b => b.NormalizedName)
+                .HasMaxLength(BoardConstants.NameMaxLength)
+                .IsRequired();
             b.Property(b => b.Description)
                 .HasMaxLength(BoardConstants.DescriptionMaxLength);
 
@@ -45,7 +48,8 @@ namespace KanbanCore.Infrastructure.Persistence.Configurations
             // Index
             b.HasIndex(b => b.ProjectId);
 
-            b.HasIndex(b => new { b.ProjectId, b.Name });
+            b.HasIndex(b => new { b.ProjectId, b.NormalizedName })
+                .IsUnique();
         }
     }
 }

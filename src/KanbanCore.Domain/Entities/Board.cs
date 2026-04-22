@@ -10,6 +10,7 @@ namespace KanbanCore.Domain.Entities
         public Guid Id { get; private set; }
         public Guid ProjectId { get; private set; }
         public string Name { get; private set; } = default!;
+        public string NormalizedName { get; private set; } = default!;
         public string? Description { get; private set; } = default!;
         public DateTime? StartDate { get; private set; }
         public DateTime? EndDate { get; private set; }
@@ -48,6 +49,7 @@ namespace KanbanCore.Domain.Entities
             ProjectId = projectId;
 
             Name = name;
+            NormalizedName = NameNormalizer.Normalize(name);
             Description = description;
 
             IsActive = true;
@@ -72,6 +74,7 @@ namespace KanbanCore.Domain.Entities
             DomainGuard.ValidateUtcDateRangeByDate(startDate, endDate);
 
             Name = name;
+            NormalizedName = NameNormalizer.Normalize(name);
             Description = description;
 
             StartDate = startDate;

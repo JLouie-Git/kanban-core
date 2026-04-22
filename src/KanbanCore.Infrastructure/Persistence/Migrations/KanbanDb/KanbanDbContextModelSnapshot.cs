@@ -49,6 +49,11 @@ namespace KanbanCore.Infrastructure.Persistence.Migrations.KanbanDb
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
 
+                    b.Property<string>("NormalizedName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
                     b.Property<Guid>("ProjectId")
                         .HasColumnType("uuid");
 
@@ -68,7 +73,8 @@ namespace KanbanCore.Infrastructure.Persistence.Migrations.KanbanDb
 
                     b.HasIndex("ProjectId");
 
-                    b.HasIndex("ProjectId", "Name");
+                    b.HasIndex("ProjectId", "NormalizedName")
+                        .IsUnique();
 
                     b.ToTable("Boards", (string)null);
                 });
@@ -101,6 +107,11 @@ namespace KanbanCore.Infrastructure.Persistence.Migrations.KanbanDb
                         .HasMaxLength(128)
                         .HasColumnType("character varying(128)");
 
+                    b.Property<string>("NormalizedName")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
                     b.Property<string>("OwnerUserId")
                         .IsRequired()
                         .HasColumnType("text");
@@ -119,7 +130,8 @@ namespace KanbanCore.Infrastructure.Persistence.Migrations.KanbanDb
 
                     b.HasKey("Id");
 
-                    b.HasIndex("OwnerUserId", "Name");
+                    b.HasIndex("OwnerUserId", "NormalizedName")
+                        .IsUnique();
 
                     b.ToTable("Projects", (string)null);
                 });

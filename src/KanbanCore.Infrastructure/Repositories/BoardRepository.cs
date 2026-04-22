@@ -3,6 +3,7 @@ using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Boards.GetList;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
+using KanbanCore.Domain.Services;
 using KanbanCore.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -90,11 +91,11 @@ namespace KanbanCore.Infrastructure.Repositories
 
         public Task<bool> BoardNameExistsAsync(Guid projectId, string name, CancellationToken ct)
         {
-            var normalizedName = name.ToUpperInvariant();
+            var normalizedName = NameNormalizer.Normalize(name);
 
             return _kanbanDbContext.Boards
                 .AsNoTracking()
-                .AnyAsync(b => b.ProjectId == projectId && b.Name.ToUpper() == normalizedName, ct);
+                .AnyAsync(b => b.ProjectId == projectId && b.NormalizedName == normalizedName, ct);
         }
 
         public Task<bool> BoardNameExistsAsync(
@@ -103,14 +104,14 @@ namespace KanbanCore.Infrastructure.Repositories
             Guid excludedBoardId,
             CancellationToken ct)
         {
-            var normalizedName = name.ToUpperInvariant();
+            var normalizedName = NameNormalizer.Normalize(name);
 
             return _kanbanDbContext.Boards
                 .AsNoTracking()
                 .AnyAsync(
                     b => b.ProjectId == projectId &&
                         b.Id != excludedBoardId &&
-                        b.Name.ToUpper() == normalizedName,
+                        b.NormalizedName == normalizedName,
                     ct);
         }
 
@@ -137,6 +138,7 @@ namespace KanbanCore.Infrastructure.Repositories
             {
                 var message = pgEx.ConstraintName switch
                 {
+                    "IX_Boards_ProjectId_NormalizedName" => "Board name already exists.",
                     "IX_Boards_ProjectId_Name_CI" => "Board name already exists.",
                     _ => "A duplicate record already exists."
                 };

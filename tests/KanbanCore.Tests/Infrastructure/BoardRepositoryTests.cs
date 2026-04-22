@@ -41,6 +41,7 @@ namespace KanbanCore.Tests.Infrastructure
 
             sameProjectResult.Should().BeTrue();
             otherProjectResult.Should().BeFalse();
+            board.NormalizedName.Should().Be("SPRINT BOARD");
         }
 
         [Fact]
@@ -64,6 +65,31 @@ namespace KanbanCore.Tests.Infrastructure
 
             ownNameResult.Should().BeFalse();
             otherNameResult.Should().BeTrue();
+        }
+
+        [Fact]
+        public async Task BoardNameExistsAsync_ShouldUseNormalizedName()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            var project = new Project("Project", "Description", OwnerId);
+            var board = new Board(project.Id, "Sprint Board");
+
+            ctx.Projects.Add(project);
+            ctx.Boards.Add(board);
+            await ctx.SaveChangesAsync();
+
+            board.UpdateInfo("Release Board", null, null, null);
+            await ctx.SaveChangesAsync();
+
+            var repo = new BoardRepository(ctx);
+
+            var oldNameResult = await repo.BoardNameExistsAsync(project.Id, "sprint board", CancellationToken.None);
+            var newNameResult = await repo.BoardNameExistsAsync(project.Id, "release board", CancellationToken.None);
+
+            oldNameResult.Should().BeFalse();
+            newNameResult.Should().BeTrue();
         }
 
         [Fact]
@@ -329,6 +355,22 @@ namespace KanbanCore.Tests.Infrastructure
             await using var ctx = new UniqueViolationThrowingKanbanDbContext(
                 options,
                 "IX_Boards_ProjectId_Name_CI");
+            var repo = new BoardRepository(ctx);
+
+            var act = async () => await repo.SaveChangesAsync(CancellationToken.None);
+
+            await act.Should()
+                .ThrowAsync<ConflictException>()
+                .WithMessage("Board name already exists.");
+        }
+
+        [Fact]
+        public async Task SaveChangesAsync_ThrowsDuplicateBoardNameException_ForNormalizedNameIndex()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new UniqueViolationThrowingKanbanDbContext(
+                options,
+                "IX_Boards_ProjectId_NormalizedName");
             var repo = new BoardRepository(ctx);
 
             var act = async () => await repo.SaveChangesAsync(CancellationToken.None);

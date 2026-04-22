@@ -26,6 +26,7 @@ namespace KanbanCore.Tests.Domain
             board.Id.Should().NotBeEmpty();
             board.ProjectId.Should().Be(ProjectId);
             board.IsActive.Should().BeTrue();
+            board.NormalizedName.Should().Be("TEST BOARD");
 
             var now = DateTime.UtcNow;
             board.CreatedAt.Should().BeCloseTo(now, TimeSpan.FromSeconds(2));
@@ -69,6 +70,7 @@ namespace KanbanCore.Tests.Domain
             board.UpdateInfo("Updated Board", "Updated Description", startDate, endDate);
 
             board.Name.Should().Be("Updated Board");
+            board.NormalizedName.Should().Be("UPDATED BOARD");
             board.Description.Should().Be("Updated Description");
             board.StartDate.Should().Be(startDate);
             board.EndDate.Should().Be(endDate);
