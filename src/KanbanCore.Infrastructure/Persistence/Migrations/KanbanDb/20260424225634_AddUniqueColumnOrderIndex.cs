@@ -1,11 +1,13 @@
-using Microsoft.EntityFrameworkCore.Migrations;
+﻿using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
 
 namespace KanbanCore.Infrastructure.Persistence.Migrations.KanbanDb
 {
+    /// <inheritdoc />
     public partial class AddUniqueColumnOrderIndex : Migration
     {
+        /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.DropIndex(
@@ -19,6 +21,7 @@ namespace KanbanCore.Infrastructure.Persistence.Migrations.KanbanDb
                 unique: true);
         }
 
+        /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.DropIndex(
