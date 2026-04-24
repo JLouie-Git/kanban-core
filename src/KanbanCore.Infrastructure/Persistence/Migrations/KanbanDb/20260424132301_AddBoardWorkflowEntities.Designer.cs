@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace KanbanCore.Infrastructure.Persistence.Migrations.KanbanDb
 {
     [DbContext(typeof(KanbanDbContext))]
-    [Migration("20260424121202_AddBoardWorkflowEntities")]
+    [Migration("20260424132301_AddBoardWorkflowEntities")]
     partial class AddBoardWorkflowEntities
     {
         /// <inheritdoc />
@@ -306,10 +306,12 @@ namespace KanbanCore.Infrastructure.Persistence.Migrations.KanbanDb
 
                     b.HasKey("Id");
 
-                    b.HasIndex("StatusId");
+                    b.HasIndex("BoardId", "ColumnId");
 
                     b.HasIndex("BoardId", "NormalizedTitle")
                         .IsUnique();
+
+                    b.HasIndex("BoardId", "StatusId");
 
                     b.HasIndex("ColumnId", "Order");
 
@@ -370,13 +372,15 @@ namespace KanbanCore.Infrastructure.Persistence.Migrations.KanbanDb
 
                     b.HasOne("KanbanCore.Domain.Entities.Column", "Column")
                         .WithMany("TaskItems")
-                        .HasForeignKey("ColumnId")
+                        .HasForeignKey("BoardId", "ColumnId")
+                        .HasPrincipalKey("BoardId", "Id")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
                     b.HasOne("KanbanCore.Domain.Entities.Status", "Status")
                         .WithMany("TaskItems")
-                        .HasForeignKey("StatusId")
+                        .HasForeignKey("BoardId", "StatusId")
+                        .HasPrincipalKey("BoardId", "Id")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 

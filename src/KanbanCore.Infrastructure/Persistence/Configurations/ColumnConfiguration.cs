@@ -12,6 +12,7 @@ namespace KanbanCore.Infrastructure.Persistence.Configurations
             b.ToTable("Columns");
 
             b.HasKey(c => c.Id);
+            b.HasAlternateKey(c => new { c.BoardId, c.Id });
 
             b.Property(c => c.BoardId)
                 .IsRequired();

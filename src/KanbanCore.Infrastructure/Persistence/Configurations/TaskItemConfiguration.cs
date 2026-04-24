@@ -60,12 +60,14 @@ namespace KanbanCore.Infrastructure.Persistence.Configurations
 
             b.HasOne(t => t.Column)
                 .WithMany(c => c.TaskItems)
-                .HasForeignKey(t => t.ColumnId)
+                .HasPrincipalKey(c => new { c.BoardId, c.Id })
+                .HasForeignKey(t => new { t.BoardId, t.ColumnId })
                 .OnDelete(DeleteBehavior.Restrict);
 
             b.HasOne(t => t.Status)
                 .WithMany(s => s.TaskItems)
-                .HasForeignKey(t => t.StatusId)
+                .HasPrincipalKey(s => new { s.BoardId, s.Id })
+                .HasForeignKey(t => new { t.BoardId, t.StatusId })
                 .OnDelete(DeleteBehavior.Restrict);
 
             b.HasIndex(t => new { t.BoardId, t.NormalizedTitle })

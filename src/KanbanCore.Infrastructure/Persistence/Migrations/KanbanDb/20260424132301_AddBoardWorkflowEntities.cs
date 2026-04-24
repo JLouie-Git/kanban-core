@@ -25,6 +25,7 @@ namespace KanbanCore.Infrastructure.Persistence.Migrations.KanbanDb
                 constraints: table =>
                 {
                     table.PrimaryKey("PK_Columns", x => x.Id);
+                    table.UniqueConstraint("AK_Columns_BoardId_Id", x => new { x.BoardId, x.Id });
                     table.ForeignKey(
                         name: "FK_Columns_Boards_BoardId",
                         column: x => x.BoardId,
@@ -46,6 +47,7 @@ namespace KanbanCore.Infrastructure.Persistence.Migrations.KanbanDb
                 constraints: table =>
                 {
                     table.PrimaryKey("PK_Statuses", x => x.Id);
+                    table.UniqueConstraint("AK_Statuses_BoardId_Id", x => new { x.BoardId, x.Id });
                     table.ForeignKey(
                         name: "FK_Statuses_Boards_BoardId",
                         column: x => x.BoardId,
@@ -82,16 +84,16 @@ namespace KanbanCore.Infrastructure.Persistence.Migrations.KanbanDb
                         principalColumn: "Id",
                         onDelete: ReferentialAction.Cascade);
                     table.ForeignKey(
-                        name: "FK_Tasks_Columns_ColumnId",
-                        column: x => x.ColumnId,
+                        name: "FK_Tasks_Columns_BoardId_ColumnId",
+                        columns: x => new { x.BoardId, x.ColumnId },
                         principalTable: "Columns",
-                        principalColumn: "Id",
+                        principalColumns: new[] { "BoardId", "Id" },
                         onDelete: ReferentialAction.Restrict);
                     table.ForeignKey(
-                        name: "FK_Tasks_Statuses_StatusId",
-                        column: x => x.StatusId,
+                        name: "FK_Tasks_Statuses_BoardId_StatusId",
+                        columns: x => new { x.BoardId, x.StatusId },
                         principalTable: "Statuses",
-                        principalColumn: "Id",
+                        principalColumns: new[] { "BoardId", "Id" },
                         onDelete: ReferentialAction.Restrict);
                 });
 
@@ -113,20 +115,25 @@ namespace KanbanCore.Infrastructure.Persistence.Migrations.KanbanDb
                 unique: true);
 
             migrationBuilder.CreateIndex(
+                name: "IX_Tasks_BoardId_ColumnId",
+                table: "Tasks",
+                columns: new[] { "BoardId", "ColumnId" });
+
+            migrationBuilder.CreateIndex(
                 name: "IX_Tasks_BoardId_NormalizedTitle",
                 table: "Tasks",
                 columns: new[] { "BoardId", "NormalizedTitle" },
                 unique: true);
 
             migrationBuilder.CreateIndex(
+                name: "IX_Tasks_BoardId_StatusId",
+                table: "Tasks",
+                columns: new[] { "BoardId", "StatusId" });
+
+            migrationBuilder.CreateIndex(
                 name: "IX_Tasks_ColumnId_Order",
                 table: "Tasks",
                 columns: new[] { "ColumnId", "Order" });
-
-            migrationBuilder.CreateIndex(
-                name: "IX_Tasks_StatusId",
-                table: "Tasks",
-                column: "StatusId");
         }
 
         /// <inheritdoc />
