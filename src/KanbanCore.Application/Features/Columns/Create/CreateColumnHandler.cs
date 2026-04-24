@@ -1,4 +1,5 @@
 using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Common.Constants;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Services;
@@ -33,6 +34,26 @@ namespace KanbanCore.Application.Features.Columns.Create
             if (string.IsNullOrWhiteSpace(name))
                 throw new ArgumentException("Column name is required.", nameof(request.Name));
 
+            for (var attempt = 0; attempt < Constants.MaxColumnCreateAttempts; attempt++)
+            {
+                try
+                {
+                    return await TryCreateAsync(boardId, name, ct);
+                }
+                catch (ColumnOrderAllocationException) when (attempt < Constants.MaxColumnCreateAttempts - 1)
+                {
+                    // Retry with a fresh board snapshot so order can be recalculated.
+                }
+            }
+
+            throw new ConcurrencyException("Column order was modified by another user.");
+        }
+
+        private async Task<CreateColumnResponse> TryCreateAsync(
+            Guid boardId,
+            string name,
+            CancellationToken ct)
+        {
             var ownerId = _currentUser.UserId;
             var board = await _boardRepository.GetOwnedBoardWithColumnsAsync(boardId, ownerId, ct);
             if (board is null)

@@ -27,20 +27,38 @@ namespace KanbanCore.Infrastructure.Repositories
             }
             catch (DbUpdateConcurrencyException)
             {
+                DetachPendingAddedColumns();
                 throw new ConcurrencyException("Column was modified by another user.");
             }
             catch (DbUpdateException ex)
                 when (ex.InnerException is PostgresException pgEx &&
                     pgEx.SqlState == PostgresErrorCodes.UniqueViolation)
             {
+                DetachPendingAddedColumns();
+
                 var message = pgEx.ConstraintName switch
                 {
                     "IX_Columns_BoardId_NormalizedName" => "Column name already exists.",
+                    "IX_Columns_BoardId_Order" => null,
                     _ => "A duplicate record already exists."
                 };
 
+                if (message is null)
+                    throw new ColumnOrderAllocationException();
+
                 throw new ConflictException(message);
             }
+        }
+
+        private void DetachPendingAddedColumns()
+        {
+            var pendingColumnEntries = _kanbanDbContext.ChangeTracker
+                .Entries<Column>()
+                .Where(entry => entry.State == EntityState.Added)
+                .ToList();
+
+            foreach (var entry in pendingColumnEntries)
+                entry.State = EntityState.Detached;
         }
     }
 }

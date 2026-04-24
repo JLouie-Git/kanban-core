@@ -112,7 +112,8 @@ namespace KanbanCore.Infrastructure.Persistence.Migrations.KanbanDb
                     b.HasIndex("BoardId", "NormalizedName")
                         .IsUnique();
 
-                    b.HasIndex("BoardId", "Order");
+                    b.HasIndex("BoardId", "Order")
+                        .IsUnique();
 
                     b.ToTable("Columns", (string)null);
                 });

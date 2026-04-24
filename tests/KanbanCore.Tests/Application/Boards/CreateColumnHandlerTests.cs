@@ -79,6 +79,39 @@ namespace KanbanCore.Tests.Application.Boards
             board.Columns.OrderBy(c => c.Order).Select(c => c.Name).Should().Equal("Backlog", "Done");
         }
 
+        [Fact]
+        public async Task HandleAsync_ShouldRetry_WhenColumnOrderAllocationConflicts()
+        {
+            var firstProject = new Project("Project", "Description", OwnerId);
+            var firstBoardSnapshot = new Board(firstProject.Id, "Board");
+            typeof(Board).GetProperty(nameof(Board.Project))!.SetValue(firstBoardSnapshot, firstProject);
+
+            var secondProject = new Project("Project", "Description", OwnerId);
+            var secondBoardSnapshot = new Board(secondProject.Id, "Board");
+            typeof(Board).GetProperty(nameof(Board.Id))!.SetValue(secondBoardSnapshot, firstBoardSnapshot.Id);
+            typeof(Board).GetProperty(nameof(Board.Project))!.SetValue(secondBoardSnapshot, secondProject);
+            secondBoardSnapshot.AddColumn("Backlog", 1);
+
+            var request = new CreateColumnRequest("Done");
+
+            _boardRepository.SetupSequence(x => x.GetOwnedBoardWithColumnsAsync(firstBoardSnapshot.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(firstBoardSnapshot)
+                .ReturnsAsync(secondBoardSnapshot);
+            _columnRepository.Setup(x => x.AddAsync(It.IsAny<Column>(), It.IsAny<CancellationToken>()))
+                .Returns(Task.CompletedTask);
+            _columnRepository.SetupSequence(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new ColumnOrderAllocationException())
+                .Returns(Task.CompletedTask);
+
+            var result = await _handler.HandleAsync(firstBoardSnapshot.Id, request, CancellationToken.None);
+
+            result.Order.Should().Be(2);
+            _boardRepository.Verify(x => x.GetOwnedBoardWithColumnsAsync(firstBoardSnapshot.Id, OwnerId, It.IsAny<CancellationToken>()), Times.Exactly(2));
+            _columnRepository.Verify(x => x.AddAsync(
+                It.Is<Column>(c => c.BoardId == firstBoardSnapshot.Id && c.Name == "Done" && c.Order == 2),
+                It.IsAny<CancellationToken>()), Times.Once);
+        }
+
         [Theory]
         [InlineData(null)]
         [InlineData("")]
