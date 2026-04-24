@@ -78,6 +78,42 @@ namespace KanbanCore.Tests.Domain
         }
 
         [Fact]
+        public void AddColumn_ShouldAppend_WhenBoardHasNoColumns()
+        {
+            var board = CreateValidBoard();
+            
+            var result = board.AddColumn("Backlog");
+
+            result.Order.Should().Be(1);
+            board.Columns.Should().ContainSingle(c => c.Name == "Backlog" && c.Order == 1);
+        }
+
+        [Fact]
+        public void AddColumn_ShouldAppend_WhenBoardAlreadyHasColumns()
+        {
+            var board = CreateValidBoard();
+            board.AddColumn("Backlog");
+
+            var result = board.AddColumn("Done");
+
+            result.Order.Should().Be(2);
+            board.Columns.OrderBy(c => c.Order).Select(c => c.Order).Should().Equal(1, 2);
+        }
+
+        [Fact]
+        public void AddColumn_ShouldAppend_FromMaxExistingOrder_WhenOrdersAreSparse()
+        {
+            var board = CreateValidBoard();
+            board.Columns.Add(new Column(board.Id, "Backlog", 1));
+            board.Columns.Add(new Column(board.Id, "Done", 3));
+
+            var result = board.AddColumn("In Progress");
+
+            result.Order.Should().Be(4);
+            board.Columns.OrderBy(c => c.Order).Select(c => c.Order).Should().Equal(1, 3, 4);
+        }
+
+        [Fact]
         public void GetStatus_ShouldReturnPending_WhenStartDateIsNull()
         {
             var board = CreateValidBoard();

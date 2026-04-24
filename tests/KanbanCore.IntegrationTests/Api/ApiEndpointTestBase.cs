@@ -65,8 +65,9 @@ namespace KanbanCore.IntegrationTests.Api
         protected static async Task<T> PostJsonAsync<T>(HttpClient client, string requestUri, object payload)
         {
             var response = await client.PostAsJsonAsync(requestUri, payload);
+            var body = await response.Content.ReadAsStringAsync();
 
-            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            response.StatusCode.Should().Be(HttpStatusCode.OK, $"response body: {body}");
 
             var value = await response.Content.ReadFromJsonAsync<T>(JsonOptions);
             value.Should().NotBeNull();

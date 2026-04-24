@@ -106,6 +106,23 @@ namespace KanbanCore.Domain.Entities
             Touch();
         }
 
+        public Column AddColumn(string name)
+        {
+            var hasColumns = Columns.Count > 0;
+            var nextOrder = 1;
+
+            if (hasColumns)
+            {
+                var highestOrder = Columns.Max(c => c.Order);
+                nextOrder = highestOrder + 1;
+            }
+
+            var column = new Column(Id, name, nextOrder);
+            Columns.Add(column);
+
+            return column;
+        }
+
         public BoardStatus GetStatus()
             => BoardStatusCalculator.Calculate(StartDate, EndDate);
 
