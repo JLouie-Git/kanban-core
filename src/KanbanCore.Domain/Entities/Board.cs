@@ -106,6 +106,29 @@ namespace KanbanCore.Domain.Entities
             Touch();
         }
 
+        public Column AddColumn(string name, int order)
+        {
+            if (order < 1)
+                throw new ArgumentException("Column order must be greater than or equal to 1.", nameof(order));
+
+            var column = new Column(Id, name, order);
+            var orderedColumns = Columns
+                .OrderBy(c => c.Order)
+                .ThenBy(c => c.Id)
+                .ToList();
+
+            var insertionIndex = Math.Min(order, orderedColumns.Count + 1) - 1;
+            orderedColumns.Insert(insertionIndex, column);
+
+            for (var i = 0; i < orderedColumns.Count; i++)
+                orderedColumns[i].SetOrder(i + 1);
+
+            Columns.Add(column);
+            Touch();
+
+            return column;
+        }
+
         public BoardStatus GetStatus()
             => BoardStatusCalculator.Calculate(StartDate, EndDate);
 

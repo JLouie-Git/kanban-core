@@ -7,6 +7,7 @@ using KanbanCore.Application.Features.Boards.GetDetails;
 using KanbanCore.Application.Features.Boards.GetList;
 using KanbanCore.Application.Features.Boards.Reactivate;
 using KanbanCore.Application.Features.Boards.Update;
+using KanbanCore.Application.Features.Columns.Create;
 using KanbanCore.Application.Features.Auth.Register;
 using KanbanCore.Application.Features.Me.ChangePassword;
 using KanbanCore.Application.Features.Me.GetMyProfile;
@@ -53,6 +54,9 @@ namespace KanbanCore.Application
             services.AddScoped<UpdateBoardHandler>();
             services.AddScoped<DeactivateBoardHandler>();
             services.AddScoped<ReactivateBoardHandler>();
+
+            // Columns
+            services.AddScoped<CreateColumnHandler>();
 
             // User
             services.AddScoped<GetMyProfileHandler>();

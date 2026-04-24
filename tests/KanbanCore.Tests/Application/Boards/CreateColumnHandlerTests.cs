@@ -1,0 +1,177 @@
+using FluentAssertions;
+using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Common.Exceptions;
+using KanbanCore.Application.Features.Columns.Create;
+using KanbanCore.Application.Persistence;
+using KanbanCore.Domain.Entities;
+using Moq;
+
+namespace KanbanCore.Tests.Application.Boards
+{
+    public class CreateColumnHandlerTests
+    {
+        private const string OwnerId = "owner-user";
+        private readonly Mock<IBoardRepository> _boardRepository;
+        private readonly Mock<ICurrentUser> _currentUser;
+        private readonly CreateColumnHandler _handler;
+
+        public CreateColumnHandlerTests()
+        {
+            _boardRepository = new Mock<IBoardRepository>();
+            _currentUser = new Mock<ICurrentUser>();
+
+            _currentUser.Setup(x => x.UserId).Returns(OwnerId);
+
+            _handler = new CreateColumnHandler(
+                _boardRepository.Object,
+                _currentUser.Object);
+        }
+
+        [Fact]
+        public async Task HandleAsync_ShouldCreateColumn_WhenRequestIsValid()
+        {
+            var project = new Project("Project", "Description", OwnerId);
+            var board = new Board(project.Id, "Board");
+            typeof(Board).GetProperty(nameof(Board.Project))!.SetValue(board, project);
+            var request = new CreateColumnRequest("  In Progress  ");
+
+            _boardRepository.Setup(x => x.GetOwnedBoardWithColumnsAsync(board.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(board);
+            _boardRepository.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()))
+                .Returns(Task.CompletedTask);
+
+            var result = await _handler.HandleAsync(board.Id, request, CancellationToken.None);
+
+            result.BoardId.Should().Be(board.Id);
+            result.Name.Should().Be("In Progress");
+            result.Order.Should().Be(1);
+            board.Columns.Should().ContainSingle(c => c.Name == "In Progress" && c.Order == 1);
+            _boardRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Fact]
+        public async Task HandleAsync_ShouldAppendColumnAtEnd()
+        {
+            var project = new Project("Project", "Description", OwnerId);
+            var board = new Board(project.Id, "Board");
+            typeof(Board).GetProperty(nameof(Board.Project))!.SetValue(board, project);
+            board.AddColumn("Backlog", 1);
+            var request = new CreateColumnRequest("Done");
+
+            _boardRepository.Setup(x => x.GetOwnedBoardWithColumnsAsync(board.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(board);
+            _boardRepository.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()))
+                .Returns(Task.CompletedTask);
+
+            var result = await _handler.HandleAsync(board.Id, request, CancellationToken.None);
+
+            result.Order.Should().Be(2);
+            board.Columns.OrderBy(c => c.Order).Select(c => c.Name).Should().Equal("Backlog", "Done");
+        }
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData("")]
+        [InlineData("   ")]
+        public async Task HandleAsync_ShouldThrow_WhenNameIsMissing(string? name)
+        {
+            var request = new CreateColumnRequest(name!);
+
+            var act = async () => await _handler.HandleAsync(Guid.NewGuid(), request, CancellationToken.None);
+
+            await act.Should().ThrowAsync<ArgumentException>()
+                .WithMessage("*required*");
+            _boardRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task HandleAsync_ShouldThrow_WhenNameExceedsMaxLength()
+        {
+            var project = new Project("Project", "Description", OwnerId);
+            var board = new Board(project.Id, "Board");
+            typeof(Board).GetProperty(nameof(Board.Project))!.SetValue(board, project);
+            var request = new CreateColumnRequest(new string('A', 26));
+
+            _boardRepository.Setup(x => x.GetOwnedBoardWithColumnsAsync(board.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(board);
+
+            var act = async () => await _handler.HandleAsync(board.Id, request, CancellationToken.None);
+
+            await act.Should().ThrowAsync<ArgumentException>()
+                .WithMessage("*at most 25*");
+            _boardRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task HandleAsync_ShouldThrow_WhenBoardIsNotOwnedOrMissing()
+        {
+            var boardId = Guid.NewGuid();
+            var request = new CreateColumnRequest("Backlog");
+
+            _boardRepository.Setup(x => x.GetOwnedBoardWithColumnsAsync(boardId, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync((Board?)null);
+
+            var act = async () => await _handler.HandleAsync(boardId, request, CancellationToken.None);
+
+            await act.Should().ThrowAsync<NotFoundException>()
+                .WithMessage("*not found*");
+        }
+
+        [Fact]
+        public async Task HandleAsync_ShouldThrow_WhenProjectIsInactive()
+        {
+            var project = new Project("Project", "Description", OwnerId);
+            project.Deactivate();
+            var board = new Board(project.Id, "Board");
+            typeof(Board).GetProperty(nameof(Board.Project))!.SetValue(board, project);
+            var request = new CreateColumnRequest("Backlog");
+
+            _boardRepository.Setup(x => x.GetOwnedBoardWithColumnsAsync(board.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(board);
+
+            var act = async () => await _handler.HandleAsync(board.Id, request, CancellationToken.None);
+
+            await act.Should().ThrowAsync<ConflictException>()
+                .WithMessage("*Project is inactive*");
+            _boardRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task HandleAsync_ShouldThrow_WhenBoardIsInactive()
+        {
+            var project = new Project("Project", "Description", OwnerId);
+            var board = new Board(project.Id, "Board");
+            typeof(Board).GetProperty(nameof(Board.Project))!.SetValue(board, project);
+            board.Deactivate();
+            var request = new CreateColumnRequest("Backlog");
+
+            _boardRepository.Setup(x => x.GetOwnedBoardWithColumnsAsync(board.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(board);
+
+            var act = async () => await _handler.HandleAsync(board.Id, request, CancellationToken.None);
+
+            await act.Should().ThrowAsync<ConflictException>()
+                .WithMessage("*Board is inactive*");
+            _boardRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task HandleAsync_ShouldThrow_WhenColumnNameAlreadyExistsCaseInsensitive()
+        {
+            var project = new Project("Project", "Description", OwnerId);
+            var board = new Board(project.Id, "Board");
+            typeof(Board).GetProperty(nameof(Board.Project))!.SetValue(board, project);
+            board.AddColumn("Backlog", 1);
+            var request = new CreateColumnRequest("  backlog  ");
+
+            _boardRepository.Setup(x => x.GetOwnedBoardWithColumnsAsync(board.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(board);
+
+            var act = async () => await _handler.HandleAsync(board.Id, request, CancellationToken.None);
+
+            await act.Should().ThrowAsync<ConflictException>()
+                .WithMessage("*already exists*");
+            _boardRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+        }
+    }
+}

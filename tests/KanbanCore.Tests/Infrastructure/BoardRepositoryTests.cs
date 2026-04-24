@@ -116,6 +116,49 @@ namespace KanbanCore.Tests.Infrastructure
         }
 
         [Fact]
+        public async Task GetOwnedBoardWithColumnsAsync_ShouldReturnTrackedBoardWithColumns_ForOwner()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            var project = new Project("Project", "Description", OwnerId);
+            var board = new Board(project.Id, "Board");
+            board.AddColumn("Backlog", 1);
+
+            ctx.Projects.Add(project);
+            ctx.Boards.Add(board);
+            await ctx.SaveChangesAsync();
+
+            var repo = new BoardRepository(ctx);
+
+            var result = await repo.GetOwnedBoardWithColumnsAsync(board.Id, OwnerId, CancellationToken.None);
+
+            result.Should().BeSameAs(board);
+            result!.Columns.Should().ContainSingle(c => c.Name == "Backlog");
+            result.Project.OwnerUserId.Should().Be(OwnerId);
+        }
+
+        [Fact]
+        public async Task GetOwnedBoardWithColumnsAsync_ShouldReturnNull_ForNonOwner()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            var project = new Project("Project", "Description", OwnerId);
+            var board = new Board(project.Id, "Board");
+
+            ctx.Projects.Add(project);
+            ctx.Boards.Add(board);
+            await ctx.SaveChangesAsync();
+
+            var repo = new BoardRepository(ctx);
+
+            var result = await repo.GetOwnedBoardWithColumnsAsync(board.Id, "another-user", CancellationToken.None);
+
+            result.Should().BeNull();
+        }
+
+        [Fact]
         public async Task GetBoardDetailsForUserAsync_ShouldReturnBoard_ForOwner()
         {
             var options = NewInMemoryOptions();
@@ -365,6 +408,20 @@ namespace KanbanCore.Tests.Infrastructure
         }
 
         [Fact]
+        public async Task SaveChangesAsync_ThrowsConcurrencyException_WhenUnderlyingStoreDetectsConflict()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new ConcurrencyThrowingKanbanDbContext(options);
+            var repo = new BoardRepository(ctx);
+
+            var act = async () => await repo.SaveChangesAsync(CancellationToken.None);
+
+            await act.Should()
+                .ThrowAsync<ConcurrencyException>()
+                .WithMessage("Board was modified by another user.");
+        }
+
+        [Fact]
         public async Task SaveChangesAsync_ThrowsDuplicateBoardNameException_ForNormalizedNameIndex()
         {
             var options = NewInMemoryOptions();
@@ -378,6 +435,22 @@ namespace KanbanCore.Tests.Infrastructure
             await act.Should()
                 .ThrowAsync<ConflictException>()
                 .WithMessage("Board name already exists.");
+        }
+
+        [Fact]
+        public async Task SaveChangesAsync_ThrowsDuplicateColumnNameException_ForNormalizedNameIndex()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new UniqueViolationThrowingKanbanDbContext(
+                options,
+                "IX_Columns_BoardId_NormalizedName");
+            var repo = new BoardRepository(ctx);
+
+            var act = async () => await repo.SaveChangesAsync(CancellationToken.None);
+
+            await act.Should()
+                .ThrowAsync<ConflictException>()
+                .WithMessage("Column name already exists.");
         }
     }
 }

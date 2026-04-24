@@ -89,6 +89,18 @@ namespace KanbanCore.Infrastructure.Repositories
                 .FirstOrDefaultAsync(ct);
         }
 
+        public async Task<Board?> GetOwnedBoardWithColumnsAsync(
+            Guid boardId,
+            string userId,
+            CancellationToken ct)
+        {
+            return await _kanbanDbContext.Boards
+                .Include(b => b.Project)
+                .Include(b => b.Columns)
+                .Where(b => b.Id == boardId && b.Project.OwnerUserId == userId)
+                .FirstOrDefaultAsync(ct);
+        }
+
         public Task<bool> BoardNameExistsAsync(Guid projectId, string name, CancellationToken ct)
         {
             var normalizedName = NameNormalizer.Normalize(name);
@@ -140,6 +152,7 @@ namespace KanbanCore.Infrastructure.Repositories
                 {
                     "IX_Boards_ProjectId_NormalizedName" => "Board name already exists.",
                     "IX_Boards_ProjectId_Name_CI" => "Board name already exists.",
+                    "IX_Columns_BoardId_NormalizedName" => "Column name already exists.",
                     _ => "A duplicate record already exists."
                 };
 

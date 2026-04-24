@@ -78,6 +78,46 @@ namespace KanbanCore.Tests.Domain
         }
 
         [Fact]
+        public void AddColumn_ShouldInsertAtRequestedOrder_AndKeepOrdersContiguous()
+        {
+            var board = CreateValidBoard();
+            var first = board.AddColumn("Backlog", 1);
+            var third = board.AddColumn("Done", 2);
+
+            var inserted = board.AddColumn("In Progress", 2);
+
+            inserted.Order.Should().Be(2);
+            board.Columns.OrderBy(c => c.Order).Select(c => c.Name).Should().Equal("Backlog", "In Progress", "Done");
+            board.Columns.OrderBy(c => c.Order).Select(c => c.Order).Should().Equal(1, 2, 3);
+            first.Order.Should().Be(1);
+            third.Order.Should().Be(3);
+        }
+
+        [Fact]
+        public void AddColumn_ShouldAppend_WhenRequestedOrderExceedsCurrentLength()
+        {
+            var board = CreateValidBoard();
+            board.AddColumn("Backlog", 1);
+
+            var result = board.AddColumn("Done", 99);
+
+            result.Order.Should().Be(2);
+            board.Columns.OrderBy(c => c.Order).Select(c => c.Order).Should().Equal(1, 2);
+        }
+
+        [Fact]
+        public void AddColumn_ShouldThrow_WhenOrderIsLessThanOne()
+        {
+            var board = CreateValidBoard();
+
+            var act = () => board.AddColumn("Backlog", 0);
+
+            act.Should()
+                .Throw<ArgumentException>()
+                .WithMessage("*greater than or equal to 1*");
+        }
+
+        [Fact]
         public void GetStatus_ShouldReturnPending_WhenStartDateIsNull()
         {
             var board = CreateValidBoard();
