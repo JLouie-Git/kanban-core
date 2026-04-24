@@ -11,4 +11,20 @@
         public const int NameMaxLength = 100;
         public const int DescriptionMaxLength = 2048;
     }
+
+    public static class ColumnConstants
+    {
+        public const int NameMaxLength = 25;
+    }
+
+    public static class StatusConstants
+    {
+        public const int NameMaxLength = 25;
+    }
+
+    public static class TaskConstants
+    {
+        public const int TitleMaxLength = 50;
+        public const int DescriptionMaxLength = 5000;
+    }
 }

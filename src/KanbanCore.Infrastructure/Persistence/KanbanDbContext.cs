@@ -1,4 +1,4 @@
-﻿using KanbanCore.Domain.Entities;
+using KanbanCore.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 
 namespace KanbanCore.Infrastructure.Persistence
@@ -9,6 +9,9 @@ namespace KanbanCore.Infrastructure.Persistence
 
         public DbSet<Project> Projects => Set<Project>();
         public DbSet<Board> Boards => Set<Board>();
+        public DbSet<Column> Columns => Set<Column>();
+        public DbSet<Status> Statuses => Set<Status>();
+        public DbSet<TaskItem> TaskItems => Set<TaskItem>();
         public DbSet<ProjectMember> ProjectMembers => Set<ProjectMember>();
         public DbSet<ProjectMembershipLimitGuard> ProjectMembershipLimitGuards => Set<ProjectMembershipLimitGuard>();
 
@@ -17,7 +20,7 @@ namespace KanbanCore.Infrastructure.Persistence
             base.OnModelCreating(modelBuilder);
 
             modelBuilder.ApplyConfigurationsFromAssembly(
-                typeof(KanbanDbContext).Assembly, 
+                typeof(KanbanDbContext).Assembly,
                 t => t.Namespace == "KanbanCore.Infrastructure.Persistence.Configurations");
         }
     }

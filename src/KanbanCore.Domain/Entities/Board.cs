@@ -24,6 +24,9 @@ namespace KanbanCore.Domain.Entities
 
         // Navigation
         public Project Project { get; private set; } = default!;
+        public ICollection<Column> Columns { get; private set; } = new List<Column>();
+        public ICollection<Status> Statuses { get; private set; } = new List<Status>();
+        public ICollection<TaskItem> TaskItems { get; private set; } = new List<TaskItem>();
 
         // EF Core
         private Board() { }
