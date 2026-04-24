@@ -79,6 +79,44 @@ namespace KanbanCore.Infrastructure.Persistence.Migrations.KanbanDb
                     b.ToTable("Boards", (string)null);
                 });
 
+            modelBuilder.Entity("KanbanCore.Domain.Entities.Column", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("BoardId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(25)
+                        .HasColumnType("character varying(25)");
+
+                    b.Property<string>("NormalizedName")
+                        .IsRequired()
+                        .HasMaxLength(25)
+                        .HasColumnType("character varying(25)");
+
+                    b.Property<int>("Order")
+                        .HasColumnType("integer");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BoardId", "NormalizedName")
+                        .IsUnique();
+
+                    b.HasIndex("BoardId", "Order");
+
+                    b.ToTable("Columns", (string)null);
+                });
+
             modelBuilder.Entity("KanbanCore.Domain.Entities.Project", b =>
                 {
                     b.Property<Guid>("Id")
@@ -180,6 +218,101 @@ namespace KanbanCore.Infrastructure.Persistence.Migrations.KanbanDb
                     b.ToTable("ProjectMembershipLimitGuards", (string)null);
                 });
 
+            modelBuilder.Entity("KanbanCore.Domain.Entities.Status", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("BoardId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(25)
+                        .HasColumnType("character varying(25)");
+
+                    b.Property<string>("NormalizedName")
+                        .IsRequired()
+                        .HasMaxLength(25)
+                        .HasColumnType("character varying(25)");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BoardId", "NormalizedName")
+                        .IsUnique();
+
+                    b.ToTable("Statuses", (string)null);
+                });
+
+            modelBuilder.Entity("KanbanCore.Domain.Entities.TaskItem", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AssigneeUserId")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("BoardId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ColumnId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(5000)
+                        .HasColumnType("character varying(5000)");
+
+                    b.Property<DateTime>("DueDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("NormalizedTitle")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<int>("Order")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("StatusId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StatusId");
+
+                    b.HasIndex("BoardId", "NormalizedTitle")
+                        .IsUnique();
+
+                    b.HasIndex("ColumnId", "Order");
+
+                    b.ToTable("Tasks", (string)null);
+                });
+
             modelBuilder.Entity("KanbanCore.Domain.Entities.Board", b =>
                 {
                     b.HasOne("KanbanCore.Domain.Entities.Project", "Project")
@@ -189,6 +322,17 @@ namespace KanbanCore.Infrastructure.Persistence.Migrations.KanbanDb
                         .IsRequired();
 
                     b.Navigation("Project");
+                });
+
+            modelBuilder.Entity("KanbanCore.Domain.Entities.Column", b =>
+                {
+                    b.HasOne("KanbanCore.Domain.Entities.Board", "Board")
+                        .WithMany("Columns")
+                        .HasForeignKey("BoardId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Board");
                 });
 
             modelBuilder.Entity("KanbanCore.Domain.Entities.ProjectMember", b =>
@@ -202,11 +346,68 @@ namespace KanbanCore.Infrastructure.Persistence.Migrations.KanbanDb
                     b.Navigation("Project");
                 });
 
+            modelBuilder.Entity("KanbanCore.Domain.Entities.Status", b =>
+                {
+                    b.HasOne("KanbanCore.Domain.Entities.Board", "Board")
+                        .WithMany("Statuses")
+                        .HasForeignKey("BoardId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Board");
+                });
+
+            modelBuilder.Entity("KanbanCore.Domain.Entities.TaskItem", b =>
+                {
+                    b.HasOne("KanbanCore.Domain.Entities.Board", "Board")
+                        .WithMany("TaskItems")
+                        .HasForeignKey("BoardId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("KanbanCore.Domain.Entities.Column", "Column")
+                        .WithMany("TaskItems")
+                        .HasForeignKey("ColumnId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("KanbanCore.Domain.Entities.Status", "Status")
+                        .WithMany("TaskItems")
+                        .HasForeignKey("StatusId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Board");
+
+                    b.Navigation("Column");
+
+                    b.Navigation("Status");
+                });
+
+            modelBuilder.Entity("KanbanCore.Domain.Entities.Board", b =>
+                {
+                    b.Navigation("Columns");
+
+                    b.Navigation("Statuses");
+
+                    b.Navigation("TaskItems");
+                });
+
+            modelBuilder.Entity("KanbanCore.Domain.Entities.Column", b =>
+                {
+                    b.Navigation("TaskItems");
+                });
+
             modelBuilder.Entity("KanbanCore.Domain.Entities.Project", b =>
                 {
                     b.Navigation("Boards");
 
                     b.Navigation("Members");
+                });
+
+            modelBuilder.Entity("KanbanCore.Domain.Entities.Status", b =>
+                {
+                    b.Navigation("TaskItems");
                 });
 #pragma warning restore 612, 618
         }
