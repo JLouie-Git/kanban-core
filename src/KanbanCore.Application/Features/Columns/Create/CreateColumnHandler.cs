@@ -34,19 +34,26 @@ namespace KanbanCore.Application.Features.Columns.Create
             if (string.IsNullOrWhiteSpace(name))
                 throw new ArgumentException("Column name is required.", nameof(request.Name));
 
-            for (var attempt = 0; attempt < Constants.MaxColumnCreateAttempts; attempt++)
+            try
             {
-                try
+                for (var attempt = 0; attempt < Constants.MaxColumnCreateAttempts; attempt++)
                 {
-                    return await TryCreateAsync(boardId, name, ct);
-                }
-                catch (ColumnOrderAllocationException) when (attempt < Constants.MaxColumnCreateAttempts - 1)
-                {
-                    // Retry with a fresh board snapshot so order can be recalculated.
+                    try
+                    {
+                        return await TryCreateAsync(boardId, name, ct);
+                    }
+                    catch (ColumnOrderAllocationException) when (attempt < Constants.MaxColumnCreateAttempts - 1)
+                    {
+                        // Retry with a fresh board snapshot so order can be recalculated.
+                    }
                 }
             }
+            catch (ColumnOrderAllocationException)
+            {
+                throw new ConcurrencyException("Column order was modified by another user.");
+            }
 
-            throw new ConcurrencyException("Column order was modified by another user.");
+            throw new InvalidOperationException("Column creation retry loop exited unexpectedly.");
         }
 
         private async Task<CreateColumnResponse> TryCreateAsync(

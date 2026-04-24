@@ -112,6 +112,36 @@ namespace KanbanCore.Tests.Application.Boards
                 It.IsAny<CancellationToken>()), Times.Once);
         }
 
+        [Fact]
+        public async Task HandleAsync_ShouldThrowConcurrencyException_WhenOrderAllocationKeepsConflicting()
+        {
+            static Board CreateBoardSnapshot(string ownerId)
+            {
+                var project = new Project("Project", "Description", ownerId);
+                var board = new Board(project.Id, "Board");
+                typeof(Board).GetProperty(nameof(Board.Project))!.SetValue(board, project);
+                return board;
+            }
+
+            var board = CreateBoardSnapshot(OwnerId);
+            var request = new CreateColumnRequest("Done");
+
+            _boardRepository.SetupSequence(x => x.GetOwnedBoardWithColumnsAsync(board.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(board)
+                .ReturnsAsync(CreateBoardSnapshot(OwnerId))
+                .ReturnsAsync(CreateBoardSnapshot(OwnerId));
+            _columnRepository.Setup(x => x.AddAsync(It.IsAny<Column>(), It.IsAny<CancellationToken>()))
+                .Returns(Task.CompletedTask);
+            _columnRepository.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new ColumnOrderAllocationException());
+
+            var act = async () => await _handler.HandleAsync(board.Id, request, CancellationToken.None);
+
+            await act.Should()
+                .ThrowAsync<ConcurrencyException>()
+                .WithMessage("Column order was modified by another user.");
+        }
+
         [Theory]
         [InlineData(null)]
         [InlineData("")]
