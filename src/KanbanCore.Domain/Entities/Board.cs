@@ -124,7 +124,6 @@ namespace KanbanCore.Domain.Entities
                 orderedColumns[i].SetOrder(i + 1);
 
             Columns.Add(column);
-            Touch();
 
             return column;
         }

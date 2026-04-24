@@ -95,6 +95,7 @@ namespace KanbanCore.Infrastructure.Repositories
             CancellationToken ct)
         {
             return await _kanbanDbContext.Boards
+                .AsNoTracking()
                 .Include(b => b.Project)
                 .Include(b => b.Columns)
                 .Where(b => b.Id == boardId && b.Project.OwnerUserId == userId)

@@ -22,15 +22,18 @@ namespace KanbanCore.Tests.Api
             typeof(Board).GetProperty(nameof(Board.Project))!.SetValue(board, project);
 
             var boardRepository = new Mock<IBoardRepository>();
+            var columnRepository = new Mock<IColumnRepository>();
             var currentUser = new Mock<ICurrentUser>();
 
             currentUser.Setup(x => x.UserId).Returns(OwnerId);
             boardRepository.Setup(x => x.GetOwnedBoardWithColumnsAsync(board.Id, OwnerId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(board);
-            boardRepository.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()))
+            columnRepository.Setup(x => x.AddAsync(It.IsAny<Column>(), It.IsAny<CancellationToken>()))
+                .Returns(Task.CompletedTask);
+            columnRepository.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()))
                 .Returns(Task.CompletedTask);
 
-            var handler = new CreateColumnHandler(boardRepository.Object, currentUser.Object);
+            var handler = new CreateColumnHandler(boardRepository.Object, columnRepository.Object, currentUser.Object);
             var controller = new ColumnsController();
 
             var result = await controller.Create(board.Id, handler, new CreateColumnRequest("Backlog"), CancellationToken.None);

@@ -116,7 +116,7 @@ namespace KanbanCore.Tests.Infrastructure
         }
 
         [Fact]
-        public async Task GetOwnedBoardWithColumnsAsync_ShouldReturnTrackedBoardWithColumns_ForOwner()
+        public async Task GetOwnedBoardWithColumnsAsync_ShouldReturnBoardWithColumns_ForOwner()
         {
             var options = NewInMemoryOptions();
             await using var ctx = new KanbanDbContext(options);
@@ -133,7 +133,7 @@ namespace KanbanCore.Tests.Infrastructure
 
             var result = await repo.GetOwnedBoardWithColumnsAsync(board.Id, OwnerId, CancellationToken.None);
 
-            result.Should().BeSameAs(board);
+            result.Should().NotBeSameAs(board);
             result!.Columns.Should().ContainSingle(c => c.Name == "Backlog");
             result.Project.OwnerUserId.Should().Be(OwnerId);
         }

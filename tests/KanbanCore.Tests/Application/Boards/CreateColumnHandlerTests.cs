@@ -12,18 +12,21 @@ namespace KanbanCore.Tests.Application.Boards
     {
         private const string OwnerId = "owner-user";
         private readonly Mock<IBoardRepository> _boardRepository;
+        private readonly Mock<IColumnRepository> _columnRepository;
         private readonly Mock<ICurrentUser> _currentUser;
         private readonly CreateColumnHandler _handler;
 
         public CreateColumnHandlerTests()
         {
             _boardRepository = new Mock<IBoardRepository>();
+            _columnRepository = new Mock<IColumnRepository>();
             _currentUser = new Mock<ICurrentUser>();
 
             _currentUser.Setup(x => x.UserId).Returns(OwnerId);
 
             _handler = new CreateColumnHandler(
                 _boardRepository.Object,
+                _columnRepository.Object,
                 _currentUser.Object);
         }
 
@@ -37,7 +40,9 @@ namespace KanbanCore.Tests.Application.Boards
 
             _boardRepository.Setup(x => x.GetOwnedBoardWithColumnsAsync(board.Id, OwnerId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(board);
-            _boardRepository.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()))
+            _columnRepository.Setup(x => x.AddAsync(It.IsAny<Column>(), It.IsAny<CancellationToken>()))
+                .Returns(Task.CompletedTask);
+            _columnRepository.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()))
                 .Returns(Task.CompletedTask);
 
             var result = await _handler.HandleAsync(board.Id, request, CancellationToken.None);
@@ -46,7 +51,10 @@ namespace KanbanCore.Tests.Application.Boards
             result.Name.Should().Be("In Progress");
             result.Order.Should().Be(1);
             board.Columns.Should().ContainSingle(c => c.Name == "In Progress" && c.Order == 1);
-            _boardRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+            _columnRepository.Verify(x => x.AddAsync(
+                It.Is<Column>(c => c.BoardId == board.Id && c.Name == "In Progress" && c.Order == 1),
+                It.IsAny<CancellationToken>()), Times.Once);
+            _columnRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Fact]
@@ -60,7 +68,9 @@ namespace KanbanCore.Tests.Application.Boards
 
             _boardRepository.Setup(x => x.GetOwnedBoardWithColumnsAsync(board.Id, OwnerId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(board);
-            _boardRepository.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()))
+            _columnRepository.Setup(x => x.AddAsync(It.IsAny<Column>(), It.IsAny<CancellationToken>()))
+                .Returns(Task.CompletedTask);
+            _columnRepository.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()))
                 .Returns(Task.CompletedTask);
 
             var result = await _handler.HandleAsync(board.Id, request, CancellationToken.None);
@@ -81,7 +91,8 @@ namespace KanbanCore.Tests.Application.Boards
 
             await act.Should().ThrowAsync<ArgumentException>()
                 .WithMessage("*required*");
-            _boardRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+            _columnRepository.Verify(x => x.AddAsync(It.IsAny<Column>(), It.IsAny<CancellationToken>()), Times.Never);
+            _columnRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
         }
 
         [Fact]
@@ -99,7 +110,8 @@ namespace KanbanCore.Tests.Application.Boards
 
             await act.Should().ThrowAsync<ArgumentException>()
                 .WithMessage("*at most 25*");
-            _boardRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+            _columnRepository.Verify(x => x.AddAsync(It.IsAny<Column>(), It.IsAny<CancellationToken>()), Times.Never);
+            _columnRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
         }
 
         [Fact]
@@ -133,7 +145,8 @@ namespace KanbanCore.Tests.Application.Boards
 
             await act.Should().ThrowAsync<ConflictException>()
                 .WithMessage("*Project is inactive*");
-            _boardRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+            _columnRepository.Verify(x => x.AddAsync(It.IsAny<Column>(), It.IsAny<CancellationToken>()), Times.Never);
+            _columnRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
         }
 
         [Fact]
@@ -152,7 +165,8 @@ namespace KanbanCore.Tests.Application.Boards
 
             await act.Should().ThrowAsync<ConflictException>()
                 .WithMessage("*Board is inactive*");
-            _boardRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+            _columnRepository.Verify(x => x.AddAsync(It.IsAny<Column>(), It.IsAny<CancellationToken>()), Times.Never);
+            _columnRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
         }
 
         [Fact]
@@ -171,7 +185,8 @@ namespace KanbanCore.Tests.Application.Boards
 
             await act.Should().ThrowAsync<ConflictException>()
                 .WithMessage("*already exists*");
-            _boardRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+            _columnRepository.Verify(x => x.AddAsync(It.IsAny<Column>(), It.IsAny<CancellationToken>()), Times.Never);
+            _columnRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
         }
     }
 }

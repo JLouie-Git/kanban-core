@@ -8,13 +8,16 @@ namespace KanbanCore.Application.Features.Columns.Create
     public sealed class CreateColumnHandler
     {
         private readonly IBoardRepository _boardRepository;
+        private readonly IColumnRepository _columnRepository;
         private readonly ICurrentUser _currentUser;
 
         public CreateColumnHandler(
             IBoardRepository boardRepository,
+            IColumnRepository columnRepository,
             ICurrentUser currentUser)
         {
             _boardRepository = boardRepository;
+            _columnRepository = columnRepository;
             _currentUser = currentUser;
         }
 
@@ -47,7 +50,8 @@ namespace KanbanCore.Application.Features.Columns.Create
 
             var column = board.AddColumn(name, board.Columns.Count + 1);
 
-            await _boardRepository.SaveChangesAsync(ct);
+            await _columnRepository.AddAsync(column, ct);
+            await _columnRepository.SaveChangesAsync(ct);
 
             return new CreateColumnResponse(
                 column.Id,
