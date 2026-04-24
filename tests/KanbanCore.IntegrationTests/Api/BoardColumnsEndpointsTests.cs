@@ -130,5 +130,58 @@ namespace KanbanCore.IntegrationTests.Api
 
             persistedOrders.Should().Equal(1, 2);
         }
+
+        [Fact]
+        public async Task CreateColumnEndpoint_ShouldAllocateFromMaxExistingOrder_WhenBoardHasSparseOrders()
+        {
+            await using var factory = new KanbanApiFactory(ConnectionString);
+            using var ownerClient = CreateClient(factory);
+
+            var owner = await RegisterAsync(ownerClient);
+            Authenticate(ownerClient, owner.Token);
+
+            var project = await PostJsonAsync<CreateProjectResponse>(
+                ownerClient,
+                "/api/projects",
+                new CreateProjectRequest("Project", "Integration project"));
+
+            var board = await PostJsonAsync<CreateBoardResponse>(
+                ownerClient,
+                $"/api/projects/{project.Id}/boards",
+                new CreateBoardRequest("Workflow Board", "Board for columns", null, null));
+
+            var firstColumn = await PostJsonAsync<CreateColumnResponse>(
+                ownerClient,
+                $"/api/boards/{board.Id}/columns",
+                new CreateColumnRequest("Backlog"));
+            var secondColumn = await PostJsonAsync<CreateColumnResponse>(
+                ownerClient,
+                $"/api/boards/{board.Id}/columns",
+                new CreateColumnRequest("Done"));
+
+            await using (var db = CreateKanbanDbContext())
+            {
+                var doneColumn = await db.Columns.SingleAsync(column => column.Id == secondColumn.Id);
+                doneColumn.SetOrder(3);
+                await db.SaveChangesAsync();
+            }
+
+            var appendedColumn = await PostJsonAsync<CreateColumnResponse>(
+                ownerClient,
+                $"/api/boards/{board.Id}/columns",
+                new CreateColumnRequest("In Progress"));
+
+            appendedColumn.Order.Should().Be(4);
+
+            await using var verifyDb = CreateKanbanDbContext();
+            var persistedOrders = await verifyDb.Columns
+                .AsNoTracking()
+                .Where(column => column.BoardId == board.Id)
+                .OrderBy(column => column.Order)
+                .Select(column => column.Order)
+                .ToListAsync();
+
+            persistedOrders.Should().Equal(1, 3, 4);
+        }
     }
 }

@@ -106,23 +106,18 @@ namespace KanbanCore.Domain.Entities
             Touch();
         }
 
-        public Column AddColumn(string name, int order)
+        public Column AddColumn(string name)
         {
-            if (order < 1)
-                throw new ArgumentException("Column order must be greater than or equal to 1.", nameof(order));
+            var hasColumns = Columns.Count > 0;
+            var nextOrder = 1;
 
-            var column = new Column(Id, name, order);
-            var orderedColumns = Columns
-                .OrderBy(c => c.Order)
-                .ThenBy(c => c.Id)
-                .ToList();
+            if (hasColumns)
+            {
+                var highestOrder = Columns.Max(c => c.Order);
+                nextOrder = highestOrder + 1;
+            }
 
-            var insertionIndex = Math.Min(order, orderedColumns.Count + 1) - 1;
-            orderedColumns.Insert(insertionIndex, column);
-
-            for (var i = 0; i < orderedColumns.Count; i++)
-                orderedColumns[i].SetOrder(i + 1);
-
+            var column = new Column(Id, name, nextOrder);
             Columns.Add(column);
 
             return column;

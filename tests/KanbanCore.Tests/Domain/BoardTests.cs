@@ -78,43 +78,39 @@ namespace KanbanCore.Tests.Domain
         }
 
         [Fact]
-        public void AddColumn_ShouldInsertAtRequestedOrder_AndKeepOrdersContiguous()
+        public void AddColumn_ShouldAppend_WhenBoardHasNoColumns()
         {
             var board = CreateValidBoard();
-            var first = board.AddColumn("Backlog", 1);
-            var third = board.AddColumn("Done", 2);
+            
+            var result = board.AddColumn("Backlog");
 
-            var inserted = board.AddColumn("In Progress", 2);
-
-            inserted.Order.Should().Be(2);
-            board.Columns.OrderBy(c => c.Order).Select(c => c.Name).Should().Equal("Backlog", "In Progress", "Done");
-            board.Columns.OrderBy(c => c.Order).Select(c => c.Order).Should().Equal(1, 2, 3);
-            first.Order.Should().Be(1);
-            third.Order.Should().Be(3);
+            result.Order.Should().Be(1);
+            board.Columns.Should().ContainSingle(c => c.Name == "Backlog" && c.Order == 1);
         }
 
         [Fact]
-        public void AddColumn_ShouldAppend_WhenRequestedOrderExceedsCurrentLength()
+        public void AddColumn_ShouldAppend_WhenBoardAlreadyHasColumns()
         {
             var board = CreateValidBoard();
-            board.AddColumn("Backlog", 1);
+            board.AddColumn("Backlog");
 
-            var result = board.AddColumn("Done", 99);
+            var result = board.AddColumn("Done");
 
             result.Order.Should().Be(2);
             board.Columns.OrderBy(c => c.Order).Select(c => c.Order).Should().Equal(1, 2);
         }
 
         [Fact]
-        public void AddColumn_ShouldThrow_WhenOrderIsLessThanOne()
+        public void AddColumn_ShouldAppend_FromMaxExistingOrder_WhenOrdersAreSparse()
         {
             var board = CreateValidBoard();
+            board.Columns.Add(new Column(board.Id, "Backlog", 1));
+            board.Columns.Add(new Column(board.Id, "Done", 3));
 
-            var act = () => board.AddColumn("Backlog", 0);
+            var result = board.AddColumn("In Progress");
 
-            act.Should()
-                .Throw<ArgumentException>()
-                .WithMessage("*greater than or equal to 1*");
+            result.Order.Should().Be(4);
+            board.Columns.OrderBy(c => c.Order).Select(c => c.Order).Should().Equal(1, 3, 4);
         }
 
         [Fact]

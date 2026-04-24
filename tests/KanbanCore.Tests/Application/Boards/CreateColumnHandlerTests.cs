@@ -63,7 +63,7 @@ namespace KanbanCore.Tests.Application.Boards
             var project = new Project("Project", "Description", OwnerId);
             var board = new Board(project.Id, "Board");
             typeof(Board).GetProperty(nameof(Board.Project))!.SetValue(board, project);
-            board.AddColumn("Backlog", 1);
+            board.AddColumn("Backlog");
             var request = new CreateColumnRequest("Done");
 
             _boardRepository.Setup(x => x.GetOwnedBoardWithColumnsAsync(board.Id, OwnerId, It.IsAny<CancellationToken>()))
@@ -80,6 +80,31 @@ namespace KanbanCore.Tests.Application.Boards
         }
 
         [Fact]
+        public async Task HandleAsync_ShouldAllocateFromMaxExistingOrder_WhenOrdersAreSparse()
+        {
+            var project = new Project("Project", "Description", OwnerId);
+            var board = new Board(project.Id, "Board");
+            typeof(Board).GetProperty(nameof(Board.Project))!.SetValue(board, project);
+            board.Columns.Add(new Column(board.Id, "Backlog", 1));
+            board.Columns.Add(new Column(board.Id, "Done", 3));
+            var request = new CreateColumnRequest("In Progress");
+
+            _boardRepository.Setup(x => x.GetOwnedBoardWithColumnsAsync(board.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(board);
+            _columnRepository.Setup(x => x.AddAsync(It.IsAny<Column>(), It.IsAny<CancellationToken>()))
+                .Returns(Task.CompletedTask);
+            _columnRepository.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()))
+                .Returns(Task.CompletedTask);
+
+            var result = await _handler.HandleAsync(board.Id, request, CancellationToken.None);
+
+            result.Order.Should().Be(4);
+            _columnRepository.Verify(x => x.AddAsync(
+                It.Is<Column>(c => c.BoardId == board.Id && c.Name == "In Progress" && c.Order == 4),
+                It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Fact]
         public async Task HandleAsync_ShouldRetry_WhenColumnOrderAllocationConflicts()
         {
             var firstProject = new Project("Project", "Description", OwnerId);
@@ -90,7 +115,7 @@ namespace KanbanCore.Tests.Application.Boards
             var secondBoardSnapshot = new Board(secondProject.Id, "Board");
             typeof(Board).GetProperty(nameof(Board.Id))!.SetValue(secondBoardSnapshot, firstBoardSnapshot.Id);
             typeof(Board).GetProperty(nameof(Board.Project))!.SetValue(secondBoardSnapshot, secondProject);
-            secondBoardSnapshot.AddColumn("Backlog", 1);
+            secondBoardSnapshot.AddColumn("Backlog");
 
             var request = new CreateColumnRequest("Done");
 
@@ -238,7 +263,7 @@ namespace KanbanCore.Tests.Application.Boards
             var project = new Project("Project", "Description", OwnerId);
             var board = new Board(project.Id, "Board");
             typeof(Board).GetProperty(nameof(Board.Project))!.SetValue(board, project);
-            board.AddColumn("Backlog", 1);
+            board.AddColumn("Backlog");
             var request = new CreateColumnRequest("  backlog  ");
 
             _boardRepository.Setup(x => x.GetOwnedBoardWithColumnsAsync(board.Id, OwnerId, It.IsAny<CancellationToken>()))

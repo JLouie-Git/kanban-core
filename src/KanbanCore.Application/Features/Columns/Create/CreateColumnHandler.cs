@@ -76,7 +76,7 @@ namespace KanbanCore.Application.Features.Columns.Create
             if (board.Columns.Any(c => c.NormalizedName == normalizedName))
                 throw new ConflictException("Column name already exists.");
 
-            var column = board.AddColumn(name, board.Columns.Count + 1);
+            var column = board.AddColumn(name);
 
             await _columnRepository.AddAsync(column, ct);
             await _columnRepository.SaveChangesAsync(ct);

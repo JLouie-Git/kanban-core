@@ -123,7 +123,7 @@ namespace KanbanCore.Tests.Infrastructure
 
             var project = new Project("Project", "Description", OwnerId);
             var board = new Board(project.Id, "Board");
-            board.AddColumn("Backlog", 1);
+            board.AddColumn("Backlog");
 
             ctx.Projects.Add(project);
             ctx.Boards.Add(board);
