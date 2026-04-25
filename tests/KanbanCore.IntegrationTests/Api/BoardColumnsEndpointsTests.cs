@@ -8,6 +8,7 @@ using KanbanCore.Application.Features.Columns.GetList;
 using KanbanCore.Application.Features.ProjectMembers.AddMember;
 using KanbanCore.Application.Features.Projects.Create;
 using KanbanCore.IntegrationTests.Fixtures;
+using Microsoft.EntityFrameworkCore;
 
 namespace KanbanCore.IntegrationTests.Api
 {
