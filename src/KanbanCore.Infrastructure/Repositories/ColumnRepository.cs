@@ -25,28 +25,22 @@ namespace KanbanCore.Infrastructure.Repositories
             string userId,
             CancellationToken ct)
         {
-            var canAccessBoard = await _kanbanDbContext.Boards
+            return await _kanbanDbContext.Boards
                 .AsNoTracking()
-                .AnyAsync(b =>
+                .Where(b =>
                     b.Id == boardId &&
                     (b.Project.OwnerUserId == userId ||
-                        b.Project.Members.Any(m => m.UserId == userId && m.IsActive)),
-                    ct);
-
-            if (!canAccessBoard)
-                return null;
-
-            return await _kanbanDbContext.Columns
-                .AsNoTracking()
-                .Where(c => c.BoardId == boardId)
-                .OrderBy(c => c.Order)
-                .ThenBy(c => c.Id)
-                .Select(c => new ColumnListItemReadModel(
-                    c.Id,
-                    c.BoardId,
-                    c.Name,
-                    c.Order))
-                .ToListAsync(ct);
+                        b.Project.Members.Any(m => m.UserId == userId && m.IsActive)))
+                .Select(b => b.Columns
+                    .OrderBy(c => c.Order)
+                    .ThenBy(c => c.Id)
+                    .Select(c => new ColumnListItemReadModel(
+                        c.Id,
+                        c.BoardId,
+                        c.Name,
+                        c.Order))
+                    .ToList())
+                .FirstOrDefaultAsync(ct);
         }
 
         public async Task SaveChangesAsync(CancellationToken ct)

@@ -70,6 +70,27 @@ namespace KanbanCore.Tests.Infrastructure
             result.Should().ContainSingle(x => x.Id == column.Id);
         }
 
+        [Fact]
+        public async Task GetColumnsForBoardForUserAsync_ShouldReturnEmptyList_ForAccessibleBoardWithoutColumns()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            var project = new Project("Project", "Description", OwnerId);
+            var board = new Board(project.Id, "Board");
+
+            ctx.Projects.Add(project);
+            ctx.Boards.Add(board);
+            await ctx.SaveChangesAsync();
+
+            var repo = new ColumnRepository(ctx);
+
+            var result = await repo.GetColumnsForBoardForUserAsync(board.Id, OwnerId, CancellationToken.None);
+
+            result.Should().NotBeNull();
+            result.Should().BeEmpty();
+        }
+
         [Theory]
         [InlineData("inactive-member")]
         [InlineData("outsider")]
