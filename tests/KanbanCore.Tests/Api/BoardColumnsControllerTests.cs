@@ -2,6 +2,7 @@ using FluentAssertions;
 using KanbanCore.Api.Controllers;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Features.Columns.Create;
+using KanbanCore.Application.Features.Columns.GetList;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
 using Microsoft.AspNetCore.Authorization;
@@ -13,6 +14,31 @@ namespace KanbanCore.Tests.Api
     public class ColumnsControllerTests
     {
         private const string OwnerId = "owner-user";
+
+        [Fact]
+        public async Task GetList_ShouldReturnOk_WhenHandlerReturnsColumns()
+        {
+            var boardId = Guid.NewGuid();
+            var columnRepository = new Mock<IColumnRepository>();
+            var currentUser = new Mock<ICurrentUser>();
+
+            currentUser.Setup(x => x.UserId).Returns(OwnerId);
+            columnRepository.Setup(x => x.GetColumnsForBoardForUserAsync(boardId, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new List<ColumnListItemReadModel>
+                {
+                    new(Guid.NewGuid(), boardId, "Backlog", 1),
+                    new(Guid.NewGuid(), boardId, "Done", 2)
+                });
+
+            var handler = new GetColumnsHandler(columnRepository.Object, currentUser.Object);
+            var controller = new ColumnsController();
+
+            var result = await controller.GetList(boardId, handler, CancellationToken.None);
+
+            var okResult = result.Result.Should().BeOfType<OkObjectResult>().Subject;
+            var response = okResult.Value.Should().BeAssignableTo<IReadOnlyList<GetColumnListItemResponse>>().Subject;
+            response.Select(x => x.Name).Should().Equal("Backlog", "Done");
+        }
 
         [Fact]
         public async Task Create_ShouldReturnOk_WhenHandlerCreatesColumn()

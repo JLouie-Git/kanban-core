@@ -1,4 +1,5 @@
 using KanbanCore.Application.Common.Exceptions;
+using KanbanCore.Application.Features.Columns.GetList;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
 using KanbanCore.Infrastructure.Persistence;
@@ -18,6 +19,35 @@ namespace KanbanCore.Infrastructure.Repositories
 
         public Task AddAsync(Column column, CancellationToken ct)
             => _kanbanDbContext.Columns.AddAsync(column, ct).AsTask();
+
+        public async Task<IReadOnlyList<ColumnListItemReadModel>?> GetColumnsForBoardForUserAsync(
+            Guid boardId,
+            string userId,
+            CancellationToken ct)
+        {
+            var canAccessBoard = await _kanbanDbContext.Boards
+                .AsNoTracking()
+                .AnyAsync(b =>
+                    b.Id == boardId &&
+                    (b.Project.OwnerUserId == userId ||
+                        b.Project.Members.Any(m => m.UserId == userId && m.IsActive)),
+                    ct);
+
+            if (!canAccessBoard)
+                return null;
+
+            return await _kanbanDbContext.Columns
+                .AsNoTracking()
+                .Where(c => c.BoardId == boardId)
+                .OrderBy(c => c.Order)
+                .ThenBy(c => c.Id)
+                .Select(c => new ColumnListItemReadModel(
+                    c.Id,
+                    c.BoardId,
+                    c.Name,
+                    c.Order))
+                .ToListAsync(ct);
+        }
 
         public async Task SaveChangesAsync(CancellationToken ct)
         {
