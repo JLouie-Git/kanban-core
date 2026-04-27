@@ -50,6 +50,7 @@ namespace KanbanCore.Tests.Application.Boards
             result.BoardId.Should().Be(board.Id);
             result.Name.Should().Be("In Progress");
             result.Order.Should().Be(1);
+            result.Version.Should().Be(0);
             board.Columns.Should().ContainSingle(c => c.Name == "In Progress" && c.Order == 1);
             _columnRepository.Verify(x => x.AddAsync(
                 It.Is<Column>(c => c.BoardId == board.Id && c.Name == "In Progress" && c.Order == 1),

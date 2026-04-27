@@ -85,7 +85,8 @@ namespace KanbanCore.Application.Features.Columns.Create
                 column.Id,
                 column.BoardId,
                 column.Name,
-                column.Order);
+                column.Order,
+                column.Version);
         }
     }
 }

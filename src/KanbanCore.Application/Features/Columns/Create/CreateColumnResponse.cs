@@ -4,6 +4,7 @@ namespace KanbanCore.Application.Features.Columns.Create
         Guid Id,
         Guid BoardId,
         string Name,
-        int Order
+        int Order,
+        uint Version
     );
 }

@@ -27,8 +27,8 @@ namespace KanbanCore.Tests.Api
             columnRepository.Setup(x => x.GetColumnsForBoardForUserAsync(boardId, OwnerId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new List<ColumnListItemReadModel>
                 {
-                    new(Guid.NewGuid(), boardId, "Backlog", 1),
-                    new(Guid.NewGuid(), boardId, "Done", 2)
+                    new(Guid.NewGuid(), boardId, "Backlog", 1, 11),
+                    new(Guid.NewGuid(), boardId, "Done", 2, 12)
                 });
 
             var handler = new GetColumnsHandler(columnRepository.Object, currentUser.Object);
@@ -39,6 +39,7 @@ namespace KanbanCore.Tests.Api
             var okResult = result.Result.Should().BeOfType<OkObjectResult>().Subject;
             var response = okResult.Value.Should().BeAssignableTo<IReadOnlyList<GetColumnListItemResponse>>().Subject;
             response.Select(x => x.Name).Should().Equal("Backlog", "Done");
+            response.Select(x => x.Version).Should().Equal(11, 12);
         }
 
         [Fact]
@@ -70,6 +71,7 @@ namespace KanbanCore.Tests.Api
             response.BoardId.Should().Be(board.Id);
             response.Name.Should().Be("Backlog");
             response.Order.Should().Be(1);
+            response.Version.Should().Be(0);
         }
 
         [Fact]

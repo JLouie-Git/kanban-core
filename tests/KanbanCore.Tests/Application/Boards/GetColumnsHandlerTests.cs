@@ -34,15 +34,15 @@ namespace KanbanCore.Tests.Application.Boards
             _columnRepository.Setup(x => x.GetColumnsForBoardForUserAsync(boardId, UserId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new List<ColumnListItemReadModel>
                 {
-                    new(firstColumnId, boardId, "Backlog", 1),
-                    new(secondColumnId, boardId, "Done", 2)
+                    new(firstColumnId, boardId, "Backlog", 1, 11),
+                    new(secondColumnId, boardId, "Done", 2, 12)
                 });
 
             var result = await _handler.HandleAsync(boardId, CancellationToken.None);
 
             result.Should().Equal(
-                new GetColumnListItemResponse(firstColumnId, boardId, "Backlog", 1),
-                new GetColumnListItemResponse(secondColumnId, boardId, "Done", 2));
+                new GetColumnListItemResponse(firstColumnId, boardId, "Backlog", 1, 11),
+                new GetColumnListItemResponse(secondColumnId, boardId, "Done", 2, 12));
         }
 
         [Fact]

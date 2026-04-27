@@ -51,7 +51,8 @@ namespace KanbanCore.Infrastructure.Repositories
                         c.Id,
                         c.BoardId,
                         c.Name,
-                        c.Order))
+                        c.Order,
+                        c.Version))
                     .ToList())
                 .FirstOrDefaultAsync(ct);
         }
