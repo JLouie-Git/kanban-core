@@ -8,6 +8,7 @@ using KanbanCore.Application.Features.Boards.GetList;
 using KanbanCore.Application.Features.Boards.Reactivate;
 using KanbanCore.Application.Features.Boards.Update;
 using KanbanCore.Application.Features.Columns.Create;
+using KanbanCore.Application.Features.Columns.Delete;
 using KanbanCore.Application.Features.Columns.GetList;
 using KanbanCore.Application.Features.Columns.Update;
 using KanbanCore.Application.Features.Auth.Register;
@@ -59,6 +60,7 @@ namespace KanbanCore.Application
 
             // Columns
             services.AddScoped<CreateColumnHandler>();
+            services.AddScoped<DeleteColumnHandler>();
             services.AddScoped<GetColumnsHandler>();
             services.AddScoped<UpdateColumnHandler>();
 

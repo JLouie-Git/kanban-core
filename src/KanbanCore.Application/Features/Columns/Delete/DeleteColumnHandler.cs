@@ -1,0 +1,43 @@
+using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Common.Exceptions;
+using KanbanCore.Application.Persistence;
+
+namespace KanbanCore.Application.Features.Columns.Delete
+{
+    public sealed class DeleteColumnHandler
+    {
+        private readonly IColumnRepository _columnRepository;
+        private readonly ICurrentUser _currentUser;
+
+        public DeleteColumnHandler(IColumnRepository columnRepository, ICurrentUser currentUser)
+        {
+            _columnRepository = columnRepository;
+            _currentUser = currentUser;
+        }
+
+        public async Task HandleAsync(Guid boardId, Guid columnId, uint version, CancellationToken ct)
+        {
+            if (boardId == Guid.Empty)
+                throw new ArgumentException("Board ID is required.", nameof(boardId));
+
+            if (columnId == Guid.Empty)
+                throw new ArgumentException("Column ID is required.", nameof(columnId));
+
+            var userId = _currentUser.UserId;
+            var column = await _columnRepository.GetOwnedColumnForDeleteAsync(columnId, userId, ct);
+            if (column is null || column.BoardId != boardId)
+                throw new NotFoundException("Column not found.");
+
+            if (!column.Board.Project.IsActive)
+                throw new ConflictException("Project is inactive.");
+
+            if (!column.Board.IsActive)
+                throw new ConflictException("Board is inactive.");
+
+            if (column.TaskItems.Count > 0)
+                throw new ConflictException("Column contains tasks.");
+
+            await _columnRepository.DeleteAndCompactAsync(column, version, ct);
+        }
+    }
+}

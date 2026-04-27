@@ -7,6 +7,7 @@ using KanbanCore.Application.Features.Columns.Create;
 using KanbanCore.Application.Features.Columns.GetList;
 using KanbanCore.Application.Features.ProjectMembers.AddMember;
 using KanbanCore.Application.Features.Projects.Create;
+using KanbanCore.Domain.Entities;
 using KanbanCore.IntegrationTests.Fixtures;
 using Microsoft.EntityFrameworkCore;
 
@@ -262,6 +263,153 @@ namespace KanbanCore.IntegrationTests.Api
                 .ToListAsync();
 
             persistedOrders.Should().Equal(1, 3, 4);
+        }
+
+        [Fact]
+        public async Task DeleteColumnEndpoint_ShouldDeleteEmptyColumnAndCompactOrders_ForOwnerOnly()
+        {
+            await using var factory = new KanbanApiFactory(ConnectionString);
+            using var ownerClient = CreateClient(factory);
+            using var otherClient = CreateClient(factory);
+
+            var owner = await RegisterAsync(ownerClient);
+            Authenticate(ownerClient, owner.Token);
+
+            var other = await RegisterAsync(otherClient);
+            Authenticate(otherClient, other.Token);
+
+            var project = await PostJsonAsync<CreateProjectResponse>(
+                ownerClient,
+                "/api/projects",
+                new CreateProjectRequest("Project", "Integration project"));
+
+            var board = await PostJsonAsync<CreateBoardResponse>(
+                ownerClient,
+                $"/api/projects/{project.Id}/boards",
+                new CreateBoardRequest("Workflow Board", "Board for columns", null, null));
+
+            var backlog = await PostJsonAsync<CreateColumnResponse>(
+                ownerClient,
+                $"/api/boards/{board.Id}/columns",
+                new CreateColumnRequest("Backlog"));
+            var doing = await PostJsonAsync<CreateColumnResponse>(
+                ownerClient,
+                $"/api/boards/{board.Id}/columns",
+                new CreateColumnRequest("Doing"));
+            var done = await PostJsonAsync<CreateColumnResponse>(
+                ownerClient,
+                $"/api/boards/{board.Id}/columns",
+                new CreateColumnRequest("Done"));
+
+            var ownerOnlyResponse = await otherClient.DeleteAsync(
+                $"/api/boards/{board.Id}/columns/{doing.Id}?version={doing.Version}");
+            ownerOnlyResponse.StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+            var deleteResponse = await ownerClient.DeleteAsync(
+                $"/api/boards/{board.Id}/columns/{doing.Id}?version={doing.Version}");
+            deleteResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+            await using var verifyDb = CreateKanbanDbContext();
+            var persistedColumns = await verifyDb.Columns
+                .AsNoTracking()
+                .Where(column => column.BoardId == board.Id)
+                .OrderBy(column => column.Order)
+                .Select(column => new { column.Id, column.Order })
+                .ToListAsync();
+
+            persistedColumns.Select(column => column.Id).Should().Equal(backlog.Id, done.Id);
+            persistedColumns.Select(column => column.Order).Should().Equal(1, 2);
+        }
+
+        [Fact]
+        public async Task DeleteColumnEndpoint_ShouldFail_WhenColumnContainsTasks()
+        {
+            await using var factory = new KanbanApiFactory(ConnectionString);
+            using var ownerClient = CreateClient(factory);
+
+            var owner = await RegisterAsync(ownerClient);
+            Authenticate(ownerClient, owner.Token);
+
+            var project = await PostJsonAsync<CreateProjectResponse>(
+                ownerClient,
+                "/api/projects",
+                new CreateProjectRequest("Project", "Integration project"));
+
+            var board = await PostJsonAsync<CreateBoardResponse>(
+                ownerClient,
+                $"/api/projects/{project.Id}/boards",
+                new CreateBoardRequest("Workflow Board", "Board for columns", null, null));
+
+            var column = await PostJsonAsync<CreateColumnResponse>(
+                ownerClient,
+                $"/api/boards/{board.Id}/columns",
+                new CreateColumnRequest("Backlog"));
+
+            await using (var db = CreateKanbanDbContext())
+            {
+                var status = new Status(board.Id, "Open");
+                var task = new TaskItem(
+                    board.Id,
+                    column.Id,
+                    status.Id,
+                    "Keep this column",
+                    1,
+                    DateTime.UtcNow.AddDays(1));
+
+                await db.Statuses.AddAsync(status);
+                await db.TaskItems.AddAsync(task);
+                await db.SaveChangesAsync();
+            }
+
+            var deleteResponse = await ownerClient.DeleteAsync(
+                $"/api/boards/{board.Id}/columns/{column.Id}?version={column.Version}");
+
+            deleteResponse.StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+            await using var verifyDb = CreateKanbanDbContext();
+            var columnStillExists = await verifyDb.Columns
+                .AsNoTracking()
+                .AnyAsync(existingColumn => existingColumn.Id == column.Id);
+
+            columnStillExists.Should().BeTrue();
+        }
+
+        [Fact]
+        public async Task DeleteColumnEndpoint_ShouldHandleConcurrencyConflicts()
+        {
+            await using var factory = new KanbanApiFactory(ConnectionString);
+            using var ownerClient = CreateClient(factory);
+
+            var owner = await RegisterAsync(ownerClient);
+            Authenticate(ownerClient, owner.Token);
+
+            var project = await PostJsonAsync<CreateProjectResponse>(
+                ownerClient,
+                "/api/projects",
+                new CreateProjectRequest("Project", "Integration project"));
+
+            var board = await PostJsonAsync<CreateBoardResponse>(
+                ownerClient,
+                $"/api/projects/{project.Id}/boards",
+                new CreateBoardRequest("Workflow Board", "Board for columns", null, null));
+
+            var column = await PostJsonAsync<CreateColumnResponse>(
+                ownerClient,
+                $"/api/boards/{board.Id}/columns",
+                new CreateColumnRequest("Backlog"));
+
+            var staleVersion = column.Version + 1;
+            var deleteResponse = await ownerClient.DeleteAsync(
+                $"/api/boards/{board.Id}/columns/{column.Id}?version={staleVersion}");
+
+            deleteResponse.StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+            await using var verifyDb = CreateKanbanDbContext();
+            var columnStillExists = await verifyDb.Columns
+                .AsNoTracking()
+                .AnyAsync(existingColumn => existingColumn.Id == column.Id);
+
+            columnStillExists.Should().BeTrue();
         }
     }
 }
