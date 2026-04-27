@@ -116,6 +116,61 @@ namespace KanbanCore.Tests.Infrastructure
         }
 
         [Fact]
+        public async Task GetOwnedColumnWithBoardAsync_ShouldReturnColumn_ForOwnerOnly()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            const string memberId = "member-user";
+            var project = new Project("Project", "Description", OwnerId);
+            project.AddMember(memberId);
+            var board = new Board(project.Id, "Board");
+            var column = new Column(board.Id, "Backlog", 1);
+
+            ctx.Projects.Add(project);
+            ctx.Boards.Add(board);
+            ctx.Columns.Add(column);
+            await ctx.SaveChangesAsync();
+
+            var repo = new ColumnRepository(ctx);
+
+            var ownerResult = await repo.GetOwnedColumnWithBoardAsync(column.Id, OwnerId, CancellationToken.None);
+            var memberResult = await repo.GetOwnedColumnWithBoardAsync(column.Id, memberId, CancellationToken.None);
+
+            ownerResult.Should().NotBeNull();
+            ownerResult!.Id.Should().Be(column.Id);
+            ownerResult.Board.Project.OwnerUserId.Should().Be(OwnerId);
+            memberResult.Should().BeNull();
+        }
+
+        [Fact]
+        public async Task ColumnNameExistsAsync_ShouldMatchCaseInsensitiveNameAndExcludeCurrentColumn()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            var project = new Project("Project", "Description", OwnerId);
+            var board = new Board(project.Id, "Board");
+            var backlog = new Column(board.Id, "Backlog", 1);
+            var done = new Column(board.Id, "Done", 2);
+            var otherBoard = new Board(project.Id, "Other Board");
+            var otherBoardDone = new Column(otherBoard.Id, "Done", 1);
+
+            ctx.Projects.Add(project);
+            ctx.Boards.AddRange(board, otherBoard);
+            ctx.Columns.AddRange(backlog, done, otherBoardDone);
+            await ctx.SaveChangesAsync();
+
+            var repo = new ColumnRepository(ctx);
+
+            var duplicate = await repo.ColumnNameExistsAsync(board.Id, "done", backlog.Id, CancellationToken.None);
+            var excludedCurrent = await repo.ColumnNameExistsAsync(board.Id, "BACKLOG", backlog.Id, CancellationToken.None);
+
+            duplicate.Should().BeTrue();
+            excludedCurrent.Should().BeFalse();
+        }
+
+        [Fact]
         public async Task SaveChangesAsync_ThrowsDuplicateColumnNameException_ForNormalizedNameIndex()
         {
             var options = NewInMemoryOptions();
@@ -129,6 +184,20 @@ namespace KanbanCore.Tests.Infrastructure
             await act.Should()
                 .ThrowAsync<ConflictException>()
                 .WithMessage("Column name already exists.");
+        }
+
+        [Fact]
+        public async Task SaveChangesAsync_ThrowsConcurrencyException_ForConcurrencyConflict()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new ConcurrencyThrowingKanbanDbContext(options);
+            var repo = new ColumnRepository(ctx);
+
+            var act = async () => await repo.SaveChangesAsync(CancellationToken.None);
+
+            await act.Should()
+                .ThrowAsync<ConcurrencyException>()
+                .WithMessage("Column was modified by another user.");
         }
 
         [Fact]
