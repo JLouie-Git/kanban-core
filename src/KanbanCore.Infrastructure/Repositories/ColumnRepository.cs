@@ -65,6 +65,64 @@ namespace KanbanCore.Infrastructure.Repositories
             await transaction.CommitAsync(ct);
         }
 
+        public async Task ReorderAsync(Column column, int order, uint version, CancellationToken ct)
+        {
+            await using var transaction = await _kanbanDbContext.Database.BeginTransactionAsync(ct);
+
+            SetOriginalXmin(column, version);
+
+            var columns = await _kanbanDbContext.Columns
+                .Where(c => c.BoardId == column.BoardId)
+                .OrderBy(c => c.Order)
+                .ThenBy(c => c.Id)
+                .ToListAsync(ct);
+
+            var targetOrder = Math.Min(order, columns.Count);
+            var originalOrder = column.Order;
+
+            if (targetOrder == originalOrder)
+            {
+                _kanbanDbContext.Entry(column)
+                    .Property(c => c.Order)
+                    .IsModified = true;
+                await SaveChangesAsync(ct);
+                await transaction.CommitAsync(ct);
+                return;
+            }
+
+            column.SetOrder(0);
+            await SaveChangesAsync(ct);
+
+            if (targetOrder < originalOrder)
+            {
+                var columnsToShift = columns
+                    .Where(c => c.Id != column.Id && c.Order >= targetOrder && c.Order < originalOrder)
+                    .OrderByDescending(c => c.Order);
+
+                foreach (var shiftedColumn in columnsToShift)
+                {
+                    shiftedColumn.SetOrder(shiftedColumn.Order + 1);
+                    await SaveChangesAsync(ct);
+                }
+            }
+            else
+            {
+                var columnsToShift = columns
+                    .Where(c => c.Id != column.Id && c.Order > originalOrder && c.Order <= targetOrder)
+                    .OrderBy(c => c.Order);
+
+                foreach (var shiftedColumn in columnsToShift)
+                {
+                    shiftedColumn.SetOrder(shiftedColumn.Order - 1);
+                    await SaveChangesAsync(ct);
+                }
+            }
+
+            column.SetOrder(targetOrder);
+            await SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+        }
+
         public async Task<IReadOnlyList<ColumnListItemReadModel>?> GetColumnsForBoardForUserAsync(
             Guid boardId,
             string userId,
