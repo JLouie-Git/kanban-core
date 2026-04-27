@@ -33,18 +33,13 @@ namespace KanbanCore.Infrastructure.Repositories
                 .FirstOrDefaultAsync(ct);
         }
 
-        public async Task<Column?> GetOwnedColumnForDeleteAsync(
+        public Task<bool> ColumnHasTasksAsync(
+            Guid boardId,
             Guid columnId,
-            string userId,
             CancellationToken ct)
-        {
-            return await _kanbanDbContext.Columns
-                .Include(c => c.Board)
-                    .ThenInclude(b => b.Project)
-                .Include(c => c.TaskItems)
-                .Where(c => c.Id == columnId && c.Board.Project.OwnerUserId == userId)
-                .FirstOrDefaultAsync(ct);
-        }
+            => _kanbanDbContext.TaskItems
+                .AsNoTracking()
+                .AnyAsync(t => t.BoardId == boardId && t.ColumnId == columnId, ct);
 
         public async Task DeleteAndCompactAsync(Column column, uint version, CancellationToken ct)
         {

@@ -24,7 +24,7 @@ namespace KanbanCore.Application.Features.Columns.Delete
                 throw new ArgumentException("Column ID is required.", nameof(columnId));
 
             var userId = _currentUser.UserId;
-            var column = await _columnRepository.GetOwnedColumnForDeleteAsync(columnId, userId, ct);
+            var column = await _columnRepository.GetOwnedColumnWithBoardAsync(columnId, userId, ct);
             if (column is null || column.BoardId != boardId)
                 throw new NotFoundException("Column not found.");
 
@@ -34,7 +34,8 @@ namespace KanbanCore.Application.Features.Columns.Delete
             if (!column.Board.IsActive)
                 throw new ConflictException("Board is inactive.");
 
-            if (column.TaskItems.Count > 0)
+            var hasTasks = await _columnRepository.ColumnHasTasksAsync(boardId, columnId, ct);
+            if (hasTasks)
                 throw new ConflictException("Column contains tasks.");
 
             await _columnRepository.DeleteAndCompactAsync(column, version, ct);
