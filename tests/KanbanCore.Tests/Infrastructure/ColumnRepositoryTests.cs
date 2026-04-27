@@ -318,5 +318,31 @@ namespace KanbanCore.Tests.Infrastructure
             boardResult.Select(x => x.Order).Should().Equal(1, 2, 3);
             otherBoardResult.Order.Should().Be(1);
         }
+
+        [Fact]
+        public async Task ReorderAsync_ShouldNotSave_WhenTargetOrderEqualsCurrentOrder()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new SaveCountingKanbanDbContext(options);
+
+            var project = new Project("Project", "Description", OwnerId);
+            var board = new Board(project.Id, "Board");
+            var backlog = new Column(board.Id, "Backlog", 1);
+            var done = new Column(board.Id, "Done", 2);
+
+            ctx.Projects.Add(project);
+            ctx.Boards.Add(board);
+            ctx.Columns.AddRange(backlog, done);
+            await ctx.SaveChangesAsync();
+            var saveCountAfterArrange = ctx.SaveChangesAsyncCallCount;
+
+            var repo = new ColumnRepository(ctx);
+            var column = await repo.GetOwnedColumnWithBoardAsync(backlog.Id, OwnerId, CancellationToken.None);
+
+            await repo.ReorderAsync(column!, 1, column!.Version, CancellationToken.None);
+
+            ctx.SaveChangesAsyncCallCount.Should().Be(saveCountAfterArrange);
+            ctx.Entry(column).Property(c => c.Order).IsModified.Should().BeFalse();
+        }
     }
 }

@@ -81,14 +81,7 @@ namespace KanbanCore.Infrastructure.Repositories
             var originalOrder = column.Order;
 
             if (targetOrder == originalOrder)
-            {
-                _kanbanDbContext.Entry(column)
-                    .Property(c => c.Order)
-                    .IsModified = true;
-                await SaveChangesAsync(ct);
-                await transaction.CommitAsync(ct);
                 return;
-            }
 
             column.SetOrder(0);
             await SaveChangesAsync(ct);
