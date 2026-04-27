@@ -10,6 +10,7 @@ using KanbanCore.Application.Features.Boards.Update;
 using KanbanCore.Application.Features.Columns.Create;
 using KanbanCore.Application.Features.Columns.Delete;
 using KanbanCore.Application.Features.Columns.GetList;
+using KanbanCore.Application.Features.Columns.Reorder;
 using KanbanCore.Application.Features.Columns.Update;
 using KanbanCore.Application.Features.Auth.Register;
 using KanbanCore.Application.Features.Me.ChangePassword;
@@ -62,6 +63,7 @@ namespace KanbanCore.Application
             services.AddScoped<CreateColumnHandler>();
             services.AddScoped<DeleteColumnHandler>();
             services.AddScoped<GetColumnsHandler>();
+            services.AddScoped<ReorderColumnHandler>();
             services.AddScoped<UpdateColumnHandler>();
 
             // User

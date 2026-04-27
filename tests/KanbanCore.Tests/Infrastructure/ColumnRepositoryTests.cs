@@ -5,6 +5,7 @@ using KanbanCore.Infrastructure.Persistence;
 using KanbanCore.Infrastructure.Repositories;
 using KanbanCore.Tests.Common;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace KanbanCore.Tests.Infrastructure
 {
@@ -17,6 +18,7 @@ namespace KanbanCore.Tests.Infrastructure
             return new DbContextOptionsBuilder<KanbanDbContext>()
                 .UseInMemoryDatabase(databaseName: $"column-tests-{Guid.NewGuid()}")
                 .EnableSensitiveDataLogging()
+                .ConfigureWarnings(warnings => warnings.Ignore(InMemoryEventId.TransactionIgnoredWarning))
                 .Options;
         }
 
@@ -213,6 +215,134 @@ namespace KanbanCore.Tests.Infrastructure
 
             await act.Should()
                 .ThrowAsync<ColumnOrderAllocationException>();
+        }
+
+        [Fact]
+        public async Task ReorderAsync_ShouldMoveColumnEarlier_AndShiftAffectedColumns()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            var project = new Project("Project", "Description", OwnerId);
+            var board = new Board(project.Id, "Board");
+            var backlog = new Column(board.Id, "Backlog", 1);
+            var progress = new Column(board.Id, "In Progress", 2);
+            var done = new Column(board.Id, "Done", 3);
+
+            ctx.Projects.Add(project);
+            ctx.Boards.Add(board);
+            ctx.Columns.AddRange(backlog, progress, done);
+            await ctx.SaveChangesAsync();
+
+            var repo = new ColumnRepository(ctx);
+            var column = await repo.GetOwnedColumnWithBoardAsync(done.Id, OwnerId, CancellationToken.None);
+
+            await repo.ReorderAsync(column!, 1, column!.Version, CancellationToken.None);
+
+            var result = await ctx.Columns
+                .Where(c => c.BoardId == board.Id)
+                .OrderBy(c => c.Order)
+                .Select(c => new { c.Name, c.Order })
+                .ToListAsync();
+
+            result.Select(x => x.Name).Should().Equal("Done", "Backlog", "In Progress");
+            result.Select(x => x.Order).Should().Equal(1, 2, 3);
+        }
+
+        [Fact]
+        public async Task ReorderAsync_ShouldMoveColumnLater_AndShiftAffectedColumns()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            var project = new Project("Project", "Description", OwnerId);
+            var board = new Board(project.Id, "Board");
+            var backlog = new Column(board.Id, "Backlog", 1);
+            var progress = new Column(board.Id, "In Progress", 2);
+            var done = new Column(board.Id, "Done", 3);
+
+            ctx.Projects.Add(project);
+            ctx.Boards.Add(board);
+            ctx.Columns.AddRange(backlog, progress, done);
+            await ctx.SaveChangesAsync();
+
+            var repo = new ColumnRepository(ctx);
+            var column = await repo.GetOwnedColumnWithBoardAsync(backlog.Id, OwnerId, CancellationToken.None);
+
+            await repo.ReorderAsync(column!, 3, column!.Version, CancellationToken.None);
+
+            var result = await ctx.Columns
+                .Where(c => c.BoardId == board.Id)
+                .OrderBy(c => c.Order)
+                .Select(c => new { c.Name, c.Order })
+                .ToListAsync();
+
+            result.Select(x => x.Name).Should().Equal("In Progress", "Done", "Backlog");
+            result.Select(x => x.Order).Should().Equal(1, 2, 3);
+        }
+
+        [Fact]
+        public async Task ReorderAsync_ShouldClampOrderPastEnd_AndNotAffectOtherBoards()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            var project = new Project("Project", "Description", OwnerId);
+            var board = new Board(project.Id, "Board");
+            var otherBoard = new Board(project.Id, "Other Board");
+            var backlog = new Column(board.Id, "Backlog", 1);
+            var progress = new Column(board.Id, "In Progress", 2);
+            var done = new Column(board.Id, "Done", 3);
+            var otherColumn = new Column(otherBoard.Id, "Other", 1);
+
+            ctx.Projects.Add(project);
+            ctx.Boards.AddRange(board, otherBoard);
+            ctx.Columns.AddRange(backlog, progress, done, otherColumn);
+            await ctx.SaveChangesAsync();
+
+            var repo = new ColumnRepository(ctx);
+            var column = await repo.GetOwnedColumnWithBoardAsync(backlog.Id, OwnerId, CancellationToken.None);
+
+            await repo.ReorderAsync(column!, 99, column!.Version, CancellationToken.None);
+
+            var boardResult = await ctx.Columns
+                .Where(c => c.BoardId == board.Id)
+                .OrderBy(c => c.Order)
+                .Select(c => new { c.Name, c.Order })
+                .ToListAsync();
+
+            var otherBoardResult = await ctx.Columns
+                .SingleAsync(c => c.BoardId == otherBoard.Id);
+
+            boardResult.Select(x => x.Name).Should().Equal("In Progress", "Done", "Backlog");
+            boardResult.Select(x => x.Order).Should().Equal(1, 2, 3);
+            otherBoardResult.Order.Should().Be(1);
+        }
+
+        [Fact]
+        public async Task ReorderAsync_ShouldNotSave_WhenTargetOrderEqualsCurrentOrder()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new SaveCountingKanbanDbContext(options);
+
+            var project = new Project("Project", "Description", OwnerId);
+            var board = new Board(project.Id, "Board");
+            var backlog = new Column(board.Id, "Backlog", 1);
+            var done = new Column(board.Id, "Done", 2);
+
+            ctx.Projects.Add(project);
+            ctx.Boards.Add(board);
+            ctx.Columns.AddRange(backlog, done);
+            await ctx.SaveChangesAsync();
+            var saveCountAfterArrange = ctx.SaveChangesAsyncCallCount;
+
+            var repo = new ColumnRepository(ctx);
+            var column = await repo.GetOwnedColumnWithBoardAsync(backlog.Id, OwnerId, CancellationToken.None);
+
+            await repo.ReorderAsync(column!, 1, column!.Version, CancellationToken.None);
+
+            ctx.SaveChangesAsyncCallCount.Should().Be(saveCountAfterArrange);
+            ctx.Entry(column).Property(c => c.Order).IsModified.Should().BeFalse();
         }
     }
 }

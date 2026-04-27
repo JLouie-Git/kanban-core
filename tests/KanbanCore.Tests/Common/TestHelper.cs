@@ -105,6 +105,19 @@ namespace KanbanCore.Tests.Common
         }
     }
 
+    public sealed class SaveCountingKanbanDbContext : KanbanDbContext
+    {
+        public int SaveChangesAsyncCallCount { get; private set; }
+
+        public SaveCountingKanbanDbContext(DbContextOptions<KanbanDbContext> options) : base(options) { }
+
+        public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+        {
+            SaveChangesAsyncCallCount++;
+            return await base.SaveChangesAsync(cancellationToken);
+        }
+    }
+
     public sealed class UniqueViolationThrowingKanbanDbContext : KanbanDbContext
     {
         private readonly string? _constraintName;

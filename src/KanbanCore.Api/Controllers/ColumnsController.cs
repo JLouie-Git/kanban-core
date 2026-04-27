@@ -1,6 +1,7 @@
 using KanbanCore.Application.Features.Columns.Create;
 using KanbanCore.Application.Features.Columns.Delete;
 using KanbanCore.Application.Features.Columns.GetList;
+using KanbanCore.Application.Features.Columns.Reorder;
 using KanbanCore.Application.Features.Columns.Update;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -39,6 +40,18 @@ namespace KanbanCore.Api.Controllers
             [FromRoute] Guid columnId,
             [FromServices] UpdateColumnHandler handler,
             [FromBody] UpdateColumnRequest request,
+            CancellationToken ct)
+        {
+            await handler.HandleAsync(boardId, columnId, request, ct);
+            return NoContent();
+        }
+
+        [HttpPatch("{columnId:guid}/order")]
+        public async Task<ActionResult> Reorder(
+            [FromRoute] Guid boardId,
+            [FromRoute] Guid columnId,
+            [FromServices] ReorderColumnHandler handler,
+            [FromBody] ReorderColumnRequest request,
             CancellationToken ct)
         {
             await handler.HandleAsync(boardId, columnId, request, ct);
