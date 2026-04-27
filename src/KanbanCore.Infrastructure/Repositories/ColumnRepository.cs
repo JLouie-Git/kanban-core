@@ -2,6 +2,7 @@ using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.Columns.GetList;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
+using KanbanCore.Domain.Services;
 using KanbanCore.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -19,6 +20,18 @@ namespace KanbanCore.Infrastructure.Repositories
 
         public Task AddAsync(Column column, CancellationToken ct)
             => _kanbanDbContext.Columns.AddAsync(column, ct).AsTask();
+
+        public async Task<Column?> GetOwnedColumnWithBoardAsync(
+            Guid columnId,
+            string userId,
+            CancellationToken ct)
+        {
+            return await _kanbanDbContext.Columns
+                .Include(c => c.Board)
+                    .ThenInclude(b => b.Project)
+                .Where(c => c.Id == columnId && c.Board.Project.OwnerUserId == userId)
+                .FirstOrDefaultAsync(ct);
+        }
 
         public async Task<IReadOnlyList<ColumnListItemReadModel>?> GetColumnsForBoardForUserAsync(
             Guid boardId,
@@ -38,9 +51,34 @@ namespace KanbanCore.Infrastructure.Repositories
                         c.Id,
                         c.BoardId,
                         c.Name,
-                        c.Order))
+                        c.Order,
+                        c.Version))
                     .ToList())
                 .FirstOrDefaultAsync(ct);
+        }
+
+        public Task<bool> ColumnNameExistsAsync(
+            Guid boardId,
+            string name,
+            Guid excludedColumnId,
+            CancellationToken ct)
+        {
+            var normalizedName = NameNormalizer.Normalize(name);
+
+            return _kanbanDbContext.Columns
+                .AsNoTracking()
+                .AnyAsync(
+                    c => c.BoardId == boardId &&
+                        c.Id != excludedColumnId &&
+                        c.NormalizedName == normalizedName,
+                    ct);
+        }
+
+        public void SetOriginalXmin(Column column, uint version)
+        {
+            _kanbanDbContext.Entry(column)
+                .Property(c => c.Version)
+                .OriginalValue = version;
         }
 
         public async Task SaveChangesAsync(CancellationToken ct)
@@ -51,14 +89,14 @@ namespace KanbanCore.Infrastructure.Repositories
             }
             catch (DbUpdateConcurrencyException)
             {
-                DetachPendingAddedColumns();
+                DetachChangedColumns();
                 throw new ConcurrencyException("Column was modified by another user.");
             }
             catch (DbUpdateException ex)
                 when (ex.InnerException is PostgresException pgEx &&
                     pgEx.SqlState == PostgresErrorCodes.UniqueViolation)
             {
-                DetachPendingAddedColumns();
+                DetachChangedColumns();
 
                 var message = pgEx.ConstraintName switch
                 {
@@ -74,14 +112,14 @@ namespace KanbanCore.Infrastructure.Repositories
             }
         }
 
-        private void DetachPendingAddedColumns()
+        private void DetachChangedColumns()
         {
-            var pendingColumnEntries = _kanbanDbContext.ChangeTracker
+            var changedColumnEntries = _kanbanDbContext.ChangeTracker
                 .Entries<Column>()
-                .Where(entry => entry.State == EntityState.Added)
+                .Where(entry => entry.State is EntityState.Added or EntityState.Modified)
                 .ToList();
 
-            foreach (var entry in pendingColumnEntries)
+            foreach (var entry in changedColumnEntries)
                 entry.State = EntityState.Detached;
         }
     }
