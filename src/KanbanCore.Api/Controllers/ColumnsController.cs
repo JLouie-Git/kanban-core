@@ -1,4 +1,5 @@
 using KanbanCore.Application.Features.Columns.Create;
+using KanbanCore.Application.Features.Columns.Delete;
 using KanbanCore.Application.Features.Columns.GetList;
 using KanbanCore.Application.Features.Columns.Update;
 using Microsoft.AspNetCore.Authorization;
@@ -41,6 +42,21 @@ namespace KanbanCore.Api.Controllers
             CancellationToken ct)
         {
             await handler.HandleAsync(boardId, columnId, request, ct);
+            return NoContent();
+        }
+
+        [HttpDelete("{columnId:guid}")]
+        public async Task<ActionResult> Delete(
+            [FromRoute] Guid boardId,
+            [FromRoute] Guid columnId,
+            [FromQuery] uint? version,
+            [FromServices] DeleteColumnHandler handler,
+            CancellationToken ct)
+        {
+            if (version is null)
+                throw new ArgumentException("Version is required.", nameof(version));
+
+            await handler.HandleAsync(boardId, columnId, version.Value, ct);
             return NoContent();
         }
     }

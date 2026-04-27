@@ -33,6 +33,38 @@ namespace KanbanCore.Infrastructure.Repositories
                 .FirstOrDefaultAsync(ct);
         }
 
+        public Task<bool> ColumnHasTasksAsync(
+            Guid boardId,
+            Guid columnId,
+            CancellationToken ct)
+            => _kanbanDbContext.TaskItems
+                .AsNoTracking()
+                .AnyAsync(t => t.BoardId == boardId && t.ColumnId == columnId, ct);
+
+        public async Task DeleteAndCompactAsync(Column column, uint version, CancellationToken ct)
+        {
+            await using var transaction = await _kanbanDbContext.Database.BeginTransactionAsync(ct);
+
+            SetOriginalXmin(column, version);
+            var deletedOrder = column.Order;
+            var boardId = column.BoardId;
+
+            _kanbanDbContext.Columns.Remove(column);
+            await SaveChangesAsync(ct);
+
+            var columnsToCompact = await _kanbanDbContext.Columns
+                .Where(c => c.BoardId == boardId && c.Order > deletedOrder)
+                .OrderBy(c => c.Order)
+                .ThenBy(c => c.Id)
+                .ToListAsync(ct);
+
+            foreach (var remainingColumn in columnsToCompact)
+                remainingColumn.SetOrder(remainingColumn.Order - 1);
+
+            await SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+        }
+
         public async Task<IReadOnlyList<ColumnListItemReadModel>?> GetColumnsForBoardForUserAsync(
             Guid boardId,
             string userId,
@@ -94,9 +126,12 @@ namespace KanbanCore.Infrastructure.Repositories
             }
             catch (DbUpdateException ex)
                 when (ex.InnerException is PostgresException pgEx &&
-                    pgEx.SqlState == PostgresErrorCodes.UniqueViolation)
+                    pgEx.SqlState is PostgresErrorCodes.UniqueViolation or PostgresErrorCodes.ForeignKeyViolation)
             {
                 DetachChangedColumns();
+
+                if (pgEx.SqlState == PostgresErrorCodes.ForeignKeyViolation)
+                    throw new ConflictException("Column contains tasks.");
 
                 var message = pgEx.ConstraintName switch
                 {
@@ -116,7 +151,7 @@ namespace KanbanCore.Infrastructure.Repositories
         {
             var changedColumnEntries = _kanbanDbContext.ChangeTracker
                 .Entries<Column>()
-                .Where(entry => entry.State is EntityState.Added or EntityState.Modified)
+                .Where(entry => entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted)
                 .ToList();
 
             foreach (var entry in changedColumnEntries)
