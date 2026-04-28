@@ -123,6 +123,14 @@ namespace KanbanCore.Domain.Entities
             return column;
         }
 
+        public Status AddStatus(string name)
+        {
+            var status = new Status(Id, name);
+            Statuses.Add(status);
+
+            return status;
+        }
+
         public BoardStatus GetStatus()
             => BoardStatusCalculator.Calculate(StartDate, EndDate);
 

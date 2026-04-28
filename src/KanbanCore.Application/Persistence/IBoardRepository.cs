@@ -11,6 +11,7 @@ namespace KanbanCore.Application.Persistence
         Task<Board?> GetBoardDetailsForUserAsync(Guid projectId, Guid boardId, string userId, CancellationToken ct);
         Task<Board?> GetByIdForProjectAsync(Guid projectId, Guid boardId, CancellationToken ct);
         Task<Board?> GetOwnedBoardWithColumnsAsync(Guid boardId, string userId, CancellationToken ct);
+        Task<Board?> GetOwnedBoardWithStatusesAsync(Guid boardId, string userId, CancellationToken ct);
         Task<bool> BoardNameExistsAsync(Guid projectId, string name, CancellationToken ct);
         Task<bool> BoardNameExistsAsync(Guid projectId, string name, Guid excludedBoardId, CancellationToken ct);
         void SetOriginalXmin(Board board, uint version);

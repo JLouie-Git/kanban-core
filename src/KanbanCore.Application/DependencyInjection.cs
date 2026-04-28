@@ -27,6 +27,7 @@ using KanbanCore.Application.Features.Projects.GetDetails;
 using KanbanCore.Application.Features.Projects.GetMine;
 using KanbanCore.Application.Features.Projects.Reactivate;
 using KanbanCore.Application.Features.Projects.Update;
+using KanbanCore.Application.Features.Statuses.Create;
 using Microsoft.Extensions.DependencyInjection;
 using KanbanCore.Application.Features.Admin.Projects.GetAll;
 using KanbanCore.Application.Features.Admin.Users.GetAll;
@@ -65,6 +66,9 @@ namespace KanbanCore.Application
             services.AddScoped<GetColumnsHandler>();
             services.AddScoped<ReorderColumnHandler>();
             services.AddScoped<UpdateColumnHandler>();
+
+            // Statuses
+            services.AddScoped<CreateStatusHandler>();
 
             // User
             services.AddScoped<GetMyProfileHandler>();

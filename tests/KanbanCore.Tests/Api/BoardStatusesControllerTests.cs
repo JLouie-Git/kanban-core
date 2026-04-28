@@ -1,0 +1,67 @@
+using FluentAssertions;
+using KanbanCore.Api.Controllers;
+using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Features.Statuses.Create;
+using KanbanCore.Application.Persistence;
+using KanbanCore.Domain.Entities;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Moq;
+
+namespace KanbanCore.Tests.Api
+{
+    public class BoardStatusesControllerTests
+    {
+        private const string OwnerId = "owner-user";
+
+        [Fact]
+        public async Task Create_ShouldReturnOk_WhenHandlerCreatesStatus()
+        {
+            var project = new Project("Project", "Description", OwnerId);
+            var board = new Board(project.Id, "Board");
+            typeof(Board).GetProperty(nameof(Board.Project))!.SetValue(board, project);
+
+            var boardRepository = new Mock<IBoardRepository>();
+            var statusRepository = new Mock<IStatusRepository>();
+            var currentUser = new Mock<ICurrentUser>();
+
+            currentUser.Setup(x => x.UserId).Returns(OwnerId);
+            boardRepository.Setup(x => x.GetOwnedBoardWithStatusesAsync(board.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(board);
+            statusRepository.Setup(x => x.AddAsync(It.IsAny<Status>(), It.IsAny<CancellationToken>()))
+                .Returns(Task.CompletedTask);
+            statusRepository.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()))
+                .Returns(Task.CompletedTask);
+
+            var handler = new CreateStatusHandler(boardRepository.Object, statusRepository.Object, currentUser.Object);
+            var controller = new StatusesController();
+
+            var result = await controller.Create(board.Id, handler, new CreateStatusRequest("Open"), CancellationToken.None);
+
+            var okResult = result.Result.Should().BeOfType<OkObjectResult>().Subject;
+            var response = okResult.Value.Should().BeOfType<CreateStatusResponse>().Subject;
+            response.BoardId.Should().Be(board.Id);
+            response.Name.Should().Be("Open");
+            response.Version.Should().Be(0);
+        }
+
+        [Fact]
+        public void Controller_ShouldRequireAuthorization()
+        {
+            var attributes = typeof(StatusesController).GetCustomAttributes(typeof(AuthorizeAttribute), true);
+
+            attributes.Should().NotBeEmpty();
+        }
+
+        [Fact]
+        public void Controller_ShouldUseExpectedRoute()
+        {
+            var route = typeof(StatusesController)
+                .GetCustomAttributes(typeof(RouteAttribute), true)
+                .Cast<RouteAttribute>()
+                .Single();
+
+            route.Template.Should().Be("api/boards/{boardId:guid}/statuses");
+        }
+    }
+}

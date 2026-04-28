@@ -199,5 +199,17 @@ namespace KanbanCore.Tests.Domain
 
             status.Should().Be(BoardStatus.Overdue);
         }
+
+        [Fact]
+        public void AddStatus_ShouldCreateStatusForBoard()
+        {
+            var board = CreateValidBoard();
+
+            var status = board.AddStatus("Open");
+
+            status.BoardId.Should().Be(board.Id);
+            status.Name.Should().Be("Open");
+            board.Statuses.Should().ContainSingle(s => s.Id == status.Id);
+        }
     }
 }

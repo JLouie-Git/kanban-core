@@ -102,6 +102,19 @@ namespace KanbanCore.Infrastructure.Repositories
                 .FirstOrDefaultAsync(ct);
         }
 
+        public async Task<Board?> GetOwnedBoardWithStatusesAsync(
+            Guid boardId,
+            string userId,
+            CancellationToken ct)
+        {
+            return await _kanbanDbContext.Boards
+                .AsNoTracking()
+                .Include(b => b.Project)
+                .Include(b => b.Statuses)
+                .Where(b => b.Id == boardId && b.Project.OwnerUserId == userId)
+                .FirstOrDefaultAsync(ct);
+        }
+
         public Task<bool> BoardNameExistsAsync(Guid projectId, string name, CancellationToken ct)
         {
             var normalizedName = NameNormalizer.Normalize(name);
