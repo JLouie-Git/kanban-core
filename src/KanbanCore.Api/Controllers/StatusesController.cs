@@ -1,4 +1,5 @@
 using KanbanCore.Application.Features.Statuses.Create;
+using KanbanCore.Application.Features.Statuses.GetList;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -9,6 +10,16 @@ namespace KanbanCore.Api.Controllers
     [Authorize]
     public sealed class StatusesController : ControllerBase
     {
+        [HttpGet]
+        public async Task<ActionResult<IReadOnlyList<GetStatusListItemResponse>>> GetList(
+            [FromRoute] Guid boardId,
+            [FromServices] GetStatusesHandler handler,
+            CancellationToken ct)
+        {
+            var result = await handler.HandleAsync(boardId, ct);
+            return Ok(result);
+        }
+
         [HttpPost]
         public async Task<ActionResult<CreateStatusResponse>> Create(
             [FromRoute] Guid boardId,

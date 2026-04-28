@@ -23,6 +23,99 @@ namespace KanbanCore.Tests.Infrastructure
         }
 
         [Fact]
+        public async Task GetStatusesForBoardForUserAsync_ShouldReturnStatusesOrderedByName_ForOwner()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            var project = new Project("Project", "Description", OwnerId);
+            var board = new Board(project.Id, "Board");
+            var open = new Status(board.Id, "Open");
+            var blocked = new Status(board.Id, "Blocked");
+
+            ctx.Projects.Add(project);
+            ctx.Boards.Add(board);
+            ctx.Statuses.AddRange(open, blocked);
+            await ctx.SaveChangesAsync();
+
+            var repo = new StatusRepository(ctx);
+
+            var result = await repo.GetStatusesForBoardForUserAsync(board.Id, OwnerId, CancellationToken.None);
+
+            result.Should().NotBeNull();
+            result!.Select(x => x.Name).Should().Equal("Blocked", "Open");
+        }
+
+        [Fact]
+        public async Task GetStatusesForBoardForUserAsync_ShouldReturnStatuses_ForActiveMember()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            const string memberId = "member-user";
+            var project = new Project("Project", "Description", OwnerId);
+            project.AddMember(memberId);
+            var board = new Board(project.Id, "Board");
+            var status = new Status(board.Id, "Open");
+
+            ctx.Projects.Add(project);
+            ctx.Boards.Add(board);
+            ctx.Statuses.Add(status);
+            await ctx.SaveChangesAsync();
+
+            var repo = new StatusRepository(ctx);
+
+            var result = await repo.GetStatusesForBoardForUserAsync(board.Id, memberId, CancellationToken.None);
+
+            result.Should().ContainSingle(x => x.Id == status.Id);
+        }
+
+        [Fact]
+        public async Task GetStatusesForBoardForUserAsync_ShouldReturnEmptyList_ForAccessibleBoardWithoutStatuses()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            var project = new Project("Project", "Description", OwnerId);
+            var board = new Board(project.Id, "Board");
+
+            ctx.Projects.Add(project);
+            ctx.Boards.Add(board);
+            await ctx.SaveChangesAsync();
+
+            var repo = new StatusRepository(ctx);
+
+            var result = await repo.GetStatusesForBoardForUserAsync(board.Id, OwnerId, CancellationToken.None);
+
+            result.Should().NotBeNull();
+            result.Should().BeEmpty();
+        }
+
+        [Theory]
+        [InlineData("inactive-member")]
+        [InlineData("outsider")]
+        public async Task GetStatusesForBoardForUserAsync_ShouldReturnNull_ForUsersWithoutActiveAccess(string userId)
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            var project = new Project("Project", "Description", OwnerId);
+            project.AddMember("inactive-member");
+            project.RemoveMember("inactive-member");
+            var board = new Board(project.Id, "Board");
+
+            ctx.Projects.Add(project);
+            ctx.Boards.Add(board);
+            await ctx.SaveChangesAsync();
+
+            var repo = new StatusRepository(ctx);
+
+            var result = await repo.GetStatusesForBoardForUserAsync(board.Id, userId, CancellationToken.None);
+
+            result.Should().BeNull();
+        }
+
+        [Fact]
         public async Task AddAsync_ShouldPersistStatus()
         {
             var options = NewInMemoryOptions();
