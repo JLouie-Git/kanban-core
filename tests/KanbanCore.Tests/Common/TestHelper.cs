@@ -158,4 +158,35 @@ namespace KanbanCore.Tests.Common
             );
         }
     }
+
+    public sealed class ForeignKeyViolationThrowingKanbanDbContext : KanbanDbContext
+    {
+        public ForeignKeyViolationThrowingKanbanDbContext(DbContextOptions<KanbanDbContext> options) : base(options)
+        {
+        }
+
+        public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+        {
+            var pg = new PostgresException(
+                messageText: "insert or update on table violates foreign key constraint",
+                severity: "ERROR",
+                invariantSeverity: "ERROR",
+                sqlState: PostgresErrorCodes.ForeignKeyViolation,
+                detail: null,
+                hint: null,
+                position: 0,
+                where: null,
+                schemaName: null,
+                tableName: null,
+                columnName: null,
+                dataTypeName: null,
+                constraintName: "FK_Statuses_Boards_BoardId",
+                file: null,
+                line: null,
+                routine: null
+            );
+
+            throw new DbUpdateException("Simulated foreign key violation.", pg);
+        }
+    }
 }

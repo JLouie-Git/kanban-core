@@ -32,9 +32,12 @@ namespace KanbanCore.Infrastructure.Repositories
             }
             catch (DbUpdateException ex)
                 when (ex.InnerException is PostgresException pgEx &&
-                    pgEx.SqlState == PostgresErrorCodes.UniqueViolation)
+                    pgEx.SqlState is PostgresErrorCodes.UniqueViolation or PostgresErrorCodes.ForeignKeyViolation)
             {
                 DetachChangedStatuses();
+
+                if (pgEx.SqlState == PostgresErrorCodes.ForeignKeyViolation)
+                    throw new ConflictException("Board no longer exists.");
 
                 var message = pgEx.ConstraintName switch
                 {

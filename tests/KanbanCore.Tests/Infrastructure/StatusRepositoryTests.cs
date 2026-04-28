@@ -76,5 +76,19 @@ namespace KanbanCore.Tests.Infrastructure
                 .ThrowAsync<ConcurrencyException>()
                 .WithMessage("Status was modified by another user.");
         }
+
+        [Fact]
+        public async Task SaveChangesAsync_ThrowsConflictException_ForBoardForeignKeyViolation()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new ForeignKeyViolationThrowingKanbanDbContext(options);
+            var repo = new StatusRepository(ctx);
+
+            var act = async () => await repo.SaveChangesAsync(CancellationToken.None);
+
+            await act.Should()
+                .ThrowAsync<ConflictException>()
+                .WithMessage("Board no longer exists.");
+        }
     }
 }
