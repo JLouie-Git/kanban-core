@@ -1,4 +1,5 @@
 using KanbanCore.Application.Common.Exceptions;
+using KanbanCore.Application.Features.Statuses.GetList;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
 using KanbanCore.Infrastructure.Persistence;
@@ -18,6 +19,29 @@ namespace KanbanCore.Infrastructure.Repositories
 
         public Task AddAsync(Status status, CancellationToken ct)
             => _kanbanDbContext.Statuses.AddAsync(status, ct).AsTask();
+
+        public async Task<IReadOnlyList<StatusListItemReadModel>?> GetStatusesForBoardForUserAsync(
+            Guid boardId,
+            string userId,
+            CancellationToken ct)
+        {
+            return await _kanbanDbContext.Boards
+                .AsNoTracking()
+                .Where(b =>
+                    b.Id == boardId &&
+                    (b.Project.OwnerUserId == userId ||
+                        b.Project.Members.Any(m => m.UserId == userId && m.IsActive)))
+                .Select(b => b.Statuses
+                    .OrderBy(s => s.Name)
+                    .ThenBy(s => s.Id)
+                    .Select(s => new StatusListItemReadModel(
+                        s.Id,
+                        s.BoardId,
+                        s.Name,
+                        s.Version))
+                    .ToList())
+                .FirstOrDefaultAsync(ct);
+        }
 
         public async Task SaveChangesAsync(CancellationToken ct)
         {

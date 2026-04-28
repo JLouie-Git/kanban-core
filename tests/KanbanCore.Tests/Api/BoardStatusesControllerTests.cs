@@ -2,6 +2,7 @@ using FluentAssertions;
 using KanbanCore.Api.Controllers;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Features.Statuses.Create;
+using KanbanCore.Application.Features.Statuses.GetList;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
 using Microsoft.AspNetCore.Authorization;
@@ -13,6 +14,32 @@ namespace KanbanCore.Tests.Api
     public class BoardStatusesControllerTests
     {
         private const string OwnerId = "owner-user";
+
+        [Fact]
+        public async Task GetList_ShouldReturnOk_WhenHandlerReturnsStatuses()
+        {
+            var boardId = Guid.NewGuid();
+            var statusRepository = new Mock<IStatusRepository>();
+            var currentUser = new Mock<ICurrentUser>();
+
+            currentUser.Setup(x => x.UserId).Returns(OwnerId);
+            statusRepository.Setup(x => x.GetStatusesForBoardForUserAsync(boardId, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new List<StatusListItemReadModel>
+                {
+                    new(Guid.NewGuid(), boardId, "Blocked", 11),
+                    new(Guid.NewGuid(), boardId, "Open", 12)
+                });
+
+            var handler = new GetStatusesHandler(statusRepository.Object, currentUser.Object);
+            var controller = new StatusesController();
+
+            var result = await controller.GetList(boardId, handler, CancellationToken.None);
+
+            var okResult = result.Result.Should().BeOfType<OkObjectResult>().Subject;
+            var response = okResult.Value.Should().BeAssignableTo<IReadOnlyList<GetStatusListItemResponse>>().Subject;
+            response.Select(x => x.Name).Should().Equal("Blocked", "Open");
+            response.Select(x => x.Version).Should().Equal(11, 12);
+        }
 
         [Fact]
         public async Task Create_ShouldReturnOk_WhenHandlerCreatesStatus()
