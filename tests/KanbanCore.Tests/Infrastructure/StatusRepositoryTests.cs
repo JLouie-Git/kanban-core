@@ -1,0 +1,80 @@
+using FluentAssertions;
+using KanbanCore.Application.Common.Exceptions;
+using KanbanCore.Domain.Entities;
+using KanbanCore.Infrastructure.Persistence;
+using KanbanCore.Infrastructure.Repositories;
+using KanbanCore.Tests.Common;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+
+namespace KanbanCore.Tests.Infrastructure
+{
+    public class StatusRepositoryTests
+    {
+        private const string OwnerId = "owner-user";
+
+        private static DbContextOptions<KanbanDbContext> NewInMemoryOptions()
+        {
+            return new DbContextOptionsBuilder<KanbanDbContext>()
+                .UseInMemoryDatabase(databaseName: $"status-tests-{Guid.NewGuid()}")
+                .EnableSensitiveDataLogging()
+                .ConfigureWarnings(warnings => warnings.Ignore(InMemoryEventId.TransactionIgnoredWarning))
+                .Options;
+        }
+
+        [Fact]
+        public async Task AddAsync_ShouldPersistStatus()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            var project = new Project("Project", "Description", OwnerId);
+            var board = new Board(project.Id, "Board");
+            var status = new Status(board.Id, "Open");
+
+            ctx.Projects.Add(project);
+            ctx.Boards.Add(board);
+            await ctx.SaveChangesAsync();
+
+            var repo = new StatusRepository(ctx);
+
+            await repo.AddAsync(status, CancellationToken.None);
+            await repo.SaveChangesAsync(CancellationToken.None);
+
+            var persisted = await ctx.Statuses.AsNoTracking().SingleAsync(s => s.Id == status.Id);
+            persisted.BoardId.Should().Be(board.Id);
+            persisted.Name.Should().Be("Open");
+            persisted.NormalizedName.Should().Be("OPEN");
+        }
+
+        [Fact]
+        public async Task SaveChangesAsync_ThrowsDuplicateStatusNameException_ForNormalizedNameIndex()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new UniqueViolationThrowingKanbanDbContext(
+                options,
+                "IX_Statuses_BoardId_NormalizedName");
+            var repo = new StatusRepository(ctx);
+
+            var act = async () => await repo.SaveChangesAsync(CancellationToken.None);
+
+            await act.Should()
+                .ThrowAsync<ConflictException>()
+                .WithMessage("Status name already exists.");
+        }
+
+        [Fact]
+        public async Task SaveChangesAsync_ThrowsConcurrencyException_ForConcurrencyConflict()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new ConcurrencyThrowingKanbanDbContext(options);
+            var repo = new StatusRepository(ctx);
+
+            var act = async () => await repo.SaveChangesAsync(CancellationToken.None);
+
+            await act.Should()
+                .ThrowAsync<ConcurrencyException>()
+                .WithMessage("Status was modified by another user.");
+        }
+    }
+}

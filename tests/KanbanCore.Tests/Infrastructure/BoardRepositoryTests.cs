@@ -159,6 +159,49 @@ namespace KanbanCore.Tests.Infrastructure
         }
 
         [Fact]
+        public async Task GetOwnedBoardWithStatusesAsync_ShouldReturnBoardWithStatuses_ForOwner()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            var project = new Project("Project", "Description", OwnerId);
+            var board = new Board(project.Id, "Board");
+            board.AddStatus("Open");
+
+            ctx.Projects.Add(project);
+            ctx.Boards.Add(board);
+            await ctx.SaveChangesAsync();
+
+            var repo = new BoardRepository(ctx);
+
+            var result = await repo.GetOwnedBoardWithStatusesAsync(board.Id, OwnerId, CancellationToken.None);
+
+            result.Should().NotBeSameAs(board);
+            result!.Statuses.Should().ContainSingle(status => status.Name == "Open");
+            result.Project.OwnerUserId.Should().Be(OwnerId);
+        }
+
+        [Fact]
+        public async Task GetOwnedBoardWithStatusesAsync_ShouldReturnNull_ForNonOwner()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            var project = new Project("Project", "Description", OwnerId);
+            var board = new Board(project.Id, "Board");
+
+            ctx.Projects.Add(project);
+            ctx.Boards.Add(board);
+            await ctx.SaveChangesAsync();
+
+            var repo = new BoardRepository(ctx);
+
+            var result = await repo.GetOwnedBoardWithStatusesAsync(board.Id, "another-user", CancellationToken.None);
+
+            result.Should().BeNull();
+        }
+
+        [Fact]
         public async Task GetBoardDetailsForUserAsync_ShouldReturnBoard_ForOwner()
         {
             var options = NewInMemoryOptions();
