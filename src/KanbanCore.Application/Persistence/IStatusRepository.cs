@@ -6,7 +6,10 @@ namespace KanbanCore.Application.Persistence
     public interface IStatusRepository
     {
         Task AddAsync(Status status, CancellationToken ct);
+        Task<Status?> GetOwnedStatusWithBoardAsync(Guid statusId, string userId, CancellationToken ct);
         Task<IReadOnlyList<StatusListItemReadModel>?> GetStatusesForBoardForUserAsync(Guid boardId, string userId, CancellationToken ct);
+        Task<bool> StatusNameExistsAsync(Guid boardId, string name, Guid excludedStatusId, CancellationToken ct);
+        void SetOriginalXmin(Status status, uint version);
         Task SaveChangesAsync(CancellationToken ct);
     }
 }

@@ -141,6 +141,56 @@ namespace KanbanCore.Tests.Infrastructure
         }
 
         [Fact]
+        public async Task GetOwnedStatusWithBoardAsync_ShouldReturnStatus_ForOwnerOnly()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            var project = new Project("Project", "Description", OwnerId);
+            var board = new Board(project.Id, "Board");
+            var status = new Status(board.Id, "Open");
+
+            ctx.Projects.Add(project);
+            ctx.Boards.Add(board);
+            ctx.Statuses.Add(status);
+            await ctx.SaveChangesAsync();
+
+            var repo = new StatusRepository(ctx);
+
+            var ownedResult = await repo.GetOwnedStatusWithBoardAsync(status.Id, OwnerId, CancellationToken.None);
+            var otherResult = await repo.GetOwnedStatusWithBoardAsync(status.Id, "other-user", CancellationToken.None);
+
+            ownedResult.Should().NotBeNull();
+            ownedResult!.Board.Project.OwnerUserId.Should().Be(OwnerId);
+            otherResult.Should().BeNull();
+        }
+
+        [Fact]
+        public async Task StatusNameExistsAsync_ShouldMatchNormalizedNameAndExcludeCurrentStatus()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            var project = new Project("Project", "Description", OwnerId);
+            var board = new Board(project.Id, "Board");
+            var open = new Status(board.Id, "Open");
+            var done = new Status(board.Id, "Done");
+
+            ctx.Projects.Add(project);
+            ctx.Boards.Add(board);
+            ctx.Statuses.AddRange(open, done);
+            await ctx.SaveChangesAsync();
+
+            var repo = new StatusRepository(ctx);
+
+            var existing = await repo.StatusNameExistsAsync(board.Id, "  open  ", done.Id, CancellationToken.None);
+            var excluded = await repo.StatusNameExistsAsync(board.Id, "open", open.Id, CancellationToken.None);
+
+            existing.Should().BeTrue();
+            excluded.Should().BeFalse();
+        }
+
+        [Fact]
         public async Task SaveChangesAsync_ThrowsDuplicateStatusNameException_ForNormalizedNameIndex()
         {
             var options = NewInMemoryOptions();

@@ -2,6 +2,7 @@ using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.Statuses.GetList;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
+using KanbanCore.Domain.Services;
 using KanbanCore.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -19,6 +20,18 @@ namespace KanbanCore.Infrastructure.Repositories
 
         public Task AddAsync(Status status, CancellationToken ct)
             => _kanbanDbContext.Statuses.AddAsync(status, ct).AsTask();
+
+        public async Task<Status?> GetOwnedStatusWithBoardAsync(
+            Guid statusId,
+            string userId,
+            CancellationToken ct)
+        {
+            return await _kanbanDbContext.Statuses
+                .Include(s => s.Board)
+                    .ThenInclude(b => b.Project)
+                .Where(s => s.Id == statusId && s.Board.Project.OwnerUserId == userId)
+                .FirstOrDefaultAsync(ct);
+        }
 
         public async Task<IReadOnlyList<StatusListItemReadModel>?> GetStatusesForBoardForUserAsync(
             Guid boardId,
@@ -41,6 +54,30 @@ namespace KanbanCore.Infrastructure.Repositories
                         s.Version))
                     .ToList())
                 .FirstOrDefaultAsync(ct);
+        }
+
+        public Task<bool> StatusNameExistsAsync(
+            Guid boardId,
+            string name,
+            Guid excludedStatusId,
+            CancellationToken ct)
+        {
+            var normalizedName = NameNormalizer.Normalize(name);
+
+            return _kanbanDbContext.Statuses
+                .AsNoTracking()
+                .AnyAsync(
+                    s => s.BoardId == boardId &&
+                        s.Id != excludedStatusId &&
+                        s.NormalizedName == normalizedName,
+                    ct);
+        }
+
+        public void SetOriginalXmin(Status status, uint version)
+        {
+            _kanbanDbContext.Entry(status)
+                .Property(s => s.Version)
+                .OriginalValue = version;
         }
 
         public async Task SaveChangesAsync(CancellationToken ct)
