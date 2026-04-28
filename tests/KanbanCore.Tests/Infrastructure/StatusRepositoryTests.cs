@@ -191,6 +191,61 @@ namespace KanbanCore.Tests.Infrastructure
         }
 
         [Fact]
+        public async Task StatusHasTasksAsync_ShouldReturnTrue_WhenStatusIsUsedByTask()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            var project = new Project("Project", "Description", OwnerId);
+            var board = new Board(project.Id, "Board");
+            var column = new Column(board.Id, "Backlog", 1);
+            var status = new Status(board.Id, "Open");
+            var task = new TaskItem(
+                board.Id,
+                column.Id,
+                status.Id,
+                "Task",
+                1,
+                DateTime.UtcNow.AddDays(1));
+
+            ctx.Projects.Add(project);
+            ctx.Boards.Add(board);
+            ctx.Columns.Add(column);
+            ctx.Statuses.Add(status);
+            ctx.TaskItems.Add(task);
+            await ctx.SaveChangesAsync();
+
+            var repo = new StatusRepository(ctx);
+
+            var result = await repo.StatusHasTasksAsync(board.Id, status.Id, CancellationToken.None);
+
+            result.Should().BeTrue();
+        }
+
+        [Fact]
+        public async Task DeleteAsync_ShouldRemoveStatus()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            var project = new Project("Project", "Description", OwnerId);
+            var board = new Board(project.Id, "Board");
+            var status = new Status(board.Id, "Open");
+
+            ctx.Projects.Add(project);
+            ctx.Boards.Add(board);
+            ctx.Statuses.Add(status);
+            await ctx.SaveChangesAsync();
+
+            var repo = new StatusRepository(ctx);
+
+            await repo.DeleteAsync(status, status.Version, CancellationToken.None);
+
+            var exists = await ctx.Statuses.AsNoTracking().AnyAsync(s => s.Id == status.Id);
+            exists.Should().BeFalse();
+        }
+
+        [Fact]
         public async Task SaveChangesAsync_ThrowsDuplicateStatusNameException_ForNormalizedNameIndex()
         {
             var options = NewInMemoryOptions();

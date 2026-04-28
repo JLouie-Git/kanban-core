@@ -28,6 +28,7 @@ using KanbanCore.Application.Features.Projects.GetMine;
 using KanbanCore.Application.Features.Projects.Reactivate;
 using KanbanCore.Application.Features.Projects.Update;
 using KanbanCore.Application.Features.Statuses.Create;
+using KanbanCore.Application.Features.Statuses.Delete;
 using Microsoft.Extensions.DependencyInjection;
 using KanbanCore.Application.Features.Admin.Projects.GetAll;
 using KanbanCore.Application.Features.Admin.Users.GetAll;
@@ -71,6 +72,7 @@ namespace KanbanCore.Application
 
             // Statuses
             services.AddScoped<CreateStatusHandler>();
+            services.AddScoped<DeleteStatusHandler>();
             services.AddScoped<GetStatusesHandler>();
             services.AddScoped<UpdateStatusHandler>();
 

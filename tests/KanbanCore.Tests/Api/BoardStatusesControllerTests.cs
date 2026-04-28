@@ -2,6 +2,7 @@ using FluentAssertions;
 using KanbanCore.Api.Controllers;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Features.Statuses.Create;
+using KanbanCore.Application.Features.Statuses.Delete;
 using KanbanCore.Application.Features.Statuses.GetList;
 using KanbanCore.Application.Features.Statuses.Update;
 using KanbanCore.Application.Persistence;
@@ -107,6 +108,37 @@ namespace KanbanCore.Tests.Api
         }
 
         [Fact]
+        public async Task Delete_ShouldReturnNoContent_WhenHandlerDeletesStatus()
+        {
+            var project = new Project("Project", "Description", OwnerId);
+            var board = new Board(project.Id, "Board");
+            var status = new Status(board.Id, "Open");
+            const uint version = 3;
+
+            typeof(Board).GetProperty(nameof(Board.Project))!.SetValue(board, project);
+            typeof(Status).GetProperty(nameof(Status.Board))!.SetValue(status, board);
+
+            var statusRepository = new Mock<IStatusRepository>();
+            var currentUser = new Mock<ICurrentUser>();
+
+            currentUser.Setup(x => x.UserId).Returns(OwnerId);
+            statusRepository.Setup(x => x.GetOwnedStatusWithBoardAsync(status.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(status);
+            statusRepository.Setup(x => x.StatusHasTasksAsync(board.Id, status.Id, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(false);
+            statusRepository.Setup(x => x.DeleteAsync(status, version, It.IsAny<CancellationToken>()))
+                .Returns(Task.CompletedTask);
+
+            var handler = new DeleteStatusHandler(statusRepository.Object, currentUser.Object);
+            var controller = new StatusesController();
+
+            var result = await controller.Delete(board.Id, status.Id, version, handler, CancellationToken.None);
+
+            result.Should().BeOfType<NoContentResult>();
+            statusRepository.Verify(x => x.DeleteAsync(status, version, It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Fact]
         public void Controller_ShouldRequireAuthorization()
         {
             var attributes = typeof(StatusesController).GetCustomAttributes(typeof(AuthorizeAttribute), true);
@@ -132,6 +164,18 @@ namespace KanbanCore.Tests.Api
 
             var route = method!.GetCustomAttributes(typeof(HttpPutAttribute), true)
                 .Cast<HttpPutAttribute>()
+                .Single();
+
+            route.Template.Should().Be("{statusId:guid}");
+        }
+
+        [Fact]
+        public void Delete_ShouldUseTopLevelStatusRoute()
+        {
+            var method = typeof(StatusesController).GetMethod(nameof(StatusesController.Delete));
+
+            var route = method!.GetCustomAttributes(typeof(HttpDeleteAttribute), true)
+                .Cast<HttpDeleteAttribute>()
                 .Single();
 
             route.Template.Should().Be("{statusId:guid}");

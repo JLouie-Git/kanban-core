@@ -5,6 +5,7 @@ using KanbanCore.Application.Features.Boards.Create;
 using KanbanCore.Application.Features.Projects.Create;
 using KanbanCore.Application.Features.Statuses.Create;
 using KanbanCore.Application.Features.Statuses.Update;
+using KanbanCore.Domain.Entities;
 using KanbanCore.IntegrationTests.Fixtures;
 using Microsoft.EntityFrameworkCore;
 
@@ -229,6 +230,141 @@ namespace KanbanCore.IntegrationTests.Api
                 .SingleAsync(status => status.Id == open.Id);
 
             persisted.Name.Should().Be("Open");
+        }
+
+        [Fact]
+        public async Task DeleteStatusEndpoint_ShouldDeleteUnusedStatus_ForOwnerOnly()
+        {
+            await using var factory = new KanbanApiFactory(ConnectionString);
+            using var ownerClient = CreateClient(factory);
+            using var otherClient = CreateClient(factory);
+
+            var owner = await RegisterAsync(ownerClient);
+            Authenticate(ownerClient, owner.Token);
+
+            var otherUser = await RegisterAsync(otherClient);
+            Authenticate(otherClient, otherUser.Token);
+
+            var project = await PostJsonAsync<CreateProjectResponse>(
+                ownerClient,
+                "/api/projects",
+                new CreateProjectRequest("Project", "Integration project"));
+
+            var board = await PostJsonAsync<CreateBoardResponse>(
+                ownerClient,
+                $"/api/projects/{project.Id}/boards",
+                new CreateBoardRequest("Workflow Board", "Board for statuses", null, null));
+
+            var open = await PostJsonAsync<CreateStatusResponse>(
+                ownerClient,
+                $"/api/boards/{board.Id}/statuses",
+                new CreateStatusRequest("Open"));
+
+            var ownerOnlyResponse = await otherClient.DeleteAsync(
+                $"/api/boards/{board.Id}/statuses/{open.Id}?version={open.Version}");
+            ownerOnlyResponse.StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+            var deleteResponse = await ownerClient.DeleteAsync(
+                $"/api/boards/{board.Id}/statuses/{open.Id}?version={open.Version}");
+            deleteResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+            await using var verifyDb = CreateKanbanDbContext();
+            var statusStillExists = await verifyDb.Statuses
+                .AsNoTracking()
+                .AnyAsync(status => status.Id == open.Id);
+
+            statusStillExists.Should().BeFalse();
+        }
+
+        [Fact]
+        public async Task DeleteStatusEndpoint_ShouldFail_WhenStatusIsUsedByTask()
+        {
+            await using var factory = new KanbanApiFactory(ConnectionString);
+            using var ownerClient = CreateClient(factory);
+
+            var owner = await RegisterAsync(ownerClient);
+            Authenticate(ownerClient, owner.Token);
+
+            var project = await PostJsonAsync<CreateProjectResponse>(
+                ownerClient,
+                "/api/projects",
+                new CreateProjectRequest("Project", "Integration project"));
+
+            var board = await PostJsonAsync<CreateBoardResponse>(
+                ownerClient,
+                $"/api/projects/{project.Id}/boards",
+                new CreateBoardRequest("Workflow Board", "Board for statuses", null, null));
+
+            var open = await PostJsonAsync<CreateStatusResponse>(
+                ownerClient,
+                $"/api/boards/{board.Id}/statuses",
+                new CreateStatusRequest("Open"));
+
+            await using (var db = CreateKanbanDbContext())
+            {
+                var column = new Column(board.Id, "Backlog", 1);
+                var task = new TaskItem(
+                    board.Id,
+                    column.Id,
+                    open.Id,
+                    "Keep this status",
+                    1,
+                    DateTime.UtcNow.AddDays(1));
+
+                await db.Columns.AddAsync(column);
+                await db.TaskItems.AddAsync(task);
+                await db.SaveChangesAsync();
+            }
+
+            var deleteResponse = await ownerClient.DeleteAsync(
+                $"/api/boards/{board.Id}/statuses/{open.Id}?version={open.Version}");
+
+            deleteResponse.StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+            await using var verifyDb = CreateKanbanDbContext();
+            var statusStillExists = await verifyDb.Statuses
+                .AsNoTracking()
+                .AnyAsync(status => status.Id == open.Id);
+
+            statusStillExists.Should().BeTrue();
+        }
+
+        [Fact]
+        public async Task DeleteStatusEndpoint_ShouldHandleConcurrencyConflicts()
+        {
+            await using var factory = new KanbanApiFactory(ConnectionString);
+            using var ownerClient = CreateClient(factory);
+
+            var owner = await RegisterAsync(ownerClient);
+            Authenticate(ownerClient, owner.Token);
+
+            var project = await PostJsonAsync<CreateProjectResponse>(
+                ownerClient,
+                "/api/projects",
+                new CreateProjectRequest("Project", "Integration project"));
+
+            var board = await PostJsonAsync<CreateBoardResponse>(
+                ownerClient,
+                $"/api/projects/{project.Id}/boards",
+                new CreateBoardRequest("Workflow Board", "Board for statuses", null, null));
+
+            var open = await PostJsonAsync<CreateStatusResponse>(
+                ownerClient,
+                $"/api/boards/{board.Id}/statuses",
+                new CreateStatusRequest("Open"));
+
+            var staleVersion = open.Version + 1;
+            var deleteResponse = await ownerClient.DeleteAsync(
+                $"/api/boards/{board.Id}/statuses/{open.Id}?version={staleVersion}");
+
+            deleteResponse.StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+            await using var verifyDb = CreateKanbanDbContext();
+            var statusStillExists = await verifyDb.Statuses
+                .AsNoTracking()
+                .AnyAsync(status => status.Id == open.Id);
+
+            statusStillExists.Should().BeTrue();
         }
     }
 }

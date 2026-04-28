@@ -1,4 +1,5 @@
 using KanbanCore.Application.Features.Statuses.Create;
+using KanbanCore.Application.Features.Statuses.Delete;
 using KanbanCore.Application.Features.Statuses.GetList;
 using KanbanCore.Application.Features.Statuses.Update;
 using Microsoft.AspNetCore.Authorization;
@@ -41,6 +42,21 @@ namespace KanbanCore.Api.Controllers
             CancellationToken ct)
         {
             await handler.HandleAsync(boardId, statusId, request, ct);
+            return NoContent();
+        }
+
+        [HttpDelete("{statusId:guid}")]
+        public async Task<ActionResult> Delete(
+            [FromRoute] Guid boardId,
+            [FromRoute] Guid statusId,
+            [FromQuery] uint? version,
+            [FromServices] DeleteStatusHandler handler,
+            CancellationToken ct)
+        {
+            if (version is null)
+                throw new ArgumentException("Version is required.", nameof(version));
+
+            await handler.HandleAsync(boardId, statusId, version.Value, ct);
             return NoContent();
         }
     }

@@ -73,6 +73,21 @@ namespace KanbanCore.Infrastructure.Repositories
                     ct);
         }
 
+        public Task<bool> StatusHasTasksAsync(
+            Guid boardId,
+            Guid statusId,
+            CancellationToken ct)
+            => _kanbanDbContext.TaskItems
+                .AsNoTracking()
+                .AnyAsync(t => t.BoardId == boardId && t.StatusId == statusId, ct);
+
+        public async Task DeleteAsync(Status status, uint version, CancellationToken ct)
+        {
+            SetOriginalXmin(status, version);
+            _kanbanDbContext.Statuses.Remove(status);
+            await SaveChangesAsync(ct);
+        }
+
         public void SetOriginalXmin(Status status, uint version)
         {
             _kanbanDbContext.Entry(status)
@@ -98,7 +113,15 @@ namespace KanbanCore.Infrastructure.Repositories
                 DetachChangedStatuses();
 
                 if (pgEx.SqlState == PostgresErrorCodes.ForeignKeyViolation)
-                    throw new ConflictException("Board no longer exists.");
+                {
+                    var foreignKeyMessage = pgEx.ConstraintName switch
+                    {
+                        "FK_Tasks_Statuses_BoardId_StatusId" => "Status is used by tasks.",
+                        _ => "Board no longer exists."
+                    };
+
+                    throw new ConflictException(foreignKeyMessage);
+                }
 
                 var message = pgEx.ConstraintName switch
                 {
