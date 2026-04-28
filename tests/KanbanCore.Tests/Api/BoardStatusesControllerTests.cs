@@ -3,6 +3,7 @@ using KanbanCore.Api.Controllers;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Features.Statuses.Create;
 using KanbanCore.Application.Features.Statuses.GetList;
+using KanbanCore.Application.Features.Statuses.Update;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
 using Microsoft.AspNetCore.Authorization;
@@ -39,6 +40,39 @@ namespace KanbanCore.Tests.Api
             var response = okResult.Value.Should().BeAssignableTo<IReadOnlyList<GetStatusListItemResponse>>().Subject;
             response.Select(x => x.Name).Should().Equal("Blocked", "Open");
             response.Select(x => x.Version).Should().Equal(11, 12);
+        }
+
+        [Fact]
+        public async Task Update_ShouldReturnNoContent_WhenHandlerUpdatesStatus()
+        {
+            var project = new Project("Project", "Description", OwnerId);
+            var board = new Board(project.Id, "Board");
+            var status = new Status(board.Id, "Open");
+            const uint version = 3;
+
+            typeof(Board).GetProperty(nameof(Board.Project))!.SetValue(board, project);
+            typeof(Status).GetProperty(nameof(Status.Board))!.SetValue(status, board);
+
+            var statusRepository = new Mock<IStatusRepository>();
+            var currentUser = new Mock<ICurrentUser>();
+
+            currentUser.Setup(x => x.UserId).Returns(OwnerId);
+            statusRepository.Setup(x => x.GetOwnedStatusWithBoardAsync(status.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(status);
+            statusRepository.Setup(x => x.StatusNameExistsAsync(board.Id, "Ready", status.Id, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(false);
+            statusRepository.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()))
+                .Returns(Task.CompletedTask);
+
+            var handler = new UpdateStatusHandler(statusRepository.Object, currentUser.Object);
+            var controller = new StatusesController();
+
+            var result = await controller.Update(board.Id, status.Id, handler, new UpdateStatusRequest("Ready", version), CancellationToken.None);
+
+            result.Should().BeOfType<NoContentResult>();
+            status.Name.Should().Be("Ready");
+            statusRepository.Verify(x => x.SetOriginalXmin(status, version), Times.Once);
+            statusRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Fact]
@@ -89,6 +123,18 @@ namespace KanbanCore.Tests.Api
                 .Single();
 
             route.Template.Should().Be("api/boards/{boardId:guid}/statuses");
+        }
+
+        [Fact]
+        public void Update_ShouldUseTopLevelStatusRoute()
+        {
+            var method = typeof(StatusesController).GetMethod(nameof(StatusesController.Update));
+
+            var route = method!.GetCustomAttributes(typeof(HttpPutAttribute), true)
+                .Cast<HttpPutAttribute>()
+                .Single();
+
+            route.Template.Should().Be("{statusId:guid}");
         }
     }
 }

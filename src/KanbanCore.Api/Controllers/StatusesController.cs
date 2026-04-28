@@ -1,5 +1,6 @@
 using KanbanCore.Application.Features.Statuses.Create;
 using KanbanCore.Application.Features.Statuses.GetList;
+using KanbanCore.Application.Features.Statuses.Update;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -29,6 +30,18 @@ namespace KanbanCore.Api.Controllers
         {
             var result = await handler.HandleAsync(boardId, request, ct);
             return Ok(result);
+        }
+
+        [HttpPut("{statusId:guid}")]
+        public async Task<ActionResult> Update(
+            [FromRoute] Guid boardId,
+            [FromRoute] Guid statusId,
+            [FromServices] UpdateStatusHandler handler,
+            [FromBody] UpdateStatusRequest request,
+            CancellationToken ct)
+        {
+            await handler.HandleAsync(boardId, statusId, request, ct);
+            return NoContent();
         }
     }
 }

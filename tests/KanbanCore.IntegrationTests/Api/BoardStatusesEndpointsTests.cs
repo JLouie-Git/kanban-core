@@ -4,6 +4,7 @@ using FluentAssertions;
 using KanbanCore.Application.Features.Boards.Create;
 using KanbanCore.Application.Features.Projects.Create;
 using KanbanCore.Application.Features.Statuses.Create;
+using KanbanCore.Application.Features.Statuses.Update;
 using KanbanCore.IntegrationTests.Fixtures;
 using Microsoft.EntityFrameworkCore;
 
@@ -121,6 +122,113 @@ namespace KanbanCore.IntegrationTests.Api
                 .CountAsync(status => status.BoardId == board.Id);
 
             persistedCount.Should().Be(1);
+        }
+
+        [Fact]
+        public async Task UpdateStatusEndpoint_ShouldUpdateValidateAndHandleConflicts()
+        {
+            await using var factory = new KanbanApiFactory(ConnectionString);
+            using var ownerClient = CreateClient(factory);
+            using var otherClient = CreateClient(factory);
+
+            var owner = await RegisterAsync(ownerClient);
+            Authenticate(ownerClient, owner.Token);
+
+            var otherUser = await RegisterAsync(otherClient);
+            Authenticate(otherClient, otherUser.Token);
+
+            var project = await PostJsonAsync<CreateProjectResponse>(
+                ownerClient,
+                "/api/projects",
+                new CreateProjectRequest("Project", "Integration project"));
+
+            var board = await PostJsonAsync<CreateBoardResponse>(
+                ownerClient,
+                $"/api/projects/{project.Id}/boards",
+                new CreateBoardRequest("Workflow Board", "Board for statuses", null, null));
+
+            var open = await PostJsonAsync<CreateStatusResponse>(
+                ownerClient,
+                $"/api/boards/{board.Id}/statuses",
+                new CreateStatusRequest("Open"));
+
+            var done = await PostJsonAsync<CreateStatusResponse>(
+                ownerClient,
+                $"/api/boards/{board.Id}/statuses",
+                new CreateStatusRequest("Done"));
+
+            var ownerOnlyResponse = await otherClient.PutAsJsonAsync(
+                $"/api/boards/{board.Id}/statuses/{open.Id}",
+                new UpdateStatusRequest("Owner Only", open.Version));
+            ownerOnlyResponse.StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+            var duplicateResponse = await ownerClient.PutAsJsonAsync(
+                $"/api/boards/{board.Id}/statuses/{open.Id}",
+                new UpdateStatusRequest("  done  ", open.Version));
+            duplicateResponse.StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+            var missingNameResponse = await ownerClient.PutAsJsonAsync(
+                $"/api/boards/{board.Id}/statuses/{open.Id}",
+                new UpdateStatusRequest("   ", open.Version));
+            missingNameResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+            var tooLongNameResponse = await ownerClient.PutAsJsonAsync(
+                $"/api/boards/{board.Id}/statuses/{open.Id}",
+                new UpdateStatusRequest(new string('A', 26), open.Version));
+            tooLongNameResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+            var updateResponse = await ownerClient.PutAsJsonAsync(
+                $"/api/boards/{board.Id}/statuses/{open.Id}",
+                new UpdateStatusRequest("  In Review  ", open.Version));
+            updateResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+            await using var verifyDb = CreateKanbanDbContext();
+            var persisted = await verifyDb.Statuses
+                .AsNoTracking()
+                .SingleAsync(status => status.Id == open.Id);
+
+            persisted.Name.Should().Be("In Review");
+            persisted.NormalizedName.Should().Be("IN REVIEW");
+            done.Name.Should().Be("Done");
+        }
+
+        [Fact]
+        public async Task UpdateStatusEndpoint_ShouldHandleConcurrencyConflicts()
+        {
+            await using var factory = new KanbanApiFactory(ConnectionString);
+            using var ownerClient = CreateClient(factory);
+
+            var owner = await RegisterAsync(ownerClient);
+            Authenticate(ownerClient, owner.Token);
+
+            var project = await PostJsonAsync<CreateProjectResponse>(
+                ownerClient,
+                "/api/projects",
+                new CreateProjectRequest("Project", "Integration project"));
+
+            var board = await PostJsonAsync<CreateBoardResponse>(
+                ownerClient,
+                $"/api/projects/{project.Id}/boards",
+                new CreateBoardRequest("Workflow Board", "Board for statuses", null, null));
+
+            var open = await PostJsonAsync<CreateStatusResponse>(
+                ownerClient,
+                $"/api/boards/{board.Id}/statuses",
+                new CreateStatusRequest("Open"));
+
+            var staleVersion = open.Version + 1;
+            var updateResponse = await ownerClient.PutAsJsonAsync(
+                $"/api/boards/{board.Id}/statuses/{open.Id}",
+                new UpdateStatusRequest("In Review", staleVersion));
+
+            updateResponse.StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+            await using var verifyDb = CreateKanbanDbContext();
+            var persisted = await verifyDb.Statuses
+                .AsNoTracking()
+                .SingleAsync(status => status.Id == open.Id);
+
+            persisted.Name.Should().Be("Open");
         }
     }
 }
