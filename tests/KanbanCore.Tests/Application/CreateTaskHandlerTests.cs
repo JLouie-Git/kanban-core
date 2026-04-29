@@ -73,7 +73,21 @@ namespace KanbanCore.Tests.Application
         }
 
         [Fact]
-        public async Task HandleAsync_ShouldTrimTitleAndDescriptionAndConvertDueDateToUtc()
+        public async Task HandleAsync_ShouldRejectNonUtcDueDate()
+        {
+            var handler = new CreateTaskHandler(new TestCurrentUser(), Mock.Of<IUserService>(), Mock.Of<ITaskRepository>());
+            var dueDate = new DateTime(2026, 05, 01, 1, 30, 0, DateTimeKind.Unspecified);
+            var request = new CreateTaskRequest("Task", null, null, 1, Guid.NewGuid(), dueDate);
+
+            var act = async () => await handler.HandleAsync(Guid.NewGuid(), request, CancellationToken.None);
+
+            await act.Should()
+                .ThrowAsync<ArgumentException>()
+                .WithMessage("DueDate must be UTC.*");
+        }
+
+        [Fact]
+        public async Task HandleAsync_ShouldTrimTitleAndDescriptionAndKeepUtcDueDate()
         {
             var columnId = Guid.NewGuid();
             var statusId = Guid.NewGuid();
