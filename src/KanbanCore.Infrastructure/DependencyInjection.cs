@@ -59,6 +59,7 @@ namespace KanbanCore.Infrastructure
             services.AddScoped<IBoardRepository, BoardRepository>();
             services.AddScoped<IColumnRepository, ColumnRepository>();
             services.AddScoped<IStatusRepository, StatusRepository>();
+            services.AddScoped<ITaskRepository, TaskRepository>();
 
             return services;
         }

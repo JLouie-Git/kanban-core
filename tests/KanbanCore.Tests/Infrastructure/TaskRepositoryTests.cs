@@ -1,0 +1,191 @@
+using FluentAssertions;
+using KanbanCore.Application.Common.Exceptions;
+using KanbanCore.Domain.Entities;
+using KanbanCore.Infrastructure.Persistence;
+using KanbanCore.Infrastructure.Repositories;
+using KanbanCore.Tests.Common;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+
+namespace KanbanCore.Tests.Infrastructure
+{
+    public class TaskRepositoryTests
+    {
+        private const string OwnerId = "owner-user";
+        private const string MemberId = "member-user";
+
+        private static DbContextOptions<KanbanDbContext> NewInMemoryOptions()
+        {
+            return new DbContextOptionsBuilder<KanbanDbContext>()
+                .UseInMemoryDatabase(databaseName: $"task-tests-{Guid.NewGuid()}")
+                .EnableSensitiveDataLogging()
+                .ConfigureWarnings(warnings => warnings.Ignore(InMemoryEventId.TransactionIgnoredWarning))
+                .Options;
+        }
+
+        [Fact]
+        public async Task AddAtOrderAsync_ShouldInsertTaskAtRequestedOrder_AndKeepOrdersContiguous()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            var project = new Project("Project", "Description", OwnerId);
+            var board = new Board(project.Id, "Board");
+            var column = new Column(board.Id, "Backlog", 1);
+            var status = new Status(board.Id, "Open");
+            var first = new TaskItem(board.Id, column.Id, status.Id, "First", 1, DateTime.UtcNow.AddDays(1));
+            var second = new TaskItem(board.Id, column.Id, status.Id, "Second", 2, DateTime.UtcNow.AddDays(2));
+
+            ctx.Projects.Add(project);
+            ctx.Boards.Add(board);
+            ctx.Columns.Add(column);
+            ctx.Statuses.Add(status);
+            ctx.TaskItems.AddRange(first, second);
+            await ctx.SaveChangesAsync();
+
+            var repo = new TaskRepository(ctx);
+            var created = new TaskItem(
+                board.Id,
+                column.Id,
+                status.Id,
+                "Inserted",
+                2,
+                DateTime.UtcNow.AddDays(3));
+
+            await repo.AddAtOrderAsync(created, CancellationToken.None);
+
+            created.Order.Should().Be(2);
+
+            var persisted = await ctx.TaskItems
+                .Where(task => task.ColumnId == column.Id)
+                .OrderBy(task => task.Order)
+                .Select(task => new { task.Title, task.Order })
+                .ToListAsync();
+
+            persisted.Select(task => task.Title).Should().Equal("First", "Inserted", "Second");
+            persisted.Select(task => task.Order).Should().Equal(1, 2, 3);
+        }
+
+        [Fact]
+        public async Task AddAtOrderAsync_ShouldAppendTask_WhenOrderExceedsCurrentMax()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            var project = new Project("Project", "Description", OwnerId);
+            var board = new Board(project.Id, "Board");
+            var column = new Column(board.Id, "Backlog", 1);
+            var status = new Status(board.Id, "Open");
+            var first = new TaskItem(board.Id, column.Id, status.Id, "First", 1, DateTime.UtcNow.AddDays(1));
+
+            ctx.Projects.Add(project);
+            ctx.Boards.Add(board);
+            ctx.Columns.Add(column);
+            ctx.Statuses.Add(status);
+            ctx.TaskItems.Add(first);
+            await ctx.SaveChangesAsync();
+
+            var repo = new TaskRepository(ctx);
+            var created = new TaskItem(
+                board.Id,
+                column.Id,
+                status.Id,
+                "Second",
+                99,
+                DateTime.UtcNow.AddDays(2));
+
+            await repo.AddAtOrderAsync(created, CancellationToken.None);
+
+            created.Order.Should().Be(2);
+        }
+
+        [Fact]
+        public async Task GetBoardForTaskCreateAsync_ShouldReturnBoard_ForActiveMember()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            var project = new Project("Project", "Description", OwnerId);
+            project.AddMember(MemberId);
+            var board = new Board(project.Id, "Board");
+            var column = new Column(board.Id, "Backlog", 1);
+            var status = new Status(board.Id, "Open");
+
+            ctx.Projects.Add(project);
+            ctx.Boards.Add(board);
+            ctx.Columns.Add(column);
+            ctx.Statuses.Add(status);
+            await ctx.SaveChangesAsync();
+
+            var repo = new TaskRepository(ctx);
+
+            var result = await repo.GetBoardForTaskCreateAsync(
+                column.Id,
+                MemberId,
+                CancellationToken.None);
+
+            result.Should().NotBeNull();
+            result!.Id.Should().Be(board.Id);
+            result.Statuses.Should().ContainSingle(s => s.Id == status.Id);
+        }
+
+        [Fact]
+        public async Task GetBoardForTaskCreateAsync_ShouldReturnNull_ForInactiveMember()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            var project = new Project("Project", "Description", OwnerId);
+            project.AddMember(MemberId);
+            project.RemoveMember(MemberId);
+            var board = new Board(project.Id, "Board");
+            var column = new Column(board.Id, "Backlog", 1);
+            var status = new Status(board.Id, "Open");
+
+            ctx.Projects.Add(project);
+            ctx.Boards.Add(board);
+            ctx.Columns.Add(column);
+            ctx.Statuses.Add(status);
+            await ctx.SaveChangesAsync();
+
+            var repo = new TaskRepository(ctx);
+
+            var result = await repo.GetBoardForTaskCreateAsync(
+                column.Id,
+                MemberId,
+                CancellationToken.None);
+
+            result.Should().BeNull();
+        }
+
+        [Fact]
+        public async Task SaveChangesAsync_ThrowsDuplicateTaskTitleException_ForNormalizedTitleIndex()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new UniqueViolationThrowingKanbanDbContext(
+                options,
+                "IX_Tasks_BoardId_NormalizedTitle");
+            var repo = new TaskRepository(ctx);
+
+            var act = async () => await repo.SaveChangesAsync(CancellationToken.None);
+
+            await act.Should()
+                .ThrowAsync<ConflictException>()
+                .WithMessage("Task title already exists.");
+        }
+
+        [Fact]
+        public async Task SaveChangesAsync_ThrowsConcurrencyException_ForConcurrencyConflict()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new ConcurrencyThrowingKanbanDbContext(options);
+            var repo = new TaskRepository(ctx);
+
+            var act = async () => await repo.SaveChangesAsync(CancellationToken.None);
+
+            await act.Should()
+                .ThrowAsync<ConcurrencyException>()
+                .WithMessage("Task was modified by another user.");
+        }
+    }
+}

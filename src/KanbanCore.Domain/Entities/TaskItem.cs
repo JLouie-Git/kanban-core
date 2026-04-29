@@ -42,6 +42,7 @@ namespace KanbanCore.Domain.Entities
             DomainGuard.AgainstEmptyGuid(statusId, nameof(statusId), "Status ID is required.");
             ValidateTitle(title);
             ValidateDescription(description);
+            ValidateOrder(order);
             ValidateDueDate(dueDate);
 
             Id = Guid.NewGuid();
@@ -76,9 +77,21 @@ namespace KanbanCore.Domain.Entities
         {
             DomainGuard.AgainstEmptyGuid(columnId, nameof(columnId), "Column ID is required.");
             DomainGuard.AgainstEmptyGuid(statusId, nameof(statusId), "Status ID is required.");
+            ValidateOrder(order);
 
             ColumnId = columnId;
             StatusId = statusId;
+            Order = order;
+            Touch();
+        }
+
+        public void SetOrder(int order)
+        {
+            ValidateOrder(order);
+
+            if (Order == order)
+                return;
+
             Order = order;
             Touch();
         }
@@ -106,6 +119,12 @@ namespace KanbanCore.Domain.Entities
         {
             if (dueDate.Kind != DateTimeKind.Utc)
                 throw new ArgumentException("DueDate must be UTC.", nameof(dueDate));
+        }
+
+        private static void ValidateOrder(int order)
+        {
+            if (order < 1)
+                throw new ArgumentException("Task order must be greater than or equal to 1.", nameof(order));
         }
     }
 }
