@@ -1,0 +1,155 @@
+using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Common.Exceptions;
+using KanbanCore.Application.Persistence;
+using KanbanCore.Domain.Constants;
+using KanbanCore.Domain.Entities;
+using KanbanCore.Domain.Services;
+
+namespace KanbanCore.Application.Features.Tasks.Create
+{
+    public sealed class CreateTaskHandler
+    {
+        private readonly ICurrentUser _currentUser;
+        private readonly IUserService _userService;
+        private readonly ITaskRepository _taskRepository;
+
+        public CreateTaskHandler(
+            ICurrentUser currentUser,
+            IUserService userService,
+            ITaskRepository taskRepository)
+        {
+            _currentUser = currentUser;
+            _userService = userService;
+            _taskRepository = taskRepository;
+        }
+
+        public async Task<CreateTaskResponse> HandleAsync(
+            Guid columnId,
+            CreateTaskRequest request,
+            CancellationToken ct)
+        {
+            ValidateRoute(columnId);
+
+            var title = NormalizeTitle(request.Title);
+            var description = NormalizeOptionalText(request.Description);
+            var assigneeUserId = NormalizeOptionalText(request.AssigneeUserId);
+            var dueDateUtc = NormalizeAndValidateRequest(request);
+
+            var board = await _taskRepository.GetBoardForTaskCreateAsync(
+                columnId,
+                _currentUser.UserId,
+                ct);
+
+            EnsureBoardCanAcceptTask(board, request.StatusId, title);
+            await EnsureAssigneeCanBeAssignedAsync(board, assigneeUserId, ct);
+
+            var task = new TaskItem(
+                board!.Id,
+                columnId,
+                request.StatusId,
+                title,
+                request.Order,
+                dueDateUtc,
+                description,
+                assigneeUserId);
+
+            await _taskRepository.AddAtOrderAsync(task, ct);
+
+            return new CreateTaskResponse(
+                task.Id,
+                task.BoardId,
+                task.ColumnId,
+                task.StatusId,
+                task.Title,
+                task.Description,
+                task.AssigneeUserId,
+                task.Order,
+                task.DueDate,
+                task.CreatedAt,
+                task.UpdatedAt,
+                task.Version);
+        }
+
+        private static void ValidateRoute(Guid columnId)
+        {
+            if (columnId == Guid.Empty)
+                throw new ArgumentException("Column ID is required.", nameof(columnId));
+        }
+
+        private static string NormalizeTitle(string? title)
+        {
+            var normalizedTitle = title?.Trim();
+            if (string.IsNullOrWhiteSpace(normalizedTitle))
+                throw new ArgumentException("Task title is required.", nameof(title));
+
+            if (normalizedTitle.Length > TaskConstants.TitleMaxLength)
+                throw new ArgumentException($"Task title must be at most {TaskConstants.TitleMaxLength} characters.", nameof(title));
+
+            return normalizedTitle;
+        }
+
+        private static string? NormalizeOptionalText(string? value)
+        {
+            var normalizedValue = value?.Trim();
+            return string.IsNullOrWhiteSpace(normalizedValue) ? null : normalizedValue;
+        }
+
+        private static DateTime NormalizeAndValidateRequest(CreateTaskRequest request)
+        {
+            if (request.Order < 1)
+                throw new ArgumentException("Task order must be greater than or equal to 1.", nameof(request.Order));
+
+            if (request.StatusId == Guid.Empty)
+                throw new ArgumentException("Status ID is required.", nameof(request.StatusId));
+
+            if (request.DueDate is null)
+                throw new ArgumentException("DueDate is required.", nameof(request.DueDate));
+
+            if (request.DueDate.Value.Kind != DateTimeKind.Utc)
+                throw new ArgumentException("DueDate must be UTC.", nameof(request.DueDate));
+
+            return request.DueDate.Value;
+        }
+
+        private static void EnsureBoardCanAcceptTask(Board? board, Guid statusId, string title)
+        {
+            if (board is null)
+                throw new NotFoundException("Column not found.");
+
+            if (!board.Project.IsActive)
+                throw new ConflictException("Project is inactive.");
+
+            if (!board.IsActive)
+                throw new ConflictException("Board is inactive.");
+
+            if (board.Statuses.All(status => status.Id != statusId))
+                throw new NotFoundException("Status not found.");
+
+            var normalizedTitle = NameNormalizer.Normalize(title);
+            if (board.TaskItems.Any(task => task.NormalizedTitle == normalizedTitle))
+                throw new ConflictException("Task title already exists.");
+        }
+
+        private async Task EnsureAssigneeCanBeAssignedAsync(Board? board, string? assigneeUserId, CancellationToken ct)
+        {
+            if (assigneeUserId is null)
+                return;
+
+            var assigneeStatus = await _userService.GetUserStatusAsync(assigneeUserId, ct);
+            if (assigneeStatus is null)
+                throw new NotFoundException("Assignee not found.");
+
+            if (!assigneeStatus.IsActive)
+                throw new ConflictException("Assignee is inactive.");
+
+            if (assigneeStatus.IsAdmin)
+                throw new ConflictException("Admin users cannot be assigned tasks.");
+
+            var isActiveProjectMember = board!.Project.Members
+                .Any(member => member.UserId == assigneeUserId && member.IsActive);
+
+            if (!isActiveProjectMember)
+                throw new ConflictException("Assignee must be an active project member.");
+        }
+    }
+}

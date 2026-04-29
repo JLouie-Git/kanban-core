@@ -1,0 +1,191 @@
+using System.Net;
+using System.Net.Http.Json;
+using FluentAssertions;
+using KanbanCore.Application.Features.Boards.Create;
+using KanbanCore.Application.Features.Columns.Create;
+using KanbanCore.Application.Features.ProjectMembers.AddMember;
+using KanbanCore.Application.Features.Projects.Create;
+using KanbanCore.Application.Features.Statuses.Create;
+using KanbanCore.Application.Features.Tasks.Create;
+using KanbanCore.IntegrationTests.Fixtures;
+using Microsoft.EntityFrameworkCore;
+
+namespace KanbanCore.IntegrationTests.Api
+{
+    [Collection(IntegrationTestCollection.Name)]
+    public sealed class ColumnTasksEndpointsTests : ApiEndpointTestBase
+    {
+        public ColumnTasksEndpointsTests(PostgresContainerFixture postgres)
+            : base(postgres)
+        {
+        }
+
+        [Fact]
+        public async Task CreateTaskEndpoint_ShouldCreateValidatePersistAndAuthorize()
+        {
+            await using var factory = new KanbanApiFactory(ConnectionString);
+            using var ownerClient = CreateClient(factory);
+            using var memberClient = CreateClient(factory);
+            using var outsiderClient = CreateClient(factory);
+
+            var owner = await RegisterAsync(ownerClient);
+            Authenticate(ownerClient, owner.Token);
+
+            var member = await RegisterAsync(memberClient);
+            Authenticate(memberClient, member.Token);
+
+            var outsider = await RegisterAsync(outsiderClient);
+            Authenticate(outsiderClient, outsider.Token);
+
+            var project = await PostJsonAsync<CreateProjectResponse>(
+                ownerClient,
+                "/api/projects",
+                new CreateProjectRequest("Project", "Integration project"));
+
+            var board = await PostJsonAsync<CreateBoardResponse>(
+                ownerClient,
+                $"/api/projects/{project.Id}/boards",
+                new CreateBoardRequest("Workflow Board", "Board for tasks", null, null));
+
+            var addMember = await ownerClient.PostAsJsonAsync(
+                $"/api/projects/{project.Id}/members",
+                new AddProjectMemberRequest(member.UserId));
+            addMember.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+            var backlog = await PostJsonAsync<CreateColumnResponse>(
+                ownerClient,
+                $"/api/boards/{board.Id}/columns",
+                new CreateColumnRequest("Backlog"));
+
+            var open = await PostJsonAsync<CreateStatusResponse>(
+                ownerClient,
+                $"/api/boards/{board.Id}/statuses",
+                new CreateStatusRequest("Open"));
+
+            var dueDate = new DateTime(2026, 05, 01, 9, 30, 0, DateTimeKind.Utc);
+            var created = await PostJsonAsync<CreateTaskResponse>(
+                memberClient,
+                $"/api/columns/{backlog.Id}/tasks",
+                new CreateTaskRequest("  First Task  ", "  Description  ", owner.UserId, 1, open.Id, dueDate));
+
+            created.BoardId.Should().Be(board.Id);
+            created.ColumnId.Should().Be(backlog.Id);
+            created.StatusId.Should().Be(open.Id);
+            created.Title.Should().Be("First Task");
+            created.Description.Should().Be("Description");
+            created.Order.Should().Be(1);
+            created.DueDate.Kind.Should().Be(DateTimeKind.Utc);
+            created.DueDate.Should().Be(dueDate);
+            created.CreatedAt.Kind.Should().Be(DateTimeKind.Utc);
+            created.UpdatedAt.Kind.Should().Be(DateTimeKind.Utc);
+
+            var duplicateResponse = await ownerClient.PostAsJsonAsync(
+                $"/api/columns/{backlog.Id}/tasks",
+                new CreateTaskRequest("first task", null, null, 2, open.Id, dueDate));
+            duplicateResponse.StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+            var invalidAssigneeResponse = await ownerClient.PostAsJsonAsync(
+                $"/api/columns/{backlog.Id}/tasks",
+                new CreateTaskRequest("Invalid Assignee", null, outsider.UserId, 2, open.Id, dueDate));
+            invalidAssigneeResponse.StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+            var missingTitleResponse = await ownerClient.PostAsJsonAsync(
+                $"/api/columns/{backlog.Id}/tasks",
+                new CreateTaskRequest("   ", null, null, 2, open.Id, dueDate));
+            missingTitleResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+            var tooLongTitleResponse = await ownerClient.PostAsJsonAsync(
+                $"/api/columns/{backlog.Id}/tasks",
+                new CreateTaskRequest(new string('A', 51), null, null, 2, open.Id, dueDate));
+            tooLongTitleResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+            var invalidOrderResponse = await ownerClient.PostAsJsonAsync(
+                $"/api/columns/{backlog.Id}/tasks",
+                new CreateTaskRequest("Invalid Order", null, null, 0, open.Id, dueDate));
+            invalidOrderResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+            var missingDueDateResponse = await ownerClient.PostAsJsonAsync(
+                $"/api/columns/{backlog.Id}/tasks",
+                new CreateTaskRequest("Missing Due", null, null, 2, open.Id, null));
+            missingDueDateResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+            var outsiderResponse = await outsiderClient.PostAsJsonAsync(
+                $"/api/columns/{backlog.Id}/tasks",
+                new CreateTaskRequest("Outsider", null, null, 2, open.Id, dueDate));
+            outsiderResponse.StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+            await using var verifyDb = CreateKanbanDbContext();
+            var persisted = await verifyDb.TaskItems
+                .AsNoTracking()
+                .SingleAsync(task => task.Id == created.Id);
+
+            persisted.Title.Should().Be("First Task");
+            persisted.Description.Should().Be("Description");
+            persisted.NormalizedTitle.Should().Be("FIRST TASK");
+            persisted.DueDate.Kind.Should().Be(DateTimeKind.Utc);
+            persisted.DueDate.Should().Be(dueDate);
+            persisted.CreatedAt.Kind.Should().Be(DateTimeKind.Utc);
+            persisted.UpdatedAt.Kind.Should().Be(DateTimeKind.Utc);
+        }
+
+        [Fact]
+        public async Task CreateTaskEndpoint_ShouldInsertAtRequestedOrder_AndKeepColumnOrdersContiguous()
+        {
+            await using var factory = new KanbanApiFactory(ConnectionString);
+            using var ownerClient = CreateClient(factory);
+
+            var owner = await RegisterAsync(ownerClient);
+            Authenticate(ownerClient, owner.Token);
+
+            var project = await PostJsonAsync<CreateProjectResponse>(
+                ownerClient,
+                "/api/projects",
+                new CreateProjectRequest("Project", "Integration project"));
+
+            var board = await PostJsonAsync<CreateBoardResponse>(
+                ownerClient,
+                $"/api/projects/{project.Id}/boards",
+                new CreateBoardRequest("Workflow Board", "Board for tasks", null, null));
+
+            var backlog = await PostJsonAsync<CreateColumnResponse>(
+                ownerClient,
+                $"/api/boards/{board.Id}/columns",
+                new CreateColumnRequest("Backlog"));
+
+            var open = await PostJsonAsync<CreateStatusResponse>(
+                ownerClient,
+                $"/api/boards/{board.Id}/statuses",
+                new CreateStatusRequest("Open"));
+
+            var dueDate = new DateTime(2026, 05, 01, 0, 0, 0, DateTimeKind.Utc);
+
+            await PostJsonAsync<CreateTaskResponse>(
+                ownerClient,
+                $"/api/columns/{backlog.Id}/tasks",
+                new CreateTaskRequest("First", null, null, 1, open.Id, dueDate));
+
+            await PostJsonAsync<CreateTaskResponse>(
+                ownerClient,
+                $"/api/columns/{backlog.Id}/tasks",
+                new CreateTaskRequest("Second", null, null, 99, open.Id, dueDate));
+
+            var inserted = await PostJsonAsync<CreateTaskResponse>(
+                ownerClient,
+                $"/api/columns/{backlog.Id}/tasks",
+                new CreateTaskRequest("Inserted", null, null, 2, open.Id, dueDate));
+
+            inserted.Order.Should().Be(2);
+
+            await using var verifyDb = CreateKanbanDbContext();
+            var persisted = await verifyDb.TaskItems
+                .AsNoTracking()
+                .Where(task => task.ColumnId == backlog.Id)
+                .OrderBy(task => task.Order)
+                .Select(task => new { task.Title, task.Order })
+                .ToListAsync();
+
+            persisted.Select(task => task.Title).Should().Equal("First", "Inserted", "Second");
+            persisted.Select(task => task.Order).Should().Equal(1, 2, 3);
+        }
+    }
+}

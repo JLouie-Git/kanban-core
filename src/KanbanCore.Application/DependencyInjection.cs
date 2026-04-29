@@ -40,6 +40,7 @@ using KanbanCore.Application.Features.Admin.Projects.GetMembers;
 using KanbanCore.Application.Features.Admin.Projects.Reactivate;
 using KanbanCore.Application.Features.Statuses.GetList;
 using KanbanCore.Application.Features.Statuses.Update;
+using KanbanCore.Application.Features.Tasks.Create;
 
 namespace KanbanCore.Application
 {
@@ -75,6 +76,9 @@ namespace KanbanCore.Application
             services.AddScoped<DeleteStatusHandler>();
             services.AddScoped<GetStatusesHandler>();
             services.AddScoped<UpdateStatusHandler>();
+
+            // Tasks
+            services.AddScoped<CreateTaskHandler>();
 
             // User
             services.AddScoped<GetMyProfileHandler>();

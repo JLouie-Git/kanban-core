@@ -1,0 +1,125 @@
+using KanbanCore.Application.Common.Exceptions;
+using KanbanCore.Application.Persistence;
+using KanbanCore.Domain.Entities;
+using KanbanCore.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using System.Data;
+
+namespace KanbanCore.Infrastructure.Repositories
+{
+    public sealed class TaskRepository : ITaskRepository
+    {
+        private readonly KanbanDbContext _kanbanDbContext;
+
+        public TaskRepository(KanbanDbContext kanbanDbContext)
+        {
+            _kanbanDbContext = kanbanDbContext;
+        }
+
+        public async Task<Board?> GetBoardForTaskCreateAsync(
+            Guid columnId,
+            string userId,
+            CancellationToken ct)
+        {
+            return await _kanbanDbContext.Boards
+                .AsNoTracking()
+                .Include(b => b.Project)
+                    .ThenInclude(p => p.Members)
+                .Include(b => b.Columns)
+                .Include(b => b.Statuses)
+                .Include(b => b.TaskItems)
+                .Where(b =>
+                    b.Columns.Any(c => c.Id == columnId) &&
+                    (b.Project.OwnerUserId == userId ||
+                        b.Project.Members.Any(m => m.UserId == userId && m.IsActive)))
+                .FirstOrDefaultAsync(ct);
+        }
+
+        public async Task AddAtOrderAsync(TaskItem task, CancellationToken ct)
+        {
+            try
+            {
+                await using var transaction = _kanbanDbContext.Database.IsRelational()
+                    ? await _kanbanDbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct)
+                    : null;
+
+                var columnTasks = await _kanbanDbContext.TaskItems
+                    .Where(existingTask =>
+                        existingTask.BoardId == task.BoardId &&
+                        existingTask.ColumnId == task.ColumnId)
+                    .OrderBy(task => task.Order)
+                    .ThenBy(task => task.Id)
+                    .ToListAsync(ct);
+
+                var targetOrder = Math.Min(task.Order, columnTasks.Count + 1);
+
+                foreach (var existingTask in columnTasks.Where(existingTask => existingTask.Order >= targetOrder).OrderByDescending(existingTask => existingTask.Order))
+                    existingTask.SetOrder(existingTask.Order + 1);
+
+                task.SetOrder(targetOrder);
+
+                await _kanbanDbContext.TaskItems.AddAsync(task, ct);
+                await SaveChangesAsync(ct);
+
+                if (transaction is not null)
+                    await transaction.CommitAsync(ct);
+            }
+            catch (PostgresException ex) when (IsSerializationFailure(ex))
+            {
+                DetachChangedTasks();
+                throw new ConcurrencyException("Task order was modified by another user.");
+            }
+        }
+
+        public async Task SaveChangesAsync(CancellationToken ct)
+        {
+            try
+            {
+                await _kanbanDbContext.SaveChangesAsync(ct);
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                DetachChangedTasks();
+                throw new ConcurrencyException("Task was modified by another user.");
+            }
+            catch (DbUpdateException ex) when (IsSerializationFailure(ex.InnerException))
+            {
+                DetachChangedTasks();
+                throw new ConcurrencyException("Task order was modified by another user.");
+            }
+            catch (DbUpdateException ex)
+                when (ex.InnerException is PostgresException pgEx &&
+                    pgEx.SqlState is PostgresErrorCodes.UniqueViolation or PostgresErrorCodes.ForeignKeyViolation)
+            {
+                DetachChangedTasks();
+
+                if (pgEx.SqlState == PostgresErrorCodes.ForeignKeyViolation)
+                    throw new ConflictException("Column or status does not belong to the board.");
+
+                var message = pgEx.ConstraintName switch
+                {
+                    "IX_Tasks_BoardId_NormalizedTitle" => "Task title already exists.",
+                    _ => "A duplicate record already exists."
+                };
+
+                throw new ConflictException(message);
+            }
+        }
+
+        private void DetachChangedTasks()
+        {
+            var changedTaskEntries = _kanbanDbContext.ChangeTracker
+                .Entries<TaskItem>()
+                .Where(entry => entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted)
+                .ToList();
+
+            foreach (var entry in changedTaskEntries)
+                entry.State = EntityState.Detached;
+        }
+
+        private static bool IsSerializationFailure(Exception? ex)
+            => ex is PostgresException postgresException &&
+                postgresException.SqlState == PostgresErrorCodes.SerializationFailure;
+    }
+}
