@@ -1,3 +1,4 @@
+using KanbanCore.Application.Features.Tasks.GetDetails;
 using KanbanCore.Domain.Entities;
 
 namespace KanbanCore.Application.Persistence
@@ -6,6 +7,12 @@ namespace KanbanCore.Application.Persistence
     {
         Task<Board?> GetBoardForTaskCreateAsync(
             Guid columnId,
+            string userId,
+            CancellationToken ct);
+
+        Task<TaskDetailsReadModel?> GetDetailsForUserAsync(
+            Guid columnId,
+            Guid taskId,
             string userId,
             CancellationToken ct);
 

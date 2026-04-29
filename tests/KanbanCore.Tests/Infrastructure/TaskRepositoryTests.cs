@@ -187,5 +187,41 @@ namespace KanbanCore.Tests.Infrastructure
                 .ThrowAsync<ConcurrencyException>()
                 .WithMessage("Task was modified by another user.");
         }
+
+        [Fact]
+        public async Task AddAtOrderAsync_ThrowsConcurrencyException_ForSerializationFailure()
+        {
+            var options = NewInMemoryOptions();
+
+            var project = new Project("Project", "Description", OwnerId);
+            var board = new Board(project.Id, "Board");
+            var column = new Column(board.Id, "Backlog", 1);
+            var status = new Status(board.Id, "Open");
+
+            await using (var seedCtx = new KanbanDbContext(options))
+            {
+                seedCtx.Projects.Add(project);
+                seedCtx.Boards.Add(board);
+                seedCtx.Columns.Add(column);
+                seedCtx.Statuses.Add(status);
+                await seedCtx.SaveChangesAsync();
+            }
+
+            await using var ctx = new SerializationFailureThrowingKanbanDbContext(options);
+            var repo = new TaskRepository(ctx);
+            var task = new TaskItem(
+                board.Id,
+                column.Id,
+                status.Id,
+                "Task",
+                1,
+                DateTime.UtcNow.AddDays(1));
+
+            var act = async () => await repo.AddAtOrderAsync(task, CancellationToken.None);
+
+            await act.Should()
+                .ThrowAsync<ConcurrencyException>()
+                .WithMessage("Task order was modified by another user.");
+        }
     }
 }
