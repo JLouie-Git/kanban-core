@@ -18,13 +18,18 @@ namespace KanbanCore.Application.Features.Tasks.GetList
         }
 
         public async Task<IReadOnlyList<GetTaskListItemResponse>> HandleAsync(
+            Guid boardId,
             Guid columnId,
             CancellationToken ct)
         {
+            if (boardId == Guid.Empty)
+                throw new ArgumentException("Board ID is required.", nameof(boardId));
+
             if (columnId == Guid.Empty)
                 throw new ArgumentException("Column ID is required.", nameof(columnId));
 
             var tasks = await _taskRepository.GetTasksForColumnForUserAsync(
+                boardId,
                 columnId,
                 _currentUser.UserId,
                 ct);

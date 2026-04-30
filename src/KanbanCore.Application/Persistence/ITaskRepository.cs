@@ -7,23 +7,25 @@ namespace KanbanCore.Application.Persistence
     public interface ITaskRepository
     {
         Task<Board?> GetBoardForTaskCreateAsync(
+            Guid boardId,
             Guid columnId,
             string userId,
             CancellationToken ct);
 
         Task<TaskDetailsReadModel?> GetDetailsForUserAsync(
-            Guid columnId,
+            Guid boardId,
             Guid taskId,
             string userId,
             CancellationToken ct);
 
         Task<IReadOnlyList<TaskListItemReadModel>?> GetTasksForColumnForUserAsync(
+            Guid boardId,
             Guid columnId,
             string userId,
             CancellationToken ct);
 
         Task<TaskItem?> GetTaskForUpdateAsync(
-            Guid columnId,
+            Guid boardId,
             Guid taskId,
             string userId,
             CancellationToken ct);
@@ -45,6 +47,13 @@ namespace KanbanCore.Application.Persistence
             CancellationToken ct);
 
         Task AddAtOrderAsync(TaskItem task, CancellationToken ct);
+
+        Task MoveToPositionAsync(
+            TaskItem task,
+            Guid targetColumnId,
+            int order,
+            uint version,
+            CancellationToken ct);
 
         void SetOriginalXmin(TaskItem task, uint version);
 

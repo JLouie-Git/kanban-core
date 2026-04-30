@@ -23,12 +23,12 @@ namespace KanbanCore.Application.Features.Tasks.Update
         }
 
         public async Task HandleAsync(
-            Guid columnId,
+            Guid boardId,
             Guid taskId,
             UpdateTaskRequest request,
             CancellationToken ct)
         {
-            ValidateRoute(columnId, taskId);
+            ValidateRoute(boardId, taskId);
 
             var title = NormalizeTitle(request.Title);
             var description = NormalizeOptionalText(request.Description);
@@ -36,7 +36,7 @@ namespace KanbanCore.Application.Features.Tasks.Update
             var dueDateUtc = NormalizeAndValidateRequest(request);
 
             var task = await _taskRepository.GetTaskForUpdateAsync(
-                columnId,
+                boardId,
                 taskId,
                 _currentUser.UserId,
                 ct);
@@ -54,10 +54,10 @@ namespace KanbanCore.Application.Features.Tasks.Update
             await _taskRepository.SaveChangesAsync(ct);
         }
 
-        private static void ValidateRoute(Guid columnId, Guid taskId)
+        private static void ValidateRoute(Guid boardId, Guid taskId)
         {
-            if (columnId == Guid.Empty)
-                throw new ArgumentException("Column ID is required.", nameof(columnId));
+            if (boardId == Guid.Empty)
+                throw new ArgumentException("Board ID is required.", nameof(boardId));
 
             if (taskId == Guid.Empty)
                 throw new ArgumentException("Task ID is required.", nameof(taskId));

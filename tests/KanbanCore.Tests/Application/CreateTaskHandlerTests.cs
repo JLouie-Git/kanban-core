@@ -24,7 +24,7 @@ namespace KanbanCore.Tests.Application
         public async Task HandleAsync_ShouldValidateRequiredTitle(string? title)
         {
             var handler = new CreateTaskHandler(new TestCurrentUser(), Mock.Of<IUserService>(), Mock.Of<ITaskRepository>());
-            var request = new CreateTaskRequest(title, null, null, 1, Guid.NewGuid(), DateTime.UtcNow);
+            var request = new CreateTaskRequest(Guid.NewGuid(), title, null, null, 1, Guid.NewGuid(), DateTime.UtcNow);
 
             var act = async () => await handler.HandleAsync(Guid.NewGuid(), request, CancellationToken.None);
 
@@ -37,7 +37,7 @@ namespace KanbanCore.Tests.Application
         public async Task HandleAsync_ShouldValidateTitleLength()
         {
             var handler = new CreateTaskHandler(new TestCurrentUser(), Mock.Of<IUserService>(), Mock.Of<ITaskRepository>());
-            var request = new CreateTaskRequest(new string('A', 51), null, null, 1, Guid.NewGuid(), DateTime.UtcNow);
+            var request = new CreateTaskRequest(Guid.NewGuid(), new string('A', 51), null, null, 1, Guid.NewGuid(), DateTime.UtcNow);
 
             var act = async () => await handler.HandleAsync(Guid.NewGuid(), request, CancellationToken.None);
 
@@ -50,7 +50,7 @@ namespace KanbanCore.Tests.Application
         public async Task HandleAsync_ShouldValidateOrder()
         {
             var handler = new CreateTaskHandler(new TestCurrentUser(), Mock.Of<IUserService>(), Mock.Of<ITaskRepository>());
-            var request = new CreateTaskRequest("Task", null, null, 0, Guid.NewGuid(), DateTime.UtcNow);
+            var request = new CreateTaskRequest(Guid.NewGuid(), "Task", null, null, 0, Guid.NewGuid(), DateTime.UtcNow);
 
             var act = async () => await handler.HandleAsync(Guid.NewGuid(), request, CancellationToken.None);
 
@@ -63,7 +63,7 @@ namespace KanbanCore.Tests.Application
         public async Task HandleAsync_ShouldValidateDueDate()
         {
             var handler = new CreateTaskHandler(new TestCurrentUser(), Mock.Of<IUserService>(), Mock.Of<ITaskRepository>());
-            var request = new CreateTaskRequest("Task", null, null, 1, Guid.NewGuid(), null);
+            var request = new CreateTaskRequest(Guid.NewGuid(), "Task", null, null, 1, Guid.NewGuid(), null);
 
             var act = async () => await handler.HandleAsync(Guid.NewGuid(), request, CancellationToken.None);
 
@@ -77,7 +77,7 @@ namespace KanbanCore.Tests.Application
         {
             var handler = new CreateTaskHandler(new TestCurrentUser(), Mock.Of<IUserService>(), Mock.Of<ITaskRepository>());
             var dueDate = new DateTime(2026, 05, 01, 1, 30, 0, DateTimeKind.Unspecified);
-            var request = new CreateTaskRequest("Task", null, null, 1, Guid.NewGuid(), dueDate);
+            var request = new CreateTaskRequest(Guid.NewGuid(), "Task", null, null, 1, Guid.NewGuid(), dueDate);
 
             var act = async () => await handler.HandleAsync(Guid.NewGuid(), request, CancellationToken.None);
 
@@ -102,6 +102,7 @@ namespace KanbanCore.Tests.Application
             var repository = new Mock<ITaskRepository>();
             repository
                 .Setup(repo => repo.GetBoardForTaskCreateAsync(
+                    board.Id,
                     columnId,
                     "user-id",
                     It.IsAny<CancellationToken>()))
@@ -121,9 +122,9 @@ namespace KanbanCore.Tests.Application
                 .Returns(Task.CompletedTask);
 
             var handler = new CreateTaskHandler(new TestCurrentUser(), userService.Object, repository.Object);
-            var request = new CreateTaskRequest("  Task  ", "  Description  ", "  assignee-id  ", 1, statusId, dueDate);
+            var request = new CreateTaskRequest(columnId, "  Task  ", "  Description  ", "  assignee-id  ", 1, statusId, dueDate);
 
-            var response = await handler.HandleAsync(columnId, request, CancellationToken.None);
+            var response = await handler.HandleAsync(board.Id, request, CancellationToken.None);
 
             response.Title.Should().Be("Task");
             response.Description.Should().Be("Description");
@@ -149,13 +150,13 @@ namespace KanbanCore.Tests.Application
 
             var repository = new Mock<ITaskRepository>();
             repository
-                .Setup(repo => repo.GetBoardForTaskCreateAsync(columnId, "user-id", It.IsAny<CancellationToken>()))
+                .Setup(repo => repo.GetBoardForTaskCreateAsync(board.Id, columnId, "user-id", It.IsAny<CancellationToken>()))
                 .ReturnsAsync(board);
 
             var handler = new CreateTaskHandler(new TestCurrentUser(), Mock.Of<IUserService>(), repository.Object);
-            var request = new CreateTaskRequest(" existing ", null, null, 2, statusId, DateTime.UtcNow.AddDays(2));
+            var request = new CreateTaskRequest(columnId, " existing ", null, null, 2, statusId, DateTime.UtcNow.AddDays(2));
 
-            var act = async () => await handler.HandleAsync(columnId, request, CancellationToken.None);
+            var act = async () => await handler.HandleAsync(board.Id, request, CancellationToken.None);
 
             await act.Should()
                 .ThrowAsync<ConflictException>()
@@ -176,13 +177,13 @@ namespace KanbanCore.Tests.Application
 
             var repository = new Mock<ITaskRepository>();
             repository
-                .Setup(repo => repo.GetBoardForTaskCreateAsync(columnId, "user-id", It.IsAny<CancellationToken>()))
+                .Setup(repo => repo.GetBoardForTaskCreateAsync(board.Id, columnId, "user-id", It.IsAny<CancellationToken>()))
                 .ReturnsAsync(board);
 
             var handler = new CreateTaskHandler(new TestCurrentUser(), userService.Object, repository.Object);
-            var request = new CreateTaskRequest("Task", null, "missing-user", 1, statusId, DateTime.UtcNow);
+            var request = new CreateTaskRequest(columnId, "Task", null, "missing-user", 1, statusId, DateTime.UtcNow);
 
-            var act = async () => await handler.HandleAsync(columnId, request, CancellationToken.None);
+            var act = async () => await handler.HandleAsync(board.Id, request, CancellationToken.None);
 
             await act.Should()
                 .ThrowAsync<NotFoundException>()
@@ -203,13 +204,13 @@ namespace KanbanCore.Tests.Application
 
             var repository = new Mock<ITaskRepository>();
             repository
-                .Setup(repo => repo.GetBoardForTaskCreateAsync(columnId, "user-id", It.IsAny<CancellationToken>()))
+                .Setup(repo => repo.GetBoardForTaskCreateAsync(board.Id, columnId, "user-id", It.IsAny<CancellationToken>()))
                 .ReturnsAsync(board);
 
             var handler = new CreateTaskHandler(new TestCurrentUser(), userService.Object, repository.Object);
-            var request = new CreateTaskRequest("Task", null, "outsider-id", 1, statusId, DateTime.UtcNow);
+            var request = new CreateTaskRequest(columnId, "Task", null, "outsider-id", 1, statusId, DateTime.UtcNow);
 
-            var act = async () => await handler.HandleAsync(columnId, request, CancellationToken.None);
+            var act = async () => await handler.HandleAsync(board.Id, request, CancellationToken.None);
 
             await act.Should()
                 .ThrowAsync<ConflictException>()
