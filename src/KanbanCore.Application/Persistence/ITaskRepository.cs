@@ -22,7 +22,31 @@ namespace KanbanCore.Application.Persistence
             string userId,
             CancellationToken ct);
 
+        Task<TaskItem?> GetTaskForUpdateAsync(
+            Guid columnId,
+            Guid taskId,
+            string userId,
+            CancellationToken ct);
+
+        Task<bool> StatusExistsForBoardAsync(
+            Guid boardId,
+            Guid statusId,
+            CancellationToken ct);
+
+        Task<bool> TaskTitleExistsAsync(
+            Guid boardId,
+            string title,
+            Guid excludedTaskId,
+            CancellationToken ct);
+
+        Task<bool> ActiveProjectMemberExistsAsync(
+            Guid projectId,
+            string userId,
+            CancellationToken ct);
+
         Task AddAtOrderAsync(TaskItem task, CancellationToken ct);
+
+        void SetOriginalXmin(TaskItem task, uint version);
 
         Task SaveChangesAsync(CancellationToken ct);
     }

@@ -1,0 +1,158 @@
+using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Common.Exceptions;
+using KanbanCore.Application.Persistence;
+using KanbanCore.Domain.Constants;
+using KanbanCore.Domain.Entities;
+
+namespace KanbanCore.Application.Features.Tasks.Update
+{
+    public sealed class UpdateTaskHandler
+    {
+        private readonly ICurrentUser _currentUser;
+        private readonly IUserService _userService;
+        private readonly ITaskRepository _taskRepository;
+
+        public UpdateTaskHandler(
+            ICurrentUser currentUser,
+            IUserService userService,
+            ITaskRepository taskRepository)
+        {
+            _currentUser = currentUser;
+            _userService = userService;
+            _taskRepository = taskRepository;
+        }
+
+        public async Task HandleAsync(
+            Guid columnId,
+            Guid taskId,
+            UpdateTaskRequest request,
+            CancellationToken ct)
+        {
+            ValidateRoute(columnId, taskId);
+
+            var title = NormalizeTitle(request.Title);
+            var description = NormalizeOptionalText(request.Description);
+            var assigneeUserId = NormalizeOptionalText(request.AssigneeUserId);
+            var dueDateUtc = NormalizeAndValidateRequest(request);
+
+            var task = await _taskRepository.GetTaskForUpdateAsync(
+                columnId,
+                taskId,
+                _currentUser.UserId,
+                ct);
+
+            await EnsureTaskCanBeUpdatedAsync(task, request.StatusId, title, ct);
+            await EnsureAssigneeCanBeAssignedAsync(task!, assigneeUserId, ct);
+
+            if (NoChangesDetected(task!, title, description, assigneeUserId, request.StatusId, dueDateUtc))
+                throw new InvalidInputException("No changes detected.");
+
+            task!.UpdateDetails(title, description, assigneeUserId, request.StatusId, dueDateUtc);
+
+            _taskRepository.SetOriginalXmin(task, request.Version);
+
+            await _taskRepository.SaveChangesAsync(ct);
+        }
+
+        private static void ValidateRoute(Guid columnId, Guid taskId)
+        {
+            if (columnId == Guid.Empty)
+                throw new ArgumentException("Column ID is required.", nameof(columnId));
+
+            if (taskId == Guid.Empty)
+                throw new ArgumentException("Task ID is required.", nameof(taskId));
+        }
+
+        private static string NormalizeTitle(string? title)
+        {
+            var normalizedTitle = title?.Trim();
+            if (string.IsNullOrWhiteSpace(normalizedTitle))
+                throw new ArgumentException("Task title is required.", nameof(title));
+
+            if (normalizedTitle.Length > TaskConstants.TitleMaxLength)
+                throw new ArgumentException($"Task title must be at most {TaskConstants.TitleMaxLength} characters.", nameof(title));
+
+            return normalizedTitle;
+        }
+
+        private static string? NormalizeOptionalText(string? value)
+        {
+            var normalizedValue = value?.Trim();
+            return string.IsNullOrWhiteSpace(normalizedValue) ? null : normalizedValue;
+        }
+
+        private static DateTime NormalizeAndValidateRequest(UpdateTaskRequest request)
+        {
+            if (request.StatusId == Guid.Empty)
+                throw new ArgumentException("Status ID is required.", nameof(request.StatusId));
+
+            if (request.DueDate is null)
+                throw new ArgumentException("DueDate is required.", nameof(request.DueDate));
+
+            if (request.DueDate.Value.Kind != DateTimeKind.Utc)
+                throw new ArgumentException("DueDate must be UTC.", nameof(request.DueDate));
+
+            return request.DueDate.Value;
+        }
+
+        private async Task EnsureTaskCanBeUpdatedAsync(
+            TaskItem? task,
+            Guid statusId,
+            string title,
+            CancellationToken ct)
+        {
+            if (task is null)
+                throw new NotFoundException("Task not found.");
+
+            if (!task.Board.Project.IsActive)
+                throw new ConflictException("Project is inactive.");
+
+            if (!task.Board.IsActive)
+                throw new ConflictException("Board is inactive.");
+
+            var statusExists = await _taskRepository.StatusExistsForBoardAsync(task.BoardId, statusId, ct);
+            if (!statusExists)
+                throw new NotFoundException("Status not found.");
+
+            var titleExists = await _taskRepository.TaskTitleExistsAsync(task.BoardId, title, task.Id, ct);
+            if (titleExists)
+                throw new ConflictException("Task title already exists.");
+        }
+
+        private async Task EnsureAssigneeCanBeAssignedAsync(TaskItem task, string? assigneeUserId, CancellationToken ct)
+        {
+            if (assigneeUserId is null)
+                return;
+
+            var assigneeStatus = await _userService.GetUserStatusAsync(assigneeUserId, ct);
+            if (assigneeStatus is null)
+                throw new NotFoundException("Assignee not found.");
+
+            if (!assigneeStatus.IsActive)
+                throw new ConflictException("Assignee is inactive.");
+
+            if (assigneeStatus.IsAdmin)
+                throw new ConflictException("Admin users cannot be assigned tasks.");
+
+            var isActiveProjectMember = await _taskRepository.ActiveProjectMemberExistsAsync(
+                task.Board.ProjectId,
+                assigneeUserId,
+                ct);
+            if (!isActiveProjectMember)
+                throw new ConflictException("Assignee must be an active project member.");
+        }
+
+        private static bool NoChangesDetected(
+            TaskItem task,
+            string title,
+            string? description,
+            string? assigneeUserId,
+            Guid statusId,
+            DateTime dueDate)
+            => task.Title == title &&
+                task.Description == description &&
+                task.AssigneeUserId == assigneeUserId &&
+                task.StatusId == statusId &&
+                task.DueDate == dueDate;
+    }
+}

@@ -59,8 +59,9 @@ namespace KanbanCore.Domain.Entities
             UpdatedAt = DateTime.UtcNow;
         }
 
-        public void UpdateDetails(string title, string? description, string? assigneeUserId, DateTime dueDate)
+        public void UpdateDetails(string title, string? description, string? assigneeUserId, Guid statusId, DateTime dueDate)
         {
+            DomainGuard.AgainstEmptyGuid(statusId, nameof(statusId), "Status ID is required.");
             ValidateTitle(title);
             ValidateDescription(description);
             ValidateDueDate(dueDate);
@@ -69,6 +70,7 @@ namespace KanbanCore.Domain.Entities
             NormalizedTitle = NameNormalizer.Normalize(title);
             Description = description;
             AssigneeUserId = assigneeUserId;
+            StatusId = statusId;
             DueDate = dueDate;
             Touch();
         }

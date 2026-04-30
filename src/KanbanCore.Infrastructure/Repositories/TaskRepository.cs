@@ -3,6 +3,7 @@ using KanbanCore.Application.Features.Tasks.GetDetails;
 using KanbanCore.Application.Features.Tasks.GetList;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
+using KanbanCore.Domain.Services;
 using KanbanCore.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -94,6 +95,60 @@ namespace KanbanCore.Infrastructure.Repositories
                 .FirstOrDefaultAsync(ct);
         }
 
+        public async Task<TaskItem?> GetTaskForUpdateAsync(
+            Guid columnId,
+            Guid taskId,
+            string userId,
+            CancellationToken ct)
+        {
+            return await _kanbanDbContext.TaskItems
+                .Include(t => t.Board)
+                    .ThenInclude(b => b.Project)
+                .Where(t =>
+                    t.Id == taskId &&
+                    t.ColumnId == columnId &&
+                    (t.Board.Project.OwnerUserId == userId ||
+                        t.Board.Project.Members.Any(m => m.UserId == userId && m.IsActive)))
+                .FirstOrDefaultAsync(ct);
+        }
+
+        public Task<bool> StatusExistsForBoardAsync(
+            Guid boardId,
+            Guid statusId,
+            CancellationToken ct)
+            => _kanbanDbContext.Statuses
+                .AsNoTracking()
+                .AnyAsync(status => status.BoardId == boardId && status.Id == statusId, ct);
+
+        public Task<bool> TaskTitleExistsAsync(
+            Guid boardId,
+            string title,
+            Guid excludedTaskId,
+            CancellationToken ct)
+        {
+            var normalizedTitle = NameNormalizer.Normalize(title);
+
+            return _kanbanDbContext.TaskItems
+                .AsNoTracking()
+                .AnyAsync(
+                    task => task.BoardId == boardId &&
+                        task.Id != excludedTaskId &&
+                        task.NormalizedTitle == normalizedTitle,
+                    ct);
+        }
+
+        public Task<bool> ActiveProjectMemberExistsAsync(
+            Guid projectId,
+            string userId,
+            CancellationToken ct)
+            => _kanbanDbContext.ProjectMembers
+                .AsNoTracking()
+                .AnyAsync(member =>
+                    member.ProjectId == projectId &&
+                    member.UserId == userId &&
+                    member.IsActive,
+                    ct);
+
         public async Task AddAtOrderAsync(TaskItem task, CancellationToken ct)
         {
             try
@@ -128,6 +183,13 @@ namespace KanbanCore.Infrastructure.Repositories
                 DetachChangedTasks();
                 throw new ConcurrencyException("Task order was modified by another user.");
             }
+        }
+
+        public void SetOriginalXmin(TaskItem task, uint version)
+        {
+            _kanbanDbContext.Entry(task)
+                .Property(t => t.Version)
+                .OriginalValue = version;
         }
 
         public async Task SaveChangesAsync(CancellationToken ct)

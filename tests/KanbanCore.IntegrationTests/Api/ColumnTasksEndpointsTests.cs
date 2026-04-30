@@ -9,6 +9,7 @@ using KanbanCore.Application.Features.Statuses.Create;
 using KanbanCore.Application.Features.Tasks.Create;
 using KanbanCore.Application.Features.Tasks.GetDetails;
 using KanbanCore.Application.Features.Tasks.GetList;
+using KanbanCore.Application.Features.Tasks.Update;
 using KanbanCore.IntegrationTests.Fixtures;
 using Microsoft.EntityFrameworkCore;
 
@@ -389,6 +390,152 @@ namespace KanbanCore.IntegrationTests.Api
 
             var missingTaskResponse = await ownerClient.GetAsync($"/api/columns/{backlog.Id}/tasks/{Guid.NewGuid()}");
             missingTaskResponse.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        }
+
+        [Fact]
+        public async Task UpdateTaskEndpoint_ShouldUpdateValidateAuthorizeAndHandleConflicts()
+        {
+            await using var factory = new KanbanApiFactory(ConnectionString);
+            using var ownerClient = CreateClient(factory);
+            using var memberClient = CreateClient(factory);
+            using var outsiderClient = CreateClient(factory);
+
+            var owner = await RegisterAsync(ownerClient);
+            Authenticate(ownerClient, owner.Token);
+
+            var member = await RegisterAsync(memberClient);
+            Authenticate(memberClient, member.Token);
+
+            var outsider = await RegisterAsync(outsiderClient);
+            Authenticate(outsiderClient, outsider.Token);
+
+            var project = await PostJsonAsync<CreateProjectResponse>(
+                ownerClient,
+                "/api/projects",
+                new CreateProjectRequest("Project", "Integration project"));
+
+            var board = await PostJsonAsync<CreateBoardResponse>(
+                ownerClient,
+                $"/api/projects/{project.Id}/boards",
+                new CreateBoardRequest("Workflow Board", "Board for tasks", null, null));
+
+            var addMember = await ownerClient.PostAsJsonAsync(
+                $"/api/projects/{project.Id}/members",
+                new AddProjectMemberRequest(member.UserId));
+            addMember.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+            var backlog = await PostJsonAsync<CreateColumnResponse>(
+                ownerClient,
+                $"/api/boards/{board.Id}/columns",
+                new CreateColumnRequest("Backlog"));
+
+            var doing = await PostJsonAsync<CreateColumnResponse>(
+                ownerClient,
+                $"/api/boards/{board.Id}/columns",
+                new CreateColumnRequest("Doing"));
+
+            var open = await PostJsonAsync<CreateStatusResponse>(
+                ownerClient,
+                $"/api/boards/{board.Id}/statuses",
+                new CreateStatusRequest("Open"));
+
+            var ready = await PostJsonAsync<CreateStatusResponse>(
+                ownerClient,
+                $"/api/boards/{board.Id}/statuses",
+                new CreateStatusRequest("Ready"));
+
+            var dueDate = new DateTime(2026, 05, 01, 9, 30, 0, DateTimeKind.Utc);
+            var created = await PostJsonAsync<CreateTaskResponse>(
+                ownerClient,
+                $"/api/columns/{backlog.Id}/tasks",
+                new CreateTaskRequest("First Task", "Description", owner.UserId, 1, open.Id, dueDate));
+
+            await Task.Delay(5);
+
+            var updateDueDate = new DateTime(2026, 05, 02, 10, 45, 0, DateTimeKind.Utc);
+            var updateResponse = await memberClient.PutAsJsonAsync(
+                $"/api/columns/{backlog.Id}/tasks/{created.Id}",
+                new UpdateTaskRequest("  Updated Task  ", "  Updated description  ", member.UserId, ready.Id, updateDueDate, created.Version));
+
+            updateResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+            var updatedDetails = await GetJsonAsync<GetTaskDetailsResponse>(
+                ownerClient,
+                $"/api/columns/{backlog.Id}/tasks/{created.Id}");
+
+            updatedDetails.Title.Should().Be("Updated Task");
+            updatedDetails.Description.Should().Be("Updated description");
+            updatedDetails.AssigneeUserId.Should().Be(member.UserId);
+            updatedDetails.StatusId.Should().Be(ready.Id);
+            updatedDetails.DueDate.Kind.Should().Be(DateTimeKind.Utc);
+            updatedDetails.DueDate.Should().Be(updateDueDate);
+            updatedDetails.UpdatedAt.Should().BeAfter(created.UpdatedAt);
+
+            var duplicate = await PostJsonAsync<CreateTaskResponse>(
+                ownerClient,
+                $"/api/columns/{backlog.Id}/tasks",
+                new CreateTaskRequest("Other Task", null, null, 2, open.Id, dueDate));
+
+            var duplicateResponse = await ownerClient.PutAsJsonAsync(
+                $"/api/columns/{backlog.Id}/tasks/{created.Id}",
+                new UpdateTaskRequest(" other task ", null, null, ready.Id, updateDueDate, updatedDetails.Version));
+            duplicateResponse.StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+            var missingTitleResponse = await ownerClient.PutAsJsonAsync(
+                $"/api/columns/{backlog.Id}/tasks/{created.Id}",
+                new UpdateTaskRequest("   ", null, null, ready.Id, updateDueDate, updatedDetails.Version));
+            missingTitleResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+            var tooLongTitleResponse = await ownerClient.PutAsJsonAsync(
+                $"/api/columns/{backlog.Id}/tasks/{created.Id}",
+                new UpdateTaskRequest(new string('A', 51), null, null, ready.Id, updateDueDate, updatedDetails.Version));
+            tooLongTitleResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+            var missingDueDateResponse = await ownerClient.PutAsJsonAsync(
+                $"/api/columns/{backlog.Id}/tasks/{created.Id}",
+                new UpdateTaskRequest("Missing Due", null, null, ready.Id, null, updatedDetails.Version));
+            missingDueDateResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+            var invalidDueDateResponse = await ownerClient.PutAsJsonAsync(
+                $"/api/columns/{backlog.Id}/tasks/{created.Id}",
+                new UpdateTaskRequest("Invalid Due", null, null, ready.Id, DateTime.SpecifyKind(updateDueDate, DateTimeKind.Unspecified), updatedDetails.Version));
+            invalidDueDateResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+            var invalidAssigneeResponse = await ownerClient.PutAsJsonAsync(
+                $"/api/columns/{backlog.Id}/tasks/{created.Id}",
+                new UpdateTaskRequest("Invalid Assignee", null, outsider.UserId, ready.Id, updateDueDate, updatedDetails.Version));
+            invalidAssigneeResponse.StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+            var outsiderResponse = await outsiderClient.PutAsJsonAsync(
+                $"/api/columns/{backlog.Id}/tasks/{created.Id}",
+                new UpdateTaskRequest("Outsider", null, null, ready.Id, updateDueDate, updatedDetails.Version));
+            outsiderResponse.StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+            var wrongColumnResponse = await ownerClient.PutAsJsonAsync(
+                $"/api/columns/{doing.Id}/tasks/{created.Id}",
+                new UpdateTaskRequest("Wrong Column", null, null, ready.Id, updateDueDate, updatedDetails.Version));
+            wrongColumnResponse.StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+            var staleVersionResponse = await ownerClient.PutAsJsonAsync(
+                $"/api/columns/{backlog.Id}/tasks/{created.Id}",
+                new UpdateTaskRequest("Stale", null, null, ready.Id, updateDueDate, updatedDetails.Version + 1));
+            staleVersionResponse.StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+            await using var verifyDb = CreateKanbanDbContext();
+            var persisted = await verifyDb.TaskItems
+                .AsNoTracking()
+                .SingleAsync(task => task.Id == created.Id);
+
+            persisted.Title.Should().Be("Updated Task");
+            persisted.Description.Should().Be("Updated description");
+            persisted.AssigneeUserId.Should().Be(member.UserId);
+            persisted.StatusId.Should().Be(ready.Id);
+            persisted.NormalizedTitle.Should().Be("UPDATED TASK");
+            persisted.DueDate.Kind.Should().Be(DateTimeKind.Utc);
+            persisted.DueDate.Should().Be(updateDueDate);
+            persisted.UpdatedAt.Should().BeAfter(created.UpdatedAt);
+
+            duplicate.Id.Should().NotBeEmpty();
         }
     }
 }

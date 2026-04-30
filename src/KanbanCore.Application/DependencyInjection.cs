@@ -43,6 +43,7 @@ using KanbanCore.Application.Features.Statuses.Update;
 using KanbanCore.Application.Features.Tasks.Create;
 using KanbanCore.Application.Features.Tasks.GetDetails;
 using KanbanCore.Application.Features.Tasks.GetList;
+using KanbanCore.Application.Features.Tasks.Update;
 
 namespace KanbanCore.Application
 {
@@ -83,6 +84,7 @@ namespace KanbanCore.Application
             services.AddScoped<CreateTaskHandler>();
             services.AddScoped<GetTaskDetailsHandler>();
             services.AddScoped<GetTasksHandler>();
+            services.AddScoped<UpdateTaskHandler>();
 
             // User
             services.AddScoped<GetMyProfileHandler>();
