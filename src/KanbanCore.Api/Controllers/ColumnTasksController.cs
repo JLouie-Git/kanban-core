@@ -1,6 +1,7 @@
 using KanbanCore.Application.Features.Tasks.Create;
 using KanbanCore.Application.Features.Tasks.GetDetails;
 using KanbanCore.Application.Features.Tasks.GetList;
+using KanbanCore.Application.Features.Tasks.Update;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -41,6 +42,18 @@ namespace KanbanCore.Api.Controllers
         {
             var result = await handler.HandleAsync(columnId, taskId, ct);
             return Ok(result);
+        }
+
+        [HttpPut("{taskId:guid}")]
+        public async Task<ActionResult> Update(
+            [FromRoute] Guid columnId,
+            [FromRoute] Guid taskId,
+            [FromServices] UpdateTaskHandler handler,
+            [FromBody] UpdateTaskRequest request,
+            CancellationToken ct)
+        {
+            await handler.HandleAsync(columnId, taskId, request, ct);
+            return NoContent();
         }
     }
 }
