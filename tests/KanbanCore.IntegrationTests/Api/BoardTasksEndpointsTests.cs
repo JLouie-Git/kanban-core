@@ -16,9 +16,9 @@ using Microsoft.EntityFrameworkCore;
 namespace KanbanCore.IntegrationTests.Api
 {
     [Collection(IntegrationTestCollection.Name)]
-    public sealed class ColumnTasksEndpointsTests : ApiEndpointTestBase
+    public sealed class BoardTasksEndpointsTests : ApiEndpointTestBase
     {
-        public ColumnTasksEndpointsTests(PostgresContainerFixture postgres)
+        public BoardTasksEndpointsTests(PostgresContainerFixture postgres)
             : base(postgres)
         {
         }
@@ -68,8 +68,8 @@ namespace KanbanCore.IntegrationTests.Api
             var dueDate = new DateTime(2026, 05, 01, 9, 30, 0, DateTimeKind.Utc);
             var created = await PostJsonAsync<CreateTaskResponse>(
                 memberClient,
-                $"/api/columns/{backlog.Id}/tasks",
-                new CreateTaskRequest("  First Task  ", "  Description  ", owner.UserId, 1, open.Id, dueDate));
+                $"/api/boards/{board.Id}/tasks",
+                new CreateTaskRequest(backlog.Id, "  First Task  ", "  Description  ", owner.UserId, 1, open.Id, dueDate));
 
             created.BoardId.Should().Be(board.Id);
             created.ColumnId.Should().Be(backlog.Id);
@@ -83,38 +83,38 @@ namespace KanbanCore.IntegrationTests.Api
             created.UpdatedAt.Kind.Should().Be(DateTimeKind.Utc);
 
             var duplicateResponse = await ownerClient.PostAsJsonAsync(
-                $"/api/columns/{backlog.Id}/tasks",
-                new CreateTaskRequest("first task", null, null, 2, open.Id, dueDate));
+                $"/api/boards/{board.Id}/tasks",
+                new CreateTaskRequest(backlog.Id, "first task", null, null, 2, open.Id, dueDate));
             duplicateResponse.StatusCode.Should().Be(HttpStatusCode.Conflict);
 
             var invalidAssigneeResponse = await ownerClient.PostAsJsonAsync(
-                $"/api/columns/{backlog.Id}/tasks",
-                new CreateTaskRequest("Invalid Assignee", null, outsider.UserId, 2, open.Id, dueDate));
+                $"/api/boards/{board.Id}/tasks",
+                new CreateTaskRequest(backlog.Id, "Invalid Assignee", null, outsider.UserId, 2, open.Id, dueDate));
             invalidAssigneeResponse.StatusCode.Should().Be(HttpStatusCode.Conflict);
 
             var missingTitleResponse = await ownerClient.PostAsJsonAsync(
-                $"/api/columns/{backlog.Id}/tasks",
-                new CreateTaskRequest("   ", null, null, 2, open.Id, dueDate));
+                $"/api/boards/{board.Id}/tasks",
+                new CreateTaskRequest(backlog.Id, "   ", null, null, 2, open.Id, dueDate));
             missingTitleResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
 
             var tooLongTitleResponse = await ownerClient.PostAsJsonAsync(
-                $"/api/columns/{backlog.Id}/tasks",
-                new CreateTaskRequest(new string('A', 51), null, null, 2, open.Id, dueDate));
+                $"/api/boards/{board.Id}/tasks",
+                new CreateTaskRequest(backlog.Id, new string('A', 51), null, null, 2, open.Id, dueDate));
             tooLongTitleResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
 
             var invalidOrderResponse = await ownerClient.PostAsJsonAsync(
-                $"/api/columns/{backlog.Id}/tasks",
-                new CreateTaskRequest("Invalid Order", null, null, 0, open.Id, dueDate));
+                $"/api/boards/{board.Id}/tasks",
+                new CreateTaskRequest(backlog.Id, "Invalid Order", null, null, 0, open.Id, dueDate));
             invalidOrderResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
 
             var missingDueDateResponse = await ownerClient.PostAsJsonAsync(
-                $"/api/columns/{backlog.Id}/tasks",
-                new CreateTaskRequest("Missing Due", null, null, 2, open.Id, null));
+                $"/api/boards/{board.Id}/tasks",
+                new CreateTaskRequest(backlog.Id, "Missing Due", null, null, 2, open.Id, null));
             missingDueDateResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
 
             var outsiderResponse = await outsiderClient.PostAsJsonAsync(
-                $"/api/columns/{backlog.Id}/tasks",
-                new CreateTaskRequest("Outsider", null, null, 2, open.Id, dueDate));
+                $"/api/boards/{board.Id}/tasks",
+                new CreateTaskRequest(backlog.Id, "Outsider", null, null, 2, open.Id, dueDate));
             outsiderResponse.StatusCode.Should().Be(HttpStatusCode.NotFound);
 
             await using var verifyDb = CreateKanbanDbContext();
@@ -164,18 +164,18 @@ namespace KanbanCore.IntegrationTests.Api
 
             await PostJsonAsync<CreateTaskResponse>(
                 ownerClient,
-                $"/api/columns/{backlog.Id}/tasks",
-                new CreateTaskRequest("First", null, null, 1, open.Id, dueDate));
+                $"/api/boards/{board.Id}/tasks",
+                new CreateTaskRequest(backlog.Id, "First", null, null, 1, open.Id, dueDate));
 
             await PostJsonAsync<CreateTaskResponse>(
                 ownerClient,
-                $"/api/columns/{backlog.Id}/tasks",
-                new CreateTaskRequest("Second", null, null, 99, open.Id, dueDate));
+                $"/api/boards/{board.Id}/tasks",
+                new CreateTaskRequest(backlog.Id, "Second", null, null, 99, open.Id, dueDate));
 
             var inserted = await PostJsonAsync<CreateTaskResponse>(
                 ownerClient,
-                $"/api/columns/{backlog.Id}/tasks",
-                new CreateTaskRequest("Inserted", null, null, 2, open.Id, dueDate));
+                $"/api/boards/{board.Id}/tasks",
+                new CreateTaskRequest(backlog.Id, "Inserted", null, null, 2, open.Id, dueDate));
 
             inserted.Order.Should().Be(2);
 
@@ -242,30 +242,30 @@ namespace KanbanCore.IntegrationTests.Api
             var dueDate = new DateTime(2026, 05, 01, 9, 30, 0, DateTimeKind.Utc);
             var first = await PostJsonAsync<CreateTaskResponse>(
                 ownerClient,
-                $"/api/columns/{backlog.Id}/tasks",
-                new CreateTaskRequest("First", "First description", member.UserId, 1, open.Id, dueDate));
+                $"/api/boards/{board.Id}/tasks",
+                new CreateTaskRequest(backlog.Id, "First", "First description", member.UserId, 1, open.Id, dueDate));
 
             var third = await PostJsonAsync<CreateTaskResponse>(
                 ownerClient,
-                $"/api/columns/{backlog.Id}/tasks",
-                new CreateTaskRequest("Third", null, null, 99, open.Id, dueDate.AddDays(2)));
+                $"/api/boards/{board.Id}/tasks",
+                new CreateTaskRequest(backlog.Id, "Third", null, null, 99, open.Id, dueDate.AddDays(2)));
 
             var second = await PostJsonAsync<CreateTaskResponse>(
                 ownerClient,
-                $"/api/columns/{backlog.Id}/tasks",
-                new CreateTaskRequest("Second", null, null, 2, open.Id, dueDate.AddDays(1)));
+                $"/api/boards/{board.Id}/tasks",
+                new CreateTaskRequest(backlog.Id, "Second", null, null, 2, open.Id, dueDate.AddDays(1)));
 
             await PostJsonAsync<CreateTaskResponse>(
                 ownerClient,
-                $"/api/columns/{doing.Id}/tasks",
-                new CreateTaskRequest("Other Column", null, null, 1, open.Id, dueDate));
+                $"/api/boards/{board.Id}/tasks",
+                new CreateTaskRequest(doing.Id, "Other Column", null, null, 1, open.Id, dueDate));
 
-            var anonymousResponse = await anonymousClient.GetAsync($"/api/columns/{backlog.Id}/tasks");
+            var anonymousResponse = await anonymousClient.GetAsync($"/api/boards/{board.Id}/tasks?columnId={backlog.Id}");
             anonymousResponse.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
 
             var ownerTasks = await GetJsonAsync<List<GetTaskListItemResponse>>(
                 ownerClient,
-                $"/api/columns/{backlog.Id}/tasks");
+                $"/api/boards/{board.Id}/tasks?columnId={backlog.Id}");
 
             ownerTasks.Select(task => task.Id).Should().Equal(first.Id, second.Id, third.Id);
             ownerTasks.Select(task => task.Order).Should().Equal(1, 2, 3);
@@ -281,19 +281,19 @@ namespace KanbanCore.IntegrationTests.Api
 
             var memberTasks = await GetJsonAsync<List<GetTaskListItemResponse>>(
                 memberClient,
-                $"/api/columns/{backlog.Id}/tasks");
+                $"/api/boards/{board.Id}/tasks?columnId={backlog.Id}");
             memberTasks.Select(task => task.Id).Should().Equal(first.Id, second.Id, third.Id);
 
-            var outsiderResponse = await outsiderClient.GetAsync($"/api/columns/{backlog.Id}/tasks");
+            var outsiderResponse = await outsiderClient.GetAsync($"/api/boards/{board.Id}/tasks?columnId={backlog.Id}");
             outsiderResponse.StatusCode.Should().Be(HttpStatusCode.NotFound);
 
             var inactiveMember = await ownerClient.DeleteAsync($"/api/projects/{project.Id}/members/{member.UserId}");
             inactiveMember.StatusCode.Should().Be(HttpStatusCode.NoContent);
 
-            var inactiveMemberResponse = await memberClient.GetAsync($"/api/columns/{backlog.Id}/tasks");
+            var inactiveMemberResponse = await memberClient.GetAsync($"/api/boards/{board.Id}/tasks?columnId={backlog.Id}");
             inactiveMemberResponse.StatusCode.Should().Be(HttpStatusCode.NotFound);
 
-            var missingColumnResponse = await ownerClient.GetAsync($"/api/columns/{Guid.NewGuid()}/tasks");
+            var missingColumnResponse = await ownerClient.GetAsync($"/api/boards/{board.Id}/tasks?columnId={Guid.NewGuid()}");
             missingColumnResponse.StatusCode.Should().Be(HttpStatusCode.NotFound);
         }
 
@@ -348,15 +348,15 @@ namespace KanbanCore.IntegrationTests.Api
             var dueDate = new DateTime(2026, 05, 01, 9, 30, 0, DateTimeKind.Utc);
             var created = await PostJsonAsync<CreateTaskResponse>(
                 ownerClient,
-                $"/api/columns/{backlog.Id}/tasks",
-                new CreateTaskRequest("First Task", "Description", member.UserId, 1, open.Id, dueDate));
+                $"/api/boards/{board.Id}/tasks",
+                new CreateTaskRequest(backlog.Id, "First Task", "Description", member.UserId, 1, open.Id, dueDate));
 
-            var anonymousResponse = await anonymousClient.GetAsync($"/api/columns/{backlog.Id}/tasks/{created.Id}");
+            var anonymousResponse = await anonymousClient.GetAsync($"/api/boards/{board.Id}/tasks/{created.Id}");
             anonymousResponse.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
 
             var ownerDetails = await GetJsonAsync<GetTaskDetailsResponse>(
                 ownerClient,
-                $"/api/columns/{backlog.Id}/tasks/{created.Id}");
+                $"/api/boards/{board.Id}/tasks/{created.Id}");
 
             ownerDetails.Id.Should().Be(created.Id);
             ownerDetails.BoardId.Should().Be(board.Id);
@@ -373,22 +373,22 @@ namespace KanbanCore.IntegrationTests.Api
 
             var memberDetails = await GetJsonAsync<GetTaskDetailsResponse>(
                 memberClient,
-                $"/api/columns/{backlog.Id}/tasks/{created.Id}");
+                $"/api/boards/{board.Id}/tasks/{created.Id}");
             memberDetails.Id.Should().Be(created.Id);
 
-            var outsiderResponse = await outsiderClient.GetAsync($"/api/columns/{backlog.Id}/tasks/{created.Id}");
+            var outsiderResponse = await outsiderClient.GetAsync($"/api/boards/{board.Id}/tasks/{created.Id}");
             outsiderResponse.StatusCode.Should().Be(HttpStatusCode.NotFound);
 
             var inactiveMember = await ownerClient.DeleteAsync($"/api/projects/{project.Id}/members/{member.UserId}");
             inactiveMember.StatusCode.Should().Be(HttpStatusCode.NoContent);
 
-            var inactiveMemberResponse = await memberClient.GetAsync($"/api/columns/{backlog.Id}/tasks/{created.Id}");
+            var inactiveMemberResponse = await memberClient.GetAsync($"/api/boards/{board.Id}/tasks/{created.Id}");
             inactiveMemberResponse.StatusCode.Should().Be(HttpStatusCode.NotFound);
 
-            var wrongColumnResponse = await ownerClient.GetAsync($"/api/columns/{doing.Id}/tasks/{created.Id}");
-            wrongColumnResponse.StatusCode.Should().Be(HttpStatusCode.NotFound);
+            var wrongBoardResponse = await ownerClient.GetAsync($"/api/boards/{Guid.NewGuid()}/tasks/{created.Id}");
+            wrongBoardResponse.StatusCode.Should().Be(HttpStatusCode.NotFound);
 
-            var missingTaskResponse = await ownerClient.GetAsync($"/api/columns/{backlog.Id}/tasks/{Guid.NewGuid()}");
+            var missingTaskResponse = await ownerClient.GetAsync($"/api/boards/{board.Id}/tasks/{Guid.NewGuid()}");
             missingTaskResponse.StatusCode.Should().Be(HttpStatusCode.NotFound);
         }
 
@@ -447,21 +447,21 @@ namespace KanbanCore.IntegrationTests.Api
             var dueDate = new DateTime(2026, 05, 01, 9, 30, 0, DateTimeKind.Utc);
             var created = await PostJsonAsync<CreateTaskResponse>(
                 ownerClient,
-                $"/api/columns/{backlog.Id}/tasks",
-                new CreateTaskRequest("First Task", "Description", owner.UserId, 1, open.Id, dueDate));
+                $"/api/boards/{board.Id}/tasks",
+                new CreateTaskRequest(backlog.Id, "First Task", "Description", owner.UserId, 1, open.Id, dueDate));
 
             await Task.Delay(5);
 
             var updateDueDate = new DateTime(2026, 05, 02, 10, 45, 0, DateTimeKind.Utc);
             var updateResponse = await memberClient.PutAsJsonAsync(
-                $"/api/columns/{backlog.Id}/tasks/{created.Id}",
+                $"/api/boards/{board.Id}/tasks/{created.Id}",
                 new UpdateTaskRequest("  Updated Task  ", "  Updated description  ", member.UserId, ready.Id, updateDueDate, created.Version));
 
             updateResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
 
             var updatedDetails = await GetJsonAsync<GetTaskDetailsResponse>(
                 ownerClient,
-                $"/api/columns/{backlog.Id}/tasks/{created.Id}");
+                $"/api/boards/{board.Id}/tasks/{created.Id}");
 
             updatedDetails.Title.Should().Be("Updated Task");
             updatedDetails.Description.Should().Be("Updated description");
@@ -473,51 +473,51 @@ namespace KanbanCore.IntegrationTests.Api
 
             var duplicate = await PostJsonAsync<CreateTaskResponse>(
                 ownerClient,
-                $"/api/columns/{backlog.Id}/tasks",
-                new CreateTaskRequest("Other Task", null, null, 2, open.Id, dueDate));
+                $"/api/boards/{board.Id}/tasks",
+                new CreateTaskRequest(backlog.Id, "Other Task", null, null, 2, open.Id, dueDate));
 
             var duplicateResponse = await ownerClient.PutAsJsonAsync(
-                $"/api/columns/{backlog.Id}/tasks/{created.Id}",
+                $"/api/boards/{board.Id}/tasks/{created.Id}",
                 new UpdateTaskRequest(" other task ", null, null, ready.Id, updateDueDate, updatedDetails.Version));
             duplicateResponse.StatusCode.Should().Be(HttpStatusCode.Conflict);
 
             var missingTitleResponse = await ownerClient.PutAsJsonAsync(
-                $"/api/columns/{backlog.Id}/tasks/{created.Id}",
+                $"/api/boards/{board.Id}/tasks/{created.Id}",
                 new UpdateTaskRequest("   ", null, null, ready.Id, updateDueDate, updatedDetails.Version));
             missingTitleResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
 
             var tooLongTitleResponse = await ownerClient.PutAsJsonAsync(
-                $"/api/columns/{backlog.Id}/tasks/{created.Id}",
+                $"/api/boards/{board.Id}/tasks/{created.Id}",
                 new UpdateTaskRequest(new string('A', 51), null, null, ready.Id, updateDueDate, updatedDetails.Version));
             tooLongTitleResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
 
             var missingDueDateResponse = await ownerClient.PutAsJsonAsync(
-                $"/api/columns/{backlog.Id}/tasks/{created.Id}",
+                $"/api/boards/{board.Id}/tasks/{created.Id}",
                 new UpdateTaskRequest("Missing Due", null, null, ready.Id, null, updatedDetails.Version));
             missingDueDateResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
 
             var invalidDueDateResponse = await ownerClient.PutAsJsonAsync(
-                $"/api/columns/{backlog.Id}/tasks/{created.Id}",
+                $"/api/boards/{board.Id}/tasks/{created.Id}",
                 new UpdateTaskRequest("Invalid Due", null, null, ready.Id, DateTime.SpecifyKind(updateDueDate, DateTimeKind.Unspecified), updatedDetails.Version));
             invalidDueDateResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
 
             var invalidAssigneeResponse = await ownerClient.PutAsJsonAsync(
-                $"/api/columns/{backlog.Id}/tasks/{created.Id}",
+                $"/api/boards/{board.Id}/tasks/{created.Id}",
                 new UpdateTaskRequest("Invalid Assignee", null, outsider.UserId, ready.Id, updateDueDate, updatedDetails.Version));
             invalidAssigneeResponse.StatusCode.Should().Be(HttpStatusCode.Conflict);
 
             var outsiderResponse = await outsiderClient.PutAsJsonAsync(
-                $"/api/columns/{backlog.Id}/tasks/{created.Id}",
+                $"/api/boards/{board.Id}/tasks/{created.Id}",
                 new UpdateTaskRequest("Outsider", null, null, ready.Id, updateDueDate, updatedDetails.Version));
             outsiderResponse.StatusCode.Should().Be(HttpStatusCode.NotFound);
 
-            var wrongColumnResponse = await ownerClient.PutAsJsonAsync(
-                $"/api/columns/{doing.Id}/tasks/{created.Id}",
-                new UpdateTaskRequest("Wrong Column", null, null, ready.Id, updateDueDate, updatedDetails.Version));
-            wrongColumnResponse.StatusCode.Should().Be(HttpStatusCode.NotFound);
+            var wrongBoardResponse = await ownerClient.PutAsJsonAsync(
+                $"/api/boards/{Guid.NewGuid()}/tasks/{created.Id}",
+                new UpdateTaskRequest("Wrong Board", null, null, ready.Id, updateDueDate, updatedDetails.Version));
+            wrongBoardResponse.StatusCode.Should().Be(HttpStatusCode.NotFound);
 
             var staleVersionResponse = await ownerClient.PutAsJsonAsync(
-                $"/api/columns/{backlog.Id}/tasks/{created.Id}",
+                $"/api/boards/{board.Id}/tasks/{created.Id}",
                 new UpdateTaskRequest("Stale", null, null, ready.Id, updateDueDate, updatedDetails.Version + 1));
             staleVersionResponse.StatusCode.Should().Be(HttpStatusCode.Conflict);
 
