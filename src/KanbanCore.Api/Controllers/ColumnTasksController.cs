@@ -1,6 +1,7 @@
 using KanbanCore.Application.Features.Tasks.Create;
 using KanbanCore.Application.Features.Tasks.GetDetails;
 using KanbanCore.Application.Features.Tasks.GetList;
+using KanbanCore.Application.Features.Tasks.Position;
 using KanbanCore.Application.Features.Tasks.Update;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -50,6 +51,18 @@ namespace KanbanCore.Api.Controllers
             [FromRoute] Guid taskId,
             [FromServices] UpdateTaskHandler handler,
             [FromBody] UpdateTaskRequest request,
+            CancellationToken ct)
+        {
+            await handler.HandleAsync(columnId, taskId, request, ct);
+            return NoContent();
+        }
+
+        [HttpPatch("{taskId:guid}/position")]
+        public async Task<ActionResult> UpdatePosition(
+            [FromRoute] Guid columnId,
+            [FromRoute] Guid taskId,
+            [FromServices] UpdateTaskPositionHandler handler,
+            [FromBody] UpdateTaskPositionRequest request,
             CancellationToken ct)
         {
             await handler.HandleAsync(columnId, taskId, request, ct);

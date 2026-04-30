@@ -102,6 +102,129 @@ namespace KanbanCore.Tests.Infrastructure
         }
 
         [Fact]
+        public async Task MoveToPositionAsync_ShouldReorderTaskWithinSameColumn_AndKeepOrdersContiguous()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            var project = new Project("Project", "Description", OwnerId);
+            var board = new Board(project.Id, "Board");
+            var column = new Column(board.Id, "Backlog", 1);
+            var status = new Status(board.Id, "Open");
+            var first = new TaskItem(board.Id, column.Id, status.Id, "First", 1, DateTime.UtcNow.AddDays(1));
+            var second = new TaskItem(board.Id, column.Id, status.Id, "Second", 2, DateTime.UtcNow.AddDays(2));
+            var third = new TaskItem(board.Id, column.Id, status.Id, "Third", 3, DateTime.UtcNow.AddDays(3));
+            var fourth = new TaskItem(board.Id, column.Id, status.Id, "Fourth", 4, DateTime.UtcNow.AddDays(4));
+
+            ctx.Projects.Add(project);
+            ctx.Boards.Add(board);
+            ctx.Columns.Add(column);
+            ctx.Statuses.Add(status);
+            ctx.TaskItems.AddRange(first, second, third, fourth);
+            await ctx.SaveChangesAsync();
+            var fourthUpdatedAt = fourth.UpdatedAt;
+
+            var repo = new TaskRepository(ctx);
+
+            await repo.MoveToPositionAsync(third, column.Id, 1, third.Version, CancellationToken.None);
+
+            var persisted = await ctx.TaskItems
+                .Where(task => task.ColumnId == column.Id)
+                .OrderBy(task => task.Order)
+                .Select(task => new { task.Title, task.Order })
+                .ToListAsync();
+
+            persisted.Select(task => task.Title).Should().Equal("Third", "First", "Second", "Fourth");
+            persisted.Select(task => task.Order).Should().Equal(1, 2, 3, 4);
+            fourth.UpdatedAt.Should().Be(fourthUpdatedAt);
+        }
+
+        [Fact]
+        public async Task MoveToPositionAsync_ShouldMoveTaskAcrossColumns_CompactOldColumn_AndShiftNewColumn()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            var project = new Project("Project", "Description", OwnerId);
+            var board = new Board(project.Id, "Board");
+            var backlog = new Column(board.Id, "Backlog", 1);
+            var doing = new Column(board.Id, "Doing", 2);
+            var status = new Status(board.Id, "Open");
+            var backlogFirst = new TaskItem(board.Id, backlog.Id, status.Id, "Backlog First", 1, DateTime.UtcNow.AddDays(1));
+            var moved = new TaskItem(board.Id, backlog.Id, status.Id, "Moved", 2, DateTime.UtcNow.AddDays(2));
+            var backlogThird = new TaskItem(board.Id, backlog.Id, status.Id, "Backlog Third", 3, DateTime.UtcNow.AddDays(3));
+            var doingFirst = new TaskItem(board.Id, doing.Id, status.Id, "Doing First", 1, DateTime.UtcNow.AddDays(1));
+            var doingSecond = new TaskItem(board.Id, doing.Id, status.Id, "Doing Second", 2, DateTime.UtcNow.AddDays(2));
+
+            ctx.Projects.Add(project);
+            ctx.Boards.Add(board);
+            ctx.Columns.AddRange(backlog, doing);
+            ctx.Statuses.Add(status);
+            ctx.TaskItems.AddRange(backlogFirst, moved, backlogThird, doingFirst, doingSecond);
+            await ctx.SaveChangesAsync();
+
+            var repo = new TaskRepository(ctx);
+
+            await repo.MoveToPositionAsync(moved, doing.Id, 2, moved.Version, CancellationToken.None);
+
+            moved.ColumnId.Should().Be(doing.Id);
+            moved.Order.Should().Be(2);
+
+            var backlogTasks = await ctx.TaskItems
+                .Where(task => task.ColumnId == backlog.Id)
+                .OrderBy(task => task.Order)
+                .Select(task => new { task.Title, task.Order })
+                .ToListAsync();
+            var doingTasks = await ctx.TaskItems
+                .Where(task => task.ColumnId == doing.Id)
+                .OrderBy(task => task.Order)
+                .Select(task => new { task.Title, task.Order })
+                .ToListAsync();
+
+            backlogTasks.Select(task => task.Title).Should().Equal("Backlog First", "Backlog Third");
+            backlogTasks.Select(task => task.Order).Should().Equal(1, 2);
+            doingTasks.Select(task => task.Title).Should().Equal("Doing First", "Moved", "Doing Second");
+            doingTasks.Select(task => task.Order).Should().Equal(1, 2, 3);
+        }
+
+        [Fact]
+        public async Task MoveToPositionAsync_ShouldAppendTask_WhenOrderExceedsTargetColumnMax()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            var project = new Project("Project", "Description", OwnerId);
+            var board = new Board(project.Id, "Board");
+            var backlog = new Column(board.Id, "Backlog", 1);
+            var doing = new Column(board.Id, "Doing", 2);
+            var status = new Status(board.Id, "Open");
+            var moved = new TaskItem(board.Id, backlog.Id, status.Id, "Moved", 1, DateTime.UtcNow.AddDays(1));
+            var doingFirst = new TaskItem(board.Id, doing.Id, status.Id, "Doing First", 1, DateTime.UtcNow.AddDays(1));
+
+            ctx.Projects.Add(project);
+            ctx.Boards.Add(board);
+            ctx.Columns.AddRange(backlog, doing);
+            ctx.Statuses.Add(status);
+            ctx.TaskItems.AddRange(moved, doingFirst);
+            await ctx.SaveChangesAsync();
+
+            var repo = new TaskRepository(ctx);
+
+            await repo.MoveToPositionAsync(moved, doing.Id, 99, moved.Version, CancellationToken.None);
+
+            moved.ColumnId.Should().Be(doing.Id);
+            moved.Order.Should().Be(2);
+
+            var doingOrders = await ctx.TaskItems
+                .Where(task => task.ColumnId == doing.Id)
+                .OrderBy(task => task.Order)
+                .Select(task => task.Order)
+                .ToListAsync();
+
+            doingOrders.Should().Equal(1, 2);
+        }
+
+        [Fact]
         public async Task GetBoardForTaskCreateAsync_ShouldReturnBoard_ForActiveMember()
         {
             var options = NewInMemoryOptions();
@@ -280,6 +403,43 @@ namespace KanbanCore.Tests.Infrastructure
                 DateTime.UtcNow.AddDays(1));
 
             var act = async () => await repo.AddAtOrderAsync(task, CancellationToken.None);
+
+            await act.Should()
+                .ThrowAsync<ConcurrencyException>()
+                .WithMessage("Task order was modified by another user.");
+        }
+
+        [Fact]
+        public async Task MoveToPositionAsync_ThrowsConcurrencyException_ForSerializationFailure()
+        {
+            var options = NewInMemoryOptions();
+
+            var project = new Project("Project", "Description", OwnerId);
+            var board = new Board(project.Id, "Board");
+            var column = new Column(board.Id, "Backlog", 1);
+            var status = new Status(board.Id, "Open");
+            var task = new TaskItem(board.Id, column.Id, status.Id, "Task", 1, DateTime.UtcNow.AddDays(1));
+
+            await using (var seedCtx = new KanbanDbContext(options))
+            {
+                seedCtx.Projects.Add(project);
+                seedCtx.Boards.Add(board);
+                seedCtx.Columns.Add(column);
+                seedCtx.Statuses.Add(status);
+                seedCtx.TaskItems.Add(task);
+                await seedCtx.SaveChangesAsync();
+            }
+
+            await using var ctx = new SerializationFailureThrowingKanbanDbContext(options);
+            var repo = new TaskRepository(ctx);
+            var persistedTask = await ctx.TaskItems.SingleAsync(t => t.Id == task.Id);
+
+            var act = async () => await repo.MoveToPositionAsync(
+                persistedTask,
+                column.Id,
+                1,
+                persistedTask.Version,
+                CancellationToken.None);
 
             await act.Should()
                 .ThrowAsync<ConcurrencyException>()

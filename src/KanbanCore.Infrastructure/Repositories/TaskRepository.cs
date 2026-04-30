@@ -185,6 +185,38 @@ namespace KanbanCore.Infrastructure.Repositories
             }
         }
 
+        public async Task MoveToPositionAsync(
+            TaskItem task,
+            Guid targetColumnId,
+            int order,
+            uint version,
+            CancellationToken ct)
+        {
+            try
+            {
+                await using var transaction = _kanbanDbContext.Database.IsRelational()
+                    ? await _kanbanDbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct)
+                    : null;
+
+                SetOriginalXmin(task, version);
+
+                if (task.ColumnId == targetColumnId)
+                    await ReorderWithinColumnAsync(task, order, ct);
+                else
+                    await MoveAcrossColumnsAsync(task, targetColumnId, order, ct);
+
+                await SaveChangesAsync(ct);
+
+                if (transaction is not null)
+                    await transaction.CommitAsync(ct);
+            }
+            catch (PostgresException ex) when (IsSerializationFailure(ex))
+            {
+                DetachChangedTasks();
+                throw new ConcurrencyException("Task order was modified by another user.");
+            }
+        }
+
         public void SetOriginalXmin(TaskItem task, uint version)
         {
             _kanbanDbContext.Entry(task)
@@ -236,6 +268,84 @@ namespace KanbanCore.Infrastructure.Repositories
 
             foreach (var entry in changedTaskEntries)
                 entry.State = EntityState.Detached;
+        }
+
+        private async Task ReorderWithinColumnAsync(TaskItem task, int order, CancellationToken ct)
+        {
+            var columnTasks = await _kanbanDbContext.TaskItems
+                .Where(existingTask =>
+                    existingTask.BoardId == task.BoardId &&
+                    existingTask.ColumnId == task.ColumnId)
+                .OrderBy(existingTask => existingTask.Order)
+                .ThenBy(existingTask => existingTask.Id)
+                .ToListAsync(ct);
+
+            var originalOrder = task.Order;
+            var targetOrder = Math.Min(order, columnTasks.Count);
+
+            if (targetOrder == originalOrder)
+                return;
+
+            if (targetOrder < originalOrder)
+            {
+                foreach (var shiftedTask in columnTasks.Where(existingTask =>
+                    existingTask.Id != task.Id &&
+                    existingTask.Order >= targetOrder &&
+                    existingTask.Order < originalOrder))
+                {
+                    shiftedTask.SetOrder(shiftedTask.Order + 1);
+                }
+            }
+            else
+            {
+                foreach (var shiftedTask in columnTasks.Where(existingTask =>
+                    existingTask.Id != task.Id &&
+                    existingTask.Order > originalOrder &&
+                    existingTask.Order <= targetOrder))
+                {
+                    shiftedTask.SetOrder(shiftedTask.Order - 1);
+                }
+            }
+
+            task.SetOrder(targetOrder);
+        }
+
+        private async Task MoveAcrossColumnsAsync(
+            TaskItem task,
+            Guid targetColumnId,
+            int order,
+            CancellationToken ct)
+        {
+            var oldColumnTasks = await _kanbanDbContext.TaskItems
+                .Where(existingTask =>
+                    existingTask.BoardId == task.BoardId &&
+                    existingTask.ColumnId == task.ColumnId &&
+                    existingTask.Id != task.Id)
+                .OrderBy(existingTask => existingTask.Order)
+                .ThenBy(existingTask => existingTask.Id)
+                .ToListAsync(ct);
+
+            for (var index = 0; index < oldColumnTasks.Count; index++)
+                oldColumnTasks[index].SetOrder(index + 1);
+
+            var newColumnTasks = await _kanbanDbContext.TaskItems
+                .Where(existingTask =>
+                    existingTask.BoardId == task.BoardId &&
+                    existingTask.ColumnId == targetColumnId)
+                .OrderBy(existingTask => existingTask.Order)
+                .ThenBy(existingTask => existingTask.Id)
+                .ToListAsync(ct);
+
+            var targetOrder = Math.Min(order, newColumnTasks.Count + 1);
+            var insertionIndex = targetOrder - 1;
+
+            for (var index = 0; index < newColumnTasks.Count; index++)
+            {
+                var newOrder = index >= insertionIndex ? index + 2 : index + 1;
+                newColumnTasks[index].SetOrder(newOrder);
+            }
+
+            task.Move(targetColumnId, task.StatusId, targetOrder);
         }
 
         private static bool IsSerializationFailure(Exception? ex)

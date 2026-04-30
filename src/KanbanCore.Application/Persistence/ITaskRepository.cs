@@ -46,6 +46,13 @@ namespace KanbanCore.Application.Persistence
 
         Task AddAtOrderAsync(TaskItem task, CancellationToken ct);
 
+        Task MoveToPositionAsync(
+            TaskItem task,
+            Guid targetColumnId,
+            int order,
+            uint version,
+            CancellationToken ct);
+
         void SetOriginalXmin(TaskItem task, uint version);
 
         Task SaveChangesAsync(CancellationToken ct);

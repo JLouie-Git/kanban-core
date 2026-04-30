@@ -41,6 +41,14 @@ namespace KanbanCore.Infrastructure.Repositories
                 .AsNoTracking()
                 .AnyAsync(t => t.BoardId == boardId && t.ColumnId == columnId, ct);
 
+        public Task<bool> ColumnExistsForBoardAsync(
+            Guid boardId,
+            Guid columnId,
+            CancellationToken ct)
+            => _kanbanDbContext.Columns
+                .AsNoTracking()
+                .AnyAsync(column => column.BoardId == boardId && column.Id == columnId, ct);
+
         public async Task DeleteAndCompactAsync(Column column, uint version, CancellationToken ct)
         {
             await using var transaction = await _kanbanDbContext.Database.BeginTransactionAsync(ct);
