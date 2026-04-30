@@ -44,6 +44,9 @@ namespace KanbanCore.Application.Features.Tasks.Update
             await EnsureTaskCanBeUpdatedAsync(task, request.StatusId, title, ct);
             await EnsureAssigneeCanBeAssignedAsync(task!, assigneeUserId, ct);
 
+            if (NoChangesDetected(task!, title, description, assigneeUserId, request.StatusId, dueDateUtc))
+                throw new InvalidInputException("No changes detected.");
+
             task!.UpdateDetails(title, description, assigneeUserId, request.StatusId, dueDateUtc);
 
             _taskRepository.SetOriginalXmin(task, request.Version);
@@ -138,5 +141,18 @@ namespace KanbanCore.Application.Features.Tasks.Update
             if (!isActiveProjectMember)
                 throw new ConflictException("Assignee must be an active project member.");
         }
+
+        private static bool NoChangesDetected(
+            TaskItem task,
+            string title,
+            string? description,
+            string? assigneeUserId,
+            Guid statusId,
+            DateTime dueDate)
+            => task.Title == title &&
+                task.Description == description &&
+                task.AssigneeUserId == assigneeUserId &&
+                task.StatusId == statusId &&
+                task.DueDate == dueDate;
     }
 }

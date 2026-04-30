@@ -129,6 +129,42 @@ namespace KanbanCore.Tests.Application
         }
 
         [Fact]
+        public async Task HandleAsync_ShouldRejectNoOpUpdate()
+        {
+            var columnId = Guid.NewGuid();
+            var statusId = Guid.NewGuid();
+            var task = CreateTaskContext(columnId, statusId, Guid.NewGuid());
+
+            var repository = new Mock<ITaskRepository>();
+            repository
+                .Setup(repo => repo.GetTaskForUpdateAsync(columnId, task.Id, "user-id", It.IsAny<CancellationToken>()))
+                .ReturnsAsync(task);
+            repository
+                .Setup(repo => repo.StatusExistsForBoardAsync(task.BoardId, statusId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
+            repository
+                .Setup(repo => repo.TaskTitleExistsAsync(task.BoardId, "Task", task.Id, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(false);
+
+            var handler = new UpdateTaskHandler(new TestCurrentUser(), Mock.Of<IUserService>(), repository.Object);
+            var request = new UpdateTaskRequest(
+                $"  {task.Title}  ",
+                task.Description,
+                task.AssigneeUserId,
+                statusId,
+                task.DueDate,
+                7);
+
+            var act = async () => await handler.HandleAsync(columnId, task.Id, request, CancellationToken.None);
+
+            await act.Should()
+                .ThrowAsync<InvalidInputException>()
+                .WithMessage("No changes detected.");
+            repository.Verify(repo => repo.SetOriginalXmin(It.IsAny<TaskItem>(), It.IsAny<uint>()), Times.Never);
+            repository.Verify(repo => repo.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Fact]
         public async Task HandleAsync_ShouldRejectDuplicateTitle_CaseInsensitivePerBoard()
         {
             var columnId = Guid.NewGuid();
