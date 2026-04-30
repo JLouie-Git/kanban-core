@@ -8,6 +8,7 @@ using KanbanCore.Application.Features.Projects.Create;
 using KanbanCore.Application.Features.Statuses.Create;
 using KanbanCore.Application.Features.Tasks.Create;
 using KanbanCore.Application.Features.Tasks.GetDetails;
+using KanbanCore.Application.Features.Tasks.GetList;
 using KanbanCore.IntegrationTests.Fixtures;
 using Microsoft.EntityFrameworkCore;
 
@@ -187,6 +188,112 @@ namespace KanbanCore.IntegrationTests.Api
 
             persisted.Select(task => task.Title).Should().Equal("First", "Inserted", "Second");
             persisted.Select(task => task.Order).Should().Equal(1, 2, 3);
+        }
+
+        [Fact]
+        public async Task GetTasksEndpoint_ShouldReturnTasksInOrderAndAuthorizeOwnerAndActiveMembers()
+        {
+            await using var factory = new KanbanApiFactory(ConnectionString);
+            using var anonymousClient = CreateClient(factory);
+            using var ownerClient = CreateClient(factory);
+            using var memberClient = CreateClient(factory);
+            using var outsiderClient = CreateClient(factory);
+
+            var owner = await RegisterAsync(ownerClient);
+            Authenticate(ownerClient, owner.Token);
+
+            var member = await RegisterAsync(memberClient);
+            Authenticate(memberClient, member.Token);
+
+            var outsider = await RegisterAsync(outsiderClient);
+            Authenticate(outsiderClient, outsider.Token);
+
+            var project = await PostJsonAsync<CreateProjectResponse>(
+                ownerClient,
+                "/api/projects",
+                new CreateProjectRequest("Project", "Integration project"));
+
+            var board = await PostJsonAsync<CreateBoardResponse>(
+                ownerClient,
+                $"/api/projects/{project.Id}/boards",
+                new CreateBoardRequest("Workflow Board", "Board for tasks", null, null));
+
+            var addMember = await ownerClient.PostAsJsonAsync(
+                $"/api/projects/{project.Id}/members",
+                new AddProjectMemberRequest(member.UserId));
+            addMember.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+            var backlog = await PostJsonAsync<CreateColumnResponse>(
+                ownerClient,
+                $"/api/boards/{board.Id}/columns",
+                new CreateColumnRequest("Backlog"));
+
+            var doing = await PostJsonAsync<CreateColumnResponse>(
+                ownerClient,
+                $"/api/boards/{board.Id}/columns",
+                new CreateColumnRequest("Doing"));
+
+            var open = await PostJsonAsync<CreateStatusResponse>(
+                ownerClient,
+                $"/api/boards/{board.Id}/statuses",
+                new CreateStatusRequest("Open"));
+
+            var dueDate = new DateTime(2026, 05, 01, 9, 30, 0, DateTimeKind.Utc);
+            var first = await PostJsonAsync<CreateTaskResponse>(
+                ownerClient,
+                $"/api/columns/{backlog.Id}/tasks",
+                new CreateTaskRequest("First", "First description", member.UserId, 1, open.Id, dueDate));
+
+            var third = await PostJsonAsync<CreateTaskResponse>(
+                ownerClient,
+                $"/api/columns/{backlog.Id}/tasks",
+                new CreateTaskRequest("Third", null, null, 99, open.Id, dueDate.AddDays(2)));
+
+            var second = await PostJsonAsync<CreateTaskResponse>(
+                ownerClient,
+                $"/api/columns/{backlog.Id}/tasks",
+                new CreateTaskRequest("Second", null, null, 2, open.Id, dueDate.AddDays(1)));
+
+            await PostJsonAsync<CreateTaskResponse>(
+                ownerClient,
+                $"/api/columns/{doing.Id}/tasks",
+                new CreateTaskRequest("Other Column", null, null, 1, open.Id, dueDate));
+
+            var anonymousResponse = await anonymousClient.GetAsync($"/api/columns/{backlog.Id}/tasks");
+            anonymousResponse.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+            var ownerTasks = await GetJsonAsync<List<GetTaskListItemResponse>>(
+                ownerClient,
+                $"/api/columns/{backlog.Id}/tasks");
+
+            ownerTasks.Select(task => task.Id).Should().Equal(first.Id, second.Id, third.Id);
+            ownerTasks.Select(task => task.Order).Should().Equal(1, 2, 3);
+            ownerTasks.Should().AllSatisfy(task =>
+            {
+                task.BoardId.Should().Be(board.Id);
+                task.ColumnId.Should().Be(backlog.Id);
+                task.StatusId.Should().Be(open.Id);
+            });
+            ownerTasks[0].Title.Should().Be("First");
+            ownerTasks[0].AssigneeUserId.Should().Be(member.UserId);
+            ownerTasks[0].DueDate.Should().Be(dueDate);
+
+            var memberTasks = await GetJsonAsync<List<GetTaskListItemResponse>>(
+                memberClient,
+                $"/api/columns/{backlog.Id}/tasks");
+            memberTasks.Select(task => task.Id).Should().Equal(first.Id, second.Id, third.Id);
+
+            var outsiderResponse = await outsiderClient.GetAsync($"/api/columns/{backlog.Id}/tasks");
+            outsiderResponse.StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+            var inactiveMember = await ownerClient.DeleteAsync($"/api/projects/{project.Id}/members/{member.UserId}");
+            inactiveMember.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+            var inactiveMemberResponse = await memberClient.GetAsync($"/api/columns/{backlog.Id}/tasks");
+            inactiveMemberResponse.StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+            var missingColumnResponse = await ownerClient.GetAsync($"/api/columns/{Guid.NewGuid()}/tasks");
+            missingColumnResponse.StatusCode.Should().Be(HttpStatusCode.NotFound);
         }
 
         [Fact]

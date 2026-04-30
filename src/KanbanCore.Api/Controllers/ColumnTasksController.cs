@@ -1,5 +1,6 @@
 using KanbanCore.Application.Features.Tasks.Create;
 using KanbanCore.Application.Features.Tasks.GetDetails;
+using KanbanCore.Application.Features.Tasks.GetList;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -18,6 +19,16 @@ namespace KanbanCore.Api.Controllers
             CancellationToken ct)
         {
             var result = await handler.HandleAsync(columnId, request, ct);
+            return Ok(result);
+        }
+
+        [HttpGet]
+        public async Task<ActionResult<IReadOnlyList<GetTaskListItemResponse>>> GetList(
+            [FromRoute] Guid columnId,
+            [FromServices] GetTasksHandler handler,
+            CancellationToken ct)
+        {
+            var result = await handler.HandleAsync(columnId, ct);
             return Ok(result);
         }
 
