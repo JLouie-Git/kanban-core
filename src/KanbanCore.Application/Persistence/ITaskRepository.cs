@@ -1,4 +1,5 @@
 using KanbanCore.Application.Features.Tasks.GetDetails;
+using KanbanCore.Application.Features.Tasks.GetList;
 using KanbanCore.Domain.Entities;
 
 namespace KanbanCore.Application.Persistence
@@ -13,6 +14,11 @@ namespace KanbanCore.Application.Persistence
         Task<TaskDetailsReadModel?> GetDetailsForUserAsync(
             Guid columnId,
             Guid taskId,
+            string userId,
+            CancellationToken ct);
+
+        Task<IReadOnlyList<TaskListItemReadModel>?> GetTasksForColumnForUserAsync(
+            Guid columnId,
             string userId,
             CancellationToken ct);
 

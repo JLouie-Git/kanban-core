@@ -13,6 +13,8 @@ namespace KanbanCore.Tests.Infrastructure
     {
         private const string OwnerId = "owner-user";
         private const string MemberId = "member-user";
+        private const string InactiveMemberId = "inactive-member-user";
+        private const string OutsiderId = "outsider-user";
 
         private static DbContextOptions<KanbanDbContext> NewInMemoryOptions()
         {
@@ -156,6 +158,66 @@ namespace KanbanCore.Tests.Infrastructure
                 CancellationToken.None);
 
             result.Should().BeNull();
+        }
+
+        [Fact]
+        public async Task GetTasksForColumnForUserAsync_ShouldReturnColumnTasksInOrder_ForOwnerAndActiveMemberOnly()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            var project = new Project("Project", "Description", OwnerId);
+            project.AddMember(MemberId);
+            project.AddMember(InactiveMemberId);
+            project.RemoveMember(InactiveMemberId);
+
+            var board = new Board(project.Id, "Board");
+            var backlog = new Column(board.Id, "Backlog", 1);
+            var doing = new Column(board.Id, "Doing", 2);
+            var status = new Status(board.Id, "Open");
+
+            var third = new TaskItem(board.Id, backlog.Id, status.Id, "Third", 3, DateTime.UtcNow.AddDays(3));
+            var first = new TaskItem(board.Id, backlog.Id, status.Id, "First", 1, DateTime.UtcNow.AddDays(1));
+            var second = new TaskItem(board.Id, backlog.Id, status.Id, "Second", 2, DateTime.UtcNow.AddDays(2));
+            var otherColumn = new TaskItem(board.Id, doing.Id, status.Id, "Other Column", 1, DateTime.UtcNow.AddDays(1));
+
+            ctx.Projects.Add(project);
+            ctx.Boards.Add(board);
+            ctx.Columns.AddRange(backlog, doing);
+            ctx.Statuses.Add(status);
+            ctx.TaskItems.AddRange(third, first, second, otherColumn);
+            await ctx.SaveChangesAsync();
+
+            var repo = new TaskRepository(ctx);
+
+            var ownerTasks = await repo.GetTasksForColumnForUserAsync(
+                backlog.Id,
+                OwnerId,
+                CancellationToken.None);
+
+            ownerTasks.Should().NotBeNull();
+            ownerTasks!.Select(task => task.Title).Should().Equal("First", "Second", "Third");
+            ownerTasks.Select(task => task.Order).Should().Equal(1, 2, 3);
+            ownerTasks.Should().OnlyContain(task => task.ColumnId == backlog.Id);
+
+            var memberTasks = await repo.GetTasksForColumnForUserAsync(
+                backlog.Id,
+                MemberId,
+                CancellationToken.None);
+            memberTasks.Should().NotBeNull();
+            memberTasks!.Select(task => task.Title).Should().Equal("First", "Second", "Third");
+
+            var inactiveMemberTasks = await repo.GetTasksForColumnForUserAsync(
+                backlog.Id,
+                InactiveMemberId,
+                CancellationToken.None);
+            inactiveMemberTasks.Should().BeNull();
+
+            var outsiderTasks = await repo.GetTasksForColumnForUserAsync(
+                backlog.Id,
+                OutsiderId,
+                CancellationToken.None);
+            outsiderTasks.Should().BeNull();
         }
 
         [Fact]

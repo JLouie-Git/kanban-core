@@ -1,5 +1,6 @@
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.Tasks.GetDetails;
+using KanbanCore.Application.Features.Tasks.GetList;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
 using KanbanCore.Infrastructure.Persistence;
@@ -63,6 +64,33 @@ namespace KanbanCore.Infrastructure.Repositories
                     t.CreatedAt,
                     t.UpdatedAt,
                     t.Version))
+                .FirstOrDefaultAsync(ct);
+        }
+
+        public async Task<IReadOnlyList<TaskListItemReadModel>?> GetTasksForColumnForUserAsync(
+            Guid columnId,
+            string userId,
+            CancellationToken ct)
+        {
+            return await _kanbanDbContext.Columns
+                .AsNoTracking()
+                .Where(c =>
+                    c.Id == columnId &&
+                    (c.Board.Project.OwnerUserId == userId ||
+                        c.Board.Project.Members.Any(m => m.UserId == userId && m.IsActive)))
+                .Select(c => c.TaskItems
+                    .OrderBy(t => t.Order)
+                    .ThenBy(t => t.Id)
+                    .Select(t => new TaskListItemReadModel(
+                        t.Id,
+                        t.BoardId,
+                        t.ColumnId,
+                        t.StatusId,
+                        t.Title,
+                        t.AssigneeUserId,
+                        t.Order,
+                        t.DueDate))
+                    .ToList())
                 .FirstOrDefaultAsync(ct);
         }
 
