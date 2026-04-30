@@ -91,7 +91,7 @@ namespace KanbanCore.Tests.Application
 
             var repository = new Mock<ITaskRepository>();
             repository
-                .Setup(repo => repo.GetTaskForUpdateAsync(columnId, task.Id, "user-id", It.IsAny<CancellationToken>()))
+                .Setup(repo => repo.GetTaskForUpdateAsync(task.BoardId, task.Id, "user-id", It.IsAny<CancellationToken>()))
                 .ReturnsAsync(task);
             repository
                 .Setup(repo => repo.StatusExistsForBoardAsync(task.BoardId, readyStatusId, It.IsAny<CancellationToken>()))
@@ -115,7 +115,7 @@ namespace KanbanCore.Tests.Application
                 dueDate,
                 7);
 
-            await handler.HandleAsync(columnId, task.Id, request, CancellationToken.None);
+            await handler.HandleAsync(task.BoardId, task.Id, request, CancellationToken.None);
 
             task.Title.Should().Be("Updated");
             task.NormalizedTitle.Should().Be("UPDATED");
@@ -137,7 +137,7 @@ namespace KanbanCore.Tests.Application
 
             var repository = new Mock<ITaskRepository>();
             repository
-                .Setup(repo => repo.GetTaskForUpdateAsync(columnId, task.Id, "user-id", It.IsAny<CancellationToken>()))
+                .Setup(repo => repo.GetTaskForUpdateAsync(task.BoardId, task.Id, "user-id", It.IsAny<CancellationToken>()))
                 .ReturnsAsync(task);
             repository
                 .Setup(repo => repo.StatusExistsForBoardAsync(task.BoardId, statusId, It.IsAny<CancellationToken>()))
@@ -155,7 +155,7 @@ namespace KanbanCore.Tests.Application
                 task.DueDate,
                 7);
 
-            var act = async () => await handler.HandleAsync(columnId, task.Id, request, CancellationToken.None);
+            var act = async () => await handler.HandleAsync(task.BoardId, task.Id, request, CancellationToken.None);
 
             await act.Should()
                 .ThrowAsync<InvalidInputException>()
@@ -176,7 +176,7 @@ namespace KanbanCore.Tests.Application
 
             var repository = new Mock<ITaskRepository>();
             repository
-                .Setup(repo => repo.GetTaskForUpdateAsync(columnId, task.Id, "user-id", It.IsAny<CancellationToken>()))
+                .Setup(repo => repo.GetTaskForUpdateAsync(task.BoardId, task.Id, "user-id", It.IsAny<CancellationToken>()))
                 .ReturnsAsync(task);
             repository
                 .Setup(repo => repo.StatusExistsForBoardAsync(task.BoardId, statusId, It.IsAny<CancellationToken>()))
@@ -188,7 +188,7 @@ namespace KanbanCore.Tests.Application
             var handler = new UpdateTaskHandler(new TestCurrentUser(), Mock.Of<IUserService>(), repository.Object);
             var request = new UpdateTaskRequest(" existing ", null, null, statusId, DateTime.UtcNow.AddDays(3), 1);
 
-            var act = async () => await handler.HandleAsync(columnId, task.Id, request, CancellationToken.None);
+            var act = async () => await handler.HandleAsync(task.BoardId, task.Id, request, CancellationToken.None);
 
             await act.Should()
                 .ThrowAsync<ConflictException>()
@@ -209,7 +209,7 @@ namespace KanbanCore.Tests.Application
 
             var repository = new Mock<ITaskRepository>();
             repository
-                .Setup(repo => repo.GetTaskForUpdateAsync(columnId, task.Id, "user-id", It.IsAny<CancellationToken>()))
+                .Setup(repo => repo.GetTaskForUpdateAsync(task.BoardId, task.Id, "user-id", It.IsAny<CancellationToken>()))
                 .ReturnsAsync(task);
             repository
                 .Setup(repo => repo.StatusExistsForBoardAsync(task.BoardId, statusId, It.IsAny<CancellationToken>()))
@@ -224,7 +224,7 @@ namespace KanbanCore.Tests.Application
             var handler = new UpdateTaskHandler(new TestCurrentUser(), userService.Object, repository.Object);
             var request = new UpdateTaskRequest("Task", null, "outsider-id", statusId, DateTime.UtcNow, 1);
 
-            var act = async () => await handler.HandleAsync(columnId, task.Id, request, CancellationToken.None);
+            var act = async () => await handler.HandleAsync(task.BoardId, task.Id, request, CancellationToken.None);
 
             await act.Should()
                 .ThrowAsync<ConflictException>()

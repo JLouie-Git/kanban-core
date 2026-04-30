@@ -245,6 +245,7 @@ namespace KanbanCore.Tests.Infrastructure
             var repo = new TaskRepository(ctx);
 
             var result = await repo.GetBoardForTaskCreateAsync(
+                board.Id,
                 column.Id,
                 MemberId,
                 CancellationToken.None);
@@ -276,6 +277,7 @@ namespace KanbanCore.Tests.Infrastructure
             var repo = new TaskRepository(ctx);
 
             var result = await repo.GetBoardForTaskCreateAsync(
+                board.Id,
                 column.Id,
                 MemberId,
                 CancellationToken.None);
@@ -314,6 +316,7 @@ namespace KanbanCore.Tests.Infrastructure
             var repo = new TaskRepository(ctx);
 
             var ownerTasks = await repo.GetTasksForColumnForUserAsync(
+                board.Id,
                 backlog.Id,
                 OwnerId,
                 CancellationToken.None);
@@ -324,6 +327,7 @@ namespace KanbanCore.Tests.Infrastructure
             ownerTasks.Should().OnlyContain(task => task.ColumnId == backlog.Id);
 
             var memberTasks = await repo.GetTasksForColumnForUserAsync(
+                board.Id,
                 backlog.Id,
                 MemberId,
                 CancellationToken.None);
@@ -331,12 +335,14 @@ namespace KanbanCore.Tests.Infrastructure
             memberTasks!.Select(task => task.Title).Should().Equal("First", "Second", "Third");
 
             var inactiveMemberTasks = await repo.GetTasksForColumnForUserAsync(
+                board.Id,
                 backlog.Id,
                 InactiveMemberId,
                 CancellationToken.None);
             inactiveMemberTasks.Should().BeNull();
 
             var outsiderTasks = await repo.GetTasksForColumnForUserAsync(
+                board.Id,
                 backlog.Id,
                 OutsiderId,
                 CancellationToken.None);

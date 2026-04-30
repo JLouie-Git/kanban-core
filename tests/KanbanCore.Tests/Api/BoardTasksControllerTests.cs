@@ -10,7 +10,7 @@ using Moq;
 
 namespace KanbanCore.Tests.Api
 {
-    public class ColumnTasksControllerTests
+    public class BoardTasksControllerTests
     {
         private const string OwnerId = "owner-user";
 
@@ -33,7 +33,7 @@ namespace KanbanCore.Tests.Api
             var currentUser = new Mock<ICurrentUser>();
 
             currentUser.Setup(x => x.UserId).Returns(OwnerId);
-            taskRepository.Setup(x => x.GetTaskForUpdateAsync(sourceColumn.Id, task.Id, OwnerId, It.IsAny<CancellationToken>()))
+            taskRepository.Setup(x => x.GetTaskForUpdateAsync(board.Id, task.Id, OwnerId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(task);
             columnRepository.Setup(x => x.ColumnExistsForBoardAsync(board.Id, targetColumn.Id, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(true);
@@ -41,10 +41,10 @@ namespace KanbanCore.Tests.Api
                 .Returns(Task.CompletedTask);
 
             var handler = new UpdateTaskPositionHandler(currentUser.Object, columnRepository.Object, taskRepository.Object);
-            var controller = new ColumnTasksController();
+            var controller = new BoardTasksController();
 
             var result = await controller.UpdatePosition(
-                sourceColumn.Id,
+                board.Id,
                 task.Id,
                 handler,
                 new UpdateTaskPositionRequest(targetColumn.Id, 2, version),
@@ -57,7 +57,7 @@ namespace KanbanCore.Tests.Api
         [Fact]
         public void Controller_ShouldRequireAuthorization()
         {
-            var attributes = typeof(ColumnTasksController).GetCustomAttributes(typeof(AuthorizeAttribute), true);
+            var attributes = typeof(BoardTasksController).GetCustomAttributes(typeof(AuthorizeAttribute), true);
 
             attributes.Should().NotBeEmpty();
         }
@@ -65,18 +65,18 @@ namespace KanbanCore.Tests.Api
         [Fact]
         public void Controller_ShouldUseExpectedRoute()
         {
-            var route = typeof(ColumnTasksController)
+            var route = typeof(BoardTasksController)
                 .GetCustomAttributes(typeof(RouteAttribute), true)
                 .Cast<RouteAttribute>()
                 .Single();
 
-            route.Template.Should().Be("api/columns/{columnId:guid}/tasks");
+            route.Template.Should().Be("api/boards/{boardId:guid}/tasks");
         }
 
         [Fact]
         public void UpdatePosition_ShouldUseTaskPositionRoute()
         {
-            var method = typeof(ColumnTasksController).GetMethod(nameof(ColumnTasksController.UpdatePosition));
+            var method = typeof(BoardTasksController).GetMethod(nameof(BoardTasksController.UpdatePosition));
 
             var route = method!.GetCustomAttributes(typeof(HttpPatchAttribute), true)
                 .Cast<HttpPatchAttribute>()

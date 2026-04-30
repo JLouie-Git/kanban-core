@@ -24,11 +24,11 @@ namespace KanbanCore.Application.Features.Tasks.Create
         }
 
         public async Task<CreateTaskResponse> HandleAsync(
-            Guid columnId,
+            Guid boardId,
             CreateTaskRequest request,
             CancellationToken ct)
         {
-            ValidateRoute(columnId);
+            ValidateRoute(boardId);
 
             var title = NormalizeTitle(request.Title);
             var description = NormalizeOptionalText(request.Description);
@@ -36,7 +36,8 @@ namespace KanbanCore.Application.Features.Tasks.Create
             var dueDateUtc = NormalizeAndValidateRequest(request);
 
             var board = await _taskRepository.GetBoardForTaskCreateAsync(
-                columnId,
+                boardId,
+                request.ColumnId,
                 _currentUser.UserId,
                 ct);
 
@@ -45,7 +46,7 @@ namespace KanbanCore.Application.Features.Tasks.Create
 
             var task = new TaskItem(
                 board!.Id,
-                columnId,
+                request.ColumnId,
                 request.StatusId,
                 title,
                 request.Order,
@@ -70,10 +71,10 @@ namespace KanbanCore.Application.Features.Tasks.Create
                 task.Version);
         }
 
-        private static void ValidateRoute(Guid columnId)
+        private static void ValidateRoute(Guid boardId)
         {
-            if (columnId == Guid.Empty)
-                throw new ArgumentException("Column ID is required.", nameof(columnId));
+            if (boardId == Guid.Empty)
+                throw new ArgumentException("Board ID is required.", nameof(boardId));
         }
 
         private static string NormalizeTitle(string? title)
@@ -98,6 +99,9 @@ namespace KanbanCore.Application.Features.Tasks.Create
         {
             if (request.Order < 1)
                 throw new ArgumentException("Task order must be greater than or equal to 1.", nameof(request.Order));
+
+            if (request.ColumnId == Guid.Empty)
+                throw new ArgumentException("Column ID is required.", nameof(request.ColumnId));
 
             if (request.StatusId == Guid.Empty)
                 throw new ArgumentException("Status ID is required.", nameof(request.StatusId));

@@ -7,23 +7,25 @@ namespace KanbanCore.Application.Persistence
     public interface ITaskRepository
     {
         Task<Board?> GetBoardForTaskCreateAsync(
+            Guid boardId,
             Guid columnId,
             string userId,
             CancellationToken ct);
 
         Task<TaskDetailsReadModel?> GetDetailsForUserAsync(
-            Guid columnId,
+            Guid boardId,
             Guid taskId,
             string userId,
             CancellationToken ct);
 
         Task<IReadOnlyList<TaskListItemReadModel>?> GetTasksForColumnForUserAsync(
+            Guid boardId,
             Guid columnId,
             string userId,
             CancellationToken ct);
 
         Task<TaskItem?> GetTaskForUpdateAsync(
-            Guid columnId,
+            Guid boardId,
             Guid taskId,
             string userId,
             CancellationToken ct);

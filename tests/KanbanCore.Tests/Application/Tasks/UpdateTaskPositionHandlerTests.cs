@@ -31,14 +31,14 @@ namespace KanbanCore.Tests.Application.Tasks
             var (_, board, sourceColumn, targetColumn, _, task) = CreateBoardWithTask();
             var request = new UpdateTaskPositionRequest(targetColumn.Id, 2, 12);
 
-            _taskRepository.Setup(x => x.GetTaskForUpdateAsync(sourceColumn.Id, task.Id, OwnerId, It.IsAny<CancellationToken>()))
+            _taskRepository.Setup(x => x.GetTaskForUpdateAsync(board.Id, task.Id, OwnerId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(task);
             _columnRepository.Setup(x => x.ColumnExistsForBoardAsync(board.Id, targetColumn.Id, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(true);
             _taskRepository.Setup(x => x.MoveToPositionAsync(task, request.TargetColumnId, request.Order, request.Version, It.IsAny<CancellationToken>()))
                 .Returns(Task.CompletedTask);
 
-            await _handler.HandleAsync(sourceColumn.Id, task.Id, request, CancellationToken.None);
+            await _handler.HandleAsync(board.Id, task.Id, request, CancellationToken.None);
 
             _taskRepository.Verify(x => x.MoveToPositionAsync(task, targetColumn.Id, 2, 12, It.IsAny<CancellationToken>()), Times.Once);
         }
@@ -80,12 +80,12 @@ namespace KanbanCore.Tests.Application.Tasks
             var (_, board, sourceColumn, targetColumn, _, task) = CreateBoardWithTask();
             var request = new UpdateTaskPositionRequest(targetColumn.Id, 1, 1);
 
-            _taskRepository.Setup(x => x.GetTaskForUpdateAsync(sourceColumn.Id, task.Id, OwnerId, It.IsAny<CancellationToken>()))
+            _taskRepository.Setup(x => x.GetTaskForUpdateAsync(board.Id, task.Id, OwnerId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(task);
             _columnRepository.Setup(x => x.ColumnExistsForBoardAsync(board.Id, targetColumn.Id, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(false);
 
-            var act = async () => await _handler.HandleAsync(sourceColumn.Id, task.Id, request, CancellationToken.None);
+            var act = async () => await _handler.HandleAsync(board.Id, task.Id, request, CancellationToken.None);
 
             await act.Should().ThrowAsync<NotFoundException>()
                 .WithMessage("*Column not found*");
@@ -99,10 +99,10 @@ namespace KanbanCore.Tests.Application.Tasks
             project.Deactivate();
             var request = new UpdateTaskPositionRequest(targetColumn.Id, 1, 1);
 
-            _taskRepository.Setup(x => x.GetTaskForUpdateAsync(sourceColumn.Id, task.Id, OwnerId, It.IsAny<CancellationToken>()))
+            _taskRepository.Setup(x => x.GetTaskForUpdateAsync(task.BoardId, task.Id, OwnerId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(task);
 
-            var act = async () => await _handler.HandleAsync(sourceColumn.Id, task.Id, request, CancellationToken.None);
+            var act = async () => await _handler.HandleAsync(task.BoardId, task.Id, request, CancellationToken.None);
 
             await act.Should().ThrowAsync<ConflictException>()
                 .WithMessage("*Project is inactive*");
@@ -115,14 +115,14 @@ namespace KanbanCore.Tests.Application.Tasks
             var (_, board, sourceColumn, targetColumn, _, task) = CreateBoardWithTask();
             var request = new UpdateTaskPositionRequest(targetColumn.Id, 2, 12);
 
-            _taskRepository.Setup(x => x.GetTaskForUpdateAsync(sourceColumn.Id, task.Id, OwnerId, It.IsAny<CancellationToken>()))
+            _taskRepository.Setup(x => x.GetTaskForUpdateAsync(board.Id, task.Id, OwnerId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(task);
             _columnRepository.Setup(x => x.ColumnExistsForBoardAsync(board.Id, targetColumn.Id, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(true);
             _taskRepository.Setup(x => x.MoveToPositionAsync(task, request.TargetColumnId, request.Order, request.Version, It.IsAny<CancellationToken>()))
                 .ThrowsAsync(new ConcurrencyException("Task was modified by another user."));
 
-            var act = async () => await _handler.HandleAsync(sourceColumn.Id, task.Id, request, CancellationToken.None);
+            var act = async () => await _handler.HandleAsync(board.Id, task.Id, request, CancellationToken.None);
 
             await act.Should().ThrowAsync<ConcurrencyException>()
                 .WithMessage("*modified by another user*");

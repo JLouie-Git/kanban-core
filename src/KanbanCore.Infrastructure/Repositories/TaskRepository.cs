@@ -21,6 +21,7 @@ namespace KanbanCore.Infrastructure.Repositories
         }
 
         public async Task<Board?> GetBoardForTaskCreateAsync(
+            Guid boardId,
             Guid columnId,
             string userId,
             CancellationToken ct)
@@ -33,6 +34,7 @@ namespace KanbanCore.Infrastructure.Repositories
                 .Include(b => b.Statuses)
                 .Include(b => b.TaskItems)
                 .Where(b =>
+                    b.Id == boardId &&
                     b.Columns.Any(c => c.Id == columnId) &&
                     (b.Project.OwnerUserId == userId ||
                         b.Project.Members.Any(m => m.UserId == userId && m.IsActive)))
@@ -40,7 +42,7 @@ namespace KanbanCore.Infrastructure.Repositories
         }
 
         public async Task<TaskDetailsReadModel?> GetDetailsForUserAsync(
-            Guid columnId,
+            Guid boardId,
             Guid taskId,
             string userId,
             CancellationToken ct)
@@ -49,7 +51,7 @@ namespace KanbanCore.Infrastructure.Repositories
                 .AsNoTracking()
                 .Where(t =>
                     t.Id == taskId &&
-                    t.ColumnId == columnId &&
+                    t.BoardId == boardId &&
                     (t.Board.Project.OwnerUserId == userId ||
                         t.Board.Project.Members.Any(m => m.UserId == userId && m.IsActive)))
                 .Select(t => new TaskDetailsReadModel(
@@ -69,6 +71,7 @@ namespace KanbanCore.Infrastructure.Repositories
         }
 
         public async Task<IReadOnlyList<TaskListItemReadModel>?> GetTasksForColumnForUserAsync(
+            Guid boardId,
             Guid columnId,
             string userId,
             CancellationToken ct)
@@ -77,6 +80,7 @@ namespace KanbanCore.Infrastructure.Repositories
                 .AsNoTracking()
                 .Where(c =>
                     c.Id == columnId &&
+                    c.BoardId == boardId &&
                     (c.Board.Project.OwnerUserId == userId ||
                         c.Board.Project.Members.Any(m => m.UserId == userId && m.IsActive)))
                 .Select(c => c.TaskItems
@@ -96,7 +100,7 @@ namespace KanbanCore.Infrastructure.Repositories
         }
 
         public async Task<TaskItem?> GetTaskForUpdateAsync(
-            Guid columnId,
+            Guid boardId,
             Guid taskId,
             string userId,
             CancellationToken ct)
@@ -106,7 +110,7 @@ namespace KanbanCore.Infrastructure.Repositories
                     .ThenInclude(b => b.Project)
                 .Where(t =>
                     t.Id == taskId &&
-                    t.ColumnId == columnId &&
+                    t.BoardId == boardId &&
                     (t.Board.Project.OwnerUserId == userId ||
                         t.Board.Project.Members.Any(m => m.UserId == userId && m.IsActive)))
                 .FirstOrDefaultAsync(ct);

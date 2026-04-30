@@ -9,63 +9,64 @@ using Microsoft.AspNetCore.Mvc;
 namespace KanbanCore.Api.Controllers
 {
     [ApiController]
-    [Route("api/columns/{columnId:guid}/tasks")]
+    [Route("api/boards/{boardId:guid}/tasks")]
     [Authorize]
-    public sealed class ColumnTasksController : ControllerBase
+    public sealed class BoardTasksController : ControllerBase
     {
         [HttpPost]
         public async Task<ActionResult<CreateTaskResponse>> Create(
-            [FromRoute] Guid columnId,
+            [FromRoute] Guid boardId,
             [FromServices] CreateTaskHandler handler,
             [FromBody] CreateTaskRequest request,
             CancellationToken ct)
         {
-            var result = await handler.HandleAsync(columnId, request, ct);
+            var result = await handler.HandleAsync(boardId, request, ct);
             return Ok(result);
         }
 
         [HttpGet]
         public async Task<ActionResult<IReadOnlyList<GetTaskListItemResponse>>> GetList(
-            [FromRoute] Guid columnId,
+            [FromRoute] Guid boardId,
+            [FromQuery] Guid columnId,
             [FromServices] GetTasksHandler handler,
             CancellationToken ct)
         {
-            var result = await handler.HandleAsync(columnId, ct);
+            var result = await handler.HandleAsync(boardId, columnId, ct);
             return Ok(result);
         }
 
         [HttpGet("{taskId:guid}")]
         public async Task<ActionResult<GetTaskDetailsResponse>> GetDetails(
-            [FromRoute] Guid columnId,
+            [FromRoute] Guid boardId,
             [FromRoute] Guid taskId,
             [FromServices] GetTaskDetailsHandler handler,
             CancellationToken ct)
         {
-            var result = await handler.HandleAsync(columnId, taskId, ct);
+            var result = await handler.HandleAsync(boardId, taskId, ct);
             return Ok(result);
         }
 
         [HttpPut("{taskId:guid}")]
         public async Task<ActionResult> Update(
-            [FromRoute] Guid columnId,
+            [FromRoute] Guid boardId,
             [FromRoute] Guid taskId,
             [FromServices] UpdateTaskHandler handler,
             [FromBody] UpdateTaskRequest request,
             CancellationToken ct)
         {
-            await handler.HandleAsync(columnId, taskId, request, ct);
+            await handler.HandleAsync(boardId, taskId, request, ct);
             return NoContent();
         }
 
         [HttpPatch("{taskId:guid}/position")]
         public async Task<ActionResult> UpdatePosition(
-            [FromRoute] Guid columnId,
+            [FromRoute] Guid boardId,
             [FromRoute] Guid taskId,
             [FromServices] UpdateTaskPositionHandler handler,
             [FromBody] UpdateTaskPositionRequest request,
             CancellationToken ct)
         {
-            await handler.HandleAsync(columnId, taskId, request, ct);
+            await handler.HandleAsync(boardId, taskId, request, ct);
             return NoContent();
         }
     }
