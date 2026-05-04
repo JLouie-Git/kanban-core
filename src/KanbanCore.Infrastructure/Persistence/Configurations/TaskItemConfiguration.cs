@@ -73,7 +73,8 @@ namespace KanbanCore.Infrastructure.Persistence.Configurations
             b.HasIndex(t => new { t.BoardId, t.NormalizedTitle })
                 .IsUnique();
 
-            b.HasIndex(t => new { t.ColumnId, t.Order });
+            b.HasIndex(t => new { t.ColumnId, t.Order })
+                .IsUnique();
         }
     }
 }

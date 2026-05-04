@@ -311,7 +311,8 @@ namespace KanbanCore.Infrastructure.Persistence.Migrations.KanbanDb
 
                     b.HasIndex("BoardId", "StatusId");
 
-                    b.HasIndex("ColumnId", "Order");
+                    b.HasIndex("ColumnId", "Order")
+                        .IsUnique();
 
                     b.ToTable("Tasks", (string)null);
                 });
