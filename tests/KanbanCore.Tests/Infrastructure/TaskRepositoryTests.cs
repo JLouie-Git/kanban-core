@@ -225,6 +225,53 @@ namespace KanbanCore.Tests.Infrastructure
         }
 
         [Fact]
+        public async Task DeleteAndCompactAsync_ShouldHardDeleteTask_AndCompactRemainingColumnOrders()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            var project = new Project("Project", "Description", OwnerId);
+            var board = new Board(project.Id, "Board");
+            var backlog = new Column(board.Id, "Backlog", 1);
+            var doing = new Column(board.Id, "Doing", 2);
+            var status = new Status(board.Id, "Open");
+            var first = new TaskItem(board.Id, backlog.Id, status.Id, "First", 1, DateTime.UtcNow.AddDays(1));
+            var deleted = new TaskItem(board.Id, backlog.Id, status.Id, "Deleted", 2, DateTime.UtcNow.AddDays(2));
+            var third = new TaskItem(board.Id, backlog.Id, status.Id, "Third", 3, DateTime.UtcNow.AddDays(3));
+            var otherColumn = new TaskItem(board.Id, doing.Id, status.Id, "Other Column", 1, DateTime.UtcNow.AddDays(1));
+
+            ctx.Projects.Add(project);
+            ctx.Boards.Add(board);
+            ctx.Columns.AddRange(backlog, doing);
+            ctx.Statuses.Add(status);
+            ctx.TaskItems.AddRange(first, deleted, third, otherColumn);
+            await ctx.SaveChangesAsync();
+
+            var repo = new TaskRepository(ctx);
+
+            await repo.DeleteAndCompactAsync(deleted, deleted.Version, CancellationToken.None);
+
+            var deletedExists = await ctx.TaskItems.AnyAsync(task => task.Id == deleted.Id);
+            deletedExists.Should().BeFalse();
+
+            var backlogTasks = await ctx.TaskItems
+                .Where(task => task.ColumnId == backlog.Id)
+                .OrderBy(task => task.Order)
+                .Select(task => new { task.Title, task.Order })
+                .ToListAsync();
+            var doingTasks = await ctx.TaskItems
+                .Where(task => task.ColumnId == doing.Id)
+                .OrderBy(task => task.Order)
+                .Select(task => new { task.Title, task.Order })
+                .ToListAsync();
+
+            backlogTasks.Select(task => task.Title).Should().Equal("First", "Third");
+            backlogTasks.Select(task => task.Order).Should().Equal(1, 2);
+            doingTasks.Select(task => task.Title).Should().Equal("Other Column");
+            doingTasks.Select(task => task.Order).Should().Equal(1);
+        }
+
+        [Fact]
         public async Task GetBoardForTaskCreateAsync_ShouldReturnBoard_ForActiveMember()
         {
             var options = NewInMemoryOptions();
@@ -444,6 +491,41 @@ namespace KanbanCore.Tests.Infrastructure
                 persistedTask,
                 column.Id,
                 1,
+                persistedTask.Version,
+                CancellationToken.None);
+
+            await act.Should()
+                .ThrowAsync<ConcurrencyException>()
+                .WithMessage("Task order was modified by another user.");
+        }
+
+        [Fact]
+        public async Task DeleteAndCompactAsync_ThrowsConcurrencyException_ForSerializationFailure()
+        {
+            var options = NewInMemoryOptions();
+
+            var project = new Project("Project", "Description", OwnerId);
+            var board = new Board(project.Id, "Board");
+            var column = new Column(board.Id, "Backlog", 1);
+            var status = new Status(board.Id, "Open");
+            var task = new TaskItem(board.Id, column.Id, status.Id, "Task", 1, DateTime.UtcNow.AddDays(1));
+
+            await using (var seedCtx = new KanbanDbContext(options))
+            {
+                seedCtx.Projects.Add(project);
+                seedCtx.Boards.Add(board);
+                seedCtx.Columns.Add(column);
+                seedCtx.Statuses.Add(status);
+                seedCtx.TaskItems.Add(task);
+                await seedCtx.SaveChangesAsync();
+            }
+
+            await using var ctx = new SerializationFailureThrowingKanbanDbContext(options);
+            var repo = new TaskRepository(ctx);
+            var persistedTask = await ctx.TaskItems.SingleAsync(t => t.Id == task.Id);
+
+            var act = async () => await repo.DeleteAndCompactAsync(
+                persistedTask,
                 persistedTask.Version,
                 CancellationToken.None);
 

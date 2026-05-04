@@ -537,5 +537,128 @@ namespace KanbanCore.IntegrationTests.Api
 
             duplicate.Id.Should().NotBeEmpty();
         }
+
+        [Fact]
+        public async Task DeleteTaskEndpoint_ShouldDeleteCompactOrdersAuthorizeAndHandleConcurrency()
+        {
+            await using var factory = new KanbanApiFactory(ConnectionString);
+            using var ownerClient = CreateClient(factory);
+            using var memberClient = CreateClient(factory);
+            using var outsiderClient = CreateClient(factory);
+
+            var owner = await RegisterAsync(ownerClient);
+            Authenticate(ownerClient, owner.Token);
+
+            var member = await RegisterAsync(memberClient);
+            Authenticate(memberClient, member.Token);
+
+            var outsider = await RegisterAsync(outsiderClient);
+            Authenticate(outsiderClient, outsider.Token);
+
+            var project = await PostJsonAsync<CreateProjectResponse>(
+                ownerClient,
+                "/api/projects",
+                new CreateProjectRequest("Project", "Integration project"));
+
+            var board = await PostJsonAsync<CreateBoardResponse>(
+                ownerClient,
+                $"/api/projects/{project.Id}/boards",
+                new CreateBoardRequest("Workflow Board", "Board for tasks", null, null));
+
+            var addMember = await ownerClient.PostAsJsonAsync(
+                $"/api/projects/{project.Id}/members",
+                new AddProjectMemberRequest(member.UserId));
+            addMember.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+            var backlog = await PostJsonAsync<CreateColumnResponse>(
+                ownerClient,
+                $"/api/boards/{board.Id}/columns",
+                new CreateColumnRequest("Backlog"));
+
+            var doing = await PostJsonAsync<CreateColumnResponse>(
+                ownerClient,
+                $"/api/boards/{board.Id}/columns",
+                new CreateColumnRequest("Doing"));
+
+            var open = await PostJsonAsync<CreateStatusResponse>(
+                ownerClient,
+                $"/api/boards/{board.Id}/statuses",
+                new CreateStatusRequest("Open"));
+
+            var dueDate = new DateTime(2026, 05, 01, 9, 30, 0, DateTimeKind.Utc);
+            var first = await PostJsonAsync<CreateTaskResponse>(
+                ownerClient,
+                $"/api/boards/{board.Id}/tasks",
+                new CreateTaskRequest(backlog.Id, "First", null, null, 1, open.Id, dueDate));
+
+            var deleted = await PostJsonAsync<CreateTaskResponse>(
+                ownerClient,
+                $"/api/boards/{board.Id}/tasks",
+                new CreateTaskRequest(backlog.Id, "Deleted", null, null, 2, open.Id, dueDate.AddDays(1)));
+
+            var third = await PostJsonAsync<CreateTaskResponse>(
+                ownerClient,
+                $"/api/boards/{board.Id}/tasks",
+                new CreateTaskRequest(backlog.Id, "Third", null, null, 3, open.Id, dueDate.AddDays(2)));
+
+            await PostJsonAsync<CreateTaskResponse>(
+                ownerClient,
+                $"/api/boards/{board.Id}/tasks",
+                new CreateTaskRequest(doing.Id, "Other Column", null, null, 1, open.Id, dueDate));
+
+            var outsiderResponse = await outsiderClient.DeleteAsync(
+                $"/api/boards/{board.Id}/tasks/{deleted.Id}?version={deleted.Version}");
+            outsiderResponse.StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+            var deleteResponse = await memberClient.DeleteAsync(
+                $"/api/boards/{board.Id}/tasks/{deleted.Id}?version={deleted.Version}");
+            deleteResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+            var missingDeletedTaskResponse = await ownerClient.GetAsync(
+                $"/api/boards/{board.Id}/tasks/{deleted.Id}");
+            missingDeletedTaskResponse.StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+            var missingVersionResponse = await ownerClient.DeleteAsync(
+                $"/api/boards/{board.Id}/tasks/{third.Id}");
+            missingVersionResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+            var staleCandidate = await PostJsonAsync<CreateTaskResponse>(
+                ownerClient,
+                $"/api/boards/{board.Id}/tasks",
+                new CreateTaskRequest(backlog.Id, "Stale Candidate", null, null, 3, open.Id, dueDate.AddDays(3)));
+
+            var updateResponse = await ownerClient.PutAsJsonAsync(
+                $"/api/boards/{board.Id}/tasks/{staleCandidate.Id}",
+                new UpdateTaskRequest("Updated Stale Candidate", null, null, open.Id, dueDate.AddDays(4), staleCandidate.Version));
+            updateResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+            var staleVersionResponse = await ownerClient.DeleteAsync(
+                $"/api/boards/{board.Id}/tasks/{staleCandidate.Id}?version={staleCandidate.Version}");
+            staleVersionResponse.StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+            await using var verifyDb = CreateKanbanDbContext();
+            var deletedExists = await verifyDb.TaskItems
+                .AsNoTracking()
+                .AnyAsync(task => task.Id == deleted.Id);
+            deletedExists.Should().BeFalse();
+
+            var backlogTasks = await verifyDb.TaskItems
+                .AsNoTracking()
+                .Where(task => task.ColumnId == backlog.Id)
+                .OrderBy(task => task.Order)
+                .Select(task => new { task.Id, task.Title, task.Order })
+                .ToListAsync();
+
+            backlogTasks.Select(task => task.Id).Should().Equal(first.Id, third.Id, staleCandidate.Id);
+            backlogTasks.Select(task => task.Order).Should().Equal(1, 2, 3);
+
+            var otherColumnOrders = await verifyDb.TaskItems
+                .AsNoTracking()
+                .Where(task => task.ColumnId == doing.Id)
+                .OrderBy(task => task.Order)
+                .Select(task => task.Order)
+                .ToListAsync();
+            otherColumnOrders.Should().Equal(1);
+        }
     }
 }

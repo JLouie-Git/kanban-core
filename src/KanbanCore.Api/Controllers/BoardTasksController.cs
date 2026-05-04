@@ -1,4 +1,5 @@
 using KanbanCore.Application.Features.Tasks.Create;
+using KanbanCore.Application.Features.Tasks.Delete;
 using KanbanCore.Application.Features.Tasks.GetDetails;
 using KanbanCore.Application.Features.Tasks.GetList;
 using KanbanCore.Application.Features.Tasks.Position;
@@ -55,6 +56,21 @@ namespace KanbanCore.Api.Controllers
             CancellationToken ct)
         {
             await handler.HandleAsync(boardId, taskId, request, ct);
+            return NoContent();
+        }
+
+        [HttpDelete("{taskId:guid}")]
+        public async Task<ActionResult> Delete(
+            [FromRoute] Guid boardId,
+            [FromRoute] Guid taskId,
+            [FromQuery] uint? version,
+            [FromServices] DeleteTaskHandler handler,
+            CancellationToken ct)
+        {
+            if (version is null)
+                throw new ArgumentException("Version is required.", nameof(version));
+
+            await handler.HandleAsync(boardId, taskId, version.Value, ct);
             return NoContent();
         }
 

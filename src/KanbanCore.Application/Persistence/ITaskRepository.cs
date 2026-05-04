@@ -55,6 +55,11 @@ namespace KanbanCore.Application.Persistence
             uint version,
             CancellationToken ct);
 
+        Task DeleteAndCompactAsync(
+            TaskItem task,
+            uint version,
+            CancellationToken ct);
+
         void SetOriginalXmin(TaskItem task, uint version);
 
         Task SaveChangesAsync(CancellationToken ct);

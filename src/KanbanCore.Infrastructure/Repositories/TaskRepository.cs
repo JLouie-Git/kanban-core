@@ -221,6 +221,42 @@ namespace KanbanCore.Infrastructure.Repositories
             }
         }
 
+        public async Task DeleteAndCompactAsync(
+            TaskItem task,
+            uint version,
+            CancellationToken ct)
+        {
+            await using var transaction = _kanbanDbContext.Database.IsRelational()
+                ? await _kanbanDbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct)
+                : null;
+
+            SetOriginalXmin(task, version);
+
+            var boardId = task.BoardId;
+            var columnId = task.ColumnId;
+            var deletedOrder = task.Order;
+
+            _kanbanDbContext.TaskItems.Remove(task);
+            await SaveChangesAsync(ct);
+
+            var remainingTasks = await _kanbanDbContext.TaskItems
+                .Where(existingTask =>
+                    existingTask.BoardId == boardId &&
+                    existingTask.ColumnId == columnId &&
+                    existingTask.Order > deletedOrder)
+                .OrderBy(existingTask => existingTask.Order)
+                .ThenBy(existingTask => existingTask.Id)
+                .ToListAsync(ct);
+
+            foreach (var remainingTask in remainingTasks)
+                remainingTask.SetOrder(remainingTask.Order - 1);
+
+            await SaveChangesAsync(ct);
+
+            if (transaction is not null)
+                await transaction.CommitAsync(ct);
+        }
+
         public void SetOriginalXmin(TaskItem task, uint version)
         {
             _kanbanDbContext.Entry(task)
