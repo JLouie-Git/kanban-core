@@ -1,6 +1,7 @@
 using FluentAssertions;
 using KanbanCore.Api.Controllers;
 using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Features.Tasks.Delete;
 using KanbanCore.Application.Features.Tasks.Position;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
@@ -55,6 +56,42 @@ namespace KanbanCore.Tests.Api
         }
 
         [Fact]
+        public async Task Delete_ShouldReturnNoContent_WhenHandlerDeletesTask()
+        {
+            var project = new Project("Project", "Description", OwnerId);
+            var board = new Board(project.Id, "Board");
+            var column = new Column(board.Id, "Backlog", 1);
+            var status = new Status(board.Id, "Open");
+            var task = new TaskItem(board.Id, column.Id, status.Id, "Task", 1, DateTime.UtcNow.AddDays(1));
+            const uint version = 5;
+
+            typeof(Board).GetProperty(nameof(Board.Project))!.SetValue(board, project);
+            typeof(TaskItem).GetProperty(nameof(TaskItem.Board))!.SetValue(task, board);
+
+            var taskRepository = new Mock<ITaskRepository>();
+            var currentUser = new Mock<ICurrentUser>();
+
+            currentUser.Setup(x => x.UserId).Returns(OwnerId);
+            taskRepository.Setup(x => x.GetTaskForUpdateAsync(board.Id, task.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(task);
+            taskRepository.Setup(x => x.DeleteAndCompactAsync(task, version, It.IsAny<CancellationToken>()))
+                .Returns(Task.CompletedTask);
+
+            var handler = new DeleteTaskHandler(currentUser.Object, taskRepository.Object);
+            var controller = new BoardTasksController();
+
+            var result = await controller.Delete(
+                board.Id,
+                task.Id,
+                version,
+                handler,
+                CancellationToken.None);
+
+            result.Should().BeOfType<NoContentResult>();
+            taskRepository.Verify(x => x.DeleteAndCompactAsync(task, version, It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Fact]
         public void Controller_ShouldRequireAuthorization()
         {
             var attributes = typeof(BoardTasksController).GetCustomAttributes(typeof(AuthorizeAttribute), true);
@@ -83,6 +120,18 @@ namespace KanbanCore.Tests.Api
                 .Single();
 
             route.Template.Should().Be("{taskId:guid}/position");
+        }
+
+        [Fact]
+        public void Delete_ShouldUseTaskRoute()
+        {
+            var method = typeof(BoardTasksController).GetMethod(nameof(BoardTasksController.Delete));
+
+            var route = method!.GetCustomAttributes(typeof(HttpDeleteAttribute), true)
+                .Cast<HttpDeleteAttribute>()
+                .Single();
+
+            route.Template.Should().Be("{taskId:guid}");
         }
     }
 }

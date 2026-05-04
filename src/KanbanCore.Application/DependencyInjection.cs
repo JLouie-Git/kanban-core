@@ -41,6 +41,7 @@ using KanbanCore.Application.Features.Admin.Projects.Reactivate;
 using KanbanCore.Application.Features.Statuses.GetList;
 using KanbanCore.Application.Features.Statuses.Update;
 using KanbanCore.Application.Features.Tasks.Create;
+using KanbanCore.Application.Features.Tasks.Delete;
 using KanbanCore.Application.Features.Tasks.GetDetails;
 using KanbanCore.Application.Features.Tasks.GetList;
 using KanbanCore.Application.Features.Tasks.Position;
@@ -83,6 +84,7 @@ namespace KanbanCore.Application
 
             // Tasks
             services.AddScoped<CreateTaskHandler>();
+            services.AddScoped<DeleteTaskHandler>();
             services.AddScoped<GetTaskDetailsHandler>();
             services.AddScoped<GetTasksHandler>();
             services.AddScoped<UpdateTaskPositionHandler>();
