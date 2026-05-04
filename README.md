@@ -301,7 +301,3 @@ Profile and auth routes:
 
 - `auth`
 - `me`
-
-## Notes For Existing Databases
-
-The task order unique index requires existing task data to have no duplicate `(ColumnId, Order)` values. If a shared database already contains duplicate task orders, clean or compact those rows before applying the migration that creates `IX_Tasks_ColumnId_Order` as unique.
