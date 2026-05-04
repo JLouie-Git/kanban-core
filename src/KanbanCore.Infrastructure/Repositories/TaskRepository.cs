@@ -171,8 +171,13 @@ namespace KanbanCore.Infrastructure.Repositories
 
                 var targetOrder = Math.Min(task.Order, columnTasks.Count + 1);
 
-                foreach (var existingTask in columnTasks.Where(existingTask => existingTask.Order >= targetOrder).OrderByDescending(existingTask => existingTask.Order))
+                foreach (var existingTask in columnTasks
+                    .Where(existingTask => existingTask.Order >= targetOrder)
+                    .OrderByDescending(existingTask => existingTask.Order))
+                {
                     existingTask.SetOrder(existingTask.Order + 1);
+                    await SaveChangesAsync(ct);
+                }
 
                 task.SetOrder(targetOrder);
 
@@ -251,7 +256,10 @@ namespace KanbanCore.Infrastructure.Repositories
                     .ToListAsync(ct);
 
                 foreach (var remainingTask in remainingTasks)
+                {
                     remainingTask.SetOrder(remainingTask.Order - 1);
+                    await SaveChangesAsync(ct);
+                }
 
                 await SaveChangesAsync(ct);
 
@@ -334,24 +342,32 @@ namespace KanbanCore.Infrastructure.Repositories
             if (targetOrder == originalOrder)
                 return;
 
+            await TemporarilyClearTaskOrderAsync(task, ct);
+
             if (targetOrder < originalOrder)
             {
-                foreach (var shiftedTask in columnTasks.Where(existingTask =>
-                    existingTask.Id != task.Id &&
-                    existingTask.Order >= targetOrder &&
-                    existingTask.Order < originalOrder))
+                foreach (var shiftedTask in columnTasks
+                    .Where(existingTask =>
+                        existingTask.Id != task.Id &&
+                        existingTask.Order >= targetOrder &&
+                        existingTask.Order < originalOrder)
+                    .OrderByDescending(existingTask => existingTask.Order))
                 {
                     shiftedTask.SetOrder(shiftedTask.Order + 1);
+                    await SaveChangesAsync(ct);
                 }
             }
             else
             {
-                foreach (var shiftedTask in columnTasks.Where(existingTask =>
-                    existingTask.Id != task.Id &&
-                    existingTask.Order > originalOrder &&
-                    existingTask.Order <= targetOrder))
+                foreach (var shiftedTask in columnTasks
+                    .Where(existingTask =>
+                        existingTask.Id != task.Id &&
+                        existingTask.Order > originalOrder &&
+                        existingTask.Order <= targetOrder)
+                    .OrderBy(existingTask => existingTask.Order))
                 {
                     shiftedTask.SetOrder(shiftedTask.Order - 1);
+                    await SaveChangesAsync(ct);
                 }
             }
 
@@ -364,6 +380,8 @@ namespace KanbanCore.Infrastructure.Repositories
             int order,
             CancellationToken ct)
         {
+            await TemporarilyClearTaskOrderAsync(task, ct);
+
             var oldColumnTasks = await _kanbanDbContext.TaskItems
                 .Where(existingTask =>
                     existingTask.BoardId == task.BoardId &&
@@ -374,7 +392,10 @@ namespace KanbanCore.Infrastructure.Repositories
                 .ToListAsync(ct);
 
             for (var index = 0; index < oldColumnTasks.Count; index++)
+            {
                 oldColumnTasks[index].SetOrder(index + 1);
+                await SaveChangesAsync(ct);
+            }
 
             var newColumnTasks = await _kanbanDbContext.TaskItems
                 .Where(existingTask =>
@@ -387,13 +408,22 @@ namespace KanbanCore.Infrastructure.Repositories
             var targetOrder = Math.Min(order, newColumnTasks.Count + 1);
             var insertionIndex = targetOrder - 1;
 
-            for (var index = 0; index < newColumnTasks.Count; index++)
+            for (var index = newColumnTasks.Count - 1; index >= insertionIndex; index--)
             {
-                var newOrder = index >= insertionIndex ? index + 2 : index + 1;
-                newColumnTasks[index].SetOrder(newOrder);
+                newColumnTasks[index].SetOrder(index + 2);
+                await SaveChangesAsync(ct);
             }
 
             task.Move(targetColumnId, task.StatusId, targetOrder);
+        }
+
+        private async Task TemporarilyClearTaskOrderAsync(TaskItem task, CancellationToken ct)
+        {
+            _kanbanDbContext.Entry(task)
+                .Property(t => t.Order)
+                .CurrentValue = 0;
+
+            await SaveChangesAsync(ct);
         }
 
         private static bool IsSerializationFailure(Exception? ex)
