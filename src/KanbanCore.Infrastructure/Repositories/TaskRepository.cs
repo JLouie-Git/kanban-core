@@ -226,35 +226,43 @@ namespace KanbanCore.Infrastructure.Repositories
             uint version,
             CancellationToken ct)
         {
-            await using var transaction = _kanbanDbContext.Database.IsRelational()
-                ? await _kanbanDbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct)
-                : null;
+            try
+            {
+                await using var transaction = _kanbanDbContext.Database.IsRelational()
+                    ? await _kanbanDbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct)
+                    : null;
 
-            SetOriginalXmin(task, version);
+                SetOriginalXmin(task, version);
 
-            var boardId = task.BoardId;
-            var columnId = task.ColumnId;
-            var deletedOrder = task.Order;
+                var boardId = task.BoardId;
+                var columnId = task.ColumnId;
+                var deletedOrder = task.Order;
 
-            _kanbanDbContext.TaskItems.Remove(task);
-            await SaveChangesAsync(ct);
+                _kanbanDbContext.TaskItems.Remove(task);
+                await SaveChangesAsync(ct);
 
-            var remainingTasks = await _kanbanDbContext.TaskItems
-                .Where(existingTask =>
-                    existingTask.BoardId == boardId &&
-                    existingTask.ColumnId == columnId &&
-                    existingTask.Order > deletedOrder)
-                .OrderBy(existingTask => existingTask.Order)
-                .ThenBy(existingTask => existingTask.Id)
-                .ToListAsync(ct);
+                var remainingTasks = await _kanbanDbContext.TaskItems
+                    .Where(existingTask =>
+                        existingTask.BoardId == boardId &&
+                        existingTask.ColumnId == columnId &&
+                        existingTask.Order > deletedOrder)
+                    .OrderBy(existingTask => existingTask.Order)
+                    .ThenBy(existingTask => existingTask.Id)
+                    .ToListAsync(ct);
 
-            foreach (var remainingTask in remainingTasks)
-                remainingTask.SetOrder(remainingTask.Order - 1);
+                foreach (var remainingTask in remainingTasks)
+                    remainingTask.SetOrder(remainingTask.Order - 1);
 
-            await SaveChangesAsync(ct);
+                await SaveChangesAsync(ct);
 
-            if (transaction is not null)
-                await transaction.CommitAsync(ct);
+                if (transaction is not null)
+                    await transaction.CommitAsync(ct);
+            }
+            catch (PostgresException ex) when (IsSerializationFailure(ex))
+            {
+                DetachChangedTasks();
+                throw new ConcurrencyException("Task order was modified by another user.");
+            }
         }
 
         public void SetOriginalXmin(TaskItem task, uint version)
