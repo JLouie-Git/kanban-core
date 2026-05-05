@@ -25,9 +25,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\src\KanbanCore.Domain\KanbanCore.Domain.csproj" />
-    <ProjectReference Include="..\..\src\KanbanCore.Infrastructure\KanbanCore.Infrastructure.csproj" />
-    <ProjectReference Include="..\..\src\KanbanCore.Api\KanbanCore.Api.csproj" />
+    <ProjectReference Include="..\..\..\src\backend\KanbanCore.Domain\KanbanCore.Domain.csproj" />
+    <ProjectReference Include="..\..\..\src\backend\KanbanCore.Infrastructure\KanbanCore.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\..\src\backend\KanbanCore.Api\KanbanCore.Api.csproj" />
   </ItemGroup>
 
   <ItemGroup>
