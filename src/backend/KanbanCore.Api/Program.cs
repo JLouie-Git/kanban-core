@@ -74,9 +74,12 @@ public partial class Program
 
             options.AddPolicy(CorsPolicyName, policy =>
             {
-                policy.WithOrigins(allowedOrigins)
-                    .AllowAnyHeader()
-                    .AllowAnyMethod();
+                if (allowedOrigins.Length > 0)
+                {
+                    policy.WithOrigins(allowedOrigins)
+                        .AllowAnyHeader()
+                        .AllowAnyMethod();
+                }
             });
         });
 

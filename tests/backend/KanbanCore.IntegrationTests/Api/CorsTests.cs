@@ -35,5 +35,21 @@ namespace KanbanCore.IntegrationTests.Api
                     value.Contains("content-type") &&
                     value.Contains("authorization"));
         }
+
+        [Fact]
+        public async Task PreflightRequest_ShouldNotFailStartup_WhenNoOriginsAreConfigured()
+        {
+            await using var factory = new KanbanApiFactory(ConnectionString, environmentName: "Production");
+            using var client = CreateClient(factory);
+            using var request = new HttpRequestMessage(HttpMethod.Options, "/auth/login");
+
+            request.Headers.Add("Origin", "https://example.test");
+            request.Headers.Add("Access-Control-Request-Method", "POST");
+
+            using var response = await client.SendAsync(request);
+
+            response.StatusCode.Should().NotBe(HttpStatusCode.InternalServerError);
+            response.Headers.Contains("Access-Control-Allow-Origin").Should().BeFalse();
+        }
     }
 }
