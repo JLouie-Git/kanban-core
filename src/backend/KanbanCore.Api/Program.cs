@@ -174,8 +174,8 @@ public partial class Program
             });
         });
 
-        app.UseHttpsRedirection();
         app.UseCors(CorsPolicyName);
+        app.UseHttpsRedirection();
         app.UseAuthentication();
         app.UseAuthorization();
 
