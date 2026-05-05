@@ -93,6 +93,24 @@ dotnet user-secrets set "Jwt:Audience" "<audience>" --project src\KanbanCore.Api
 
 The JWT key must be long enough for HMAC signing. Use a strong random value outside local development.
 
+To enable default admin seeding, set the non-secret flag in `src\KanbanCore.Api\appsettings.Development.json`:
+
+```json
+"Seeding": {
+  "DefaultAdmin": {
+    "Enabled": true
+  }
+}
+```
+
+Store the default admin credentials in user secrets:
+
+```powershell
+dotnet user-secrets set "Seeding:DefaultAdmin:Username" "<admin-username>" --project src\KanbanCore.Api
+dotnet user-secrets set "Seeding:DefaultAdmin:Email" "<admin-email>" --project src\KanbanCore.Api
+dotnet user-secrets set "Seeding:DefaultAdmin:Password" "<strong-admin-password>" --project src\KanbanCore.Api
+```
+
 ### Apply Database Migrations
 
 Apply Identity migrations:

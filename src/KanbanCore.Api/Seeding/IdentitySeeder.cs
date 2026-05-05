@@ -1,4 +1,4 @@
-﻿using KanbanCore.Infrastructure.Identity;
+using KanbanCore.Infrastructure.Identity;
 using KanbanCore.Infrastructure.Identity.Constants;
 using Microsoft.AspNetCore.Identity;
 
@@ -12,10 +12,9 @@ namespace KanbanCore.Api.Seeding
             var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
             var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
 
-            // Roles
             string[] roles = [
-                ApplicationUserRoles.Admin, 
-                ApplicationUserRoles.Manager, 
+                ApplicationUserRoles.Admin,
+                ApplicationUserRoles.Manager,
                 ApplicationUserRoles.User
             ];
 
@@ -25,17 +24,22 @@ namespace KanbanCore.Api.Seeding
                     await roleManager.CreateAsync(new IdentityRole(role));
             }
 
-            // Seeded admin (safe dev default) --- Optional
-            // Subject to change (for later)
-            var adminUsername = "Administrator";
-            var adminEmail = "admin@local.test";
+            var defaultAdminSection = app.Configuration.GetSection("Seeding:DefaultAdmin");
+            if (!defaultAdminSection.GetValue<bool>("Enabled"))
+            {
+                return;
+            }
+
+            var adminUsername = GetRequiredDefaultAdminValue(defaultAdminSection, "Username");
+            var adminEmail = GetRequiredDefaultAdminValue(defaultAdminSection, "Email");
+            var adminPassword = GetRequiredDefaultAdminValue(defaultAdminSection, "Password");
             var adminByEmail = await userManager.FindByEmailAsync(adminEmail);
 
             if (adminByEmail is not null)
             {
-                if (!await userManager.IsInRoleAsync(adminByEmail, "Admin"))
+                if (!await userManager.IsInRoleAsync(adminByEmail, ApplicationUserRoles.Admin))
                 {
-                    var addToRole = await userManager.AddToRoleAsync(adminByEmail, "Admin");
+                    var addToRole = await userManager.AddToRoleAsync(adminByEmail, ApplicationUserRoles.Admin);
                     if (!addToRole.Succeeded)
                     {
                         var msg = string.Join("; ", addToRole.Errors.Select(e => $"{e.Code}:{e.Description}"));
@@ -59,19 +63,30 @@ namespace KanbanCore.Api.Seeding
                 EmailConfirmed = true
             };
 
-            var create = await userManager.CreateAsync(admin, "Admin:12345!");
+            var create = await userManager.CreateAsync(admin, adminPassword);
             if (!create.Succeeded)
             {
                 var msg = string.Join("; ", create.Errors.Select(e => $"{e.Code}:{e.Description}"));
                 throw new InvalidOperationException($"Admin seed failed: {msg}");
             }
 
-            var addRole = await userManager.AddToRoleAsync(admin, "Admin");
+            var addRole = await userManager.AddToRoleAsync(admin, ApplicationUserRoles.Admin);
             if (!addRole.Succeeded)
             {
                 var msg = string.Join("; ", addRole.Errors.Select(e => $"{e.Code}:{e.Description}"));
                 throw new InvalidOperationException($"Admin role seed failed: {msg}");
             }
+        }
+
+        private static string GetRequiredDefaultAdminValue(IConfiguration section, string key)
+        {
+            var value = section[key];
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                throw new InvalidOperationException($"Default admin seeding is enabled, but Seeding:DefaultAdmin:{key} is not configured.");
+            }
+
+            return value;
         }
     }
 }
