@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace KanbanCore.Infrastructure.Persistence.Migrations.IdentityDb
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20260311042121_InitialIdentity")]
-    partial class InitialIdentity
+    [Migration("20260505063448_InitialIdentityRelease")]
+    partial class InitialIdentityRelease
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
