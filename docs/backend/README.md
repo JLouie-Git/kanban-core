@@ -146,7 +146,7 @@ dotnet run --project src\backend\KanbanCore.Api
 Run tests:
 
 ```powershell
-dotnet test tests\backend\KanbanCore.tests\backend\KanbanCore.Tests.csproj
+dotnet test tests\backend\KanbanCore.Tests\KanbanCore.Tests.csproj
 ```
 
 ## Auth Flow
