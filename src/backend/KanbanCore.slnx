@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/backend/">
+    <Project Path="KanbanCore.Api/KanbanCore.Api.csproj" />
+    <Project Path="KanbanCore.Application/KanbanCore.Application.csproj" />
+    <Project Path="KanbanCore.Domain/KanbanCore.Domain.csproj" />
+    <Project Path="KanbanCore.Infrastructure/KanbanCore.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/backend/">
+    <Project Path="../../tests/backend/KanbanCore.IntegrationTests/KanbanCore.IntegrationTests.csproj" Id="5c8f8cab-075c-4999-9afe-7c59dc53a38b" />
+    <Project Path="../../tests/backend/KanbanCore.Tests/KanbanCore.Tests.csproj" Id="c7b8786d-941e-4d1b-ab51-75d4605776b9" />
+  </Folder>
+</Solution>

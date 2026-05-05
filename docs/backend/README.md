@@ -28,6 +28,7 @@ graph LR
 
 ### Projects
 
+- Backend solution: `src/backend/KanbanCore.slnx`
 - `KanbanCore.Api`: controllers, authentication middleware wiring, Swagger, global exception handling, startup seeding.
 - `KanbanCore.Application`: use-case handlers, DTOs, repository abstractions, validation flow, application exceptions.
 - `KanbanCore.Domain`: entities, constants, domain guards, normalized naming, core state changes.
@@ -85,15 +86,15 @@ Host=localhost;Port=5432;Database=<database>;Username=<user>;Password=<password>
 The API requires a connection string and JWT settings before it can start. Use user secrets from the API project:
 
 ```powershell
-dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Host=localhost;Port=5432;Database=<database>;Username=<user>;Password=<password>" --project src\KanbanCore.Api
-dotnet user-secrets set "Jwt:Key" "<long-random-signing-key>" --project src\KanbanCore.Api
-dotnet user-secrets set "Jwt:Issuer" "<issuer>" --project src\KanbanCore.Api
-dotnet user-secrets set "Jwt:Audience" "<audience>" --project src\KanbanCore.Api
+dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Host=localhost;Port=5432;Database=<database>;Username=<user>;Password=<password>" --project src\backend\KanbanCore.Api
+dotnet user-secrets set "Jwt:Key" "<long-random-signing-key>" --project src\backend\KanbanCore.Api
+dotnet user-secrets set "Jwt:Issuer" "<issuer>" --project src\backend\KanbanCore.Api
+dotnet user-secrets set "Jwt:Audience" "<audience>" --project src\backend\KanbanCore.Api
 ```
 
 The JWT key must be long enough for HMAC signing. Use a strong random value outside local development.
 
-To enable default admin seeding, set the non-secret flag in `src\KanbanCore.Api\appsettings.Development.json`:
+To enable default admin seeding, set the non-secret flag in `src\backend\KanbanCore.Api\appsettings.Development.json`:
 
 ```json
 "Seeding": {
@@ -106,9 +107,9 @@ To enable default admin seeding, set the non-secret flag in `src\KanbanCore.Api\
 Store the default admin credentials in user secrets:
 
 ```powershell
-dotnet user-secrets set "Seeding:DefaultAdmin:Username" "<admin-username>" --project src\KanbanCore.Api
-dotnet user-secrets set "Seeding:DefaultAdmin:Email" "<admin-email>" --project src\KanbanCore.Api
-dotnet user-secrets set "Seeding:DefaultAdmin:Password" "<strong-admin-password>" --project src\KanbanCore.Api
+dotnet user-secrets set "Seeding:DefaultAdmin:Username" "<admin-username>" --project src\backend\KanbanCore.Api
+dotnet user-secrets set "Seeding:DefaultAdmin:Email" "<admin-email>" --project src\backend\KanbanCore.Api
+dotnet user-secrets set "Seeding:DefaultAdmin:Password" "<strong-admin-password>" --project src\backend\KanbanCore.Api
 ```
 
 ### Apply Database Migrations
@@ -116,19 +117,19 @@ dotnet user-secrets set "Seeding:DefaultAdmin:Password" "<strong-admin-password>
 Apply Identity migrations:
 
 ```powershell
-dotnet ef database update --context AppDbContext --project src\KanbanCore.Infrastructure --startup-project src\KanbanCore.Api
+dotnet ef database update --context AppDbContext --project src\backend\KanbanCore.Infrastructure --startup-project src\backend\KanbanCore.Api
 ```
 
 Apply Kanban migrations:
 
 ```powershell
-dotnet ef database update --context KanbanDbContext --project src\KanbanCore.Infrastructure --startup-project src\KanbanCore.Api
+dotnet ef database update --context KanbanDbContext --project src\backend\KanbanCore.Infrastructure --startup-project src\backend\KanbanCore.Api
 ```
 
 ## How To Run The API
 
 ```powershell
-dotnet run --project src\KanbanCore.Api
+dotnet run --project src\backend\KanbanCore.Api
 ```
 
 In development, Swagger UI is enabled. The console output will show the local HTTP/HTTPS URLs.
@@ -137,15 +138,15 @@ Common development flow:
 
 ```powershell
 docker compose up -d
-dotnet ef database update --context AppDbContext --project src\KanbanCore.Infrastructure --startup-project src\KanbanCore.Api
-dotnet ef database update --context KanbanDbContext --project src\KanbanCore.Infrastructure --startup-project src\KanbanCore.Api
-dotnet run --project src\KanbanCore.Api
+dotnet ef database update --context AppDbContext --project src\backend\KanbanCore.Infrastructure --startup-project src\backend\KanbanCore.Api
+dotnet ef database update --context KanbanDbContext --project src\backend\KanbanCore.Infrastructure --startup-project src\backend\KanbanCore.Api
+dotnet run --project src\backend\KanbanCore.Api
 ```
 
 Run tests:
 
 ```powershell
-dotnet test tests\KanbanCore.Tests\KanbanCore.Tests.csproj
+dotnet test tests\backend\KanbanCore.Tests\KanbanCore.Tests.csproj
 ```
 
 ## Auth Flow

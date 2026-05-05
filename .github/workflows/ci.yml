@@ -20,10 +20,10 @@ jobs:
           dotnet-version: "10.0.x"
 
       - name: Restore
-        run: dotnet restore ./*.slnx
+        run: dotnet restore src/backend/KanbanCore.slnx
 
       - name: Build
-        run: dotnet build ./*.slnx --configuration Release --no-restore
+        run: dotnet build src/backend/KanbanCore.slnx --configuration Release --no-restore
 
       - name: Test
-        run: dotnet test ./*.slnx --configuration Release --no-build --verbosity normal
+        run: dotnet test src/backend/KanbanCore.slnx --configuration Release --no-build --verbosity normal
