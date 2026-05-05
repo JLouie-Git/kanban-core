@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace KanbanCore.Infrastructure.Persistence.Migrations.KanbanDb
 {
     [DbContext(typeof(KanbanDbContext))]
-    [Migration("20260424225634_AddUniqueColumnOrderIndex")]
-    partial class AddUniqueColumnOrderIndex
+    [Migration("20260505063503_InitialKanbanRelease")]
+    partial class InitialKanbanRelease
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -314,7 +314,8 @@ namespace KanbanCore.Infrastructure.Persistence.Migrations.KanbanDb
 
                     b.HasIndex("BoardId", "StatusId");
 
-                    b.HasIndex("ColumnId", "Order");
+                    b.HasIndex("ColumnId", "Order")
+                        .IsUnique();
 
                     b.ToTable("Tasks", (string)null);
                 });
