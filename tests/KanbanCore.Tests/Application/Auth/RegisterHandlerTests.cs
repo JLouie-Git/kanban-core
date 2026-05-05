@@ -1,0 +1,226 @@
+﻿using FluentAssertions;
+using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Common.Exceptions;
+using KanbanCore.Application.Features.Auth.Common;
+using KanbanCore.Application.Features.Auth.Register;
+using Moq;
+
+namespace KanbanCore.Tests.Application.Auth
+{
+    public class RegisterHandlerTests
+    {
+        private readonly Mock<IAuthService> _authService;
+        private readonly Mock<IUserProfileService> _userProfileService;
+        private readonly Mock<IJwtTokenService> _jwt;
+        private readonly RegisterHandler _handler;
+
+        public RegisterHandlerTests()
+        {
+            _authService = new Mock<IAuthService>();
+            _userProfileService = new Mock<IUserProfileService>();
+            _jwt = new Mock<IJwtTokenService>();
+
+            _handler = new RegisterHandler(
+                _authService.Object,
+                _userProfileService.Object,
+                _jwt.Object);
+        }
+
+        [Theory]
+        [InlineData("")]
+        [InlineData("   ")]
+        [InlineData("test")]
+        [InlineData("test@")]
+        [InlineData("test@domain..com")]
+        [InlineData("@domain.com")]
+        [InlineData("test space@domain.com")]
+        [InlineData("test@@domain.com")]
+        [InlineData("John Doe <test@domain.com>")]
+        public async Task HandlerAsync_ShouldThrow_WhenEmailIsInvalid(string email)
+        {
+            var request = new RegisterRequest(email, "validuser", "Password123!");
+
+            Func<Task> act = () => _handler.HandlerAsync(request);
+
+            await act.Should().ThrowAsync<InvalidInputException>()
+                .WithMessage("*Invalid Email*");
+
+            _authService.Verify(x => x.EmailExistAsync(It.IsAny<string>()), Times.Never);
+            _authService.Verify(x => x.UsernameExistAsync(It.IsAny<string>()), Times.Never);
+            _authService.Verify(x => x.CreateUserWithDefaultRoleAsync(It.IsAny<RegisterRequest>()), Times.Never);
+            _userProfileService.Verify(x => x.GetUserRolesAsync(It.IsAny<string>()), Times.Never);
+            _jwt.Verify(x => x.CreateTokenAsync(
+                It.IsAny<string>(),
+                It.IsAny<string>(),
+                It.IsAny<string>(),
+                It.IsAny<List<string>>()), Times.Never);
+        }
+
+        [Theory]
+        [InlineData("")]
+        [InlineData("   ")]
+        [InlineData("ab")]
+        [InlineData("123456789012345678901234567890123")] // 33 chars
+        [InlineData("user name")]
+        [InlineData("user@name")]
+        [InlineData("user#name")]
+        [InlineData("user$name")]
+        [InlineData("user!name")]
+        [InlineData("user,name")]
+        [InlineData("ユーザー")]
+        [InlineData("username😀")]
+        public async Task HandlerAsync_ShouldThrow_WhenUsernameIsInvalid(string username)
+        {
+            var request = new RegisterRequest("test@test.com", username, "Password123!");
+
+            Func<Task> act = () => _handler.HandlerAsync(request);
+
+            await act.Should().ThrowAsync<InvalidInputException>()
+                .WithMessage("*Invalid Username*");
+
+            _authService.Verify(x => x.EmailExistAsync(It.IsAny<string>()), Times.Never);
+            _authService.Verify(x => x.UsernameExistAsync(It.IsAny<string>()), Times.Never);
+            _authService.Verify(x => x.CreateUserWithDefaultRoleAsync(It.IsAny<RegisterRequest>()), Times.Never);
+            _userProfileService.Verify(x => x.GetUserRolesAsync(It.IsAny<string>()), Times.Never);
+            _jwt.Verify(x => x.CreateTokenAsync(
+                It.IsAny<string>(),
+                It.IsAny<string>(),
+                It.IsAny<string>(),
+                It.IsAny<List<string>>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task HandlerAsync_ShouldThrowGenericConflict_WhenEmailAlreadyExists()
+        {
+            var request = new RegisterRequest("test@test.com", "validuser", "Password123!");
+
+            _authService.Setup(x => x.EmailExistAsync("test@test.com"))
+                .ReturnsAsync(true);
+
+            Func<Task> act = () => _handler.HandlerAsync(request);
+
+            await act.Should().ThrowAsync<IdentityConflictException>()
+                .WithMessage("Unable to complete registration.");
+
+            _authService.Verify(x => x.EmailExistAsync("test@test.com"), Times.Once);
+            _authService.Verify(x => x.UsernameExistAsync(It.IsAny<string>()), Times.Never);
+            _authService.Verify(x => x.CreateUserWithDefaultRoleAsync(It.IsAny<RegisterRequest>()), Times.Never);
+            _userProfileService.Verify(x => x.GetUserRolesAsync(It.IsAny<string>()), Times.Never);
+            _jwt.Verify(x => x.CreateTokenAsync(
+                It.IsAny<string>(),
+                It.IsAny<string>(),
+                It.IsAny<string>(),
+                It.IsAny<List<string>>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task HandlerAsync_ShouldThrowGenericConflict_WhenUsernameAlreadyExists()
+        {
+            var request = new RegisterRequest("test@test.com", "validuser", "Password123!");
+
+            _authService.Setup(x => x.EmailExistAsync("test@test.com"))
+                .ReturnsAsync(false);
+
+            _authService.Setup(x => x.UsernameExistAsync("validuser"))
+                .ReturnsAsync(true);
+
+            Func<Task> act = () => _handler.HandlerAsync(request);
+
+            await act.Should().ThrowAsync<IdentityConflictException>()
+                .WithMessage("Unable to complete registration.");
+
+            _authService.Verify(x => x.EmailExistAsync("test@test.com"), Times.Once);
+            _authService.Verify(x => x.UsernameExistAsync("validuser"), Times.Once);
+            _authService.Verify(x => x.CreateUserWithDefaultRoleAsync(It.IsAny<RegisterRequest>()), Times.Never);
+            _userProfileService.Verify(x => x.GetUserRolesAsync(It.IsAny<string>()), Times.Never);
+            _jwt.Verify(x => x.CreateTokenAsync(
+                It.IsAny<string>(),
+                It.IsAny<string>(),
+                It.IsAny<string>(),
+                It.IsAny<List<string>>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task HandlerAsync_ShouldTrimEmailAndUsername_BeforeCheckingAndCreatingUser()
+        {
+            var request = new RegisterRequest("  test@test.com  ", "  validuser  ", "Password123!");
+            var userId = "user-123";
+            var roles = new List<string> { "User" };
+            var response = new AuthResponse("fake-token", DateTime.UtcNow);
+
+            _authService.Setup(x => x.EmailExistAsync(It.IsAny<string>()))
+                .ReturnsAsync(false);
+
+            _authService.Setup(x => x.UsernameExistAsync(It.IsAny<string>()))
+                .ReturnsAsync(false);
+
+            _authService.Setup(x => x.CreateUserWithDefaultRoleAsync(It.IsAny<RegisterRequest>()))
+                .ReturnsAsync(userId);
+
+            _userProfileService.Setup(x => x.GetUserRolesAsync(userId))
+                .ReturnsAsync(roles);
+
+            _jwt.Setup(x => x.CreateTokenAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<List<string>>()))
+                .ReturnsAsync(response);
+
+            var result = await _handler.HandlerAsync(request);
+
+            result.Should().BeSameAs(response);
+
+            _authService.Verify(x => x.EmailExistAsync("test@test.com"), Times.Once);
+            _authService.Verify(x => x.UsernameExistAsync("validuser"), Times.Once);
+
+            _authService.Verify(x => x.CreateUserWithDefaultRoleAsync(
+                It.Is<RegisterRequest>(r =>
+                    r.Email == "test@test.com" &&
+                    r.Username == "validuser" &&
+                    r.Password == "Password123!")), Times.Once);
+
+            _userProfileService.Verify(x => x.GetUserRolesAsync(userId), Times.Once);
+
+            _jwt.Verify(x => x.CreateTokenAsync(
+                userId,
+                "test@test.com",
+                "validuser",
+                roles), Times.Once);
+        }
+
+        [Fact]
+        public async Task HandlerAsync_ShouldCreateUserAndReturnToken_WhenRequestIsValid()
+        {
+            var request = new RegisterRequest("test@test.com", "validuser", "Password123!");
+            var userId = "user-123";
+            var roles = new List<string> { "User" };
+            var response = new AuthResponse("fake-token", DateTime.UtcNow);
+
+            _authService.Setup(x => x.EmailExistAsync("test@test.com"))
+                .ReturnsAsync(false);
+
+            _authService.Setup(x => x.UsernameExistAsync("validuser"))
+                .ReturnsAsync(false);
+
+            _authService.Setup(x => x.CreateUserWithDefaultRoleAsync(
+                    It.Is<RegisterRequest>(r =>
+                        r.Email == "test@test.com" &&
+                        r.Username == "validuser" &&
+                        r.Password == "Password123!")))
+                .ReturnsAsync(userId);
+
+            _userProfileService.Setup(x => x.GetUserRolesAsync(userId))
+                .ReturnsAsync(roles);
+
+            _jwt.Setup(x => x.CreateTokenAsync(userId, "test@test.com", "validuser", roles))
+                .ReturnsAsync(response);
+
+            var result = await _handler.HandlerAsync(request);
+
+            result.Should().BeSameAs(response);
+
+            _authService.Verify(x => x.EmailExistAsync("test@test.com"), Times.Once);
+            _authService.Verify(x => x.UsernameExistAsync("validuser"), Times.Once);
+            _authService.Verify(x => x.CreateUserWithDefaultRoleAsync(It.IsAny<RegisterRequest>()), Times.Once);
+            _userProfileService.Verify(x => x.GetUserRolesAsync(userId), Times.Once);
+            _jwt.Verify(x => x.CreateTokenAsync(userId, "test@test.com", "validuser", roles), Times.Once);
+        }
+    }
+}

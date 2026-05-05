@@ -1,0 +1,67 @@
+﻿using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Persistence;
+using KanbanCore.Infrastructure.Identity;
+using KanbanCore.Infrastructure.Persistence;
+using KanbanCore.Infrastructure.Repositories;
+using KanbanCore.Infrastructure.Services;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace KanbanCore.Infrastructure
+{
+    public static class DependencyInjection
+    {
+        public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration config)
+        {
+            var conn = config.GetConnectionString("DefaultConnection")
+                ?? throw new InvalidOperationException("Missing connection string: DefaultConnection");
+
+            // Identity DbContext
+            services.AddDbContext<AppDbContext>(opt => opt.UseNpgsql(conn, x =>
+            {
+                x.MigrationsHistoryTable("__EFMigrationHistory_Identity");
+            }));
+
+            // Kanban DbContext
+            services.AddDbContext<KanbanDbContext>(opt => opt.UseNpgsql(conn, x => 
+            {
+                x.MigrationsHistoryTable("__EFMigrationHistory_Kanban");
+            }));
+
+            services.AddIdentityCore<ApplicationUser>(options =>
+            {
+                options.Password.RequiredLength = 8;
+                options.Password.RequireNonAlphanumeric = true;
+                options.Password.RequireUppercase = true;
+                options.Password.RequireLowercase = true;
+                options.Password.RequireDigit = true;
+
+                options.User.RequireUniqueEmail = true;
+                options.User.AllowedUserNameCharacters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._";
+            })
+                .AddRoles<IdentityRole>()
+                .AddEntityFrameworkStores<AppDbContext>()
+                .AddDefaultTokenProviders();
+
+            // JWT service impl
+            services.AddScoped<IJwtTokenService, JwtTokenService>();
+
+            // Identity related services
+            services.AddScoped<IUserProfileService, UserProfileService>();
+            services.AddScoped<IAuthService, AuthService>();
+            services.AddScoped<IUserService, UserService>();
+
+            // Repository registration
+            services.AddScoped<IProjectRepository, ProjectRepository>();
+            services.AddScoped<IProjectMemberRepository, ProjectMemberRepository>();
+            services.AddScoped<IBoardRepository, BoardRepository>();
+            services.AddScoped<IColumnRepository, ColumnRepository>();
+            services.AddScoped<IStatusRepository, StatusRepository>();
+            services.AddScoped<ITaskRepository, TaskRepository>();
+
+            return services;
+        }
+    }
+}

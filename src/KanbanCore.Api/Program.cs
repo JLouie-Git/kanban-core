@@ -1,0 +1,171 @@
+using KanbanCore.Api.Auth;
+using KanbanCore.Api.Seeding;
+using KanbanCore.Application;
+using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Common.Exceptions;
+using KanbanCore.Infrastructure;
+using KanbanCore.Infrastructure.Identity;
+using KanbanCore.Infrastructure.Persistence.Seeder;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.IdentityModel.Tokens;
+using Microsoft.OpenApi;
+using System.Text;
+
+
+public partial class Program
+{
+    private static async Task Main(string[] args)
+    {
+        var builder = WebApplication.CreateBuilder(args);
+
+        // Check for JWT
+        var jwtSection = builder.Configuration.GetSection("Jwt");
+        var jwtKey = jwtSection["Key"];
+        if (string.IsNullOrWhiteSpace(jwtKey))
+        {
+            throw new Exception("JWT Key is not configured.");
+        }
+
+        var jwtIssuer = jwtSection["Issuer"];
+        if (string.IsNullOrWhiteSpace(jwtIssuer))
+        {
+            throw new Exception("JWT Issuer is not configured.");
+        }
+
+        var jwtAudience = jwtSection["Audience"];
+        if (string.IsNullOrWhiteSpace(jwtAudience))
+        {
+            throw new Exception("JWT Audience is not configured.");
+        }
+
+        var keyBytes = Encoding.UTF8.GetBytes(jwtKey);
+
+        // JWT Auth
+        builder.Services.AddAuthentication(options =>
+        {
+            options.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
+            options.DefaultChallengeScheme = JwtBearerDefaults.AuthenticationScheme;
+        }).AddJwtBearer(options =>
+        {
+            options.TokenValidationParameters = new TokenValidationParameters
+            {
+                ValidateIssuer = true,
+                ValidateAudience = true,
+                ValidateLifetime = true,
+                ValidateIssuerSigningKey = true,
+                ValidIssuer = jwtIssuer,
+                ValidAudience = jwtAudience,
+                IssuerSigningKey = new SymmetricSecurityKey(keyBytes),
+                ClockSkew = TimeSpan.FromSeconds(30)
+            };
+            options.EventsType = typeof(ActiveUserJwtBearerEvents);
+        });
+
+        builder.Services.AddAuthorization();
+        builder.Services.AddControllers()
+            .AddJsonOptions(options =>
+            {
+                options.JsonSerializerOptions.Converters.Add(
+                    new System.Text.Json.Serialization.JsonStringEnumConverter());
+            });
+
+        builder.Services.AddHttpContextAccessor();
+
+        // Learn more about configuring Swagger/OpenAPI at https://aka.ms/aspnetcore/swashbuckle
+        builder.Services.AddEndpointsApiExplorer();
+        builder.Services.AddSwaggerGen(options =>
+        {
+            options.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
+            {
+                Name = "Authorization",
+                Type = SecuritySchemeType.Http,
+                Scheme = "bearer",
+                BearerFormat = "JWT",
+                In = ParameterLocation.Header,
+                Description = "Enter '{token}'"
+            });
+
+            options.AddSecurityRequirement(document => new OpenApiSecurityRequirement
+            {
+                [new OpenApiSecuritySchemeReference("Bearer", document)] = []
+            });
+        });
+
+        // API Services
+        builder.Services.AddScoped<ICurrentUser, CurrentUser>();
+        builder.Services.AddScoped<ActiveUserTokenValidator>();
+        builder.Services.AddScoped<ActiveUserJwtBearerEvents>();
+
+        // Layer registrations
+        builder.Services.AddInfrastructure(builder.Configuration);
+        builder.Services.AddApplication();
+
+        var app = builder.Build();
+
+        // TEst Seeder
+        if (app.Environment.IsDevelopment() &&
+            builder.Configuration.GetValue<bool>("Seeding:EnableTestUsers"))
+        {
+            using var scope = app.Services.CreateScope();
+
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
+
+            await TestUserSeeder.SeedAsync(userManager, roleManager);
+        }
+
+        // Configure the HTTP request pipeline.
+        if (app.Environment.IsDevelopment())
+        {
+            app.UseSwagger();
+            app.UseSwaggerUI();
+        }
+
+        app.UseExceptionHandler(errorApp =>
+        {
+            errorApp.Run(async context =>
+            {
+                var exception = context.Features.Get<IExceptionHandlerFeature>()?.Error;
+
+                context.Response.ContentType = "application/json";
+
+                var statusCode = exception switch
+                {
+                    NotFoundException => StatusCodes.Status404NotFound,
+
+                    ArgumentException => StatusCodes.Status400BadRequest,
+                    InvalidInputException => StatusCodes.Status400BadRequest,
+                    IdentityOperationException => StatusCodes.Status400BadRequest,
+                    InvalidOperationException => StatusCodes.Status400BadRequest,
+
+                    InvalidCredentialsException => StatusCodes.Status401Unauthorized,
+                    UnauthorizedAccessException => StatusCodes.Status403Forbidden,
+                    ForbiddenException => StatusCodes.Status403Forbidden,
+
+                    IdentityConflictException => StatusCodes.Status409Conflict,
+                    ConflictException => StatusCodes.Status409Conflict,
+                    ConcurrencyException => StatusCodes.Status409Conflict,
+
+                    _ => StatusCodes.Status500InternalServerError
+                };
+                    
+                context.Response.StatusCode = statusCode;
+
+                var message = statusCode >= 500 ? "An unexpected error occurred." : exception?.Message ?? "An error occurred.";
+                await context.Response.WriteAsJsonAsync(new { error = message });
+            });
+        });
+
+        app.UseHttpsRedirection();
+        app.UseAuthentication();
+        app.UseAuthorization();
+
+        app.MapControllers();
+
+        await app.SeedIdentityAsync();
+
+        app.Run();
+    }
+}

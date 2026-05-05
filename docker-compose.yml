@@ -6,9 +6,9 @@ services:
     ports:
       - "5432:5432"
     environment:
-      POSTGRES_DB: kanbancore
-      POSTGRES_USER: kanban_user
-      POSTGRES_PASSWORD: kanban_pass
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     volumes:
       - kanbancore_pgdata:/var/lib/postgresql/data
 

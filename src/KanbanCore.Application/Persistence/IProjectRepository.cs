@@ -1,0 +1,27 @@
+﻿using KanbanCore.Application.Common.Pagination;
+using KanbanCore.Application.Features.Admin.Projects.GetAll;
+using KanbanCore.Application.Features.Admin.Users.Deactivate;
+using KanbanCore.Domain.Entities;
+
+namespace KanbanCore.Application.Persistence
+{
+    public interface IProjectRepository
+    {
+        Task AddAsync(Project project, CancellationToken ct);
+        Task<bool> ProjectNameExistsForOwnerAsync(string ownerUserId, string name, CancellationToken ct);
+        Task<IReadOnlyList<Project>> GetMyProjectOverviewsAsync(string userId, CancellationToken ct);
+        Task<Project?> GetByIdForOwnedProjectAsync(Guid projectId, string userId, CancellationToken ct);
+        Task<Project?> GetProjectOverviewForUserAsync(Guid projectId, string userId, CancellationToken ct);
+        Task SaveChangesAsync(CancellationToken ct);
+        void SetOriginalXmin(Project project, uint version);
+        Task<bool> CanAccessProjectAsync(Guid projectId, string userId, CancellationToken ct);
+        Task<bool> IsProjectOwnerAsync(Guid projectId, string userId, CancellationToken ct);
+        Task<(bool Exists, bool IsActive)> GetProjectStatusAsync(Guid projectId, CancellationToken ct);
+        Task<Project?> GetByIdForOwnedProjectWithMembersAsync(Guid projectId, string userId, CancellationToken ct);
+        Task<Project?> GetByIdForOwnedProjectWithMembersNoTrackingAsync(Guid projectId, string userId, CancellationToken ct);
+        Task<PagedResponse<ProjectDetailsDto>> GetAllProjectsAsync(int page, int pageSize, CancellationToken ct);
+        Task<Project?> GetProjectWithMembersAsync(Guid projectId, CancellationToken ct);
+        Task<Project?> GetProjectOverviewAsync(Guid projectId, CancellationToken ct);
+        Task<IReadOnlyList<ActiveOwnedProjectDto>> GetActiveProjectsOwnedByUserAsync(string userId, CancellationToken ct);
+    }
+}

@@ -1,0 +1,387 @@
+﻿using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Common.Constants;
+using KanbanCore.Application.Common.Exceptions;
+using KanbanCore.Application.Common.Pagination;
+using KanbanCore.Application.Features.Admin.Users.GetAll;
+using KanbanCore.Application.Features.ProjectMembers.Common;
+using KanbanCore.Application.Features.ProjectMembers.GetAvailableUsers;
+using KanbanCore.Infrastructure.Identity.Constants;
+using KanbanCore.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+using Npgsql;
+using System.Data;
+
+namespace KanbanCore.Infrastructure.Services
+{
+    public sealed class UserService : IUserService
+    {
+        private readonly KanbanDbContext _kanbanDbContext;
+        private readonly AppDbContext _appDbContext;
+
+        public UserService(KanbanDbContext kanbanDbContext, AppDbContext appDbContext)
+        {
+            _kanbanDbContext = kanbanDbContext;
+            _appDbContext = appDbContext;
+        }
+
+        public async Task<PagedResponse<AvailableUserDto>> GetAvailableUsersForProjectAsync(
+            Guid projectId,
+            string? search,
+            int page,
+            int pageSize,
+            CancellationToken ct)
+        {
+            search = search?.Trim();
+
+            var activeMemberUserIds = await _kanbanDbContext.ProjectMembers
+                .AsNoTracking()
+                .Where(pm => pm.ProjectId == projectId && pm.IsActive)
+                .Select(pm => pm.UserId)
+                .ToListAsync(ct);
+
+            var usersWithTooManyProjects = await _kanbanDbContext.ProjectMembers
+                .AsNoTracking()
+                .Where(pm => pm.IsActive)
+                .Join(
+                    _kanbanDbContext.Projects.AsNoTracking().Where(p => p.IsActive),
+                    pm => pm.ProjectId,
+                    p => p.Id,
+                    (pm, p) => new { pm.UserId, pm.ProjectId, p.OwnerUserId }
+                )
+                .Where(x => x.OwnerUserId != x.UserId)
+                .GroupBy(x => x.UserId)
+                .Where(g => g.Select(x => x.ProjectId).Distinct().Count() >= Constants.MaxProjects)
+                .Select(g => g.Key)
+                .ToListAsync(ct);
+
+            var excludeUserIds = activeMemberUserIds
+                .Concat(usersWithTooManyProjects)
+                .Distinct()
+                .ToList();
+
+            var adminUserIds = _appDbContext.UserRoles
+                .Join(
+                    _appDbContext.Roles,
+                    ur => ur.RoleId,
+                    r => r.Id,
+                    (ur, r) => new { ur.UserId, r.NormalizedName }
+                )
+                .Where(x => x.NormalizedName == "ADMIN")
+                .Select(x => x.UserId);
+
+            var query = _appDbContext.Users
+                .AsNoTracking()
+                .Where(u =>
+                    u.IsActive &&
+                    !excludeUserIds.Contains(u.Id) &&
+                    !adminUserIds.Contains(u.Id));
+
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                var terms = search?
+                    .Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    ?? Array.Empty<string>();
+
+                foreach (var term in terms)
+                {
+                    var pattern = $"%{term}%";
+
+                    query = query.Where(u =>
+                        (u.UserName != null && EF.Functions.ILike(u.UserName, pattern)) ||
+                        (u.Email != null && EF.Functions.ILike(u.Email, pattern)) ||
+                        (u.DisplayName != null && EF.Functions.ILike(u.DisplayName, pattern))
+                    );
+                }
+            }
+
+            var totalCount = await query.CountAsync(ct);
+            var totalPages = (int)Math.Ceiling((double)totalCount / pageSize);
+
+            var items = await query
+                .OrderBy(u => u.DisplayName ?? u.UserName)
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
+                .Select(u => new AvailableUserDto(
+                    u.Id,
+                    u.DisplayName,
+                    u.UserName!,
+                    u.Email!))
+                .ToListAsync(ct);
+
+            return new PagedResponse<AvailableUserDto>(
+                items,
+                page,
+                pageSize,
+                totalCount,
+                totalPages
+            );
+        }
+
+        public async Task<List<ExistingUserStatusDto>> GetExistingUsersStatusAsync(
+            IReadOnlyCollection<string> userIds,
+            CancellationToken ct)
+        {
+            var userIdSet = userIds.ToHashSet();
+
+            var adminRoleId = await _appDbContext.Roles
+                .AsNoTracking()
+                .Where(r => r.Name == ApplicationUserRoles.Admin)
+                .Select(r => r.Id)
+                .SingleOrDefaultAsync(ct);
+
+            var adminUserIdSet = adminRoleId is null
+                ? new HashSet<string>()
+                : (await _appDbContext.UserRoles
+                    .AsNoTracking()
+                    .Where(ur => ur.RoleId == adminRoleId && userIdSet.Contains(ur.UserId))
+                    .Select(ur => ur.UserId)
+                    .ToListAsync(ct))
+                    .ToHashSet();
+
+            var users = await _appDbContext.Users
+                .AsNoTracking()
+                .Where(u => userIdSet.Contains(u.Id))
+                .Select(u => new
+                {
+                    u.Id,
+                    u.IsActive
+                })
+                .ToListAsync(ct);
+
+            return users
+                .Select(u => new ExistingUserStatusDto(
+                    u.Id,
+                    u.IsActive,
+                    adminUserIdSet.Contains(u.Id)))
+                .ToList();
+        }
+
+        public async Task<bool> UserExistsAsync(string userId, CancellationToken ct)
+            => await _appDbContext.Users.AsNoTracking().AnyAsync(u => u.Id == userId, ct);
+
+        public async Task<bool> IsActiveUserAsync(string userId, CancellationToken ct)
+            => await _appDbContext.Users.AsNoTracking().AnyAsync(u => u.Id == userId && u.IsActive, ct);
+
+        public async Task<ExistingUserStatusDto?> GetUserStatusAsync(
+            string userId,
+            CancellationToken ct)
+        {
+            var adminRoleId = await _appDbContext.Roles
+                .AsNoTracking()
+                .Where(r => r.Name == ApplicationUserRoles.Admin)
+                .Select(r => r.Id)
+                .SingleOrDefaultAsync(ct);
+
+            return await _appDbContext.Users
+                .AsNoTracking()
+                .Where(u => u.Id == userId)
+                .Select(u => new ExistingUserStatusDto(
+                    u.Id,
+                    u.IsActive,
+                    adminRoleId != null &&
+                    _appDbContext.UserRoles
+                        .Any(ur => ur.UserId == u.Id && ur.RoleId == adminRoleId)))
+                .FirstOrDefaultAsync(ct);
+        }
+
+        public async Task<bool> IsAdminAsync(string userId, CancellationToken ct)
+        {
+            return await _appDbContext.UserRoles
+                .AsNoTracking()
+                .Join(
+                    _appDbContext.Roles.AsNoTracking(),
+                    userRole => userRole.RoleId,
+                    role => role.Id,
+                    (userRole, role) => new { userRole.UserId, role.Name }
+                )
+                .AnyAsync(x => x.UserId == userId && x.Name == ApplicationUserRoles.Admin, ct);
+        }
+
+        public async Task<int> CountActiveAdminsAsync(CancellationToken ct)
+        {
+            return await _appDbContext.Users
+                .AsNoTracking()
+                .Where(u => u.IsActive)
+                .Join(
+                    _appDbContext.UserRoles.AsNoTracking(),
+                    user => user.Id,
+                    userRole => userRole.UserId,
+                    (user, userRole) => new { user.Id, userRole.RoleId }
+                )
+                .Join(
+                    _appDbContext.Roles.AsNoTracking().Where(role => role.Name == ApplicationUserRoles.Admin),
+                    userRole => userRole.RoleId,
+                    role => role.Id,
+                    (userRole, role) => userRole.Id
+                )
+                .Distinct()
+                .CountAsync(ct);
+        }
+
+        public async Task<PagedResponse<UserDetailsDto>> GetAllUsersAsync(
+            string requestedBy,
+            int page,
+            int pageSize,
+            CancellationToken ct)
+        {
+            var query = _appDbContext.Users
+                .AsNoTracking()
+                .Where(u => u.Id != requestedBy);
+
+            var totalCount = await query.CountAsync(ct);
+            var totalPages = (int)Math.Ceiling((double)totalCount / pageSize);
+
+            var items = await query
+                .OrderBy(u => u.Email ?? u.UserName)
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
+                .Select(u => new UserDetailsDto(
+                    UserId: u.Id,
+                    Email: u.Email,
+                    UserName: u.UserName,
+                    DisplayName: u.DisplayName,
+                    CreatedAt: u.CreatedAt,
+                    UpdatedAt: u.UpdatedAt,
+                    IsActive: u.IsActive
+                ))
+                .ToListAsync(ct);
+
+            return new PagedResponse<UserDetailsDto>(
+                items,
+                page,
+                pageSize,
+                totalCount,
+                totalPages
+            );
+        }
+
+        public async Task DeactivateUserAsync(string userId, CancellationToken ct)
+        {
+            try
+            {
+                if (_appDbContext.Database.IsRelational())
+                {
+                    var executionStrategy = _appDbContext.Database.CreateExecutionStrategy();
+                    await executionStrategy.ExecuteAsync(async () =>
+                    {
+                        _appDbContext.ChangeTracker.Clear();
+                        _kanbanDbContext.ChangeTracker.Clear();
+
+                        if (_kanbanDbContext.Database.IsRelational())
+                        {
+                            _kanbanDbContext.Database.SetDbConnection(_appDbContext.Database.GetDbConnection());
+                        }
+
+                        await using var transaction = await _appDbContext.Database.BeginTransactionAsync(
+                            IsolationLevel.Serializable,
+                            ct);
+
+                        if (_kanbanDbContext.Database.IsRelational())
+                        {
+                            await _kanbanDbContext.Database.UseTransactionAsync(
+                                transaction.GetDbTransaction(),
+                                ct);
+                        }
+
+                        try
+                        {
+                            await DeactivateUserCoreAsync(userId, ct);
+                            await RevokeActiveProjectMembershipsAsync(userId, ct);
+
+                            await transaction.CommitAsync(ct);
+                        }
+                        finally
+                        {
+                            if (_kanbanDbContext.Database.IsRelational())
+                            {
+                                await _kanbanDbContext.Database.UseTransactionAsync(null, ct);
+                            }
+                        }
+                    });
+
+                    return;
+                }
+
+                await DeactivateUserCoreAsync(userId, ct);
+                await RevokeActiveProjectMembershipsAsync(userId, ct);
+            }
+            catch (DbUpdateException ex) when (IsSerializationFailure(ex.InnerException))
+            {
+                throw new ConcurrencyException("User deactivation was interrupted by another concurrent request.");
+            }
+            catch (PostgresException ex) when (IsSerializationFailure(ex))
+            {
+                throw new ConcurrencyException("User deactivation was interrupted by another concurrent request.");
+            }
+        }
+
+        public async Task ReactivateUserAsync(string userId, CancellationToken ct)
+        {
+            var user = await _appDbContext.Users
+                .Where(u => u.Id == userId)
+                .FirstOrDefaultAsync(ct);
+
+            if (user is null)
+                throw new NotFoundException("User not found.");
+
+            if (user.IsActive)
+                return;
+
+            user.Reactivate();
+
+            await _appDbContext.SaveChangesAsync(ct);
+        }
+
+        private async Task DeactivateUserCoreAsync(string userId, CancellationToken ct)
+        {
+            var user = await _appDbContext.Users
+                .Where(u => u.Id == userId)
+                .FirstOrDefaultAsync(ct);
+
+            if (user is null)
+                throw new NotFoundException("User not found.");
+
+            if (!user.IsActive)
+                return;
+
+            var isAdmin = await IsAdminAsync(userId, ct);
+            if (isAdmin)
+            {
+                var activeAdminCount = await CountActiveAdminsAsync(ct);
+                if (activeAdminCount <= 1)
+                    throw new InvalidOperationException("Cannot deactivate the last active admin.");
+            }
+
+            user.Deactivate();
+
+            await _appDbContext.SaveChangesAsync(ct);
+        }
+
+        private async Task RevokeActiveProjectMembershipsAsync(string userId, CancellationToken ct)
+        {
+            var memberships = await _kanbanDbContext.ProjectMembers
+                .Where(pm => pm.UserId == userId && pm.IsActive)
+                .Join(
+                    _kanbanDbContext.Projects.Where(p => p.IsActive && p.OwnerUserId != userId),
+                    pm => pm.ProjectId,
+                    p => p.Id,
+                    (pm, _) => pm)
+                .ToListAsync(ct);
+
+            if (memberships.Count == 0)
+                return;
+
+            foreach (var membership in memberships)
+            {
+                membership.Leave();
+            }
+
+            await _kanbanDbContext.SaveChangesAsync(ct);
+        }
+
+        private static bool IsSerializationFailure(Exception? ex)
+            => ex is PostgresException postgresException &&
+               postgresException.SqlState == PostgresErrorCodes.SerializationFailure;
+    }
+}

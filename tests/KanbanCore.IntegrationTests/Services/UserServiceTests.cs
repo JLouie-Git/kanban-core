@@ -1,0 +1,260 @@
+using FluentAssertions;
+using KanbanCore.Domain.Entities;
+using KanbanCore.Infrastructure.Identity;
+using KanbanCore.Infrastructure.Identity.Constants;
+using KanbanCore.Infrastructure.Persistence;
+using KanbanCore.Infrastructure.Services;
+using KanbanCore.IntegrationTests.Fixtures;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+
+namespace KanbanCore.IntegrationTests.Services
+{
+    public sealed class UserServiceTests : IntegrationTestBase
+    {
+        public UserServiceTests(PostgresContainerFixture postgres) : base(postgres) { }
+
+        [Fact]
+        public async Task GetExistingUsersStatusAsync_ShouldFlagInactiveAndAdminUsers()
+        {
+            await using (var db = CreateAppDbContext())
+            {
+                await SeedRoleAsync(db, ApplicationUserRoles.Admin, "role-admin");
+                await SeedUserAsync(db, "active-user", true);
+                await SeedUserAsync(db, "inactive-user", false);
+                await SeedUserAsync(db, "admin-user", true);
+
+                db.UserRoles.Add(new IdentityUserRole<string>
+                {
+                    UserId = "admin-user",
+                    RoleId = "role-admin"
+                });
+
+                await db.SaveChangesAsync();
+            }
+
+            await using (var verifyKanbanDb = CreateKanbanDbContext())
+            await using (var verifyAppDb = CreateAppDbContext())
+            {
+                var service = new UserService(verifyKanbanDb, verifyAppDb);
+
+                var result = await service.GetExistingUsersStatusAsync(
+                    new[] { "active-user", "inactive-user", "admin-user", "missing-user" },
+                    CancellationToken.None);
+
+                result.Should().BeEquivalentTo(new[]
+                {
+                    new { UserId = "active-user", IsActive = true, IsAdmin = false },
+                    new { UserId = "inactive-user", IsActive = false, IsAdmin = false },
+                    new { UserId = "admin-user", IsActive = true, IsAdmin = true }
+                });
+            }
+        }
+
+        [Fact]
+        public async Task GetAvailableUsersForProjectAsync_ShouldExcludeActiveMembersAdminsAndUsersAtLimit_ButIncludeInactiveFormerMembers()
+        {
+            var targetProjectId = Guid.NewGuid();
+
+            await using (var appDb = CreateAppDbContext())
+            {
+                await SeedRoleAsync(appDb, ApplicationUserRoles.Admin, "role-admin");
+                await SeedUserAsync(appDb, "owner-user", true, "Owner User");
+                await SeedUserAsync(appDb, "active-member", true, "Active Member");
+                await SeedUserAsync(appDb, "former-member", true, "Former Member");
+                await SeedUserAsync(appDb, "admin-user", true, "Admin User");
+                await SeedUserAsync(appDb, "limit-user", true, "Limit User");
+                await SeedUserAsync(appDb, "eligible-user", true, "Eligible User");
+
+                appDb.UserRoles.Add(new IdentityUserRole<string>
+                {
+                    UserId = "admin-user",
+                    RoleId = "role-admin"
+                });
+
+                await appDb.SaveChangesAsync();
+            }
+
+            await using (var kanbanDb = CreateKanbanDbContext())
+            {
+                var targetProject = new Project("Target Project", "Description", "owner-user");
+                typeof(Project).GetProperty(nameof(Project.Id))!.SetValue(targetProject, targetProjectId);
+                targetProject.AddMember("active-member");
+                targetProject.AddMember("former-member");
+                targetProject.RemoveMember("former-member");
+
+                kanbanDb.Projects.Add(targetProject);
+
+                for (var i = 0; i < 5; i++)
+                {
+                    var project = new Project($"Project {i}", "Description", $"owner-{i}");
+                    project.AddMember("limit-user");
+                    kanbanDb.Projects.Add(project);
+                }
+
+                await kanbanDb.SaveChangesAsync();
+            }
+
+            await using (var verifyKanbanDb = CreateKanbanDbContext())
+            await using (var verifyAppDb = CreateAppDbContext())
+            {
+                var service = new UserService(verifyKanbanDb, verifyAppDb);
+
+                var result = await service.GetAvailableUsersForProjectAsync(
+                    targetProjectId,
+                    null,
+                    1,
+                    10,
+                    CancellationToken.None);
+
+                result.Items.Select(x => x.UserId).Should().BeEquivalentTo(new[] { "eligible-user", "former-member" });
+            }
+        }
+
+        [Fact]
+        public async Task GetAllUsersAsync_ShouldExcludeRequestor_AndReturnPagedUsers()
+        {
+            await using (var appDb = CreateAppDbContext())
+            {
+                await SeedUserAsync(appDb, "admin-user", true, "Admin User");
+                await SeedUserAsync(appDb, "user-b", true, "Bravo User");
+                await SeedUserAsync(appDb, "user-a", false, "Alpha User");
+                await SeedUserAsync(appDb, "user-c", true, "Charlie User");
+            }
+
+            await using (var verifyKanbanDb = CreateKanbanDbContext())
+            await using (var verifyAppDb = CreateAppDbContext())
+            {
+                var service = new UserService(verifyKanbanDb, verifyAppDb);
+
+                var result = await service.GetAllUsersAsync(
+                    "admin-user",
+                    1,
+                    2,
+                    CancellationToken.None);
+
+                result.Page.Should().Be(1);
+                result.PageSize.Should().Be(2);
+                result.TotalCount.Should().Be(3);
+                result.TotalPages.Should().Be(2);
+                result.Items.Select(x => x.UserId).Should().Equal("user-a", "user-b");
+                result.Items.Select(x => x.IsActive).Should().Equal(false, true);
+            }
+        }
+
+        [Fact]
+        public async Task DeactivateUserAsync_ShouldMarkUserInactive()
+        {
+            await using (var appDb = CreateAppDbContext())
+            {
+                await SeedUserAsync(appDb, "target-user", true, "Target User");
+            }
+
+            await using (var actionKanbanDb = CreateKanbanDbContext())
+            await using (var actionAppDb = CreateAppDbContext())
+            {
+                var service = new UserService(actionKanbanDb, actionAppDb);
+
+                await service.DeactivateUserAsync("target-user", CancellationToken.None);
+            }
+
+            await using (var verifyAppDb = CreateAppDbContext())
+            {
+                var user = await verifyAppDb.Users.SingleAsync(x => x.Id == "target-user");
+
+                user.IsActive.Should().BeFalse();
+                user.DeactivatedAt.Should().NotBeNull();
+            }
+        }
+
+        [Fact]
+        public async Task ReactivateUserAsync_ShouldMarkUserActive()
+        {
+            await using (var appDb = CreateAppDbContext())
+            {
+                await SeedUserAsync(appDb, "target-user", false, "Target User");
+            }
+
+            await using (var actionKanbanDb = CreateKanbanDbContext())
+            await using (var actionAppDb = CreateAppDbContext())
+            {
+                var service = new UserService(actionKanbanDb, actionAppDb);
+
+                await service.ReactivateUserAsync("target-user", CancellationToken.None);
+            }
+
+            await using (var verifyAppDb = CreateAppDbContext())
+            {
+                var user = await verifyAppDb.Users.SingleAsync(x => x.Id == "target-user");
+
+                user.IsActive.Should().BeTrue();
+                user.DeactivatedAt.Should().BeNull();
+            }
+        }
+
+        [Fact]
+        public async Task DeactivateUserAsync_ShouldSucceed_WhenAdminIsAlreadyInactive()
+        {
+            await using (var appDb = CreateAppDbContext())
+            {
+                await SeedRoleAsync(appDb, ApplicationUserRoles.Admin, "role-admin");
+                await SeedUserAsync(appDb, "inactive-admin", false, "Inactive Admin");
+
+                appDb.UserRoles.Add(new IdentityUserRole<string>
+                {
+                    UserId = "inactive-admin",
+                    RoleId = "role-admin"
+                });
+
+                await appDb.SaveChangesAsync();
+            }
+
+            await using (var actionKanbanDb = CreateKanbanDbContext())
+            await using (var actionAppDb = CreateAppDbContext())
+            {
+                var service = new UserService(actionKanbanDb, actionAppDb);
+
+                await service.DeactivateUserAsync("inactive-admin", CancellationToken.None);
+            }
+        }
+
+        private static async Task SeedRoleAsync(AppDbContext db, string roleName, string roleId)
+        {
+            db.Roles.Add(new IdentityRole
+            {
+                Id = roleId,
+                Name = roleName,
+                NormalizedName = roleName.ToUpperInvariant()
+            });
+
+            await db.SaveChangesAsync();
+        }
+
+        private static async Task SeedUserAsync(
+            AppDbContext db,
+            string userId,
+            bool isActive,
+            string? displayName = null)
+        {
+            var user = new ApplicationUser
+            {
+                Id = userId,
+                UserName = userId,
+                NormalizedUserName = userId.ToUpperInvariant(),
+                Email = $"{userId}@test.com",
+                NormalizedEmail = $"{userId}@test.com".ToUpperInvariant(),
+                EmailConfirmed = true
+            };
+
+            user.SetDisplayName(displayName ?? userId);
+
+            if (!isActive)
+            {
+                user.Deactivate();
+            }
+
+            db.Users.Add(user);
+            await db.SaveChangesAsync();
+        }
+    }
+}

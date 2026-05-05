@@ -1,0 +1,67 @@
+using KanbanCore.Application.Features.Tasks.GetDetails;
+using KanbanCore.Application.Features.Tasks.GetList;
+using KanbanCore.Domain.Entities;
+
+namespace KanbanCore.Application.Persistence
+{
+    public interface ITaskRepository
+    {
+        Task<Board?> GetBoardForTaskCreateAsync(
+            Guid boardId,
+            Guid columnId,
+            string userId,
+            CancellationToken ct);
+
+        Task<TaskDetailsReadModel?> GetDetailsForUserAsync(
+            Guid boardId,
+            Guid taskId,
+            string userId,
+            CancellationToken ct);
+
+        Task<IReadOnlyList<TaskListItemReadModel>?> GetTasksForColumnForUserAsync(
+            Guid boardId,
+            Guid columnId,
+            string userId,
+            CancellationToken ct);
+
+        Task<TaskItem?> GetTaskForUpdateAsync(
+            Guid boardId,
+            Guid taskId,
+            string userId,
+            CancellationToken ct);
+
+        Task<bool> StatusExistsForBoardAsync(
+            Guid boardId,
+            Guid statusId,
+            CancellationToken ct);
+
+        Task<bool> TaskTitleExistsAsync(
+            Guid boardId,
+            string title,
+            Guid excludedTaskId,
+            CancellationToken ct);
+
+        Task<bool> ActiveProjectMemberExistsAsync(
+            Guid projectId,
+            string userId,
+            CancellationToken ct);
+
+        Task AddAtOrderAsync(TaskItem task, CancellationToken ct);
+
+        Task MoveToPositionAsync(
+            TaskItem task,
+            Guid targetColumnId,
+            int order,
+            uint version,
+            CancellationToken ct);
+
+        Task DeleteAndCompactAsync(
+            TaskItem task,
+            uint version,
+            CancellationToken ct);
+
+        void SetOriginalXmin(TaskItem task, uint version);
+
+        Task SaveChangesAsync(CancellationToken ct);
+    }
+}

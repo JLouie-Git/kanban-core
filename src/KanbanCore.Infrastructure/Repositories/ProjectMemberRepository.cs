@@ -1,0 +1,373 @@
+﻿using KanbanCore.Application.Common.Pagination;
+using KanbanCore.Application.Features.ProjectMembers.GetMembers;
+using KanbanCore.Application.Persistence;
+using KanbanCore.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using KanbanCore.Application.Common.Exceptions;
+using KanbanCore.Application.Common.Enums;
+using KanbanCore.Domain.Entities;
+using Npgsql;
+
+namespace KanbanCore.Infrastructure.Repositories
+{
+    public sealed class ProjectMemberRepository : IProjectMemberRepository
+    {
+        private readonly KanbanDbContext _kanbanDbContext;
+        private readonly AppDbContext _appDbContext;
+
+        public ProjectMemberRepository(KanbanDbContext kanbanDbContext, AppDbContext appDbContext)
+        {
+            _kanbanDbContext = kanbanDbContext;
+            _appDbContext = appDbContext;
+        }
+
+        public async Task<PagedResponse<ProjectMemberDto>> GetProjectMembersAsync(
+            Guid projectId,
+            int page,
+            int pageSize,
+            bool includeInactive,
+            CancellationToken ct)
+        {
+            var baseQuery = _kanbanDbContext.ProjectMembers
+                .AsNoTracking()
+                .Where(pm => pm.ProjectId == projectId);
+
+            if (!includeInactive)
+            {
+                baseQuery = baseQuery.Where(pm => pm.IsActive);
+            }
+
+            var totalCount = await baseQuery.CountAsync(ct);
+            var totalPages = (int)Math.Ceiling((double)totalCount / pageSize);
+
+            var members = await baseQuery
+                .OrderByDescending(pm => pm.JoinedAt)
+                .ThenBy(pm => pm.UserId)
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
+                .ToListAsync(ct);
+
+            var userIds = members
+                .Select(m => m.UserId)
+                .Distinct()
+                .ToList();
+
+            var users = await _appDbContext.Users
+                .AsNoTracking()
+                .Where(u => userIds.Contains(u.Id))
+                .Select(u => new
+                {
+                    u.Id,
+                    u.DisplayName,
+                    u.UserName,
+                    u.Email
+                })
+                .ToDictionaryAsync(u => u.Id, ct);
+
+            var items = members
+                .Select(pm =>
+                {
+                    users.TryGetValue(pm.UserId, out var user);
+                    return new ProjectMemberDto(
+                        pm.UserId,
+                        user?.DisplayName,
+                        user?.UserName ?? string.Empty,
+                        user?.Email ?? string.Empty,
+                        pm.JoinedAt,
+                        pm.IsActive
+                    );
+                })
+                .ToList();
+
+            return new PagedResponse<ProjectMemberDto>(
+                items,
+                page,
+                pageSize,
+                totalCount,
+                totalPages
+            );
+        }
+
+        public async Task<Dictionary<string, int>> GetJoinedProjectCountsAsync(
+            IReadOnlyCollection<string> userIds,
+            CancellationToken ct)
+        {
+            if (userIds.Count == 0)
+                return new Dictionary<string, int>();
+
+            return await _kanbanDbContext.ProjectMembers
+                .AsNoTracking()
+                .Where(pm => pm.IsActive && userIds.Contains(pm.UserId))
+                .Join(
+                    _kanbanDbContext.Projects.AsNoTracking().Where(p => p.IsActive),
+                    pm => pm.ProjectId,
+                    p => p.Id,
+                    (pm, p) => new { pm.UserId, pm.ProjectId, p.OwnerUserId }
+                )
+                .Where(x => x.OwnerUserId != x.UserId)
+                .GroupBy(x => x.UserId)
+                .Select(g => new
+                {
+                    UserId = g.Key,
+                    Count = g.Select(x => x.ProjectId).Distinct().Count()
+                })
+                .ToDictionaryAsync(x => x.UserId, x => x.Count, ct);
+        }
+
+        public async Task<List<string>> GetUserIdsNotCurrentlyActiveMembersAsync(
+            Guid projectId, 
+            IReadOnlyCollection<string> userIds, 
+            CancellationToken ct)
+        {
+            var requestedIds = userIds
+                .Where(id => !string.IsNullOrWhiteSpace(id))
+                .Distinct()
+                .ToHashSet();
+
+            if (requestedIds.Count == 0)
+                return new List<string>();
+
+            var existingMemberIds = await _kanbanDbContext.ProjectMembers
+                .AsNoTracking()
+                .Where(pm => pm.ProjectId == projectId &&
+                     pm.IsActive &&
+                     requestedIds.Contains(pm.UserId))
+                .Select(pm => pm.UserId)
+                .ToListAsync(ct);
+
+            return requestedIds
+                .Except(existingMemberIds)
+                .ToList();
+        }
+
+        public async Task<bool> IsProjectMember(Guid projectId, string userId, CancellationToken ct)
+        {
+            return await _kanbanDbContext.ProjectMembers
+                .AnyAsync(pm => 
+                    pm.ProjectId == projectId && 
+                    pm.UserId == userId && 
+                    pm.IsActive, ct
+                );
+        }
+
+        public async Task<int> GetJoinedProjectCountsAsync(string userId, CancellationToken ct)
+        {
+            return await _kanbanDbContext.ProjectMembers
+                .AsNoTracking()
+                .Where(pm => pm.UserId == userId && pm.IsActive)
+                .Join(
+                    _kanbanDbContext.Projects.AsNoTracking().Where(p => p.IsActive),
+                    pm => pm.ProjectId,
+                    p => p.Id,
+                    (pm, p) => new { pm.UserId, pm.ProjectId, p.OwnerUserId }
+                )
+                .Where(x => x.OwnerUserId != x.UserId)
+                .Select(x => x.ProjectId)
+                .Distinct()
+                .CountAsync(ct);
+        }
+
+        public Task<bool> AddMemberIfWithinProjectLimitAsync(
+            Project project,
+            string userId,
+            int maxProjects,
+            CancellationToken ct)
+        {
+            return SaveMembershipChangeIfWithinProjectLimitAsync(
+                project,
+                userId,
+                maxProjects,
+                MembershipChange.Add,
+                ct);
+        }
+
+        public Task<bool> RejoinMemberIfWithinProjectLimitAsync(
+            Project project,
+            string userId,
+            int maxProjects,
+            CancellationToken ct)
+        {
+            return SaveMembershipChangeIfWithinProjectLimitAsync(
+                project,
+                userId,
+                maxProjects,
+                MembershipChange.Rejoin,
+                ct);
+        }
+
+        private async Task<bool> SaveMembershipChangeIfWithinProjectLimitAsync(
+            Project project,
+            string userId,
+            int maxProjects,
+            MembershipChange change,
+            CancellationToken ct)
+        {
+            var strategy = _kanbanDbContext.Database.CreateExecutionStrategy();
+
+            return await strategy.ExecuteAsync(async () =>
+            {
+                await EnsureMembershipLimitGuardExistsAsync(userId, ct);
+
+                await using var transaction = await _kanbanDbContext.Database.BeginTransactionAsync(ct);
+
+                await LockExistingMembershipLimitGuardForUserAsync(userId, ct);
+                await ThrowIfProjectMembershipIsAlreadyActiveAsync(project.Id, userId, ct);
+
+                var currentProjects = await GetJoinedProjectCountsAsync(userId, ct);
+                if (currentProjects >= maxProjects)
+                    return false;
+
+                try {
+                    ApplyMembershipChange(project, userId, change);
+                    await SaveChangesAsync(ct);
+                    await transaction.CommitAsync(ct);
+                } catch {
+                    RollBackPendingMembershipChange(project, userId, change);
+                    throw;
+                }
+
+                return true;
+            });
+        }
+
+        private async Task ThrowIfProjectMembershipIsAlreadyActiveAsync(
+            Guid projectId,
+            string userId,
+            CancellationToken ct)
+        {
+            var isAlreadyActiveMember = await _kanbanDbContext.ProjectMembers
+                .AsNoTracking()
+                .AnyAsync(pm =>
+                    pm.ProjectId == projectId &&
+                    pm.UserId == userId &&
+                    pm.IsActive,
+                    ct);
+
+            if (isAlreadyActiveMember)
+                throw new ConflictException("User is already a member of this project.");
+        }
+
+        private static void ApplyMembershipChange(Project project, string userId, MembershipChange change)
+        {
+            switch (change)
+            {
+                case MembershipChange.Add:
+                    project.AddMember(userId);
+                    break;
+                case MembershipChange.Rejoin:
+                    project.RejoinMember(userId);
+                    break;
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(change), change, "Unsupported membership change.");
+            }
+        }
+
+        private void RollBackPendingMembershipChange(Project project, string userId, MembershipChange change)
+        {
+            switch (change)
+            {
+                case MembershipChange.Add:
+                    RemovePendingAddedMembership(project, userId);
+                    break;
+                case MembershipChange.Rejoin:
+                    RollBackPendingRejoin(project, userId);
+                    break;
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(change), change, "Unsupported membership change.");
+            }
+        }
+
+        private void RemovePendingAddedMembership(Project project, string userId)
+        {
+            var membersToRemove = project.Members
+                .Where(member => member.UserId == userId)
+                .ToList();
+
+            foreach (var member in membersToRemove)
+            {
+                var entry = _kanbanDbContext.Entry(member);
+                if (entry.State != EntityState.Detached)
+                    entry.State = EntityState.Detached;
+
+                project.Members.Remove(member);
+            }
+        }
+
+        private void RollBackPendingRejoin(Project project, string userId)
+        {
+            var member = project.Members.FirstOrDefault(m => m.UserId == userId);
+            if (member?.IsActive != true)
+                return;
+
+            member.Leave();
+            var entry = _kanbanDbContext.Entry(member);
+
+            if (entry.State != EntityState.Detached)
+                entry.State = EntityState.Unchanged;
+        }
+
+        private async Task EnsureMembershipLimitGuardExistsAsync(string userId, CancellationToken ct)
+        {
+            var exists = await _kanbanDbContext.ProjectMembershipLimitGuards
+                .AsNoTracking()
+                .AnyAsync(x => x.UserId == userId, ct);
+
+            if (exists)
+                return;
+
+            _kanbanDbContext.ProjectMembershipLimitGuards.Add(new ProjectMembershipLimitGuard(userId));
+
+            try {
+                await SaveChangesAsync(ct);
+            } catch (ConflictException) {
+                DetachPendingAddedMembershipLimitGuard(userId);
+            }
+        }
+
+        private async Task LockExistingMembershipLimitGuardForUserAsync(string userId, CancellationToken ct)
+        {
+            var guard = await _kanbanDbContext.ProjectMembershipLimitGuards
+                .SingleAsync(x => x.UserId == userId, ct);
+
+            guard.Touch();
+            _kanbanDbContext.Entry(guard)
+                .Property(x => x.UpdatedAt)
+                .IsModified = true;
+
+            await SaveChangesAsync(ct);
+        }
+
+        private void DetachPendingAddedMembershipLimitGuard(string userId)
+        {
+            var pendingGuardEntries = _kanbanDbContext.ChangeTracker
+                .Entries<ProjectMembershipLimitGuard>()
+                .Where(entry =>
+                    entry.State == EntityState.Added &&
+                    entry.Entity.UserId == userId)
+                .ToList();
+
+            foreach (var entry in pendingGuardEntries)
+                entry.State = EntityState.Detached;
+        }
+
+        private async Task SaveChangesAsync(CancellationToken ct)
+        {
+            try {
+                await _kanbanDbContext.SaveChangesAsync(ct);
+            } catch (DbUpdateConcurrencyException) {
+                throw new ConcurrencyException("Project was modified by another user.");
+            } catch (DbUpdateException ex)
+                when (ex.InnerException is PostgresException pgEx &&
+                    pgEx.SqlState == PostgresErrorCodes.UniqueViolation)
+            {
+                var message = pgEx.ConstraintName switch {
+                    "PK_ProjectMembers" => "User is already a member of this project.",
+                    _ => "A duplicate record already exists."
+                };
+
+                throw new ConflictException(message);
+            }
+        }
+
+    }
+}

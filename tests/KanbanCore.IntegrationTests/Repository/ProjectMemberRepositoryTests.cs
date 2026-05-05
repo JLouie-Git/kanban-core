@@ -1,0 +1,375 @@
+using FluentAssertions;
+using KanbanCore.Application.Common.Constants;
+using KanbanCore.Application.Common.Exceptions;
+using KanbanCore.Domain.Entities;
+using Microsoft.EntityFrameworkCore;
+using KanbanCore.Infrastructure.Repositories;
+using KanbanCore.IntegrationTests.Fixtures;
+
+namespace KanbanCore.IntegrationTests.Repository
+{
+    public sealed class ProjectMemberRepositoryTests : IntegrationTestBase
+    {
+        public ProjectMemberRepositoryTests(PostgresContainerFixture postgres) : base(postgres) { }
+
+        [Fact]
+        public async Task GetJoinedProjectCountsAsync_ShouldCountOnlyActiveMemberships_OnActiveNonOwnedProjects()
+        {
+            const string countedUserId = "Counted-User";
+            const string ownerId = "Owner-User";
+
+            await using (var db = CreateKanbanDbContext())
+            {
+                var activeProject = new Project("Active Project", "Description", ownerId);
+                activeProject.AddMember(countedUserId);
+
+                var inactiveProject = new Project("Inactive Project", "Description", "Other-Owner");
+                inactiveProject.AddMember(countedUserId);
+                inactiveProject.Deactivate();
+
+                var inactiveMembershipProject = new Project("Inactive Membership", "Description", "Another-Owner");
+                inactiveMembershipProject.AddMember(countedUserId);
+                inactiveMembershipProject.RemoveMember(countedUserId);
+
+                var ownedProject = new Project("Owned Project", "Description", countedUserId);
+
+                db.Projects.AddRange(activeProject, inactiveProject, inactiveMembershipProject, ownedProject);
+                await db.SaveChangesAsync();
+            }
+
+            await using (var verifyDb = CreateKanbanDbContext())
+            await using (var verifyAppDb = CreateAppDbContext())
+            {
+                var repository = new ProjectMemberRepository(verifyDb, verifyAppDb);
+
+                var count = await repository.GetJoinedProjectCountsAsync(countedUserId, CancellationToken.None);
+                var counts = await repository.GetJoinedProjectCountsAsync(new[] { countedUserId }, CancellationToken.None);
+
+                count.Should().Be(1);
+                counts.Should().ContainSingle()
+                    .Which.Should().Be(new KeyValuePair<string, int>(countedUserId, 1));
+            }
+        }
+
+        [Fact]
+        public async Task GetUserIdsNotCurrentlyActiveMembersAsync_ShouldReturnNewAndInactiveMemberIds()
+        {
+            Guid projectId;
+
+            await using (var db = CreateKanbanDbContext())
+            {
+                var project = new Project("Project", "Description", "Owner-User");
+                project.AddMember("Active-User");
+                project.AddMember("Former-User");
+                project.RemoveMember("Former-User");
+
+                db.Projects.Add(project);
+                await db.SaveChangesAsync();
+
+                projectId = project.Id;
+            }
+
+            await using (var verifyDb = CreateKanbanDbContext())
+            await using (var verifyAppDb = CreateAppDbContext())
+            {
+                var repository = new ProjectMemberRepository(verifyDb, verifyAppDb);
+
+                var result = await repository.GetUserIdsNotCurrentlyActiveMembersAsync(
+                    projectId,
+                    new[] { "Active-User", "Former-User", "New-User", "New-User", " " },
+                    CancellationToken.None);
+
+                result.Should().BeEquivalentTo(new[] { "Former-User", "New-User" });
+            }
+        }
+
+        [Fact]
+        public async Task AddMemberIfWithinProjectLimitAsync_ShouldEnforceLimitAcrossConcurrentAdds()
+        {
+            const string userId = "Limit-Race-User";
+            var targetProjectIds = new List<Guid>();
+
+            await using (var db = CreateKanbanDbContext())
+            {
+                for (var i = 0; i < Constants.MaxProjects - 1; i++)
+                {
+                    var project = new Project($"Existing Project {i}", "Description", $"Existing-Owner-{i}");
+                    project.AddMember(userId);
+                    db.Projects.Add(project);
+                }
+
+                var targetProject1 = new Project("Target Project 1", "Description", "Target-Owner-1");
+                var targetProject2 = new Project("Target Project 2", "Description", "Target-Owner-2");
+                db.Projects.AddRange(targetProject1, targetProject2);
+
+                await db.SaveChangesAsync();
+
+                targetProjectIds.Add(targetProject1.Id);
+                targetProjectIds.Add(targetProject2.Id);
+            }
+
+            await using var db1 = CreateKanbanDbContext();
+            await using var db2 = CreateKanbanDbContext();
+            await using var appDb1 = CreateAppDbContext();
+            await using var appDb2 = CreateAppDbContext();
+
+            var project1 = await db1.Projects
+                .Include(p => p.Members)
+                .SingleAsync(p => p.Id == targetProjectIds[0]);
+
+            var project2 = await db2.Projects
+                .Include(p => p.Members)
+                .SingleAsync(p => p.Id == targetProjectIds[1]);
+
+            var repository1 = new ProjectMemberRepository(db1, appDb1);
+            var repository2 = new ProjectMemberRepository(db2, appDb2);
+
+            var results = await Task.WhenAll(
+                repository1.AddMemberIfWithinProjectLimitAsync(project1, userId, Constants.MaxProjects, CancellationToken.None),
+                repository2.AddMemberIfWithinProjectLimitAsync(project2, userId, Constants.MaxProjects, CancellationToken.None));
+
+            results.Should().ContainSingle(x => x);
+            results.Should().ContainSingle(x => !x);
+
+            await using var verifyDb = CreateKanbanDbContext();
+            await using var verifyAppDb = CreateAppDbContext();
+            var verifyRepository = new ProjectMemberRepository(verifyDb, verifyAppDb);
+
+            var finalCount = await verifyRepository.GetJoinedProjectCountsAsync(userId, CancellationToken.None);
+            finalCount.Should().Be(Constants.MaxProjects);
+        }
+
+        [Fact]
+        public async Task AddMemberIfWithinProjectLimitAsync_ShouldHandleConcurrentFirstGuardCreation()
+        {
+            const string userId = "New-Guard-Race-User";
+            var targetProjectIds = new List<Guid>();
+
+            await using (var db = CreateKanbanDbContext())
+            {
+                var targetProject1 = new Project("First Guard Target 1", "Description", "First-Guard-Owner-1");
+                var targetProject2 = new Project("First Guard Target 2", "Description", "First-Guard-Owner-2");
+                db.Projects.AddRange(targetProject1, targetProject2);
+
+                await db.SaveChangesAsync();
+
+                targetProjectIds.Add(targetProject1.Id);
+                targetProjectIds.Add(targetProject2.Id);
+            }
+
+            await using var db1 = CreateKanbanDbContext();
+            await using var db2 = CreateKanbanDbContext();
+            await using var appDb1 = CreateAppDbContext();
+            await using var appDb2 = CreateAppDbContext();
+
+            var project1 = await db1.Projects
+                .Include(p => p.Members)
+                .SingleAsync(p => p.Id == targetProjectIds[0]);
+
+            var project2 = await db2.Projects
+                .Include(p => p.Members)
+                .SingleAsync(p => p.Id == targetProjectIds[1]);
+
+            var repository1 = new ProjectMemberRepository(db1, appDb1);
+            var repository2 = new ProjectMemberRepository(db2, appDb2);
+
+            var results = await Task.WhenAll(
+                repository1.AddMemberIfWithinProjectLimitAsync(project1, userId, maxProjects: 1, CancellationToken.None),
+                repository2.AddMemberIfWithinProjectLimitAsync(project2, userId, maxProjects: 1, CancellationToken.None));
+
+            results.Should().ContainSingle(x => x);
+            results.Should().ContainSingle(x => !x);
+
+            await using var verifyDb = CreateKanbanDbContext();
+            await using var verifyAppDb = CreateAppDbContext();
+            var verifyRepository = new ProjectMemberRepository(verifyDb, verifyAppDb);
+
+            var finalCount = await verifyRepository.GetJoinedProjectCountsAsync(userId, CancellationToken.None);
+            finalCount.Should().Be(1);
+
+            var guardCount = await verifyDb.ProjectMembershipLimitGuards
+                .CountAsync(x => x.UserId == userId);
+            guardCount.Should().Be(1);
+        }
+
+        [Fact]
+        public async Task AddMemberIfWithinProjectLimitAsync_ShouldReturnConflict_WhenConcurrentAddAlreadyCreatedSameMembership()
+        {
+            const string userId = "Same-Project-Race-User";
+            Guid targetProjectId;
+
+            await using (var db = CreateKanbanDbContext())
+            {
+                for (var i = 0; i < Constants.MaxProjects - 1; i++)
+                {
+                    var project = new Project($"Same Membership Existing Project {i}", "Description", $"Same-Membership-Owner-{i}");
+                    project.AddMember(userId);
+                    db.Projects.Add(project);
+                }
+
+                var targetProject = new Project("Same Membership Target", "Description", "Same-Membership-Target-Owner");
+                db.Projects.Add(targetProject);
+
+                await db.SaveChangesAsync();
+
+                targetProjectId = targetProject.Id;
+            }
+
+            await using var db1 = CreateKanbanDbContext();
+            await using var db2 = CreateKanbanDbContext();
+            await using var appDb1 = CreateAppDbContext();
+            await using var appDb2 = CreateAppDbContext();
+
+            var project1 = await db1.Projects
+                .Include(p => p.Members)
+                .SingleAsync(p => p.Id == targetProjectId);
+
+            var project2 = await db2.Projects
+                .Include(p => p.Members)
+                .SingleAsync(p => p.Id == targetProjectId);
+
+            var repository1 = new ProjectMemberRepository(db1, appDb1);
+            var repository2 = new ProjectMemberRepository(db2, appDb2);
+
+            var task1 = CaptureConcurrentAddResult(repository1, project1, userId);
+            var task2 = CaptureConcurrentAddResult(repository2, project2, userId);
+
+            var results = await Task.WhenAll(task1, task2);
+
+            results.Should().ContainSingle(x => x == ConcurrentAddResult.Added);
+            results.Should().ContainSingle(x => x == ConcurrentAddResult.AlreadyMember);
+            results.Should().NotContain(ConcurrentAddResult.ProjectLimitReached);
+        }
+
+        [Fact]
+        public async Task GetProjectMembersAsync_ShouldReturnOnlyActiveMembers()
+        {
+            Guid projectId;
+
+            await using (var kanbanDb = CreateKanbanDbContext())
+            await using (var appDb = CreateAppDbContext())
+            {
+                var project = new Project("Project", "Description", "Owner-User");
+                project.AddMember("Active-User");
+                project.AddMember("Former-User");
+                project.RemoveMember("Former-User");
+
+                kanbanDb.Projects.Add(project);
+
+                appDb.Users.AddRange(
+                    CreateUser("Owner-User"),
+                    CreateUser("Active-User"),
+                    CreateUser("Former-User"));
+
+                await kanbanDb.SaveChangesAsync();
+                await appDb.SaveChangesAsync();
+
+                projectId = project.Id;
+            }
+
+            await using (var verifyDb = CreateKanbanDbContext())
+            await using (var verifyAppDb = CreateAppDbContext())
+            {
+                var repository = new ProjectMemberRepository(verifyDb, verifyAppDb);
+
+                var result = await repository.GetProjectMembersAsync(
+                    projectId,
+                    1,
+                    10,
+                    false,
+                    CancellationToken.None);
+
+                result.TotalCount.Should().Be(2);
+                result.Items.Select(x => x.UserId).Should().BeEquivalentTo(new[] { "Owner-User", "Active-User" });
+                result.Items.Should().OnlyContain(x => x.IsActive);
+            }
+        }
+
+        [Fact]
+        public async Task GetProjectMembersAsync_ShouldIncludeInactiveMembers_WhenRequested()
+        {
+            Guid projectId;
+
+            await using (var kanbanDb = CreateKanbanDbContext())
+            await using (var appDb = CreateAppDbContext())
+            {
+                var project = new Project("Project", "Description", "Owner-User");
+                project.AddMember("Active-User");
+                project.AddMember("Former-User");
+                project.RemoveMember("Former-User");
+
+                kanbanDb.Projects.Add(project);
+
+                appDb.Users.AddRange(
+                    CreateUser("Owner-User"),
+                    CreateUser("Active-User"),
+                    CreateUser("Former-User"));
+
+                await kanbanDb.SaveChangesAsync();
+                await appDb.SaveChangesAsync();
+
+                projectId = project.Id;
+            }
+
+            await using (var verifyDb = CreateKanbanDbContext())
+            await using (var verifyAppDb = CreateAppDbContext())
+            {
+                var repository = new ProjectMemberRepository(verifyDb, verifyAppDb);
+
+                var result = await repository.GetProjectMembersAsync(
+                    projectId,
+                    1,
+                    10,
+                    true,
+                    CancellationToken.None);
+
+                result.TotalCount.Should().Be(3);
+                result.Items.Select(x => x.UserId).Should().BeEquivalentTo(new[] { "Owner-User", "Active-User", "Former-User" });
+                result.Items.Should().Contain(x => !x.IsActive && x.UserId == "Former-User");
+            }
+        }
+
+        private static Infrastructure.Identity.ApplicationUser CreateUser(string userId)
+        {
+            return new Infrastructure.Identity.ApplicationUser
+            {
+                Id = userId,
+                UserName = userId,
+                NormalizedUserName = userId.ToUpperInvariant(),
+                Email = $"{userId}@test.com",
+                NormalizedEmail = $"{userId}@test.com".ToUpperInvariant(),
+                EmailConfirmed = true
+            };
+        }
+
+        private static async Task<ConcurrentAddResult> CaptureConcurrentAddResult(
+            ProjectMemberRepository repository,
+            Project project,
+            string userId)
+        {
+            try
+            {
+                var added = await repository.AddMemberIfWithinProjectLimitAsync(
+                    project,
+                    userId,
+                    Constants.MaxProjects,
+                    CancellationToken.None);
+
+                return added
+                    ? ConcurrentAddResult.Added
+                    : ConcurrentAddResult.ProjectLimitReached;
+            }
+            catch (ConflictException)
+            {
+                return ConcurrentAddResult.AlreadyMember;
+            }
+        }
+
+        private enum ConcurrentAddResult
+        {
+            Added,
+            AlreadyMember,
+            ProjectLimitReached
+        }
+    }
+}

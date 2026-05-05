@@ -1,0 +1,220 @@
+using KanbanCore.Application.Common.Exceptions;
+using KanbanCore.Application.Features.Columns.GetList;
+using KanbanCore.Application.Persistence;
+using KanbanCore.Domain.Entities;
+using KanbanCore.Domain.Services;
+using KanbanCore.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+
+namespace KanbanCore.Infrastructure.Repositories
+{
+    public sealed class ColumnRepository : IColumnRepository
+    {
+        private readonly KanbanDbContext _kanbanDbContext;
+
+        public ColumnRepository(KanbanDbContext kanbanDbContext)
+        {
+            _kanbanDbContext = kanbanDbContext;
+        }
+
+        public Task AddAsync(Column column, CancellationToken ct)
+            => _kanbanDbContext.Columns.AddAsync(column, ct).AsTask();
+
+        public async Task<Column?> GetOwnedColumnWithBoardAsync(
+            Guid columnId,
+            string userId,
+            CancellationToken ct)
+        {
+            return await _kanbanDbContext.Columns
+                .Include(c => c.Board)
+                    .ThenInclude(b => b.Project)
+                .Where(c => c.Id == columnId && c.Board.Project.OwnerUserId == userId)
+                .FirstOrDefaultAsync(ct);
+        }
+
+        public Task<bool> ColumnHasTasksAsync(
+            Guid boardId,
+            Guid columnId,
+            CancellationToken ct)
+            => _kanbanDbContext.TaskItems
+                .AsNoTracking()
+                .AnyAsync(t => t.BoardId == boardId && t.ColumnId == columnId, ct);
+
+        public Task<bool> ColumnExistsForBoardAsync(
+            Guid boardId,
+            Guid columnId,
+            CancellationToken ct)
+            => _kanbanDbContext.Columns
+                .AsNoTracking()
+                .AnyAsync(column => column.BoardId == boardId && column.Id == columnId, ct);
+
+        public async Task DeleteAndCompactAsync(Column column, uint version, CancellationToken ct)
+        {
+            await using var transaction = await _kanbanDbContext.Database.BeginTransactionAsync(ct);
+
+            SetOriginalXmin(column, version);
+            var deletedOrder = column.Order;
+            var boardId = column.BoardId;
+
+            _kanbanDbContext.Columns.Remove(column);
+            await SaveChangesAsync(ct);
+
+            var columnsToCompact = await _kanbanDbContext.Columns
+                .Where(c => c.BoardId == boardId && c.Order > deletedOrder)
+                .OrderBy(c => c.Order)
+                .ThenBy(c => c.Id)
+                .ToListAsync(ct);
+
+            foreach (var remainingColumn in columnsToCompact)
+                remainingColumn.SetOrder(remainingColumn.Order - 1);
+
+            await SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+        }
+
+        public async Task ReorderAsync(Column column, int order, uint version, CancellationToken ct)
+        {
+            await using var transaction = await _kanbanDbContext.Database.BeginTransactionAsync(ct);
+
+            SetOriginalXmin(column, version);
+
+            var columns = await _kanbanDbContext.Columns
+                .Where(c => c.BoardId == column.BoardId)
+                .OrderBy(c => c.Order)
+                .ThenBy(c => c.Id)
+                .ToListAsync(ct);
+
+            var targetOrder = Math.Min(order, columns.Count);
+            var originalOrder = column.Order;
+
+            if (targetOrder == originalOrder)
+                return;
+
+            column.SetOrder(0);
+            await SaveChangesAsync(ct);
+
+            if (targetOrder < originalOrder)
+            {
+                var columnsToShift = columns
+                    .Where(c => c.Id != column.Id && c.Order >= targetOrder && c.Order < originalOrder)
+                    .OrderByDescending(c => c.Order);
+
+                foreach (var shiftedColumn in columnsToShift)
+                {
+                    shiftedColumn.SetOrder(shiftedColumn.Order + 1);
+                    await SaveChangesAsync(ct);
+                }
+            }
+            else
+            {
+                var columnsToShift = columns
+                    .Where(c => c.Id != column.Id && c.Order > originalOrder && c.Order <= targetOrder)
+                    .OrderBy(c => c.Order);
+
+                foreach (var shiftedColumn in columnsToShift)
+                {
+                    shiftedColumn.SetOrder(shiftedColumn.Order - 1);
+                    await SaveChangesAsync(ct);
+                }
+            }
+
+            column.SetOrder(targetOrder);
+            await SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+        }
+
+        public async Task<IReadOnlyList<ColumnListItemReadModel>?> GetColumnsForBoardForUserAsync(
+            Guid boardId,
+            string userId,
+            CancellationToken ct)
+        {
+            return await _kanbanDbContext.Boards
+                .AsNoTracking()
+                .Where(b =>
+                    b.Id == boardId &&
+                    (b.Project.OwnerUserId == userId ||
+                        b.Project.Members.Any(m => m.UserId == userId && m.IsActive)))
+                .Select(b => b.Columns
+                    .OrderBy(c => c.Order)
+                    .ThenBy(c => c.Id)
+                    .Select(c => new ColumnListItemReadModel(
+                        c.Id,
+                        c.BoardId,
+                        c.Name,
+                        c.Order,
+                        c.Version))
+                    .ToList())
+                .FirstOrDefaultAsync(ct);
+        }
+
+        public Task<bool> ColumnNameExistsAsync(
+            Guid boardId,
+            string name,
+            Guid excludedColumnId,
+            CancellationToken ct)
+        {
+            var normalizedName = NameNormalizer.Normalize(name);
+
+            return _kanbanDbContext.Columns
+                .AsNoTracking()
+                .AnyAsync(
+                    c => c.BoardId == boardId &&
+                        c.Id != excludedColumnId &&
+                        c.NormalizedName == normalizedName,
+                    ct);
+        }
+
+        public void SetOriginalXmin(Column column, uint version)
+        {
+            _kanbanDbContext.Entry(column)
+                .Property(c => c.Version)
+                .OriginalValue = version;
+        }
+
+        public async Task SaveChangesAsync(CancellationToken ct)
+        {
+            try
+            {
+                await _kanbanDbContext.SaveChangesAsync(ct);
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                DetachChangedColumns();
+                throw new ConcurrencyException("Column was modified by another user.");
+            }
+            catch (DbUpdateException ex)
+                when (ex.InnerException is PostgresException pgEx &&
+                    pgEx.SqlState is PostgresErrorCodes.UniqueViolation or PostgresErrorCodes.ForeignKeyViolation)
+            {
+                DetachChangedColumns();
+
+                if (pgEx.SqlState == PostgresErrorCodes.ForeignKeyViolation)
+                    throw new ConflictException("Column contains tasks.");
+
+                var message = pgEx.ConstraintName switch
+                {
+                    "IX_Columns_BoardId_NormalizedName" => "Column name already exists.",
+                    "IX_Columns_BoardId_Order" => null,
+                    _ => "A duplicate record already exists."
+                };
+
+                if (message is null)
+                    throw new ColumnOrderAllocationException();
+
+                throw new ConflictException(message);
+            }
+        }
+
+        private void DetachChangedColumns()
+        {
+            var changedColumnEntries = _kanbanDbContext.ChangeTracker
+                .Entries<Column>()
+                .Where(entry => entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted)
+                .ToList();
+
+            foreach (var entry in changedColumnEntries)
+                entry.State = EntityState.Detached;
+        }
+    }
+}
