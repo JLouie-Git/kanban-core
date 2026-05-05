@@ -9,6 +9,9 @@ namespace KanbanCore.IntegrationTests.Fixtures
         private const string JwtKey = "integration-test-signing-key-that-is-long-enough";
         private const string JwtIssuer = "KanbanApi";
         private const string JwtAudience = "KanbanClient";
+        private const string DefaultAdminUsername = "Administrator";
+        private const string DefaultAdminEmail = "admin@local.test";
+        private const string DefaultAdminPassword = "Admin:12345!";
         private readonly string _connectionString;
 
         public KanbanApiFactory(string connectionString)
@@ -20,6 +23,10 @@ namespace KanbanCore.IntegrationTests.Fixtures
             Environment.SetEnvironmentVariable("Jwt__Issuer", JwtIssuer);
             Environment.SetEnvironmentVariable("Jwt__Audience", JwtAudience);
             Environment.SetEnvironmentVariable("Seeding__EnableTestUsers", "false");
+            Environment.SetEnvironmentVariable("Seeding__DefaultAdmin__Enabled", "true");
+            Environment.SetEnvironmentVariable("Seeding__DefaultAdmin__Username", DefaultAdminUsername);
+            Environment.SetEnvironmentVariable("Seeding__DefaultAdmin__Email", DefaultAdminEmail);
+            Environment.SetEnvironmentVariable("Seeding__DefaultAdmin__Password", DefaultAdminPassword);
         }
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -33,7 +40,11 @@ namespace KanbanCore.IntegrationTests.Fixtures
                     ["Jwt:Key"] = JwtKey,
                     ["Jwt:Issuer"] = JwtIssuer,
                     ["Jwt:Audience"] = JwtAudience,
-                    ["Seeding:EnableTestUsers"] = "false"
+                    ["Seeding:EnableTestUsers"] = "false",
+                    ["Seeding:DefaultAdmin:Enabled"] = "true",
+                    ["Seeding:DefaultAdmin:Username"] = DefaultAdminUsername,
+                    ["Seeding:DefaultAdmin:Email"] = DefaultAdminEmail,
+                    ["Seeding:DefaultAdmin:Password"] = DefaultAdminPassword
                 });
             });
         }
