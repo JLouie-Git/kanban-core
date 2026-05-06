@@ -13,10 +13,12 @@ namespace KanbanCore.IntegrationTests.Fixtures
         private const string DefaultAdminEmail = "admin@local.test";
         private const string DefaultAdminPassword = "Admin:12345!";
         private readonly string _connectionString;
+        private readonly string _environmentName;
 
-        public KanbanApiFactory(string connectionString)
+        public KanbanApiFactory(string connectionString, string environmentName = "Development")
         {
             _connectionString = connectionString;
+            _environmentName = environmentName;
 
             Environment.SetEnvironmentVariable("ConnectionStrings__DefaultConnection", _connectionString);
             Environment.SetEnvironmentVariable("Jwt__Key", JwtKey);
@@ -31,7 +33,7 @@ namespace KanbanCore.IntegrationTests.Fixtures
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
-            builder.UseEnvironment("Development");
+            builder.UseEnvironment(_environmentName);
             builder.ConfigureAppConfiguration(config =>
             {
                 config.AddInMemoryCollection(new Dictionary<string, string?>

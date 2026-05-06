@@ -16,6 +16,8 @@ using System.Text;
 
 public partial class Program
 {
+    private const string CorsPolicyName = "KanbanCoreCors";
+
     private static async Task Main(string[] args)
     {
         var builder = WebApplication.CreateBuilder(args);
@@ -64,6 +66,23 @@ public partial class Program
         });
 
         builder.Services.AddAuthorization();
+        builder.Services.AddCors(options =>
+        {
+            var allowedOrigins = builder.Configuration
+                .GetSection("Cors:AllowedOrigins")
+                .Get<string[]>() ?? [];
+
+            options.AddPolicy(CorsPolicyName, policy =>
+            {
+                if (allowedOrigins.Length > 0)
+                {
+                    policy.WithOrigins(allowedOrigins)
+                        .AllowAnyHeader()
+                        .AllowAnyMethod();
+                }
+            });
+        });
+
         builder.Services.AddControllers()
             .AddJsonOptions(options =>
             {
@@ -158,6 +177,7 @@ public partial class Program
             });
         });
 
+        app.UseCors(CorsPolicyName);
         app.UseHttpsRedirection();
         app.UseAuthentication();
         app.UseAuthorization();
