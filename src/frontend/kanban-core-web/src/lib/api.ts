@@ -49,6 +49,7 @@ function isJsonBody(body: ApiRequestOptions['body']): body is Record<string, unk
     !(body instanceof Blob) &&
     !(body instanceof FormData) &&
     !(body instanceof URLSearchParams) &&
+    !(body instanceof ReadableStream) &&
     !(body instanceof ArrayBuffer) &&
     !ArrayBuffer.isView(body)
   )
