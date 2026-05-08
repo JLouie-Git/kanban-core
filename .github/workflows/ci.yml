@@ -7,7 +7,7 @@ on:
     branches: ["develop", "main"]
 
 jobs:
-  build_and_test:
+  backend:
     runs-on: ubuntu-latest
 
     steps:
@@ -27,3 +27,35 @@ jobs:
 
       - name: Test
         run: dotnet test src/backend/KanbanCore.slnx --configuration Release --no-build --verbosity normal
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src/frontend/kanban-core-web
+
+    steps:
+      - name: checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24.x"
+          cache: npm
+          cache-dependency-path: src/frontend/kanban-core-web/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Test
+        run: npm run test
+
+      - name: Build
+        run: npm run build
