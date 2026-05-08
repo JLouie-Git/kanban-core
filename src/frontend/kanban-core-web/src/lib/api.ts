@@ -75,6 +75,10 @@ async function parseResponseBody(response: Response) {
 }
 
 function extractErrorMessage(body: unknown, fallback: string) {
+  if (typeof body === 'string') {
+    return body.trim() || fallback
+  }
+
   if (!body || typeof body !== 'object') {
     return fallback
   }

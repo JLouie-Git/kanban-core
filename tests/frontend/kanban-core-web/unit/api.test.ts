@@ -181,4 +181,24 @@ describe('api client', () => {
       status: 401,
     } satisfies Partial<ApiError>)
   })
+
+  it('preserves plain-text error response messages', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response('Workspace quota exceeded', {
+        status: 429,
+        statusText: 'Too Many Requests',
+        headers: { 'content-type': 'text/plain' },
+      }),
+    )
+    const client = createApiClient({
+      baseUrl: 'http://localhost:5000/api',
+      fetch: fetcher,
+    })
+
+    await expect(client.post('/boards', { name: 'Launch' })).rejects.toMatchObject({
+      message: 'Workspace quota exceeded',
+      details: 'Workspace quota exceeded',
+      status: 429,
+    } satisfies Partial<ApiError>)
+  })
 })
