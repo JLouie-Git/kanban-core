@@ -65,13 +65,17 @@ async function parseResponseBody(response: Response) {
   }
 
   const contentType = response.headers.get('content-type') ?? ''
+  const text = await response.text()
 
-  if (isJsonResponse(contentType)) {
-    return response.json()
+  if (text.length === 0) {
+    return undefined
   }
 
-  const text = await response.text()
-  return text.length > 0 ? text : undefined
+  if (isJsonResponse(contentType)) {
+    return JSON.parse(text)
+  }
+
+  return text
 }
 
 function extractErrorMessage(body: unknown, fallback: string) {

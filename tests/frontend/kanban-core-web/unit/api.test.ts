@@ -129,6 +129,21 @@ describe('api client', () => {
     await expect(client.delete('/boards/board-1')).resolves.toBeUndefined()
   })
 
+  it('returns undefined for empty JSON success responses', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(null, {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+    )
+    const client = createApiClient({
+      baseUrl: 'http://localhost:5000/api',
+      fetch: fetcher,
+    })
+
+    await expect(client.get('/boards')).resolves.toBeUndefined()
+  })
+
   it('supports PATCH requests with JSON bodies', async () => {
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
       jsonResponse({ name: 'Updated board' }),
@@ -213,6 +228,27 @@ describe('api client', () => {
       message: 'Workspace quota exceeded',
       details: 'Workspace quota exceeded',
       status: 429,
+    } satisfies Partial<ApiError>)
+  })
+
+  it('throws structured ApiError for empty JSON error responses', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(null, {
+        status: 500,
+        statusText: 'Internal Server Error',
+        headers: { 'content-type': 'application/json' },
+      }),
+    )
+    const client = createApiClient({
+      baseUrl: 'http://localhost:5000/api',
+      fetch: fetcher,
+    })
+
+    await expect(client.get('/boards')).rejects.toMatchObject({
+      message: 'Internal Server Error',
+      status: 500,
+      statusText: 'Internal Server Error',
+      details: undefined,
     } satisfies Partial<ApiError>)
   })
 })
