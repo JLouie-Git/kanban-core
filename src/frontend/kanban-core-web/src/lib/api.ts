@@ -54,6 +54,10 @@ function isJsonBody(body: ApiRequestOptions['body']): body is Record<string, unk
   )
 }
 
+function isJsonResponse(contentType: string) {
+  return /\bapplication\/(?:json|[^;\s]+\+json)\b/i.test(contentType)
+}
+
 async function parseResponseBody(response: Response) {
   if (response.status === 204) {
     return undefined
@@ -61,7 +65,7 @@ async function parseResponseBody(response: Response) {
 
   const contentType = response.headers.get('content-type') ?? ''
 
-  if (contentType.includes('application/json')) {
+  if (isJsonResponse(contentType)) {
     return response.json()
   }
 

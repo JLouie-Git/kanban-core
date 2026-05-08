@@ -140,4 +140,27 @@ describe('api client', () => {
       },
     } satisfies Partial<ApiError>)
   })
+
+  it('parses structured +json error responses', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
+      jsonResponse(
+        { title: 'Not authorized', traceId: 'trace-1' },
+        {
+          status: 401,
+          statusText: 'Unauthorized',
+          headers: { 'content-type': 'application/problem+json' },
+        },
+      ),
+    )
+    const client = createApiClient({
+      baseUrl: 'http://localhost:5000/api',
+      fetch: fetcher,
+    })
+
+    await expect(client.get('/me')).rejects.toMatchObject({
+      message: 'Not authorized',
+      details: { title: 'Not authorized', traceId: 'trace-1' },
+      status: 401,
+    } satisfies Partial<ApiError>)
+  })
 })
