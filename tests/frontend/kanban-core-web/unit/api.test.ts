@@ -1,0 +1,106 @@
+import { describe, expect, it, vi } from 'vitest'
+import { ApiError, createApiClient } from '@app/lib/api'
+
+function jsonResponse(body: unknown, init: ResponseInit = {}) {
+  return new Response(JSON.stringify(body), {
+    ...init,
+    headers: {
+      'content-type': 'application/json',
+      ...init.headers,
+    },
+  })
+}
+
+describe('api client', () => {
+  it('builds requests from the configured API base URL', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
+      jsonResponse({ ok: true }),
+    )
+    const client = createApiClient({
+      baseUrl: 'http://localhost:5000/api/',
+      fetch: fetcher,
+    })
+
+    await client.get('/boards')
+
+    expect(fetcher).toHaveBeenCalledWith(
+      'http://localhost:5000/api/boards',
+      expect.objectContaining({ method: 'GET' }),
+    )
+  })
+
+  it('serializes JSON request bodies', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
+      jsonResponse({ id: 'board-1' }),
+    )
+    const client = createApiClient({
+      baseUrl: 'http://localhost:5000/api',
+      fetch: fetcher,
+    })
+
+    await client.post('/boards', { name: 'Launch' })
+
+    const requestInit = fetcher.mock.calls[0]?.[1]
+
+    expect(requestInit?.body).toBe(JSON.stringify({ name: 'Launch' }))
+    expect((requestInit?.headers as Headers).get('content-type')).toBe(
+      'application/json',
+    )
+  })
+
+  it('attaches bearer tokens when a token provider returns one', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
+      jsonResponse({ email: 'user@example.com' }),
+    )
+    const client = createApiClient({
+      baseUrl: 'http://localhost:5000/api',
+      fetch: fetcher,
+      tokenProvider: () => 'access-token',
+    })
+
+    await client.get('/me')
+
+    const requestInit = fetcher.mock.calls[0]?.[1]
+
+    expect((requestInit?.headers as Headers).get('authorization')).toBe(
+      'Bearer access-token',
+    )
+  })
+
+  it('returns undefined for successful empty responses', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(null, { status: 204 }),
+    )
+    const client = createApiClient({
+      baseUrl: 'http://localhost:5000/api',
+      fetch: fetcher,
+    })
+
+    await expect(client.delete('/boards/board-1')).resolves.toBeUndefined()
+  })
+
+  it('throws consistent ApiError instances for failed responses', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
+      jsonResponse(
+        { title: 'Validation failed', errors: { name: ['Name is required.'] } },
+        { status: 400, statusText: 'Bad Request' },
+      ),
+    )
+    const client = createApiClient({
+      baseUrl: 'http://localhost:5000/api',
+      fetch: fetcher,
+    })
+
+    await expect(client.post('/boards', {})).rejects.toMatchObject({
+      name: 'ApiError',
+      message: 'Validation failed',
+      status: 400,
+      statusText: 'Bad Request',
+      details: {
+        title: 'Validation failed',
+        errors: { name: ['Name is required.'] },
+      },
+    } satisfies Partial<ApiError>)
+  })
+})
+

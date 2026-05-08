@@ -66,7 +66,7 @@ export default {
     css: true,
     environment: 'jsdom',
     globals: true,
-    include: ['../../../tests/frontend/kanban-core-web/unit/**/*.test.tsx'],
+    include: ['../../../tests/frontend/kanban-core-web/unit/**/*.test.{ts,tsx}'],
     setupFiles: ['../../../tests/frontend/kanban-core-web/unit/setup.ts'],
   },
 }
