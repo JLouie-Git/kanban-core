@@ -48,6 +48,24 @@ describe('api client', () => {
     )
   })
 
+  it('sends BufferSource request bodies without JSON serialization', async () => {
+    const body = new Uint8Array([1, 2, 3])
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
+      jsonResponse({ uploaded: true }),
+    )
+    const client = createApiClient({
+      baseUrl: 'http://localhost:5000/api',
+      fetch: fetcher,
+    })
+
+    await client.put('/attachments/file-1', body)
+
+    const requestInit = fetcher.mock.calls[0]?.[1]
+
+    expect(requestInit?.body).toBe(body)
+    expect((requestInit?.headers as Headers).get('content-type')).toBeNull()
+  })
+
   it('attaches bearer tokens when a token provider returns one', async () => {
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
       jsonResponse({ email: 'user@example.com' }),
