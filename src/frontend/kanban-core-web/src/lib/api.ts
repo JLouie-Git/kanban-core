@@ -133,10 +133,11 @@ export function createApiClient(options: ApiClientOptions = {}) {
       request<TResponse>(path, { ...options, method: 'POST', body }),
     put: <TResponse>(path: string, body?: ApiRequestOptions['body'], options?: ApiRequestOptions) =>
       request<TResponse>(path, { ...options, method: 'PUT', body }),
+    patch: <TResponse>(path: string, body?: ApiRequestOptions['body'], options?: ApiRequestOptions) =>
+      request<TResponse>(path, { ...options, method: 'PATCH', body }),
     delete: <TResponse>(path: string, options?: ApiRequestOptions) =>
       request<TResponse>(path, { ...options, method: 'DELETE' }),
   }
 }
 
 export const apiClient = createApiClient()
-

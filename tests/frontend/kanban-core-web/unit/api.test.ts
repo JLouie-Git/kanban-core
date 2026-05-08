@@ -79,6 +79,26 @@ describe('api client', () => {
     await expect(client.delete('/boards/board-1')).resolves.toBeUndefined()
   })
 
+  it('supports PATCH requests with JSON bodies', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
+      jsonResponse({ name: 'Updated board' }),
+    )
+    const client = createApiClient({
+      baseUrl: 'http://localhost:5000/api',
+      fetch: fetcher,
+    })
+
+    await client.patch('/boards/board-1', { name: 'Updated board' })
+
+    expect(fetcher).toHaveBeenCalledWith(
+      'http://localhost:5000/api/boards/board-1',
+      expect.objectContaining({
+        body: JSON.stringify({ name: 'Updated board' }),
+        method: 'PATCH',
+      }),
+    )
+  })
+
   it('throws consistent ApiError instances for failed responses', async () => {
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
       jsonResponse(
@@ -103,4 +123,3 @@ describe('api client', () => {
     } satisfies Partial<ApiError>)
   })
 })
-
