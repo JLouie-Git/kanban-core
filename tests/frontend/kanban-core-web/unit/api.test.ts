@@ -12,6 +12,20 @@ function jsonResponse(body: unknown, init: ResponseInit = {}) {
 }
 
 describe('api client', () => {
+  it('uses the default local API base URL when no override is provided', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
+      jsonResponse({ ok: true }),
+    )
+    const client = createApiClient({ fetch: fetcher })
+
+    await client.get('/boards')
+
+    expect(fetcher).toHaveBeenCalledWith(
+      'http://localhost:5102/api/boards',
+      expect.objectContaining({ method: 'GET' }),
+    )
+  })
+
   it('builds requests from the configured API base URL', async () => {
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
       jsonResponse({ ok: true }),
