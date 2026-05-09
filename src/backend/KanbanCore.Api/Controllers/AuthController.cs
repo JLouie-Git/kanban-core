@@ -30,9 +30,6 @@ namespace KanbanCore.Api.Controllers
             [FromBody] RegisterRequest request,
             CancellationToken ct)
         {
-            if (!IsCookieAuthRequestOriginAllowed())
-                return StatusCode(StatusCodes.Status403Forbidden);
-
             var token = await handler.HandlerAsync(request);
             var refreshToken = await refreshTokenService.CreateAsync(GetUserId(token), ct);
             SetRefreshTokenCookie(refreshToken);
@@ -48,9 +45,6 @@ namespace KanbanCore.Api.Controllers
             [FromBody] LoginRequest request,
             CancellationToken ct)
         {
-            if (!IsCookieAuthRequestOriginAllowed())
-                return StatusCode(StatusCodes.Status403Forbidden);
-
             var token = await handler.HandleAsync(request);
             var refreshToken = await refreshTokenService.CreateAsync(GetUserId(token), ct);
             SetRefreshTokenCookie(refreshToken);
