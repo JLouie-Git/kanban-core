@@ -211,6 +211,24 @@ describe('api client', () => {
     } satisfies Partial<ApiError>)
   })
 
+  it('uses backend error fields as readable error messages', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
+      jsonResponse(
+        { error: 'Invalid username or password.' },
+        { status: 401, statusText: 'Unauthorized' },
+      ),
+    )
+    const client = createApiClient({
+      baseUrl: 'http://localhost:5000/api',
+      fetch: fetcher,
+    })
+
+    await expect(client.post('/auth/login', {})).rejects.toMatchObject({
+      message: 'Invalid username or password.',
+      status: 401,
+    } satisfies Partial<ApiError>)
+  })
+
   it('preserves plain-text error response messages', async () => {
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
       new Response('Workspace quota exceeded', {

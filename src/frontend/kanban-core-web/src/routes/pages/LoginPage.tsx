@@ -1,25 +1,78 @@
+import { useState, type FormEvent } from 'react'
+import {
+  Link,
+  Navigate,
+  useLocation,
+  useNavigate,
+  type Location,
+} from 'react-router-dom'
+import { useAuth } from '../../auth/useAuth'
+
+type LoginLocationState = {
+  from?: Location
+}
+
 export function LoginPage() {
+  const location = useLocation()
+  const navigate = useNavigate()
+  const { login, status } = useAuth()
+  const [identifier, setIdentifier] = useState('')
+  const [password, setPassword] = useState('')
+  const [errorMessage, setErrorMessage] = useState('')
+  const [isSubmitting, setIsSubmitting] = useState(false)
+
+  const from = (location.state as LoginLocationState | null)?.from?.pathname ?? '/profile'
+
+  if (status === 'authenticated') {
+    return <Navigate to={from} replace />
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setErrorMessage('')
+    setIsSubmitting(true)
+
+    try {
+      await login({ identifier, password })
+      navigate(from, { replace: true })
+    } catch (error) {
+      setErrorMessage(
+        error instanceof Error
+          ? error.message
+          : 'Unable to sign in with those credentials.',
+      )
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
   return (
     <section className="page-panel auth-panel" aria-labelledby="login-title">
       <div>
-        <p className="eyebrow">Public route</p>
+        <p className="eyebrow">KanbanCore</p>
         <h1 id="login-title">Sign in to KanbanCore</h1>
         <p className="intro">
-          This page is available outside the authenticated app layout and is
-          ready for the real login form.
+          Access your boards, projects, and profile with your workspace account.
         </p>
       </div>
 
-      <form className="login-form">
+      <form className="login-form" onSubmit={handleSubmit}>
+        {errorMessage ? (
+          <p className="form-error" role="alert">
+            {errorMessage}
+          </p>
+        ) : null}
+
         <div className="form-field">
-          <label htmlFor="identifier">
-          Email or username
-          </label>
+          <label htmlFor="identifier">Email or username</label>
           <input
             id="identifier"
             type="text"
             name="identifier"
             autoComplete="username"
+            value={identifier}
+            onChange={(event) => setIdentifier(event.target.value)}
+            required
           />
         </div>
 
@@ -30,10 +83,19 @@ export function LoginPage() {
             type="password"
             name="password"
             autoComplete="current-password"
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            required
           />
         </div>
 
-        <button type="button">Sign in</button>
+        <button type="submit" disabled={isSubmitting}>
+          {isSubmitting ? 'Signing in...' : 'Sign in'}
+        </button>
+
+        <p className="auth-switch">
+          Need an account? <Link to="/register">Create one</Link>
+        </p>
       </form>
     </section>
   )

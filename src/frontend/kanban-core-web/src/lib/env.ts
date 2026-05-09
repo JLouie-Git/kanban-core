@@ -4,8 +4,15 @@ function normalizeBaseUrl(value: string) {
   return value.replace(/\/+$/, '')
 }
 
+function getApiRootUrl(value: string) {
+  return value.replace(/\/api$/i, '')
+}
+
+const apiBaseUrl = normalizeBaseUrl(
+  import.meta.env.VITE_API_BASE_URL?.trim() || DEFAULT_API_BASE_URL,
+)
+
 export const env = {
-  apiBaseUrl: normalizeBaseUrl(
-    import.meta.env.VITE_API_BASE_URL?.trim() || DEFAULT_API_BASE_URL,
-  ),
+  apiBaseUrl,
+  apiRootUrl: getApiRootUrl(apiBaseUrl),
 }

@@ -1,4 +1,5 @@
 import { env } from './env'
+import { clearAuthSession, loadAuthSession } from '../auth/authStorage'
 
 type TokenProvider = () => string | null | undefined | Promise<string | null | undefined>
 
@@ -10,6 +11,7 @@ export type ApiClientOptions = {
   baseUrl?: string
   fetch?: typeof fetch
   tokenProvider?: TokenProvider
+  onUnauthorized?: () => void
 }
 
 type ApiErrorDetails = {
@@ -91,6 +93,10 @@ function extractErrorMessage(body: unknown, fallback: string) {
     return body.message
   }
 
+  if ('error' in body && typeof body.error === 'string') {
+    return body.error
+  }
+
   if ('title' in body && typeof body.title === 'string') {
     return body.title
   }
@@ -100,12 +106,12 @@ function extractErrorMessage(body: unknown, fallback: string) {
 
 export function createApiClient(options: ApiClientOptions = {}) {
   const baseUrl = options.baseUrl ?? env.apiBaseUrl
-  const fetcher = options.fetch ?? fetch
 
   async function request<TResponse>(
     path: string,
     requestOptions: ApiRequestOptions = {},
   ): Promise<TResponse> {
+    const fetcher = options.fetch ?? fetch
     const headers = new Headers(requestOptions.headers)
     let body = requestOptions.body as BodyInit | null | undefined
 
@@ -128,6 +134,10 @@ export function createApiClient(options: ApiClientOptions = {}) {
     const responseBody = await parseResponseBody(response)
 
     if (!response.ok) {
+      if (response.status === 401) {
+        options.onUnauthorized?.()
+      }
+
       throw new ApiError({
         status: response.status,
         statusText: response.statusText,
@@ -154,4 +164,7 @@ export function createApiClient(options: ApiClientOptions = {}) {
   }
 }
 
-export const apiClient = createApiClient()
+export const apiClient = createApiClient({
+  tokenProvider: () => loadAuthSession()?.token,
+  onUnauthorized: clearAuthSession,
+})
