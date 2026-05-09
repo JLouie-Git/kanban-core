@@ -29,6 +29,9 @@ type AuthProviderProps = {
   children: ReactNode
 }
 
+const ACCESS_TOKEN_REFRESH_SKEW_MS = 60_000
+const MAX_REFRESH_TIMEOUT_MS = 2_147_483_647
+
 function toReadableAuthError(error: unknown, fallback: string) {
   if (error instanceof ApiError) {
     return error.message || fallback
@@ -64,6 +67,19 @@ async function loadProfile(session: AuthSession): Promise<AuthSession> {
 function persistAuthenticatedSession(session: AuthSession) {
   saveAuthSession(session)
   return session
+}
+
+function getRefreshDelay(expiresAt: string) {
+  const expiresAtMs = Date.parse(expiresAt)
+
+  if (Number.isNaN(expiresAtMs)) {
+    return 0
+  }
+
+  return Math.min(
+    Math.max(expiresAtMs - Date.now() - ACCESS_TOKEN_REFRESH_SKEW_MS, 0),
+    MAX_REFRESH_TIMEOUT_MS,
+  )
 }
 
 export function AuthProvider({ children }: AuthProviderProps) {
@@ -129,6 +145,48 @@ export function AuthProvider({ children }: AuthProviderProps) {
       isCurrent = false
     }
   }, [clearSession])
+
+  useEffect(() => {
+    if (status !== 'authenticated' || !session) {
+      return
+    }
+
+    let isCurrent = true
+    const refreshGeneration = authGeneration.current
+    const currentSession = session
+    const refreshDelay = getRefreshDelay(currentSession.expiresAt)
+
+    const refreshTimer = window.setTimeout(() => {
+      async function refreshAccessToken() {
+        try {
+          const refreshedAuth = await refreshRequest()
+
+          if (!isCurrent || authGeneration.current !== refreshGeneration) {
+            return
+          }
+
+          const refreshedSession = persistAuthenticatedSession({
+            ...createTokenSession(refreshedAuth),
+            user: currentSession.user,
+          })
+
+          setSession(refreshedSession)
+          setStatus('authenticated')
+        } catch {
+          if (isCurrent && authGeneration.current === refreshGeneration) {
+            clearSession()
+          }
+        }
+      }
+
+      void refreshAccessToken()
+    }, refreshDelay)
+
+    return () => {
+      isCurrent = false
+      window.clearTimeout(refreshTimer)
+    }
+  }, [clearSession, session, status])
 
   const login = useCallback(async (credentials: LoginCredentials) => {
     try {
