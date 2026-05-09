@@ -17,11 +17,15 @@ namespace KanbanCore.Api.Controllers
         public async Task<ActionResult<AuthResponse>> Register(
             [FromServices] RegisterHandler handler,
             [FromServices] IRefreshTokenService refreshTokenService,
+            [FromServices] CookieAuthOriginValidator originValidator,
             [FromServices] CurrentUser currentUser,
             [FromServices] RefreshTokenCookie refreshTokenCookie,
             [FromBody] RegisterRequest request,
             CancellationToken ct)
         {
+            if (!originValidator.IsAllowed())
+                return StatusCode(StatusCodes.Status403Forbidden);
+
             var token = await handler.HandlerAsync(request);
             var refreshToken = await refreshTokenService.CreateAsync(currentUser.GetUserId(token), ct);
             refreshTokenCookie.Set(refreshToken);
@@ -34,11 +38,15 @@ namespace KanbanCore.Api.Controllers
         public async Task<ActionResult<AuthResponse>> Login(
             [FromServices] LoginHandler handler,
             [FromServices] IRefreshTokenService refreshTokenService,
+            [FromServices] CookieAuthOriginValidator originValidator,
             [FromServices] CurrentUser currentUser,
             [FromServices] RefreshTokenCookie refreshTokenCookie,
             [FromBody] LoginRequest request,
             CancellationToken ct)
         {
+            if (!originValidator.IsAllowed())
+                return StatusCode(StatusCodes.Status403Forbidden);
+
             var token = await handler.HandleAsync(request);
             var refreshToken = await refreshTokenService.CreateAsync(currentUser.GetUserId(token), ct);
             refreshTokenCookie.Set(refreshToken);
