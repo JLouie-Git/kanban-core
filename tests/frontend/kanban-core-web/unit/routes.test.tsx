@@ -215,6 +215,45 @@ describe('KanbanCore routing', () => {
     )
   })
 
+  it('completes login when profile loading fails after token issuance', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { error: 'Invalid refresh token.' },
+          { status: 401, statusText: 'Unauthorized' },
+        ),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'fresh-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { error: 'Profile unavailable.' },
+          { status: 500, statusText: 'Internal Server Error' },
+        ),
+      )
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/login')
+
+    fireEvent.change(screen.getByLabelText(/email or username/i), {
+      target: { value: 'kanban-user' },
+    })
+    fireEvent.change(screen.getByLabelText(/password/i), {
+      target: { value: 'Password123!' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /sign in/i }))
+
+    expect(
+      await screen.findByRole('heading', { name: /^profile$/i }),
+    ).toBeInTheDocument()
+    expect(loadAuthSession()?.token).toBe('fresh-token')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
   it('does not let a late restore failure clear a successful login', async () => {
     let rejectRefresh!: (error: Error) => void
     const refreshPromise = new Promise<Response>((_, reject) => {
@@ -341,6 +380,48 @@ describe('KanbanCore routing', () => {
     expect((fetcher.mock.calls[2]?.[1]?.headers as Headers).get('authorization')).toBe(
       'Bearer registered-token',
     )
+  })
+
+  it('completes registration when profile loading fails after token issuance', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { error: 'Invalid refresh token.' },
+          { status: 401, statusText: 'Unauthorized' },
+        ),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'registered-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { error: 'Profile unavailable.' },
+          { status: 500, statusText: 'Internal Server Error' },
+        ),
+      )
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/register')
+
+    fireEvent.change(screen.getByLabelText(/email/i), {
+      target: { value: 'new@example.com' },
+    })
+    fireEvent.change(screen.getByLabelText(/username/i), {
+      target: { value: 'new-user' },
+    })
+    fireEvent.change(screen.getByLabelText(/^password$/i), {
+      target: { value: 'Password123!' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /create account/i }))
+
+    expect(
+      await screen.findByRole('heading', { name: /^profile$/i }),
+    ).toBeInTheDocument()
+    expect(loadAuthSession()?.token).toBe('registered-token')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it('displays readable register errors', async () => {

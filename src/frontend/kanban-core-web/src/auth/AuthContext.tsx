@@ -37,28 +37,33 @@ function toReadableAuthError(error: unknown, fallback: string) {
   return 'Unable to reach KanbanCore. Please try again.'
 }
 
-async function createSession(authResponse: AuthResponse) {
-  const nextSession: AuthSession = {
+function createTokenSession(authResponse: AuthResponse): AuthSession {
+  return {
     token: authResponse.token,
     expiresAt: authResponse.expiresAt,
     user: null,
   }
+}
 
-  saveAuthSession(nextSession)
-
-  const profile = await getMyProfile()
-  const authenticatedSession: AuthSession = {
-    ...nextSession,
-    user: {
-      email: profile.email,
-      userName: profile.userName,
-      displayName: profile.displayName,
-    },
+async function loadProfile(session: AuthSession): Promise<AuthSession> {
+  try {
+    const profile = await getMyProfile()
+    return {
+      ...session,
+      user: {
+        email: profile.email,
+        userName: profile.userName,
+        displayName: profile.displayName,
+      },
+    }
+  } catch {
+    return session
   }
+}
 
-  saveAuthSession(authenticatedSession)
-
-  return authenticatedSession
+function persistAuthenticatedSession(session: AuthSession) {
+  saveAuthSession(session)
+  return session
 }
 
 export function AuthProvider({ children }: AuthProviderProps) {
@@ -88,28 +93,21 @@ export function AuthProvider({ children }: AuthProviderProps) {
     async function restoreSession() {
       try {
         const refreshedAuth = await refreshRequest()
-        const storedSession: AuthSession = {
-          token: refreshedAuth.token,
-          expiresAt: refreshedAuth.expiresAt,
-          user: null,
-        }
-        saveAuthSession(storedSession)
+        const tokenSession = persistAuthenticatedSession(
+          createTokenSession(refreshedAuth),
+        )
 
-        const profile = await getMyProfile()
-        const restoredSession: AuthSession = {
-          ...storedSession,
-          user: {
-            email: profile.email,
-            userName: profile.userName,
-            displayName: profile.displayName,
-          },
+        if (isCurrent) {
+          setSession(tokenSession)
+          setStatus('authenticated')
         }
 
-        saveAuthSession(restoredSession)
+        const restoredSession = persistAuthenticatedSession(
+          await loadProfile(tokenSession),
+        )
 
         if (isCurrent) {
           setSession(restoredSession)
-          setStatus('authenticated')
         }
       } catch {
         if (isCurrent && authGeneration.current === restoreGeneration) {
@@ -128,10 +126,15 @@ export function AuthProvider({ children }: AuthProviderProps) {
   const login = useCallback(async (credentials: LoginCredentials) => {
     try {
       const authResponse = await loginRequest(credentials)
-      const authenticatedSession = await createSession(authResponse)
+      const tokenSession = persistAuthenticatedSession(createTokenSession(authResponse))
       authGeneration.current += 1
-      setSession(authenticatedSession)
+      setSession(tokenSession)
       setStatus('authenticated')
+
+      const authenticatedSession = persistAuthenticatedSession(
+        await loadProfile(tokenSession),
+      )
+      setSession(authenticatedSession)
     } catch (error) {
       clearSession()
       throw new Error(
@@ -144,10 +147,15 @@ export function AuthProvider({ children }: AuthProviderProps) {
   const register = useCallback(async (credentials: RegisterCredentials) => {
     try {
       const authResponse = await registerRequest(credentials)
-      const authenticatedSession = await createSession(authResponse)
+      const tokenSession = persistAuthenticatedSession(createTokenSession(authResponse))
       authGeneration.current += 1
-      setSession(authenticatedSession)
+      setSession(tokenSession)
       setStatus('authenticated')
+
+      const authenticatedSession = persistAuthenticatedSession(
+        await loadProfile(tokenSession),
+      )
+      setSession(authenticatedSession)
     } catch (error) {
       clearSession()
       throw new Error(
