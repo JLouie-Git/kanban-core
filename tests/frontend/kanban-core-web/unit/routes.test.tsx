@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthProvider } from '@app/auth/AuthContext'
@@ -292,6 +292,54 @@ describe('KanbanCore routing', () => {
     expect(screen.queryByRole('heading', { name: /sign in to kanbancore/i }))
       .not.toBeInTheDocument()
     expect(loadAuthSession()?.token).toBe('fresh-token')
+  })
+
+  it('does not let a late restore success overwrite a successful login', async () => {
+    let resolveRefresh!: (response: Response) => void
+    const refreshPromise = new Promise<Response>((resolve) => {
+      resolveRefresh = resolve
+    })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockReturnValueOnce(refreshPromise)
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'fresh-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/login')
+
+    fireEvent.change(screen.getByLabelText(/email or username/i), {
+      target: { value: 'kanban-user' },
+    })
+    fireEvent.change(screen.getByLabelText(/password/i), {
+      target: { value: 'Password123!' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /sign in/i }))
+
+    expect(
+      await screen.findByRole('heading', { name: /^profile$/i }),
+    ).toBeInTheDocument()
+    expect(loadAuthSession()?.token).toBe('fresh-token')
+
+    await act(async () => {
+      resolveRefresh(
+        jsonResponse({
+          token: 'stale-restore-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      await refreshPromise
+    })
+
+    await waitFor(() => {
+      expect(loadAuthSession()?.token).toBe('fresh-token')
+    })
+    expect(fetcher).toHaveBeenCalledTimes(3)
+    expect(screen.getByRole('heading', { name: /^profile$/i })).toBeInTheDocument()
   })
 
   it('displays readable login errors', async () => {

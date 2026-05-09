@@ -89,28 +89,35 @@ export function AuthProvider({ children }: AuthProviderProps) {
   useEffect(() => {
     let isCurrent = true
     const restoreGeneration = authGeneration.current
+    const isRestoreCurrent = () =>
+      isCurrent && authGeneration.current === restoreGeneration
 
     async function restoreSession() {
       try {
         const refreshedAuth = await refreshRequest()
+
+        if (!isRestoreCurrent()) {
+          return
+        }
+
         const tokenSession = persistAuthenticatedSession(
           createTokenSession(refreshedAuth),
         )
 
-        if (isCurrent) {
-          setSession(tokenSession)
-          setStatus('authenticated')
+        setSession(tokenSession)
+        setStatus('authenticated')
+
+        const profiledSession = await loadProfile(tokenSession)
+
+        if (!isRestoreCurrent()) {
+          return
         }
 
-        const restoredSession = persistAuthenticatedSession(
-          await loadProfile(tokenSession),
-        )
+        const restoredSession = persistAuthenticatedSession(profiledSession)
 
-        if (isCurrent) {
-          setSession(restoredSession)
-        }
+        setSession(restoredSession)
       } catch {
-        if (isCurrent && authGeneration.current === restoreGeneration) {
+        if (isRestoreCurrent()) {
           clearSession()
         }
       }
