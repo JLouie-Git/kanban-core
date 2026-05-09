@@ -215,6 +215,46 @@ describe('KanbanCore routing', () => {
     )
   })
 
+  it('does not let a late restore failure clear a successful login', async () => {
+    let rejectRefresh!: (error: Error) => void
+    const refreshPromise = new Promise<Response>((_, reject) => {
+      rejectRefresh = reject
+    })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockReturnValueOnce(refreshPromise)
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'fresh-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/login')
+
+    fireEvent.change(screen.getByLabelText(/email or username/i), {
+      target: { value: 'kanban-user' },
+    })
+    fireEvent.change(screen.getByLabelText(/password/i), {
+      target: { value: 'Password123!' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /sign in/i }))
+
+    expect(
+      await screen.findByRole('heading', { name: /^profile$/i }),
+    ).toBeInTheDocument()
+
+    rejectRefresh(new Error('refresh failed late'))
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: /^profile$/i })).toBeInTheDocument()
+    })
+    expect(screen.queryByRole('heading', { name: /sign in to kanbancore/i }))
+      .not.toBeInTheDocument()
+    expect(loadAuthSession()?.token).toBe('fresh-token')
+  })
+
   it('displays readable login errors', async () => {
     vi.stubGlobal(
       'fetch',

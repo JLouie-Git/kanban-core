@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react'
@@ -63,8 +64,10 @@ async function createSession(authResponse: AuthResponse) {
 export function AuthProvider({ children }: AuthProviderProps) {
   const [session, setSession] = useState<AuthSession | null>(() => loadAuthSession())
   const [status, setStatus] = useState<AuthStatus>('checking')
+  const authGeneration = useRef(0)
 
   const clearSession = useCallback(() => {
+    authGeneration.current += 1
     clearAuthSession()
     setSession(null)
     setStatus('unauthenticated')
@@ -80,6 +83,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
 
   useEffect(() => {
     let isCurrent = true
+    const restoreGeneration = authGeneration.current
 
     async function restoreSession() {
       try {
@@ -108,7 +112,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
           setStatus('authenticated')
         }
       } catch {
-        if (isCurrent) {
+        if (isCurrent && authGeneration.current === restoreGeneration) {
           clearSession()
         }
       }
@@ -125,6 +129,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     try {
       const authResponse = await loginRequest(credentials)
       const authenticatedSession = await createSession(authResponse)
+      authGeneration.current += 1
       setSession(authenticatedSession)
       setStatus('authenticated')
     } catch (error) {
@@ -140,6 +145,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     try {
       const authResponse = await registerRequest(credentials)
       const authenticatedSession = await createSession(authResponse)
+      authGeneration.current += 1
       setSession(authenticatedSession)
       setStatus('authenticated')
     } catch (error) {
