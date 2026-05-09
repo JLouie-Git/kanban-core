@@ -21,7 +21,7 @@ describe('api client', () => {
     await client.get('/boards')
 
     expect(fetcher).toHaveBeenCalledWith(
-      'http://localhost:5102/api/boards',
+      'https://localhost:7195/api/boards',
       expect.objectContaining({ method: 'GET' }),
     )
   })

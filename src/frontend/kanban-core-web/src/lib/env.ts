@@ -1,4 +1,4 @@
-const DEFAULT_API_BASE_URL = 'http://localhost:5102/api'
+const DEFAULT_API_BASE_URL = 'https://localhost:7195/api'
 
 function normalizeBaseUrl(value: string) {
   return value.replace(/\/+$/, '')
