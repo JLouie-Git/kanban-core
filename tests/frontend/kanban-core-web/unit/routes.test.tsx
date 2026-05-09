@@ -398,6 +398,73 @@ describe('KanbanCore routing', () => {
     expect(fetcher).toHaveBeenCalledTimes(4)
   })
 
+  it('keeps the session and retries when scheduled refresh has a transient error', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.setSystemTime(new Date('2026-05-10T00:00:00.000Z'))
+
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { error: 'Invalid refresh token.' },
+          { status: 401, statusText: 'Unauthorized' },
+        ),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'fresh-token',
+          expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { error: 'Refresh service unavailable.' },
+          { status: 500, statusText: 'Internal Server Error' },
+        ),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'renewed-token',
+          expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+        }),
+      )
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/login')
+
+    fireEvent.change(screen.getByLabelText(/email or username/i), {
+      target: { value: 'kanban-user' },
+    })
+    fireEvent.change(screen.getByLabelText(/password/i), {
+      target: { value: 'Password123!' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /sign in/i }))
+
+    expect(
+      await screen.findByRole('heading', { name: /^profile$/i }),
+    ).toBeInTheDocument()
+    expect(loadAuthSession()?.token).toBe('fresh-token')
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4 * 60_000)
+    })
+
+    await waitFor(() => {
+      expect(fetcher).toHaveBeenCalledTimes(4)
+    })
+    expect(loadAuthSession()?.token).toBe('fresh-token')
+    expect(screen.getByRole('heading', { name: /^profile$/i })).toBeInTheDocument()
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000)
+    })
+
+    await waitFor(() => {
+      expect(loadAuthSession()?.token).toBe('renewed-token')
+    })
+    expect(fetcher).toHaveBeenCalledTimes(5)
+  })
+
   it('displays readable login errors', async () => {
     vi.stubGlobal(
       'fetch',

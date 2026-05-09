@@ -30,6 +30,8 @@ type AuthProviderProps = {
 }
 
 const ACCESS_TOKEN_REFRESH_SKEW_MS = 60_000
+const ACCESS_TOKEN_REFRESH_RETRY_MS = 30_000
+const ACCESS_TOKEN_REFRESH_MAX_RETRY_MS = 5 * 60_000
 const MAX_REFRESH_TIMEOUT_MS = 2_147_483_647
 
 function toReadableAuthError(error: unknown, fallback: string) {
@@ -38,6 +40,10 @@ function toReadableAuthError(error: unknown, fallback: string) {
   }
 
   return 'Unable to reach KanbanCore. Please try again.'
+}
+
+function isDefinitiveAuthFailure(error: unknown) {
+  return error instanceof ApiError && (error.status === 401 || error.status === 403)
 }
 
 function createTokenSession(authResponse: AuthResponse): AuthSession {
@@ -155,36 +161,63 @@ export function AuthProvider({ children }: AuthProviderProps) {
     const refreshGeneration = authGeneration.current
     const currentSession = session
     const refreshDelay = getRefreshDelay(currentSession.expiresAt)
+    let retryAttempt = 0
+    let refreshTimer: number | undefined
 
-    const refreshTimer = window.setTimeout(() => {
-      async function refreshAccessToken() {
-        try {
-          const refreshedAuth = await refreshRequest()
+    const isRefreshCurrent = () =>
+      isCurrent && authGeneration.current === refreshGeneration
 
-          if (!isCurrent || authGeneration.current !== refreshGeneration) {
-            return
-          }
+    function scheduleRefresh(delay: number) {
+      refreshTimer = window.setTimeout(() => {
+        void refreshAccessToken()
+      }, delay)
+    }
 
-          const refreshedSession = persistAuthenticatedSession({
-            ...createTokenSession(refreshedAuth),
-            user: currentSession.user,
-          })
+    function scheduleRetry() {
+      const retryDelay = Math.min(
+        ACCESS_TOKEN_REFRESH_RETRY_MS * 2 ** retryAttempt,
+        ACCESS_TOKEN_REFRESH_MAX_RETRY_MS,
+      )
+      retryAttempt += 1
+      scheduleRefresh(retryDelay)
+    }
 
-          setSession(refreshedSession)
-          setStatus('authenticated')
-        } catch {
-          if (isCurrent && authGeneration.current === refreshGeneration) {
-            clearSession()
-          }
+    async function refreshAccessToken() {
+      try {
+        const refreshedAuth = await refreshRequest()
+
+        if (!isRefreshCurrent()) {
+          return
         }
-      }
 
-      void refreshAccessToken()
-    }, refreshDelay)
+        const refreshedSession = persistAuthenticatedSession({
+          ...createTokenSession(refreshedAuth),
+          user: currentSession.user,
+        })
+
+        setSession(refreshedSession)
+        setStatus('authenticated')
+      } catch (error) {
+        if (!isRefreshCurrent()) {
+          return
+        }
+
+        if (isDefinitiveAuthFailure(error)) {
+          clearSession()
+          return
+        }
+
+        scheduleRetry()
+      }
+    }
+
+    scheduleRefresh(refreshDelay)
 
     return () => {
       isCurrent = false
-      window.clearTimeout(refreshTimer)
+      if (refreshTimer !== undefined) {
+        window.clearTimeout(refreshTimer)
+      }
     }
   }, [clearSession, session, status])
 
