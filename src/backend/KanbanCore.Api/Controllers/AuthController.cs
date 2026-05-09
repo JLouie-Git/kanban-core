@@ -6,6 +6,7 @@ using KanbanCore.Application.Features.Auth.Login;
 using KanbanCore.Application.Features.Auth.Register;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Primitives;
 
 namespace KanbanCore.Api.Controllers
 {
@@ -14,6 +15,12 @@ namespace KanbanCore.Api.Controllers
     public class AuthController : ControllerBase
     {
         private const string RefreshTokenCookieName = "kanban_core_refresh_token";
+        private readonly IConfiguration _configuration;
+
+        public AuthController(IConfiguration configuration)
+        {
+            _configuration = configuration;
+        }
 
         [HttpPost("register")]
         [AllowAnonymous]
@@ -23,6 +30,9 @@ namespace KanbanCore.Api.Controllers
             [FromBody] RegisterRequest request,
             CancellationToken ct)
         {
+            if (!IsCookieAuthRequestOriginAllowed())
+                return StatusCode(StatusCodes.Status403Forbidden);
+
             var token = await handler.HandlerAsync(request);
             var refreshToken = await refreshTokenService.CreateAsync(GetUserId(token), ct);
             SetRefreshTokenCookie(refreshToken);
@@ -38,6 +48,9 @@ namespace KanbanCore.Api.Controllers
             [FromBody] LoginRequest request,
             CancellationToken ct)
         {
+            if (!IsCookieAuthRequestOriginAllowed())
+                return StatusCode(StatusCodes.Status403Forbidden);
+
             var token = await handler.HandleAsync(request);
             var refreshToken = await refreshTokenService.CreateAsync(GetUserId(token), ct);
             SetRefreshTokenCookie(refreshToken);
@@ -51,6 +64,9 @@ namespace KanbanCore.Api.Controllers
             [FromServices] IRefreshTokenService refreshTokenService,
             CancellationToken ct)
         {
+            if (!IsCookieAuthRequestOriginAllowed())
+                return StatusCode(StatusCodes.Status403Forbidden);
+
             var refreshToken = Request.Cookies[RefreshTokenCookieName];
             var token = await refreshTokenService.RotateAsync(refreshToken ?? string.Empty, ct);
             SetRefreshTokenCookie(token.RefreshToken!);
@@ -64,6 +80,9 @@ namespace KanbanCore.Api.Controllers
             [FromServices] IRefreshTokenService refreshTokenService,
             CancellationToken ct)
         {
+            if (!IsCookieAuthRequestOriginAllowed())
+                return StatusCode(StatusCodes.Status403Forbidden);
+
             var refreshToken = Request.Cookies[RefreshTokenCookieName];
 
             if (!string.IsNullOrWhiteSpace(refreshToken))
@@ -83,6 +102,42 @@ namespace KanbanCore.Api.Controllers
                 throw new UnauthorizedAccessException("UserId claim not found.");
 
             return userId;
+        }
+
+        private bool IsCookieAuthRequestOriginAllowed()
+        {
+            var origin = Request.Headers.Origin;
+            if (!StringValues.IsNullOrEmpty(origin))
+                return IsAllowedOrigin(origin.ToString());
+
+            var referer = Request.Headers.Referer;
+            if (!StringValues.IsNullOrEmpty(referer) &&
+                Uri.TryCreate(referer.ToString(), UriKind.Absolute, out var refererUri))
+                return IsAllowedOrigin(GetOrigin(refererUri));
+
+            return !Request.Cookies.ContainsKey(RefreshTokenCookieName);
+        }
+
+        private bool IsAllowedOrigin(string origin)
+        {
+            var allowedOrigins = _configuration
+                .GetSection("Cors:AllowedOrigins")
+                .Get<string[]>() ?? [];
+            var sameOrigin = $"{Request.Scheme}://{Request.Host}";
+
+            return string.Equals(origin, sameOrigin, StringComparison.OrdinalIgnoreCase) ||
+                allowedOrigins.Any(allowed =>
+                    string.Equals(
+                        allowed.TrimEnd('/'),
+                        origin.TrimEnd('/'),
+                        StringComparison.OrdinalIgnoreCase));
+        }
+
+        private static string GetOrigin(Uri uri)
+        {
+            return uri.IsDefaultPort
+                ? $"{uri.Scheme}://{uri.Host}"
+                : $"{uri.Scheme}://{uri.Host}:{uri.Port}";
         }
 
         private void SetRefreshTokenCookie(string refreshToken)

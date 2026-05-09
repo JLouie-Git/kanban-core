@@ -8,6 +8,7 @@ using KanbanCore.Application.Features.Auth.Login;
 using KanbanCore.Application.Features.Auth.Register;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Configuration;
 using Moq;
 
 namespace KanbanCore.Tests.Api
@@ -104,9 +105,87 @@ namespace KanbanCore.Tests.Api
             }
         }
 
+        [Fact]
+        public async Task Refresh_ShouldRejectDisallowedOrigin()
+        {
+            var refreshTokenService = new Mock<IRefreshTokenService>();
+            var controller = CreateController();
+            controller.Request.Headers.Origin = "https://evil.example";
+            controller.Request.Headers.Cookie = "kanban_core_refresh_token=refresh-token";
+
+            var result = await controller.Refresh(refreshTokenService.Object, CancellationToken.None);
+
+            result.Result.Should().BeOfType<StatusCodeResult>()
+                .Which.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
+            refreshTokenService.Verify(
+                x => x.RotateAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()),
+                Times.Never);
+        }
+
+        [Fact]
+        public async Task Refresh_ShouldAllowConfiguredOrigin()
+        {
+            var refreshTokenService = new Mock<IRefreshTokenService>();
+            var response = new AuthResponse(
+                CreateToken("user-1"),
+                DateTime.UtcNow.AddMinutes(5),
+                "new-refresh-token");
+            refreshTokenService.Setup(x => x.RotateAsync("refresh-token", It.IsAny<CancellationToken>()))
+                .ReturnsAsync(response);
+
+            var controller = CreateController();
+            controller.Request.Headers.Origin = "http://localhost:5173";
+            controller.Request.Headers.Cookie = "kanban_core_refresh_token=refresh-token";
+
+            var result = await controller.Refresh(refreshTokenService.Object, CancellationToken.None);
+
+            var okResult = result.Result.Should().BeOfType<OkObjectResult>().Subject;
+            okResult.Value.Should().Be(response);
+        }
+
+        [Fact]
+        public async Task Logout_ShouldRejectDisallowedOrigin()
+        {
+            var refreshTokenService = new Mock<IRefreshTokenService>();
+            var controller = CreateController();
+            controller.Request.Headers.Origin = "https://evil.example";
+            controller.Request.Headers.Cookie = "kanban_core_refresh_token=refresh-token";
+
+            var result = await controller.Logout(refreshTokenService.Object, CancellationToken.None);
+
+            result.Should().BeOfType<StatusCodeResult>()
+                .Which.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
+            refreshTokenService.Verify(
+                x => x.RevokeAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()),
+                Times.Never);
+        }
+
+        [Fact]
+        public async Task Refresh_ShouldRejectMissingOrigin_WhenRefreshCookieIsPresent()
+        {
+            var refreshTokenService = new Mock<IRefreshTokenService>();
+            var controller = CreateController();
+            controller.Request.Headers.Cookie = "kanban_core_refresh_token=refresh-token";
+
+            var result = await controller.Refresh(refreshTokenService.Object, CancellationToken.None);
+
+            result.Result.Should().BeOfType<StatusCodeResult>()
+                .Which.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
+            refreshTokenService.Verify(
+                x => x.RotateAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()),
+                Times.Never);
+        }
+
         private static AuthController CreateController()
         {
-            return new AuthController
+            var configuration = new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["Cors:AllowedOrigins:0"] = "http://localhost:5173"
+                })
+                .Build();
+
+            return new AuthController(configuration)
             {
                 ControllerContext = new ControllerContext
                 {
