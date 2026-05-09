@@ -47,7 +47,18 @@ namespace KanbanCore.Infrastructure.Services
 
         public async Task<AuthResponse> RotateAsync(string refreshToken, CancellationToken ct = default)
         {
-            var existing = await FindActiveTokenAsync(refreshToken, ct);
+            if (string.IsNullOrWhiteSpace(refreshToken))
+                throw new UnauthorizedAccessException("Invalid refresh token.");
+
+            var tokenHash = HashToken(refreshToken);
+            var now = DateTime.UtcNow;
+            var existing = await _db.RefreshTokens
+                .AsNoTracking()
+                .FirstOrDefaultAsync(x => x.TokenHash == tokenHash, ct);
+
+            if (existing is null || existing.RevokedAt is not null || existing.ExpiresAt <= now)
+                throw new UnauthorizedAccessException("Invalid refresh token.");
+
             var user = await _userManager.FindByIdAsync(existing.UserId)
                 ?? throw new UnauthorizedAccessException("Invalid refresh token.");
 
@@ -57,22 +68,33 @@ namespace KanbanCore.Infrastructure.Services
             var nextRawToken = CreateRawToken();
             var nextHash = HashToken(nextRawToken);
 
-            existing.RevokedAt = DateTime.UtcNow;
-            existing.ReplacedByTokenHash = nextHash;
+            await using var transaction = await _db.Database.BeginTransactionAsync(ct);
+            var claimedRows = await _db.RefreshTokens
+                .Where(x =>
+                    x.TokenHash == tokenHash &&
+                    x.RevokedAt == null &&
+                    x.ExpiresAt > now)
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(x => x.RevokedAt, now)
+                    .SetProperty(x => x.ReplacedByTokenHash, nextHash), ct);
+
+            if (claimedRows != 1)
+                throw new UnauthorizedAccessException("Invalid refresh token.");
 
             _db.RefreshTokens.Add(new RefreshToken
             {
                 Id = Guid.NewGuid(),
                 UserId = user.Id,
                 TokenHash = nextHash,
-                CreatedAt = DateTime.UtcNow,
-                ExpiresAt = DateTime.UtcNow.Add(RefreshTokenLifetime)
+                CreatedAt = now,
+                ExpiresAt = now.Add(RefreshTokenLifetime)
             });
 
             var roles = await _userManager.GetRolesAsync(user);
             var auth = await _jwt.CreateTokenAsync(user.Id, user.Email!, user.UserName!, roles);
 
             await _db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
 
             return auth with { RefreshToken = nextRawToken };
         }
