@@ -15,6 +15,16 @@ namespace KanbanCore.Api.Auth
 
         public bool IsAllowed()
         {
+            return IsAllowed(allowMissingOriginWhenNoRefreshCookie: true);
+        }
+
+        public bool IsAllowedForCookieIssue()
+        {
+            return IsAllowed(allowMissingOriginWhenNoRefreshCookie: false);
+        }
+
+        private bool IsAllowed(bool allowMissingOriginWhenNoRefreshCookie)
+        {
             var request = HttpContext.Request;
             var origin = request.Headers.Origin;
 
@@ -26,7 +36,8 @@ namespace KanbanCore.Api.Auth
                 Uri.TryCreate(referer.ToString(), UriKind.Absolute, out var refererUri))
                 return IsAllowedOrigin(GetOrigin(refererUri));
 
-            return !request.Cookies.ContainsKey(RefreshTokenCookie.Name);
+            return allowMissingOriginWhenNoRefreshCookie &&
+                !request.Cookies.ContainsKey(RefreshTokenCookie.Name);
         }
 
         private bool IsAllowedOrigin(string origin)

@@ -41,6 +41,7 @@ namespace KanbanCore.Tests.Api
                 .ReturnsAsync("refresh-token");
 
             var controller = CreateController();
+            controller.Request.Headers.Origin = "http://localhost:5173";
 
             var result = await controller.Register(
                 handler,
@@ -79,6 +80,7 @@ namespace KanbanCore.Tests.Api
                 .ReturnsAsync("refresh-token");
 
             var controller = CreateController();
+            controller.Request.Headers.Origin = "http://localhost:5173";
 
             var result = await controller.Login(
                 handler,
@@ -144,6 +146,36 @@ namespace KanbanCore.Tests.Api
         }
 
         [Fact]
+        public async Task Register_ShouldRejectMissingOrigin()
+        {
+            var authService = new Mock<IAuthService>();
+            var userProfileService = new Mock<IUserProfileService>();
+            var jwtTokenService = new Mock<IJwtTokenService>();
+            var refreshTokenService = new Mock<IRefreshTokenService>();
+            var handler = new RegisterHandler(authService.Object, userProfileService.Object, jwtTokenService.Object);
+            var request = new RegisterRequest("test@test.com", "testuser", "Password123!");
+            var controller = CreateController();
+
+            var result = await controller.Register(
+                handler,
+                refreshTokenService.Object,
+                CreateOriginValidator(controller),
+                CreateCurrentUser(controller),
+                CreateRefreshTokenCookie(controller),
+                request,
+                CancellationToken.None);
+
+            result.Result.Should().BeOfType<StatusCodeResult>()
+                .Which.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
+            authService.Verify(
+                x => x.CreateUserWithDefaultRoleAsync(It.IsAny<RegisterRequest>()),
+                Times.Never);
+            refreshTokenService.Verify(
+                x => x.CreateAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()),
+                Times.Never);
+        }
+
+        [Fact]
         public async Task Login_ShouldRejectDisallowedOrigin()
         {
             var authService = new Mock<IAuthService>();
@@ -154,6 +186,36 @@ namespace KanbanCore.Tests.Api
             var request = new LoginRequest("testuser", "Password123!");
             var controller = CreateController();
             controller.Request.Headers.Origin = "https://evil.example";
+
+            var result = await controller.Login(
+                handler,
+                refreshTokenService.Object,
+                CreateOriginValidator(controller),
+                CreateCurrentUser(controller),
+                CreateRefreshTokenCookie(controller),
+                request,
+                CancellationToken.None);
+
+            result.Result.Should().BeOfType<StatusCodeResult>()
+                .Which.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
+            authService.Verify(
+                x => x.VerifyLoginCredentialsAsync(It.IsAny<LoginRequest>()),
+                Times.Never);
+            refreshTokenService.Verify(
+                x => x.CreateAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()),
+                Times.Never);
+        }
+
+        [Fact]
+        public async Task Login_ShouldRejectMissingOrigin()
+        {
+            var authService = new Mock<IAuthService>();
+            var userProfileService = new Mock<IUserProfileService>();
+            var jwtTokenService = new Mock<IJwtTokenService>();
+            var refreshTokenService = new Mock<IRefreshTokenService>();
+            var handler = new LoginHandler(authService.Object, userProfileService.Object, jwtTokenService.Object);
+            var request = new LoginRequest("testuser", "Password123!");
+            var controller = CreateController();
 
             var result = await controller.Login(
                 handler,

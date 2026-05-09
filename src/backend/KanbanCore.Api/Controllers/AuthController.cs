@@ -23,7 +23,7 @@ namespace KanbanCore.Api.Controllers
             [FromBody] RegisterRequest request,
             CancellationToken ct)
         {
-            if (!originValidator.IsAllowed())
+            if (!originValidator.IsAllowedForCookieIssue())
                 return StatusCode(StatusCodes.Status403Forbidden);
 
             var token = await handler.HandlerAsync(request);
@@ -44,7 +44,7 @@ namespace KanbanCore.Api.Controllers
             [FromBody] LoginRequest request,
             CancellationToken ct)
         {
-            if (!originValidator.IsAllowed())
+            if (!originValidator.IsAllowedForCookieIssue())
                 return StatusCode(StatusCodes.Status403Forbidden);
 
             var token = await handler.HandleAsync(request);
