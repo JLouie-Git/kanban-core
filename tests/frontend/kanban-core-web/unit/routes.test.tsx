@@ -343,6 +343,53 @@ describe('KanbanCore routing', () => {
     expect(screen.getByRole('heading', { name: /^profile$/i })).toBeInTheDocument()
   })
 
+  it('does not let a failed login cancel a pending successful restore', async () => {
+    let resolveRefresh!: (response: Response) => void
+    const refreshPromise = new Promise<Response>((resolve) => {
+      resolveRefresh = resolve
+    })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockReturnValueOnce(refreshPromise)
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { error: 'Invalid username or password.' },
+          { status: 401, statusText: 'Unauthorized' },
+        ),
+      )
+      .mockResolvedValueOnce(profileResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/login')
+
+    fireEvent.change(screen.getByLabelText(/email or username/i), {
+      target: { value: 'kanban-user' },
+    })
+    fireEvent.change(screen.getByLabelText(/password/i), {
+      target: { value: 'wrong-password' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /sign in/i }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /invalid username or password/i,
+    )
+    expect(loadAuthSession()).toBeNull()
+
+    await act(async () => {
+      resolveRefresh(
+        jsonResponse({
+          token: 'restored-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      await refreshPromise
+    })
+
+    await waitFor(() => {
+      expect(loadAuthSession()?.token).toBe('restored-token')
+    })
+    expect(screen.getByRole('heading', { name: /^profile$/i })).toBeInTheDocument()
+  })
+
   it('refreshes the access token before it expires during an active session', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     vi.setSystemTime(new Date('2026-05-10T00:00:00.000Z'))

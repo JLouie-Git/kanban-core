@@ -93,12 +93,23 @@ export function AuthProvider({ children }: AuthProviderProps) {
   const [status, setStatus] = useState<AuthStatus>('checking')
   const authGeneration = useRef(0)
 
-  const clearSession = useCallback(() => {
-    authGeneration.current += 1
+  const clearSessionState = useCallback((invalidatePendingAuth: boolean) => {
+    if (invalidatePendingAuth) {
+      authGeneration.current += 1
+    }
+
     clearAuthSession()
     setSession(null)
     setStatus('unauthenticated')
   }, [])
+
+  const clearSession = useCallback(() => {
+    clearSessionState(true)
+  }, [clearSessionState])
+
+  const clearFormAuthFailure = useCallback(() => {
+    clearSessionState(false)
+  }, [clearSessionState])
 
   const logout = useCallback(async () => {
     try {
@@ -234,13 +245,13 @@ export function AuthProvider({ children }: AuthProviderProps) {
       )
       setSession(authenticatedSession)
     } catch (error) {
-      clearSession()
+      clearFormAuthFailure()
       throw new Error(
         toReadableAuthError(error, 'Unable to sign in with those credentials.'),
         { cause: error },
       )
     }
-  }, [clearSession])
+  }, [clearFormAuthFailure])
 
   const register = useCallback(async (credentials: RegisterCredentials) => {
     try {
@@ -255,13 +266,13 @@ export function AuthProvider({ children }: AuthProviderProps) {
       )
       setSession(authenticatedSession)
     } catch (error) {
-      clearSession()
+      clearFormAuthFailure()
       throw new Error(
         toReadableAuthError(error, 'Unable to create that account.'),
         { cause: error },
       )
     }
-  }, [clearSession])
+  }, [clearFormAuthFailure])
 
   const value = useMemo<AuthContextValue>(
     () => ({
