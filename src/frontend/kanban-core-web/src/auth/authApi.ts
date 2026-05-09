@@ -35,7 +35,7 @@ export async function login(credentials: LoginCredentials) {
   return authApiClient.post<AuthResponse>('/auth/login', {
     identifier: credentials.identifier,
     password: credentials.password,
-  })
+  }, { credentials: 'include' })
 }
 
 export async function register(credentials: RegisterCredentials) {
@@ -43,9 +43,21 @@ export async function register(credentials: RegisterCredentials) {
     email: credentials.email,
     username: credentials.username,
     password: credentials.password,
-  })
+  }, { credentials: 'include' })
 }
 
 export async function getMyProfile() {
   return authApiClient.get<ProfileResponse>('/me')
+}
+
+export async function refresh() {
+  return authApiClient.post<AuthResponse>('/auth/refresh', undefined, {
+    credentials: 'include',
+  })
+}
+
+export async function logout() {
+  return authApiClient.post<void>('/auth/logout', undefined, {
+    credentials: 'include',
+  })
 }

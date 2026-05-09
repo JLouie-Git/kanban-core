@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthProvider } from '@app/auth/AuthContext'
-import { AUTH_SESSION_STORAGE_KEY } from '@app/auth/authStorage'
+import { clearAuthSession, loadAuthSession } from '@app/auth/authStorage'
 import { AppRoutes } from '@app/routes/AppRoutes'
 
 function renderRoute(path: string) {
@@ -25,42 +25,39 @@ function jsonResponse(body: unknown, init: ResponseInit = {}) {
   })
 }
 
-function storeValidSession() {
-  localStorage.setItem(
-    AUTH_SESSION_STORAGE_KEY,
-    JSON.stringify({
-      token: 'stored-token',
-      expiresAt: '2099-01-01T00:00:00.000Z',
-      user: null,
-    }),
-  )
+function profileResponse() {
+  return jsonResponse({
+    email: 'user@example.com',
+    userName: 'kanban-user',
+    displayName: 'Kanban User',
+    phoneNumber: null,
+    concurrencyStamp: 'stamp',
+    createdAt: '2026-01-01T00:00:00Z',
+    updatedAt: '2026-01-01T00:00:00Z',
+  })
 }
 
-function mockProfileFetch() {
+function mockUnauthenticatedRefresh() {
   vi.stubGlobal(
     'fetch',
     vi.fn<typeof fetch>().mockResolvedValue(
-      jsonResponse({
-        email: 'user@example.com',
-        userName: 'kanban-user',
-        displayName: 'Kanban User',
-        phoneNumber: null,
-        concurrencyStamp: 'stamp',
-        createdAt: '2026-01-01T00:00:00Z',
-        updatedAt: '2026-01-01T00:00:00Z',
-      }),
+      jsonResponse(
+        { error: 'Invalid refresh token.' },
+        { status: 401, statusText: 'Unauthorized' },
+      ),
     ),
   )
 }
 
 describe('KanbanCore routing', () => {
   beforeEach(() => {
-    localStorage.clear()
+    clearAuthSession()
     vi.unstubAllGlobals()
+    mockUnauthenticatedRefresh()
   })
 
   afterEach(() => {
-    localStorage.clear()
+    clearAuthSession()
     vi.unstubAllGlobals()
   })
 
@@ -104,9 +101,16 @@ describe('KanbanCore routing', () => {
     ).toBeInTheDocument()
   })
 
-  it('/profile renders inside the authenticated layout for restored sessions', async () => {
-    storeValidSession()
-    mockProfileFetch()
+  it('/profile restores sessions through the refresh cookie', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+    vi.stubGlobal('fetch', fetcher)
 
     const { container } = renderRoute('/profile')
 
@@ -115,11 +119,22 @@ describe('KanbanCore routing', () => {
     ).toBeInTheDocument()
     expect(container.querySelector('.authenticated-layout')).toBeInTheDocument()
     expect(container.querySelector('.layout-content')).toBeInTheDocument()
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/auth/refresh',
+      expect.objectContaining({ credentials: 'include', method: 'POST' }),
+    )
   })
 
   it('/profile displays the navigation and logout action', async () => {
-    storeValidSession()
-    mockProfileFetch()
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+    vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/profile')
 
@@ -140,45 +155,30 @@ describe('KanbanCore routing', () => {
     ).toBeInTheDocument()
   })
 
-  it('invalid stored sessions are cleared and redirected to login', async () => {
-    storeValidSession()
-    vi.stubGlobal(
-      'fetch',
-      vi.fn<typeof fetch>().mockResolvedValue(
-        jsonResponse(
-          { error: 'Token has expired.' },
-          { status: 401, statusText: 'Unauthorized' },
-        ),
-      ),
-    )
-
+  it('invalid refresh cookies are cleared and redirected to login', async () => {
     renderRoute('/profile')
 
     expect(
       await screen.findByRole('heading', { name: /sign in to kanbancore/i }),
     ).toBeInTheDocument()
-    expect(localStorage.getItem(AUTH_SESSION_STORAGE_KEY)).toBeNull()
+    expect(loadAuthSession()).toBeNull()
   })
 
-  it('submits login credentials, stores the token, and redirects to profile', async () => {
+  it('submits login credentials, keeps token in memory, and redirects to profile', async () => {
     const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { error: 'Invalid refresh token.' },
+          { status: 401, statusText: 'Unauthorized' },
+        ),
+      )
       .mockResolvedValueOnce(
         jsonResponse({
           token: 'fresh-token',
           expiresAt: '2099-01-01T00:00:00.000Z',
         }),
       )
-      .mockResolvedValueOnce(
-        jsonResponse({
-          email: 'user@example.com',
-          userName: 'kanban-user',
-          displayName: 'Kanban User',
-          phoneNumber: null,
-          concurrencyStamp: 'stamp',
-          createdAt: '2026-01-01T00:00:00Z',
-          updatedAt: '2026-01-01T00:00:00Z',
-        }),
-      )
+      .mockResolvedValueOnce(profileResponse())
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/login')
@@ -196,7 +196,7 @@ describe('KanbanCore routing', () => {
     ).toBeInTheDocument()
 
     await waitFor(() => {
-      expect(localStorage.getItem(AUTH_SESSION_STORAGE_KEY)).toContain('fresh-token')
+      expect(loadAuthSession()?.token).toBe('fresh-token')
     })
 
     expect(fetcher).toHaveBeenCalledWith(
@@ -206,10 +206,11 @@ describe('KanbanCore routing', () => {
           identifier: 'kanban-user',
           password: 'Password123!',
         }),
+        credentials: 'include',
         method: 'POST',
       }),
     )
-    expect((fetcher.mock.calls[1]?.[1]?.headers as Headers).get('authorization')).toBe(
+    expect((fetcher.mock.calls[2]?.[1]?.headers as Headers).get('authorization')).toBe(
       'Bearer fresh-token',
     )
   })
@@ -217,12 +218,19 @@ describe('KanbanCore routing', () => {
   it('displays readable login errors', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn<typeof fetch>().mockResolvedValue(
-        jsonResponse(
-          { error: 'Invalid username or password.' },
-          { status: 401, statusText: 'Unauthorized' },
+      vi.fn<typeof fetch>()
+        .mockResolvedValueOnce(
+          jsonResponse(
+            { error: 'Invalid refresh token.' },
+            { status: 401, statusText: 'Unauthorized' },
+          ),
+        )
+        .mockResolvedValueOnce(
+          jsonResponse(
+            { error: 'Invalid username or password.' },
+            { status: 401, statusText: 'Unauthorized' },
+          ),
         ),
-      ),
     )
 
     renderRoute('/login')
@@ -240,25 +248,21 @@ describe('KanbanCore routing', () => {
     )
   })
 
-  it('submits register details, stores the token, and redirects to profile', async () => {
+  it('submits register details, keeps token in memory, and redirects to profile', async () => {
     const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { error: 'Invalid refresh token.' },
+          { status: 401, statusText: 'Unauthorized' },
+        ),
+      )
       .mockResolvedValueOnce(
         jsonResponse({
           token: 'registered-token',
           expiresAt: '2099-01-01T00:00:00.000Z',
         }),
       )
-      .mockResolvedValueOnce(
-        jsonResponse({
-          email: 'new@example.com',
-          userName: 'new-user',
-          displayName: 'New User',
-          phoneNumber: null,
-          concurrencyStamp: 'stamp',
-          createdAt: '2026-01-01T00:00:00Z',
-          updatedAt: '2026-01-01T00:00:00Z',
-        }),
-      )
+      .mockResolvedValueOnce(profileResponse())
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/register')
@@ -279,9 +283,7 @@ describe('KanbanCore routing', () => {
     ).toBeInTheDocument()
 
     await waitFor(() => {
-      expect(localStorage.getItem(AUTH_SESSION_STORAGE_KEY)).toContain(
-        'registered-token',
-      )
+      expect(loadAuthSession()?.token).toBe('registered-token')
     })
 
     expect(fetcher).toHaveBeenCalledWith(
@@ -292,10 +294,11 @@ describe('KanbanCore routing', () => {
           username: 'new-user',
           password: 'Password123!',
         }),
+        credentials: 'include',
         method: 'POST',
       }),
     )
-    expect((fetcher.mock.calls[1]?.[1]?.headers as Headers).get('authorization')).toBe(
+    expect((fetcher.mock.calls[2]?.[1]?.headers as Headers).get('authorization')).toBe(
       'Bearer registered-token',
     )
   })
@@ -303,12 +306,19 @@ describe('KanbanCore routing', () => {
   it('displays readable register errors', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn<typeof fetch>().mockResolvedValue(
-        jsonResponse(
-          { error: 'Email is already registered.' },
-          { status: 409, statusText: 'Conflict' },
+      vi.fn<typeof fetch>()
+        .mockResolvedValueOnce(
+          jsonResponse(
+            { error: 'Invalid refresh token.' },
+            { status: 401, statusText: 'Unauthorized' },
+          ),
+        )
+        .mockResolvedValueOnce(
+          jsonResponse(
+            { error: 'Email is already registered.' },
+            { status: 409, statusText: 'Conflict' },
+          ),
         ),
-      ),
     )
 
     renderRoute('/register')
@@ -329,9 +339,17 @@ describe('KanbanCore routing', () => {
     )
   })
 
-  it('logout clears the stored session and returns to login', async () => {
-    storeValidSession()
-    mockProfileFetch()
+  it('logout revokes the refresh cookie and clears memory state', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/profile')
 
@@ -340,7 +358,11 @@ describe('KanbanCore routing', () => {
     expect(
       await screen.findByRole('heading', { name: /sign in to kanbancore/i }),
     ).toBeInTheDocument()
-    expect(localStorage.getItem(AUTH_SESSION_STORAGE_KEY)).toBeNull()
+    expect(loadAuthSession()).toBeNull()
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/auth/logout',
+      expect.objectContaining({ credentials: 'include', method: 'POST' }),
+    )
   })
 
   it('unknown routes render the Not Found page', () => {
@@ -360,8 +382,16 @@ describe('KanbanCore routing', () => {
     ).not.toBeInTheDocument()
 
     login.unmount()
-    storeValidSession()
-    mockProfileFetch()
+
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+    vi.stubGlobal('fetch', fetcher)
 
     const profile = renderRoute('/profile')
 

@@ -44,8 +44,8 @@ export function AuthenticatedLayout() {
         <button
           type="button"
           className="logout-button"
-          onClick={() => {
-            logout()
+          onClick={async () => {
+            await logout()
             navigate('/login', { replace: true })
           }}
         >

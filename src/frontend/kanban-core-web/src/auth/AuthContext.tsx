@@ -9,6 +9,8 @@ import { ApiError } from '../lib/api'
 import {
   getMyProfile,
   login as loginRequest,
+  logout as logoutRequest,
+  refresh as refreshRequest,
   register as registerRequest,
   type AuthResponse,
   type LoginCredentials,
@@ -17,7 +19,6 @@ import {
 import { AuthContext, type AuthContextValue, type AuthStatus } from './context'
 import {
   clearAuthSession,
-  isSessionExpired,
   loadAuthSession,
   saveAuthSession,
   type AuthSession,
@@ -69,21 +70,27 @@ export function AuthProvider({ children }: AuthProviderProps) {
     setStatus('unauthenticated')
   }, [])
 
+  const logout = useCallback(async () => {
+    try {
+      await logoutRequest()
+    } finally {
+      clearSession()
+    }
+  }, [clearSession])
+
   useEffect(() => {
     let isCurrent = true
 
     async function restoreSession() {
-      const storedSession = loadAuthSession()
-
-      if (!storedSession || isSessionExpired(storedSession)) {
-        if (isCurrent) {
-          clearSession()
-        }
-
-        return
-      }
-
       try {
+        const refreshedAuth = await refreshRequest()
+        const storedSession: AuthSession = {
+          token: refreshedAuth.token,
+          expiresAt: refreshedAuth.expiresAt,
+          user: null,
+        }
+        saveAuthSession(storedSession)
+
         const profile = await getMyProfile()
         const restoredSession: AuthSession = {
           ...storedSession,
@@ -151,9 +158,9 @@ export function AuthProvider({ children }: AuthProviderProps) {
       user: session?.user ?? null,
       login,
       register,
-      logout: clearSession,
+      logout,
     }),
-    [clearSession, login, register, session, status],
+    [login, logout, register, session, status],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
