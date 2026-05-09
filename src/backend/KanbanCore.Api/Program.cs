@@ -113,7 +113,10 @@ public partial class Program
         });
 
         // API Services
-        builder.Services.AddScoped<ICurrentUser, CurrentUser>();
+        builder.Services.AddScoped<CurrentUser>();
+        builder.Services.AddScoped<ICurrentUser>(sp => sp.GetRequiredService<CurrentUser>());
+        builder.Services.AddScoped<RefreshTokenCookie>();
+        builder.Services.AddScoped<CookieAuthOriginValidator>();
 
         // Layer registrations
         builder.Services.AddInfrastructure(builder.Configuration);

@@ -1,6 +1,7 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using FluentAssertions;
+using KanbanCore.Api.Auth;
 using KanbanCore.Api.Controllers;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Features.Auth.Common;
@@ -44,6 +45,8 @@ namespace KanbanCore.Tests.Api
             var result = await controller.Register(
                 handler,
                 refreshTokenService.Object,
+                CreateCurrentUser(controller),
+                CreateRefreshTokenCookie(controller),
                 request,
                 CancellationToken.None);
 
@@ -79,6 +82,8 @@ namespace KanbanCore.Tests.Api
             var result = await controller.Login(
                 handler,
                 refreshTokenService.Object,
+                CreateCurrentUser(controller),
+                CreateRefreshTokenCookie(controller),
                 request,
                 CancellationToken.None);
 
@@ -113,7 +118,11 @@ namespace KanbanCore.Tests.Api
             controller.Request.Headers.Origin = "https://evil.example";
             controller.Request.Headers.Cookie = "kanban_core_refresh_token=refresh-token";
 
-            var result = await controller.Refresh(refreshTokenService.Object, CancellationToken.None);
+            var result = await controller.Refresh(
+                refreshTokenService.Object,
+                CreateOriginValidator(controller),
+                CreateRefreshTokenCookie(controller),
+                CancellationToken.None);
 
             result.Result.Should().BeOfType<StatusCodeResult>()
                 .Which.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
@@ -137,7 +146,11 @@ namespace KanbanCore.Tests.Api
             controller.Request.Headers.Origin = "http://localhost:5173";
             controller.Request.Headers.Cookie = "kanban_core_refresh_token=refresh-token";
 
-            var result = await controller.Refresh(refreshTokenService.Object, CancellationToken.None);
+            var result = await controller.Refresh(
+                refreshTokenService.Object,
+                CreateOriginValidator(controller),
+                CreateRefreshTokenCookie(controller),
+                CancellationToken.None);
 
             var okResult = result.Result.Should().BeOfType<OkObjectResult>().Subject;
             okResult.Value.Should().Be(response);
@@ -151,7 +164,11 @@ namespace KanbanCore.Tests.Api
             controller.Request.Headers.Origin = "https://evil.example";
             controller.Request.Headers.Cookie = "kanban_core_refresh_token=refresh-token";
 
-            var result = await controller.Logout(refreshTokenService.Object, CancellationToken.None);
+            var result = await controller.Logout(
+                refreshTokenService.Object,
+                CreateOriginValidator(controller),
+                CreateRefreshTokenCookie(controller),
+                CancellationToken.None);
 
             result.Should().BeOfType<StatusCodeResult>()
                 .Which.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
@@ -161,13 +178,42 @@ namespace KanbanCore.Tests.Api
         }
 
         [Fact]
+        public async Task Logout_ShouldClearCookieAndReturnNoContent_WhenRefreshTokenIsAlreadyInvalid()
+        {
+            var refreshTokenService = new Mock<IRefreshTokenService>();
+            refreshTokenService
+                .Setup(x => x.RevokeAsync("refresh-token", It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new UnauthorizedAccessException("Invalid refresh token."));
+
+            var controller = CreateController();
+            controller.Request.Headers.Origin = "http://localhost:5173";
+            controller.Request.Headers.Cookie = "kanban_core_refresh_token=refresh-token";
+
+            var result = await controller.Logout(
+                refreshTokenService.Object,
+                CreateOriginValidator(controller),
+                CreateRefreshTokenCookie(controller),
+                CancellationToken.None);
+
+            result.Should().BeOfType<NoContentResult>();
+            controller.Response.Headers.SetCookie.ToString()
+                .Should().Contain("kanban_core_refresh_token=");
+            controller.Response.Headers.SetCookie.ToString()
+                .Should().Contain("expires=Thu, 01 Jan 1970");
+        }
+
+        [Fact]
         public async Task Refresh_ShouldRejectMissingOrigin_WhenRefreshCookieIsPresent()
         {
             var refreshTokenService = new Mock<IRefreshTokenService>();
             var controller = CreateController();
             controller.Request.Headers.Cookie = "kanban_core_refresh_token=refresh-token";
 
-            var result = await controller.Refresh(refreshTokenService.Object, CancellationToken.None);
+            var result = await controller.Refresh(
+                refreshTokenService.Object,
+                CreateOriginValidator(controller),
+                CreateRefreshTokenCookie(controller),
+                CancellationToken.None);
 
             result.Result.Should().BeOfType<StatusCodeResult>()
                 .Which.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
@@ -178,6 +224,33 @@ namespace KanbanCore.Tests.Api
 
         private static AuthController CreateController()
         {
+            return new AuthController
+            {
+                ControllerContext = new ControllerContext
+                {
+                    HttpContext = new DefaultHttpContext()
+                }
+            };
+        }
+
+        private static CurrentUser CreateCurrentUser(AuthController controller)
+        {
+            return new CurrentUser(new HttpContextAccessor
+            {
+                HttpContext = controller.HttpContext
+            });
+        }
+
+        private static RefreshTokenCookie CreateRefreshTokenCookie(AuthController controller)
+        {
+            return new RefreshTokenCookie(new HttpContextAccessor
+            {
+                HttpContext = controller.HttpContext
+            });
+        }
+
+        private static CookieAuthOriginValidator CreateOriginValidator(AuthController controller)
+        {
             var configuration = new ConfigurationBuilder()
                 .AddInMemoryCollection(new Dictionary<string, string?>
                 {
@@ -185,13 +258,12 @@ namespace KanbanCore.Tests.Api
                 })
                 .Build();
 
-            return new AuthController(configuration)
-            {
-                ControllerContext = new ControllerContext
+            return new CookieAuthOriginValidator(
+                configuration,
+                new HttpContextAccessor
                 {
-                    HttpContext = new DefaultHttpContext()
-                }
-            };
+                    HttpContext = controller.HttpContext
+                });
         }
 
         private static string CreateToken(string userId)
