@@ -62,7 +62,6 @@ public partial class Program
                 IssuerSigningKey = new SymmetricSecurityKey(keyBytes),
                 ClockSkew = TimeSpan.FromSeconds(30)
             };
-            options.EventsType = typeof(ActiveUserJwtBearerEvents);
         });
 
         builder.Services.AddAuthorization();
@@ -78,7 +77,8 @@ public partial class Program
                 {
                     policy.WithOrigins(allowedOrigins)
                         .AllowAnyHeader()
-                        .AllowAnyMethod();
+                        .AllowAnyMethod()
+                        .AllowCredentials();
                 }
             });
         });
@@ -114,8 +114,6 @@ public partial class Program
 
         // API Services
         builder.Services.AddScoped<ICurrentUser, CurrentUser>();
-        builder.Services.AddScoped<ActiveUserTokenValidator>();
-        builder.Services.AddScoped<ActiveUserJwtBearerEvents>();
 
         // Layer registrations
         builder.Services.AddInfrastructure(builder.Configuration);

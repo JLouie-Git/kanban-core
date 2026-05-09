@@ -31,7 +31,8 @@ namespace KanbanCore.Tests.Infrastructure
             token.Claims.Should().Contain(x => x.Type == ClaimTypes.Name && x.Value == "test-user");
             token.Claims.Should().Contain(x => x.Type == ClaimTypes.Role && x.Value == "User");
             token.Claims.Should().Contain(x => x.Type == ClaimTypes.Role && x.Value == "Admin");
-            result.ExpiresAt.Should().BeAfter(DateTime.UtcNow.AddHours(1));
+            result.ExpiresAt.Should().BeAfter(DateTime.UtcNow.AddMinutes(4));
+            result.ExpiresAt.Should().BeBefore(DateTime.UtcNow.AddMinutes(6));
         }
 
         [Fact]

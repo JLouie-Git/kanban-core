@@ -38,7 +38,7 @@ namespace KanbanCore.Infrastructure.Services
 
             claims.AddRange(roles.Select(r => new Claim(ClaimTypes.Role, r)));
 
-            var expires = DateTime.UtcNow.AddHours(2);
+            var expires = DateTime.UtcNow.AddMinutes(5);
 
             var token = new JwtSecurityToken(
                 issuer: _issuer,

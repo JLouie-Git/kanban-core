@@ -160,7 +160,11 @@ namespace KanbanCore.Tests.Application.Auth
             _userProfileService.Setup(x => x.GetUserRolesAsync(userId))
                 .ReturnsAsync(roles);
 
-            _jwt.Setup(x => x.CreateTokenAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<List<string>>()))
+            _jwt.Setup(x => x.CreateTokenAsync(
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<List<string>>()))
                 .ReturnsAsync(response);
 
             var result = await _handler.HandlerAsync(request);
