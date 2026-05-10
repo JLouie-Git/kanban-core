@@ -1,41 +1,290 @@
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { ApiError } from '../../lib/api'
+import {
+  getMyProfile,
+  updateMyProfile,
+  type ProfileResponse,
+  type UpdateProfileRequest,
+} from '../../auth/authApi'
 import { useAuth } from '../../auth/useAuth'
 
+type ProfileFormState = {
+  email: string
+  userName: string
+  displayName: string
+  phoneNumber: string
+  concurrencyStamp: string
+}
+
+function toFormState(profile: ProfileResponse): ProfileFormState {
+  return {
+    email: profile.email ?? '',
+    userName: profile.userName ?? '',
+    displayName: profile.displayName ?? '',
+    phoneNumber: profile.phoneNumber ?? '',
+    concurrencyStamp: profile.concurrencyStamp ?? '',
+  }
+}
+
+function extractValidationMessages(details: unknown) {
+  if (!details || typeof details !== 'object' || !('errors' in details)) {
+    return []
+  }
+
+  const errors = details.errors
+
+  if (!errors || typeof errors !== 'object') {
+    return []
+  }
+
+  return Object.values(errors)
+    .flatMap(value => Array.isArray(value) ? value : [value])
+    .filter((value): value is string => typeof value === 'string' && value.trim().length > 0)
+}
+
+function toReadableProfileError(error: unknown, fallback: string) {
+  if (error instanceof ApiError) {
+    const validationMessages = extractValidationMessages(error.details)
+    return validationMessages[0] ?? error.message ?? fallback
+  }
+
+  return fallback
+}
+
 export function ProfilePage() {
-  const { session, user } = useAuth()
-  const displayName = user?.displayName || user?.userName || 'KanbanCore User'
-  const email = user?.email || 'No email on file'
-  const userName = user?.userName || 'Not set'
+  const { profile: authProfile, setProfile: setAuthProfile } = useAuth()
+  const [profile, setProfile] = useState<ProfileResponse | null>(authProfile)
+  const [form, setForm] = useState<ProfileFormState | null>(null)
+  const [loadError, setLoadError] = useState('')
+  const [saveError, setSaveError] = useState('')
+  const [successMessage, setSuccessMessage] = useState('')
+  const [isProfileRequestPending, setIsProfileRequestPending] = useState(!authProfile)
+  const [isSaving, setIsSaving] = useState(false)
+  const activeProfile = authProfile ?? profile
+  const activeForm = form ?? (activeProfile ? toFormState(activeProfile) : null)
+  const isLoading = !activeProfile && isProfileRequestPending
+  const updatedAtLabel = activeProfile?.updatedAt
+    ? new Date(activeProfile.updatedAt).toLocaleString()
+    : 'Unknown'
+
+  const loadProfile = useCallback(async () => {
+    setLoadError('')
+    setIsProfileRequestPending(true)
+
+    try {
+      const currentProfile = await getMyProfile()
+      setProfile(currentProfile)
+      setForm(toFormState(currentProfile))
+      setAuthProfile(currentProfile)
+    } catch (error) {
+      setLoadError(
+        toReadableProfileError(error, 'Unable to load your profile. Please try again.'),
+      )
+    } finally {
+      setIsProfileRequestPending(false)
+    }
+  }, [setAuthProfile])
+
+  useEffect(() => {
+    if (authProfile) {
+      return
+    }
+
+    let isCurrent = true
+
+    getMyProfile()
+      .then((currentProfile) => {
+        if (!isCurrent) {
+          return
+        }
+
+        setProfile(currentProfile)
+        setForm(toFormState(currentProfile))
+        setAuthProfile(currentProfile)
+      })
+      .catch((error) => {
+        if (!isCurrent) {
+          return
+        }
+
+        setLoadError(
+          toReadableProfileError(error, 'Unable to load your profile. Please try again.'),
+        )
+      })
+      .finally(() => {
+        if (isCurrent) {
+          setIsProfileRequestPending(false)
+        }
+      })
+
+    return () => {
+      isCurrent = false
+    }
+  }, [authProfile, setAuthProfile])
+
+  function updateField(field: keyof ProfileFormState, value: string) {
+    setForm(currentForm => ({
+      ...(currentForm ?? activeForm ?? {
+        email: '',
+        userName: '',
+        displayName: '',
+        phoneNumber: '',
+        concurrencyStamp: '',
+      }),
+      [field]: value,
+    }))
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+
+    if (!activeForm) {
+      return
+    }
+
+    setSaveError('')
+    setSuccessMessage('')
+    setIsSaving(true)
+
+    const request: UpdateProfileRequest = {
+      email: activeForm.email,
+      userName: activeForm.userName,
+      displayName: activeForm.displayName,
+      phoneNumber: activeForm.phoneNumber,
+      concurrencyStamp: activeForm.concurrencyStamp,
+    }
+
+    try {
+      await updateMyProfile(request)
+      const refreshedProfile = await getMyProfile()
+      setProfile(refreshedProfile)
+      setForm(toFormState(refreshedProfile))
+      setAuthProfile(refreshedProfile)
+      setSuccessMessage('Profile updated.')
+    } catch (error) {
+      setSaveError(
+        toReadableProfileError(error, 'Unable to update your profile. Please try again.'),
+      )
+    } finally {
+      setIsSaving(false)
+    }
+  }
 
   return (
     <section className="page-panel profile-panel" aria-labelledby="profile-title">
       <div>
-        <p className="eyebrow">Protected route</p>
+        <p className="eyebrow">Account settings</p>
         <h1 id="profile-title">Profile</h1>
         <p className="intro">
-          Your session is active and this page is available only after sign in.
+          Review and update the details attached to your KanbanCore account.
         </p>
       </div>
 
-      <dl className="profile-details">
-        <div>
-          <dt>Name</dt>
-          <dd>{displayName}</dd>
+      {isLoading ? (
+        <p className="profile-status" aria-live="polite">Loading profile...</p>
+      ) : null}
+
+      {!activeProfile && !isLoading && loadError ? (
+        <div className="profile-status profile-error" role="alert">
+          <p>{loadError}</p>
+          <button type="button" onClick={() => void loadProfile()}>
+            Try again
+          </button>
         </div>
-        <div>
-          <dt>Email</dt>
-          <dd>{email}</dd>
-        </div>
-        <div>
-          <dt>Username</dt>
-          <dd>{userName}</dd>
-        </div>
-        <div>
-          <dt>Token expires</dt>
-          <dd>
-            {session ? new Date(session.expiresAt).toLocaleString() : 'Unknown'}
-          </dd>
-        </div>
-      </dl>
+      ) : null}
+
+      {!isLoading && activeForm ? (
+        <>
+          <dl className="profile-details">
+            <div>
+              <dt>Name</dt>
+              <dd>{activeProfile?.displayName || 'Not set'}</dd>
+            </div>
+            <div>
+              <dt>Email</dt>
+              <dd>{activeProfile?.email || 'No email on file'}</dd>
+            </div>
+            <div>
+              <dt>Username</dt>
+              <dd>{activeProfile?.userName || 'Not set'}</dd>
+            </div>
+            <div>
+              <dt>Last updated</dt>
+              <dd>{updatedAtLabel}</dd>
+            </div>
+          </dl>
+
+          <form className="login-form profile-form" onSubmit={handleSubmit}>
+            {saveError ? (
+              <p className="form-error" role="alert">
+                {saveError}
+              </p>
+            ) : null}
+
+            {successMessage ? (
+              <p className="form-success" role="status">
+                {successMessage}
+              </p>
+            ) : null}
+
+            <div className="form-field">
+              <label htmlFor="profile-email">Email</label>
+              <input
+                id="profile-email"
+                type="email"
+                name="email"
+                autoComplete="email"
+                value={activeForm.email}
+                onChange={(event) => updateField('email', event.target.value)}
+                required
+              />
+            </div>
+
+            <div className="form-field">
+              <label htmlFor="profile-username">Username</label>
+              <input
+                id="profile-username"
+                type="text"
+                name="userName"
+                autoComplete="username"
+                value={activeForm.userName}
+                onChange={(event) => updateField('userName', event.target.value)}
+                required
+              />
+            </div>
+
+            <div className="form-field">
+              <label htmlFor="profile-display-name">Display name</label>
+              <input
+                id="profile-display-name"
+                type="text"
+                name="displayName"
+                autoComplete="name"
+                value={activeForm.displayName}
+                onChange={(event) => updateField('displayName', event.target.value)}
+                required
+              />
+            </div>
+
+            <div className="form-field">
+              <label htmlFor="profile-phone">Phone number</label>
+              <input
+                id="profile-phone"
+                type="tel"
+                name="phoneNumber"
+                autoComplete="tel"
+                value={activeForm.phoneNumber}
+                onChange={(event) => updateField('phoneNumber', event.target.value)}
+                required
+              />
+            </div>
+
+            <button type="submit" disabled={isSaving}>
+              {isSaving ? 'Saving...' : 'Save profile'}
+            </button>
+          </form>
+        </>
+      ) : null}
     </section>
   )
 }

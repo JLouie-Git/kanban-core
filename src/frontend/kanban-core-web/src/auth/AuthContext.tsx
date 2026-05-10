@@ -15,6 +15,7 @@ import {
   register as registerRequest,
   type AuthResponse,
   type LoginCredentials,
+  type ProfileResponse,
   type RegisterCredentials,
 } from './authApi'
 import { AuthContext, type AuthContextValue, type AuthStatus } from './context'
@@ -55,16 +56,19 @@ function createTokenSession(authResponse: AuthResponse): AuthSession {
   }
 }
 
-async function loadProfileUser(): Promise<AuthUser | null> {
+async function loadProfile(): Promise<ProfileResponse | null> {
   try {
-    const profile = await getMyProfile()
-    return {
-      email: profile.email,
-      userName: profile.userName,
-      displayName: profile.displayName,
-    }
+    return await getMyProfile()
   } catch {
     return null
+  }
+}
+
+function toAuthUser(profile: ProfileResponse): AuthUser {
+  return {
+    email: profile.email,
+    userName: profile.userName,
+    displayName: profile.displayName,
   }
 }
 
@@ -75,6 +79,7 @@ function persistAuthenticatedSession(session: AuthSession) {
 
 export function AuthProvider({ children }: AuthProviderProps) {
   const [session, setSession] = useState<AuthSession | null>(() => loadAuthSession())
+  const [profile, setProfileState] = useState<ProfileResponse | null>(null)
   const [status, setStatus] = useState<AuthStatus>('checking')
   const authGeneration = useRef(0)
 
@@ -85,6 +90,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
 
     clearAuthSession()
     setSession(null)
+    setProfileState(null)
     setStatus('unauthenticated')
   }, [])
 
@@ -112,6 +118,24 @@ export function AuthProvider({ children }: AuthProviderProps) {
       })
     })
   }, [])
+
+  const setUser = useCallback((user: AuthUser) => {
+    setSession(currentSession => {
+      if (!currentSession) {
+        return currentSession
+      }
+
+      return persistAuthenticatedSession({
+        ...currentSession,
+        user,
+      })
+    })
+  }, [])
+
+  const setProfile = useCallback((profile: ProfileResponse) => {
+    setProfileState(profile)
+    setUser(toAuthUser(profile))
+  }, [setUser])
 
   const logout = useCallback(async () => {
     try {
@@ -142,13 +166,16 @@ export function AuthProvider({ children }: AuthProviderProps) {
         setSession(tokenSession)
         setStatus('authenticated')
 
-        const profileUser = await loadProfileUser()
+        const restoredProfile = await loadProfile()
 
         if (!isRestoreCurrent()) {
           return
         }
 
-        applyProfileToSession(tokenSession.token, profileUser)
+        if (restoredProfile) {
+          setProfileState(restoredProfile)
+          applyProfileToSession(tokenSession.token, toAuthUser(restoredProfile))
+        }
       } catch {
         if (isRestoreCurrent()) {
           clearSession()
@@ -238,7 +265,11 @@ export function AuthProvider({ children }: AuthProviderProps) {
       setSession(tokenSession)
       setStatus('authenticated')
 
-      applyProfileToSession(tokenSession.token, await loadProfileUser())
+      const profile = await loadProfile()
+      if (profile) {
+        setProfileState(profile)
+        applyProfileToSession(tokenSession.token, toAuthUser(profile))
+      }
     } catch (error) {
       clearFormAuthFailure()
       throw new Error(
@@ -256,7 +287,11 @@ export function AuthProvider({ children }: AuthProviderProps) {
       setSession(tokenSession)
       setStatus('authenticated')
 
-      applyProfileToSession(tokenSession.token, await loadProfileUser())
+      const profile = await loadProfile()
+      if (profile) {
+        setProfileState(profile)
+        applyProfileToSession(tokenSession.token, toAuthUser(profile))
+      }
     } catch (error) {
       clearFormAuthFailure()
       throw new Error(
@@ -271,11 +306,13 @@ export function AuthProvider({ children }: AuthProviderProps) {
       status,
       session,
       user: session?.user ?? null,
+      profile,
       login,
       register,
+      setProfile,
       logout,
     }),
-    [login, logout, register, session, status],
+    [login, logout, profile, register, session, setProfile, status],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

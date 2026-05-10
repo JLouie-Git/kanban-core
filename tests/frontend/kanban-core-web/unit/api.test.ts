@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { refresh } from '@app/auth/authApi'
 import { ApiError, createApiClient } from '@app/lib/api'
 
 function jsonResponse(body: unknown, init: ResponseInit = {}) {
@@ -10,6 +11,10 @@ function jsonResponse(body: unknown, init: ResponseInit = {}) {
     },
   })
 }
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
 
 describe('api client', () => {
   it('uses the default local API base URL when no override is provided', async () => {
@@ -268,5 +273,41 @@ describe('api client', () => {
       statusText: 'Internal Server Error',
       details: undefined,
     } satisfies Partial<ApiError>)
+  })
+})
+
+describe('auth API', () => {
+  it('shares concurrent refresh requests to avoid refresh-token rotation races', async () => {
+    let resolveRefresh!: (response: Response) => void
+    const refreshResponse = new Promise<Response>((resolve) => {
+      resolveRefresh = resolve
+    })
+    const fetcher = vi.fn<typeof fetch>().mockReturnValue(refreshResponse)
+    vi.stubGlobal('fetch', fetcher)
+
+    const first = refresh()
+    const second = refresh()
+
+    resolveRefresh(jsonResponse({
+      token: 'rotated-access-token',
+      expiresAt: '2099-01-01T00:00:00.000Z',
+    }))
+
+    await expect(Promise.all([first, second])).resolves.toEqual([
+      {
+        token: 'rotated-access-token',
+        expiresAt: '2099-01-01T00:00:00.000Z',
+      },
+      {
+        token: 'rotated-access-token',
+        expiresAt: '2099-01-01T00:00:00.000Z',
+      },
+    ])
+
+    expect(fetcher).toHaveBeenCalledTimes(1)
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/auth/refresh',
+      expect.objectContaining({ credentials: 'include', method: 'POST' }),
+    )
   })
 })

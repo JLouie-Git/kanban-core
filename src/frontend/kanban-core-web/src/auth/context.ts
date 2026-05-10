@@ -1,5 +1,5 @@
 import { createContext } from 'react'
-import type { LoginCredentials, RegisterCredentials } from './authApi'
+import type { LoginCredentials, ProfileResponse, RegisterCredentials } from './authApi'
 import type { AuthSession, AuthUser } from './authStorage'
 
 export type AuthStatus = 'checking' | 'authenticated' | 'unauthenticated'
@@ -8,8 +8,10 @@ export type AuthContextValue = {
   status: AuthStatus
   session: AuthSession | null
   user: AuthUser | null
+  profile: ProfileResponse | null
   login: (credentials: LoginCredentials) => Promise<void>
   register: (credentials: RegisterCredentials) => Promise<void>
+  setProfile: (profile: ProfileResponse) => void
   logout: () => Promise<void>
 }
 
