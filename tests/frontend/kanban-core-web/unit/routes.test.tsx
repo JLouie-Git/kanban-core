@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { AuthProvider } from '@app/auth/AuthContext'
+import { AuthProvider, getRefreshDelay } from '@app/auth/AuthContext'
 import { clearAuthSession, loadAuthSession } from '@app/auth/authStorage'
 import { AppRoutes } from '@app/routes/AppRoutes'
 
@@ -443,6 +443,15 @@ describe('KanbanCore routing', () => {
       expect.objectContaining({ credentials: 'include', method: 'POST' }),
     )
     expect(fetcher).toHaveBeenCalledTimes(4)
+  })
+
+  it('uses a minimum refresh delay when token expiry is inside the skew window', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-05-10T00:00:00.000Z'))
+
+    expect(getRefreshDelay(new Date(Date.now() + 30_000).toISOString()))
+      .toBe(30_000)
+    expect(getRefreshDelay('not-a-date')).toBe(30_000)
   })
 
   it('keeps the session and retries when scheduled refresh has a transient error', async () => {
