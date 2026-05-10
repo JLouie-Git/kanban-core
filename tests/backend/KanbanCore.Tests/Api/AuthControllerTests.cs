@@ -23,7 +23,11 @@ namespace KanbanCore.Tests.Api
             var userProfileService = new Mock<IUserProfileService>();
             var jwtTokenService = new Mock<IJwtTokenService>();
             var refreshTokenService = new Mock<IRefreshTokenService>();
-            var handler = new RegisterHandler(authService.Object, userProfileService.Object, jwtTokenService.Object);
+            var handler = CreateRegisterHandler(
+                authService.Object,
+                userProfileService.Object,
+                jwtTokenService.Object,
+                refreshTokenService.Object);
             var request = new RegisterRequest("test@test.com", "testuser", "Password123!");
             var response = new AuthResponse(CreateToken("user-1"), DateTime.UtcNow.AddMinutes(15));
 
@@ -45,15 +49,56 @@ namespace KanbanCore.Tests.Api
 
             var result = await controller.Register(
                 handler,
-                refreshTokenService.Object,
                 CreateOriginValidator(controller),
-                CreateCurrentUser(controller),
                 CreateRefreshTokenCookie(controller),
                 request,
                 CancellationToken.None);
 
             var okResult = result.Result.Should().BeOfType<OkObjectResult>().Subject;
             okResult.Value.Should().Be(response);
+        }
+
+        [Fact]
+        public async Task Register_ShouldNotSetRefreshCookie_WhenRefreshTokenCreationFails()
+        {
+            var authService = new Mock<IAuthService>();
+            var userProfileService = new Mock<IUserProfileService>();
+            var jwtTokenService = new Mock<IJwtTokenService>();
+            var refreshTokenService = new Mock<IRefreshTokenService>();
+            var handler = CreateRegisterHandler(
+                authService.Object,
+                userProfileService.Object,
+                jwtTokenService.Object,
+                refreshTokenService.Object);
+            var request = new RegisterRequest("test@test.com", "testuser", "Password123!");
+            var response = new AuthResponse(CreateToken("user-1"), DateTime.UtcNow.AddMinutes(15));
+
+            authService.Setup(x => x.EmailExistAsync(request.Email)).ReturnsAsync(false);
+            authService.Setup(x => x.UsernameExistAsync(request.Username)).ReturnsAsync(false);
+            authService.Setup(x => x.CreateUserWithDefaultRoleAsync(request)).ReturnsAsync("user-1");
+            userProfileService.Setup(x => x.GetUserRolesAsync("user-1")).ReturnsAsync(["User"]);
+            jwtTokenService.Setup(x => x.CreateTokenAsync(
+                    "user-1",
+                    request.Email,
+                    request.Username,
+                    It.IsAny<IEnumerable<string>>()))
+                .ReturnsAsync(response);
+            refreshTokenService.Setup(x => x.CreateAsync("user-1", It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new InvalidOperationException("Refresh token store failed."));
+
+            var controller = CreateController();
+            controller.Request.Headers.Origin = "http://localhost:5173";
+
+            var act = async () => await controller.Register(
+                handler,
+                CreateOriginValidator(controller),
+                CreateRefreshTokenCookie(controller),
+                request,
+                CancellationToken.None);
+
+            await act.Should().ThrowAsync<InvalidOperationException>()
+                .WithMessage("Refresh token store failed.");
+            controller.Response.Headers.SetCookie.ToString().Should().BeEmpty();
         }
 
         [Fact]
@@ -121,16 +166,18 @@ namespace KanbanCore.Tests.Api
             var userProfileService = new Mock<IUserProfileService>();
             var jwtTokenService = new Mock<IJwtTokenService>();
             var refreshTokenService = new Mock<IRefreshTokenService>();
-            var handler = new RegisterHandler(authService.Object, userProfileService.Object, jwtTokenService.Object);
+            var handler = CreateRegisterHandler(
+                authService.Object,
+                userProfileService.Object,
+                jwtTokenService.Object,
+                refreshTokenService.Object);
             var request = new RegisterRequest("test@test.com", "testuser", "Password123!");
             var controller = CreateController();
             controller.Request.Headers.Origin = "https://evil.example";
 
             var result = await controller.Register(
                 handler,
-                refreshTokenService.Object,
                 CreateOriginValidator(controller),
-                CreateCurrentUser(controller),
                 CreateRefreshTokenCookie(controller),
                 request,
                 CancellationToken.None);
@@ -152,15 +199,17 @@ namespace KanbanCore.Tests.Api
             var userProfileService = new Mock<IUserProfileService>();
             var jwtTokenService = new Mock<IJwtTokenService>();
             var refreshTokenService = new Mock<IRefreshTokenService>();
-            var handler = new RegisterHandler(authService.Object, userProfileService.Object, jwtTokenService.Object);
+            var handler = CreateRegisterHandler(
+                authService.Object,
+                userProfileService.Object,
+                jwtTokenService.Object,
+                refreshTokenService.Object);
             var request = new RegisterRequest("test@test.com", "testuser", "Password123!");
             var controller = CreateController();
 
             var result = await controller.Register(
                 handler,
-                refreshTokenService.Object,
                 CreateOriginValidator(controller),
-                CreateCurrentUser(controller),
                 CreateRefreshTokenCookie(controller),
                 request,
                 CancellationToken.None);
@@ -373,6 +422,33 @@ namespace KanbanCore.Tests.Api
             {
                 HttpContext = controller.HttpContext
             });
+        }
+
+        private static RegisterHandler CreateRegisterHandler(
+            IAuthService authService,
+            IUserProfileService userProfileService,
+            IJwtTokenService jwtTokenService,
+            IRefreshTokenService refreshTokenService)
+        {
+            return new RegisterHandler(
+                authService,
+                userProfileService,
+                jwtTokenService,
+                CreateAuthTransaction(),
+                refreshTokenService);
+        }
+
+        private static IAuthTransaction CreateAuthTransaction()
+        {
+            var transaction = new Mock<IAuthTransaction>();
+            transaction
+                .Setup(x => x.ExecuteAsync(
+                    It.IsAny<Func<CancellationToken, Task<RegisterSessionResult>>>(),
+                    It.IsAny<CancellationToken>()))
+                .Returns((Func<CancellationToken, Task<RegisterSessionResult>> operation, CancellationToken ct) =>
+                    operation(ct));
+
+            return transaction.Object;
         }
 
         private static CookieAuthOriginValidator CreateOriginValidator(AuthController controller)

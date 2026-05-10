@@ -10,15 +10,24 @@ namespace KanbanCore.Application.Features.Auth.Register
         private readonly IAuthService _authService;
         private readonly IUserProfileService _userProfileService;
         private readonly IJwtTokenService _jwt;
+        private readonly IAuthTransaction _authTransaction;
+        private readonly IRefreshTokenService _refreshTokenService;
 
-        public RegisterHandler(IAuthService authService, IUserProfileService userProfileService, IJwtTokenService jwt)
+        public RegisterHandler(
+            IAuthService authService,
+            IUserProfileService userProfileService,
+            IJwtTokenService jwt,
+            IAuthTransaction authTransaction,
+            IRefreshTokenService refreshTokenService)
         {
             _authService = authService;
             _userProfileService = userProfileService;
             _jwt = jwt;
+            _authTransaction = authTransaction;
+            _refreshTokenService = refreshTokenService;
         }
 
-        public async Task<AuthResponse> HandlerAsync(RegisterRequest request)
+        public async Task<RegisterSessionResult> HandlerAsync(RegisterRequest request, CancellationToken ct = default)
         {
             var email = request.Email.Trim();
             var username = request.Username.Trim();
@@ -38,10 +47,20 @@ namespace KanbanCore.Application.Features.Auth.Register
                 throw new IdentityConflictException("Unable to complete registration.");
 
             var cleanedRequest = new RegisterRequest(email, username, request.Password);
-            var userId = await _authService.CreateUserWithDefaultRoleAsync(cleanedRequest);
-            var userRoles = await _userProfileService.GetUserRolesAsync(userId);
 
-            return await _jwt.CreateTokenAsync(userId, cleanedRequest.Email, cleanedRequest.Username, userRoles);
+            return await _authTransaction.ExecuteAsync(async transactionCt =>
+            {
+                var userId = await _authService.CreateUserWithDefaultRoleAsync(cleanedRequest);
+                var userRoles = await _userProfileService.GetUserRolesAsync(userId);
+                var auth = await _jwt.CreateTokenAsync(
+                    userId,
+                    cleanedRequest.Email,
+                    cleanedRequest.Username,
+                    userRoles);
+                var refreshToken = await _refreshTokenService.CreateAsync(userId, transactionCt);
+
+                return new RegisterSessionResult(auth, refreshToken);
+            }, ct);
         }
     }
 }
