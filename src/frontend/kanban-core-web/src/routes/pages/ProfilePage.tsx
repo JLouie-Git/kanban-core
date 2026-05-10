@@ -51,6 +51,10 @@ function toReadableProfileError(error: unknown, fallback: string) {
   return fallback
 }
 
+function isConcurrencyProfileError(error: unknown) {
+  return error instanceof ApiError && error.status === 409
+}
+
 export function ProfilePage() {
   const { profile: authProfile, setProfile: setAuthProfile } = useAuth()
   const [profile, setProfile] = useState<ProfileResponse | null>(authProfile)
@@ -58,6 +62,7 @@ export function ProfilePage() {
   const [loadError, setLoadError] = useState('')
   const [saveError, setSaveError] = useState('')
   const [successMessage, setSuccessMessage] = useState('')
+  const [conflictMessage, setConflictMessage] = useState('')
   const [isProfileRequestPending, setIsProfileRequestPending] = useState(!authProfile)
   const [isSaving, setIsSaving] = useState(false)
   const activeProfile = authProfile ?? profile
@@ -144,6 +149,7 @@ export function ProfilePage() {
 
     setSaveError('')
     setSuccessMessage('')
+    setConflictMessage('')
     setIsSaving(true)
 
     const request: UpdateProfileRequest = {
@@ -162,12 +168,25 @@ export function ProfilePage() {
       setAuthProfile(refreshedProfile)
       setSuccessMessage('Profile updated.')
     } catch (error) {
+      if (isConcurrencyProfileError(error)) {
+        setConflictMessage(toReadableProfileError(
+          error,
+          'Your profile was changed elsewhere. The latest profile will be loaded.',
+        ))
+        return
+      }
+
       setSaveError(
         toReadableProfileError(error, 'Unable to update your profile. Please try again.'),
       )
     } finally {
       setIsSaving(false)
     }
+  }
+
+  async function handleConflictAcknowledged() {
+    setConflictMessage('')
+    await loadProfile()
   }
 
   return (
@@ -284,6 +303,24 @@ export function ProfilePage() {
             </button>
           </form>
         </>
+      ) : null}
+
+      {conflictMessage ? (
+        <div className="modal-backdrop" role="presentation">
+          <div
+            className="profile-conflict-modal"
+            role="alertdialog"
+            aria-labelledby="profile-conflict-title"
+            aria-describedby="profile-conflict-message"
+          >
+            <p className="eyebrow">Profile changed</p>
+            <h2 id="profile-conflict-title">Refresh profile data</h2>
+            <p id="profile-conflict-message">{conflictMessage}</p>
+            <button type="button" onClick={() => void handleConflictAcknowledged()}>
+              OK
+            </button>
+          </div>
+        </div>
       ) : null}
     </section>
   )
