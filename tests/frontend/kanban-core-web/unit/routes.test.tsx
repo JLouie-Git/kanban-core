@@ -451,6 +451,63 @@ describe('KanbanCore routing', () => {
     expect(screen.getByLabelText(/display name/i)).toHaveValue('Recovered User')
   })
 
+  it('/profile ignores late profile reload responses after logout', async () => {
+    let resolveProfile!: (response: Response) => void
+    const profilePromise = new Promise<Response>((resolve) => {
+      resolveProfile = resolve
+    })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { error: 'User was modified by another request.' },
+          { status: 409, statusText: 'Conflict' },
+        ),
+      )
+      .mockReturnValueOnce(profilePromise)
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { error: 'Invalid refresh token.' },
+          { status: 401, statusText: 'Unauthorized' },
+        ),
+      )
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/profile')
+
+    fireEvent.change(await screen.findByLabelText(/display name/i), {
+      target: { value: 'Stale Edit' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /save profile/i }))
+    fireEvent.click(await screen.findByRole('button', { name: /^ok$/i }))
+
+    expect(screen.getByRole('button', { name: /refreshing/i })).toBeDisabled()
+
+    fireEvent.click(screen.getByRole('button', { name: /sign out/i }))
+
+    expect(
+      await screen.findByRole('heading', { name: /sign in to kanbancore/i }),
+    ).toBeInTheDocument()
+    expect(loadAuthSession()).toBeNull()
+
+    await act(async () => {
+      resolveProfile(profileResponse({
+        displayName: 'Late Previous User',
+      }))
+      await profilePromise
+    })
+
+    expect(loadAuthSession()).toBeNull()
+    expect(screen.queryByText(/late previous user/i)).not.toBeInTheDocument()
+  })
+
   it('/profile redirects unauthenticated users to login', async () => {
     renderRoute('/profile')
 

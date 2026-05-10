@@ -12,7 +12,7 @@ export type AuthContextValue = {
   isProfileLoading: boolean
   login: (credentials: LoginCredentials) => Promise<void>
   register: (credentials: RegisterCredentials) => Promise<void>
-  setProfile: (profile: ProfileResponse) => void
+  setProfile: (profile: ProfileResponse, token: string) => boolean
   logout: () => Promise<void>
 }
 

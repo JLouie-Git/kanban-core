@@ -131,23 +131,9 @@ export function AuthProvider({ children }: AuthProviderProps) {
     return didApply
   }, [])
 
-  const setUser = useCallback((user: AuthUser) => {
-    setSession(currentSession => {
-      if (!currentSession) {
-        return currentSession
-      }
-
-      return persistAuthenticatedSession({
-        ...currentSession,
-        user,
-      })
-    })
-  }, [])
-
-  const setProfile = useCallback((profile: ProfileResponse) => {
-    setProfileState(profile)
-    setUser(toAuthUser(profile))
-  }, [setUser])
+  const setProfile = useCallback((profile: ProfileResponse, token: string) =>
+    applyProfileToAuthenticatedSession(token, profile),
+  [applyProfileToAuthenticatedSession])
 
   const logout = useCallback(async () => {
     try {
