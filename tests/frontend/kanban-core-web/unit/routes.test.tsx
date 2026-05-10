@@ -454,6 +454,69 @@ describe('KanbanCore routing', () => {
     expect(getRefreshDelay('not-a-date')).toBe(30_000)
   })
 
+  it('does not let slow profile loading restore an older token after refresh', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.setSystemTime(new Date('2026-05-10T00:00:00.000Z'))
+
+    let resolveProfile!: (response: Response) => void
+    const profilePromise = new Promise<Response>((resolve) => {
+      resolveProfile = resolve
+    })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { error: 'Invalid refresh token.' },
+          { status: 401, statusText: 'Unauthorized' },
+        ),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'older-token',
+          expiresAt: new Date(Date.now() + 30_000).toISOString(),
+        }),
+      )
+      .mockReturnValueOnce(profilePromise)
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'rotated-token',
+          expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
+        }),
+      )
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/login')
+
+    fireEvent.change(screen.getByLabelText(/email or username/i), {
+      target: { value: 'kanban-user' },
+    })
+    fireEvent.change(screen.getByLabelText(/password/i), {
+      target: { value: 'Password123!' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /sign in/i }))
+
+    expect(
+      await screen.findByRole('heading', { name: /^profile$/i }),
+    ).toBeInTheDocument()
+    expect(loadAuthSession()?.token).toBe('older-token')
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000)
+    })
+
+    await waitFor(() => {
+      expect(loadAuthSession()?.token).toBe('rotated-token')
+    })
+
+    await act(async () => {
+      resolveProfile(profileResponse())
+      await profilePromise
+    })
+
+    await waitFor(() => {
+      expect(loadAuthSession()?.token).toBe('rotated-token')
+    })
+  })
+
   it('keeps the session and retries when scheduled refresh has a transient error', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     vi.setSystemTime(new Date('2026-05-10T00:00:00.000Z'))
