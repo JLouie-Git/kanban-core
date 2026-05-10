@@ -104,21 +104,31 @@ export function AuthProvider({ children }: AuthProviderProps) {
     clearSessionState(false)
   }, [clearSessionState])
 
-  const applyProfileToSession = useCallback((token: string, user: AuthUser | null) => {
-    if (!user) {
-      return
+  const applyProfileToAuthenticatedSession = useCallback((
+    token: string,
+    profile: ProfileResponse | null,
+  ) => {
+    if (!profile) {
+      return false
     }
+
+    let didApply = false
 
     setSession(currentSession => {
       if (!currentSession || currentSession.token !== token) {
         return currentSession
       }
 
+      didApply = true
+      setProfileState(profile)
+
       return persistAuthenticatedSession({
         ...currentSession,
-        user,
+        user: toAuthUser(profile),
       })
     })
+
+    return didApply
   }, [])
 
   const setUser = useCallback((user: AuthUser) => {
@@ -178,8 +188,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
         setIsProfileLoading(false)
 
         if (restoredProfile) {
-          setProfileState(restoredProfile)
-          applyProfileToSession(tokenSession.token, toAuthUser(restoredProfile))
+          applyProfileToAuthenticatedSession(tokenSession.token, restoredProfile)
         }
       } catch {
         if (isRestoreCurrent()) {
@@ -193,7 +202,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     return () => {
       isCurrent = false
     }
-  }, [applyProfileToSession, clearSession])
+  }, [applyProfileToAuthenticatedSession, clearSession])
 
   useEffect(() => {
     if (status !== 'authenticated' || !session) {
@@ -272,11 +281,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
 
       setIsProfileLoading(true)
       try {
-        const profile = await loadProfile()
-        if (profile) {
-          setProfileState(profile)
-          applyProfileToSession(tokenSession.token, toAuthUser(profile))
-        }
+        applyProfileToAuthenticatedSession(tokenSession.token, await loadProfile())
       } finally {
         setIsProfileLoading(false)
       }
@@ -287,7 +292,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
         { cause: error },
       )
     }
-  }, [applyProfileToSession, clearFormAuthFailure])
+  }, [applyProfileToAuthenticatedSession, clearFormAuthFailure])
 
   const register = useCallback(async (credentials: RegisterCredentials) => {
     try {
@@ -299,11 +304,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
 
       setIsProfileLoading(true)
       try {
-        const profile = await loadProfile()
-        if (profile) {
-          setProfileState(profile)
-          applyProfileToSession(tokenSession.token, toAuthUser(profile))
-        }
+        applyProfileToAuthenticatedSession(tokenSession.token, await loadProfile())
       } finally {
         setIsProfileLoading(false)
       }
@@ -314,7 +315,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
         { cause: error },
       )
     }
-  }, [applyProfileToSession, clearFormAuthFailure])
+  }, [applyProfileToAuthenticatedSession, clearFormAuthFailure])
 
   const value = useMemo<AuthContextValue>(
     () => ({
