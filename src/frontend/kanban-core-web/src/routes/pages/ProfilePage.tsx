@@ -74,6 +74,7 @@ export function ProfilePage() {
     isProfileLoading: isAuthProfileLoading,
     profile: authProfile,
     session,
+    sessionGeneration,
     setProfile: setAuthProfile,
   } = useAuth()
   const [profile, setProfile] = useState<ProfileResponse | null>(authProfile)
@@ -87,7 +88,7 @@ export function ProfilePage() {
   const [isProfileRequestPending, setIsProfileRequestPending] = useState(!authProfile)
   const [isSaving, setIsSaving] = useState(false)
   const profileRequestVersion = useRef(0)
-  const sessionToken = session?.token ?? null
+  const hasSession = Boolean(session)
   const activeProfile = authProfile ?? profile
   const activeForm = form ?? (activeProfile ? toFormState(activeProfile) : null)
   const isLoading = !activeProfile && (isProfileRequestPending || isAuthProfileLoading)
@@ -97,9 +98,9 @@ export function ProfilePage() {
     : 'Unknown'
 
   const loadProfile = useCallback(async () => {
-    const requestToken = sessionToken
+    const requestSessionGeneration = sessionGeneration
 
-    if (!requestToken) {
+    if (!hasSession) {
       return false
     }
 
@@ -115,7 +116,10 @@ export function ProfilePage() {
         return false
       }
 
-      const didApplyProfile = setAuthProfile(currentProfile, requestToken)
+      const didApplyProfile = setAuthProfile(
+        currentProfile,
+        requestSessionGeneration,
+      )
 
       if (!didApplyProfile) {
         return false
@@ -137,7 +141,7 @@ export function ProfilePage() {
         setIsProfileRequestPending(false)
       }
     }
-  }, [sessionToken, setAuthProfile])
+  }, [hasSession, sessionGeneration, setAuthProfile])
 
   useEffect(() => {
     if (authProfile) {
@@ -148,9 +152,9 @@ export function ProfilePage() {
       return
     }
 
-    const requestToken = sessionToken
+    const requestSessionGeneration = sessionGeneration
 
-    if (!requestToken) {
+    if (!hasSession) {
       return
     }
 
@@ -164,7 +168,10 @@ export function ProfilePage() {
           return
         }
 
-        const didApplyProfile = setAuthProfile(currentProfile, requestToken)
+        const didApplyProfile = setAuthProfile(
+          currentProfile,
+          requestSessionGeneration,
+        )
 
         if (!didApplyProfile) {
           return
@@ -194,7 +201,7 @@ export function ProfilePage() {
         profileRequestVersion.current += 1
       }
     }
-  }, [authProfile, isAuthProfileLoading, sessionToken, setAuthProfile])
+  }, [authProfile, hasSession, isAuthProfileLoading, sessionGeneration, setAuthProfile])
 
   function updateField(field: keyof ProfileFormState, value: string) {
     setForm(currentForm => ({
@@ -212,9 +219,9 @@ export function ProfilePage() {
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
 
-    const requestToken = sessionToken
+    const requestSessionGeneration = sessionGeneration
 
-    if (!activeForm || conflictMessage || !requestToken) {
+    if (!activeForm || conflictMessage || !hasSession) {
       return
     }
 
@@ -235,7 +242,10 @@ export function ProfilePage() {
     try {
       await updateMyProfile(request)
       const refreshedProfile = await getMyProfile()
-      const didApplyProfile = setAuthProfile(refreshedProfile, requestToken)
+      const didApplyProfile = setAuthProfile(
+        refreshedProfile,
+        requestSessionGeneration,
+      )
 
       if (!didApplyProfile) {
         return

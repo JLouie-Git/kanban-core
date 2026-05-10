@@ -317,6 +317,60 @@ describe('KanbanCore routing', () => {
     )
   })
 
+  it('/profile accepts saved profile responses after access token rotation', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.setSystemTime(new Date('2026-05-10T00:00:00.000Z'))
+
+    let resolveSavedProfile!: (response: Response) => void
+    const savedProfilePromise = new Promise<Response>((resolve) => {
+      resolveSavedProfile = resolve
+    })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'older-token',
+          expiresAt: new Date(Date.now() + 30_000).toISOString(),
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockReturnValueOnce(savedProfilePromise)
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'rotated-token',
+          expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
+        }),
+      )
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/profile')
+
+    fireEvent.change(await screen.findByLabelText(/display name/i), {
+      target: { value: 'Saved During Rotation' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /save profile/i }))
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000)
+    })
+
+    await waitFor(() => {
+      expect(loadAuthSession()?.token).toBe('rotated-token')
+    })
+
+    await act(async () => {
+      resolveSavedProfile(profileResponse({
+        displayName: 'Saved During Rotation',
+        concurrencyStamp: 'rotated-profile-stamp',
+      }))
+      await savedProfilePromise
+    })
+
+    expect(await screen.findByRole('status')).toHaveTextContent(/profile updated/i)
+    expect(screen.getByLabelText(/display name/i)).toHaveValue('Saved During Rotation')
+    expect(loadAuthSession()?.token).toBe('rotated-token')
+  })
+
   it('/profile displays readable validation errors when updates fail', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
