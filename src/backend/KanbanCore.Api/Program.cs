@@ -51,6 +51,7 @@ public partial class Program
             options.DefaultChallengeScheme = JwtBearerDefaults.AuthenticationScheme;
         }).AddJwtBearer(options =>
         {
+            options.EventsType = typeof(ActiveUserJwtBearerEvents);
             options.TokenValidationParameters = new TokenValidationParameters
             {
                 ValidateIssuer = true,
@@ -62,7 +63,6 @@ public partial class Program
                 IssuerSigningKey = new SymmetricSecurityKey(keyBytes),
                 ClockSkew = TimeSpan.FromSeconds(30)
             };
-            options.EventsType = typeof(ActiveUserJwtBearerEvents);
         });
 
         builder.Services.AddAuthorization();
@@ -78,7 +78,8 @@ public partial class Program
                 {
                     policy.WithOrigins(allowedOrigins)
                         .AllowAnyHeader()
-                        .AllowAnyMethod();
+                        .AllowAnyMethod()
+                        .AllowCredentials();
                 }
             });
         });
@@ -113,7 +114,10 @@ public partial class Program
         });
 
         // API Services
-        builder.Services.AddScoped<ICurrentUser, CurrentUser>();
+        builder.Services.AddScoped<CurrentUser>();
+        builder.Services.AddScoped<ICurrentUser>(sp => sp.GetRequiredService<CurrentUser>());
+        builder.Services.AddScoped<RefreshTokenCookie>();
+        builder.Services.AddScoped<CookieAuthOriginValidator>();
         builder.Services.AddScoped<ActiveUserTokenValidator>();
         builder.Services.AddScoped<ActiveUserJwtBearerEvents>();
 

@@ -21,7 +21,7 @@ describe('api client', () => {
     await client.get('/boards')
 
     expect(fetcher).toHaveBeenCalledWith(
-      'http://localhost:5102/api/boards',
+      'https://localhost:7195/api/boards',
       expect.objectContaining({ method: 'GET' }),
     )
   })
@@ -207,6 +207,24 @@ describe('api client', () => {
     await expect(client.get('/me')).rejects.toMatchObject({
       message: 'Not authorized',
       details: { title: 'Not authorized', traceId: 'trace-1' },
+      status: 401,
+    } satisfies Partial<ApiError>)
+  })
+
+  it('uses backend error fields as readable error messages', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
+      jsonResponse(
+        { error: 'Invalid username or password.' },
+        { status: 401, statusText: 'Unauthorized' },
+      ),
+    )
+    const client = createApiClient({
+      baseUrl: 'http://localhost:5000/api',
+      fetch: fetcher,
+    })
+
+    await expect(client.post('/auth/login', {})).rejects.toMatchObject({
+      message: 'Invalid username or password.',
       status: 401,
     } satisfies Partial<ApiError>)
   })

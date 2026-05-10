@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { BrowserRouter } from 'react-router-dom'
+import { AuthProvider } from '../auth/AuthContext'
 import { AppRoutes } from '../routes/AppRoutes'
 import './App.css'
 
@@ -36,7 +37,9 @@ function App() {
           </button>
         </div>
 
-        <AppRoutes />
+        <AuthProvider>
+          <AppRoutes />
+        </AuthProvider>
       </div>
     </BrowserRouter>
   )
