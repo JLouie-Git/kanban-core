@@ -1,8 +1,9 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { AuthProvider, getRefreshDelay } from '@app/auth/AuthContext'
+import { AuthProvider } from '@app/auth/AuthContext'
 import { clearAuthSession, loadAuthSession } from '@app/auth/authStorage'
+import { getRefreshDelay } from '@app/auth/refreshSchedule'
 import { AppRoutes } from '@app/routes/AppRoutes'
 
 function renderRoute(path: string) {

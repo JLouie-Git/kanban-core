@@ -25,16 +25,15 @@ import {
   type AuthUser,
   type AuthSession,
 } from './authStorage'
+import {
+  ACCESS_TOKEN_REFRESH_MAX_RETRY_MS,
+  ACCESS_TOKEN_REFRESH_RETRY_MS,
+  getRefreshDelay,
+} from './refreshSchedule'
 
 type AuthProviderProps = {
   children: ReactNode
 }
-
-const ACCESS_TOKEN_REFRESH_SKEW_MS = 60_000
-const ACCESS_TOKEN_REFRESH_MIN_DELAY_MS = 30_000
-const ACCESS_TOKEN_REFRESH_RETRY_MS = 30_000
-const ACCESS_TOKEN_REFRESH_MAX_RETRY_MS = 5 * 60_000
-const MAX_REFRESH_TIMEOUT_MS = 2_147_483_647
 
 function toReadableAuthError(error: unknown, fallback: string) {
   if (error instanceof ApiError) {
@@ -72,22 +71,6 @@ async function loadProfileUser(): Promise<AuthUser | null> {
 function persistAuthenticatedSession(session: AuthSession) {
   saveAuthSession(session)
   return session
-}
-
-export function getRefreshDelay(expiresAt: string) {
-  const expiresAtMs = Date.parse(expiresAt)
-
-  if (Number.isNaN(expiresAtMs)) {
-    return ACCESS_TOKEN_REFRESH_MIN_DELAY_MS
-  }
-
-  return Math.min(
-    Math.max(
-      expiresAtMs - Date.now() - ACCESS_TOKEN_REFRESH_SKEW_MS,
-      ACCESS_TOKEN_REFRESH_MIN_DELAY_MS,
-    ),
-    MAX_REFRESH_TIMEOUT_MS,
-  )
 }
 
 export function AuthProvider({ children }: AuthProviderProps) {
