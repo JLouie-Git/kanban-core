@@ -71,10 +71,10 @@
 
 .app-navigation {
   display: flex;
+  min-width: 0;
   min-height: 620px;
   padding: 22px;
   flex-direction: column;
-  justify-content: space-between;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--panel-bg);
@@ -84,6 +84,7 @@
 .nav-links {
   display: grid;
   gap: 8px;
+  margin-top: 52px;
 }
 
 .nav-links a,
@@ -114,6 +115,7 @@
   display: inline-flex;
   min-height: 40px;
   width: 100%;
+  margin-top: auto;
   padding: 0 12px;
   align-items: center;
   justify-content: center;
@@ -203,9 +205,12 @@ h1 {
 }
 
 .app-navigation h1 {
+  max-width: 100%;
   margin-bottom: 0;
   font-size: 1.7rem;
   line-height: 1.1;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .intro {
@@ -236,6 +241,7 @@ h1 {
 .login-form input {
   min-height: 44px;
   width: 100%;
+  min-width: 0;
   border: 1px solid var(--border-strong);
   border-radius: 6px;
   padding: 0 12px;
@@ -328,6 +334,8 @@ h1 {
   color: var(--heading);
   font-size: 1rem;
   font-weight: 800;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .profile-form {
