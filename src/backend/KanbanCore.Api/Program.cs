@@ -51,6 +51,7 @@ public partial class Program
             options.DefaultChallengeScheme = JwtBearerDefaults.AuthenticationScheme;
         }).AddJwtBearer(options =>
         {
+            options.EventsType = typeof(ActiveUserJwtBearerEvents);
             options.TokenValidationParameters = new TokenValidationParameters
             {
                 ValidateIssuer = true,
@@ -117,6 +118,8 @@ public partial class Program
         builder.Services.AddScoped<ICurrentUser>(sp => sp.GetRequiredService<CurrentUser>());
         builder.Services.AddScoped<RefreshTokenCookie>();
         builder.Services.AddScoped<CookieAuthOriginValidator>();
+        builder.Services.AddScoped<ActiveUserTokenValidator>();
+        builder.Services.AddScoped<ActiveUserJwtBearerEvents>();
 
         // Layer registrations
         builder.Services.AddInfrastructure(builder.Configuration);
