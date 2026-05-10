@@ -349,6 +349,103 @@ describe('KanbanCore routing', () => {
     expect(screen.queryByRole('status')).not.toBeInTheDocument()
   })
 
+  it('/profile alerts on concurrency conflicts and reloads the latest profile', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { error: 'User was modified by another request.' },
+          { status: 409, statusText: 'Conflict' },
+        ),
+      )
+      .mockResolvedValueOnce(profileResponse({
+        email: 'latest@example.com',
+        displayName: 'Latest User',
+        phoneNumber: '+15550000000',
+        concurrencyStamp: 'latest-stamp',
+        updatedAt: '2026-03-03T00:00:00Z',
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/profile')
+
+    fireEvent.change(await screen.findByLabelText(/display name/i), {
+      target: { value: 'Stale Edit' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /save profile/i }))
+
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent(
+      /user was modified by another request/i,
+    )
+    expect(screen.getByRole('button', { name: /save profile/i })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: /^ok$/i }))
+
+    expect(await screen.findByLabelText(/display name/i)).toHaveValue('Latest User')
+    expect(screen.getByLabelText(/email/i)).toHaveValue('latest@example.com')
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+  })
+
+  it('/profile lets users retry when concurrency refresh stalls', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    let resolveProfile!: (response: Response) => void
+    const stalledProfile = new Promise<Response>((resolve) => {
+      resolveProfile = resolve
+    })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { error: 'User was modified by another request.' },
+          { status: 409, statusText: 'Conflict' },
+        ),
+      )
+      .mockReturnValueOnce(stalledProfile)
+      .mockResolvedValueOnce(profileResponse({
+        displayName: 'Recovered User',
+        concurrencyStamp: 'recovered-stamp',
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/profile')
+
+    fireEvent.change(await screen.findByLabelText(/display name/i), {
+      target: { value: 'Stale Edit' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /save profile/i }))
+    fireEvent.click(await screen.findByRole('button', { name: /^ok$/i }))
+
+    expect(screen.getByRole('button', { name: /refreshing/i })).toBeDisabled()
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000)
+    })
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /unable to refresh profile data/i,
+    )
+    fireEvent.click(screen.getByRole('button', { name: /^ok$/i }))
+
+    expect(await screen.findByLabelText(/display name/i)).toHaveValue('Recovered User')
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+
+    await act(async () => {
+      resolveProfile(profileResponse())
+      await stalledProfile
+    })
+  })
+
   it('/profile redirects unauthenticated users to login', async () => {
     renderRoute('/profile')
 

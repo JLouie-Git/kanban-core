@@ -8,6 +8,8 @@ import {
 } from '../../auth/authApi'
 import { useAuth } from '../../auth/useAuth'
 
+const PROFILE_CONFLICT_REFRESH_TIMEOUT_MS = 10_000
+
 type ProfileFormState = {
   email: string
   userName: string
@@ -55,6 +57,18 @@ function isConcurrencyProfileError(error: unknown) {
   return error instanceof ApiError && error.status === 409
 }
 
+function withTimeout<T>(operation: Promise<T>, timeoutMs: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timeout = window.setTimeout(() => {
+      reject(new Error('Profile refresh timed out.'))
+    }, timeoutMs)
+
+    operation
+      .then(resolve, reject)
+      .finally(() => window.clearTimeout(timeout))
+  })
+}
+
 export function ProfilePage() {
   const { profile: authProfile, setProfile: setAuthProfile } = useAuth()
   const [profile, setProfile] = useState<ProfileResponse | null>(authProfile)
@@ -63,11 +77,14 @@ export function ProfilePage() {
   const [saveError, setSaveError] = useState('')
   const [successMessage, setSuccessMessage] = useState('')
   const [conflictMessage, setConflictMessage] = useState('')
+  const [conflictRefreshError, setConflictRefreshError] = useState('')
+  const [isConflictRefreshPending, setIsConflictRefreshPending] = useState(false)
   const [isProfileRequestPending, setIsProfileRequestPending] = useState(!authProfile)
   const [isSaving, setIsSaving] = useState(false)
   const activeProfile = authProfile ?? profile
   const activeForm = form ?? (activeProfile ? toFormState(activeProfile) : null)
   const isLoading = !activeProfile && isProfileRequestPending
+  const isFormLocked = isSaving || Boolean(conflictMessage)
   const updatedAtLabel = activeProfile?.updatedAt
     ? new Date(activeProfile.updatedAt).toLocaleString()
     : 'Unknown'
@@ -81,10 +98,12 @@ export function ProfilePage() {
       setProfile(currentProfile)
       setForm(toFormState(currentProfile))
       setAuthProfile(currentProfile)
+      return true
     } catch (error) {
       setLoadError(
         toReadableProfileError(error, 'Unable to load your profile. Please try again.'),
       )
+      return false
     } finally {
       setIsProfileRequestPending(false)
     }
@@ -143,13 +162,14 @@ export function ProfilePage() {
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
 
-    if (!activeForm) {
+    if (!activeForm || conflictMessage) {
       return
     }
 
     setSaveError('')
     setSuccessMessage('')
     setConflictMessage('')
+    setConflictRefreshError('')
     setIsSaving(true)
 
     const request: UpdateProfileRequest = {
@@ -185,8 +205,22 @@ export function ProfilePage() {
   }
 
   async function handleConflictAcknowledged() {
-    setConflictMessage('')
-    await loadProfile()
+    setConflictRefreshError('')
+    setIsConflictRefreshPending(true)
+
+    const didReload = await withTimeout(
+      loadProfile(),
+      PROFILE_CONFLICT_REFRESH_TIMEOUT_MS,
+    ).catch(() => false)
+
+    setIsConflictRefreshPending(false)
+
+    if (didReload) {
+      setConflictMessage('')
+      return
+    }
+
+    setConflictRefreshError('Unable to refresh profile data. Please try again.')
   }
 
   return (
@@ -298,7 +332,7 @@ export function ProfilePage() {
               />
             </div>
 
-            <button type="submit" disabled={isSaving}>
+            <button type="submit" disabled={isFormLocked}>
               {isSaving ? 'Saving...' : 'Save profile'}
             </button>
           </form>
@@ -316,8 +350,17 @@ export function ProfilePage() {
             <p className="eyebrow">Profile changed</p>
             <h2 id="profile-conflict-title">Refresh profile data</h2>
             <p id="profile-conflict-message">{conflictMessage}</p>
-            <button type="button" onClick={() => void handleConflictAcknowledged()}>
-              OK
+            {conflictRefreshError ? (
+              <p className="profile-conflict-error" role="alert">
+                {conflictRefreshError}
+              </p>
+            ) : null}
+            <button
+              type="button"
+              disabled={isConflictRefreshPending}
+              onClick={() => void handleConflictAcknowledged()}
+            >
+              {isConflictRefreshPending ? 'Refreshing...' : 'OK'}
             </button>
           </div>
         </div>
