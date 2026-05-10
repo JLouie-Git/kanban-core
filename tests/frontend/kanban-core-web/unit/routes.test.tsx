@@ -442,9 +442,13 @@ describe('KanbanCore routing', () => {
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
 
     await act(async () => {
-      resolveProfile(profileResponse())
+      resolveProfile(profileResponse({
+        displayName: 'Late Stale User',
+        concurrencyStamp: 'late-stale-stamp',
+      }))
       await stalledProfile
     })
+    expect(screen.getByLabelText(/display name/i)).toHaveValue('Recovered User')
   })
 
   it('/profile redirects unauthenticated users to login', async () => {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { ApiError } from '../../lib/api'
 import {
   getMyProfile,
@@ -85,6 +85,7 @@ export function ProfilePage() {
   const [isConflictRefreshPending, setIsConflictRefreshPending] = useState(false)
   const [isProfileRequestPending, setIsProfileRequestPending] = useState(!authProfile)
   const [isSaving, setIsSaving] = useState(false)
+  const profileRequestVersion = useRef(0)
   const activeProfile = authProfile ?? profile
   const activeForm = form ?? (activeProfile ? toFormState(activeProfile) : null)
   const isLoading = !activeProfile && (isProfileRequestPending || isAuthProfileLoading)
@@ -94,22 +95,34 @@ export function ProfilePage() {
     : 'Unknown'
 
   const loadProfile = useCallback(async () => {
+    const requestVersion = profileRequestVersion.current + 1
+    profileRequestVersion.current = requestVersion
     setLoadError('')
     setIsProfileRequestPending(true)
 
     try {
       const currentProfile = await getMyProfile()
+
+      if (profileRequestVersion.current !== requestVersion) {
+        return false
+      }
+
       setProfile(currentProfile)
       setForm(toFormState(currentProfile))
       setAuthProfile(currentProfile)
       return true
     } catch (error) {
-      setLoadError(
-        toReadableProfileError(error, 'Unable to load your profile. Please try again.'),
-      )
+      if (profileRequestVersion.current === requestVersion) {
+        setLoadError(
+          toReadableProfileError(error, 'Unable to load your profile. Please try again.'),
+        )
+      }
+
       return false
     } finally {
-      setIsProfileRequestPending(false)
+      if (profileRequestVersion.current === requestVersion) {
+        setIsProfileRequestPending(false)
+      }
     }
   }, [setAuthProfile])
 
@@ -123,10 +136,12 @@ export function ProfilePage() {
     }
 
     let isCurrent = true
+    const requestVersion = profileRequestVersion.current + 1
+    profileRequestVersion.current = requestVersion
 
     getMyProfile()
       .then((currentProfile) => {
-        if (!isCurrent) {
+        if (!isCurrent || profileRequestVersion.current !== requestVersion) {
           return
         }
 
@@ -135,7 +150,7 @@ export function ProfilePage() {
         setAuthProfile(currentProfile)
       })
       .catch((error) => {
-        if (!isCurrent) {
+        if (!isCurrent || profileRequestVersion.current !== requestVersion) {
           return
         }
 
@@ -144,13 +159,16 @@ export function ProfilePage() {
         )
       })
       .finally(() => {
-        if (isCurrent) {
+        if (isCurrent && profileRequestVersion.current === requestVersion) {
           setIsProfileRequestPending(false)
         }
       })
 
     return () => {
       isCurrent = false
+      if (profileRequestVersion.current === requestVersion) {
+        profileRequestVersion.current += 1
+      }
     }
   }, [authProfile, isAuthProfileLoading, setAuthProfile])
 
@@ -219,7 +237,11 @@ export function ProfilePage() {
     const didReload = await withTimeout(
       loadProfile(),
       PROFILE_CONFLICT_REFRESH_TIMEOUT_MS,
-    ).catch(() => false)
+    ).catch(() => {
+      profileRequestVersion.current += 1
+      setIsProfileRequestPending(false)
+      return false
+    })
 
     setIsConflictRefreshPending(false)
 
