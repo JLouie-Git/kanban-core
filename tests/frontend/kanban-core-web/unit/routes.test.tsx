@@ -170,6 +170,7 @@ describe('KanbanCore routing', () => {
     expect(screen.getByLabelText(/email/i)).toHaveValue('user@example.com')
     expect(screen.getByLabelText(/username/i)).toHaveValue('kanban-user')
     expect(screen.getByLabelText(/phone number/i)).toHaveValue('+15551234567')
+    expect(fetcher).toHaveBeenCalledTimes(2)
   })
 
   it('/profile shows a loading state while the editable profile is loading', async () => {
@@ -775,7 +776,6 @@ describe('KanbanCore routing', () => {
         }),
       )
       .mockReturnValueOnce(profilePromise)
-      .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(
         jsonResponse({
           token: 'rotated-token',

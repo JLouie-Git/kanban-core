@@ -70,7 +70,11 @@ function withTimeout<T>(operation: Promise<T>, timeoutMs: number): Promise<T> {
 }
 
 export function ProfilePage() {
-  const { profile: authProfile, setProfile: setAuthProfile } = useAuth()
+  const {
+    isProfileLoading: isAuthProfileLoading,
+    profile: authProfile,
+    setProfile: setAuthProfile,
+  } = useAuth()
   const [profile, setProfile] = useState<ProfileResponse | null>(authProfile)
   const [form, setForm] = useState<ProfileFormState | null>(null)
   const [loadError, setLoadError] = useState('')
@@ -83,7 +87,7 @@ export function ProfilePage() {
   const [isSaving, setIsSaving] = useState(false)
   const activeProfile = authProfile ?? profile
   const activeForm = form ?? (activeProfile ? toFormState(activeProfile) : null)
-  const isLoading = !activeProfile && isProfileRequestPending
+  const isLoading = !activeProfile && (isProfileRequestPending || isAuthProfileLoading)
   const isFormLocked = isSaving || Boolean(conflictMessage)
   const updatedAtLabel = activeProfile?.updatedAt
     ? new Date(activeProfile.updatedAt).toLocaleString()
@@ -111,6 +115,10 @@ export function ProfilePage() {
 
   useEffect(() => {
     if (authProfile) {
+      return
+    }
+
+    if (isAuthProfileLoading) {
       return
     }
 
@@ -144,7 +152,7 @@ export function ProfilePage() {
     return () => {
       isCurrent = false
     }
-  }, [authProfile, setAuthProfile])
+  }, [authProfile, isAuthProfileLoading, setAuthProfile])
 
   function updateField(field: keyof ProfileFormState, value: string) {
     setForm(currentForm => ({

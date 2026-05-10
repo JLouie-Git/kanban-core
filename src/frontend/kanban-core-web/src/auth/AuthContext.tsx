@@ -80,6 +80,7 @@ function persistAuthenticatedSession(session: AuthSession) {
 export function AuthProvider({ children }: AuthProviderProps) {
   const [session, setSession] = useState<AuthSession | null>(() => loadAuthSession())
   const [profile, setProfileState] = useState<ProfileResponse | null>(null)
+  const [isProfileLoading, setIsProfileLoading] = useState(false)
   const [status, setStatus] = useState<AuthStatus>('checking')
   const authGeneration = useRef(0)
 
@@ -91,6 +92,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     clearAuthSession()
     setSession(null)
     setProfileState(null)
+    setIsProfileLoading(false)
     setStatus('unauthenticated')
   }, [])
 
@@ -166,11 +168,14 @@ export function AuthProvider({ children }: AuthProviderProps) {
         setSession(tokenSession)
         setStatus('authenticated')
 
+        setIsProfileLoading(true)
         const restoredProfile = await loadProfile()
 
         if (!isRestoreCurrent()) {
           return
         }
+
+        setIsProfileLoading(false)
 
         if (restoredProfile) {
           setProfileState(restoredProfile)
@@ -265,10 +270,15 @@ export function AuthProvider({ children }: AuthProviderProps) {
       setSession(tokenSession)
       setStatus('authenticated')
 
-      const profile = await loadProfile()
-      if (profile) {
-        setProfileState(profile)
-        applyProfileToSession(tokenSession.token, toAuthUser(profile))
+      setIsProfileLoading(true)
+      try {
+        const profile = await loadProfile()
+        if (profile) {
+          setProfileState(profile)
+          applyProfileToSession(tokenSession.token, toAuthUser(profile))
+        }
+      } finally {
+        setIsProfileLoading(false)
       }
     } catch (error) {
       clearFormAuthFailure()
@@ -287,10 +297,15 @@ export function AuthProvider({ children }: AuthProviderProps) {
       setSession(tokenSession)
       setStatus('authenticated')
 
-      const profile = await loadProfile()
-      if (profile) {
-        setProfileState(profile)
-        applyProfileToSession(tokenSession.token, toAuthUser(profile))
+      setIsProfileLoading(true)
+      try {
+        const profile = await loadProfile()
+        if (profile) {
+          setProfileState(profile)
+          applyProfileToSession(tokenSession.token, toAuthUser(profile))
+        }
+      } finally {
+        setIsProfileLoading(false)
       }
     } catch (error) {
       clearFormAuthFailure()
@@ -307,12 +322,13 @@ export function AuthProvider({ children }: AuthProviderProps) {
       session,
       user: session?.user ?? null,
       profile,
+      isProfileLoading,
       login,
       register,
       setProfile,
       logout,
     }),
-    [login, logout, profile, register, session, setProfile, status],
+    [isProfileLoading, login, logout, profile, register, session, setProfile, status],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
