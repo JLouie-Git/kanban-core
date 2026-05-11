@@ -25,11 +25,21 @@ export type ProfileResponse = AuthUser & {
   updatedAt: string
 }
 
+export type UpdateProfileRequest = {
+  email: string
+  userName: string
+  displayName: string
+  phoneNumber: string
+  concurrencyStamp: string
+}
+
 const authApiClient = createApiClient({
   baseUrl: env.apiRootUrl,
   tokenProvider: () => loadAuthSession()?.token,
   onUnauthorized: clearAuthSession,
 })
+
+let refreshInFlight: Promise<AuthResponse> | null = null
 
 export async function login(credentials: LoginCredentials) {
   return authApiClient.post<AuthResponse>('/auth/login', {
@@ -50,10 +60,18 @@ export async function getMyProfile() {
   return authApiClient.get<ProfileResponse>('/me')
 }
 
+export async function updateMyProfile(profile: UpdateProfileRequest) {
+  return authApiClient.put<void>('/me', profile)
+}
+
 export async function refresh() {
-  return authApiClient.post<AuthResponse>('/auth/refresh', undefined, {
+  refreshInFlight ??= authApiClient.post<AuthResponse>('/auth/refresh', undefined, {
     credentials: 'include',
+  }).finally(() => {
+    refreshInFlight = null
   })
+
+  return refreshInFlight
 }
 
 export async function logout() {

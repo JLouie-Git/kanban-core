@@ -15,6 +15,7 @@ import {
   register as registerRequest,
   type AuthResponse,
   type LoginCredentials,
+  type ProfileResponse,
   type RegisterCredentials,
 } from './authApi'
 import { AuthContext, type AuthContextValue, type AuthStatus } from './context'
@@ -55,16 +56,19 @@ function createTokenSession(authResponse: AuthResponse): AuthSession {
   }
 }
 
-async function loadProfileUser(): Promise<AuthUser | null> {
+async function loadProfile(): Promise<ProfileResponse | null> {
   try {
-    const profile = await getMyProfile()
-    return {
-      email: profile.email,
-      userName: profile.userName,
-      displayName: profile.displayName,
-    }
+    return await getMyProfile()
   } catch {
     return null
+  }
+}
+
+function toAuthUser(profile: ProfileResponse): AuthUser {
+  return {
+    email: profile.email,
+    userName: profile.userName,
+    displayName: profile.displayName,
   }
 }
 
@@ -74,19 +78,37 @@ function persistAuthenticatedSession(session: AuthSession) {
 }
 
 export function AuthProvider({ children }: AuthProviderProps) {
-  const [session, setSession] = useState<AuthSession | null>(() => loadAuthSession())
+  const [session, setSessionState] = useState<AuthSession | null>(() => loadAuthSession())
+  const [profile, setProfileState] = useState<ProfileResponse | null>(null)
+  const [isProfileLoading, setIsProfileLoading] = useState(false)
   const [status, setStatus] = useState<AuthStatus>('checking')
-  const authGeneration = useRef(0)
+  const [sessionGeneration, setSessionGeneration] = useState(0)
+  const sessionRef = useRef<AuthSession | null>(session)
+  const authGeneration = useRef(sessionGeneration)
+
+  const advanceAuthGeneration = useCallback(() => {
+    const nextGeneration = authGeneration.current + 1
+    authGeneration.current = nextGeneration
+    setSessionGeneration(nextGeneration)
+    return nextGeneration
+  }, [])
+
+  const setSession = useCallback((nextSession: AuthSession | null) => {
+    sessionRef.current = nextSession
+    setSessionState(nextSession)
+  }, [])
 
   const clearSessionState = useCallback((invalidatePendingAuth: boolean) => {
     if (invalidatePendingAuth) {
-      authGeneration.current += 1
+      advanceAuthGeneration()
     }
 
     clearAuthSession()
     setSession(null)
+    setProfileState(null)
+    setIsProfileLoading(false)
     setStatus('unauthenticated')
-  }, [])
+  }, [advanceAuthGeneration, setSession])
 
   const clearSession = useCallback(() => {
     clearSessionState(true)
@@ -96,22 +118,34 @@ export function AuthProvider({ children }: AuthProviderProps) {
     clearSessionState(false)
   }, [clearSessionState])
 
-  const applyProfileToSession = useCallback((token: string, user: AuthUser | null) => {
-    if (!user) {
-      return
+  const applyProfileToAuthenticatedSession = useCallback((
+    sessionGeneration: number,
+    profile: ProfileResponse | null,
+  ) => {
+    const currentSession = sessionRef.current
+
+    if (
+      !profile ||
+      !currentSession ||
+      authGeneration.current !== sessionGeneration
+    ) {
+      return false
     }
 
-    setSession(currentSession => {
-      if (!currentSession || currentSession.token !== token) {
-        return currentSession
-      }
-
-      return persistAuthenticatedSession({
-        ...currentSession,
-        user,
-      })
+    const nextSession = persistAuthenticatedSession({
+      ...currentSession,
+      user: toAuthUser(profile),
     })
+
+    sessionRef.current = nextSession
+    setProfileState(profile)
+    setSessionState(nextSession)
+    return true
   }, [])
+
+  const setProfile = useCallback((profile: ProfileResponse, sessionGeneration: number) =>
+    applyProfileToAuthenticatedSession(sessionGeneration, profile),
+  [applyProfileToAuthenticatedSession])
 
   const logout = useCallback(async () => {
     try {
@@ -142,13 +176,18 @@ export function AuthProvider({ children }: AuthProviderProps) {
         setSession(tokenSession)
         setStatus('authenticated')
 
-        const profileUser = await loadProfileUser()
+        setIsProfileLoading(true)
+        const restoredProfile = await loadProfile()
 
         if (!isRestoreCurrent()) {
           return
         }
 
-        applyProfileToSession(tokenSession.token, profileUser)
+        setIsProfileLoading(false)
+
+        if (restoredProfile) {
+          applyProfileToAuthenticatedSession(restoreGeneration, restoredProfile)
+        }
       } catch {
         if (isRestoreCurrent()) {
           clearSession()
@@ -161,7 +200,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     return () => {
       isCurrent = false
     }
-  }, [applyProfileToSession, clearSession])
+  }, [applyProfileToAuthenticatedSession, clearSession, setSession])
 
   useEffect(() => {
     if (status !== 'authenticated' || !session) {
@@ -201,9 +240,9 @@ export function AuthProvider({ children }: AuthProviderProps) {
           return
         }
 
-        setSession(latestSession => persistAuthenticatedSession({
+        setSession(persistAuthenticatedSession({
           ...createTokenSession(refreshedAuth),
-          user: latestSession?.user ?? currentSession.user,
+          user: sessionRef.current?.user ?? currentSession.user,
         }))
         setStatus('authenticated')
       } catch (error) {
@@ -228,17 +267,22 @@ export function AuthProvider({ children }: AuthProviderProps) {
         window.clearTimeout(refreshTimer)
       }
     }
-  }, [clearSession, session, status])
+  }, [clearSession, session, setSession, status])
 
   const login = useCallback(async (credentials: LoginCredentials) => {
     try {
       const authResponse = await loginRequest(credentials)
       const tokenSession = persistAuthenticatedSession(createTokenSession(authResponse))
-      authGeneration.current += 1
+      const nextSessionGeneration = advanceAuthGeneration()
       setSession(tokenSession)
       setStatus('authenticated')
 
-      applyProfileToSession(tokenSession.token, await loadProfileUser())
+      setIsProfileLoading(true)
+      try {
+        applyProfileToAuthenticatedSession(nextSessionGeneration, await loadProfile())
+      } finally {
+        setIsProfileLoading(false)
+      }
     } catch (error) {
       clearFormAuthFailure()
       throw new Error(
@@ -246,17 +290,27 @@ export function AuthProvider({ children }: AuthProviderProps) {
         { cause: error },
       )
     }
-  }, [applyProfileToSession, clearFormAuthFailure])
+  }, [
+    advanceAuthGeneration,
+    applyProfileToAuthenticatedSession,
+    clearFormAuthFailure,
+    setSession,
+  ])
 
   const register = useCallback(async (credentials: RegisterCredentials) => {
     try {
       const authResponse = await registerRequest(credentials)
       const tokenSession = persistAuthenticatedSession(createTokenSession(authResponse))
-      authGeneration.current += 1
+      const nextSessionGeneration = advanceAuthGeneration()
       setSession(tokenSession)
       setStatus('authenticated')
 
-      applyProfileToSession(tokenSession.token, await loadProfileUser())
+      setIsProfileLoading(true)
+      try {
+        applyProfileToAuthenticatedSession(nextSessionGeneration, await loadProfile())
+      } finally {
+        setIsProfileLoading(false)
+      }
     } catch (error) {
       clearFormAuthFailure()
       throw new Error(
@@ -264,18 +318,37 @@ export function AuthProvider({ children }: AuthProviderProps) {
         { cause: error },
       )
     }
-  }, [applyProfileToSession, clearFormAuthFailure])
+  }, [
+    advanceAuthGeneration,
+    applyProfileToAuthenticatedSession,
+    clearFormAuthFailure,
+    setSession,
+  ])
 
   const value = useMemo<AuthContextValue>(
     () => ({
       status,
       session,
+      sessionGeneration,
       user: session?.user ?? null,
+      profile,
+      isProfileLoading,
       login,
       register,
+      setProfile,
       logout,
     }),
-    [login, logout, register, session, status],
+    [
+      isProfileLoading,
+      login,
+      logout,
+      profile,
+      register,
+      session,
+      sessionGeneration,
+      setProfile,
+      status,
+    ],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

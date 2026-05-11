@@ -26,15 +26,16 @@ function jsonResponse(body: unknown, init: ResponseInit = {}) {
   })
 }
 
-function profileResponse() {
+function profileResponse(overrides: Record<string, unknown> = {}) {
   return jsonResponse({
     email: 'user@example.com',
     userName: 'kanban-user',
     displayName: 'Kanban User',
-    phoneNumber: null,
+    phoneNumber: '+15551234567',
     concurrencyStamp: 'stamp',
     createdAt: '2026-01-01T00:00:00Z',
     updatedAt: '2026-01-01T00:00:00Z',
+    ...overrides,
   })
 }
 
@@ -112,6 +113,7 @@ describe('KanbanCore routing', () => {
         }),
       )
       .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(profileResponse())
     vi.stubGlobal('fetch', fetcher)
 
     const { container } = renderRoute('/profile')
@@ -136,6 +138,7 @@ describe('KanbanCore routing', () => {
         }),
       )
       .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(profileResponse())
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/profile')
@@ -147,6 +150,416 @@ describe('KanbanCore routing', () => {
     expect(screen.getByText(/projects/i)).toBeInTheDocument()
     expect(screen.getByText(/boards/i)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /sign out/i })).toBeInTheDocument()
+  })
+
+  it('/profile loads profile details into editable fields', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(profileResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/profile')
+
+    expect(await screen.findByLabelText(/display name/i)).toHaveValue('Kanban User')
+    expect(screen.getByLabelText(/email/i)).toHaveValue('user@example.com')
+    expect(screen.getByLabelText(/username/i)).toHaveValue('kanban-user')
+    expect(screen.getByLabelText(/phone number/i)).toHaveValue('+15551234567')
+    expect(fetcher).toHaveBeenCalledTimes(2)
+  })
+
+  it('/profile shows a loading state while the editable profile is loading', async () => {
+    let resolveProfile!: (response: Response) => void
+    const profilePromise = new Promise<Response>((resolve) => {
+      resolveProfile = resolve
+    })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { error: 'Profile unavailable.' },
+          { status: 500, statusText: 'Internal Server Error' },
+        ),
+      )
+      .mockReturnValueOnce(profilePromise)
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/profile')
+
+    expect(await screen.findByRole('heading', { name: /^profile$/i })).toBeInTheDocument()
+    expect(screen.getByText(/loading profile/i)).toBeInTheDocument()
+
+    await act(async () => {
+      resolveProfile(profileResponse())
+      await profilePromise
+    })
+
+    expect(await screen.findByLabelText(/display name/i)).toHaveValue('Kanban User')
+  })
+
+  it('/profile uses the authenticated profile instead of staying stuck on a pending page load', async () => {
+    let resolvePageProfile!: (response: Response) => void
+    const pageProfilePromise = new Promise<Response>((resolve) => {
+      resolvePageProfile = resolve
+    })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockReturnValueOnce(pageProfilePromise)
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/profile')
+
+    expect(await screen.findByLabelText(/display name/i)).toHaveValue('Kanban User')
+    expect(screen.queryByText(/loading profile/i)).not.toBeInTheDocument()
+
+    await act(async () => {
+      resolvePageProfile(profileResponse())
+      await pageProfilePromise
+    })
+  })
+
+  it('/profile displays readable profile load errors', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { error: 'Profile unavailable.' },
+          { status: 500, statusText: 'Internal Server Error' },
+        ),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { error: 'Profile unavailable.' },
+          { status: 500, statusText: 'Internal Server Error' },
+        ),
+      )
+      .mockResolvedValueOnce(profileResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/profile')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/profile unavailable/i)
+    expect(screen.getByRole('button', { name: /try again/i })).toBeInTheDocument()
+  })
+
+  it('/profile submits updates and reflects the refreshed profile in the UI', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(profileResponse({
+        email: 'updated@example.com',
+        userName: 'updated-user',
+        displayName: 'Updated User',
+        phoneNumber: '+15559876543',
+        concurrencyStamp: 'updated-stamp',
+        updatedAt: '2026-02-02T00:00:00Z',
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/profile')
+
+    fireEvent.change(await screen.findByLabelText(/email/i), {
+      target: { value: 'updated@example.com' },
+    })
+    fireEvent.change(screen.getByLabelText(/username/i), {
+      target: { value: 'updated-user' },
+    })
+    fireEvent.change(screen.getByLabelText(/display name/i), {
+      target: { value: 'Updated User' },
+    })
+    fireEvent.change(screen.getByLabelText(/phone number/i), {
+      target: { value: '+15559876543' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /save profile/i }))
+
+    expect(await screen.findByRole('status')).toHaveTextContent(/profile updated/i)
+    expect(screen.getByLabelText(/display name/i)).toHaveValue('Updated User')
+    expect(screen.getByRole('heading', { name: /updated user/i })).toBeInTheDocument()
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/me',
+      expect.objectContaining({
+        body: JSON.stringify({
+          email: 'updated@example.com',
+          userName: 'updated-user',
+          displayName: 'Updated User',
+          phoneNumber: '+15559876543',
+          concurrencyStamp: 'stamp',
+        }),
+        method: 'PUT',
+      }),
+    )
+  })
+
+  it('/profile accepts saved profile responses after access token rotation', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.setSystemTime(new Date('2026-05-10T00:00:00.000Z'))
+
+    let resolveSavedProfile!: (response: Response) => void
+    const savedProfilePromise = new Promise<Response>((resolve) => {
+      resolveSavedProfile = resolve
+    })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'older-token',
+          expiresAt: new Date(Date.now() + 30_000).toISOString(),
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockReturnValueOnce(savedProfilePromise)
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'rotated-token',
+          expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
+        }),
+      )
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/profile')
+
+    fireEvent.change(await screen.findByLabelText(/display name/i), {
+      target: { value: 'Saved During Rotation' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /save profile/i }))
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000)
+    })
+
+    await waitFor(() => {
+      expect(loadAuthSession()?.token).toBe('rotated-token')
+    })
+
+    await act(async () => {
+      resolveSavedProfile(profileResponse({
+        displayName: 'Saved During Rotation',
+        concurrencyStamp: 'rotated-profile-stamp',
+      }))
+      await savedProfilePromise
+    })
+
+    expect(await screen.findByRole('status')).toHaveTextContent(/profile updated/i)
+    expect(screen.getByLabelText(/display name/i)).toHaveValue('Saved During Rotation')
+    expect(loadAuthSession()?.token).toBe('rotated-token')
+  })
+
+  it('/profile displays readable validation errors when updates fail', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(
+        jsonResponse(
+          {
+            title: 'Validation failed',
+            errors: {
+              PhoneNumber: ['Invalid phone number.'],
+            },
+          },
+          { status: 400, statusText: 'Bad Request' },
+        ),
+      )
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/profile')
+
+    fireEvent.change(await screen.findByLabelText(/phone number/i), {
+      target: { value: 'bad-phone' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /save profile/i }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/invalid phone number/i)
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  })
+
+  it('/profile alerts on concurrency conflicts and reloads the latest profile', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { error: 'User was modified by another request.' },
+          { status: 409, statusText: 'Conflict' },
+        ),
+      )
+      .mockResolvedValueOnce(profileResponse({
+        email: 'latest@example.com',
+        displayName: 'Latest User',
+        phoneNumber: '+15550000000',
+        concurrencyStamp: 'latest-stamp',
+        updatedAt: '2026-03-03T00:00:00Z',
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/profile')
+
+    fireEvent.change(await screen.findByLabelText(/display name/i), {
+      target: { value: 'Stale Edit' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /save profile/i }))
+
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent(
+      /user was modified by another request/i,
+    )
+    expect(screen.getByRole('button', { name: /save profile/i })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: /^ok$/i }))
+
+    expect(await screen.findByLabelText(/display name/i)).toHaveValue('Latest User')
+    expect(screen.getByLabelText(/email/i)).toHaveValue('latest@example.com')
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+  })
+
+  it('/profile lets users retry when concurrency refresh stalls', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    let resolveProfile!: (response: Response) => void
+    const stalledProfile = new Promise<Response>((resolve) => {
+      resolveProfile = resolve
+    })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { error: 'User was modified by another request.' },
+          { status: 409, statusText: 'Conflict' },
+        ),
+      )
+      .mockReturnValueOnce(stalledProfile)
+      .mockResolvedValueOnce(profileResponse({
+        displayName: 'Recovered User',
+        concurrencyStamp: 'recovered-stamp',
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/profile')
+
+    fireEvent.change(await screen.findByLabelText(/display name/i), {
+      target: { value: 'Stale Edit' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /save profile/i }))
+    fireEvent.click(await screen.findByRole('button', { name: /^ok$/i }))
+
+    expect(screen.getByRole('button', { name: /refreshing/i })).toBeDisabled()
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000)
+    })
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /unable to refresh profile data/i,
+    )
+    fireEvent.click(screen.getByRole('button', { name: /^ok$/i }))
+
+    expect(await screen.findByLabelText(/display name/i)).toHaveValue('Recovered User')
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+
+    await act(async () => {
+      resolveProfile(profileResponse({
+        displayName: 'Late Stale User',
+        concurrencyStamp: 'late-stale-stamp',
+      }))
+      await stalledProfile
+    })
+    expect(screen.getByLabelText(/display name/i)).toHaveValue('Recovered User')
+  })
+
+  it('/profile ignores late profile reload responses after logout', async () => {
+    let resolveProfile!: (response: Response) => void
+    const profilePromise = new Promise<Response>((resolve) => {
+      resolveProfile = resolve
+    })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { error: 'User was modified by another request.' },
+          { status: 409, statusText: 'Conflict' },
+        ),
+      )
+      .mockReturnValueOnce(profilePromise)
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { error: 'Invalid refresh token.' },
+          { status: 401, statusText: 'Unauthorized' },
+        ),
+      )
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/profile')
+
+    fireEvent.change(await screen.findByLabelText(/display name/i), {
+      target: { value: 'Stale Edit' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /save profile/i }))
+    fireEvent.click(await screen.findByRole('button', { name: /^ok$/i }))
+
+    expect(screen.getByRole('button', { name: /refreshing/i })).toBeDisabled()
+
+    fireEvent.click(screen.getByRole('button', { name: /sign out/i }))
+
+    expect(
+      await screen.findByRole('heading', { name: /sign in to kanbancore/i }),
+    ).toBeInTheDocument()
+    expect(loadAuthSession()).toBeNull()
+
+    await act(async () => {
+      resolveProfile(profileResponse({
+        displayName: 'Late Previous User',
+      }))
+      await profilePromise
+    })
+
+    expect(loadAuthSession()).toBeNull()
+    expect(screen.queryByText(/late previous user/i)).not.toBeInTheDocument()
   })
 
   it('/profile redirects unauthenticated users to login', async () => {
@@ -237,6 +650,7 @@ describe('KanbanCore routing', () => {
           { status: 500, statusText: 'Internal Server Error' },
         ),
       )
+      .mockResolvedValueOnce(profileResponse())
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/login')
@@ -693,6 +1107,7 @@ describe('KanbanCore routing', () => {
           { status: 500, statusText: 'Internal Server Error' },
         ),
       )
+      .mockResolvedValueOnce(profileResponse())
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/register')
@@ -777,6 +1192,65 @@ describe('KanbanCore routing', () => {
     )
   })
 
+  it('ignores late login profile responses after logout', async () => {
+    let resolveProfile!: (response: Response) => void
+    const profilePromise = new Promise<Response>((resolve) => {
+      resolveProfile = resolve
+    })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { error: 'Invalid refresh token.' },
+          { status: 401, statusText: 'Unauthorized' },
+        ),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'fresh-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockReturnValueOnce(profilePromise)
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { error: 'Invalid refresh token.' },
+          { status: 401, statusText: 'Unauthorized' },
+        ),
+      )
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/login')
+
+    fireEvent.change(screen.getByLabelText(/email or username/i), {
+      target: { value: 'kanban-user' },
+    })
+    fireEvent.change(screen.getByLabelText(/password/i), {
+      target: { value: 'Password123!' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /sign in/i }))
+
+    expect(
+      await screen.findByRole('heading', { name: /^profile$/i }),
+    ).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /sign out/i }))
+
+    expect(
+      await screen.findByRole('heading', { name: /sign in to kanbancore/i }),
+    ).toBeInTheDocument()
+    expect(loadAuthSession()).toBeNull()
+
+    await act(async () => {
+      resolveProfile(profileResponse({
+        displayName: 'Late Previous User',
+      }))
+      await profilePromise
+    })
+
+    expect(loadAuthSession()).toBeNull()
+    expect(screen.queryByText(/late previous user/i)).not.toBeInTheDocument()
+  })
+
   it('unknown routes render the Not Found page', () => {
     renderRoute('/not-a-real-route')
 
@@ -793,6 +1267,9 @@ describe('KanbanCore routing', () => {
       login.container.querySelector('.authenticated-layout'),
     ).not.toBeInTheDocument()
 
+    await waitFor(() => {
+      expect(loadAuthSession()).toBeNull()
+    })
     login.unmount()
 
     const fetcher = vi.fn<typeof fetch>()
