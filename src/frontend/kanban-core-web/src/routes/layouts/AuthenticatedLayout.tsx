@@ -6,6 +6,7 @@ import {
   useNavigate,
 } from 'react-router-dom'
 import { useAuth } from '../../auth/useAuth'
+import { LoadingState } from '../../components/StateComponents'
 
 export function AuthenticatedLayout() {
   const location = useLocation()
@@ -14,9 +15,12 @@ export function AuthenticatedLayout() {
 
   if (status === 'checking') {
     return (
-      <section className="page-panel auth-status-panel" aria-live="polite">
+      <section className="page-panel auth-status-panel">
         <p className="eyebrow">KanbanCore</p>
-        <h1>Restoring session</h1>
+        <LoadingState
+          title="Restoring session"
+          message="Checking whether your workspace session is still active."
+        />
       </section>
     )
   }

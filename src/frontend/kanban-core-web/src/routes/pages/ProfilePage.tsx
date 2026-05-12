@@ -7,6 +7,7 @@ import {
   type UpdateProfileRequest,
 } from '../../auth/authApi'
 import { useAuth } from '../../auth/useAuth'
+import { ErrorState, LoadingState } from '../../components/StateComponents'
 
 const PROFILE_CONFLICT_REFRESH_TIMEOUT_MS = 10_000
 
@@ -47,14 +48,33 @@ function extractValidationMessages(details: unknown) {
 function toReadableProfileError(error: unknown, fallback: string) {
   if (error instanceof ApiError) {
     const validationMessages = extractValidationMessages(error.details)
-    return validationMessages[0] ?? error.message ?? fallback
+    return validationMessages[0] ?? fallback
   }
 
   return fallback
 }
 
+function hasProfileChanges(form: ProfileFormState, profile: ProfileResponse) {
+  const currentProfileForm = toFormState(profile)
+
+  return (
+    form.email !== currentProfileForm.email ||
+    form.userName !== currentProfileForm.userName ||
+    form.displayName !== currentProfileForm.displayName ||
+    form.phoneNumber !== currentProfileForm.phoneNumber
+  )
+}
+
 function isConcurrencyProfileError(error: unknown) {
   return error instanceof ApiError && error.status === 409
+}
+
+function isNoChangesProfileError(error: unknown) {
+  return (
+    error instanceof ApiError &&
+    error.status === 400 &&
+    error.message.trim().toLowerCase() === 'no changes detected.'
+  )
 }
 
 function withTimeout<T>(operation: Promise<T>, timeoutMs: number): Promise<T> {
@@ -229,6 +249,12 @@ export function ProfilePage() {
     setSuccessMessage('')
     setConflictMessage('')
     setConflictRefreshError('')
+
+    if (activeProfile && !hasProfileChanges(activeForm, activeProfile)) {
+      setSuccessMessage('No profile changes to save.')
+      return
+    }
+
     setIsSaving(true)
 
     const request: UpdateProfileRequest = {
@@ -255,6 +281,11 @@ export function ProfilePage() {
       setForm(toFormState(refreshedProfile))
       setSuccessMessage('Profile updated.')
     } catch (error) {
+      if (isNoChangesProfileError(error)) {
+        setSuccessMessage('No profile changes to save.')
+        return
+      }
+
       if (isConcurrencyProfileError(error)) {
         setConflictMessage(toReadableProfileError(
           error,
@@ -305,16 +336,18 @@ export function ProfilePage() {
       </div>
 
       {isLoading ? (
-        <p className="profile-status" aria-live="polite">Loading profile...</p>
+        <LoadingState
+          title="Loading profile"
+          message="Getting the latest account details for this workspace."
+        />
       ) : null}
 
       {!activeProfile && !isLoading && loadError ? (
-        <div className="profile-status profile-error" role="alert">
-          <p>{loadError}</p>
-          <button type="button" onClick={() => void loadProfile()}>
-            Try again
-          </button>
-        </div>
+        <ErrorState
+          title="Profile unavailable"
+          message={loadError}
+          onRetry={() => void loadProfile()}
+        />
       ) : null}
 
       {!isLoading && activeForm ? (

@@ -259,7 +259,9 @@ describe('KanbanCore routing', () => {
 
     renderRoute('/profile')
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(/profile unavailable/i)
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /unable to load your profile/i,
+    )
     expect(screen.getByRole('button', { name: /try again/i })).toBeInTheDocument()
   })
 
@@ -314,6 +316,64 @@ describe('KanbanCore routing', () => {
         }),
         method: 'PUT',
       }),
+    )
+  })
+
+  it('/profile reports when there are no changes to save', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/profile')
+
+    expect(await screen.findByLabelText(/display name/i)).toHaveValue('Kanban User')
+
+    fireEvent.click(screen.getByRole('button', { name: /save profile/i }))
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      /no profile changes to save/i,
+    )
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(fetcher).toHaveBeenCalledTimes(2)
+  })
+
+  it('/profile treats API no-change responses as a harmless status', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { error: 'No changes detected.' },
+          { status: 400, statusText: 'Bad Request' },
+        ),
+      )
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/profile')
+
+    fireEvent.change(await screen.findByLabelText(/display name/i), {
+      target: { value: ' Kanban User ' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /save profile/i }))
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      /no profile changes to save/i,
+    )
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/me',
+      expect.objectContaining({ method: 'PUT' }),
     )
   })
 
@@ -436,7 +496,7 @@ describe('KanbanCore routing', () => {
     fireEvent.click(screen.getByRole('button', { name: /save profile/i }))
 
     expect(await screen.findByRole('alertdialog')).toHaveTextContent(
-      /user was modified by another request/i,
+      /your profile was changed elsewhere/i,
     )
     expect(screen.getByRole('button', { name: /save profile/i })).toBeDisabled()
     fireEvent.click(screen.getByRole('button', { name: /^ok$/i }))
@@ -785,7 +845,7 @@ describe('KanbanCore routing', () => {
     fireEvent.click(screen.getByRole('button', { name: /sign in/i }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      /invalid username or password/i,
+      /unable to sign in with those credentials/i,
     )
     expect(loadAuthSession()).toBeNull()
 
@@ -1028,7 +1088,7 @@ describe('KanbanCore routing', () => {
     fireEvent.click(screen.getByRole('button', { name: /sign in/i }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      /invalid username or password/i,
+      /unable to sign in with those credentials/i,
     )
   })
 
@@ -1162,7 +1222,7 @@ describe('KanbanCore routing', () => {
     fireEvent.click(screen.getByRole('button', { name: /create account/i }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      /email is already registered/i,
+      /unable to create that account/i,
     )
   })
 

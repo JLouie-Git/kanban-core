@@ -38,7 +38,7 @@ type AuthProviderProps = {
 
 function toReadableAuthError(error: unknown, fallback: string) {
   if (error instanceof ApiError) {
-    return error.message || fallback
+    return fallback
   }
 
   return 'Unable to reach KanbanCore. Please try again.'
