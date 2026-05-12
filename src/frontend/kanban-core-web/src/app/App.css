@@ -38,7 +38,7 @@
 .button-link:focus-visible,
 .auth-switch a:focus-visible,
 .logout-button:focus-visible,
-.profile-status button:focus-visible,
+.state-actions button:focus-visible,
 .profile-conflict-modal button:focus-visible,
 .login-form button:focus-visible,
 .login-form input:focus-visible {
@@ -178,6 +178,12 @@
 
 .not-found-panel {
   justify-items: start;
+}
+
+.not-found-panel .state-panel {
+  padding: 0;
+  border: 0;
+  background: transparent;
 }
 
 .eyebrow {
@@ -342,8 +348,9 @@ h1 {
   max-width: 620px;
 }
 
-.profile-status {
-  margin: 0;
+.state-panel {
+  display: grid;
+  gap: 12px;
   padding: 16px;
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -352,19 +359,51 @@ h1 {
   font-weight: 700;
 }
 
-.profile-error {
-  display: grid;
-  gap: 12px;
+.state-panel h2 {
+  margin: 0;
+  color: var(--heading);
+  font-size: 1.2rem;
+  line-height: 1.2;
+}
+
+.state-panel p {
+  margin: 6px 0 0;
+  color: var(--text-muted);
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.state-panel-loading {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+}
+
+.state-spinner {
+  width: 22px;
+  height: 22px;
+  border: 3px solid var(--border-strong);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: state-spinner-rotate 900ms linear infinite;
+}
+
+.state-panel-error {
   border-color: #d96c75;
   color: var(--heading);
   background: rgba(217, 108, 117, 0.12);
 }
 
-.profile-error p {
-  margin: 0;
+.state-panel-error p {
+  color: var(--heading);
 }
 
-.profile-status button {
+.state-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.state-actions button {
   display: inline-flex;
   min-height: 40px;
   width: fit-content;
@@ -379,8 +418,14 @@ h1 {
   cursor: pointer;
 }
 
-.profile-status button:hover {
+.state-actions button:hover {
   background: var(--button-bg-hover);
+}
+
+@keyframes state-spinner-rotate {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .modal-backdrop {
