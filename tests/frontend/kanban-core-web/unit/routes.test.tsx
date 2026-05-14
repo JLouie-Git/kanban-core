@@ -4,12 +4,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthProvider } from '@app/auth/AuthContext'
 import { clearAuthSession, loadAuthSession } from '@app/auth/authStorage'
 import { getRefreshDelay } from '@app/auth/refreshSchedule'
+import { AppActions } from '@app/app/App'
 import { AppRoutes } from '@app/routes/AppRoutes'
 
 function renderRoute(path: string) {
   return render(
     <MemoryRouter initialEntries={[path]}>
       <AuthProvider>
+        <AppActions nextTheme="light" onToggleTheme={() => undefined} />
         <AppRoutes />
       </AuthProvider>
     </MemoryRouter>,
@@ -168,7 +170,7 @@ describe('KanbanCore routing', () => {
     )
   })
 
-  it('/profile displays the navigation and logout action', async () => {
+  it('/profile displays navigation and top account actions', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
         jsonResponse({
@@ -185,7 +187,10 @@ describe('KanbanCore routing', () => {
     expect(
       await screen.findByRole('navigation', { name: /primary navigation/i }),
     ).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /profile/i })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /open profile/i })).toHaveAttribute(
+      'href',
+      '/profile',
+    )
     expect(screen.getByRole('link', { name: /projects/i })).toHaveAttribute(
       'href',
       '/projects',
@@ -208,12 +213,12 @@ describe('KanbanCore routing', () => {
 
     renderRoute('/projects')
 
-    expect(await screen.findByRole('heading', { name: /launch roadmap/i }))
+    expect(await screen.findByRole('button', { name: /launch roadmap/i }))
       .toBeInTheDocument()
-    expect(screen.getByText(/coordinate the launch milestones/i)).toBeInTheDocument()
+    expect(screen.queryByText(/coordinate the launch milestones/i)).not.toBeInTheDocument()
     expect(screen.getByText(/^active$/i)).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: /archived migration/i })).toBeInTheDocument()
-    expect(screen.getByText(/no description provided/i)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /archived migration/i })).toBeInTheDocument()
+    expect(screen.queryByText(/no description provided/i)).not.toBeInTheDocument()
     expect(screen.getByText(/^inactive$/i)).toBeInTheDocument()
     expect(screen.getByRole('navigation', { name: /project pagination/i }))
       .toHaveTextContent(/page 1 of 1/i)
@@ -248,7 +253,7 @@ describe('KanbanCore routing', () => {
       await projectsPromise
     })
 
-    expect(await screen.findByRole('heading', { name: /launch roadmap/i }))
+    expect(await screen.findByRole('button', { name: /launch roadmap/i }))
       .toBeInTheDocument()
   })
 
@@ -304,7 +309,7 @@ describe('KanbanCore routing', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /try again/i }))
 
-    expect(await screen.findByRole('heading', { name: /launch roadmap/i }))
+    expect(await screen.findByRole('button', { name: /launch roadmap/i }))
       .toBeInTheDocument()
   })
 
@@ -331,7 +336,7 @@ describe('KanbanCore routing', () => {
 
     renderRoute('/projects')
 
-    expect(await screen.findByRole('heading', { name: /launch roadmap/i }))
+    expect(await screen.findByRole('button', { name: /launch roadmap/i }))
       .toBeInTheDocument()
 
     fireEvent.change(screen.getByLabelText(/items per page/i), {
@@ -347,7 +352,7 @@ describe('KanbanCore routing', () => {
     expect(screen.getByLabelText(/items per page/i)).toHaveValue('50')
   })
 
-  it('/projects navigates to project details', async () => {
+  it('/projects expands project details before navigating to the project', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
         jsonResponse({
@@ -358,12 +363,28 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(projectsResponse())
       .mockResolvedValueOnce(projectDetailsResponse())
+      .mockResolvedValueOnce(projectDetailsResponse())
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/projects')
 
-    const detailsLinks = await screen.findAllByRole('link', { name: /view details/i })
-    fireEvent.click(detailsLinks[0])
+    fireEvent.click(await screen.findByRole('button', { name: /launch roadmap/i }))
+
+    expect(await screen.findByText(/coordinate the launch milestones/i))
+      .toBeInTheDocument()
+    expect(screen.getByText(/start date/i)).toBeInTheDocument()
+    expect(screen.getByText(/end date/i)).toBeInTheDocument()
+    expect(screen.getByText(/created at/i)).toBeInTheDocument()
+    expect(screen.getByText(/updated at/i)).toBeInTheDocument()
+    expect(screen.queryByText(/deactivated at/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/project name/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/project description/i)).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /go to project/i })).toHaveAttribute(
+      'href',
+      '/projects/11111111-1111-1111-1111-111111111111',
+    )
+
+    fireEvent.click(screen.getByRole('link', { name: /go to project/i }))
 
     expect(await screen.findByRole('heading', { name: /launch roadmap/i }))
       .toBeInTheDocument()
@@ -529,7 +550,7 @@ describe('KanbanCore routing', () => {
 
     expect(await screen.findByRole('status')).toHaveTextContent(/profile updated/i)
     expect(screen.getByLabelText(/display name/i)).toHaveValue('Updated User')
-    expect(screen.getByRole('heading', { name: /updated user/i })).toBeInTheDocument()
+    expect(screen.getAllByText(/updated user/i).length).toBeGreaterThan(0)
     expect(fetcher).toHaveBeenCalledWith(
       'https://localhost:7195/me',
       expect.objectContaining({

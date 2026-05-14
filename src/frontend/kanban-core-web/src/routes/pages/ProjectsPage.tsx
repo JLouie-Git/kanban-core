@@ -4,7 +4,9 @@ import { useAuth } from '../../auth/useAuth'
 import { EmptyState, ErrorState, LoadingState } from '../../components/StateComponents'
 import { ApiError } from '../../lib/api'
 import {
+  getProjectDetails,
   getMyProjects,
+  type ProjectDetails,
   type ProjectOverview,
   type ProjectPage,
 } from '../../projects/projectsApi'
@@ -31,11 +33,19 @@ function getPaginationLabel(projectsPage: ProjectPage) {
   return `Page ${projectsPage.pageNumber} of ${projectsPage.totalPages} - ${projectsPage.totalCount} project${projectsPage.totalCount === 1 ? '' : 's'}`
 }
 
+function formatProjectDate(value: string | null | undefined) {
+  return value ? new Date(value).toLocaleString() : 'Not set'
+}
+
 export function ProjectsPage() {
   const { session, sessionGeneration } = useAuth()
   const [projectsPage, setProjectsPage] = useState<ProjectPage | null>(null)
   const [pageNumber, setPageNumber] = useState(1)
   const [pageSize, setPageSize] = useState(20)
+  const [expandedProjectId, setExpandedProjectId] = useState<string | null>(null)
+  const [projectDetailsById, setProjectDetailsById] = useState<Record<string, ProjectDetails>>({})
+  const [projectDetailsErrors, setProjectDetailsErrors] = useState<Record<string, string>>({})
+  const [loadingProjectDetailsId, setLoadingProjectDetailsId] = useState<string | null>(null)
   const [loadError, setLoadError] = useState('')
   const [isLoading, setIsLoading] = useState(Boolean(session))
   const requestVersion = useRef(0)
@@ -77,6 +87,48 @@ export function ProjectsPage() {
   function handlePageSizeChange(nextPageSize: number) {
     setPageSize(nextPageSize)
     setPageNumber(1)
+    setExpandedProjectId(null)
+  }
+
+  async function loadInlineProjectDetails(projectId: string) {
+    if (projectDetailsById[projectId] && !projectDetailsErrors[projectId]) {
+      return
+    }
+
+    setLoadingProjectDetailsId(projectId)
+    setProjectDetailsErrors(currentErrors => {
+      const nextErrors = { ...currentErrors }
+      delete nextErrors[projectId]
+
+      return nextErrors
+    })
+
+    try {
+      const details = await getProjectDetails(projectId)
+      setProjectDetailsById(currentDetails => ({
+        ...currentDetails,
+        [projectId]: details,
+      }))
+    } catch (error) {
+      setProjectDetailsErrors(currentErrors => ({
+        ...currentErrors,
+        [projectId]: toReadableProjectsError(error),
+      }))
+    } finally {
+      setLoadingProjectDetailsId(currentProjectId =>
+        currentProjectId === projectId ? null : currentProjectId,
+      )
+    }
+  }
+
+  async function toggleProject(projectId: string) {
+    if (expandedProjectId === projectId) {
+      setExpandedProjectId(null)
+      return
+    }
+
+    setExpandedProjectId(projectId)
+    await loadInlineProjectDetails(projectId)
   }
 
   useEffect(() => {
@@ -141,23 +193,103 @@ export function ProjectsPage() {
       {!isLoading && !loadError && projectsPage && projectsPage.items.length > 0 ? (
         <>
           <ul className="project-list" aria-label="Your projects">
-            {projectsPage.items.map(project => (
-              <li key={project.id} className="project-list-item">
-                <div className="project-card-main">
-                  <div>
-                    <h2>{project.name}</h2>
-                    <p>{getProjectDescription(project)}</p>
-                  </div>
-                  <span className={project.isActive ? 'status-pill active' : 'status-pill'}>
-                    {project.isActive ? 'Active' : 'Inactive'}
-                  </span>
-                </div>
+            {projectsPage.items.map(project => {
+              const isExpanded = expandedProjectId === project.id
+              const shouldShowDetails = isExpanded || Boolean(projectDetailsById[project.id])
+              const projectDetails = projectDetailsById[project.id]
+              const projectDetailsError = projectDetailsErrors[project.id]
+              const detailsId = `project-details-${project.id}`
 
-                <Link className="button-link project-details-link" to={`/projects/${project.id}`}>
-                  View details
-                </Link>
-              </li>
-            ))}
+              return (
+                <li key={project.id} className="project-list-item">
+                  <button
+                    type="button"
+                    className="project-summary-button"
+                    aria-expanded={isExpanded}
+                    aria-controls={detailsId}
+                    onClick={() => toggleProject(project.id)}
+                  >
+                    <span className="project-card-main">
+                      <span>
+                        <span className="project-card-title">{project.name}</span>
+                      </span>
+                      <span className={project.isActive ? 'status-pill active' : 'status-pill'}>
+                        {project.isActive ? 'Active' : 'Inactive'}
+                      </span>
+                    </span>
+                  </button>
+
+                  <div
+                    className={[
+                      'project-inline-details-shell',
+                      isExpanded ? 'project-inline-details-shell-open' : '',
+                    ].filter(Boolean).join(' ')}
+                    id={detailsId}
+                    aria-hidden={!isExpanded}
+                  >
+                    <div className="project-inline-details">
+                      {shouldShowDetails ? (
+                        <>
+                          <p className="project-expanded-description">
+                            {projectDetails?.description?.trim() || getProjectDescription(project)}
+                          </p>
+
+                          {loadingProjectDetailsId === project.id ? (
+                            <LoadingState
+                              title="Loading project details"
+                              message="Getting the project timeline."
+                            />
+                          ) : null}
+
+                          {projectDetailsError ? (
+                            <ErrorState
+                              title="Project details unavailable"
+                              message={projectDetailsError}
+                              onRetry={() => void loadInlineProjectDetails(project.id)}
+                            />
+                          ) : null}
+
+                          {projectDetails ? (
+                            <dl>
+                              <div>
+                                <dt>Start date</dt>
+                                <dd>{formatProjectDate(projectDetails.startDate)}</dd>
+                              </div>
+                              <div>
+                                <dt>End date</dt>
+                                <dd>{formatProjectDate(projectDetails.endDate)}</dd>
+                              </div>
+                              <div>
+                                <dt>Created at</dt>
+                                <dd>{formatProjectDate(projectDetails.createdAt)}</dd>
+                              </div>
+                              <div>
+                                <dt>Updated at</dt>
+                                <dd>{formatProjectDate(projectDetails.updatedAt)}</dd>
+                              </div>
+                              {projectDetails.deactivatedAt ? (
+                                <div>
+                                  <dt>Deactivated at</dt>
+                                  <dd>{formatProjectDate(projectDetails.deactivatedAt)}</dd>
+                                </div>
+                              ) : null}
+                            </dl>
+                          ) : null}
+
+                          <Link
+                            className="button-link project-details-link"
+                            to={`/projects/${project.id}`}
+                            tabIndex={isExpanded ? undefined : -1}
+                          >
+                            Go to project
+                          </Link>
+                        </>
+                      ) : null}
+                    </div>
+                  </div>
+                </li>
+              )
+            })}
           </ul>
 
           <nav className="pagination-controls" aria-label="Project pagination">

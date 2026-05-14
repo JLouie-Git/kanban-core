@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import { BrowserRouter } from 'react-router-dom'
+import { BrowserRouter, Link, NavLink, useNavigate } from 'react-router-dom'
 import { AuthProvider } from '../auth/AuthContext'
+import { useAuth } from '../auth/useAuth'
 import { AppRoutes } from '../routes/AppRoutes'
 import './App.css'
 
@@ -24,24 +25,86 @@ function App() {
 
   return (
     <BrowserRouter>
-      <div className="app-shell">
-        <div className="app-actions">
+      <AuthProvider>
+        <div className="app-shell">
+          <AppActions
+            nextTheme={nextTheme}
+            onToggleTheme={() => setTheme(nextTheme)}
+          />
+          <AppRoutes />
+        </div>
+      </AuthProvider>
+    </BrowserRouter>
+  )
+}
+
+type AppActionsProps = {
+  nextTheme: Theme
+  onToggleTheme: () => void
+}
+
+export function AppActions({ nextTheme, onToggleTheme }: AppActionsProps) {
+  const navigate = useNavigate()
+  const { logout, status, user } = useAuth()
+  const isAuthenticated = status === 'authenticated'
+  const displayName = user?.displayName || user?.userName || user?.email || 'Workspace'
+
+  return (
+    <div className="app-actions" aria-label="App actions">
+      <div className="app-actions-main">
+        {isAuthenticated ? (
+          <>
+            <div className="app-strip-brand">
+              <span>KanbanCore</span>
+              <strong>{displayName}</strong>
+            </div>
+
+            <nav className="nav-links" aria-label="Primary navigation">
+              <NavLink to="/projects">Projects</NavLink>
+              <span aria-disabled="true">Boards</span>
+            </nav>
+          </>
+        ) : null}
+      </div>
+
+      <div className="app-action-buttons">
+        {isAuthenticated ? (
+          <Link
+            to="/profile"
+            className="icon-button"
+            aria-label="Open profile"
+            title="Profile"
+          >
+            <ProfileIcon />
+          </Link>
+        ) : null}
+
+        <button
+          type="button"
+          className="icon-button theme-toggle"
+          onClick={onToggleTheme}
+          aria-label={`Switch to ${nextTheme} mode`}
+          title={`Switch to ${nextTheme} mode`}
+        >
+          <ThemeIcon mode={nextTheme} />
+        </button>
+
+        {isAuthenticated ? (
           <button
             type="button"
-            className="theme-toggle"
-            onClick={() => setTheme(nextTheme)}
-            aria-label={`Switch to ${nextTheme} mode`}
-            title={`Switch to ${nextTheme} mode`}
+            className="icon-button"
+            onClick={async () => {
+              await logout()
+              navigate('/login', { replace: true })
+            }}
+            aria-label="Sign out"
+            title="Sign out"
           >
-            <ThemeIcon mode={nextTheme} />
+            <SignOutIcon />
           </button>
-        </div>
-
-        <AuthProvider>
-          <AppRoutes />
-        </AuthProvider>
+        ) : null}
       </div>
-    </BrowserRouter>
+    </div>
   )
 }
 
@@ -72,6 +135,35 @@ function ThemeIcon({ mode }: ThemeIconProps) {
       focusable="false"
     >
       <path d="M20.25 14.15A8 8 0 0 1 9.85 3.75 8.5 8.5 0 1 0 20.25 14.15Z" />
+    </svg>
+  )
+}
+
+function ProfileIcon() {
+  return (
+    <svg
+      className="app-action-icon"
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M20 21a8 8 0 0 0-16 0" />
+      <circle cx="12" cy="7" r="4" />
+    </svg>
+  )
+}
+
+function SignOutIcon() {
+  return (
+    <svg
+      className="app-action-icon"
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+      <path d="m16 17 5-5-5-5" />
+      <path d="M21 12H9" />
     </svg>
   )
 }
