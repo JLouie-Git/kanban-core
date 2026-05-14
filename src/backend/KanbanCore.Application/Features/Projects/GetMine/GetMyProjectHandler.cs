@@ -1,4 +1,6 @@
 ﻿using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Common.Pagination;
+using KanbanCore.Application.Common.Validations;
 using KanbanCore.Application.Persistence;
 
 namespace KanbanCore.Application.Features.Projects.GetMine
@@ -14,10 +16,28 @@ namespace KanbanCore.Application.Features.Projects.GetMine
             _currentUser = currentUser;
         }
 
-        public async Task<List<GetMyProjectResponse>> HandleAsync(CancellationToken ct)
+        public async Task<PagedResponse<GetMyProjectResponse>> HandleAsync(
+            PaginationRequest pagination,
+            CancellationToken ct)
         {
-            var projects = await _repository.GetMyProjectOverviewsAsync(_currentUser.UserId, ct);
-            return projects.Select(p => new GetMyProjectResponse(p.Id, p.Name, p.Description, p.IsActive)).ToList();
+            PaginationValidator.Validate(pagination);
+
+            var projects = await _repository.GetMyProjectOverviewsAsync(
+                _currentUser.UserId,
+                pagination.Page,
+                pagination.PageSize,
+                ct);
+
+            var items = projects.Items
+                .Select(p => new GetMyProjectResponse(p.Id, p.Name, p.Description, p.IsActive))
+                .ToList();
+
+            return new PagedResponse<GetMyProjectResponse>(
+                items,
+                projects.Page,
+                projects.PageSize,
+                projects.TotalCount,
+                projects.TotalPages);
         }
     }
 }

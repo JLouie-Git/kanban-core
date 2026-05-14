@@ -1,4 +1,5 @@
 ﻿using KanbanCore.Application.Features.Projects.Create;
+using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Projects.GetDetails;
 using KanbanCore.Application.Features.Projects.GetMine;
 using KanbanCore.Application.Features.Projects.Update;
@@ -25,11 +26,12 @@ namespace KanbanCore.Api.Controllers
         }
 
         [HttpGet]
-        public async Task<ActionResult<List<GetMyProjectResponse>>> GetMine(
+        public async Task<ActionResult<PagedResponse<GetMyProjectResponse>>> GetMine(
             [FromServices] GetMyProjectHandler handler,
+            [FromQuery] PaginationRequest pagination,
             CancellationToken ct)
         {
-            var result = await handler.HandleAsync(ct);
+            var result = await handler.HandleAsync(pagination, ct);
             return Ok(result);
         }
 

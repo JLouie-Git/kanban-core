@@ -2,6 +2,7 @@
 using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Admin.Projects.GetAll;
 using KanbanCore.Application.Features.Admin.Users.Deactivate;
+using KanbanCore.Application.Features.Projects.GetMine;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
 using KanbanCore.Domain.Services;
@@ -55,14 +56,37 @@ namespace KanbanCore.Infrastructure.Repositories
             }
         }
 
-        public async Task<IReadOnlyList<Project>> GetMyProjectOverviewsAsync(string userId, CancellationToken ct)
+        public async Task<PagedResponse<ProjectListItemReadModel>> GetMyProjectOverviewsAsync(
+            string userId,
+            int page,
+            int pageSize,
+            CancellationToken ct)
         {
-            // Owned OR a member
-            return await _kanbanDbContext.Projects
+            var baseQuery = _kanbanDbContext.Projects
                 .AsNoTracking()
-                .Where(p => p.OwnerUserId == userId || p.Members.Any(m => m.UserId == userId))
+                .Where(p => p.OwnerUserId == userId || p.Members.Any(m => m.UserId == userId));
+
+            var totalCount = await baseQuery.CountAsync(ct);
+            var totalPages = (int)Math.Ceiling((double)totalCount / pageSize);
+
+            var items = await baseQuery
                 .OrderByDescending(p => p.UpdatedAt)
+                .ThenBy(p => p.Id)
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
+                .Select(p => new ProjectListItemReadModel(
+                    p.Id,
+                    p.Name,
+                    p.Description,
+                    p.IsActive))
                 .ToListAsync(ct);
+
+            return new PagedResponse<ProjectListItemReadModel>(
+                items,
+                page,
+                pageSize,
+                totalCount,
+                totalPages);
         }
 
         public async Task<Project?> GetProjectOverviewForUserAsync(Guid projectId, string userId, CancellationToken ct)

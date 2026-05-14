@@ -1,6 +1,7 @@
 ﻿using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Admin.Projects.GetAll;
 using KanbanCore.Application.Features.Admin.Users.Deactivate;
+using KanbanCore.Application.Features.Projects.GetMine;
 using KanbanCore.Domain.Entities;
 
 namespace KanbanCore.Application.Persistence
@@ -9,7 +10,7 @@ namespace KanbanCore.Application.Persistence
     {
         Task AddAsync(Project project, CancellationToken ct);
         Task<bool> ProjectNameExistsForOwnerAsync(string ownerUserId, string name, CancellationToken ct);
-        Task<IReadOnlyList<Project>> GetMyProjectOverviewsAsync(string userId, CancellationToken ct);
+        Task<PagedResponse<ProjectListItemReadModel>> GetMyProjectOverviewsAsync(string userId, int page, int pageSize, CancellationToken ct);
         Task<Project?> GetByIdForOwnedProjectAsync(Guid projectId, string userId, CancellationToken ct);
         Task<Project?> GetProjectOverviewForUserAsync(Guid projectId, string userId, CancellationToken ct);
         Task SaveChangesAsync(CancellationToken ct);

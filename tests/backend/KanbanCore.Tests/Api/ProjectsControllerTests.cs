@@ -1,16 +1,53 @@
 using FluentAssertions;
 using KanbanCore.Api.Controllers;
 using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Projects.Deactivate;
+using KanbanCore.Application.Features.Projects.GetMine;
 using KanbanCore.Application.Features.Projects.Reactivate;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
+using Microsoft.AspNetCore.Mvc;
 using Moq;
 
 namespace KanbanCore.Tests.Api
 {
     public class ProjectsControllerTests
     {
+        [Fact]
+        public async Task GetMine_ShouldReturnOk_WhenHandlerReturnsPagedProjects()
+        {
+            const string userId = "User-123";
+            var project = new Project("Project", "Description", userId);
+            var repository = new Mock<IProjectRepository>();
+            var currentUser = new Mock<ICurrentUser>();
+
+            currentUser.Setup(x => x.UserId).Returns(userId);
+            repository.Setup(x => x.GetMyProjectOverviewsAsync(userId, 2, 5, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new PagedResponse<ProjectListItemReadModel>(
+                    new[]
+                    {
+                        new ProjectListItemReadModel(project.Id, project.Name, project.Description, project.IsActive)
+                    },
+                    2,
+                    5,
+                    6,
+                    2));
+
+            var handler = new GetMyProjectHandler(repository.Object, currentUser.Object);
+            var controller = new ProjectsController();
+
+            var result = await controller.GetMine(handler, new PaginationRequest(2, 5), CancellationToken.None);
+
+            var okResult = result.Result.Should().BeOfType<OkObjectResult>().Subject;
+            var response = okResult.Value.Should().BeOfType<PagedResponse<GetMyProjectResponse>>().Subject;
+            response.Items.Should().ContainSingle(x => x.Id == project.Id);
+            response.Page.Should().Be(2);
+            response.PageSize.Should().Be(5);
+            response.TotalCount.Should().Be(6);
+            response.TotalPages.Should().Be(2);
+        }
+
         [Fact]
         public async Task Deactivate_ShouldThrow_WhenVersionIsMissing()
         {

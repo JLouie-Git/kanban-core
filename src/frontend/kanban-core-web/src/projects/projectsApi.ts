@@ -29,6 +29,7 @@ export type ProjectPage = {
 
 type PagedProjectResponse = {
   items?: ProjectOverview[]
+  page?: number
   pageNumber?: number
   pageSize?: number
   totalCount?: number
@@ -50,7 +51,7 @@ function toProjectPage(response: ProjectOverview[] | PagedProjectResponse | unde
 
     return {
       items,
-      pageNumber: response.pageNumber ?? 1,
+      pageNumber: response.page ?? response.pageNumber ?? 1,
       pageSize: response.pageSize ?? items.length,
       totalCount: response.totalCount ?? items.length,
       totalPages: response.totalPages ?? 1,
@@ -68,8 +69,12 @@ function toProjectPage(response: ProjectOverview[] | PagedProjectResponse | unde
   }
 }
 
-export async function getMyProjects() {
-  const response = await apiClient.get<ProjectOverview[] | PagedProjectResponse>('/projects')
+export async function getMyProjects(page = 1, pageSize = 20) {
+  const searchParams = new URLSearchParams({
+    page: String(page),
+    pageSize: String(pageSize),
+  })
+  const response = await apiClient.get<PagedProjectResponse>(`/projects?${searchParams}`)
 
   return toProjectPage(response)
 }

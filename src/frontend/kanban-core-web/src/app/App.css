@@ -42,7 +42,8 @@
 .state-actions button:focus-visible,
 .profile-conflict-modal button:focus-visible,
 .login-form button:focus-visible,
-.login-form input:focus-visible {
+.login-form input:focus-visible,
+.pagination-page-size select:focus-visible {
   outline: 3px solid var(--accent);
   outline-offset: 3px;
 }
@@ -444,6 +445,31 @@ h1 {
   gap: 12px;
   align-items: center;
   justify-content: flex-end;
+}
+
+.pagination-page-size {
+  display: inline-flex;
+  min-height: 40px;
+  gap: 8px;
+  align-items: center;
+  color: var(--text-muted);
+  font-weight: 800;
+}
+
+.pagination-page-size select {
+  min-height: 40px;
+  min-width: 76px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  padding: 0 10px;
+  color: var(--text);
+  background: var(--panel-bg-soft);
+  font-weight: 800;
+}
+
+.pagination-page-size select:disabled {
+  cursor: not-allowed;
+  opacity: 0.58;
 }
 
 .pagination-controls span {

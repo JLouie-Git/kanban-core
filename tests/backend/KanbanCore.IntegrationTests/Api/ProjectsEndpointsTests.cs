@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using FluentAssertions;
+using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Projects.Create;
 using KanbanCore.Application.Features.Projects.GetDetails;
 using KanbanCore.Application.Features.Projects.GetMine;
@@ -34,9 +35,12 @@ namespace KanbanCore.IntegrationTests.Api
                 "/api/projects",
                 new CreateProjectRequest("Core Project", "Project from endpoint test"));
 
-            var projects = await client.GetFromJsonAsync<List<GetMyProjectResponse>>("/api/projects");
+            var projects = await client.GetFromJsonAsync<PagedResponse<GetMyProjectResponse>>("/api/projects?page=1&pageSize=5");
             projects.Should().NotBeNull();
-            projects!.Should().Contain(x => x.Id == project.Id && x.Name == "Core Project");
+            projects!.Items.Should().Contain(x => x.Id == project.Id && x.Name == "Core Project");
+            projects.Page.Should().Be(1);
+            projects.PageSize.Should().Be(5);
+            projects.TotalCount.Should().Be(1);
 
             var details = await client.GetFromJsonAsync<GetProjectDetailsResponse>($"/api/projects/{project.Id}");
             details.Should().NotBeNull();

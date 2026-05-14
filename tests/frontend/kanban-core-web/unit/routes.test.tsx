@@ -39,21 +39,28 @@ function profileResponse(overrides: Record<string, unknown> = {}) {
   })
 }
 
-function projectsResponse() {
-  return jsonResponse([
-    {
-      id: '11111111-1111-1111-1111-111111111111',
-      name: 'Launch Roadmap',
-      description: 'Coordinate the launch milestones.',
-      isActive: true,
-    },
-    {
-      id: '22222222-2222-2222-2222-222222222222',
-      name: 'Archived Migration',
-      description: '',
-      isActive: false,
-    },
-  ])
+function projectsResponse(overrides: Record<string, unknown> = {}) {
+  return jsonResponse({
+    items: [
+      {
+        id: '11111111-1111-1111-1111-111111111111',
+        name: 'Launch Roadmap',
+        description: 'Coordinate the launch milestones.',
+        isActive: true,
+      },
+      {
+        id: '22222222-2222-2222-2222-222222222222',
+        name: 'Archived Migration',
+        description: '',
+        isActive: false,
+      },
+    ],
+    page: 1,
+    pageSize: 20,
+    totalCount: 2,
+    totalPages: 1,
+    ...overrides,
+  })
 }
 
 function projectDetailsResponse(overrides: Record<string, unknown> = {}) {
@@ -211,7 +218,7 @@ describe('KanbanCore routing', () => {
     expect(screen.getByRole('navigation', { name: /project pagination/i }))
       .toHaveTextContent(/page 1 of 1/i)
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/api/projects',
+      'https://localhost:7195/api/projects?page=1&pageSize=20',
       expect.objectContaining({ method: 'GET' }),
     )
   })
@@ -254,7 +261,13 @@ describe('KanbanCore routing', () => {
         }),
       )
       .mockResolvedValueOnce(profileResponse())
-      .mockResolvedValueOnce(jsonResponse([]))
+      .mockResolvedValueOnce(jsonResponse({
+        items: [],
+        page: 1,
+        pageSize: 20,
+        totalCount: 0,
+        totalPages: 0,
+      }))
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/projects')
@@ -293,6 +306,45 @@ describe('KanbanCore routing', () => {
 
     expect(await screen.findByRole('heading', { name: /launch roadmap/i }))
       .toBeInTheDocument()
+  })
+
+  it('/projects lets users choose how many projects display per page', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectsResponse({
+        pageSize: 20,
+        totalCount: 75,
+        totalPages: 4,
+      }))
+      .mockResolvedValueOnce(projectsResponse({
+        pageSize: 50,
+        totalCount: 75,
+        totalPages: 2,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects')
+
+    expect(await screen.findByRole('heading', { name: /launch roadmap/i }))
+      .toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText(/items per page/i), {
+      target: { value: '50' },
+    })
+
+    await waitFor(() => {
+      expect(fetcher).toHaveBeenCalledWith(
+        'https://localhost:7195/api/projects?page=1&pageSize=50',
+        expect.objectContaining({ method: 'GET' }),
+      )
+    })
+    expect(screen.getByLabelText(/items per page/i)).toHaveValue('50')
   })
 
   it('/projects navigates to project details', async () => {

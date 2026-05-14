@@ -9,6 +9,8 @@ import {
   type ProjectPage,
 } from '../../projects/projectsApi'
 
+const PROJECTS_PAGE_SIZE_OPTIONS = [10, 20, 50, 100] as const
+
 function toReadableProjectsError(error: unknown) {
   if (error instanceof ApiError) {
     return error.message || 'Unable to load your projects. Please try again.'
@@ -32,6 +34,8 @@ function getPaginationLabel(projectsPage: ProjectPage) {
 export function ProjectsPage() {
   const { session, sessionGeneration } = useAuth()
   const [projectsPage, setProjectsPage] = useState<ProjectPage | null>(null)
+  const [pageNumber, setPageNumber] = useState(1)
+  const [pageSize, setPageSize] = useState(20)
   const [loadError, setLoadError] = useState('')
   const [isLoading, setIsLoading] = useState(Boolean(session))
   const requestVersion = useRef(0)
@@ -49,7 +53,7 @@ export function ProjectsPage() {
     setLoadError('')
 
     try {
-      const nextProjectsPage = await getMyProjects()
+      const nextProjectsPage = await getMyProjects(pageNumber, pageSize)
 
       if (
         requestVersion.current !== currentRequestVersion ||
@@ -68,7 +72,12 @@ export function ProjectsPage() {
         setIsLoading(false)
       }
     }
-  }, [session, sessionGeneration])
+  }, [pageNumber, pageSize, session, sessionGeneration])
+
+  function handlePageSizeChange(nextPageSize: number) {
+    setPageSize(nextPageSize)
+    setPageNumber(1)
+  }
 
   useEffect(() => {
     void loadProjects()
@@ -141,11 +150,33 @@ export function ProjectsPage() {
           </ul>
 
           <nav className="pagination-controls" aria-label="Project pagination">
-            <button type="button" disabled>
+            <label className="pagination-page-size">
+              Items per page
+              <select
+                value={pageSize}
+                disabled={isLoading}
+                onChange={(event) => handlePageSizeChange(Number(event.target.value))}
+              >
+                {PROJECTS_PAGE_SIZE_OPTIONS.map(option => (
+                  <option key={option} value={option}>
+                    {option}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              type="button"
+              disabled={projectsPage.pageNumber <= 1 || isLoading}
+              onClick={() => setPageNumber(currentPage => Math.max(1, currentPage - 1))}
+            >
               Previous
             </button>
             <span>{getPaginationLabel(projectsPage)}</span>
-            <button type="button" disabled>
+            <button
+              type="button"
+              disabled={projectsPage.pageNumber >= projectsPage.totalPages || isLoading}
+              onClick={() => setPageNumber(currentPage => currentPage + 1)}
+            >
               Next
             </button>
           </nav>
