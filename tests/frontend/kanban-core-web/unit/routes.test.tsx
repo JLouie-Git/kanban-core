@@ -281,6 +281,82 @@ describe('KanbanCore routing', () => {
       .toBeInTheDocument()
     expect(screen.getByText(/projects you own or belong to will appear here/i))
       .toBeInTheDocument()
+    expect(
+      screen.queryByRole('navigation', { name: /project pagination/i }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('/projects keeps pagination when the current page is empty but projects exist', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectsResponse({
+        page: 1,
+        totalCount: 25,
+        totalPages: 3,
+      }))
+      .mockResolvedValueOnce(projectsResponse({
+        page: 2,
+        totalCount: 25,
+        totalPages: 3,
+      }))
+      .mockResolvedValueOnce(projectsResponse({
+        items: [],
+        page: 3,
+        pageSize: 20,
+        totalCount: 25,
+        totalPages: 2,
+      }))
+      .mockResolvedValueOnce(projectsResponse({
+        page: 2,
+        totalCount: 25,
+        totalPages: 2,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects')
+
+    expect(await screen.findByRole('button', { name: /launch roadmap/i }))
+      .toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /next/i }))
+
+    await waitFor(() => {
+      expect(fetcher).toHaveBeenCalledWith(
+        'https://localhost:7195/api/projects?page=2&pageSize=20',
+        expect.objectContaining({ method: 'GET' }),
+      )
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: /next/i }))
+
+    await waitFor(() => {
+      expect(fetcher).toHaveBeenCalledWith(
+        'https://localhost:7195/api/projects?page=3&pageSize=20',
+        expect.objectContaining({ method: 'GET' }),
+      )
+    })
+
+    expect(await screen.findByRole('heading', { name: /no projects on this page/i }))
+      .toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: /no projects yet/i }))
+      .not.toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: /project pagination/i }))
+      .toHaveTextContent(/page 3 of 2 - 25 projects/i)
+
+    fireEvent.click(screen.getByRole('button', { name: /previous/i }))
+
+    await waitFor(() => {
+      expect(fetcher).toHaveBeenCalledWith(
+        'https://localhost:7195/api/projects?page=2&pageSize=20',
+        expect.objectContaining({ method: 'GET' }),
+      )
+    })
   })
 
   it('/projects displays readable API errors and retries loading', async () => {
