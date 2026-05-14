@@ -25,6 +25,7 @@ export function ProjectDetailsPage() {
 
   const loadProject = useCallback(async () => {
     if (!projectId) {
+      setProject(null)
       setLoadError('Project id is missing.')
       setIsLoading(false)
       return
@@ -32,6 +33,7 @@ export function ProjectDetailsPage() {
 
     const currentRequestVersion = requestVersion.current + 1
     requestVersion.current = currentRequestVersion
+    setProject(null)
     setIsLoading(true)
     setLoadError('')
 
@@ -43,6 +45,7 @@ export function ProjectDetailsPage() {
       }
     } catch (error) {
       if (requestVersion.current === currentRequestVersion) {
+        setProject(null)
         setLoadError(toReadableProjectDetailsError(error))
       }
     } finally {

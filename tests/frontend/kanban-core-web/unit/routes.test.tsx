@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, useNavigate } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthProvider } from '@app/auth/AuthContext'
 import { clearAuthSession, loadAuthSession } from '@app/auth/authStorage'
@@ -12,6 +12,28 @@ function renderRoute(path: string) {
     <MemoryRouter initialEntries={[path]}>
       <AuthProvider>
         <AppActions nextTheme="light" onToggleTheme={() => undefined} />
+        <AppRoutes />
+      </AuthProvider>
+    </MemoryRouter>,
+  )
+}
+
+function ProjectRouteChanger({ to }: { to: string }) {
+  const navigate = useNavigate()
+
+  return (
+    <button type="button" onClick={() => navigate(to)}>
+      Open missing project
+    </button>
+  )
+}
+
+function renderProjectRouteWithChanger(path: string, nextPath: string) {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <AuthProvider>
+        <AppActions nextTheme="light" onToggleTheme={() => undefined} />
+        <ProjectRouteChanger to={nextPath} />
         <AppRoutes />
       </AuthProvider>
     </MemoryRouter>,
@@ -471,6 +493,45 @@ describe('KanbanCore routing', () => {
     )
     expect(fetcher).toHaveBeenCalledWith(
       'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111',
+      expect.objectContaining({ method: 'GET' }),
+    )
+  })
+
+  it('/projects/:id clears stale project details when a new project load fails', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse())
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { error: 'Project not found.' },
+          { status: 404, statusText: 'Not Found' },
+        ),
+      )
+    vi.stubGlobal('fetch', fetcher)
+
+    renderProjectRouteWithChanger(
+      '/projects/11111111-1111-1111-1111-111111111111',
+      '/projects/22222222-2222-2222-2222-222222222222',
+    )
+
+    expect(await screen.findByRole('heading', { name: /launch roadmap/i }))
+      .toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /open missing project/i }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/project not found/i)
+    expect(screen.queryByRole('heading', { name: /launch roadmap/i }))
+      .not.toBeInTheDocument()
+    expect(screen.queryByText(/coordinate the launch milestones/i))
+      .not.toBeInTheDocument()
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/api/projects/22222222-2222-2222-2222-222222222222',
       expect.objectContaining({ method: 'GET' }),
     )
   })
