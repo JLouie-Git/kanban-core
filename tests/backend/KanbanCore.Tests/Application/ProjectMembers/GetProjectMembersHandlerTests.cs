@@ -37,10 +37,20 @@ namespace KanbanCore.Tests.Application.ProjectMembers
         {
             var projectId = Guid.NewGuid();
             var pagination = new PaginationRequest(1, 10);
+            var joinedAt = DateTime.UtcNow;
+            var repositoryResponse = new PagedResponse<ProjectMemberReadModel>(
+                new List<ProjectMemberReadModel>
+                {
+                    new("member-1", "Member One", "member1", "member1@test.com", joinedAt, true)
+                },
+                1,
+                10,
+                1,
+                1);
             var expected = new PagedResponse<ProjectMemberDto>(
                 new List<ProjectMemberDto>
                 {
-                    new("member-1", "Member One", "member1", "member1@test.com", DateTime.UtcNow, true)
+                    new("member-1", "Member One", "member1", "member1@test.com", joinedAt, true)
                 },
                 1,
                 10,
@@ -54,7 +64,7 @@ namespace KanbanCore.Tests.Application.ProjectMembers
             _projectRepository.Setup(x => x.GetProjectStatusAsync(projectId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync((true, true));
             _projectMemberRepository.Setup(x => x.GetProjectMembersAsync(projectId, 1, 10, false, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(expected);
+                .ReturnsAsync(repositoryResponse);
 
             var result = await _handler.HandleAsync(projectId, pagination, CancellationToken.None);
 
@@ -66,11 +76,22 @@ namespace KanbanCore.Tests.Application.ProjectMembers
         {
             var projectId = Guid.NewGuid();
             var pagination = new PaginationRequest(1, 10);
+            var joinedAt = DateTime.UtcNow;
+            var repositoryResponse = new PagedResponse<ProjectMemberReadModel>(
+                new List<ProjectMemberReadModel>
+                {
+                    new(OwnerId, "Owner", "owner", "owner@test.com", joinedAt, true),
+                    new("former-member", "Former Member", "former", "former@test.com", joinedAt.AddDays(-1), false)
+                },
+                1,
+                10,
+                2,
+                1);
             var expected = new PagedResponse<ProjectMemberDto>(
                 new List<ProjectMemberDto>
                 {
-                    new(OwnerId, "Owner", "owner", "owner@test.com", DateTime.UtcNow, true),
-                    new("former-member", "Former Member", "former", "former@test.com", DateTime.UtcNow.AddDays(-1), false)
+                    new(OwnerId, "Owner", "owner", "owner@test.com", joinedAt, true),
+                    new("former-member", "Former Member", "former", "former@test.com", joinedAt.AddDays(-1), false)
                 },
                 1,
                 10,
@@ -85,7 +106,7 @@ namespace KanbanCore.Tests.Application.ProjectMembers
             _projectRepository.Setup(x => x.GetProjectStatusAsync(projectId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync((true, true));
             _projectMemberRepository.Setup(x => x.GetProjectMembersAsync(projectId, 1, 10, true, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(expected);
+                .ReturnsAsync(repositoryResponse);
 
             var result = await _handler.HandleAsync(projectId, pagination, CancellationToken.None);
 

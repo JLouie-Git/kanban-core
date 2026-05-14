@@ -133,9 +133,12 @@ namespace KanbanCore.Tests.Infrastructure
             await ctx.SaveChangesAsync();
 
             var repo = new ProjectRepository(ctx, _appDbContext);
-            var result = await repo.GetMyProjectOverviewsAsync(_ownerId, CancellationToken.None);
+            var result = await repo.GetMyProjectOverviewsAsync(_ownerId, 1, 20, CancellationToken.None);
 
-            result.Should().HaveCount(2);
+            result.Items.Should().HaveCount(2);
+            result.Page.Should().Be(1);
+            result.PageSize.Should().Be(20);
+            result.TotalCount.Should().Be(2);
         }
 
         [Fact]
@@ -154,9 +157,33 @@ namespace KanbanCore.Tests.Infrastructure
             await ctx.SaveChangesAsync();
 
             var repo = new ProjectRepository(ctx, _appDbContext);
-            var result = await repo.GetMyProjectOverviewsAsync(_otherId, CancellationToken.None);
+            var result = await repo.GetMyProjectOverviewsAsync(_otherId, 1, 20, CancellationToken.None);
 
-            result.Should().HaveCount(2);
+            result.Items.Should().HaveCount(2);
+            result.TotalCount.Should().Be(2);
+        }
+
+        [Fact]
+        public async Task GetMyProjectReadOnlyAsync_ShouldApplyPagination()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            var p1 = new Project("Test Project 1", "Description 1", _ownerId);
+            var p2 = new Project("Test Project 2", "Description 2", _ownerId);
+            var p3 = new Project("Test Project 3", "Description 3", _ownerId);
+
+            ctx.Projects.AddRange(p1, p2, p3);
+            await ctx.SaveChangesAsync();
+
+            var repo = new ProjectRepository(ctx, _appDbContext);
+            var result = await repo.GetMyProjectOverviewsAsync(_ownerId, 2, 1, CancellationToken.None);
+
+            result.Items.Should().HaveCount(1);
+            result.Page.Should().Be(2);
+            result.PageSize.Should().Be(1);
+            result.TotalCount.Should().Be(3);
+            result.TotalPages.Should().Be(3);
         }
 
         [Fact]

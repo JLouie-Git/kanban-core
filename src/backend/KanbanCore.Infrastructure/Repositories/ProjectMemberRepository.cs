@@ -21,7 +21,7 @@ namespace KanbanCore.Infrastructure.Repositories
             _appDbContext = appDbContext;
         }
 
-        public async Task<PagedResponse<ProjectMemberDto>> GetProjectMembersAsync(
+        public async Task<PagedResponse<ProjectMemberReadModel>> GetProjectMembersAsync(
             Guid projectId,
             int page,
             int pageSize,
@@ -68,7 +68,7 @@ namespace KanbanCore.Infrastructure.Repositories
                 .Select(pm =>
                 {
                     users.TryGetValue(pm.UserId, out var user);
-                    return new ProjectMemberDto(
+                    return new ProjectMemberReadModel(
                         pm.UserId,
                         user?.DisplayName,
                         user?.UserName ?? string.Empty,
@@ -79,7 +79,7 @@ namespace KanbanCore.Infrastructure.Repositories
                 })
                 .ToList();
 
-            return new PagedResponse<ProjectMemberDto>(
+            return new PagedResponse<ProjectMemberReadModel>(
                 items,
                 page,
                 pageSize,

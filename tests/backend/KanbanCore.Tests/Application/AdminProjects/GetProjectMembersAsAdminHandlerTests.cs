@@ -40,10 +40,20 @@ namespace KanbanCore.Tests.Application.AdminProjects
         public async Task HandleAsync_ShouldReturnMembersIncludingInactive_WhenRequestorIsActiveAdmin()
         {
             var request = new PaginationRequest(1, 10);
+            var joinedAt = DateTime.UtcNow;
+            var repositoryResponse = new PagedResponse<ProjectMemberReadModel>(
+                new List<ProjectMemberReadModel>
+                {
+                    new("member-user", "Member User", "member", "member@test.com", joinedAt, false)
+                },
+                request.Page,
+                request.PageSize,
+                1,
+                1);
             var response = new PagedResponse<ProjectMemberDto>(
                 new List<ProjectMemberDto>
                 {
-                    new("member-user", "Member User", "member", "member@test.com", DateTime.UtcNow, false)
+                    new("member-user", "Member User", "member", "member@test.com", joinedAt, false)
                 },
                 request.Page,
                 request.PageSize,
@@ -54,11 +64,11 @@ namespace KanbanCore.Tests.Application.AdminProjects
             _projectRepository.Setup(x => x.GetProjectStatusAsync(_projectId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync((true, true));
             _projectMemberRepository.Setup(x => x.GetProjectMembersAsync(_projectId, request.Page, request.PageSize, true, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(response);
+                .ReturnsAsync(repositoryResponse);
 
             var result = await _handler.HandleAsync(_projectId, request, CancellationToken.None);
 
-            result.Should().Be(response);
+            result.Should().BeEquivalentTo(response);
             _projectMemberRepository.Verify(x => x.GetProjectMembersAsync(_projectId, request.Page, request.PageSize, true, It.IsAny<CancellationToken>()), Times.Once);
         }
 
