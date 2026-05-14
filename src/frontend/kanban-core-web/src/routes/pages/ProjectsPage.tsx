@@ -80,9 +80,20 @@ export function ProjectsPage() {
   }
 
   useEffect(() => {
-    void loadProjects()
+    let isCurrent = true
+
+    async function loadProjectsAfterEffect() {
+      await Promise.resolve()
+
+      if (isCurrent) {
+        await loadProjects()
+      }
+    }
+
+    void loadProjectsAfterEffect()
 
     return () => {
+      isCurrent = false
       requestVersion.current += 1
     }
   }, [loadProjects])
