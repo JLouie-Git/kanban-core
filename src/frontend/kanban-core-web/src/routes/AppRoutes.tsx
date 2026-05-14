@@ -3,6 +3,8 @@ import { AuthenticatedLayout } from './layouts/AuthenticatedLayout'
 import { PublicLayout } from './layouts/PublicLayout'
 import { LoginPage } from './pages/LoginPage'
 import { NotFoundPage } from './pages/NotFoundPage'
+import { ProjectDetailsPage } from './pages/ProjectDetailsPage'
+import { ProjectsPage } from './pages/ProjectsPage'
 import { ProfilePage } from './pages/ProfilePage'
 import { RegisterPage } from './pages/RegisterPage'
 
@@ -17,6 +19,8 @@ export function AppRoutes() {
       <Route element={<AuthenticatedLayout />}>
         <Route index element={<Navigate to="/profile" replace />} />
         <Route path="/profile" element={<ProfilePage />} />
+        <Route path="/projects" element={<ProjectsPage />} />
+        <Route path="/projects/:projectId" element={<ProjectDetailsPage />} />
       </Route>
 
       <Route path="*" element={<NotFoundPage />} />

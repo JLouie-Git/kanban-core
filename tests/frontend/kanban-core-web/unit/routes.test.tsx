@@ -39,6 +39,38 @@ function profileResponse(overrides: Record<string, unknown> = {}) {
   })
 }
 
+function projectsResponse() {
+  return jsonResponse([
+    {
+      id: '11111111-1111-1111-1111-111111111111',
+      name: 'Launch Roadmap',
+      description: 'Coordinate the launch milestones.',
+      isActive: true,
+    },
+    {
+      id: '22222222-2222-2222-2222-222222222222',
+      name: 'Archived Migration',
+      description: '',
+      isActive: false,
+    },
+  ])
+}
+
+function projectDetailsResponse(overrides: Record<string, unknown> = {}) {
+  return jsonResponse({
+    name: 'Launch Roadmap',
+    description: 'Coordinate the launch milestones.',
+    isActive: true,
+    startDate: '2026-05-01T00:00:00Z',
+    endDate: null,
+    createdAt: '2026-04-01T00:00:00Z',
+    updatedAt: '2026-05-10T00:00:00Z',
+    deactivatedAt: null,
+    version: 1,
+    ...overrides,
+  })
+}
+
 function mockUnauthenticatedRefresh() {
   vi.stubGlobal(
     'fetch',
@@ -147,9 +179,151 @@ describe('KanbanCore routing', () => {
       await screen.findByRole('navigation', { name: /primary navigation/i }),
     ).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /profile/i })).toBeInTheDocument()
-    expect(screen.getByText(/projects/i)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /projects/i })).toHaveAttribute(
+      'href',
+      '/projects',
+    )
     expect(screen.getByText(/boards/i)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /sign out/i })).toBeInTheDocument()
+  })
+
+  it('/projects loads and displays authenticated project overviews', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectsResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects')
+
+    expect(await screen.findByRole('heading', { name: /launch roadmap/i }))
+      .toBeInTheDocument()
+    expect(screen.getByText(/coordinate the launch milestones/i)).toBeInTheDocument()
+    expect(screen.getByText(/^active$/i)).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /archived migration/i })).toBeInTheDocument()
+    expect(screen.getByText(/no description provided/i)).toBeInTheDocument()
+    expect(screen.getByText(/^inactive$/i)).toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: /project pagination/i }))
+      .toHaveTextContent(/page 1 of 1/i)
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/api/projects',
+      expect.objectContaining({ method: 'GET' }),
+    )
+  })
+
+  it('/projects shows a loading state while projects are loading', async () => {
+    let resolveProjects!: (response: Response) => void
+    const projectsPromise = new Promise<Response>((resolve) => {
+      resolveProjects = resolve
+    })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockReturnValueOnce(projectsPromise)
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects')
+
+    expect(await screen.findByText(/loading projects/i)).toBeInTheDocument()
+
+    await act(async () => {
+      resolveProjects(projectsResponse())
+      await projectsPromise
+    })
+
+    expect(await screen.findByRole('heading', { name: /launch roadmap/i }))
+      .toBeInTheDocument()
+  })
+
+  it('/projects displays an empty state when the user has no projects', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(jsonResponse([]))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects')
+
+    expect(await screen.findByRole('heading', { name: /no projects yet/i }))
+      .toBeInTheDocument()
+    expect(screen.getByText(/projects you own or belong to will appear here/i))
+      .toBeInTheDocument()
+  })
+
+  it('/projects displays readable API errors and retries loading', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { error: 'Project service unavailable.' },
+          { status: 503, statusText: 'Service Unavailable' },
+        ),
+      )
+      .mockResolvedValueOnce(projectsResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /project service unavailable/i,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: /try again/i }))
+
+    expect(await screen.findByRole('heading', { name: /launch roadmap/i }))
+      .toBeInTheDocument()
+  })
+
+  it('/projects navigates to project details', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectsResponse())
+      .mockResolvedValueOnce(projectDetailsResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects')
+
+    const detailsLinks = await screen.findAllByRole('link', { name: /view details/i })
+    fireEvent.click(detailsLinks[0])
+
+    expect(await screen.findByRole('heading', { name: /launch roadmap/i }))
+      .toBeInTheDocument()
+    expect(screen.getByText(/start date/i)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /back to projects/i })).toHaveAttribute(
+      'href',
+      '/projects',
+    )
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111',
+      expect.objectContaining({ method: 'GET' }),
+    )
   })
 
   it('/profile loads profile details into editable fields', async () => {

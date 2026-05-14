@@ -41,7 +41,7 @@ export function AuthenticatedLayout() {
 
         <nav className="nav-links" aria-label="Primary navigation">
           <NavLink to="/profile">Profile</NavLink>
-          <span aria-disabled="true">Projects</span>
+          <NavLink to="/projects">Projects</NavLink>
           <span aria-disabled="true">Boards</span>
         </nav>
 
