@@ -42,13 +42,30 @@ namespace KanbanCore.Application.Features.Admin.Projects.GetMembers
             if (!projectStatus.IsActive)
                 throw new ConflictException("Project is inactive.");
 
-            return await _projectMemberRepository.GetProjectMembersAsync(
+            var members = await _projectMemberRepository.GetProjectMembersAsync(
                 projectId,
                 paginationRequest.Page,
                 paginationRequest.PageSize,
                 includeInactive: isAdmin,
                 ct
             );
+
+            var items = members.Items
+                .Select(member => new ProjectMemberDto(
+                    member.UserId,
+                    member.DisplayName,
+                    member.UserName,
+                    member.Email,
+                    member.JoinedAt,
+                    member.IsActive))
+                .ToList();
+
+            return new PagedResponse<ProjectMemberDto>(
+                items,
+                members.Page,
+                members.PageSize,
+                members.TotalCount,
+                members.TotalPages);
         }
     }
 }

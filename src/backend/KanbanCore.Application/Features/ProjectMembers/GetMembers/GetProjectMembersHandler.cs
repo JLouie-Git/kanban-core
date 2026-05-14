@@ -41,13 +41,30 @@ namespace KanbanCore.Application.Features.ProjectMembers.GetMembers
 
             var isOwner = await _projectRepository.IsProjectOwnerAsync(projectId, requestor, ct);
 
-            return await _projectMemberRepository.GetProjectMembersAsync(
+            var members = await _projectMemberRepository.GetProjectMembersAsync(
                 projectId,
                 pagination.Page,
                 pagination.PageSize,
                 includeInactive: isOwner,
                 ct
             );
+
+            var items = members.Items
+                .Select(member => new ProjectMemberDto(
+                    member.UserId,
+                    member.DisplayName,
+                    member.UserName,
+                    member.Email,
+                    member.JoinedAt,
+                    member.IsActive))
+                .ToList();
+
+            return new PagedResponse<ProjectMemberDto>(
+                items,
+                members.Page,
+                members.PageSize,
+                members.TotalCount,
+                members.TotalPages);
         }
     }
 }

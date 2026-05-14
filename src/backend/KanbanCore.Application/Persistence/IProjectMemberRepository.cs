@@ -6,7 +6,7 @@ namespace KanbanCore.Application.Persistence
 {
     public interface IProjectMemberRepository
     {
-        Task<PagedResponse<ProjectMemberDto>> GetProjectMembersAsync(
+        Task<PagedResponse<ProjectMemberReadModel>> GetProjectMembersAsync(
             Guid projectId,
             int page,
             int pageSize,

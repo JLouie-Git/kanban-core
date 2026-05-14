@@ -28,10 +28,20 @@ namespace KanbanCore.Tests.Api
         {
             var projectId = Guid.NewGuid();
             var pagination = new PaginationRequest(1, 10);
+            var joinedAt = DateTime.UtcNow;
+            var repositoryResponse = new PagedResponse<ProjectMemberReadModel>(
+                new List<ProjectMemberReadModel>
+                {
+                    new(MemberId, "Member User", "member", "member@test.com", joinedAt, true)
+                },
+                1,
+                10,
+                1,
+                1);
             var response = new PagedResponse<ProjectMemberDto>(
                 new List<ProjectMemberDto>
                 {
-                    new(MemberId, "Member User", "member", "member@test.com", DateTime.UtcNow, true)
+                    new(MemberId, "Member User", "member", "member@test.com", joinedAt, true)
                 },
                 1,
                 10,
@@ -50,7 +60,7 @@ namespace KanbanCore.Tests.Api
             projectRepository.Setup(x => x.GetProjectStatusAsync(projectId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync((true, true));
             projectMemberRepository.Setup(x => x.GetProjectMembersAsync(projectId, 1, 10, false, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(response);
+                .ReturnsAsync(repositoryResponse);
 
             var handler = new GetProjectMembersHandler(
                 projectMemberRepository.Object,
@@ -62,7 +72,7 @@ namespace KanbanCore.Tests.Api
             var result = await controller.GetMembers(projectId, handler, pagination, CancellationToken.None);
 
             var okResult = result.Result.Should().BeOfType<OkObjectResult>().Subject;
-            okResult.Value.Should().Be(response);
+            okResult.Value.Should().BeEquivalentTo(response);
         }
 
         [Fact]
