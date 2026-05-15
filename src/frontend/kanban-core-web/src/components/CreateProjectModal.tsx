@@ -49,7 +49,7 @@ function toUtcIsoDate(value: string) {
 
   const [year, month, day] = value.split('-').map(Number)
 
-  return new Date(year, month - 1, day).toISOString()
+  return new Date(Date.UTC(year, month - 1, day)).toISOString()
 }
 
 function toReadableCreateProjectError(error: unknown) {
