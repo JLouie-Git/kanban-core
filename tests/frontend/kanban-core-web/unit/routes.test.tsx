@@ -405,8 +405,8 @@ describe('KanbanCore routing', () => {
         body: JSON.stringify({
           name: 'Website Refresh',
           description: 'Replace the marketing site.',
-          startDate: '2026-05-15T00:00:00.000Z',
-          endDate: '2026-05-29T00:00:00.000Z',
+          startDate: new Date(2026, 4, 15).toISOString(),
+          endDate: new Date(2026, 4, 29).toISOString(),
         }),
         method: 'POST',
       }),

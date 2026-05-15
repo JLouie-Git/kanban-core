@@ -43,7 +43,13 @@ function getValidationErrors(
 }
 
 function toUtcIsoDate(value: string) {
-  return value ? `${value}T00:00:00.000Z` : null
+  if (!value) {
+    return null
+  }
+
+  const [year, month, day] = value.split('-').map(Number)
+
+  return new Date(year, month - 1, day).toISOString()
 }
 
 function toReadableCreateProjectError(error: unknown) {
