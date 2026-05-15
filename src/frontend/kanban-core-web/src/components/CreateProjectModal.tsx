@@ -70,6 +70,10 @@ export function CreateProjectModal({ onClose }: CreateProjectModalProps) {
   const hasDraftInput = Boolean(name.trim() || description.trim() || startDate || endDate)
 
   function handleCloseRequested() {
+    if (isSubmitting) {
+      return
+    }
+
     if (hasDraftInput) {
       setIsDiscardPromptOpen(true)
       return
@@ -124,6 +128,7 @@ export function CreateProjectModal({ onClose }: CreateProjectModalProps) {
             type="button"
             className="modal-close-button"
             aria-label="Close create project"
+            disabled={isSubmitting}
             onClick={handleCloseRequested}
           >
             <span aria-hidden="true">x</span>
@@ -245,7 +250,12 @@ export function CreateProjectModal({ onClose }: CreateProjectModalProps) {
             <button type="submit" disabled={isSubmitting}>
               {isSubmitting ? 'Creating project...' : 'Create project'}
             </button>
-            <button type="button" className="danger-button" onClick={onClose}>
+            <button
+              type="button"
+              className="danger-button"
+              disabled={isSubmitting}
+              onClick={onClose}
+            >
               Cancel
             </button>
           </div>
@@ -269,11 +279,17 @@ export function CreateProjectModal({ onClose }: CreateProjectModalProps) {
             <button
               type="button"
               className="primary-action-button"
+              disabled={isSubmitting}
               onClick={() => setIsDiscardPromptOpen(false)}
             >
               Keep editing
             </button>
-            <button type="button" className="danger-button" onClick={onClose}>
+            <button
+              type="button"
+              className="danger-button"
+              disabled={isSubmitting}
+              onClick={onClose}
+            >
               Discard
             </button>
           </div>

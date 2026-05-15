@@ -949,6 +949,13 @@ h1 {
   background: var(--panel-bg);
 }
 
+.modal-close-button:disabled,
+.danger-button:disabled,
+.primary-action-button:disabled {
+  cursor: wait;
+  opacity: 0.72;
+}
+
 .project-form {
   max-width: none;
 }

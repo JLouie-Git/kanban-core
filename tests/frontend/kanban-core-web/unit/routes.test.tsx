@@ -412,6 +412,65 @@ describe('KanbanCore routing', () => {
     )
   })
 
+  it('/projects prevents closing the create modal while submission is pending', async () => {
+    let resolveCreate!: (response: Response) => void
+    const createPromise = new Promise<Response>((resolve) => {
+      resolveCreate = resolve
+    })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectsResponse())
+      .mockReturnValueOnce(createPromise)
+      .mockResolvedValueOnce(projectDetailsResponse({
+        name: 'Website Refresh',
+        description: 'Replace the marketing site.',
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects')
+
+    fireEvent.click(await screen.findByRole('button', { name: /^create project$/i }))
+    const createDialog = screen.getByRole('dialog', { name: /create project/i })
+
+    fireEvent.change(screen.getByLabelText(/project name/i), {
+      target: { value: 'Website Refresh' },
+    })
+    fireEvent.change(screen.getByLabelText(/project description/i), {
+      target: { value: 'Replace the marketing site.' },
+    })
+    fireEvent.click(
+      within(createDialog).getByRole('button', { name: /^create project$/i }),
+    )
+
+    expect(screen.getByRole('button', { name: /close create project/i }))
+      .toBeDisabled()
+    expect(screen.getByRole('button', { name: /^cancel$/i }))
+      .toBeDisabled()
+
+    fireEvent.click(screen.getByRole('button', { name: /^cancel$/i }))
+
+    expect(screen.getByRole('dialog', { name: /create project/i }))
+      .toBeInTheDocument()
+
+    await act(async () => {
+      resolveCreate(jsonResponse({
+        id: '33333333-3333-3333-3333-333333333333',
+        name: 'Website Refresh',
+        description: 'Replace the marketing site.',
+      }))
+      await createPromise
+    })
+
+    expect(await screen.findByRole('heading', { name: /website refresh/i }))
+      .toBeInTheDocument()
+  })
+
   it('/projects displays duplicate-name conflicts returned by the API in the create modal', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
