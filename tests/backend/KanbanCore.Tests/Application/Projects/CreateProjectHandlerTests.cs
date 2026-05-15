@@ -50,6 +50,34 @@ namespace KanbanCore.Tests.Application.Projects
         }
 
         [Fact]
+        public async Task HandleAsync_ShouldCreateProject_WithOptionalUtcDates()
+        {
+            var startDate = new DateTime(2026, 5, 15, 0, 0, 0, DateTimeKind.Utc);
+            var endDate = startDate.AddDays(14);
+
+            _repository.Setup(x => x.ProjectNameExistsForOwnerAsync(_userId, _projectName, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(false);
+            _repository.Setup(x => x.AddAsync(It.IsAny<Project>(), It.IsAny<CancellationToken>()))
+                .Returns(Task.CompletedTask);
+            _repository.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()))
+                .Returns(Task.CompletedTask);
+
+            var request = new CreateProjectRequest(
+                _projectName,
+                _projectDescription,
+                startDate,
+                endDate);
+
+            await _handler.HandleAsync(request, CancellationToken.None);
+
+            _repository.Verify(x => x.AddAsync(
+                It.Is<Project>(project =>
+                    project.StartDate == startDate &&
+                    project.EndDate == endDate),
+                It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Fact]
         public async Task HandleAsync_ShouldThrow_WhenProjectNameIsBlank()
         {
             var request = new CreateProjectRequest("   ", _projectDescription);
@@ -81,6 +109,21 @@ namespace KanbanCore.Tests.Application.Projects
 
             _repository.Verify(x => x.AddAsync(It.IsAny<Project>(), It.IsAny<CancellationToken>()), Times.Never);
             _repository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task HandleAsync_ShouldThrow_WhenStartDateIsNotUtc()
+        {
+            var request = new CreateProjectRequest(
+                _projectName,
+                _projectDescription,
+                DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Local),
+                null);
+
+            Func<Task> act = () => _handler.HandleAsync(request, CancellationToken.None);
+
+            await act.Should().ThrowAsync<ArgumentException>()
+                .WithMessage("*StartDate must be UTC*");
         }
 
         [Fact]

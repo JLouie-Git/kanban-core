@@ -12,7 +12,11 @@ function toReadableProjectDetailsError(error: unknown) {
   return 'Unable to reach KanbanCore. Please try again.'
 }
 
-function formatDate(value: string | null | undefined) {
+function formatScheduleDate(value: string | null | undefined) {
+  return value ? new Date(value).toLocaleDateString(undefined, { timeZone: 'UTC' }) : 'Not set'
+}
+
+function formatTimestampDate(value: string | null | undefined) {
   return value ? new Date(value).toLocaleDateString() : 'Not set'
 }
 
@@ -106,15 +110,15 @@ export function ProjectDetailsPage() {
             </div>
             <div>
               <dt>Start date</dt>
-              <dd>{formatDate(project.startDate)}</dd>
+              <dd>{formatScheduleDate(project.startDate)}</dd>
             </div>
             <div>
               <dt>End date</dt>
-              <dd>{formatDate(project.endDate)}</dd>
+              <dd>{formatScheduleDate(project.endDate)}</dd>
             </div>
             <div>
               <dt>Last updated</dt>
-              <dd>{formatDate(project.updatedAt)}</dd>
+              <dd>{formatTimestampDate(project.updatedAt)}</dd>
             </div>
           </dl>
 

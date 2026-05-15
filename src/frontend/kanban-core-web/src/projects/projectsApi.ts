@@ -27,6 +27,19 @@ export type ProjectPage = {
   totalPages: number
 }
 
+export type CreateProjectRequest = {
+  name: string
+  description: string
+  startDate: string | null
+  endDate: string | null
+}
+
+export type CreateProjectResponse = {
+  id: string
+  name: string
+  description: string
+}
+
 type PagedProjectResponse = {
   items?: ProjectOverview[]
   page?: number
@@ -81,4 +94,8 @@ export async function getMyProjects(page = 1, pageSize = 20) {
 
 export async function getProjectDetails(projectId: string) {
   return apiClient.get<ProjectDetails>(`/projects/${projectId}`)
+}
+
+export async function createProject(request: CreateProjectRequest) {
+  return apiClient.post<CreateProjectResponse>('/projects', request)
 }

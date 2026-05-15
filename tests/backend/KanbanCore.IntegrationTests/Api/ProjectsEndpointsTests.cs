@@ -29,11 +29,16 @@ namespace KanbanCore.IntegrationTests.Api
 
             var user = await RegisterAsync(client);
             Authenticate(client, user.Token);
+            var baseDate = DateTime.UtcNow.Date;
 
             var project = await PostJsonAsync<CreateProjectResponse>(
                 client,
                 "/api/projects",
-                new CreateProjectRequest("Core Project", "Project from endpoint test"));
+                new CreateProjectRequest(
+                    "Core Project",
+                    "Project from endpoint test",
+                    baseDate,
+                    baseDate.AddDays(7)));
 
             var projects = await client.GetFromJsonAsync<PagedResponse<GetMyProjectResponse>>("/api/projects?page=1&pageSize=5");
             projects.Should().NotBeNull();
@@ -45,14 +50,16 @@ namespace KanbanCore.IntegrationTests.Api
             var details = await client.GetFromJsonAsync<GetProjectDetailsResponse>($"/api/projects/{project.Id}");
             details.Should().NotBeNull();
             details!.Name.Should().Be("Core Project");
+            details.StartDate.Should().Be(baseDate);
+            details.EndDate.Should().Be(baseDate.AddDays(7));
 
             var update = await client.PutAsJsonAsync(
                 $"/api/projects/{project.Id}",
                 new UpdateProjectRequest(
                     "Updated Core Project",
                     "Updated description",
-                    DateTime.UtcNow.Date,
-                    DateTime.UtcNow.Date.AddDays(7),
+                    baseDate,
+                    baseDate.AddDays(7),
                     details.Version));
 
             update.StatusCode.Should().Be(HttpStatusCode.NoContent);

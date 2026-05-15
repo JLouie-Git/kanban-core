@@ -33,7 +33,12 @@ namespace KanbanCore.Application.Features.Projects.Create
             if (exists)
                 throw new ConflictException("Project name already exists.");
 
-            var project = new Project(name, description, ownerId);
+            var project = new Project(
+                name,
+                description,
+                ownerId,
+                request.StartDate,
+                request.EndDate);
 
             await _repository.AddAsync(project, ct);
             await _repository.SaveChangesAsync(ct);

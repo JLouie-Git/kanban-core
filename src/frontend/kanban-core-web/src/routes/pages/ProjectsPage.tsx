@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../../auth/useAuth'
+import { CreateProjectModal } from '../../components/CreateProjectModal'
 import { EmptyState, ErrorState, LoadingState } from '../../components/StateComponents'
 import { ApiError } from '../../lib/api'
 import {
@@ -33,8 +34,12 @@ function getPaginationLabel(projectsPage: ProjectPage) {
   return `Page ${projectsPage.pageNumber} of ${projectsPage.totalPages} - ${projectsPage.totalCount} project${projectsPage.totalCount === 1 ? '' : 's'}`
 }
 
-function formatProjectDate(value: string | null | undefined) {
+function formatProjectTimestamp(value: string | null | undefined) {
   return value ? new Date(value).toLocaleString() : 'Not set'
+}
+
+function formatProjectScheduleDate(value: string | null | undefined) {
+  return value ? new Date(value).toLocaleDateString(undefined, { timeZone: 'UTC' }) : 'Not set'
 }
 
 export function ProjectsPage() {
@@ -48,6 +53,7 @@ export function ProjectsPage() {
   const [loadingProjectDetailsId, setLoadingProjectDetailsId] = useState<string | null>(null)
   const [loadError, setLoadError] = useState('')
   const [isLoading, setIsLoading] = useState(Boolean(session))
+  const [isCreateProjectOpen, setIsCreateProjectOpen] = useState(false)
   const requestVersion = useRef(0)
 
   const loadProjects = useCallback(async () => {
@@ -166,11 +172,21 @@ export function ProjectsPage() {
           </p>
         </div>
 
-        {projectsPage ? (
-          <p className="projects-pagination-summary" aria-live="polite">
-            {getPaginationLabel(projectsPage)}
-          </p>
-        ) : null}
+        <div className="projects-header-actions">
+          <button
+            type="button"
+            className="primary-action-button"
+            onClick={() => setIsCreateProjectOpen(true)}
+          >
+            Create project
+          </button>
+
+          {projectsPage ? (
+            <p className="projects-pagination-summary" aria-live="polite">
+              {getPaginationLabel(projectsPage)}
+            </p>
+          ) : null}
+        </div>
       </div>
 
       {isLoading ? (
@@ -264,24 +280,24 @@ export function ProjectsPage() {
                           <dl>
                             <div>
                               <dt>Start date</dt>
-                              <dd>{formatProjectDate(projectDetails.startDate)}</dd>
+                              <dd>{formatProjectScheduleDate(projectDetails.startDate)}</dd>
                             </div>
                             <div>
                               <dt>End date</dt>
-                              <dd>{formatProjectDate(projectDetails.endDate)}</dd>
+                              <dd>{formatProjectScheduleDate(projectDetails.endDate)}</dd>
                             </div>
                             <div>
                               <dt>Created at</dt>
-                              <dd>{formatProjectDate(projectDetails.createdAt)}</dd>
+                              <dd>{formatProjectTimestamp(projectDetails.createdAt)}</dd>
                             </div>
                             <div>
                               <dt>Updated at</dt>
-                              <dd>{formatProjectDate(projectDetails.updatedAt)}</dd>
+                              <dd>{formatProjectTimestamp(projectDetails.updatedAt)}</dd>
                             </div>
                             {projectDetails.deactivatedAt ? (
                               <div>
                                 <dt>Deactivated at</dt>
-                                <dd>{formatProjectDate(projectDetails.deactivatedAt)}</dd>
+                                <dd>{formatProjectTimestamp(projectDetails.deactivatedAt)}</dd>
                               </div>
                             ) : null}
                           </dl>
@@ -336,6 +352,10 @@ export function ProjectsPage() {
             Next
           </button>
         </nav>
+      ) : null}
+
+      {isCreateProjectOpen ? (
+        <CreateProjectModal onClose={() => setIsCreateProjectOpen(false)} />
       ) : null}
     </section>
   )

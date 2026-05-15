@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, useNavigate } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthProvider } from '@app/auth/AuthContext'
@@ -247,6 +247,306 @@ describe('KanbanCore routing', () => {
     expect(fetcher).toHaveBeenCalledWith(
       'https://localhost:7195/api/projects?page=1&pageSize=20',
       expect.objectContaining({ method: 'GET' }),
+    )
+  })
+
+  it('/projects validates required project fields in the create modal before submitting', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectsResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects')
+
+    fireEvent.click(await screen.findByRole('button', { name: /^create project$/i }))
+    const createDialog = screen.getByRole('dialog', { name: /create project/i })
+
+    fireEvent.click(
+      within(createDialog).getByRole('button', { name: /^create project$/i }),
+    )
+
+    expect(screen.getByText(/project name is required/i)).toBeInTheDocument()
+    expect(screen.getByText(/project description is required/i)).toBeInTheDocument()
+    expect(fetcher).toHaveBeenCalledTimes(3)
+  })
+
+  it('/projects validates create-project date ranges before submitting', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectsResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects')
+
+    fireEvent.click(await screen.findByRole('button', { name: /^create project$/i }))
+    const createDialog = screen.getByRole('dialog', { name: /create project/i })
+
+    fireEvent.change(screen.getByLabelText(/project name/i), {
+      target: { value: 'Website Refresh' },
+    })
+    fireEvent.change(screen.getByLabelText(/project description/i), {
+      target: { value: 'Replace the marketing site.' },
+    })
+    fireEvent.change(screen.getByLabelText(/end date/i), {
+      target: { value: '2026-05-10' },
+    })
+    fireEvent.click(
+      within(createDialog).getByRole('button', { name: /^create project$/i }),
+    )
+
+    expect(screen.getByText(/start date is required/i)).toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText(/start date/i), {
+      target: { value: '2026-05-15' },
+    })
+    fireEvent.click(
+      within(createDialog).getByRole('button', { name: /^create project$/i }),
+    )
+
+    expect(screen.getByText(/end date cannot be earlier/i)).toBeInTheDocument()
+    expect(fetcher).not.toHaveBeenCalledWith(
+      'https://localhost:7195/api/projects',
+      expect.objectContaining({ method: 'POST' }),
+    )
+  })
+
+  it('/projects asks for confirmation when canceling a drafted project', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectsResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects')
+
+    fireEvent.click(await screen.findByRole('button', { name: /^create project$/i }))
+    fireEvent.change(screen.getByLabelText(/project name/i), {
+      target: { value: 'Website Refresh' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /^cancel$/i }))
+
+    expect(screen.getByRole('alertdialog', { name: /discard changes/i }))
+      .toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: /create project/i }))
+      .toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /keep editing/i }))
+
+    expect(screen.queryByRole('alertdialog', { name: /discard changes/i }))
+      .not.toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: /create project/i }))
+      .toBeInTheDocument()
+  })
+
+  it('/projects submits a project from the create modal and redirects to its details page', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectsResponse())
+      .mockResolvedValueOnce(jsonResponse({
+        id: '33333333-3333-3333-3333-333333333333',
+        name: 'Website Refresh',
+        description: 'Replace the marketing site.',
+      }))
+      .mockResolvedValueOnce(projectDetailsResponse({
+        name: 'Website Refresh',
+        description: 'Replace the marketing site.',
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects')
+
+    fireEvent.click(await screen.findByRole('button', { name: /^create project$/i }))
+    const createDialog = screen.getByRole('dialog', { name: /create project/i })
+
+    fireEvent.change(await screen.findByLabelText(/project name/i), {
+      target: { value: '  Website Refresh  ' },
+    })
+    fireEvent.change(screen.getByLabelText(/project description/i), {
+      target: { value: '  Replace the marketing site.  ' },
+    })
+    fireEvent.change(screen.getByLabelText(/start date/i), {
+      target: { value: '2026-05-15' },
+    })
+    fireEvent.change(screen.getByLabelText(/end date/i), {
+      target: { value: '2026-05-29' },
+    })
+    fireEvent.click(
+      within(createDialog).getByRole('button', { name: /^create project$/i }),
+    )
+
+    expect(await screen.findByRole('heading', { name: /website refresh/i }))
+      .toBeInTheDocument()
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/api/projects',
+      expect.objectContaining({
+        body: JSON.stringify({
+          name: 'Website Refresh',
+          description: 'Replace the marketing site.',
+          startDate: new Date(Date.UTC(2026, 4, 15)).toISOString(),
+          endDate: new Date(Date.UTC(2026, 4, 29)).toISOString(),
+        }),
+        method: 'POST',
+      }),
+    )
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/api/projects/33333333-3333-3333-3333-333333333333',
+      expect.objectContaining({ method: 'GET' }),
+    )
+  })
+
+  it('/projects prevents closing the create modal while submission is pending', async () => {
+    let resolveCreate!: (response: Response) => void
+    const createPromise = new Promise<Response>((resolve) => {
+      resolveCreate = resolve
+    })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectsResponse())
+      .mockReturnValueOnce(createPromise)
+      .mockResolvedValueOnce(projectDetailsResponse({
+        name: 'Website Refresh',
+        description: 'Replace the marketing site.',
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects')
+
+    fireEvent.click(await screen.findByRole('button', { name: /^create project$/i }))
+    const createDialog = screen.getByRole('dialog', { name: /create project/i })
+
+    fireEvent.change(screen.getByLabelText(/project name/i), {
+      target: { value: 'Website Refresh' },
+    })
+    fireEvent.change(screen.getByLabelText(/project description/i), {
+      target: { value: 'Replace the marketing site.' },
+    })
+    fireEvent.click(
+      within(createDialog).getByRole('button', { name: /^create project$/i }),
+    )
+
+    expect(screen.getByRole('button', { name: /^cancel$/i }))
+      .toBeDisabled()
+
+    fireEvent.click(screen.getByRole('button', { name: /^cancel$/i }))
+
+    expect(screen.getByRole('dialog', { name: /create project/i }))
+      .toBeInTheDocument()
+
+    await act(async () => {
+      resolveCreate(jsonResponse({
+        id: '33333333-3333-3333-3333-333333333333',
+        name: 'Website Refresh',
+        description: 'Replace the marketing site.',
+      }))
+      await createPromise
+    })
+
+    expect(await screen.findByRole('heading', { name: /website refresh/i }))
+      .toBeInTheDocument()
+  })
+
+  it('/projects displays duplicate-name conflicts returned by the API in the create modal', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectsResponse())
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { error: 'Project name already exists.' },
+          { status: 409, statusText: 'Conflict' },
+        ),
+      )
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects')
+
+    fireEvent.click(await screen.findByRole('button', { name: /^create project$/i }))
+    const createDialog = screen.getByRole('dialog', { name: /create project/i })
+
+    fireEvent.change(await screen.findByLabelText(/project name/i), {
+      target: { value: 'Website Refresh' },
+    })
+    fireEvent.change(screen.getByLabelText(/project description/i), {
+      target: { value: 'Replace the marketing site.' },
+    })
+    fireEvent.click(
+      within(createDialog).getByRole('button', { name: /^create project$/i }),
+    )
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /project name already exists/i,
+    )
+  })
+
+  it('/projects displays readable API validation errors in the create modal', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectsResponse())
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { error: 'Project description is required.' },
+          { status: 400, statusText: 'Bad Request' },
+        ),
+      )
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects')
+
+    fireEvent.click(await screen.findByRole('button', { name: /^create project$/i }))
+    const createDialog = screen.getByRole('dialog', { name: /create project/i })
+
+    fireEvent.change(await screen.findByLabelText(/project name/i), {
+      target: { value: 'Website Refresh' },
+    })
+    fireEvent.change(screen.getByLabelText(/project description/i), {
+      target: { value: 'Replace the marketing site.' },
+    })
+    fireEvent.click(
+      within(createDialog).getByRole('button', { name: /^create project$/i }),
+    )
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /project description is required/i,
     )
   })
 
