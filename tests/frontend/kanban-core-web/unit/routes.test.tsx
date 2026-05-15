@@ -350,6 +350,32 @@ describe('KanbanCore routing', () => {
       .toBeInTheDocument()
   })
 
+  it('/projects asks for confirmation when canceling a drafted project', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectsResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects')
+
+    fireEvent.click(await screen.findByRole('button', { name: /^create project$/i }))
+    fireEvent.change(screen.getByLabelText(/project name/i), {
+      target: { value: 'Website Refresh' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /^cancel$/i }))
+
+    expect(screen.getByRole('alertdialog', { name: /discard changes/i }))
+      .toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: /create project/i }))
+      .toBeInTheDocument()
+  })
+
   it('/projects submits a project from the create modal and redirects to its details page', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
