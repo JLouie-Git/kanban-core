@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../../auth/useAuth'
+import { CreateProjectModal } from '../../components/CreateProjectModal'
 import { EmptyState, ErrorState, LoadingState } from '../../components/StateComponents'
 import { ApiError } from '../../lib/api'
 import {
@@ -48,6 +49,7 @@ export function ProjectsPage() {
   const [loadingProjectDetailsId, setLoadingProjectDetailsId] = useState<string | null>(null)
   const [loadError, setLoadError] = useState('')
   const [isLoading, setIsLoading] = useState(Boolean(session))
+  const [isCreateProjectOpen, setIsCreateProjectOpen] = useState(false)
   const requestVersion = useRef(0)
 
   const loadProjects = useCallback(async () => {
@@ -166,11 +168,21 @@ export function ProjectsPage() {
           </p>
         </div>
 
-        {projectsPage ? (
-          <p className="projects-pagination-summary" aria-live="polite">
-            {getPaginationLabel(projectsPage)}
-          </p>
-        ) : null}
+        <div className="projects-header-actions">
+          <button
+            type="button"
+            className="primary-action-button"
+            onClick={() => setIsCreateProjectOpen(true)}
+          >
+            Create project
+          </button>
+
+          {projectsPage ? (
+            <p className="projects-pagination-summary" aria-live="polite">
+              {getPaginationLabel(projectsPage)}
+            </p>
+          ) : null}
+        </div>
       </div>
 
       {isLoading ? (
@@ -336,6 +348,10 @@ export function ProjectsPage() {
             Next
           </button>
         </nav>
+      ) : null}
+
+      {isCreateProjectOpen ? (
+        <CreateProjectModal onClose={() => setIsCreateProjectOpen(false)} />
       ) : null}
     </section>
   )
