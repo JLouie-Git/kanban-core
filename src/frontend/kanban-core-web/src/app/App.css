@@ -311,6 +311,7 @@ h1 {
 
 .login-form button,
 .primary-action-button,
+.danger-button,
 .button-link {
   display: inline-flex;
   min-height: 44px;
@@ -333,6 +334,7 @@ h1 {
 
 .login-form button:hover,
 .primary-action-button:hover,
+.danger-button:hover,
 .button-link:hover {
   background: var(--button-bg-hover);
 }
@@ -444,6 +446,18 @@ h1 {
 .secondary-button:hover {
   color: var(--heading);
   background: var(--panel-bg);
+}
+
+.danger-button,
+.login-form .danger-button {
+  border-color: #d96c75;
+  color: var(--button-text);
+  background: #b84855;
+}
+
+.danger-button:hover,
+.login-form .danger-button:hover {
+  background: #983845;
 }
 
 .projects-pagination-summary {
@@ -939,6 +953,24 @@ h1 {
   max-width: none;
 }
 
+.project-date-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.project-date-field {
+  align-content: start;
+}
+
+.project-date-error {
+  min-height: 2.4em;
+}
+
+.project-date-error:empty {
+  visibility: hidden;
+}
+
 .modal-actions {
   display: flex;
   gap: 10px;
@@ -1038,6 +1070,10 @@ h1 {
   }
 
   .project-inline-details dl {
+    grid-template-columns: 1fr;
+  }
+
+  .project-date-fields {
     grid-template-columns: 1fr;
   }
 

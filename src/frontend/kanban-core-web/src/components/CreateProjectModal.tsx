@@ -6,6 +6,8 @@ import { createProject } from '../projects/projectsApi'
 type CreateProjectErrors = {
   name?: string
   description?: string
+  startDate?: string
+  endDate?: string
   form?: string
 }
 
@@ -13,7 +15,12 @@ type CreateProjectModalProps = {
   onClose: () => void
 }
 
-function getValidationErrors(name: string, description: string): CreateProjectErrors {
+function getValidationErrors(
+  name: string,
+  description: string,
+  startDate: string,
+  endDate: string,
+): CreateProjectErrors {
   const errors: CreateProjectErrors = {}
 
   if (!name.trim()) {
@@ -24,7 +31,19 @@ function getValidationErrors(name: string, description: string): CreateProjectEr
     errors.description = 'Project description is required.'
   }
 
+  if (!startDate && endDate) {
+    errors.startDate = 'Start date is required when an end date is set.'
+  }
+
+  if (startDate && endDate && endDate < startDate) {
+    errors.endDate = 'End date cannot be earlier than start date.'
+  }
+
   return errors
+}
+
+function toUtcIsoDate(value: string) {
+  return value ? `${value}T00:00:00.000Z` : null
 }
 
 function toReadableCreateProjectError(error: unknown) {
@@ -43,10 +62,12 @@ export function CreateProjectModal({ onClose }: CreateProjectModalProps) {
   const navigate = useNavigate()
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
+  const [startDate, setStartDate] = useState('')
+  const [endDate, setEndDate] = useState('')
   const [errors, setErrors] = useState<CreateProjectErrors>({})
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [isDiscardPromptOpen, setIsDiscardPromptOpen] = useState(false)
-  const hasDraftInput = Boolean(name.trim() || description.trim())
+  const hasDraftInput = Boolean(name.trim() || description.trim() || startDate || endDate)
 
   function handleCloseRequested() {
     if (hasDraftInput) {
@@ -60,7 +81,7 @@ export function CreateProjectModal({ onClose }: CreateProjectModalProps) {
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
 
-    const validationErrors = getValidationErrors(name, description)
+    const validationErrors = getValidationErrors(name, description, startDate, endDate)
 
     if (Object.keys(validationErrors).length > 0) {
       setErrors(validationErrors)
@@ -74,6 +95,8 @@ export function CreateProjectModal({ onClose }: CreateProjectModalProps) {
       const project = await createProject({
         name: name.trim(),
         description: description.trim(),
+        startDate: toUtcIsoDate(startDate),
+        endDate: toUtcIsoDate(endDate),
       })
 
       navigate(`/projects/${project.id}`, { replace: true })
@@ -160,11 +183,69 @@ export function CreateProjectModal({ onClose }: CreateProjectModalProps) {
             ) : null}
           </div>
 
+          <div className="project-date-fields">
+            <div className="form-field project-date-field">
+              <label htmlFor="project-start-date">Start date</label>
+              <input
+                id="project-start-date"
+                type="date"
+                name="startDate"
+                value={startDate}
+                aria-invalid={Boolean(errors.startDate)}
+                aria-describedby={
+                  errors.startDate ? 'project-start-date-error' : undefined
+                }
+                onChange={(event) => {
+                  setStartDate(event.target.value)
+                  setErrors(currentErrors => ({
+                    ...currentErrors,
+                    startDate: undefined,
+                    endDate: undefined,
+                  }))
+                }}
+              />
+              <p
+                id="project-start-date-error"
+                className="field-error project-date-error"
+              >
+                {errors.startDate}
+              </p>
+            </div>
+
+            <div className="form-field project-date-field">
+              <label htmlFor="project-end-date">End date</label>
+              <input
+                id="project-end-date"
+                type="date"
+                name="endDate"
+                value={endDate}
+                aria-invalid={Boolean(errors.endDate)}
+                aria-describedby={
+                  errors.endDate ? 'project-end-date-error' : undefined
+                }
+                onChange={(event) => {
+                  setEndDate(event.target.value)
+                  setErrors(currentErrors => ({
+                    ...currentErrors,
+                    startDate: undefined,
+                    endDate: undefined,
+                  }))
+                }}
+              />
+              <p
+                id="project-end-date-error"
+                className="field-error project-date-error"
+              >
+                {errors.endDate}
+              </p>
+            </div>
+          </div>
+
           <div className="form-actions">
             <button type="submit" disabled={isSubmitting}>
               {isSubmitting ? 'Creating project...' : 'Create project'}
             </button>
-            <button type="button" className="secondary-button" onClick={onClose}>
+            <button type="button" className="danger-button" onClick={onClose}>
               Cancel
             </button>
           </div>
@@ -182,18 +263,18 @@ export function CreateProjectModal({ onClose }: CreateProjectModalProps) {
           <p className="eyebrow">Unsaved project</p>
           <h2 id="discard-project-title">Discard changes?</h2>
           <p id="discard-project-message">
-            The project name or description has not been saved yet.
+            The project details have not been saved yet.
           </p>
           <div className="modal-actions">
-            <button type="button" className="primary-action-button" onClick={onClose}>
-              Discard
-            </button>
             <button
               type="button"
-              className="secondary-button"
+              className="primary-action-button"
               onClick={() => setIsDiscardPromptOpen(false)}
             >
               Keep editing
+            </button>
+            <button type="button" className="danger-button" onClick={onClose}>
+              Discard
             </button>
           </div>
         </section>

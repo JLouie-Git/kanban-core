@@ -30,6 +30,8 @@ export type ProjectPage = {
 export type CreateProjectRequest = {
   name: string
   description: string
+  startDate: string | null
+  endDate: string | null
 }
 
 export type CreateProjectResponse = {

@@ -276,6 +276,49 @@ describe('KanbanCore routing', () => {
     expect(fetcher).toHaveBeenCalledTimes(3)
   })
 
+  it('/projects validates create-project date ranges before submitting', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectsResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects')
+
+    fireEvent.click(await screen.findByRole('button', { name: /^create project$/i }))
+    const createDialog = screen.getByRole('dialog', { name: /create project/i })
+
+    fireEvent.change(screen.getByLabelText(/project name/i), {
+      target: { value: 'Website Refresh' },
+    })
+    fireEvent.change(screen.getByLabelText(/project description/i), {
+      target: { value: 'Replace the marketing site.' },
+    })
+    fireEvent.change(screen.getByLabelText(/end date/i), {
+      target: { value: '2026-05-10' },
+    })
+    fireEvent.click(
+      within(createDialog).getByRole('button', { name: /^create project$/i }),
+    )
+
+    expect(screen.getByText(/start date is required/i)).toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText(/start date/i), {
+      target: { value: '2026-05-15' },
+    })
+    fireEvent.click(
+      within(createDialog).getByRole('button', { name: /^create project$/i }),
+    )
+
+    expect(screen.getByText(/end date cannot be earlier/i)).toBeInTheDocument()
+    expect(fetcher).toHaveBeenCalledTimes(3)
+  })
+
   it('/projects asks for confirmation when closing a drafted project from the x button', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
@@ -339,6 +382,12 @@ describe('KanbanCore routing', () => {
     fireEvent.change(screen.getByLabelText(/project description/i), {
       target: { value: '  Replace the marketing site.  ' },
     })
+    fireEvent.change(screen.getByLabelText(/start date/i), {
+      target: { value: '2026-05-15' },
+    })
+    fireEvent.change(screen.getByLabelText(/end date/i), {
+      target: { value: '2026-05-29' },
+    })
     fireEvent.click(
       within(createDialog).getByRole('button', { name: /^create project$/i }),
     )
@@ -351,6 +400,8 @@ describe('KanbanCore routing', () => {
         body: JSON.stringify({
           name: 'Website Refresh',
           description: 'Replace the marketing site.',
+          startDate: '2026-05-15T00:00:00.000Z',
+          endDate: '2026-05-29T00:00:00.000Z',
         }),
         method: 'POST',
       }),
