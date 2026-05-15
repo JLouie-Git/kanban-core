@@ -124,15 +124,6 @@ export function CreateProjectModal({ onClose }: CreateProjectModalProps) {
             <p className="eyebrow">Workspace projects</p>
             <h2 id="create-project-title">Create project</h2>
           </div>
-          <button
-            type="button"
-            className="modal-close-button"
-            aria-label="Close create project"
-            disabled={isSubmitting}
-            onClick={handleCloseRequested}
-          >
-            <span aria-hidden="true">x</span>
-          </button>
         </div>
 
         <form className="login-form project-form" noValidate onSubmit={handleSubmit}>

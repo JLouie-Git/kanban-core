@@ -316,38 +316,10 @@ describe('KanbanCore routing', () => {
     )
 
     expect(screen.getByText(/end date cannot be earlier/i)).toBeInTheDocument()
-    expect(fetcher).toHaveBeenCalledTimes(3)
-  })
-
-  it('/projects asks for confirmation when closing a drafted project from the x button', async () => {
-    const fetcher = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(
-        jsonResponse({
-          token: 'refreshed-token',
-          expiresAt: '2099-01-01T00:00:00.000Z',
-        }),
-      )
-      .mockResolvedValueOnce(profileResponse())
-      .mockResolvedValueOnce(projectsResponse())
-    vi.stubGlobal('fetch', fetcher)
-
-    renderRoute('/projects')
-
-    fireEvent.click(await screen.findByRole('button', { name: /^create project$/i }))
-    fireEvent.change(screen.getByLabelText(/project name/i), {
-      target: { value: 'Website Refresh' },
-    })
-    fireEvent.click(screen.getByRole('button', { name: /close create project/i }))
-
-    expect(screen.getByRole('alertdialog', { name: /discard changes/i }))
-      .toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole('button', { name: /keep editing/i }))
-
-    expect(screen.queryByRole('alertdialog', { name: /discard changes/i }))
-      .not.toBeInTheDocument()
-    expect(screen.getByRole('dialog', { name: /create project/i }))
-      .toBeInTheDocument()
+    expect(fetcher).not.toHaveBeenCalledWith(
+      'https://localhost:7195/api/projects',
+      expect.objectContaining({ method: 'POST' }),
+    )
   })
 
   it('/projects asks for confirmation when canceling a drafted project', async () => {
@@ -372,6 +344,13 @@ describe('KanbanCore routing', () => {
 
     expect(screen.getByRole('alertdialog', { name: /discard changes/i }))
       .toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: /create project/i }))
+      .toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /keep editing/i }))
+
+    expect(screen.queryByRole('alertdialog', { name: /discard changes/i }))
+      .not.toBeInTheDocument()
     expect(screen.getByRole('dialog', { name: /create project/i }))
       .toBeInTheDocument()
   })
@@ -474,8 +453,6 @@ describe('KanbanCore routing', () => {
       within(createDialog).getByRole('button', { name: /^create project$/i }),
     )
 
-    expect(screen.getByRole('button', { name: /close create project/i }))
-      .toBeDisabled()
     expect(screen.getByRole('button', { name: /^cancel$/i }))
       .toBeDisabled()
 

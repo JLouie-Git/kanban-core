@@ -923,33 +923,6 @@ h1 {
   line-height: 1.15;
 }
 
-.modal-close-button {
-  display: inline-flex;
-  width: 36px;
-  height: 36px;
-  padding: 0;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--border-strong);
-  border-radius: 6px;
-  color: var(--text);
-  background: var(--panel-bg-soft);
-  line-height: 1;
-  font-weight: 800;
-  cursor: pointer;
-}
-
-.modal-close-button span {
-  display: block;
-  transform: translateY(-1px);
-}
-
-.modal-close-button:hover {
-  color: var(--heading);
-  background: var(--panel-bg);
-}
-
-.modal-close-button:disabled,
 .danger-button:disabled,
 .primary-action-button:disabled {
   cursor: wait;
