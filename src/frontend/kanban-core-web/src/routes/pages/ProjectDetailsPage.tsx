@@ -6,6 +6,14 @@ import { getProjectDetails, type ProjectDetails } from '../../projects/projectsA
 
 function toReadableProjectDetailsError(error: unknown) {
   if (error instanceof ApiError) {
+    if (error.status === 403) {
+      return 'You do not have permission to view this project.'
+    }
+
+    if (error.status === 404) {
+      return 'This project could not be loaded.'
+    }
+
     return error.message || 'Unable to load this project. Please try again.'
   }
 
@@ -18,6 +26,15 @@ function formatScheduleDate(value: string | null | undefined) {
 
 function formatTimestampDate(value: string | null | undefined) {
   return value ? new Date(value).toLocaleDateString() : 'Not set'
+}
+
+function getOwnerLabel(project: ProjectDetails) {
+  return (
+    project.owner.displayName?.trim() ||
+    project.owner.userName?.trim() ||
+    project.owner.email?.trim() ||
+    project.owner.userId
+  )
 }
 
 export function ProjectDetailsPage() {
@@ -79,12 +96,17 @@ export function ProjectDetailsPage() {
   }, [loadProject])
 
   return (
-    <section className="page-panel projects-panel" aria-labelledby="project-details-title">
-      <div>
-        <p className="eyebrow">Project details</p>
-        <h1 id="project-details-title">{project?.name ?? 'Project'}</h1>
-        <p className="intro">{project?.description?.trim() || 'Project overview details.'}</p>
-      </div>
+    <section
+      className="page-panel projects-panel"
+      aria-labelledby={project ? 'project-details-title' : undefined}
+    >
+      {project ? (
+        <div>
+          <p className="eyebrow">Project details</p>
+          <h1 id="project-details-title">{project.name}</h1>
+          <p className="intro">{project.description?.trim() || 'No description provided.'}</p>
+        </div>
+      ) : null}
 
       {isLoading ? (
         <LoadingState
@@ -98,29 +120,68 @@ export function ProjectDetailsPage() {
           title="Project unavailable"
           message={loadError}
           onRetry={() => void loadProject()}
+          action={(
+            <Link className="button-link" to="/projects">
+              Go back
+            </Link>
+          )}
         />
       ) : null}
 
       {!isLoading && !loadError && project ? (
         <>
-          <dl className="project-overview-details">
-            <div>
-              <dt>Status</dt>
-              <dd>{project.isActive ? 'Active' : 'Inactive'}</dd>
-            </div>
-            <div>
-              <dt>Start date</dt>
-              <dd>{formatScheduleDate(project.startDate)}</dd>
-            </div>
-            <div>
-              <dt>End date</dt>
-              <dd>{formatScheduleDate(project.endDate)}</dd>
-            </div>
-            <div>
-              <dt>Last updated</dt>
-              <dd>{formatTimestampDate(project.updatedAt)}</dd>
-            </div>
-          </dl>
+          <div className="project-details-groups">
+            <section aria-label="Project status">
+              <dl className="project-overview-details">
+                <div>
+                  <dt>Status</dt>
+                  <dd>{project.isActive ? 'Active' : 'Inactive'}</dd>
+                </div>
+                {!project.isActive ? (
+                  <div>
+                    <dt>Deactivated at</dt>
+                    <dd>{formatTimestampDate(project.deactivatedAt)}</dd>
+                  </div>
+                ) : null}
+              </dl>
+            </section>
+
+            <section aria-labelledby="project-lifecycle-title">
+              <h2 id="project-lifecycle-title">Timeline</h2>
+              <dl className="project-overview-details">
+                <div>
+                  <dt>Start date</dt>
+                  <dd>{formatScheduleDate(project.startDate)}</dd>
+                </div>
+                <div>
+                  <dt>End date</dt>
+                  <dd>{formatScheduleDate(project.endDate)}</dd>
+                </div>
+                <div>
+                  <dt>Created at</dt>
+                  <dd>{formatTimestampDate(project.createdAt)}</dd>
+                </div>
+                <div>
+                  <dt>Last updated</dt>
+                  <dd>{formatTimestampDate(project.updatedAt)}</dd>
+                </div>
+              </dl>
+            </section>
+
+            <section aria-labelledby="project-ownership-title">
+              <h2 id="project-ownership-title">Project Owner</h2>
+              <dl className="project-overview-details">
+                <div>
+                  <dt>Owner</dt>
+                  <dd>{getOwnerLabel(project)}</dd>
+                </div>
+                <div>
+                  <dt>Owner email</dt>
+                  <dd>{project.owner.email?.trim() || 'Not set'}</dd>
+                </div>
+              </dl>
+            </section>
+          </div>
 
           <Link className="button-link project-back-link" to="/projects">
             Back to projects
