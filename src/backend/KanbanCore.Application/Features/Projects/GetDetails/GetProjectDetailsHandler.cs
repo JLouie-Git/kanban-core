@@ -38,6 +38,7 @@ namespace KanbanCore.Application.Features.Projects.GetDetails
                 project.Name,
                 project.Description,
                 project.IsActive,
+                project.OwnerUserId == userId,
                 project.StartDate,
                 project.EndDate,
                 project.CreatedAt,
