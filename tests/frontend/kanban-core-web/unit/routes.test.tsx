@@ -97,6 +97,12 @@ function projectDetailsResponse(overrides: Record<string, unknown> = {}) {
     createdAt: '2026-04-01T00:00:00Z',
     updatedAt: '2026-05-10T00:00:00Z',
     deactivatedAt: null,
+    owner: {
+      userId: 'owner-user',
+      displayName: 'Ada Owner',
+      userName: 'ada-owner',
+      email: 'ada@example.com',
+    },
     version: 1,
     ...overrides,
   })
@@ -786,6 +792,11 @@ describe('KanbanCore routing', () => {
 
     expect(await screen.findByRole('heading', { name: /launch roadmap/i }))
       .toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: /about this project/i })).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /^timeline$/i })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /project owner/i })).toBeInTheDocument()
+    expect(screen.getByText(/ada owner/i)).toBeInTheDocument()
+    expect(screen.getByText(/ada@example\.com/i)).toBeInTheDocument()
     expect(screen.getByText(/start date/i)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /back to projects/i })).toHaveAttribute(
       'href',
@@ -825,7 +836,9 @@ describe('KanbanCore routing', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /open missing project/i }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(/project not found/i)
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /this project could not be loaded/i,
+    )
     expect(screen.queryByRole('heading', { name: /launch roadmap/i }))
       .not.toBeInTheDocument()
     expect(screen.queryByText(/coordinate the launch milestones/i))
@@ -834,6 +847,94 @@ describe('KanbanCore routing', () => {
       'https://localhost:7195/api/projects/22222222-2222-2222-2222-222222222222',
       expect.objectContaining({ method: 'GET' }),
     )
+  })
+
+  it('/projects/:id shows a loading state while project details are loading', async () => {
+    let resolveProject!: (response: Response) => void
+    const projectPromise = new Promise<Response>((resolve) => {
+      resolveProject = resolve
+    })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockReturnValueOnce(projectPromise)
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    expect(await screen.findByText(/loading project/i)).toBeInTheDocument()
+
+    await act(async () => {
+      resolveProject(projectDetailsResponse())
+      await projectPromise
+    })
+
+    expect(await screen.findByRole('heading', { name: /launch roadmap/i }))
+      .toBeInTheDocument()
+  })
+
+  it('/projects/:id displays inactive lifecycle information', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({
+        isActive: false,
+        deactivatedAt: '2026-05-12T00:00:00Z',
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    expect(await screen.findByText(/^inactive$/i)).toBeInTheDocument()
+    expect(screen.getByText(/deactivated at/i)).toBeInTheDocument()
+  })
+
+  it('/projects/:id shows a not-found state for inaccessible projects', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { error: 'Project not found.' },
+          { status: 404, statusText: 'Not Found' },
+        ),
+      )
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/99999999-9999-9999-9999-999999999999')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /this project could not be loaded/i,
+    )
+    expect(screen.queryByRole('heading', { name: /^project$/i })).not.toBeInTheDocument()
+    expect(screen.queryByText(/project overview details/i)).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /go back/i })).toHaveAttribute(
+      'href',
+      '/projects',
+    )
+  })
+
+  it('/projects/:id redirects unauthenticated visitors to login', async () => {
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    expect(
+      await screen.findByRole('heading', { name: /sign in to kanbancore/i }),
+    ).toBeInTheDocument()
   })
 
   it('/profile loads profile details into editable fields', async () => {

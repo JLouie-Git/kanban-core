@@ -16,6 +16,12 @@ export type ProjectDetails = {
   createdAt: string
   updatedAt: string
   deactivatedAt: string | null
+  owner: {
+    userId: string
+    displayName: string | null
+    userName: string | null
+    email: string | null
+  }
   version: number
 }
 

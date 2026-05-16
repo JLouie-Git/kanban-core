@@ -61,4 +61,19 @@ describe('shared state components', () => {
 
     expect(onRetry).toHaveBeenCalledTimes(1)
   })
+
+  it('renders an error state with an optional secondary action', () => {
+    render(
+      <ErrorState
+        title="Project unavailable"
+        message="This project could not be loaded."
+        action={<a href="/projects">Go back</a>}
+      />,
+    )
+
+    expect(screen.getByRole('link', { name: /go back/i })).toHaveAttribute(
+      'href',
+      '/projects',
+    )
+  })
 })

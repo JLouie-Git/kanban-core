@@ -678,6 +678,17 @@ h1 {
   margin-bottom: 0;
 }
 
+.project-details-groups {
+  display: grid;
+  gap: 24px;
+}
+
+.project-details-groups h2 {
+  margin: 0 0 12px;
+  color: var(--heading);
+  font-size: 1.15rem;
+}
+
 .project-overview-details div {
   min-height: 92px;
   padding: 16px;

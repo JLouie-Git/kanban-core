@@ -18,6 +18,7 @@ type EmptyStateProps = StateComponentProps & {
 type ErrorStateProps = StateComponentProps & {
   retryLabel?: string
   onRetry?: () => void
+  action?: ReactNode
 }
 
 function getStateClassName(kind: string, className?: string) {
@@ -72,6 +73,7 @@ export function ErrorState({
   message,
   retryLabel = 'Try again',
   onRetry,
+  action,
   className,
 }: ErrorStateProps) {
   return (
@@ -80,11 +82,14 @@ export function ErrorState({
         <h2 id={titleId}>{title}</h2>
         {message ? <p>{message}</p> : null}
       </div>
-      {onRetry ? (
+      {onRetry || action ? (
         <div className="state-actions">
-          <button type="button" onClick={onRetry}>
-            {retryLabel}
-          </button>
+          {onRetry ? (
+            <button type="button" onClick={onRetry}>
+              {retryLabel}
+            </button>
+          ) : null}
+          {action}
         </div>
       ) : null}
     </section>
