@@ -162,9 +162,20 @@ export function ProjectEditPage() {
   }, [projectId])
 
   useEffect(() => {
-    void loadProject()
+    let isCurrent = true
+
+    async function loadProjectAfterEffect() {
+      await Promise.resolve()
+
+      if (isCurrent) {
+        await loadProject()
+      }
+    }
+
+    void loadProjectAfterEffect()
 
     return () => {
+      isCurrent = false
       requestVersion.current += 1
     }
   }, [loadProject])
