@@ -4,6 +4,7 @@ import { PublicLayout } from './layouts/PublicLayout'
 import { LoginPage } from './pages/LoginPage'
 import { NotFoundPage } from './pages/NotFoundPage'
 import { ProjectDetailsPage } from './pages/ProjectDetailsPage'
+import { ProjectEditPage } from './pages/ProjectEditPage'
 import { ProjectsPage } from './pages/ProjectsPage'
 import { ProfilePage } from './pages/ProfilePage'
 import { RegisterPage } from './pages/RegisterPage'
@@ -20,6 +21,7 @@ export function AppRoutes() {
         <Route index element={<Navigate to="/profile" replace />} />
         <Route path="/profile" element={<ProfilePage />} />
         <Route path="/projects" element={<ProjectsPage />} />
+        <Route path="/projects/:projectId/edit" element={<ProjectEditPage />} />
         <Route path="/projects/:projectId" element={<ProjectDetailsPage />} />
       </Route>
 
