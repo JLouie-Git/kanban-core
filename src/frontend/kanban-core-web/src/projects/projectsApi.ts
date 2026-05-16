@@ -11,6 +11,7 @@ export type ProjectDetails = {
   name: string
   description: string | null
   isActive: boolean
+  isOwner: boolean
   startDate: string | null
   endDate: string | null
   createdAt: string
@@ -44,6 +45,14 @@ export type CreateProjectResponse = {
   id: string
   name: string
   description: string
+}
+
+export type UpdateProjectRequest = {
+  name: string
+  description: string
+  startDate: string | null
+  endDate: string | null
+  version: number
 }
 
 type PagedProjectResponse = {
@@ -104,4 +113,8 @@ export async function getProjectDetails(projectId: string) {
 
 export async function createProject(request: CreateProjectRequest) {
   return apiClient.post<CreateProjectResponse>('/projects', request)
+}
+
+export async function updateProject(projectId: string, request: UpdateProjectRequest) {
+  return apiClient.put<void>(`/projects/${projectId}`, request)
 }

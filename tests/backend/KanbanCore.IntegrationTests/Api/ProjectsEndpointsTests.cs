@@ -50,6 +50,7 @@ namespace KanbanCore.IntegrationTests.Api
             var details = await client.GetFromJsonAsync<GetProjectDetailsResponse>($"/api/projects/{project.Id}");
             details.Should().NotBeNull();
             details!.Name.Should().Be("Core Project");
+            details.IsOwner.Should().BeTrue();
             details.StartDate.Should().Be(baseDate);
             details.EndDate.Should().Be(baseDate.AddDays(7));
             details.Owner.UserId.Should().Be(user.UserId);

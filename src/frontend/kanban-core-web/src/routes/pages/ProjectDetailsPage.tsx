@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useLocation, useParams } from 'react-router-dom'
 import { ErrorState, LoadingState } from '../../components/StateComponents'
 import { ApiError } from '../../lib/api'
 import { getProjectDetails, type ProjectDetails } from '../../projects/projectsApi'
@@ -39,9 +39,14 @@ function getOwnerLabel(project: ProjectDetails) {
 
 export function ProjectDetailsPage() {
   const { projectId } = useParams()
+  const location = useLocation()
   const [project, setProject] = useState<ProjectDetails | null>(null)
   const [loadError, setLoadError] = useState('')
   const [isLoading, setIsLoading] = useState(Boolean(projectId))
+  const [toastMessage, setToastMessage] = useState(() => {
+    const state = location.state as { toastMessage?: unknown } | null
+    return typeof state?.toastMessage === 'string' ? state.toastMessage : ''
+  })
   const requestVersion = useRef(0)
 
   const loadProject = useCallback(async () => {
@@ -95,6 +100,18 @@ export function ProjectDetailsPage() {
     }
   }, [loadProject])
 
+  useEffect(() => {
+    if (!toastMessage) {
+      return
+    }
+
+    const toastTimer = window.setTimeout(() => {
+      setToastMessage('')
+    }, 4000)
+
+    return () => window.clearTimeout(toastTimer)
+  }, [toastMessage])
+
   return (
     <section
       className="page-panel projects-panel"
@@ -104,8 +121,16 @@ export function ProjectDetailsPage() {
         <div>
           <p className="eyebrow">Project details</p>
           <h1 id="project-details-title">{project.name}</h1>
-          <p className="intro">{project.description?.trim() || 'No description provided.'}</p>
+          <p className="intro project-description">
+            {project.description?.trim() || 'No description provided.'}
+          </p>
         </div>
+      ) : null}
+
+      {toastMessage ? (
+        <p className="toast-notification" role="status">
+          {toastMessage}
+        </p>
       ) : null}
 
       {isLoading ? (
@@ -183,9 +208,16 @@ export function ProjectDetailsPage() {
             </section>
           </div>
 
-          <Link className="button-link project-back-link" to="/projects">
-            Back to projects
-          </Link>
+          <div className="form-actions">
+            {project.isOwner && project.isActive ? (
+              <Link className="button-link" to={`/projects/${projectId}/edit`}>
+                Edit project
+              </Link>
+            ) : null}
+            <Link className="button-link secondary-button-link project-back-link" to="/projects">
+              Back to projects
+            </Link>
+          </div>
         </>
       ) : null}
     </section>

@@ -689,6 +689,10 @@ h1 {
   font-size: 1.15rem;
 }
 
+.project-description {
+  max-width: none;
+}
+
 .project-overview-details div {
   min-height: 92px;
   padding: 16px;
@@ -711,6 +715,28 @@ h1 {
 
 .project-back-link {
   width: fit-content;
+  border-color: var(--accent);
+  color: var(--heading);
+  background: color-mix(in srgb, var(--accent) 14%, var(--panel-bg-soft));
+}
+
+.project-back-link:hover {
+  background: color-mix(in srgb, var(--accent) 22%, var(--panel-bg-soft));
+}
+
+.toast-notification {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 18;
+  margin: 0;
+  padding: 12px 16px;
+  border: 1px solid #3fae8f;
+  border-radius: 6px;
+  color: var(--heading);
+  background: color-mix(in srgb, #3fae8f 18%, var(--panel-bg));
+  box-shadow: 0 16px 36px var(--shadow);
+  font-weight: 800;
 }
 
 .state-panel {
@@ -1078,6 +1104,12 @@ h1 {
 
   .page-panel {
     padding: var(--screen-padding);
+  }
+
+  .toast-notification {
+    right: 12px;
+    bottom: 12px;
+    left: 12px;
   }
 }
 
