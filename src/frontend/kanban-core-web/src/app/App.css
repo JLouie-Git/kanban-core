@@ -689,6 +689,10 @@ h1 {
   font-size: 1.15rem;
 }
 
+.project-description {
+  max-width: none;
+}
+
 .project-overview-details div {
   min-height: 92px;
   padding: 16px;

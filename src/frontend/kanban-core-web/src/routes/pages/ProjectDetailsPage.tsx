@@ -121,7 +121,9 @@ export function ProjectDetailsPage() {
         <div>
           <p className="eyebrow">Project details</p>
           <h1 id="project-details-title">{project.name}</h1>
-          <p className="intro">{project.description?.trim() || 'No description provided.'}</p>
+          <p className="intro project-description">
+            {project.description?.trim() || 'No description provided.'}
+          </p>
         </div>
       ) : null}
 
