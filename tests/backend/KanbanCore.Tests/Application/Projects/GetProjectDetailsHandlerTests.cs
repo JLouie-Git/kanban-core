@@ -121,5 +121,43 @@ namespace KanbanCore.Tests.Application.Projects
 
             _repository.Verify(x => x.GetProjectOverviewForUserAsync(projectId, _userId, It.IsAny<CancellationToken>()), Times.Once);
         }
+
+        [Fact]
+        public async Task HandleAsync_ShouldReturnProject_WhenOwnerProfileIsMissing()
+        {
+            var project = new Project(_projectName, _projectDescription, _userId);
+
+            _repository.Setup(x => x.GetProjectOverviewForUserAsync(project.Id, _userId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(project);
+            _userProfileService.Setup(x => x.GetByIdAsync(project.OwnerUserId, It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new NotFoundException("User not found."));
+
+            var result = await _handler.HandleAsync(project.Id, CancellationToken.None);
+
+            result.Owner.Should().BeEquivalentTo(new ProjectOwnerResponse(
+                project.OwnerUserId,
+                null,
+                null,
+                null));
+        }
+
+        [Fact]
+        public async Task HandleAsync_ShouldReturnProject_WhenOwnerProfileLookupFails()
+        {
+            var project = new Project(_projectName, _projectDescription, _userId);
+
+            _repository.Setup(x => x.GetProjectOverviewForUserAsync(project.Id, _userId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(project);
+            _userProfileService.Setup(x => x.GetByIdAsync(project.OwnerUserId, It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new InvalidOperationException("Identity store unavailable."));
+
+            var result = await _handler.HandleAsync(project.Id, CancellationToken.None);
+
+            result.Owner.Should().BeEquivalentTo(new ProjectOwnerResponse(
+                project.OwnerUserId,
+                null,
+                null,
+                null));
+        }
     }
 }

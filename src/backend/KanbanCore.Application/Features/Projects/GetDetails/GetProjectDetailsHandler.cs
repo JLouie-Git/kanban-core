@@ -32,7 +32,7 @@ namespace KanbanCore.Application.Features.Projects.GetDetails
             if (project is null)
                 throw new NotFoundException("Project not found.");
 
-            var owner = await _userProfileService.GetByIdAsync(project.OwnerUserId, ct);
+            var owner = await TryGetOwnerAsync(project.OwnerUserId, ct);
 
             return new GetProjectDetailsResponse(
                 project.Name,
@@ -43,12 +43,30 @@ namespace KanbanCore.Application.Features.Projects.GetDetails
                 project.CreatedAt,
                 project.UpdatedAt,
                 project.DeactivatedAt,
-                new ProjectOwnerResponse(
-                    project.OwnerUserId,
+                owner,
+                project.Version);
+        }
+
+        private async Task<ProjectOwnerResponse> TryGetOwnerAsync(string ownerUserId, CancellationToken ct)
+        {
+            try
+            {
+                var owner = await _userProfileService.GetByIdAsync(ownerUserId, ct);
+
+                return new ProjectOwnerResponse(
+                    ownerUserId,
                     owner.DisplayName,
                     owner.UserName,
-                    owner.Email),
-                project.Version);
+                    owner.Email);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                return new ProjectOwnerResponse(
+                    ownerUserId,
+                    DisplayName: null,
+                    UserName: null,
+                    Email: null);
+            }
         }
     }
 }
