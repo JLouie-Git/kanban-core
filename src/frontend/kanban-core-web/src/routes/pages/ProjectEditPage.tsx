@@ -114,6 +114,7 @@ export function ProjectEditPage() {
   const [errors, setErrors] = useState<ProjectFormErrors>({})
   const [successMessage, setSuccessMessage] = useState('')
   const [conflictMessage, setConflictMessage] = useState('')
+  const [requiresRefreshAfterSave, setRequiresRefreshAfterSave] = useState(false)
   const [isLoading, setIsLoading] = useState(Boolean(projectId))
   const [isSaving, setIsSaving] = useState(false)
   const [isRefreshingConflict, setIsRefreshingConflict] = useState(false)
@@ -142,6 +143,7 @@ export function ProjectEditPage() {
 
       setProject(nextProject)
       setForm(toFormState(nextProject))
+      setRequiresRefreshAfterSave(false)
       return true
     } catch (error) {
       if (requestVersion.current === currentRequestVersion) {
@@ -196,7 +198,8 @@ export function ProjectEditPage() {
       !project.isOwner ||
       !project.isActive ||
       isSaving ||
-      conflictMessage
+      conflictMessage ||
+      requiresRefreshAfterSave
     ) {
       return
     }
@@ -262,6 +265,7 @@ export function ProjectEditPage() {
       })
     } catch (error) {
       setSuccessMessage('Project updated. The latest details could not be refreshed yet.')
+      setRequiresRefreshAfterSave(true)
       setErrors({
         form: toReadableProjectEditError(
           error,
@@ -283,9 +287,14 @@ export function ProjectEditPage() {
     }
   }
 
+  async function handleSavedProjectRefresh() {
+    setErrors({})
+    await loadProject()
+  }
+
   const isUnauthorized = Boolean(project && !project.isOwner)
   const isInactive = Boolean(project?.isOwner && !project.isActive)
-  const isFormLocked = isSaving || Boolean(conflictMessage)
+  const isFormLocked = isSaving || Boolean(conflictMessage) || requiresRefreshAfterSave
 
   return (
     <section className="page-panel projects-panel" aria-labelledby="project-edit-title">
@@ -348,6 +357,14 @@ export function ProjectEditPage() {
             <p className="form-success" role="status">
               {successMessage}
             </p>
+          ) : null}
+
+          {requiresRefreshAfterSave ? (
+            <div className="state-actions">
+              <button type="button" onClick={() => void handleSavedProjectRefresh()}>
+                Refresh project data
+              </button>
+            </div>
           ) : null}
 
           <div className="form-field">

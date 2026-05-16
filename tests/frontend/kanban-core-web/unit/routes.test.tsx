@@ -1147,6 +1147,11 @@ describe('KanbanCore routing', () => {
           { status: 503, statusText: 'Service Unavailable' },
         ),
       )
+      .mockResolvedValueOnce(projectDetailsResponse({
+        name: 'Updated Launch Roadmap',
+        isOwner: true,
+        version: 2,
+      }))
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/projects/11111111-1111-1111-1111-111111111111/edit')
@@ -1162,6 +1167,13 @@ describe('KanbanCore routing', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(
       /project refresh unavailable/i,
     )
+    expect(screen.getByRole('button', { name: /save project/i })).toBeDisabled()
+    expect(screen.getByLabelText(/project name/i)).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: /refresh project data/i }))
+    expect(await screen.findByLabelText(/project name/i)).toHaveValue(
+      'Updated Launch Roadmap',
+    )
+    expect(screen.getByRole('button', { name: /save project/i })).toBeEnabled()
     expect(screen.getByRole('heading', { name: /edit project/i })).toBeInTheDocument()
   })
 
