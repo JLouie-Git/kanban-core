@@ -92,6 +92,7 @@ function projectDetailsResponse(overrides: Record<string, unknown> = {}) {
     name: 'Launch Roadmap',
     description: 'Coordinate the launch milestones.',
     isActive: true,
+    isOwner: false,
     startDate: '2026-05-01T00:00:00Z',
     endDate: null,
     createdAt: '2026-04-01T00:00:00Z',
@@ -935,6 +936,274 @@ describe('KanbanCore routing', () => {
     expect(
       await screen.findByRole('heading', { name: /sign in to kanbancore/i }),
     ).toBeInTheDocument()
+  })
+
+  it('/projects/:id shows the edit action only to project owners', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    expect(await screen.findByRole('link', { name: /edit project/i })).toHaveAttribute(
+      'href',
+      '/projects/11111111-1111-1111-1111-111111111111/edit',
+    )
+  })
+
+  it('/projects/:id hides the edit action for inactive owner projects', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true, isActive: false }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    expect(await screen.findByText(/^inactive$/i)).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /edit project/i })).not.toBeInTheDocument()
+  })
+
+  it('/projects/:id/edit loads owner-editable project data into the form', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/edit')
+
+    expect(await screen.findByLabelText(/project name/i)).toHaveValue('Launch Roadmap')
+    expect(screen.getByLabelText(/project description/i)).toHaveValue(
+      'Coordinate the launch milestones.',
+    )
+    expect(screen.getByLabelText(/start date/i)).toHaveValue('2026-05-01')
+    expect(screen.getByLabelText(/end date/i)).toHaveValue('')
+  })
+
+  it('/projects/:id/edit blocks non-owners before exposing the form', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/edit')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /only the project owner can update project information/i,
+    )
+    expect(screen.queryByRole('button', { name: /save project/i })).not.toBeInTheDocument()
+  })
+
+  it('/projects/:id/edit blocks inactive owner projects before exposing the form', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true, isActive: false }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/edit')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /inactive projects cannot be edited/i,
+    )
+    expect(screen.queryByRole('button', { name: /save project/i })).not.toBeInTheDocument()
+  })
+
+  it('/projects/:id/edit validates fields before submitting', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/edit')
+
+    fireEvent.change(await screen.findByLabelText(/project name/i), {
+      target: { value: '   ' },
+    })
+    fireEvent.change(screen.getByLabelText(/project description/i), {
+      target: { value: '' },
+    })
+    fireEvent.change(screen.getByLabelText(/end date/i), {
+      target: { value: '2026-04-30' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /save project/i }))
+
+    expect(screen.getByText(/project name is required/i)).toBeInTheDocument()
+    expect(screen.getByText(/project description is required/i)).toBeInTheDocument()
+    expect(screen.getByText(/end date cannot be earlier/i)).toBeInTheDocument()
+    expect(fetcher).not.toHaveBeenCalledWith(
+      'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111',
+      expect.objectContaining({ method: 'PUT' }),
+    )
+  })
+
+  it('/projects/:id/edit saves updates and redirects to refreshed project details', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(projectDetailsResponse({
+        name: 'Updated Launch Roadmap',
+        description: 'Coordinate the refreshed launch milestones.',
+        isOwner: true,
+        version: 2,
+      }))
+      .mockResolvedValueOnce(projectDetailsResponse({
+        name: 'Updated Launch Roadmap',
+        description: 'Coordinate the refreshed launch milestones.',
+        isOwner: true,
+        version: 2,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/edit')
+
+    fireEvent.change(await screen.findByLabelText(/project name/i), {
+      target: { value: '  Updated Launch Roadmap  ' },
+    })
+    fireEvent.change(screen.getByLabelText(/project description/i), {
+      target: { value: '  Coordinate the refreshed launch milestones.  ' },
+    })
+    fireEvent.change(screen.getByLabelText(/end date/i), {
+      target: { value: '2026-05-29' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /save project/i }))
+
+    expect(await screen.findByRole('heading', { name: /updated launch roadmap/i }))
+      .toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent(/project updated/i)
+    expect(screen.getByText(/coordinate the refreshed launch milestones/i))
+      .toBeInTheDocument()
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111',
+      expect.objectContaining({
+        body: JSON.stringify({
+          name: 'Updated Launch Roadmap',
+          description: 'Coordinate the refreshed launch milestones.',
+          startDate: new Date(Date.UTC(2026, 4, 1)).toISOString(),
+          endDate: new Date(Date.UTC(2026, 4, 29)).toISOString(),
+          version: 1,
+        }),
+        method: 'PUT',
+      }),
+    )
+  })
+
+  it('/projects/:id/edit keeps a successful save distinct from a failed refresh', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { error: 'Project refresh unavailable.' },
+          { status: 503, statusText: 'Service Unavailable' },
+        ),
+      )
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/edit')
+
+    fireEvent.change(await screen.findByLabelText(/project name/i), {
+      target: { value: 'Updated Launch Roadmap' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /save project/i }))
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      /project updated/i,
+    )
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      /project refresh unavailable/i,
+    )
+    expect(screen.getByRole('heading', { name: /edit project/i })).toBeInTheDocument()
+  })
+
+  it('/projects/:id/edit refreshes project data after concurrency conflicts', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { error: 'Project was modified by another user.' },
+          { status: 409, statusText: 'Conflict' },
+        ),
+      )
+      .mockResolvedValueOnce(projectDetailsResponse({
+        name: 'Server-side Launch Roadmap',
+        isOwner: true,
+        version: 2,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/edit')
+
+    fireEvent.change(await screen.findByLabelText(/project name/i), {
+      target: { value: 'My Local Rename' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /save project/i }))
+
+    expect(await screen.findByRole('alertdialog', { name: /refresh project data/i }))
+      .toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /save project/i })).toBeDisabled()
+    expect(screen.getByLabelText(/project name/i)).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: /^ok$/i }))
+
+    expect(await screen.findByLabelText(/project name/i)).toHaveValue(
+      'Server-side Launch Roadmap',
+    )
   })
 
   it('/profile loads profile details into editable fields', async () => {
