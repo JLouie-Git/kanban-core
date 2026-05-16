@@ -52,6 +52,8 @@ namespace KanbanCore.IntegrationTests.Api
             details!.Name.Should().Be("Core Project");
             details.StartDate.Should().Be(baseDate);
             details.EndDate.Should().Be(baseDate.AddDays(7));
+            details.Owner.UserId.Should().Be(user.UserId);
+            details.Owner.Email.Should().Be(user.Email);
 
             var update = await client.PutAsJsonAsync(
                 $"/api/projects/{project.Id}",
