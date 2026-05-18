@@ -5,7 +5,9 @@ namespace KanbanCore.Application.Features.ProjectMembers.GetMembers
         string? DisplayName,
         string UserName,
         string Email,
+        string ProjectRole,
         DateTime JoinedAt,
+        DateTime? LeftAt,
         bool IsActive
     );
 }

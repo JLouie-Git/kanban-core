@@ -56,7 +56,9 @@ namespace KanbanCore.Application.Features.Admin.Projects.GetMembers
                     member.DisplayName,
                     member.UserName,
                     member.Email,
+                    member.ProjectRole,
                     member.JoinedAt,
+                    member.LeftAt,
                     member.IsActive))
                 .ToList();
 
