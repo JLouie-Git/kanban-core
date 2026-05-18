@@ -976,6 +976,372 @@ describe('KanbanCore routing', () => {
     expect(screen.queryByRole('link', { name: /edit project/i })).not.toBeInTheDocument()
   })
 
+  it('/projects/:id lets owners deactivate projects after confirmation and refreshes state', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(projectDetailsResponse({
+        isOwner: true,
+        isActive: false,
+        deactivatedAt: '2026-05-12T00:00:00Z',
+        version: 2,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    fireEvent.click(await screen.findByRole('button', { name: /deactivate project/i }))
+    expect(screen.getByRole('alertdialog', { name: /deactivate project/i })).toBeInTheDocument()
+    expect(fetcher).not.toHaveBeenCalledWith(
+      'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111?version=1',
+      expect.objectContaining({ method: 'DELETE' }),
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: /^deactivate$/i }))
+
+    expect(await screen.findByText(/^inactive$/i)).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent(/project deactivated/i)
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111?version=1',
+      expect.objectContaining({ method: 'DELETE' }),
+    )
+  })
+
+  it('/projects/:id keeps a successful lifecycle update distinct from a failed refresh', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { error: 'Project refresh unavailable.' },
+          { status: 503, statusText: 'Service Unavailable' },
+        ),
+      )
+      .mockResolvedValueOnce(projectDetailsResponse({
+        isOwner: true,
+        isActive: false,
+        deactivatedAt: '2026-05-12T00:00:00Z',
+        version: 2,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    fireEvent.click(await screen.findByRole('button', { name: /deactivate project/i }))
+    fireEvent.click(screen.getByRole('button', { name: /^deactivate$/i }))
+
+    expect(await screen.findByRole('status')).toHaveTextContent(/project deactivated/i)
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      /project updated\. project refresh unavailable/i,
+    )
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /refresh project data/i }))
+
+    expect(await screen.findByText(/^inactive$/i)).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('/projects/:id lets owners reactivate projects after confirmation and refreshes state', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({
+        isOwner: true,
+        isActive: false,
+        deactivatedAt: '2026-05-12T00:00:00Z',
+      }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(projectDetailsResponse({
+        isOwner: true,
+        isActive: true,
+        version: 2,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    fireEvent.click(await screen.findByRole('button', { name: /reactivate project/i }))
+    expect(screen.getByRole('alertdialog', { name: /reactivate project/i })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /^reactivate$/i }))
+
+    expect(await screen.findByText(/^active$/i)).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent(/project reactivated/i)
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/reactivate?version=1',
+      expect.objectContaining({ method: 'POST' }),
+    )
+  })
+
+  it('/projects/:id hides lifecycle actions from non-owners', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: false }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    expect(await screen.findByRole('heading', { name: /launch roadmap/i })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /deactivate project/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /reactivate project/i })).not.toBeInTheDocument()
+  })
+
+  it('/projects/:id refreshes project data after lifecycle concurrency conflicts', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { error: 'Project was modified by another user.' },
+          { status: 409, statusText: 'Conflict' },
+        ),
+      )
+      .mockResolvedValueOnce(projectDetailsResponse({
+        name: 'Server-side Launch Roadmap',
+        isOwner: true,
+        version: 2,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    fireEvent.click(await screen.findByRole('button', { name: /deactivate project/i }))
+    fireEvent.click(screen.getByRole('button', { name: /^deactivate$/i }))
+
+    expect(await screen.findByRole('alertdialog', { name: /deactivate project/i }))
+      .toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      /project was modified by another user/i,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: /refresh project data/i }))
+
+    expect(await screen.findByRole('heading', { name: /server-side launch roadmap/i }))
+      .toBeInTheDocument()
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+  })
+
+  it('/projects/:id ignores stale lifecycle refreshes after navigating to another project', async () => {
+    let resolveLifecycleRefresh!: (response: Response) => void
+    const lifecycleRefreshPromise = new Promise<Response>((resolve) => {
+      resolveLifecycleRefresh = resolve
+    })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockReturnValueOnce(lifecycleRefreshPromise)
+      .mockResolvedValueOnce(projectDetailsResponse({
+        name: 'Second Project',
+        description: 'Second project details.',
+        isOwner: true,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderProjectRouteWithChanger(
+      '/projects/11111111-1111-1111-1111-111111111111',
+      '/projects/22222222-2222-2222-2222-222222222222',
+    )
+
+    fireEvent.click(await screen.findByRole('button', { name: /deactivate project/i }))
+    fireEvent.click(screen.getByRole('button', { name: /^deactivate$/i }))
+    expect(await screen.findByRole('status')).toHaveTextContent(/project deactivated/i)
+    fireEvent.click(screen.getByRole('button', { name: /open missing project/i }))
+
+    expect(await screen.findByRole('heading', { name: /second project/i })).toBeInTheDocument()
+
+    await act(async () => {
+      resolveLifecycleRefresh(projectDetailsResponse({
+        isOwner: true,
+        isActive: false,
+        deactivatedAt: '2026-05-12T00:00:00Z',
+        version: 2,
+      }))
+      await lifecycleRefreshPromise
+    })
+
+    expect(screen.getByRole('heading', { name: /second project/i })).toBeInTheDocument()
+    expect(screen.queryByText(/^inactive$/i)).not.toBeInTheDocument()
+  })
+
+  it('/projects/:id clears an in-flight lifecycle dialog after navigating to another project', async () => {
+    let resolveDeactivate!: (response: Response) => void
+    const deactivatePromise = new Promise<Response>((resolve) => {
+      resolveDeactivate = resolve
+    })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockReturnValueOnce(deactivatePromise)
+      .mockResolvedValueOnce(projectDetailsResponse({
+        name: 'Second Project',
+        description: 'Second project details.',
+        isOwner: true,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderProjectRouteWithChanger(
+      '/projects/11111111-1111-1111-1111-111111111111',
+      '/projects/22222222-2222-2222-2222-222222222222',
+    )
+
+    fireEvent.click(await screen.findByRole('button', { name: /deactivate project/i }))
+    fireEvent.click(screen.getByRole('button', { name: /^deactivate$/i }))
+    expect(screen.getByRole('button', { name: /updating/i })).toBeDisabled()
+
+    fireEvent.click(screen.getByRole('button', { name: /open missing project/i }))
+
+    expect(await screen.findByRole('heading', { name: /second project/i })).toBeInTheDocument()
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+
+    await act(async () => {
+      resolveDeactivate(new Response(null, { status: 204 }))
+      await deactivatePromise
+    })
+
+    expect(screen.getByRole('heading', { name: /second project/i })).toBeInTheDocument()
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+  })
+
+  it('/projects/:id ignores stale manual lifecycle refresh failures after navigating away', async () => {
+    let resolveRetryRefresh!: (response: Response) => void
+    const retryRefreshPromise = new Promise<Response>((resolve) => {
+      resolveRetryRefresh = resolve
+    })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { error: 'Project refresh unavailable.' },
+          { status: 503, statusText: 'Service Unavailable' },
+        ),
+      )
+      .mockReturnValueOnce(retryRefreshPromise)
+      .mockResolvedValueOnce(projectDetailsResponse({
+        name: 'Second Project',
+        description: 'Second project details.',
+        isOwner: true,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderProjectRouteWithChanger(
+      '/projects/11111111-1111-1111-1111-111111111111',
+      '/projects/22222222-2222-2222-2222-222222222222',
+    )
+
+    fireEvent.click(await screen.findByRole('button', { name: /deactivate project/i }))
+    fireEvent.click(screen.getByRole('button', { name: /^deactivate$/i }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(/project refresh unavailable/i)
+
+    fireEvent.click(screen.getByRole('button', { name: /refresh project data/i }))
+    fireEvent.click(screen.getByRole('button', { name: /open missing project/i }))
+
+    expect(await screen.findByRole('heading', { name: /second project/i })).toBeInTheDocument()
+
+    await act(async () => {
+      resolveRetryRefresh(
+        jsonResponse(
+          { error: 'Retry refresh unavailable.' },
+          { status: 503, statusText: 'Service Unavailable' },
+        ),
+      )
+      await retryRefreshPromise
+    })
+
+    expect(screen.getByRole('heading', { name: /second project/i })).toBeInTheDocument()
+    expect(screen.queryByText(/retry refresh unavailable/i)).not.toBeInTheDocument()
+  })
+
+  it('/projects/:id clears stale toast messages after navigating to another project', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(projectDetailsResponse({
+        isOwner: true,
+        isActive: false,
+        deactivatedAt: '2026-05-12T00:00:00Z',
+        version: 2,
+      }))
+      .mockResolvedValueOnce(projectDetailsResponse({
+        name: 'Second Project',
+        description: 'Second project details.',
+        isOwner: true,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderProjectRouteWithChanger(
+      '/projects/11111111-1111-1111-1111-111111111111',
+      '/projects/22222222-2222-2222-2222-222222222222',
+    )
+
+    fireEvent.click(await screen.findByRole('button', { name: /deactivate project/i }))
+    fireEvent.click(screen.getByRole('button', { name: /^deactivate$/i }))
+    expect(await screen.findByRole('status')).toHaveTextContent(/project deactivated/i)
+
+    fireEvent.click(screen.getByRole('button', { name: /open missing project/i }))
+
+    expect(await screen.findByRole('heading', { name: /second project/i })).toBeInTheDocument()
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  })
+
   it('/projects/:id/edit loads owner-editable project data into the form', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(

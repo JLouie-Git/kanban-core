@@ -118,3 +118,11 @@ export async function createProject(request: CreateProjectRequest) {
 export async function updateProject(projectId: string, request: UpdateProjectRequest) {
   return apiClient.put<void>(`/projects/${projectId}`, request)
 }
+
+export async function deactivateProject(projectId: string, version: number) {
+  return apiClient.delete<void>(`/projects/${projectId}?version=${version}`)
+}
+
+export async function reactivateProject(projectId: string, version: number) {
+  return apiClient.post<void>(`/projects/${projectId}/reactivate?version=${version}`)
+}

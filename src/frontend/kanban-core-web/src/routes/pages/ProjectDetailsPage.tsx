@@ -2,7 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
 import { ErrorState, LoadingState } from '../../components/StateComponents'
 import { ApiError } from '../../lib/api'
-import { getProjectDetails, type ProjectDetails } from '../../projects/projectsApi'
+import {
+  deactivateProject,
+  getProjectDetails,
+  reactivateProject,
+  type ProjectDetails,
+} from '../../projects/projectsApi'
+
+type LifecycleAction = 'deactivate' | 'reactivate'
 
 function toReadableProjectDetailsError(error: unknown) {
   if (error instanceof ApiError) {
@@ -37,6 +44,22 @@ function getOwnerLabel(project: ProjectDetails) {
   )
 }
 
+function toReadableLifecycleError(error: unknown) {
+  if (error instanceof ApiError) {
+    return error.message || 'Unable to update this project. Please try again.'
+  }
+
+  return 'Unable to reach KanbanCore. Please try again.'
+}
+
+function isConcurrencyProjectError(error: unknown) {
+  return (
+    error instanceof ApiError &&
+    error.status === 409 &&
+    error.message.trim().toLowerCase().includes('modified')
+  )
+}
+
 export function ProjectDetailsPage() {
   const { projectId } = useParams()
   const location = useLocation()
@@ -47,14 +70,21 @@ export function ProjectDetailsPage() {
     const state = location.state as { toastMessage?: unknown } | null
     return typeof state?.toastMessage === 'string' ? state.toastMessage : ''
   })
+  const [lifecycleAction, setLifecycleAction] = useState<LifecycleAction | null>(null)
+  const [lifecycleError, setLifecycleError] = useState('')
+  const [lifecycleConflictMessage, setLifecycleConflictMessage] = useState('')
+  const [lifecycleRefreshError, setLifecycleRefreshError] = useState('')
+  const [isUpdatingLifecycle, setIsUpdatingLifecycle] = useState(false)
+  const [isRefreshingLifecycleConflict, setIsRefreshingLifecycleConflict] = useState(false)
   const requestVersion = useRef(0)
+  const previousProjectId = useRef(projectId)
 
   const loadProject = useCallback(async () => {
     if (!projectId) {
       setProject(null)
       setLoadError('Project id is missing.')
       setIsLoading(false)
-      return
+      return false
     }
 
     const currentRequestVersion = requestVersion.current + 1
@@ -69,11 +99,15 @@ export function ProjectDetailsPage() {
       if (requestVersion.current === currentRequestVersion) {
         setProject(nextProject)
       }
+
+      return requestVersion.current === currentRequestVersion
     } catch (error) {
       if (requestVersion.current === currentRequestVersion) {
         setProject(null)
         setLoadError(toReadableProjectDetailsError(error))
       }
+
+      return false
     } finally {
       if (requestVersion.current === currentRequestVersion) {
         setIsLoading(false)
@@ -101,6 +135,23 @@ export function ProjectDetailsPage() {
   }, [loadProject])
 
   useEffect(() => {
+    const didProjectChange = previousProjectId.current !== projectId
+    previousProjectId.current = projectId
+
+    if (!didProjectChange) {
+      return
+    }
+
+    setLifecycleAction(null)
+    setLifecycleError('')
+    setLifecycleConflictMessage('')
+    setLifecycleRefreshError('')
+    setIsUpdatingLifecycle(false)
+    setIsRefreshingLifecycleConflict(false)
+    setToastMessage('')
+  }, [projectId])
+
+  useEffect(() => {
     if (!toastMessage) {
       return
     }
@@ -111,6 +162,86 @@ export function ProjectDetailsPage() {
 
     return () => window.clearTimeout(toastTimer)
   }, [toastMessage])
+
+  async function handleLifecycleConfirm() {
+    if (!projectId || !project || !project.isOwner || !lifecycleAction || isUpdatingLifecycle) {
+      return
+    }
+
+    const requestedAction = lifecycleAction
+    const currentLifecycleVersion = requestVersion.current
+    setLifecycleError('')
+    setLifecycleConflictMessage('')
+    setLifecycleRefreshError('')
+    setIsUpdatingLifecycle(true)
+
+    try {
+      if (requestedAction === 'deactivate') {
+        await deactivateProject(projectId, project.version)
+      } else {
+        await reactivateProject(projectId, project.version)
+      }
+    } catch (error) {
+      if (requestVersion.current === currentLifecycleVersion) {
+        if (isConcurrencyProjectError(error)) {
+          setLifecycleConflictMessage(toReadableLifecycleError(error))
+        } else {
+          setLifecycleError(toReadableLifecycleError(error))
+        }
+      }
+
+      return
+    } finally {
+      if (requestVersion.current === currentLifecycleVersion) {
+        setIsUpdatingLifecycle(false)
+      }
+    }
+
+    if (requestVersion.current !== currentLifecycleVersion) {
+      return
+    }
+
+    setToastMessage(
+      requestedAction === 'deactivate' ? 'Project deactivated.' : 'Project reactivated.',
+    )
+    setLifecycleAction(null)
+
+    const refreshVersion = requestVersion.current + 1
+    requestVersion.current = refreshVersion
+
+    try {
+      const refreshedProject = await getProjectDetails(projectId)
+
+      if (requestVersion.current === refreshVersion) {
+        setProject(refreshedProject)
+      }
+    } catch (error) {
+      if (requestVersion.current === refreshVersion) {
+        setLifecycleRefreshError(toReadableProjectDetailsError(error))
+      }
+    }
+  }
+
+  async function handleLifecycleRefresh() {
+    const refreshRequestVersion = requestVersion.current
+    setLifecycleRefreshError('')
+    const didReload = await loadProject()
+
+    if (!didReload && requestVersion.current === refreshRequestVersion + 1) {
+      setLifecycleRefreshError('Unable to refresh the latest project details. Please try again.')
+    }
+  }
+
+  async function handleLifecycleConflictRefresh() {
+    setIsRefreshingLifecycleConflict(true)
+    const didReload = await loadProject()
+    setIsRefreshingLifecycleConflict(false)
+
+    if (didReload) {
+      setLifecycleConflictMessage('')
+      setLifecycleAction(null)
+    }
+  }
 
   return (
     <section
@@ -131,6 +262,19 @@ export function ProjectDetailsPage() {
         <p className="toast-notification" role="status">
           {toastMessage}
         </p>
+      ) : null}
+
+      {lifecycleRefreshError ? (
+        <div className="state-panel state-panel-error">
+          <p role="alert">
+            Project updated. {lifecycleRefreshError}
+          </p>
+          <div className="state-actions">
+            <button type="button" onClick={() => void handleLifecycleRefresh()}>
+              Refresh project data
+            </button>
+          </div>
+        </div>
       ) : null}
 
       {isLoading ? (
@@ -214,11 +358,108 @@ export function ProjectDetailsPage() {
                 Edit project
               </Link>
             ) : null}
+            {project.isOwner && project.isActive ? (
+              <button
+                type="button"
+                className="danger-button"
+                onClick={() => {
+                  setLifecycleError('')
+                  setLifecycleConflictMessage('')
+                  setLifecycleRefreshError('')
+                  setLifecycleAction('deactivate')
+                }}
+              >
+                Deactivate project
+              </button>
+            ) : null}
+            {project.isOwner && !project.isActive ? (
+              <button
+                type="button"
+                className="primary-action-button"
+                onClick={() => {
+                  setLifecycleError('')
+                  setLifecycleConflictMessage('')
+                  setLifecycleRefreshError('')
+                  setLifecycleAction('reactivate')
+                }}
+              >
+                Reactivate project
+              </button>
+            ) : null}
             <Link className="button-link secondary-button-link project-back-link" to="/projects">
               Back to projects
             </Link>
           </div>
         </>
+      ) : null}
+
+      {lifecycleAction ? (
+        <div className="modal-backdrop" role="presentation">
+          <div
+            className="profile-conflict-modal"
+            role="alertdialog"
+            aria-labelledby="project-lifecycle-confirmation-title"
+            aria-describedby="project-lifecycle-confirmation-message"
+          >
+            <p className="eyebrow">Confirm action</p>
+            <h2 id="project-lifecycle-confirmation-title">
+              {lifecycleAction === 'deactivate'
+                ? 'Deactivate project'
+                : 'Reactivate project'}
+            </h2>
+            <p id="project-lifecycle-confirmation-message">
+              {lifecycleAction === 'deactivate'
+                ? 'Deactivate this project?'
+                : 'Reactivate this project?'}
+            </p>
+            {lifecycleError ? (
+              <p className="profile-conflict-error" role="alert">
+                {lifecycleError}
+              </p>
+            ) : null}
+            {lifecycleConflictMessage ? (
+              <p className="profile-conflict-error" role="alert">
+                {lifecycleConflictMessage}
+              </p>
+            ) : null}
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="secondary-button"
+                disabled={isUpdatingLifecycle}
+                onClick={() => {
+                  setLifecycleAction(null)
+                  setLifecycleError('')
+                  setLifecycleConflictMessage('')
+                }}
+              >
+                Cancel
+              </button>
+              {lifecycleConflictMessage ? (
+                <button
+                  type="button"
+                  disabled={isRefreshingLifecycleConflict}
+                  onClick={() => void handleLifecycleConflictRefresh()}
+                >
+                  {isRefreshingLifecycleConflict ? 'Refreshing...' : 'Refresh project data'}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className={lifecycleAction === 'deactivate' ? 'danger-button' : undefined}
+                  disabled={isUpdatingLifecycle}
+                  onClick={() => void handleLifecycleConfirm()}
+                >
+                  {isUpdatingLifecycle
+                    ? 'Updating...'
+                    : lifecycleAction === 'deactivate'
+                      ? 'Deactivate'
+                      : 'Reactivate'}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
       ) : null}
     </section>
   )
