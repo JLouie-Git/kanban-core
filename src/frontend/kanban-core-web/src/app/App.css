@@ -1035,6 +1035,17 @@ h1 {
   background: var(--button-bg-hover);
 }
 
+.profile-conflict-modal .secondary-button {
+  border-color: var(--border-strong);
+  color: var(--text);
+  background: var(--panel-bg-soft);
+}
+
+.profile-conflict-modal .secondary-button:hover {
+  color: var(--heading);
+  background: var(--panel-bg);
+}
+
 .profile-conflict-modal button:disabled {
   cursor: wait;
   opacity: 0.72;

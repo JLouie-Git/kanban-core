@@ -1111,7 +1111,7 @@ describe('KanbanCore routing', () => {
     expect(screen.queryByRole('button', { name: /reactivate project/i })).not.toBeInTheDocument()
   })
 
-  it('/projects/:id shows readable lifecycle errors', async () => {
+  it('/projects/:id refreshes project data after lifecycle concurrency conflicts', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
         jsonResponse({
@@ -1127,6 +1127,11 @@ describe('KanbanCore routing', () => {
           { status: 409, statusText: 'Conflict' },
         ),
       )
+      .mockResolvedValueOnce(projectDetailsResponse({
+        name: 'Server-side Launch Roadmap',
+        isOwner: true,
+        version: 2,
+      }))
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/projects/11111111-1111-1111-1111-111111111111')
@@ -1134,9 +1139,17 @@ describe('KanbanCore routing', () => {
     fireEvent.click(await screen.findByRole('button', { name: /deactivate project/i }))
     fireEvent.click(screen.getByRole('button', { name: /^deactivate$/i }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(
+    expect(await screen.findByRole('alertdialog', { name: /deactivate project/i }))
+      .toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent(
       /project was modified by another user/i,
     )
+
+    fireEvent.click(screen.getByRole('button', { name: /refresh project data/i }))
+
+    expect(await screen.findByRole('heading', { name: /server-side launch roadmap/i }))
+      .toBeInTheDocument()
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
   })
 
   it('/projects/:id ignores stale lifecycle refreshes after navigating to another project', async () => {
