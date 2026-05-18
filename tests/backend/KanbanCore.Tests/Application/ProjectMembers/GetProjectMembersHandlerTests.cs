@@ -41,7 +41,7 @@ namespace KanbanCore.Tests.Application.ProjectMembers
             var repositoryResponse = new PagedResponse<ProjectMemberReadModel>(
                 new List<ProjectMemberReadModel>
                 {
-                    new("member-1", "Member One", "member1", "member1@test.com", joinedAt, true)
+                    new("member-1", "Member One", "member1", "member1@test.com", "Member", joinedAt, null, true)
                 },
                 1,
                 10,
@@ -50,7 +50,7 @@ namespace KanbanCore.Tests.Application.ProjectMembers
             var expected = new PagedResponse<ProjectMemberDto>(
                 new List<ProjectMemberDto>
                 {
-                    new("member-1", "Member One", "member1", "member1@test.com", joinedAt, true)
+                    new("member-1", "Member One", "member1", "member1@test.com", "Member", joinedAt, null, true)
                 },
                 1,
                 10,
@@ -80,8 +80,8 @@ namespace KanbanCore.Tests.Application.ProjectMembers
             var repositoryResponse = new PagedResponse<ProjectMemberReadModel>(
                 new List<ProjectMemberReadModel>
                 {
-                    new(OwnerId, "Owner", "owner", "owner@test.com", joinedAt, true),
-                    new("former-member", "Former Member", "former", "former@test.com", joinedAt.AddDays(-1), false)
+                    new(OwnerId, "Owner", "owner", "owner@test.com", "Owner", joinedAt, null, true),
+                    new("former-member", "Former Member", "former", "former@test.com", "Member", joinedAt.AddDays(-1), joinedAt, false)
                 },
                 1,
                 10,
@@ -90,8 +90,8 @@ namespace KanbanCore.Tests.Application.ProjectMembers
             var expected = new PagedResponse<ProjectMemberDto>(
                 new List<ProjectMemberDto>
                 {
-                    new(OwnerId, "Owner", "owner", "owner@test.com", joinedAt, true),
-                    new("former-member", "Former Member", "former", "former@test.com", joinedAt.AddDays(-1), false)
+                    new(OwnerId, "Owner", "owner", "owner@test.com", "Owner", joinedAt, null, true),
+                    new("former-member", "Former Member", "former", "former@test.com", "Member", joinedAt.AddDays(-1), joinedAt, false)
                 },
                 1,
                 10,

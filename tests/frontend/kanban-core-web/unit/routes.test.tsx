@@ -109,6 +109,38 @@ function projectDetailsResponse(overrides: Record<string, unknown> = {}) {
   })
 }
 
+function projectMembersResponse(overrides: Record<string, unknown> = {}) {
+  return jsonResponse({
+    items: [
+      {
+        userId: 'owner-user',
+        displayName: 'Ada Owner',
+        userName: 'ada-owner',
+        email: 'ada@example.com',
+        projectRole: 'Owner',
+        joinedAt: '2026-04-01T00:00:00Z',
+        leftAt: null,
+        isActive: true,
+      },
+      {
+        userId: 'former-member',
+        displayName: 'Former Member',
+        userName: 'former-member',
+        email: 'former@example.com',
+        projectRole: 'Member',
+        joinedAt: '2026-04-03T00:00:00Z',
+        leftAt: '2026-04-10T00:00:00Z',
+        isActive: false,
+      },
+    ],
+    page: 1,
+    pageSize: 20,
+    totalCount: 2,
+    totalPages: 1,
+    ...overrides,
+  })
+}
+
 function mockUnauthenticatedRefresh() {
   vi.stubGlobal(
     'fetch',
@@ -280,7 +312,9 @@ describe('KanbanCore routing', () => {
 
     expect(screen.getByText(/project name is required/i)).toBeInTheDocument()
     expect(screen.getByText(/project description is required/i)).toBeInTheDocument()
-    expect(fetcher).toHaveBeenCalledTimes(3)
+    await waitFor(() => {
+      expect(fetcher).toHaveBeenCalledTimes(3)
+    })
   })
 
   it('/projects validates create-project date ranges before submitting', async () => {
@@ -784,6 +818,7 @@ describe('KanbanCore routing', () => {
     expect(screen.queryByText(/deactivated at/i)).not.toBeInTheDocument()
     expect(screen.queryByText(/project name/i)).not.toBeInTheDocument()
     expect(screen.queryByText(/project description/i)).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: /^members$/i })).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: /go to project/i })).toHaveAttribute(
       'href',
       '/projects/11111111-1111-1111-1111-111111111111',
@@ -819,6 +854,7 @@ describe('KanbanCore routing', () => {
       )
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(projectDetailsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
       .mockResolvedValueOnce(
         jsonResponse(
           { error: 'Project not found.' },
@@ -896,8 +932,12 @@ describe('KanbanCore routing', () => {
 
     renderRoute('/projects/11111111-1111-1111-1111-111111111111')
 
-    expect(await screen.findByText(/^inactive$/i)).toBeInTheDocument()
+    expect(
+      await within(await screen.findByLabelText(/project status/i)).findByText(/^inactive$/i),
+    ).toBeInTheDocument()
     expect(screen.getByText(/deactivated at/i)).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /project owner/i })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: /^members$/i })).not.toBeInTheDocument()
   })
 
   it('/projects/:id shows a not-found state for inaccessible projects', async () => {
@@ -938,6 +978,194 @@ describe('KanbanCore routing', () => {
     ).toBeInTheDocument()
   })
 
+  it('/projects/:id/members displays member roles and membership state', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/members')
+
+    expect(await screen.findByText(/ada owner/i)).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /^members$/i }))
+      .toBeInTheDocument()
+    expect(screen.getByText(/former member/i)).toBeInTheDocument()
+    expect(screen.getByText(/ada@example\.com/i)).toBeInTheDocument()
+    expect(screen.getByText(/former@example\.com/i)).toBeInTheDocument()
+    expect(screen.getByText(/^owner$/i)).toBeInTheDocument()
+    expect(screen.getByText(/^member$/i)).toBeInTheDocument()
+    expect(screen.getAllByText(/^display name$/i)).toHaveLength(2)
+    expect(screen.getAllByText(/^email$/i)).toHaveLength(2)
+    expect(screen.getAllByText(/^joined$/i)).toHaveLength(2)
+    expect(screen.getAllByText(/^left$/i)).toHaveLength(2)
+    expect(screen.getAllByText(/^role$/i)).toHaveLength(2)
+    expect(screen.getAllByText(/^status$/i)).toHaveLength(2)
+    expect(screen.getByText(/^4\/1\/2026$/i)).toBeInTheDocument()
+    expect(screen.getByText(/^4\/3\/2026$/i)).toBeInTheDocument()
+    expect(screen.getByText(/^4\/10\/2026$/i)).toBeInTheDocument()
+    expect(screen.getByText(/^active$/i)).toBeInTheDocument()
+    expect(screen.getByText(/^inactive$/i)).toBeInTheDocument()
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=20',
+      expect.objectContaining({ method: 'GET' }),
+    )
+  })
+
+  it('/projects/:id/members shows loading, empty, and inaccessible states', async () => {
+    let resolveMembers!: (response: Response) => void
+    const membersPromise = new Promise<Response>((resolve) => {
+      resolveMembers = resolve
+    })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockReturnValueOnce(membersPromise)
+    vi.stubGlobal('fetch', fetcher)
+
+    const firstRender = renderRoute('/projects/11111111-1111-1111-1111-111111111111/members')
+
+    expect(await screen.findByText(/loading members/i)).toBeInTheDocument()
+
+    await act(async () => {
+      resolveMembers(projectMembersResponse({
+        items: [],
+        totalCount: 0,
+        totalPages: 0,
+      }))
+      await membersPromise
+    })
+
+    expect(await screen.findByRole('heading', { name: /no members yet/i }))
+      .toBeInTheDocument()
+    firstRender.unmount()
+
+    const inaccessibleFetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { error: 'Project not found.' },
+          { status: 404, statusText: 'Not Found' },
+        ),
+      )
+    vi.stubGlobal('fetch', inaccessibleFetcher)
+
+    renderRoute('/projects/99999999-9999-9999-9999-999999999999/members')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /could not be found or you no longer have access/i,
+    )
+  })
+
+  it('/projects/:id shows members with the full project details', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    expect(await screen.findByText(/former member/i)).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /^members$/i })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /view members/i })).not.toBeInTheDocument()
+  })
+
+  it('/projects/:id resets member pagination when switching projects', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse())
+      .mockResolvedValueOnce(projectMembersResponse({
+        page: 1,
+        totalCount: 21,
+        totalPages: 2,
+      }))
+      .mockResolvedValueOnce(projectMembersResponse({
+        page: 2,
+        items: [
+          {
+            userId: 'late-member',
+            displayName: 'Late Member',
+            userName: 'late-member',
+            email: 'late@example.com',
+            projectRole: 'Member',
+            joinedAt: '2026-04-15T00:00:00Z',
+            leftAt: null,
+            isActive: true,
+          },
+        ],
+        totalCount: 21,
+        totalPages: 2,
+      }))
+      .mockResolvedValueOnce(projectDetailsResponse({
+        name: 'Second Project',
+        description: 'Second project details.',
+      }))
+      .mockResolvedValueOnce(projectMembersResponse({
+        items: [
+          {
+            userId: 'second-owner',
+            displayName: 'Second Owner',
+            userName: 'second-owner',
+            email: 'second@example.com',
+            projectRole: 'Owner',
+            joinedAt: '2026-04-20T00:00:00Z',
+            leftAt: null,
+            isActive: true,
+          },
+        ],
+        page: 1,
+        totalCount: 1,
+        totalPages: 1,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderProjectRouteWithChanger(
+      '/projects/11111111-1111-1111-1111-111111111111',
+      '/projects/22222222-2222-2222-2222-222222222222',
+    )
+
+    fireEvent.click(await screen.findByRole('button', { name: /next/i }))
+    expect(await screen.findByText(/late member/i)).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /open missing project/i }))
+
+    expect(await screen.findByRole('heading', { name: /second project/i })).toBeInTheDocument()
+    expect(await screen.findByText(/second owner/i)).toBeInTheDocument()
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/api/projects/22222222-2222-2222-2222-222222222222/members?page=1&pageSize=20',
+      expect.objectContaining({ method: 'GET' }),
+    )
+  })
+
   it('/projects/:id shows the edit action only to project owners', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
@@ -972,7 +1200,9 @@ describe('KanbanCore routing', () => {
 
     renderRoute('/projects/11111111-1111-1111-1111-111111111111')
 
-    expect(await screen.findByText(/^inactive$/i)).toBeInTheDocument()
+    expect(
+      await within(await screen.findByLabelText(/project status/i)).findByText(/^inactive$/i),
+    ).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /edit project/i })).not.toBeInTheDocument()
   })
 
@@ -986,6 +1216,7 @@ describe('KanbanCore routing', () => {
       )
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectMembersResponse())
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
       .mockResolvedValueOnce(projectDetailsResponse({
         isOwner: true,
@@ -993,6 +1224,7 @@ describe('KanbanCore routing', () => {
         deactivatedAt: '2026-05-12T00:00:00Z',
         version: 2,
       }))
+      .mockResolvedValueOnce(projectMembersResponse())
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/projects/11111111-1111-1111-1111-111111111111')
@@ -1006,7 +1238,9 @@ describe('KanbanCore routing', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /^deactivate$/i }))
 
-    expect(await screen.findByText(/^inactive$/i)).toBeInTheDocument()
+    expect(
+      await within(await screen.findByLabelText(/project status/i)).findByText(/^inactive$/i),
+    ).toBeInTheDocument()
     expect(screen.getByRole('status')).toHaveTextContent(/project deactivated/i)
     expect(fetcher).toHaveBeenCalledWith(
       'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111?version=1',
@@ -1024,6 +1258,7 @@ describe('KanbanCore routing', () => {
       )
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectMembersResponse())
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
       .mockResolvedValueOnce(
         jsonResponse(
@@ -1037,6 +1272,7 @@ describe('KanbanCore routing', () => {
         deactivatedAt: '2026-05-12T00:00:00Z',
         version: 2,
       }))
+      .mockResolvedValueOnce(projectMembersResponse())
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/projects/11111111-1111-1111-1111-111111111111')
@@ -1076,6 +1312,7 @@ describe('KanbanCore routing', () => {
         isActive: true,
         version: 2,
       }))
+      .mockResolvedValueOnce(projectMembersResponse())
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/projects/11111111-1111-1111-1111-111111111111')
@@ -1121,6 +1358,7 @@ describe('KanbanCore routing', () => {
       )
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectMembersResponse())
       .mockResolvedValueOnce(
         jsonResponse(
           { error: 'Project was modified by another user.' },
@@ -1166,6 +1404,7 @@ describe('KanbanCore routing', () => {
       )
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectMembersResponse())
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
       .mockReturnValueOnce(lifecycleRefreshPromise)
       .mockResolvedValueOnce(projectDetailsResponse({
@@ -1173,6 +1412,7 @@ describe('KanbanCore routing', () => {
         description: 'Second project details.',
         isOwner: true,
       }))
+      .mockResolvedValueOnce(projectMembersResponse())
     vi.stubGlobal('fetch', fetcher)
 
     renderProjectRouteWithChanger(
@@ -1198,7 +1438,9 @@ describe('KanbanCore routing', () => {
     })
 
     expect(screen.getByRole('heading', { name: /second project/i })).toBeInTheDocument()
-    expect(screen.queryByText(/^inactive$/i)).not.toBeInTheDocument()
+    expect(
+      within(screen.getByLabelText(/project status/i)).queryByText(/^inactive$/i),
+    ).not.toBeInTheDocument()
   })
 
   it('/projects/:id clears an in-flight lifecycle dialog after navigating to another project', async () => {
@@ -1215,12 +1457,14 @@ describe('KanbanCore routing', () => {
       )
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectMembersResponse())
       .mockReturnValueOnce(deactivatePromise)
       .mockResolvedValueOnce(projectDetailsResponse({
         name: 'Second Project',
         description: 'Second project details.',
         isOwner: true,
       }))
+      .mockResolvedValueOnce(projectMembersResponse())
     vi.stubGlobal('fetch', fetcher)
 
     renderProjectRouteWithChanger(
@@ -1260,6 +1504,7 @@ describe('KanbanCore routing', () => {
       )
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectMembersResponse())
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
       .mockResolvedValueOnce(
         jsonResponse(
@@ -1273,6 +1518,7 @@ describe('KanbanCore routing', () => {
         description: 'Second project details.',
         isOwner: true,
       }))
+      .mockResolvedValueOnce(projectMembersResponse())
     vi.stubGlobal('fetch', fetcher)
 
     renderProjectRouteWithChanger(
@@ -1313,6 +1559,7 @@ describe('KanbanCore routing', () => {
       )
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectMembersResponse())
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
       .mockResolvedValueOnce(projectDetailsResponse({
         isOwner: true,
@@ -1325,6 +1572,7 @@ describe('KanbanCore routing', () => {
         description: 'Second project details.',
         isOwner: true,
       }))
+      .mockResolvedValueOnce(projectMembersResponse())
     vi.stubGlobal('fetch', fetcher)
 
     renderProjectRouteWithChanger(
