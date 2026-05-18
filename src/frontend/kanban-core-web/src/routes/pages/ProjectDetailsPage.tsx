@@ -8,6 +8,7 @@ import {
   reactivateProject,
   type ProjectDetails,
 } from '../../projects/projectsApi'
+import { ProjectMembersSection } from '../../projects/ProjectMembersSection'
 
 type LifecycleAction = 'deactivate' | 'reactivate'
 
@@ -64,6 +65,7 @@ export function ProjectDetailsPage() {
   const { projectId } = useParams()
   const location = useLocation()
   const [project, setProject] = useState<ProjectDetails | null>(null)
+  const [loadedProjectId, setLoadedProjectId] = useState<string | null>(null)
   const [loadError, setLoadError] = useState('')
   const [isLoading, setIsLoading] = useState(Boolean(projectId))
   const [toastMessage, setToastMessage] = useState(() => {
@@ -82,6 +84,7 @@ export function ProjectDetailsPage() {
   const loadProject = useCallback(async () => {
     if (!projectId) {
       setProject(null)
+      setLoadedProjectId(null)
       setLoadError('Project id is missing.')
       setIsLoading(false)
       return false
@@ -90,6 +93,7 @@ export function ProjectDetailsPage() {
     const currentRequestVersion = requestVersion.current + 1
     requestVersion.current = currentRequestVersion
     setProject(null)
+    setLoadedProjectId(null)
     setIsLoading(true)
     setLoadError('')
 
@@ -98,12 +102,14 @@ export function ProjectDetailsPage() {
 
       if (requestVersion.current === currentRequestVersion) {
         setProject(nextProject)
+        setLoadedProjectId(projectId)
       }
 
       return requestVersion.current === currentRequestVersion
     } catch (error) {
       if (requestVersion.current === currentRequestVersion) {
         setProject(null)
+        setLoadedProjectId(null)
         setLoadError(toReadableProjectDetailsError(error))
       }
 
@@ -214,6 +220,7 @@ export function ProjectDetailsPage() {
 
       if (requestVersion.current === refreshVersion) {
         setProject(refreshedProject)
+        setLoadedProjectId(projectId)
       }
     } catch (error) {
       if (requestVersion.current === refreshVersion) {
@@ -350,6 +357,14 @@ export function ProjectDetailsPage() {
                 </div>
               </dl>
             </section>
+
+            {project.isActive ? (
+              <ProjectMembersSection
+                key={loadedProjectId ?? 'pending-project-members'}
+                projectId={loadedProjectId ?? undefined}
+              />
+            ) : null}
+
           </div>
 
           <div className="form-actions">
