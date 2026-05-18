@@ -480,6 +480,57 @@ h1 {
   list-style: none;
 }
 
+.member-list {
+  display: grid;
+  gap: 14px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.member-list-item {
+  display: grid;
+  gap: 0;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel-bg-soft);
+}
+
+.member-main {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) minmax(220px, 1.2fr) minmax(140px, 0.7fr) minmax(140px, 0.7fr) minmax(120px, 0.6fr) minmax(120px, 0.6fr);
+  gap: 14px;
+  align-items: center;
+}
+
+.member-main strong,
+.member-main span {
+  display: block;
+}
+
+.member-field {
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel-bg);
+}
+
+.member-field span {
+  color: var(--text-muted);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.member-field strong {
+  margin-top: 6px;
+  color: var(--heading);
+  font-size: 0.95rem;
+  overflow-wrap: anywhere;
+}
+
+
 .project-list-item {
   display: grid;
   gap: 0;
@@ -681,6 +732,17 @@ h1 {
 .project-details-groups {
   display: grid;
   gap: 24px;
+}
+
+.project-members-section {
+  display: grid;
+  gap: 16px;
+}
+
+.project-members-section h2 {
+  margin: 0;
+  color: var(--heading);
+  font-size: 1.15rem;
 }
 
 .project-details-groups h2 {
@@ -1093,6 +1155,11 @@ h1 {
     display: grid;
   }
 
+  .member-main {
+    grid-template-columns: 1fr;
+    align-items: start;
+  }
+
   .projects-header-actions {
     justify-content: start;
   }
@@ -1100,6 +1167,7 @@ h1 {
   .project-inline-details dl {
     grid-template-columns: 1fr;
   }
+
 
   .project-date-fields {
     grid-template-columns: 1fr;

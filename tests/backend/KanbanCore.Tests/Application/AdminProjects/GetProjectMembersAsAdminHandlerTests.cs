@@ -44,7 +44,7 @@ namespace KanbanCore.Tests.Application.AdminProjects
             var repositoryResponse = new PagedResponse<ProjectMemberReadModel>(
                 new List<ProjectMemberReadModel>
                 {
-                    new("member-user", "Member User", "member", "member@test.com", joinedAt, false)
+                    new("member-user", "Member User", "member", "member@test.com", "Member", joinedAt, joinedAt.AddDays(1), false)
                 },
                 request.Page,
                 request.PageSize,
@@ -53,7 +53,7 @@ namespace KanbanCore.Tests.Application.AdminProjects
             var response = new PagedResponse<ProjectMemberDto>(
                 new List<ProjectMemberDto>
                 {
-                    new("member-user", "Member User", "member", "member@test.com", joinedAt, false)
+                    new("member-user", "Member User", "member", "member@test.com", "Member", joinedAt, joinedAt.AddDays(1), false)
                 },
                 request.Page,
                 request.PageSize,

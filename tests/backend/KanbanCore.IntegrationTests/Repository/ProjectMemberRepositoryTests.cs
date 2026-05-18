@@ -282,6 +282,9 @@ namespace KanbanCore.IntegrationTests.Repository
                 result.TotalCount.Should().Be(2);
                 result.Items.Select(x => x.UserId).Should().BeEquivalentTo(new[] { "Owner-User", "Active-User" });
                 result.Items.Should().OnlyContain(x => x.IsActive);
+                result.Items.Should().Contain(x => x.UserId == "Owner-User" && x.ProjectRole == "Owner");
+                result.Items.Should().Contain(x => x.UserId == "Active-User" && x.ProjectRole == "Member");
+                result.Items.Should().OnlyContain(x => x.LeftAt == null);
             }
         }
 
@@ -326,6 +329,7 @@ namespace KanbanCore.IntegrationTests.Repository
                 result.TotalCount.Should().Be(3);
                 result.Items.Select(x => x.UserId).Should().BeEquivalentTo(new[] { "Owner-User", "Active-User", "Former-User" });
                 result.Items.Should().Contain(x => !x.IsActive && x.UserId == "Former-User");
+                result.Items.Should().Contain(x => x.UserId == "Former-User" && x.LeftAt != null);
             }
         }
 

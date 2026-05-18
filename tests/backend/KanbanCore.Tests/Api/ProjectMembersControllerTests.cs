@@ -32,7 +32,7 @@ namespace KanbanCore.Tests.Api
             var repositoryResponse = new PagedResponse<ProjectMemberReadModel>(
                 new List<ProjectMemberReadModel>
                 {
-                    new(MemberId, "Member User", "member", "member@test.com", joinedAt, true)
+                    new(MemberId, "Member User", "member", "member@test.com", "Member", joinedAt, null, true)
                 },
                 1,
                 10,
@@ -41,7 +41,7 @@ namespace KanbanCore.Tests.Api
             var response = new PagedResponse<ProjectMemberDto>(
                 new List<ProjectMemberDto>
                 {
-                    new(MemberId, "Member User", "member", "member@test.com", joinedAt, true)
+                    new(MemberId, "Member User", "member", "member@test.com", "Member", joinedAt, null, true)
                 },
                 1,
                 10,

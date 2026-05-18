@@ -73,7 +73,9 @@ namespace KanbanCore.Infrastructure.Repositories
                         user?.DisplayName,
                         user?.UserName ?? string.Empty,
                         user?.Email ?? string.Empty,
+                        pm.ProjectRole,
                         pm.JoinedAt,
+                        pm.LeftAt,
                         pm.IsActive
                     );
                 })
