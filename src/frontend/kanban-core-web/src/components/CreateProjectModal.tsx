@@ -115,7 +115,7 @@ export function CreateProjectModal({ onClose }: CreateProjectModalProps) {
 
       navigate(`/projects/${project.id}`, { replace: true })
     } catch (error) {
-      setErrors({ form: createProjectMutation.error || toReadableCreateProjectError(error) })
+      setErrors({ form: toReadableCreateProjectError(error) })
     }
   }
 
