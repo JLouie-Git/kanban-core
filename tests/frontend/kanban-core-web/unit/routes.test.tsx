@@ -2202,6 +2202,37 @@ describe('KanbanCore routing', () => {
     expect(screen.queryByRole('status')).not.toBeInTheDocument()
   })
 
+  it('/profile displays API error messages when updates fail', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { error: 'Display name cannot exceed 100 characters.' },
+          { status: 400, statusText: 'Bad Request' },
+        ),
+      )
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/profile')
+
+    fireEvent.change(await screen.findByLabelText(/display name/i), {
+      target: { value: 'This display name is too long.' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /save profile/i }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /display name cannot exceed 100 characters/i,
+    )
+    expect(screen.queryByText(/unable to update your profile/i)).not.toBeInTheDocument()
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  })
+
   it('/profile alerts on concurrency conflicts and reloads the latest profile', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(

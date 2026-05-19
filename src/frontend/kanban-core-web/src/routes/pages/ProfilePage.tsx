@@ -45,10 +45,18 @@ function extractValidationMessages(details: unknown) {
     .filter((value): value is string => typeof value === 'string' && value.trim().length > 0)
 }
 
-function toReadableProfileError(error: unknown, fallback: string) {
+function toReadableProfileError(
+  error: unknown,
+  fallback: string,
+  options: { includeApiMessage?: boolean } = {},
+) {
+  const includeApiMessage = options.includeApiMessage ?? true
+
   if (error instanceof ApiError) {
     const validationMessages = extractValidationMessages(error.details)
-    return validationMessages[0] ?? fallback
+    const apiMessage = error.message.trim()
+
+    return validationMessages[0] ?? (includeApiMessage && apiMessage ? apiMessage : fallback)
   }
 
   return fallback
@@ -151,7 +159,11 @@ export function ProfilePage() {
     } catch (error) {
       if (profileRequestVersion.current === requestVersion) {
         setLoadError(
-          toReadableProfileError(error, 'Unable to load your profile. Please try again.'),
+          toReadableProfileError(
+            error,
+            'Unable to load your profile. Please try again.',
+            { includeApiMessage: false },
+          ),
         )
       }
 
@@ -206,7 +218,11 @@ export function ProfilePage() {
         }
 
         setLoadError(
-          toReadableProfileError(error, 'Unable to load your profile. Please try again.'),
+          toReadableProfileError(
+            error,
+            'Unable to load your profile. Please try again.',
+            { includeApiMessage: false },
+          ),
         )
       })
       .finally(() => {
@@ -290,6 +306,7 @@ export function ProfilePage() {
         setConflictMessage(toReadableProfileError(
           error,
           'Your profile was changed elsewhere. The latest profile will be loaded.',
+          { includeApiMessage: false },
         ))
         return
       }
