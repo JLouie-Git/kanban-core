@@ -61,6 +61,64 @@ function isConcurrencyProjectError(error: unknown) {
   )
 }
 
+function EditProjectIcon() {
+  return (
+    <svg
+      className="project-side-action-icon"
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M12 20h9" />
+      <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+    </svg>
+  )
+}
+
+function DeactivateProjectIcon() {
+  return (
+    <svg
+      className="project-side-action-icon"
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <circle cx="12" cy="12" r="9" />
+      <path d="M8 12h8" />
+    </svg>
+  )
+}
+
+function ReactivateProjectIcon() {
+  return (
+    <svg
+      className="project-side-action-icon"
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M20 6v5h-5" />
+      <path d="M4 18v-5h5" />
+      <path d="M18.2 10A7 7 0 0 0 6.5 6.8L4 9" />
+      <path d="M5.8 14A7 7 0 0 0 17.5 17.2L20 15" />
+    </svg>
+  )
+}
+
+function BackToProjectsIcon() {
+  return (
+    <svg
+      className="project-side-action-icon"
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M19 12H5" />
+      <path d="m12 19-7-7 7-7" />
+    </svg>
+  )
+}
+
 export function ProjectDetailsPage() {
   const { projectId } = useParams()
   const location = useLocation()
@@ -250,20 +308,101 @@ export function ProjectDetailsPage() {
     }
   }
 
+  function openLifecycleConfirmation(action: LifecycleAction) {
+    setLifecycleError('')
+    setLifecycleConflictMessage('')
+    setLifecycleRefreshError('')
+    setLifecycleAction(action)
+  }
+
+  function getProjectActionRail() {
+    if (!project) {
+      return null
+    }
+
+    const actions = []
+
+    if (project.isOwner && project.isActive) {
+      actions.push(
+        <Link
+          key="edit-project"
+          className="project-side-action"
+          to={`/projects/${projectId}/edit`}
+          aria-label="Edit project"
+          title="Edit project"
+        >
+          <EditProjectIcon />
+        </Link>,
+      )
+      actions.push(
+        <button
+          key="deactivate-project"
+          type="button"
+          className="project-side-action project-side-action-danger"
+          aria-label="Deactivate project"
+          title="Deactivate project"
+          onClick={() => {
+            openLifecycleConfirmation('deactivate')
+          }}
+        >
+          <DeactivateProjectIcon />
+        </button>,
+      )
+    }
+
+    if (project.isOwner && !project.isActive) {
+      actions.push(
+        <button
+          key="reactivate-project"
+          type="button"
+          className="project-side-action"
+          aria-label="Reactivate project"
+          title="Reactivate project"
+          onClick={() => {
+            openLifecycleConfirmation('reactivate')
+          }}
+        >
+          <ReactivateProjectIcon />
+        </button>,
+      )
+    }
+
+    actions.push(
+      <Link
+        key="back-to-projects"
+        className="project-side-action"
+        to="/projects"
+        aria-label="Back to projects"
+        title="Back to projects"
+      >
+        <BackToProjectsIcon />
+      </Link>,
+    )
+
+    return (
+      <nav className="project-side-actions" aria-label="Project actions">
+        {actions}
+      </nav>
+    )
+  }
+
+  const projectActionRail = getProjectActionRail()
+
   return (
-    <section
-      className="page-panel projects-panel"
-      aria-labelledby={project ? 'project-details-title' : undefined}
-    >
-      {project ? (
-        <div>
-          <p className="eyebrow">Project details</p>
-          <h1 id="project-details-title">{project.name}</h1>
-          <p className="intro project-description">
-            {project.description?.trim() || 'No description provided.'}
-          </p>
-        </div>
-      ) : null}
+    <div className={project ? 'project-details-shell' : undefined}>
+      <section
+        className={project ? 'page-panel projects-panel project-details-panel' : 'page-panel projects-panel'}
+        aria-labelledby={project ? 'project-details-title' : undefined}
+      >
+        {project ? (
+          <div>
+            <p className="eyebrow">Project details</p>
+            <h1 id="project-details-title">{project.name}</h1>
+            <p className="intro project-description">
+              {project.description?.trim() || 'No description provided.'}
+            </p>
+          </div>
+        ) : null}
 
       {toastMessage ? (
         <p className="toast-notification" role="status">
@@ -364,46 +503,6 @@ export function ProjectDetailsPage() {
                 projectId={loadedProjectId ?? undefined}
               />
             ) : null}
-
-          </div>
-
-          <div className="form-actions">
-            {project.isOwner && project.isActive ? (
-              <Link className="button-link" to={`/projects/${projectId}/edit`}>
-                Edit project
-              </Link>
-            ) : null}
-            {project.isOwner && project.isActive ? (
-              <button
-                type="button"
-                className="danger-button"
-                onClick={() => {
-                  setLifecycleError('')
-                  setLifecycleConflictMessage('')
-                  setLifecycleRefreshError('')
-                  setLifecycleAction('deactivate')
-                }}
-              >
-                Deactivate project
-              </button>
-            ) : null}
-            {project.isOwner && !project.isActive ? (
-              <button
-                type="button"
-                className="primary-action-button"
-                onClick={() => {
-                  setLifecycleError('')
-                  setLifecycleConflictMessage('')
-                  setLifecycleRefreshError('')
-                  setLifecycleAction('reactivate')
-                }}
-              >
-                Reactivate project
-              </button>
-            ) : null}
-            <Link className="button-link secondary-button-link project-back-link" to="/projects">
-              Back to projects
-            </Link>
           </div>
         </>
       ) : null}
@@ -476,6 +575,9 @@ export function ProjectDetailsPage() {
           </div>
         </div>
       ) : null}
-    </section>
+      </section>
+
+      {projectActionRail}
+    </div>
   )
 }

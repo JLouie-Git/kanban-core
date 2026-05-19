@@ -553,6 +553,64 @@ describe('KanbanCore routing', () => {
     )
   })
 
+  it('/projects replaces create-project API errors on retry', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectsResponse())
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { error: 'Project name already exists.' },
+          { status: 409, statusText: 'Conflict' },
+        ),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { error: 'Project description is required.' },
+          { status: 400, statusText: 'Bad Request' },
+        ),
+      )
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects')
+
+    fireEvent.click(await screen.findByRole('button', { name: /^create project$/i }))
+    const createDialog = screen.getByRole('dialog', { name: /create project/i })
+
+    fireEvent.change(await screen.findByLabelText(/project name/i), {
+      target: { value: 'Website Refresh' },
+    })
+    fireEvent.change(screen.getByLabelText(/project description/i), {
+      target: { value: 'Replace the marketing site.' },
+    })
+    fireEvent.click(
+      within(createDialog).getByRole('button', { name: /^create project$/i }),
+    )
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /project name already exists/i,
+    )
+
+    fireEvent.change(screen.getByLabelText(/project description/i), {
+      target: { value: 'Replace the marketing site with updated copy.' },
+    })
+    fireEvent.click(
+      within(createDialog).getByRole('button', { name: /^create project$/i }),
+    )
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        /project description is required/i,
+      )
+    })
+    expect(screen.queryByText(/project name already exists/i)).not.toBeInTheDocument()
+  })
+
   it('/projects displays readable API validation errors in the create modal', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
@@ -2142,6 +2200,124 @@ describe('KanbanCore routing', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/invalid phone number/i)
     expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  })
+
+  it('/profile displays API error messages when updates fail', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { error: 'Display name cannot exceed 100 characters.' },
+          { status: 400, statusText: 'Bad Request' },
+        ),
+      )
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/profile')
+
+    fireEvent.change(await screen.findByLabelText(/display name/i), {
+      target: { value: 'This display name is too long.' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /save profile/i }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /display name cannot exceed 100 characters/i,
+    )
+    expect(screen.queryByText(/unable to update your profile/i)).not.toBeInTheDocument()
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  })
+
+  it('/profile cleans parameter prefixes from update API errors', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { error: 'Parameter "displayName": Display name cannot exceed 100 characters.' },
+          { status: 400, statusText: 'Bad Request' },
+        ),
+      )
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/profile')
+
+    fireEvent.change(await screen.findByLabelText(/display name/i), {
+      target: { value: 'This display name is too long.' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /save profile/i }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /^display name cannot exceed 100 characters\.$/i,
+    )
+    expect(screen.queryByText(/parameter/i)).not.toBeInTheDocument()
+  })
+
+  it('/profile cleans trailing parameter details from update API errors', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(
+        jsonResponse(
+          {
+            error: "Display name must not exceed 50 characters. (Parameter 'displayName')",
+          },
+          { status: 400, statusText: 'Bad Request' },
+        ),
+      )
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/profile')
+
+    fireEvent.change(await screen.findByLabelText(/display name/i), {
+      target: { value: 'This display name is too long.' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /save profile/i }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /^display name must not exceed 50 characters\.$/i,
+    )
+    expect(screen.queryByText(/parameter/i)).not.toBeInTheDocument()
+  })
+
+  it('/profile falls back for update failures without API error messages', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(new Response(null, { status: 500, statusText: 'Internal Server Error' }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/profile')
+
+    fireEvent.change(await screen.findByLabelText(/display name/i), {
+      target: { value: 'Updated User' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /save profile/i }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /unable to update your profile/i,
+    )
+    expect(screen.queryByText(/internal server error/i)).not.toBeInTheDocument()
   })
 
   it('/profile alerts on concurrency conflicts and reloads the latest profile', async () => {

@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { EmptyState, ErrorState, LoadingState } from '../components/StateComponents'
 import { ApiError } from '../lib/api'
+import { useRequestQuery } from '../lib/requestState'
 import {
   getProjectMembers,
   type ProjectMember,
@@ -59,65 +60,32 @@ export function ProjectMembersSection({
   projectId,
   showIntro = false,
 }: ProjectMembersSectionProps) {
-  const [membersPage, setMembersPage] = useState<ProjectMembersPage | null>(null)
   const [pageNumber, setPageNumber] = useState(1)
   const [pageSize, setPageSize] = useState(20)
-  const [loadError, setLoadError] = useState('')
-  const [isLoading, setIsLoading] = useState(Boolean(projectId))
-  const requestVersion = useRef(0)
 
   const loadMembers = useCallback(async () => {
     if (!projectId) {
-      setMembersPage(null)
-      setLoadError('Project id is missing.')
-      setIsLoading(false)
-      return
+      throw new Error('Project id is missing.')
     }
 
-    const currentRequestVersion = requestVersion.current + 1
-    requestVersion.current = currentRequestVersion
-    setIsLoading(true)
-    setLoadError('')
-
-    try {
-      const nextMembersPage = await getProjectMembers(projectId, pageNumber, pageSize)
-
-      if (requestVersion.current === currentRequestVersion) {
-        setMembersPage(nextMembersPage)
-      }
-    } catch (error) {
-      if (requestVersion.current === currentRequestVersion) {
-        setMembersPage(null)
-        setLoadError(toReadableMembersError(error))
-      }
-    } finally {
-      if (requestVersion.current === currentRequestVersion) {
-        setIsLoading(false)
-      }
-    }
+    return getProjectMembers(projectId, pageNumber, pageSize)
   }, [pageNumber, pageSize, projectId])
 
-  useEffect(() => {
-    let isCurrent = true
-
-    async function loadMembersAfterEffect() {
-      await Promise.resolve()
-
-      if (isCurrent) {
-        await loadMembers()
-      }
-    }
-
-    void loadMembersAfterEffect()
-
-    return () => {
-      isCurrent = false
-      requestVersion.current += 1
-    }
-  }, [loadMembers])
+  const {
+    data: membersPage,
+    error: loadError,
+    isLoading,
+    reload: loadMembersPage,
+  } = useRequestQuery<ProjectMembersPage>({
+    clearDataOnLoad: true,
+    enabled: Boolean(projectId),
+    getErrorMessage: toReadableMembersError,
+    load: loadMembers,
+  })
 
   const isEmpty = Boolean(membersPage && membersPage.totalCount === 0)
   const hasMembers = Boolean(membersPage && membersPage.items.length > 0)
+  const showsPagination = Boolean(!isLoading && !loadError && membersPage && membersPage.totalCount > 0)
 
   return (
     <section className="project-members-section" aria-labelledby="project-members-title">
@@ -144,7 +112,7 @@ export function ProjectMembersSection({
         <ErrorState
           title="Members unavailable"
           message={loadError}
-          onRetry={() => void loadMembers()}
+          onRetry={() => void loadMembersPage()}
         />
       ) : null}
 
@@ -190,7 +158,7 @@ export function ProjectMembersSection({
         </ul>
       ) : null}
 
-      {!isLoading && !loadError && membersPage && membersPage.totalCount > 0 ? (
+      {showsPagination && membersPage ? (
         <nav className="pagination-controls" aria-label="Member pagination">
           <label className="pagination-page-size">
             Items per page

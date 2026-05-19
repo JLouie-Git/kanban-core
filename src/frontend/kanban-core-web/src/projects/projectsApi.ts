@@ -1,4 +1,5 @@
 import { apiClient } from '../lib/api'
+import { toPageResult, type PageResult, type PagedApiResponse } from '../lib/pagination'
 
 export type ProjectOverview = {
   id: string
@@ -26,13 +27,7 @@ export type ProjectDetails = {
   version: number
 }
 
-export type ProjectPage = {
-  items: ProjectOverview[]
-  pageNumber: number
-  pageSize: number
-  totalCount: number
-  totalPages: number
-}
+export type ProjectPage = PageResult<ProjectOverview>
 
 export type CreateProjectRequest = {
   name: string
@@ -55,47 +50,7 @@ export type UpdateProjectRequest = {
   version: number
 }
 
-type PagedProjectResponse = {
-  items?: ProjectOverview[]
-  page?: number
-  pageNumber?: number
-  pageSize?: number
-  totalCount?: number
-  totalPages?: number
-}
-
-function isPagedProjectResponse(response: unknown): response is PagedProjectResponse {
-  return Boolean(
-    response &&
-    typeof response === 'object' &&
-    'items' in response &&
-    Array.isArray((response as PagedProjectResponse).items),
-  )
-}
-
-function toProjectPage(response: ProjectOverview[] | PagedProjectResponse | undefined): ProjectPage {
-  if (isPagedProjectResponse(response)) {
-    const items = response.items ?? []
-
-    return {
-      items,
-      pageNumber: response.page ?? response.pageNumber ?? 1,
-      pageSize: response.pageSize ?? items.length,
-      totalCount: response.totalCount ?? items.length,
-      totalPages: response.totalPages ?? 1,
-    }
-  }
-
-  const items = Array.isArray(response) ? response : []
-
-  return {
-    items,
-    pageNumber: 1,
-    pageSize: items.length,
-    totalCount: items.length,
-    totalPages: 1,
-  }
-}
+type PagedProjectResponse = PagedApiResponse<ProjectOverview>
 
 export async function getMyProjects(page = 1, pageSize = 20) {
   const searchParams = new URLSearchParams({
@@ -104,7 +59,7 @@ export async function getMyProjects(page = 1, pageSize = 20) {
   })
   const response = await apiClient.get<PagedProjectResponse>(`/projects?${searchParams}`)
 
-  return toProjectPage(response)
+  return toPageResult(response)
 }
 
 export async function getProjectDetails(projectId: string) {
