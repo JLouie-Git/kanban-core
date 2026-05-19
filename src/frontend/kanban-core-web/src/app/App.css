@@ -110,6 +110,7 @@
 .nav-links a:focus-visible,
 .button-link:focus-visible,
 .primary-action-button:focus-visible,
+.project-side-action:focus-visible,
 .auth-switch a:focus-visible,
 .pagination-controls button:focus-visible,
 .project-summary-button:focus-visible,
@@ -212,6 +213,62 @@
 .projects-panel {
   min-height: 620px;
   align-content: start;
+}
+
+.project-side-actions {
+  position: fixed;
+  top: 86px;
+  right: max(12px, calc((100vw - 1480px) / 2 - 74px));
+  z-index: 12;
+  display: grid;
+  gap: 10px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-bg);
+  box-shadow: 0 14px 34px var(--shadow);
+}
+
+.project-side-action {
+  display: inline-flex;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  color: var(--accent-strong);
+  background: var(--panel-bg-soft);
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.project-side-action:hover {
+  border-color: var(--accent);
+  color: var(--heading);
+  background: var(--panel-bg);
+}
+
+.project-side-action-danger {
+  border-color: #d96c75;
+  color: #ffbec5;
+}
+
+.project-side-action-danger:hover {
+  border-color: #ff8a96;
+  color: var(--button-text);
+  background: #b84855;
+}
+
+.project-side-action-icon {
+  width: 21px;
+  height: 21px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.9;
 }
 
 .page-panel h1 {
@@ -433,6 +490,10 @@ h1 {
 
 .form-actions {
   justify-content: flex-start;
+}
+
+.pagination-aligned-actions {
+  justify-content: flex-end;
 }
 
 .secondary-button-link,
@@ -1134,6 +1195,18 @@ h1 {
     min-height: auto;
   }
 
+  .project-details-panel {
+    padding-bottom: calc(var(--screen-padding) + 74px);
+  }
+
+  .project-side-actions {
+    top: auto;
+    right: 12px;
+    bottom: 12px;
+    grid-auto-flow: column;
+    grid-template-columns: none;
+  }
+
   .app-actions {
     align-items: flex-start;
   }
@@ -1160,8 +1233,13 @@ h1 {
     align-items: start;
   }
 
-  .projects-header-actions {
+  .projects-header-actions:not(.pagination-aligned-actions) {
     justify-content: start;
+  }
+
+  .pagination-aligned-actions,
+  .pagination-controls {
+    justify-content: flex-end;
   }
 
   .project-inline-details dl {

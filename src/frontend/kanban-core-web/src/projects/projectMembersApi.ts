@@ -1,4 +1,5 @@
 import { apiClient } from '../lib/api'
+import { toPageResult, type PageResult, type PagedApiResponse } from '../lib/pagination'
 
 export type ProjectMember = {
   userId: string
@@ -11,59 +12,9 @@ export type ProjectMember = {
   isActive: boolean
 }
 
-export type ProjectMembersPage = {
-  items: ProjectMember[]
-  pageNumber: number
-  pageSize: number
-  totalCount: number
-  totalPages: number
-}
+export type ProjectMembersPage = PageResult<ProjectMember>
 
-type PagedProjectMembersResponse = {
-  items?: ProjectMember[]
-  page?: number
-  pageNumber?: number
-  pageSize?: number
-  totalCount?: number
-  totalPages?: number
-}
-
-function isPagedProjectMembersResponse(
-  response: unknown,
-): response is PagedProjectMembersResponse {
-  return Boolean(
-    response &&
-    typeof response === 'object' &&
-    'items' in response &&
-    Array.isArray((response as PagedProjectMembersResponse).items),
-  )
-}
-
-function toProjectMembersPage(
-  response: PagedProjectMembersResponse | ProjectMember[] | undefined,
-): ProjectMembersPage {
-  if (isPagedProjectMembersResponse(response)) {
-    const items = response.items ?? []
-
-    return {
-      items,
-      pageNumber: response.page ?? response.pageNumber ?? 1,
-      pageSize: response.pageSize ?? items.length,
-      totalCount: response.totalCount ?? items.length,
-      totalPages: response.totalPages ?? 1,
-    }
-  }
-
-  const items = Array.isArray(response) ? response : []
-
-  return {
-    items,
-    pageNumber: 1,
-    pageSize: items.length,
-    totalCount: items.length,
-    totalPages: 1,
-  }
-}
+type PagedProjectMembersResponse = PagedApiResponse<ProjectMember>
 
 export async function getProjectMembers(projectId: string, page = 1, pageSize = 20) {
   const searchParams = new URLSearchParams({
@@ -74,5 +25,5 @@ export async function getProjectMembers(projectId: string, page = 1, pageSize = 
     `/projects/${projectId}/members?${searchParams}`,
   )
 
-  return toProjectMembersPage(response)
+  return toPageResult(response)
 }

@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ApiError } from '../lib/api'
+import { useRequestMutation } from '../lib/requestState'
 import { createProject } from '../projects/projectsApi'
 
 type CreateProjectErrors = {
@@ -71,8 +72,12 @@ export function CreateProjectModal({ onClose }: CreateProjectModalProps) {
   const [startDate, setStartDate] = useState('')
   const [endDate, setEndDate] = useState('')
   const [errors, setErrors] = useState<CreateProjectErrors>({})
-  const [isSubmitting, setIsSubmitting] = useState(false)
   const [isDiscardPromptOpen, setIsDiscardPromptOpen] = useState(false)
+  const createProjectMutation = useRequestMutation({
+    getErrorMessage: toReadableCreateProjectError,
+    mutate: createProject,
+  })
+  const isSubmitting = createProjectMutation.isPending
   const hasDraftInput = Boolean(name.trim() || description.trim() || startDate || endDate)
 
   function handleCloseRequested() {
@@ -99,10 +104,9 @@ export function CreateProjectModal({ onClose }: CreateProjectModalProps) {
     }
 
     setErrors({})
-    setIsSubmitting(true)
 
     try {
-      const project = await createProject({
+      const project = await createProjectMutation.run({
         name: name.trim(),
         description: description.trim(),
         startDate: toUtcIsoDate(startDate),
@@ -111,9 +115,7 @@ export function CreateProjectModal({ onClose }: CreateProjectModalProps) {
 
       navigate(`/projects/${project.id}`, { replace: true })
     } catch (error) {
-      setErrors({ form: toReadableCreateProjectError(error) })
-    } finally {
-      setIsSubmitting(false)
+      setErrors({ form: createProjectMutation.error || toReadableCreateProjectError(error) })
     }
   }
 

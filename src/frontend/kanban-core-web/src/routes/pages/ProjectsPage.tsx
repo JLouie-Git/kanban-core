@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../../auth/useAuth'
 import { CreateProjectModal } from '../../components/CreateProjectModal'
 import { EmptyState, ErrorState, LoadingState } from '../../components/StateComponents'
 import { ApiError } from '../../lib/api'
+import { useRequestQuery } from '../../lib/requestState'
 import {
   getProjectDetails,
   getMyProjects,
@@ -43,52 +44,34 @@ function formatProjectScheduleDate(value: string | null | undefined) {
 }
 
 export function ProjectsPage() {
-  const { session, sessionGeneration } = useAuth()
-  const [projectsPage, setProjectsPage] = useState<ProjectPage | null>(null)
+  const { session } = useAuth()
   const [pageNumber, setPageNumber] = useState(1)
   const [pageSize, setPageSize] = useState(20)
   const [expandedProjectId, setExpandedProjectId] = useState<string | null>(null)
   const [projectDetailsById, setProjectDetailsById] = useState<Record<string, ProjectDetails>>({})
   const [projectDetailsErrors, setProjectDetailsErrors] = useState<Record<string, string>>({})
   const [loadingProjectDetailsId, setLoadingProjectDetailsId] = useState<string | null>(null)
-  const [loadError, setLoadError] = useState('')
-  const [isLoading, setIsLoading] = useState(Boolean(session))
   const [isCreateProjectOpen, setIsCreateProjectOpen] = useState(false)
-  const requestVersion = useRef(0)
 
   const loadProjects = useCallback(async () => {
     if (!session) {
-      return
+      throw new Error('Session is missing.')
     }
 
-    const currentRequestVersion = requestVersion.current + 1
-    requestVersion.current = currentRequestVersion
-    const currentSessionGeneration = sessionGeneration
+    return getMyProjects(pageNumber, pageSize)
+  }, [pageNumber, pageSize, session])
 
-    setIsLoading(true)
-    setLoadError('')
-
-    try {
-      const nextProjectsPage = await getMyProjects(pageNumber, pageSize)
-
-      if (
-        requestVersion.current !== currentRequestVersion ||
-        currentSessionGeneration !== sessionGeneration
-      ) {
-        return
-      }
-
-      setProjectsPage(nextProjectsPage)
-    } catch (error) {
-      if (requestVersion.current === currentRequestVersion) {
-        setLoadError(toReadableProjectsError(error))
-      }
-    } finally {
-      if (requestVersion.current === currentRequestVersion) {
-        setIsLoading(false)
-      }
-    }
-  }, [pageNumber, pageSize, session, sessionGeneration])
+  const {
+    data: projectsPage,
+    error: loadError,
+    isLoading,
+    reload: reloadProjects,
+  } = useRequestQuery<ProjectPage>({
+    clearDataOnLoad: true,
+    enabled: Boolean(session),
+    getErrorMessage: toReadableProjectsError,
+    load: loadProjects,
+  })
 
   function handlePageSizeChange(nextPageSize: number) {
     setPageSize(nextPageSize)
@@ -137,25 +120,6 @@ export function ProjectsPage() {
     await loadInlineProjectDetails(projectId)
   }
 
-  useEffect(() => {
-    let isCurrent = true
-
-    async function loadProjectsAfterEffect() {
-      await Promise.resolve()
-
-      if (isCurrent) {
-        await loadProjects()
-      }
-    }
-
-    void loadProjectsAfterEffect()
-
-    return () => {
-      isCurrent = false
-      requestVersion.current += 1
-    }
-  }, [loadProjects])
-
   const hasProjects = Boolean(projectsPage && projectsPage.totalCount > 0)
   const hasProjectsOnCurrentPage = Boolean(projectsPage && projectsPage.items.length > 0)
   const isEmptyWorkspace = Boolean(projectsPage && projectsPage.totalCount === 0)
@@ -172,7 +136,7 @@ export function ProjectsPage() {
           </p>
         </div>
 
-        <div className="projects-header-actions">
+        <div className="projects-header-actions pagination-aligned-actions">
           <button
             type="button"
             className="primary-action-button"
@@ -200,7 +164,7 @@ export function ProjectsPage() {
         <ErrorState
           title="Projects unavailable"
           message={loadError}
-          onRetry={() => void loadProjects()}
+          onRetry={() => void reloadProjects()}
         />
       ) : null}
 

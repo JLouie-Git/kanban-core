@@ -13,7 +13,7 @@ export function ProjectMembersPage() {
 
       <ProjectMembersSection key={projectId ?? 'missing-project-members'} projectId={projectId} showIntro />
 
-      <div className="form-actions">
+      <div className="form-actions pagination-aligned-actions">
         <Link className="button-link secondary-button-link project-back-link" to={`/projects/${projectId ?? ''}`}>
           Back to project
         </Link>
