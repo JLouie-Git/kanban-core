@@ -192,6 +192,7 @@
 
 .page-panel {
   display: grid;
+  min-width: 0;
   gap: 28px;
   padding: var(--screen-padding);
   border: 1px solid var(--border);
@@ -217,9 +218,21 @@
 
 .project-details-shell {
   display: grid;
+  min-width: 0;
   grid-template-columns: minmax(0, 1fr) 62px;
   gap: 12px;
   align-items: start;
+}
+
+.project-details-panel {
+  min-width: 0;
+}
+
+.project-details-panel h1,
+.project-details-panel .intro {
+  max-width: none;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .project-side-actions {
@@ -557,6 +570,7 @@ h1 {
 
 .member-list-item {
   display: grid;
+  min-width: 0;
   gap: 0;
   padding: 18px;
   border: 1px solid var(--border);
@@ -566,9 +580,10 @@ h1 {
 
 .member-main {
   display: grid;
-  grid-template-columns: minmax(180px, 1fr) minmax(220px, 1.2fr) minmax(140px, 0.7fr) minmax(140px, 0.7fr) minmax(120px, 0.6fr) minmax(120px, 0.6fr);
+  min-width: 0;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
   gap: 14px;
-  align-items: center;
+  align-items: stretch;
 }
 
 .member-main strong,
@@ -577,8 +592,11 @@ h1 {
 }
 
 .member-field {
+  display: grid;
+  min-height: 88px;
   min-width: 0;
   padding: 12px 14px;
+  align-content: center;
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--panel-bg);
@@ -791,13 +809,15 @@ h1 {
 
 .project-overview-details {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  min-width: 0;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
   gap: 14px;
   margin-bottom: 0;
 }
 
 .project-details-groups {
   display: grid;
+  min-width: 0;
   gap: 24px;
 }
 
@@ -820,9 +840,12 @@ h1 {
 
 .project-description {
   max-width: none;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .project-overview-details div {
+  min-width: 0;
   min-height: 92px;
   padding: 16px;
   border: 1px solid var(--border);
@@ -840,6 +863,8 @@ h1 {
   margin: 8px 0 0;
   color: var(--heading);
   font-weight: 800;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .project-back-link {
