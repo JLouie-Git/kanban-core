@@ -389,21 +389,20 @@ export function ProjectDetailsPage() {
   const projectActionRail = getProjectActionRail()
 
   return (
-    <section
-      className={project ? 'page-panel projects-panel project-details-panel' : 'page-panel projects-panel'}
-      aria-labelledby={project ? 'project-details-title' : undefined}
-    >
-      {projectActionRail}
-
-      {project ? (
-        <div>
-          <p className="eyebrow">Project details</p>
-          <h1 id="project-details-title">{project.name}</h1>
-          <p className="intro project-description">
-            {project.description?.trim() || 'No description provided.'}
-          </p>
-        </div>
-      ) : null}
+    <div className={project ? 'project-details-shell' : undefined}>
+      <section
+        className={project ? 'page-panel projects-panel project-details-panel' : 'page-panel projects-panel'}
+        aria-labelledby={project ? 'project-details-title' : undefined}
+      >
+        {project ? (
+          <div>
+            <p className="eyebrow">Project details</p>
+            <h1 id="project-details-title">{project.name}</h1>
+            <p className="intro project-description">
+              {project.description?.trim() || 'No description provided.'}
+            </p>
+          </div>
+        ) : null}
 
       {toastMessage ? (
         <p className="toast-notification" role="status">
@@ -576,6 +575,9 @@ export function ProjectDetailsPage() {
           </div>
         </div>
       ) : null}
-    </section>
+      </section>
+
+      {projectActionRail}
+    </div>
   )
 }
