@@ -45,6 +45,14 @@ function extractValidationMessages(details: unknown) {
     .filter((value): value is string => typeof value === 'string' && value.trim().length > 0)
 }
 
+function cleanProfileErrorMessage(message: string) {
+  return message
+    .trim()
+    .replace(/^(?:the\s+)?parameter\s+['"`]?[^:'"`.-]+['"`]?\s*[:.-]\s*/i, '')
+    .replace(/\s*\(\s*parameter\s+['"`][^'"`]+['"`]\s*\)\s*$/i, '')
+    .trim()
+}
+
 function toReadableProfileError(
   error: unknown,
   fallback: string,
@@ -54,9 +62,14 @@ function toReadableProfileError(
 
   if (error instanceof ApiError) {
     const validationMessages = extractValidationMessages(error.details)
-    const apiMessage = error.message.trim()
+    const validationMessage = validationMessages
+      .map(cleanProfileErrorMessage)
+      .find(message => message.length > 0)
+    const apiMessage = cleanProfileErrorMessage(error.message)
+    const statusText = error.statusText.trim()
+    const hasUsefulApiMessage = Boolean(apiMessage) && apiMessage !== statusText
 
-    return validationMessages[0] ?? (includeApiMessage && apiMessage ? apiMessage : fallback)
+    return validationMessage ?? (includeApiMessage && hasUsefulApiMessage ? apiMessage : fallback)
   }
 
   return fallback

@@ -2233,6 +2233,93 @@ describe('KanbanCore routing', () => {
     expect(screen.queryByRole('status')).not.toBeInTheDocument()
   })
 
+  it('/profile cleans parameter prefixes from update API errors', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { error: 'Parameter "displayName": Display name cannot exceed 100 characters.' },
+          { status: 400, statusText: 'Bad Request' },
+        ),
+      )
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/profile')
+
+    fireEvent.change(await screen.findByLabelText(/display name/i), {
+      target: { value: 'This display name is too long.' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /save profile/i }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /^display name cannot exceed 100 characters\.$/i,
+    )
+    expect(screen.queryByText(/parameter/i)).not.toBeInTheDocument()
+  })
+
+  it('/profile cleans trailing parameter details from update API errors', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(
+        jsonResponse(
+          {
+            error: "Display name must not exceed 50 characters. (Parameter 'displayName')",
+          },
+          { status: 400, statusText: 'Bad Request' },
+        ),
+      )
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/profile')
+
+    fireEvent.change(await screen.findByLabelText(/display name/i), {
+      target: { value: 'This display name is too long.' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /save profile/i }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /^display name must not exceed 50 characters\.$/i,
+    )
+    expect(screen.queryByText(/parameter/i)).not.toBeInTheDocument()
+  })
+
+  it('/profile falls back for update failures without API error messages', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(new Response(null, { status: 500, statusText: 'Internal Server Error' }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/profile')
+
+    fireEvent.change(await screen.findByLabelText(/display name/i), {
+      target: { value: 'Updated User' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /save profile/i }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /unable to update your profile/i,
+    )
+    expect(screen.queryByText(/internal server error/i)).not.toBeInTheDocument()
+  })
+
   it('/profile alerts on concurrency conflicts and reloads the latest profile', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
