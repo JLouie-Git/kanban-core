@@ -447,7 +447,7 @@ export function ProjectDetailsPage() {
         <>
           <div className="project-details-groups">
             <section aria-label="Project status">
-              <dl className="project-overview-details">
+              <dl className="project-overview-details project-status-details">
                 <div>
                   <dt>Status</dt>
                   <dd>{project.isActive ? 'Active' : 'Inactive'}</dd>
@@ -499,6 +499,7 @@ export function ProjectDetailsPage() {
 
             {project.isActive ? (
               <ProjectMembersSection
+                canManageMembers={project.isOwner}
                 key={loadedProjectId ?? 'pending-project-members'}
                 projectId={loadedProjectId ?? undefined}
               />
