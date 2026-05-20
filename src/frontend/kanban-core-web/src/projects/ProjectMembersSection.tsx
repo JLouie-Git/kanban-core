@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react'
 import { EmptyState, ErrorState, LoadingState } from '../components/StateComponents'
 import { ApiError } from '../lib/api'
 import { useRequestQuery } from '../lib/requestState'
+import { useDebouncedValue } from '../lib/useDebouncedValue'
 import {
   addProjectMembersBulk,
   getAvailableProjectUsers,
@@ -17,6 +18,7 @@ import {
 
 const MEMBERS_PAGE_SIZE_OPTIONS = [10, 20, 50, 100] as const
 const AVAILABLE_USERS_PAGE_SIZE = 8
+const SEARCH_DEBOUNCE_MS = 350
 
 type ProjectMembersSectionProps = {
   projectId: string | undefined
@@ -192,16 +194,19 @@ export function ProjectMembersSection({
   const [pendingRemoval, setPendingRemoval] = useState<ProjectMember | null>(null)
   const [stagedAvailableUsers, setStagedAvailableUsers] = useState<AvailableProjectUser[]>([])
   const [updatingUserId, setUpdatingUserId] = useState('')
-  const trimmedMemberSearch = memberSearch.trim().toLowerCase()
+  const debouncedMemberSearch = useDebouncedValue(memberSearch.trim(), SEARCH_DEBOUNCE_MS)
+  const debouncedAvailableUserSearch = useDebouncedValue(availableUserSearch.trim(), SEARCH_DEBOUNCE_MS)
+  const trimmedDebouncedMemberSearch = debouncedMemberSearch.trim()
   const trimmedAvailableUserSearch = availableUserSearch.trim()
+  const trimmedDebouncedAvailableUserSearch = debouncedAvailableUserSearch.trim()
 
   const loadMembers = useCallback(async () => {
     if (!projectId) {
       throw new Error('Project id is missing.')
     }
 
-    return getProjectMembers(projectId, pageNumber, pageSize)
-  }, [pageNumber, pageSize, projectId])
+    return getProjectMembers(projectId, pageNumber, pageSize, trimmedDebouncedMemberSearch)
+  }, [pageNumber, pageSize, projectId, trimmedDebouncedMemberSearch])
 
   const loadAvailableUsers = useCallback(async () => {
     if (!projectId) {
@@ -210,11 +215,11 @@ export function ProjectMembersSection({
 
     return getAvailableProjectUsers(
       projectId,
-      trimmedAvailableUserSearch,
+      trimmedDebouncedAvailableUserSearch,
       1,
       AVAILABLE_USERS_PAGE_SIZE,
     )
-  }, [projectId, trimmedAvailableUserSearch])
+  }, [projectId, trimmedDebouncedAvailableUserSearch])
 
   const {
     data: membersPage,
@@ -240,7 +245,7 @@ export function ProjectMembersSection({
       projectId &&
       canManageMembers &&
       isAddMemberModalOpen &&
-      trimmedAvailableUserSearch.length >= 2,
+      trimmedDebouncedAvailableUserSearch.length >= 2,
     ),
     getErrorMessage: toReadableMemberMutationError,
     load: loadAvailableUsers,
@@ -249,7 +254,7 @@ export function ProjectMembersSection({
   async function refreshMemberData() {
     await loadMembersPage()
 
-    if (isAddMemberModalOpen && canManageMembers && trimmedAvailableUserSearch.length >= 2) {
+    if (isAddMemberModalOpen && canManageMembers && trimmedDebouncedAvailableUserSearch.length >= 2) {
       await loadAvailableUsersPage()
     }
   }
@@ -319,6 +324,33 @@ export function ProjectMembersSection({
     }
   }
 
+  async function handleReactivatePendingMember(user: AvailableProjectUser) {
+    if (!projectId || updatingUserId) {
+      return
+    }
+
+    setActionError('')
+    setActionStatus('')
+    setUpdatingUserId(user.userId)
+
+    try {
+      await reactivateProjectMember(projectId, user.userId)
+      setActionStatus(`${getAvailableUserLabel(user)} reactivated.`)
+      setBulkAddResults(currentResults => (
+        currentResults.filter(result => result.userId !== user.userId)
+      ))
+      setStagedAvailableUsers(currentUsers => (
+        currentUsers.filter(currentUser => currentUser.userId !== user.userId)
+      ))
+      await loadMembersPage()
+      await loadAvailableUsersPage()
+    } catch (error) {
+      setActionError(toReadableMemberMutationError(error))
+    } finally {
+      setUpdatingUserId('')
+    }
+  }
+
   async function handleRemoveMember(member: ProjectMember) {
     if (!projectId || updatingUserId) {
       return
@@ -340,31 +372,15 @@ export function ProjectMembersSection({
     }
   }
 
-  const isEmpty = Boolean(membersPage && membersPage.totalCount === 0)
+  const isEmpty = Boolean(membersPage && membersPage.totalCount === 0 && !trimmedDebouncedMemberSearch)
   const hasMembers = Boolean(membersPage && membersPage.items.length > 0)
   const showsPagination = Boolean(!isLoading && !loadError && membersPage && membersPage.totalCount > 0)
   const availableUsers = availableUsersPage?.items ?? []
-  const isSearchingAvailableUsers = trimmedAvailableUserSearch.length >= 2
+  const isSearchingAvailableUsers = trimmedDebouncedAvailableUserSearch.length >= 2
   const showMemberActions = canManageMembers && Boolean(projectId)
-  const visibleMembers = membersPage?.items.filter(member => {
-    if (!trimmedMemberSearch) {
-      return true
-    }
-
-    const searchableText = [
-      getMemberLabel(member),
-      member.userName,
-      member.email,
-      member.projectRole,
-    ].some(value => value.toLowerCase().includes(trimmedMemberSearch))
-
-    const status = member.isActive ? 'active' : 'inactive'
-    const statusMatches = status === trimmedMemberSearch
-
-    return searchableText || statusMatches
-  }) ?? []
+  const visibleMembers = membersPage?.items ?? []
   const hasVisibleMembers = visibleMembers.length > 0
-  const isMemberSearchEmpty = Boolean(membersPage && hasMembers && trimmedMemberSearch && !hasVisibleMembers)
+  const isMemberSearchEmpty = Boolean(membersPage && trimmedDebouncedMemberSearch && membersPage.totalCount === 0)
 
   return (
     <section className="project-members-section" aria-labelledby="project-members-title">
@@ -399,7 +415,7 @@ export function ProjectMembersSection({
         ) : null}
       </div>
 
-      {membersPage && hasMembers ? (
+      {membersPage && (hasMembers || trimmedDebouncedMemberSearch) ? (
         <form
           className="member-management-panel"
           role="search"
@@ -416,6 +432,7 @@ export function ProjectMembersSection({
               placeholder="Name, email, role, or status"
               onChange={(event) => {
                 setMemberSearch(event.target.value)
+                setPageNumber(1)
               }}
             />
           </label>
@@ -587,10 +604,6 @@ export function ProjectMembersSection({
               aria-label="Available user search"
               onSubmit={(event) => {
                 event.preventDefault()
-
-                if (trimmedAvailableUserSearch.length >= 2) {
-                  void loadAvailableUsersPage()
-                }
               }}
             >
               <label className="form-field">
@@ -612,13 +625,6 @@ export function ProjectMembersSection({
                   }}
                 />
               </label>
-              <button
-                type="submit"
-                className="secondary-button"
-                disabled={isLoadingAvailableUsers || trimmedAvailableUserSearch.length < 2}
-              >
-                {isLoadingAvailableUsers ? 'Searching...' : 'Search'}
-              </button>
             </form>
 
             {trimmedAvailableUserSearch.length > 0 && trimmedAvailableUserSearch.length < 2 ? (
@@ -686,43 +692,59 @@ export function ProjectMembersSection({
                   </p>
                 </div>
                 <ul className="member-staged-list" aria-label="Pending members to add">
-                  {stagedAvailableUsers.map(user => (
-                    <li key={user.userId}>
-                      <span>
-                        <strong>{getAvailableUserLabel(user)}</strong>
-                        <span>{user.email || user.userName}</span>
-                      </span>
-                      <button
-                        type="button"
-                        className="add-member-icon-button"
-                        aria-label={`Remove ${getAvailableUserLabel(user)} from pending members`}
-                        title="Remove from pending members"
-                        disabled={Boolean(updatingUserId)}
-                        onClick={() => {
-                          setActionError('')
-                          setBulkAddResults([])
-                          setStagedAvailableUsers(currentUsers => (
-                            currentUsers.filter(currentUser => currentUser.userId !== user.userId)
-                          ))
-                        }}
+                  {stagedAvailableUsers.map(user => {
+                    const addResult = bulkAddResults.find(result => result.userId === user.userId)
+
+                    return (
+                      <li
+                        key={user.userId}
+                        className={addResult ? 'member-staged-list-item has-member-staged-error' : 'member-staged-list-item'}
                       >
-                        -
-                      </button>
-                    </li>
-                  ))}
+                        <span>
+                          {addResult ? (
+                            <span className="member-staged-error">
+                              <span aria-hidden="true">!</span>
+                              {toReadableBulkAddStatus(addResult.status)}
+                            </span>
+                          ) : null}
+                          <strong>{getAvailableUserLabel(user)}</strong>
+                          <span>{user.email || user.userName}</span>
+                        </span>
+                        <div className="member-staged-actions">
+                          {addResult?.status === 'ReactivateRequired' ? (
+                            <button
+                              type="button"
+                              className="member-staged-reactivate-button"
+                              disabled={Boolean(updatingUserId)}
+                              onClick={() => void handleReactivatePendingMember(user)}
+                            >
+                              {updatingUserId === user.userId ? 'Reactivating...' : 'Reactivate'}
+                            </button>
+                          ) : null}
+                          <button
+                            type="button"
+                            className="add-member-icon-button"
+                            aria-label={`Remove ${getAvailableUserLabel(user)} from pending members`}
+                            title="Remove from pending members"
+                            disabled={Boolean(updatingUserId)}
+                            onClick={() => {
+                              setActionError('')
+                              setBulkAddResults(currentResults => (
+                                currentResults.filter(result => result.userId !== user.userId)
+                              ))
+                              setStagedAvailableUsers(currentUsers => (
+                                currentUsers.filter(currentUser => currentUser.userId !== user.userId)
+                              ))
+                            }}
+                          >
+                            -
+                          </button>
+                        </div>
+                      </li>
+                    )
+                  })}
                 </ul>
               </section>
-            ) : null}
-
-            {bulkAddResults.length > 0 ? (
-              <ul className="member-bulk-result-list" aria-label="Bulk add results">
-                {bulkAddResults.map(result => (
-                  <li key={`${result.userId}-${result.status}`}>
-                    <span>{result.userId}</span>
-                    <strong>{toReadableBulkAddStatus(result.status)}</strong>
-                  </li>
-                ))}
-              </ul>
             ) : null}
 
             {isSearchingAvailableUsers && !isLoadingAvailableUsers && !availableUsersError && availableUsersPage && availableUsers.length === 0 ? (

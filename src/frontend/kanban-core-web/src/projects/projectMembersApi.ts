@@ -48,11 +48,17 @@ export type AddProjectMembersResponse = {
   results: AddProjectMemberResult[]
 }
 
-export async function getProjectMembers(projectId: string, page = 1, pageSize = 20) {
+export async function getProjectMembers(projectId: string, page = 1, pageSize = 20, search = '') {
   const searchParams = new URLSearchParams({
     page: String(page),
     pageSize: String(pageSize),
   })
+  const trimmedSearch = search.trim()
+
+  if (trimmedSearch) {
+    searchParams.set('search', trimmedSearch)
+  }
+
   const response = await apiClient.get<PagedProjectMembersResponse>(
     `/projects/${projectId}/members?${searchParams}`,
   )

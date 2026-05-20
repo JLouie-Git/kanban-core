@@ -1078,6 +1078,8 @@ describe('KanbanCore routing', () => {
     expect(screen.getByRole('heading', { name: /^members$/i }))
       .toBeInTheDocument()
     expect(screen.getByText(/former member/i)).toBeInTheDocument()
+    expect(screen.getByRole('list', { name: /project members/i }).textContent)
+      .toMatch(/Ada Owner[\s\S]*Former Member/)
     expect(screen.getByText(/ada@example\.com/i)).toBeInTheDocument()
     expect(screen.getByText(/former@example\.com/i)).toBeInTheDocument()
     expect(screen.getByText(/^owner$/i)).toBeInTheDocument()
@@ -1103,6 +1105,36 @@ describe('KanbanCore routing', () => {
       )
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(projectMembersResponse({
+        items: [
+          {
+            userId: 'former-member',
+            displayName: 'Former Member',
+            userName: 'former-member',
+            email: 'former@example.com',
+            projectRole: 'Member',
+            joinedAt: '2026-04-03T00:00:00Z',
+            leftAt: '2026-04-10T00:00:00Z',
+            isActive: false,
+          },
+        ],
+        totalCount: 1,
+      }))
+      .mockResolvedValueOnce(projectMembersResponse({
+        items: [
+          {
+            userId: 'owner-user',
+            displayName: 'Ada Owner',
+            userName: 'ada-owner',
+            email: 'ada@example.com',
+            projectRole: 'Owner',
+            joinedAt: '2026-04-01T00:00:00Z',
+            leftAt: null,
+            isActive: true,
+          },
+        ],
+        totalCount: 1,
+      }))
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/projects/11111111-1111-1111-1111-111111111111/members')
@@ -1114,14 +1146,26 @@ describe('KanbanCore routing', () => {
       target: { value: 'former' },
     })
 
+    await waitFor(() => {
+      expect(fetcher).toHaveBeenCalledWith(
+        'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=20&search=former',
+        expect.objectContaining({ method: 'GET' }),
+      )
+    })
+    expect(await screen.findByText(/former member/i)).toBeInTheDocument()
     expect(screen.queryByText(/ada owner/i)).not.toBeInTheDocument()
-    expect(screen.getByText(/former member/i)).toBeInTheDocument()
 
     fireEvent.change(screen.getByLabelText(/search current members/i), {
       target: { value: 'active' },
     })
 
-    expect(screen.getByText(/ada owner/i)).toBeInTheDocument()
+    await waitFor(() => {
+      expect(fetcher).toHaveBeenCalledWith(
+        'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=20&search=active',
+        expect.objectContaining({ method: 'GET' }),
+      )
+    })
+    expect(await screen.findByText(/ada owner/i)).toBeInTheDocument()
     expect(screen.queryByText(/former member/i)).not.toBeInTheDocument()
   })
 
@@ -1246,8 +1290,10 @@ describe('KanbanCore routing', () => {
     fireEvent.click(screen.getByRole('button', { name: /confirm add \(1\)/i }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/some selected users/i)
-    expect(screen.getByRole('list', { name: /bulk add results/i }))
+    expect(screen.getByRole('list', { name: /pending members to add/i }))
       .toHaveTextContent(/already a member/i)
+    expect(screen.queryByRole('list', { name: /bulk add results/i }))
+      .not.toBeInTheDocument()
     expect(fetcher).toHaveBeenCalledTimes(6)
   })
 
@@ -1281,9 +1327,81 @@ describe('KanbanCore routing', () => {
     fireEvent.click(screen.getByRole('button', { name: /confirm add \(1\)/i }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/some selected users/i)
-    expect(screen.getByRole('list', { name: /bulk add results/i }))
+    expect(screen.getByRole('list', { name: /pending members to add/i }))
       .toHaveTextContent(/membership conflict/i)
+    expect(screen.queryByRole('list', { name: /bulk add results/i }))
+      .not.toBeInTheDocument()
     expect(fetcher).toHaveBeenCalledTimes(6)
+  })
+
+  it('/projects/:id/members reactivates pending add users that require reactivation', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(availableProjectUsersResponse())
+      .mockResolvedValueOnce(jsonResponse({
+        results: [
+          { userId: 'grace-user', status: 'ReactivateRequired' },
+        ],
+      }))
+      .mockResolvedValueOnce(availableProjectUsersResponse())
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(projectMembersResponse({
+        items: [
+          {
+            userId: 'owner-user',
+            displayName: 'Ada Owner',
+            userName: 'ada-owner',
+            email: 'ada@example.com',
+            projectRole: 'Owner',
+            joinedAt: '2026-04-01T00:00:00Z',
+            leftAt: null,
+            isActive: true,
+          },
+          {
+            userId: 'grace-user',
+            displayName: 'Grace Hopper',
+            userName: 'grace',
+            email: 'grace@example.com',
+            projectRole: 'Member',
+            joinedAt: '2026-05-01T00:00:00Z',
+            leftAt: null,
+            isActive: true,
+          },
+        ],
+      }))
+      .mockResolvedValueOnce(availableProjectUsersResponse({ items: [], totalCount: 0 }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/members')
+
+    expect(await screen.findByText(/ada owner/i)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /^add member$/i }))
+    fireEvent.change(screen.getByLabelText(/find users to add/i), {
+      target: { value: 'grace' },
+    })
+    fireEvent.click(await screen.findByRole('button', { name: /add grace hopper to pending members/i }))
+    fireEvent.click(screen.getByRole('button', { name: /confirm add \(1\)/i }))
+
+    expect(await screen.findByText(/needs reactivation/i)).toBeInTheDocument()
+    fireEvent.click(
+      within(screen.getByRole('list', { name: /pending members to add/i }))
+        .getByRole('button', { name: /^reactivate$/i }),
+    )
+
+    expect(await screen.findByRole('status')).toHaveTextContent(/grace hopper reactivated/i)
+    expect(screen.queryByRole('list', { name: /pending members to add/i }))
+      .not.toBeInTheDocument()
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/members/grace-user/reactivate',
+      expect.objectContaining({ method: 'PATCH' }),
+    )
   })
 
   it('/projects/:id/members removes active members after confirmation and refreshes', async () => {
