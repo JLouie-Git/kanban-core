@@ -1096,6 +1096,30 @@ describe('KanbanCore routing', () => {
     )
   })
 
+  it('/projects/:id/members hides management actions for inactive project owners', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true, isActive: false }))
+      .mockResolvedValueOnce(projectMembersResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/members')
+
+    expect(await screen.findByText(/ada owner/i)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^add member$/i }))
+      .not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^remove$/i }))
+      .not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^reactivate$/i }))
+      .not.toBeInTheDocument()
+  })
+
   it('/projects/:id/members filters the current member list', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(

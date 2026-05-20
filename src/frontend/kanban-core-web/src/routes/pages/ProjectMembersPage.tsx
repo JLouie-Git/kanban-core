@@ -59,7 +59,7 @@ export function ProjectMembersPage() {
 
       {!isLoadingProject && !projectError ? (
         <ProjectMembersSection
-          canManageMembers={Boolean(project?.isOwner)}
+          canManageMembers={Boolean(project?.isOwner && project.isActive)}
           key={projectId ?? 'missing-project-members'}
           projectId={projectId}
           showIntro
