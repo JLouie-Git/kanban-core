@@ -63,10 +63,10 @@ namespace KanbanCore.Tests.Application.ProjectMembers
                 .ReturnsAsync(false);
             _projectRepository.Setup(x => x.GetProjectStatusAsync(projectId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync((true, true));
-            _projectMemberRepository.Setup(x => x.GetProjectMembersAsync(projectId, 1, 10, false, It.IsAny<CancellationToken>()))
+            _projectMemberRepository.Setup(x => x.GetProjectMembersAsync(projectId, 1, 10, false, null, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(repositoryResponse);
 
-            var result = await _handler.HandleAsync(projectId, pagination, CancellationToken.None);
+            var result = await _handler.HandleAsync(projectId, pagination, null, CancellationToken.None);
 
             result.Should().BeEquivalentTo(expected);
         }
@@ -105,10 +105,10 @@ namespace KanbanCore.Tests.Application.ProjectMembers
                 .ReturnsAsync(true);
             _projectRepository.Setup(x => x.GetProjectStatusAsync(projectId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync((true, true));
-            _projectMemberRepository.Setup(x => x.GetProjectMembersAsync(projectId, 1, 10, true, It.IsAny<CancellationToken>()))
+            _projectMemberRepository.Setup(x => x.GetProjectMembersAsync(projectId, 1, 10, true, null, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(repositoryResponse);
 
-            var result = await _handler.HandleAsync(projectId, pagination, CancellationToken.None);
+            var result = await _handler.HandleAsync(projectId, pagination, null, CancellationToken.None);
 
             result.Should().BeEquivalentTo(expected);
             _projectMemberRepository.Verify(x => x.IsProjectMember(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -123,13 +123,13 @@ namespace KanbanCore.Tests.Application.ProjectMembers
             _projectRepository.Setup(x => x.CanAccessProjectAsync(projectId, RequestorId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(false);
 
-            var act = () => _handler.HandleAsync(projectId, pagination, CancellationToken.None);
+            var act = () => _handler.HandleAsync(projectId, pagination, null, CancellationToken.None);
 
             await act.Should().ThrowAsync<NotFoundException>()
                 .WithMessage("*Project not found*");
 
             _projectRepository.Verify(x => x.GetProjectStatusAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
-            _projectMemberRepository.Verify(x => x.GetProjectMembersAsync(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
+            _projectMemberRepository.Verify(x => x.GetProjectMembersAsync(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
         }
 
         [Fact]
@@ -141,13 +141,13 @@ namespace KanbanCore.Tests.Application.ProjectMembers
             _projectRepository.Setup(x => x.CanAccessProjectAsync(projectId, RequestorId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(false);
 
-            var act = () => _handler.HandleAsync(projectId, pagination, CancellationToken.None);
+            var act = () => _handler.HandleAsync(projectId, pagination, null, CancellationToken.None);
 
             await act.Should().ThrowAsync<NotFoundException>()
                 .WithMessage("*Project not found*");
 
             _projectRepository.Verify(x => x.GetProjectStatusAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
-            _projectMemberRepository.Verify(x => x.GetProjectMembersAsync(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
+            _projectMemberRepository.Verify(x => x.GetProjectMembersAsync(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
         }
 
         [Fact]
@@ -161,12 +161,12 @@ namespace KanbanCore.Tests.Application.ProjectMembers
             _projectRepository.Setup(x => x.GetProjectStatusAsync(projectId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync((false, false));
 
-            var act = () => _handler.HandleAsync(projectId, pagination, CancellationToken.None);
+            var act = () => _handler.HandleAsync(projectId, pagination, null, CancellationToken.None);
 
             await act.Should().ThrowAsync<NotFoundException>()
                 .WithMessage("*Project not found*");
 
-            _projectMemberRepository.Verify(x => x.GetProjectMembersAsync(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
+            _projectMemberRepository.Verify(x => x.GetProjectMembersAsync(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
         }
 
         [Fact]
@@ -180,12 +180,12 @@ namespace KanbanCore.Tests.Application.ProjectMembers
             _projectRepository.Setup(x => x.GetProjectStatusAsync(projectId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync((true, false));
 
-            var act = () => _handler.HandleAsync(projectId, pagination, CancellationToken.None);
+            var act = () => _handler.HandleAsync(projectId, pagination, null, CancellationToken.None);
 
             await act.Should().ThrowAsync<ConflictException>()
                 .WithMessage("*inactive*");
 
-            _projectMemberRepository.Verify(x => x.GetProjectMembersAsync(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
+            _projectMemberRepository.Verify(x => x.GetProjectMembersAsync(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
         }
     }
 }

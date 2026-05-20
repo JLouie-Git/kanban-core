@@ -21,9 +21,10 @@ namespace KanbanCore.Api.Controllers
             [FromRoute] Guid projectId,
             [FromServices] GetProjectMembersHandler handler,
             [FromQuery] PaginationRequest pagination,
+            [FromQuery] string? search,
             CancellationToken ct)
         {
-            var result = await handler.HandleAsync(projectId, pagination, ct);
+            var result = await handler.HandleAsync(projectId, pagination, search, ct);
             return Ok(result);
         }
 

@@ -277,6 +277,7 @@ namespace KanbanCore.IntegrationTests.Repository
                     1,
                     10,
                     false,
+                    null,
                     CancellationToken.None);
 
                 result.TotalCount.Should().Be(2);
@@ -324,12 +325,102 @@ namespace KanbanCore.IntegrationTests.Repository
                     1,
                     10,
                     true,
+                    null,
                     CancellationToken.None);
 
                 result.TotalCount.Should().Be(3);
                 result.Items.Select(x => x.UserId).Should().BeEquivalentTo(new[] { "Owner-User", "Active-User", "Former-User" });
                 result.Items.Should().Contain(x => !x.IsActive && x.UserId == "Former-User");
                 result.Items.Should().Contain(x => x.UserId == "Former-User" && x.LeftAt != null);
+            }
+        }
+
+        [Fact]
+        public async Task GetProjectMembersAsync_ShouldFilterMembersBySearch()
+        {
+            Guid projectId;
+
+            await using (var kanbanDb = CreateKanbanDbContext())
+            await using (var appDb = CreateAppDbContext())
+            {
+                var project = new Project("Project", "Description", "Owner-User");
+                project.AddMember("Active-User");
+                project.AddMember("Former-User");
+                project.RemoveMember("Former-User");
+
+                kanbanDb.Projects.Add(project);
+
+                appDb.Users.AddRange(
+                    CreateUser("Owner-User"),
+                    CreateUser("Active-User"),
+                    CreateUser("Former-User"));
+
+                await kanbanDb.SaveChangesAsync();
+                await appDb.SaveChangesAsync();
+
+                projectId = project.Id;
+            }
+
+            await using (var verifyDb = CreateKanbanDbContext())
+            await using (var verifyAppDb = CreateAppDbContext())
+            {
+                var repository = new ProjectMemberRepository(verifyDb, verifyAppDb);
+
+                var result = await repository.GetProjectMembersAsync(
+                    projectId,
+                    1,
+                    10,
+                    true,
+                    "former",
+                    CancellationToken.None);
+
+                result.TotalCount.Should().Be(1);
+                result.Items.Should().ContainSingle(x => x.UserId == "Former-User");
+            }
+        }
+
+        [Fact]
+        public async Task GetProjectMembersAsync_ShouldFilterStatusSearchExactly()
+        {
+            Guid projectId;
+
+            await using (var kanbanDb = CreateKanbanDbContext())
+            await using (var appDb = CreateAppDbContext())
+            {
+                var project = new Project("Project", "Description", "Owner-User");
+                project.AddMember("Active-User");
+                project.AddMember("Former-User");
+                project.RemoveMember("Former-User");
+
+                kanbanDb.Projects.Add(project);
+
+                appDb.Users.AddRange(
+                    CreateUser("Owner-User"),
+                    CreateUser("Active-User"),
+                    CreateUser("Former-User"));
+
+                await kanbanDb.SaveChangesAsync();
+                await appDb.SaveChangesAsync();
+
+                projectId = project.Id;
+            }
+
+            await using (var verifyDb = CreateKanbanDbContext())
+            await using (var verifyAppDb = CreateAppDbContext())
+            {
+                var repository = new ProjectMemberRepository(verifyDb, verifyAppDb);
+
+                var result = await repository.GetProjectMembersAsync(
+                    projectId,
+                    1,
+                    10,
+                    true,
+                    "active",
+                    CancellationToken.None);
+
+                result.TotalCount.Should().Be(2);
+                result.Items.Should().OnlyContain(x => x.IsActive);
+                result.Items.Select(x => x.UserId).Should().NotContain("Former-User");
             }
         }
 

@@ -28,10 +28,11 @@ namespace KanbanCore.Api.Controllers
         public async Task<ActionResult<PagedResponse<ProjectMemberDto>>> GetProjectMembers(
             [FromRoute] Guid projectId,
             [FromQuery] PaginationRequest paginationRequest,
+            [FromQuery] string? search,
             [FromServices] GetProjectMembersAsAdminHandler handler,
             CancellationToken ct)
         {
-            var result = await handler.HandleAsync(projectId, paginationRequest, ct);
+            var result = await handler.HandleAsync(projectId, paginationRequest, search, ct);
             return Ok(result);
         }
 
