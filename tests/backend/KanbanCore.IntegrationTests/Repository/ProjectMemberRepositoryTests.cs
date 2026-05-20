@@ -380,7 +380,7 @@ namespace KanbanCore.IntegrationTests.Repository
         }
 
         [Fact]
-        public async Task GetProjectMembersAsync_ShouldFilterStatusSearchExactly()
+        public async Task GetProjectMembersAsync_ShouldFilterStatusAndIdentitySearchTogether()
         {
             Guid projectId;
 
@@ -391,13 +391,16 @@ namespace KanbanCore.IntegrationTests.Repository
                 project.AddMember("Active-User");
                 project.AddMember("Former-User");
                 project.RemoveMember("Former-User");
+                project.AddMember("Dormant-User");
+                project.RemoveMember("Dormant-User");
 
                 kanbanDb.Projects.Add(project);
 
                 appDb.Users.AddRange(
                     CreateUser("Owner-User"),
                     CreateUser("Active-User"),
-                    CreateUser("Former-User"));
+                    CreateUser("Former-User", userName: "active-former"),
+                    CreateUser("Dormant-User"));
 
                 await kanbanDb.SaveChangesAsync();
                 await appDb.SaveChangesAsync();
@@ -418,19 +421,23 @@ namespace KanbanCore.IntegrationTests.Repository
                     "active",
                     CancellationToken.None);
 
-                result.TotalCount.Should().Be(2);
-                result.Items.Should().OnlyContain(x => x.IsActive);
-                result.Items.Select(x => x.UserId).Should().NotContain("Former-User");
+                result.TotalCount.Should().Be(3);
+                result.Items.Should().Contain(x => x.IsActive && x.UserId == "Owner-User");
+                result.Items.Should().Contain(x => x.IsActive && x.UserId == "Active-User");
+                result.Items.Should().Contain(x => !x.IsActive && x.UserId == "Former-User");
+                result.Items.Select(x => x.UserId).Should().NotContain("Dormant-User");
             }
         }
 
-        private static Infrastructure.Identity.ApplicationUser CreateUser(string userId)
+        private static Infrastructure.Identity.ApplicationUser CreateUser(string userId, string? userName = null)
         {
+            var resolvedUserName = userName ?? userId;
+
             return new Infrastructure.Identity.ApplicationUser
             {
                 Id = userId,
-                UserName = userId,
-                NormalizedUserName = userId.ToUpperInvariant(),
+                UserName = resolvedUserName,
+                NormalizedUserName = resolvedUserName.ToUpperInvariant(),
                 Email = $"{userId}@test.com",
                 NormalizedEmail = $"{userId}@test.com".ToUpperInvariant(),
                 EmailConfirmed = true

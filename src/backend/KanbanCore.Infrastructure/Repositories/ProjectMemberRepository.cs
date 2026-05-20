@@ -42,29 +42,24 @@ namespace KanbanCore.Infrastructure.Repositories
 
             if (!string.IsNullOrWhiteSpace(search))
             {
-                var loweredSearch = search.ToLower();
+                var loweredSearch = search.ToLowerInvariant();
                 var matchesActive = loweredSearch == "active";
                 var matchesInactive = loweredSearch == "inactive";
 
-                if (matchesActive || matchesInactive)
-                {
-                    baseQuery = baseQuery.Where(pm => pm.IsActive == matchesActive);
-                }
-                else
-                {
-                    var matchingUserIds = await _appDbContext.Users
-                        .AsNoTracking()
-                        .Where(u =>
-                            (u.DisplayName != null && u.DisplayName.ToLower().Contains(loweredSearch)) ||
-                            (u.UserName != null && u.UserName.ToLower().Contains(loweredSearch)) ||
-                            (u.Email != null && u.Email.ToLower().Contains(loweredSearch)))
-                        .Select(u => u.Id)
-                        .ToListAsync(ct);
+                var matchingUserIds = await _appDbContext.Users
+                    .AsNoTracking()
+                    .Where(u =>
+                        (u.DisplayName != null && u.DisplayName.ToLower().Contains(loweredSearch)) ||
+                        (u.UserName != null && u.UserName.ToLower().Contains(loweredSearch)) ||
+                        (u.Email != null && u.Email.ToLower().Contains(loweredSearch)))
+                    .Select(u => u.Id)
+                    .ToListAsync(ct);
 
-                    baseQuery = baseQuery.Where(pm =>
-                        matchingUserIds.Contains(pm.UserId) ||
-                        pm.ProjectRole.ToLower().Contains(loweredSearch));
-                }
+                baseQuery = baseQuery.Where(pm =>
+                    matchingUserIds.Contains(pm.UserId) ||
+                    pm.ProjectRole.ToLower().Contains(loweredSearch) ||
+                    (matchesActive && pm.IsActive) ||
+                    (matchesInactive && !pm.IsActive));
             }
 
             var totalCount = await baseQuery.CountAsync(ct);

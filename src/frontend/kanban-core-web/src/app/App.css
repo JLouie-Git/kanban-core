@@ -226,6 +226,10 @@
   min-width: 0;
 }
 
+.project-details-panel.has-fixed-action-rail {
+  padding-right: calc(var(--screen-padding) + 74px);
+}
+
 .project-details-panel h1,
 .project-details-panel .intro {
   max-width: none;
@@ -236,7 +240,7 @@
 .project-side-actions {
   position: fixed;
   top: 86px;
-  right: max(12px, calc((100vw - 1480px) / 2 - 74px));
+  right: max(12px, calc((100vw - 1480px) / 2 + var(--screen-padding)));
   z-index: 12;
   display: grid;
   gap: 10px;
@@ -1628,7 +1632,8 @@ h1 {
     display: block;
   }
 
-  .project-details-panel {
+  .project-details-panel,
+  .project-details-panel.has-fixed-action-rail {
     padding-right: var(--screen-padding);
     padding-bottom: calc(var(--screen-padding) + 74px);
   }

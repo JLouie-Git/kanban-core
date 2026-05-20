@@ -1069,6 +1069,7 @@ describe('KanbanCore routing', () => {
         }),
       )
       .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse())
       .mockResolvedValueOnce(projectMembersResponse())
     vi.stubGlobal('fetch', fetcher)
 
@@ -1104,6 +1105,7 @@ describe('KanbanCore routing', () => {
         }),
       )
       .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse())
       .mockResolvedValueOnce(projectMembersResponse())
       .mockResolvedValueOnce(projectMembersResponse({
         items: [
@@ -1178,6 +1180,7 @@ describe('KanbanCore routing', () => {
         }),
       )
       .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
       .mockResolvedValueOnce(projectMembersResponse())
       .mockResolvedValueOnce(availableProjectUsersResponse())
       .mockResolvedValueOnce(jsonResponse({
@@ -1257,7 +1260,7 @@ describe('KanbanCore routing', () => {
         method: 'POST',
       }),
     )
-    expect(fetcher).toHaveBeenCalledTimes(6)
+    expect(fetcher).toHaveBeenCalledTimes(7)
   })
 
   it('/projects/:id/members surfaces duplicate add validation without refreshing', async () => {
@@ -1269,6 +1272,7 @@ describe('KanbanCore routing', () => {
         }),
       )
       .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
       .mockResolvedValueOnce(projectMembersResponse())
       .mockResolvedValueOnce(availableProjectUsersResponse())
       .mockResolvedValueOnce(jsonResponse({
@@ -1294,7 +1298,7 @@ describe('KanbanCore routing', () => {
       .toHaveTextContent(/already a member/i)
     expect(screen.queryByRole('list', { name: /bulk add results/i }))
       .not.toBeInTheDocument()
-    expect(fetcher).toHaveBeenCalledTimes(6)
+    expect(fetcher).toHaveBeenCalledTimes(7)
   })
 
   it('/projects/:id/members surfaces membership conflict responses', async () => {
@@ -1306,6 +1310,7 @@ describe('KanbanCore routing', () => {
         }),
       )
       .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
       .mockResolvedValueOnce(projectMembersResponse())
       .mockResolvedValueOnce(availableProjectUsersResponse())
       .mockResolvedValueOnce(jsonResponse({
@@ -1331,7 +1336,7 @@ describe('KanbanCore routing', () => {
       .toHaveTextContent(/membership conflict/i)
     expect(screen.queryByRole('list', { name: /bulk add results/i }))
       .not.toBeInTheDocument()
-    expect(fetcher).toHaveBeenCalledTimes(6)
+    expect(fetcher).toHaveBeenCalledTimes(7)
   })
 
   it('/projects/:id/members reactivates pending add users that require reactivation', async () => {
@@ -1343,6 +1348,7 @@ describe('KanbanCore routing', () => {
         }),
       )
       .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
       .mockResolvedValueOnce(projectMembersResponse())
       .mockResolvedValueOnce(availableProjectUsersResponse())
       .mockResolvedValueOnce(jsonResponse({
@@ -1413,6 +1419,7 @@ describe('KanbanCore routing', () => {
         }),
       )
       .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
       .mockResolvedValueOnce(projectMembersResponse({
         items: [
           {
@@ -1479,6 +1486,7 @@ describe('KanbanCore routing', () => {
         }),
       )
       .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
       .mockResolvedValueOnce(projectMembersResponse())
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
       .mockResolvedValueOnce(projectMembersResponse({
@@ -1533,6 +1541,7 @@ describe('KanbanCore routing', () => {
         }),
       )
       .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse())
       .mockReturnValueOnce(membersPromise)
     vi.stubGlobal('fetch', fetcher)
 
@@ -1572,7 +1581,7 @@ describe('KanbanCore routing', () => {
     renderRoute('/projects/99999999-9999-9999-9999-999999999999/members')
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      /could not be found or you no longer have access/i,
+      /this project could not be loaded/i,
     )
   })
 

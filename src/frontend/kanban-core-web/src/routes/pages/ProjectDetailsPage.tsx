@@ -387,11 +387,14 @@ export function ProjectDetailsPage() {
   }
 
   const projectActionRail = getProjectActionRail()
+  const hasProjectActionRail = Boolean(projectActionRail)
 
   return (
     <div className={project ? 'project-details-shell' : undefined}>
       <section
-        className={project ? 'page-panel projects-panel project-details-panel' : 'page-panel projects-panel'}
+        className={project
+          ? `page-panel projects-panel project-details-panel${hasProjectActionRail ? ' has-fixed-action-rail' : ''}`
+          : 'page-panel projects-panel'}
         aria-labelledby={project ? 'project-details-title' : undefined}
       >
         {project ? (
