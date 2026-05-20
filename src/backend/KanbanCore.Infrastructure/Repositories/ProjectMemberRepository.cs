@@ -45,15 +45,22 @@ namespace KanbanCore.Infrastructure.Repositories
                 var loweredSearch = search.ToLowerInvariant();
                 var matchesActive = loweredSearch == "active";
                 var matchesInactive = loweredSearch == "inactive";
-
-                var matchingUserIds = await _appDbContext.Users
-                    .AsNoTracking()
-                    .Where(u =>
-                        (u.DisplayName != null && u.DisplayName.ToLower().Contains(loweredSearch)) ||
-                        (u.UserName != null && u.UserName.ToLower().Contains(loweredSearch)) ||
-                        (u.Email != null && u.Email.ToLower().Contains(loweredSearch)))
-                    .Select(u => u.Id)
+                var projectMemberUserIds = await baseQuery
+                    .Select(pm => pm.UserId)
+                    .Distinct()
                     .ToListAsync(ct);
+
+                var matchingUserIds = projectMemberUserIds.Count == 0
+                    ? new List<string>()
+                    : await _appDbContext.Users
+                        .AsNoTracking()
+                        .Where(u =>
+                            projectMemberUserIds.Contains(u.Id) &&
+                            ((u.DisplayName != null && u.DisplayName.ToLower().Contains(loweredSearch)) ||
+                            (u.UserName != null && u.UserName.ToLower().Contains(loweredSearch)) ||
+                            (u.Email != null && u.Email.ToLower().Contains(loweredSearch))))
+                        .Select(u => u.Id)
+                        .ToListAsync(ct);
 
                 baseQuery = baseQuery.Where(pm =>
                     matchingUserIds.Contains(pm.UserId) ||
