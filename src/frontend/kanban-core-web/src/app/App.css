@@ -218,16 +218,15 @@
 
 .project-details-shell {
   position: relative;
-  display: block;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  gap: 12px;
+  align-items: start;
   min-width: 0;
 }
 
 .project-details-panel {
   min-width: 0;
-}
-
-.project-details-panel.has-fixed-action-rail {
-  padding-right: calc(var(--screen-padding) + 74px);
 }
 
 .project-details-panel h1,
@@ -238,9 +237,8 @@
 }
 
 .project-side-actions {
-  position: fixed;
+  position: sticky;
   top: 86px;
-  right: max(12px, calc((100vw - 1480px) / 2 + var(--screen-padding)));
   z-index: 12;
   display: grid;
   gap: 10px;
