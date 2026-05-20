@@ -387,11 +387,14 @@ export function ProjectDetailsPage() {
   }
 
   const projectActionRail = getProjectActionRail()
+  const hasProjectActionRail = Boolean(projectActionRail)
 
   return (
     <div className={project ? 'project-details-shell' : undefined}>
       <section
-        className={project ? 'page-panel projects-panel project-details-panel' : 'page-panel projects-panel'}
+        className={project
+          ? `page-panel projects-panel project-details-panel${hasProjectActionRail ? ' has-fixed-action-rail' : ''}`
+          : 'page-panel projects-panel'}
         aria-labelledby={project ? 'project-details-title' : undefined}
       >
         {project ? (
@@ -447,7 +450,7 @@ export function ProjectDetailsPage() {
         <>
           <div className="project-details-groups">
             <section aria-label="Project status">
-              <dl className="project-overview-details">
+              <dl className="project-overview-details project-status-details">
                 <div>
                   <dt>Status</dt>
                   <dd>{project.isActive ? 'Active' : 'Inactive'}</dd>
@@ -499,6 +502,7 @@ export function ProjectDetailsPage() {
 
             {project.isActive ? (
               <ProjectMembersSection
+                canManageMembers={project.isOwner}
                 key={loadedProjectId ?? 'pending-project-members'}
                 projectId={loadedProjectId ?? undefined}
               />

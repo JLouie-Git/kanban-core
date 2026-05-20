@@ -26,6 +26,7 @@ namespace KanbanCore.Infrastructure.Repositories
             int page,
             int pageSize,
             bool includeInactive,
+            string? search,
             CancellationToken ct)
         {
             var baseQuery = _kanbanDbContext.ProjectMembers
@@ -37,11 +38,43 @@ namespace KanbanCore.Infrastructure.Repositories
                 baseQuery = baseQuery.Where(pm => pm.IsActive);
             }
 
+            search = search?.Trim();
+
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                var loweredSearch = search.ToLowerInvariant();
+                var matchesActive = loweredSearch == "active";
+                var matchesInactive = loweredSearch == "inactive";
+                var projectMemberUserIds = await baseQuery
+                    .Select(pm => pm.UserId)
+                    .Distinct()
+                    .ToListAsync(ct);
+
+                var matchingUserIds = projectMemberUserIds.Count == 0
+                    ? new List<string>()
+                    : await _appDbContext.Users
+                        .AsNoTracking()
+                        .Where(u =>
+                            projectMemberUserIds.Contains(u.Id) &&
+                            ((u.DisplayName != null && u.DisplayName.ToLower().Contains(loweredSearch)) ||
+                            (u.UserName != null && u.UserName.ToLower().Contains(loweredSearch)) ||
+                            (u.Email != null && u.Email.ToLower().Contains(loweredSearch))))
+                        .Select(u => u.Id)
+                        .ToListAsync(ct);
+
+                baseQuery = baseQuery.Where(pm =>
+                    matchingUserIds.Contains(pm.UserId) ||
+                    pm.ProjectRole.ToLower().Contains(loweredSearch) ||
+                    (matchesActive && pm.IsActive) ||
+                    (matchesInactive && !pm.IsActive));
+            }
+
             var totalCount = await baseQuery.CountAsync(ct);
             var totalPages = (int)Math.Ceiling((double)totalCount / pageSize);
 
             var members = await baseQuery
-                .OrderByDescending(pm => pm.JoinedAt)
+                .OrderByDescending(pm => pm.IsActive)
+                .ThenByDescending(pm => pm.JoinedAt)
                 .ThenBy(pm => pm.UserId)
                 .Skip((page - 1) * pageSize)
                 .Take(pageSize)

@@ -59,7 +59,7 @@ namespace KanbanCore.Tests.Api
                 .ReturnsAsync(false);
             projectRepository.Setup(x => x.GetProjectStatusAsync(projectId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync((true, true));
-            projectMemberRepository.Setup(x => x.GetProjectMembersAsync(projectId, 1, 10, false, It.IsAny<CancellationToken>()))
+            projectMemberRepository.Setup(x => x.GetProjectMembersAsync(projectId, 1, 10, false, null, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(repositoryResponse);
 
             var handler = new GetProjectMembersHandler(
@@ -69,7 +69,7 @@ namespace KanbanCore.Tests.Api
 
             var controller = new ProjectMembersController();
 
-            var result = await controller.GetMembers(projectId, handler, pagination, CancellationToken.None);
+            var result = await controller.GetMembers(projectId, handler, pagination, null, CancellationToken.None);
 
             var okResult = result.Result.Should().BeOfType<OkObjectResult>().Subject;
             okResult.Value.Should().BeEquivalentTo(response);

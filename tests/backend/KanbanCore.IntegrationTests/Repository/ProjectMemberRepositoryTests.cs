@@ -277,6 +277,7 @@ namespace KanbanCore.IntegrationTests.Repository
                     1,
                     10,
                     false,
+                    null,
                     CancellationToken.None);
 
                 result.TotalCount.Should().Be(2);
@@ -324,6 +325,7 @@ namespace KanbanCore.IntegrationTests.Repository
                     1,
                     10,
                     true,
+                    null,
                     CancellationToken.None);
 
                 result.TotalCount.Should().Be(3);
@@ -333,13 +335,109 @@ namespace KanbanCore.IntegrationTests.Repository
             }
         }
 
-        private static Infrastructure.Identity.ApplicationUser CreateUser(string userId)
+        [Fact]
+        public async Task GetProjectMembersAsync_ShouldFilterMembersBySearch()
         {
+            Guid projectId;
+
+            await using (var kanbanDb = CreateKanbanDbContext())
+            await using (var appDb = CreateAppDbContext())
+            {
+                var project = new Project("Project", "Description", "Owner-User");
+                project.AddMember("Active-User");
+                project.AddMember("Former-User");
+                project.RemoveMember("Former-User");
+
+                kanbanDb.Projects.Add(project);
+
+                appDb.Users.AddRange(
+                    CreateUser("Owner-User"),
+                    CreateUser("Active-User"),
+                    CreateUser("Former-User"));
+
+                await kanbanDb.SaveChangesAsync();
+                await appDb.SaveChangesAsync();
+
+                projectId = project.Id;
+            }
+
+            await using (var verifyDb = CreateKanbanDbContext())
+            await using (var verifyAppDb = CreateAppDbContext())
+            {
+                var repository = new ProjectMemberRepository(verifyDb, verifyAppDb);
+
+                var result = await repository.GetProjectMembersAsync(
+                    projectId,
+                    1,
+                    10,
+                    true,
+                    "former",
+                    CancellationToken.None);
+
+                result.TotalCount.Should().Be(1);
+                result.Items.Should().ContainSingle(x => x.UserId == "Former-User");
+            }
+        }
+
+        [Fact]
+        public async Task GetProjectMembersAsync_ShouldFilterStatusAndIdentitySearchTogether()
+        {
+            Guid projectId;
+
+            await using (var kanbanDb = CreateKanbanDbContext())
+            await using (var appDb = CreateAppDbContext())
+            {
+                var project = new Project("Project", "Description", "Owner-User");
+                project.AddMember("Active-User");
+                project.AddMember("Former-User");
+                project.RemoveMember("Former-User");
+                project.AddMember("Dormant-User");
+                project.RemoveMember("Dormant-User");
+
+                kanbanDb.Projects.Add(project);
+
+                appDb.Users.AddRange(
+                    CreateUser("Owner-User"),
+                    CreateUser("Active-User"),
+                    CreateUser("Former-User", userName: "active-former"),
+                    CreateUser("Dormant-User"));
+
+                await kanbanDb.SaveChangesAsync();
+                await appDb.SaveChangesAsync();
+
+                projectId = project.Id;
+            }
+
+            await using (var verifyDb = CreateKanbanDbContext())
+            await using (var verifyAppDb = CreateAppDbContext())
+            {
+                var repository = new ProjectMemberRepository(verifyDb, verifyAppDb);
+
+                var result = await repository.GetProjectMembersAsync(
+                    projectId,
+                    1,
+                    10,
+                    true,
+                    "active",
+                    CancellationToken.None);
+
+                result.TotalCount.Should().Be(3);
+                result.Items.Should().Contain(x => x.IsActive && x.UserId == "Owner-User");
+                result.Items.Should().Contain(x => x.IsActive && x.UserId == "Active-User");
+                result.Items.Should().Contain(x => !x.IsActive && x.UserId == "Former-User");
+                result.Items.Select(x => x.UserId).Should().NotContain("Dormant-User");
+            }
+        }
+
+        private static Infrastructure.Identity.ApplicationUser CreateUser(string userId, string? userName = null)
+        {
+            var resolvedUserName = userName ?? userId;
+
             return new Infrastructure.Identity.ApplicationUser
             {
                 Id = userId,
-                UserName = userId,
-                NormalizedUserName = userId.ToUpperInvariant(),
+                UserName = resolvedUserName,
+                NormalizedUserName = resolvedUserName.ToUpperInvariant(),
                 Email = $"{userId}@test.com",
                 NormalizedEmail = $"{userId}@test.com".ToUpperInvariant(),
                 EmailConfirmed = true

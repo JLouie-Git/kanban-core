@@ -22,7 +22,7 @@ namespace KanbanCore.Application.Features.Admin.Projects.GetMembers
             _projectMemberRepository = projectMemberRepository;
         }
 
-        public async Task<PagedResponse<ProjectMemberDto>> HandleAsync(Guid projectId, PaginationRequest paginationRequest, CancellationToken ct)
+        public async Task<PagedResponse<ProjectMemberDto>> HandleAsync(Guid projectId, PaginationRequest paginationRequest, string? search, CancellationToken ct)
         {
             var requestor = _currentUser.UserId;
 
@@ -47,6 +47,7 @@ namespace KanbanCore.Application.Features.Admin.Projects.GetMembers
                 paginationRequest.Page,
                 paginationRequest.PageSize,
                 includeInactive: isAdmin,
+                search,
                 ct
             );
 
