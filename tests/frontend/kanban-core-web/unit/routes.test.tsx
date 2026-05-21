@@ -312,7 +312,8 @@ describe('KanbanCore routing', () => {
     expect(await screen.findByRole('button', { name: /launch roadmap/i }))
       .toBeInTheDocument()
     expect(screen.getByText(/coordinate the launch milestones/i)).toBeInTheDocument()
-    expect(screen.getByText(/5 boards .* 12 members/i)).toBeInTheDocument()
+    expect(screen.getByText(/5 boards/i)).toBeInTheDocument()
+    expect(screen.getByText(/12 members/i)).toBeInTheDocument()
     expect(screen.getByText(/^active$/i)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /archived migration/i })).toBeInTheDocument()
     expect(screen.getByText(/no description provided/i)).toBeInTheDocument()
@@ -920,13 +921,21 @@ describe('KanbanCore routing', () => {
       'href',
       '/projects/11111111-1111-1111-1111-111111111111',
     )
+    const closeButton = within(drawer).getByRole('button', { name: /close project details/i })
 
-    fireEvent.click(within(drawer).getByRole('button', { name: /close project details/i }))
+    await waitFor(() => expect(closeButton).toHaveFocus())
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('dialog', { name: /launch roadmap/i })).not.toBeInTheDocument()
+    expect(projectButton).toHaveFocus()
+
+    fireEvent.click(projectButton)
+    const drawerClosedByButton = await screen.findByRole('dialog', { name: /launch roadmap/i })
+    fireEvent.click(within(drawerClosedByButton).getByRole('button', { name: /close project details/i }))
     expect(screen.queryByRole('dialog', { name: /launch roadmap/i })).not.toBeInTheDocument()
 
     fireEvent.click(projectButton)
-    const reopenedDrawer = await screen.findByRole('dialog', { name: /launch roadmap/i })
-    fireEvent.click(within(reopenedDrawer).getByRole('link', { name: /go to project/i }))
+    const navigationDrawer = await screen.findByRole('dialog', { name: /launch roadmap/i })
+    fireEvent.click(within(navigationDrawer).getByRole('link', { name: /go to project/i }))
 
     expect(await screen.findByRole('heading', { name: /launch roadmap/i }))
       .toBeInTheDocument()
