@@ -664,10 +664,19 @@ h1 {
 
 .project-list {
   display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
   gap: 14px;
   padding: 0;
   margin: 0;
   list-style: none;
+}
+
+.project-list-column {
+  display: grid;
+  min-width: 0;
+  align-content: start;
+  gap: 14px;
 }
 
 .member-list {
@@ -1121,6 +1130,8 @@ h1 {
 
 .project-list-item {
   display: grid;
+  min-width: 0;
+  align-self: start;
   gap: 0;
   padding: 0;
   border: 1px solid var(--border);
@@ -1130,9 +1141,11 @@ h1 {
 }
 
 .project-summary-button {
-  display: block;
+  display: grid;
   width: 100%;
+  min-height: 124px;
   min-width: 0;
+  gap: 10px;
   border: 0;
   padding: 18px;
   color: inherit;
@@ -1149,34 +1162,62 @@ h1 {
   display: flex;
   min-width: 0;
   gap: 14px;
-  align-items: start;
+  align-items: flex-start;
   justify-content: space-between;
+}
+
+.project-card-title-shell {
+  min-width: 0;
 }
 
 .project-card-title {
   display: block;
-}
-
-.project-card-title {
   color: var(--heading);
   font-size: 1.25rem;
   font-weight: 800;
   line-height: 1.2;
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-card-description-preview,
+.project-card-meta {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-card-description-preview {
+  color: var(--text);
+  line-height: 1.45;
+}
+
+.project-card-meta {
+  color: var(--text-muted);
+  font-size: 0.84rem;
+  font-weight: 800;
 }
 
 .status-pill {
   display: inline-flex;
+  width: max-content;
+  max-width: 100%;
   min-height: 28px;
   flex: 0 0 auto;
   padding: 0 10px;
   align-items: center;
+  align-self: flex-start;
+  justify-self: start;
   border: 1px solid #d96c75;
   border-radius: 999px;
   color: var(--heading);
   background: rgba(217, 108, 117, 0.12);
   font-size: 0.78rem;
   font-weight: 800;
+  white-space: nowrap;
 }
 
 .status-pill.active {
@@ -1200,7 +1241,7 @@ h1 {
 }
 
 .project-inline-details-shell-open {
-  max-height: 680px;
+  max-height: 960px;
   opacity: 1;
   border-top-color: var(--border);
 }
@@ -1208,7 +1249,7 @@ h1 {
 .project-inline-details {
   display: grid;
   min-height: 0;
-  gap: 16px;
+  gap: 14px;
   padding: 18px;
   background: var(--panel-bg);
   transform: translateY(-4px);
@@ -1217,6 +1258,20 @@ h1 {
 
 .project-inline-details-shell-open .project-inline-details {
   transform: translateY(0);
+}
+
+.project-expanded-summary {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+}
+
+.project-expanded-title {
+  margin: 0;
+  color: var(--heading);
+  font-size: 1.15rem;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
 }
 
 .project-expanded-description {
@@ -1230,15 +1285,13 @@ h1 {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
   margin-bottom: 0;
 }
 
-.project-inline-details div {
+.project-inline-details dl > div {
   min-width: 0;
-  padding: 14px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--panel-bg-soft);
 }
 
 .project-inline-details dt {
@@ -1260,6 +1313,25 @@ h1 {
   gap: 12px;
   align-items: center;
   justify-content: flex-end;
+}
+
+.project-pagination-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  justify-content: stretch;
+}
+
+.project-pagination-controls .pagination-page-size {
+  justify-self: start;
+}
+
+.pagination-page-controls {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  justify-content: center;
+  justify-self: center;
 }
 
 .pagination-page-size {
@@ -1806,8 +1878,7 @@ h1 {
     max-width: 100%;
   }
 
-  .projects-header,
-  .project-card-main {
+  .projects-header {
     display: grid;
   }
 
@@ -1851,6 +1922,15 @@ h1 {
     justify-content: flex-end;
   }
 
+  .project-pagination-controls {
+    grid-template-columns: 1fr;
+    justify-items: center;
+  }
+
+  .project-pagination-controls .pagination-page-size {
+    justify-self: center;
+  }
+
   .project-inline-details dl {
     grid-template-columns: 1fr;
   }
@@ -1888,6 +1968,16 @@ h1 {
     grid-template-columns: 1fr;
   }
 
+  .project-list {
+    display: flex;
+    flex-direction: column;
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+
+  .project-list-column {
+    display: contents;
+  }
 }
 
 @media (max-width: 560px) {

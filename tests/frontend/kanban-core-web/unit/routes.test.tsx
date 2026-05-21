@@ -76,12 +76,18 @@ function projectsResponse(overrides: Record<string, unknown> = {}) {
         name: 'Launch Roadmap',
         description: 'Coordinate the launch milestones.',
         isActive: true,
+        updatedAt: '2026-05-10T00:00:00Z',
+        boardCount: 5,
+        memberCount: 12,
       },
       {
         id: '22222222-2222-2222-2222-222222222222',
         name: 'Archived Migration',
         description: '',
         isActive: false,
+        updatedAt: '2026-04-20T00:00:00Z',
+        boardCount: 1,
+        memberCount: 1,
       },
     ],
     page: 1,
@@ -305,10 +311,11 @@ describe('KanbanCore routing', () => {
 
     expect(await screen.findByRole('button', { name: /launch roadmap/i }))
       .toBeInTheDocument()
-    expect(screen.queryByText(/coordinate the launch milestones/i)).not.toBeInTheDocument()
+    expect(screen.getByText(/coordinate the launch milestones/i)).toBeInTheDocument()
+    expect(screen.getByText(/5 boards .* 12 members/i)).toBeInTheDocument()
     expect(screen.getByText(/^active$/i)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /archived migration/i })).toBeInTheDocument()
-    expect(screen.queryByText(/no description provided/i)).not.toBeInTheDocument()
+    expect(screen.getByText(/no description provided/i)).toBeInTheDocument()
     expect(screen.getByText(/^inactive$/i)).toBeInTheDocument()
     expect(screen.getByRole('navigation', { name: /project pagination/i }))
       .toHaveTextContent(/page 1 of 1/i)
@@ -896,8 +903,8 @@ describe('KanbanCore routing', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: /launch roadmap/i }))
 
-    expect(await screen.findByText(/coordinate the launch milestones/i))
-      .toBeInTheDocument()
+    expect(await screen.findAllByText(/coordinate the launch milestones/i))
+      .toHaveLength(2)
     expect(screen.getByText(/start date/i)).toBeInTheDocument()
     expect(screen.getByText(/end date/i)).toBeInTheDocument()
     expect(screen.getByText(/created at/i)).toBeInTheDocument()

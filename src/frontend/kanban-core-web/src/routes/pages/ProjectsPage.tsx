@@ -35,12 +35,58 @@ function getPaginationLabel(projectsPage: ProjectPage) {
   return `Page ${projectsPage.pageNumber} of ${projectsPage.totalPages} - ${projectsPage.totalCount} project${projectsPage.totalCount === 1 ? '' : 's'}`
 }
 
-function formatProjectTimestamp(value: string | null | undefined) {
-  return value ? new Date(value).toLocaleString() : 'Not set'
+function formatProjectCardDate(value: string | null | undefined) {
+  return value
+    ? new Date(value).toLocaleDateString(undefined, {
+        day: 'numeric',
+        month: 'short',
+        timeZone: 'UTC',
+      })
+    : 'Not set'
 }
 
-function formatProjectScheduleDate(value: string | null | undefined) {
-  return value ? new Date(value).toLocaleDateString(undefined, { timeZone: 'UTC' }) : 'Not set'
+function pluralize(count: number, singular: string, plural = `${singular}s`) {
+  return `${count} ${count === 1 ? singular : plural}`
+}
+
+function formatUpdatedDistance(value: string) {
+  const updatedAt = new Date(value).getTime()
+  const now = Date.now()
+
+  if (!Number.isFinite(updatedAt)) {
+    return 'recently'
+  }
+
+  const elapsedMs = Math.max(0, now - updatedAt)
+  const elapsedMinutes = Math.floor(elapsedMs / 60000)
+
+  if (elapsedMinutes < 1) {
+    return 'just now'
+  }
+
+  if (elapsedMinutes < 60) {
+    return `${elapsedMinutes}m ago`
+  }
+
+  const elapsedHours = Math.floor(elapsedMinutes / 60)
+  if (elapsedHours < 24) {
+    return `${elapsedHours}h ago`
+  }
+
+  const elapsedDays = Math.floor(elapsedHours / 24)
+  if (elapsedDays < 30) {
+    return `${elapsedDays}d ago`
+  }
+
+  return formatProjectCardDate(value)
+}
+
+function getProjectMetadata(project: ProjectOverview) {
+  return [
+    pluralize(project.boardCount, 'board'),
+    pluralize(project.memberCount, 'member'),
+    `Updated ${formatUpdatedDistance(project.updatedAt)}`,
+  ].join(' • ')
 }
 
 export function ProjectsPage() {
@@ -144,12 +190,6 @@ export function ProjectsPage() {
           >
             Create project
           </button>
-
-          {projectsPage ? (
-            <p className="projects-pagination-summary" aria-live="polite">
-              {getPaginationLabel(projectsPage)}
-            </p>
-          ) : null}
         </div>
       </div>
 
@@ -183,8 +223,13 @@ export function ProjectsPage() {
       ) : null}
 
       {!isLoading && !loadError && projectsPage && hasProjectsOnCurrentPage ? (
-        <ul className="project-list" aria-label="Your projects">
-          {projectsPage.items.map(project => {
+        <div className="project-list" role="list" aria-label="Your projects">
+          {[0, 1].map(columnIndex => (
+            <div key={columnIndex} className="project-list-column" role="presentation">
+              {projectsPage.items
+                .map((project, projectIndex) => ({ project, projectIndex }))
+                .filter(({ projectIndex }) => projectIndex % 2 === columnIndex)
+                .map(({ project, projectIndex }) => {
             const isExpanded = expandedProjectId === project.id
             const shouldShowDetails = isExpanded || Boolean(projectDetailsById[project.id])
             const projectDetails = projectDetailsById[project.id]
@@ -192,7 +237,12 @@ export function ProjectsPage() {
             const detailsId = `project-details-${project.id}`
 
             return (
-              <li key={project.id} className="project-list-item">
+              <div
+                key={project.id}
+                className="project-list-item"
+                role="listitem"
+                style={{ order: projectIndex }}
+              >
                 <button
                   type="button"
                   className="project-summary-button"
@@ -201,12 +251,18 @@ export function ProjectsPage() {
                   onClick={() => toggleProject(project.id)}
                 >
                   <span className="project-card-main">
-                    <span>
+                    <span className="project-card-title-shell">
                       <span className="project-card-title">{project.name}</span>
                     </span>
                     <span className={project.isActive ? 'status-pill active' : 'status-pill'}>
                       {project.isActive ? 'Active' : 'Inactive'}
                     </span>
+                  </span>
+                  <span className="project-card-description-preview">
+                    {getProjectDescription(project)}
+                  </span>
+                  <span className="project-card-meta">
+                    {getProjectMetadata(project)}
                   </span>
                 </button>
 
@@ -221,9 +277,12 @@ export function ProjectsPage() {
                   <div className="project-inline-details">
                     {shouldShowDetails ? (
                       <>
-                        <p className="project-expanded-description">
-                          {projectDetails?.description?.trim() || getProjectDescription(project)}
-                        </p>
+                        <div className="project-expanded-summary">
+                          <h2 className="project-expanded-title">{project.name}</h2>
+                          <p className="project-expanded-description">
+                            {projectDetails?.description?.trim() || getProjectDescription(project)}
+                          </p>
+                        </div>
 
                         {loadingProjectDetailsId === project.id ? (
                           <LoadingState
@@ -244,24 +303,24 @@ export function ProjectsPage() {
                           <dl>
                             <div>
                               <dt>Start date</dt>
-                              <dd>{formatProjectScheduleDate(projectDetails.startDate)}</dd>
+                              <dd>{formatProjectCardDate(projectDetails.startDate)}</dd>
                             </div>
                             <div>
                               <dt>End date</dt>
-                              <dd>{formatProjectScheduleDate(projectDetails.endDate)}</dd>
+                              <dd>{formatProjectCardDate(projectDetails.endDate)}</dd>
                             </div>
                             <div>
                               <dt>Created at</dt>
-                              <dd>{formatProjectTimestamp(projectDetails.createdAt)}</dd>
+                              <dd>{formatProjectCardDate(projectDetails.createdAt)}</dd>
                             </div>
                             <div>
                               <dt>Updated at</dt>
-                              <dd>{formatProjectTimestamp(projectDetails.updatedAt)}</dd>
+                              <dd>{formatProjectCardDate(projectDetails.updatedAt)}</dd>
                             </div>
                             {projectDetails.deactivatedAt ? (
                               <div>
                                 <dt>Deactivated at</dt>
-                                <dd>{formatProjectTimestamp(projectDetails.deactivatedAt)}</dd>
+                                <dd>{formatProjectCardDate(projectDetails.deactivatedAt)}</dd>
                               </div>
                             ) : null}
                           </dl>
@@ -278,14 +337,16 @@ export function ProjectsPage() {
                     ) : null}
                   </div>
                 </div>
-              </li>
+              </div>
             )
           })}
-        </ul>
+            </div>
+          ))}
+        </div>
       ) : null}
 
       {!isLoading && !loadError && projectsPage && hasProjects ? (
-        <nav className="pagination-controls" aria-label="Project pagination">
+        <nav className="pagination-controls project-pagination-controls" aria-label="Project pagination">
           <label className="pagination-page-size">
             Items per page
             <select
@@ -300,21 +361,23 @@ export function ProjectsPage() {
               ))}
             </select>
           </label>
-          <button
-            type="button"
-            disabled={projectsPage.pageNumber <= 1 || isLoading}
-            onClick={() => setPageNumber(currentPage => Math.max(1, currentPage - 1))}
-          >
-            Previous
-          </button>
-          <span>{getPaginationLabel(projectsPage)}</span>
-          <button
-            type="button"
-            disabled={projectsPage.pageNumber >= projectsPage.totalPages || isLoading}
-            onClick={() => setPageNumber(currentPage => currentPage + 1)}
-          >
-            Next
-          </button>
+          <div className="pagination-page-controls">
+            <button
+              type="button"
+              disabled={projectsPage.pageNumber <= 1 || isLoading}
+              onClick={() => setPageNumber(currentPage => Math.max(1, currentPage - 1))}
+            >
+              Previous
+            </button>
+            <span aria-live="polite">{getPaginationLabel(projectsPage)}</span>
+            <button
+              type="button"
+              disabled={projectsPage.pageNumber >= projectsPage.totalPages || isLoading}
+              onClick={() => setPageNumber(currentPage => currentPage + 1)}
+            >
+              Next
+            </button>
+          </div>
         </nav>
       ) : null}
 
