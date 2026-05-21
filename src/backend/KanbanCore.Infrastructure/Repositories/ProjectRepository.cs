@@ -78,7 +78,10 @@ namespace KanbanCore.Infrastructure.Repositories
                     p.Id,
                     p.Name,
                     p.Description,
-                    p.IsActive))
+                    p.IsActive,
+                    p.UpdatedAt,
+                    p.Boards.Count,
+                    p.Members.Count(m => m.IsActive)))
                 .ToListAsync(ct);
 
             return new PagedResponse<ProjectListItemReadModel>(
