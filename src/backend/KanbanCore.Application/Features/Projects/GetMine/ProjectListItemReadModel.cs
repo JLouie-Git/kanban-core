@@ -4,6 +4,9 @@ namespace KanbanCore.Application.Features.Projects.GetMine
         Guid Id,
         string Name,
         string Description,
-        bool IsActive
+        bool IsActive,
+        DateTime UpdatedAt,
+        int BoardCount,
+        int MemberCount
     );
 }

@@ -187,6 +187,43 @@ namespace KanbanCore.Tests.Infrastructure
         }
 
         [Fact]
+        public async Task GetMyProjectReadOnlyAsync_ShouldOrderActiveProjectsFirstThenByLastUpdate()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            var oldActiveProject = new Project("Old Active Project", "Description 1", _ownerId);
+            var newestInactiveProject = new Project("Newest Inactive Project", "Description 2", _ownerId);
+            var newestActiveProject = new Project("Newest Active Project", "Description 3", _ownerId);
+
+            ctx.Projects.AddRange(oldActiveProject, newestInactiveProject, newestActiveProject);
+            await ctx.SaveChangesAsync();
+
+            await Task.Delay(10);
+            newestInactiveProject.UpdateInfo(
+                newestInactiveProject.Name,
+                newestInactiveProject.Description,
+                newestInactiveProject.StartDate,
+                newestInactiveProject.EndDate);
+            newestInactiveProject.Deactivate();
+            await Task.Delay(10);
+            newestActiveProject.UpdateInfo(
+                newestActiveProject.Name,
+                newestActiveProject.Description,
+                newestActiveProject.StartDate,
+                newestActiveProject.EndDate);
+            await ctx.SaveChangesAsync();
+
+            var repo = new ProjectRepository(ctx, _appDbContext);
+            var result = await repo.GetMyProjectOverviewsAsync(_ownerId, 1, 20, CancellationToken.None);
+
+            result.Items.Select(project => project.Id).Should().Equal(
+                newestActiveProject.Id,
+                oldActiveProject.Id,
+                newestInactiveProject.Id);
+        }
+
+        [Fact]
         public async Task GetByIdForUserReadOnlyAsync_GetProjectOwnedOrMember()
         {
             var options = NewInMemoryOptions();

@@ -27,7 +27,7 @@ namespace KanbanCore.Tests.Api
                 .ReturnsAsync(new PagedResponse<ProjectListItemReadModel>(
                     new[]
                     {
-                        new ProjectListItemReadModel(project.Id, project.Name, project.Description, project.IsActive)
+                        new ProjectListItemReadModel(project.Id, project.Name, project.Description, project.IsActive, project.UpdatedAt, 0, 1)
                     },
                     2,
                     5,

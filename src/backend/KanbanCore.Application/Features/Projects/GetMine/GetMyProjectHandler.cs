@@ -29,7 +29,14 @@ namespace KanbanCore.Application.Features.Projects.GetMine
                 ct);
 
             var items = projects.Items
-                .Select(p => new GetMyProjectResponse(p.Id, p.Name, p.Description, p.IsActive))
+                .Select(p => new GetMyProjectResponse(
+                    p.Id,
+                    p.Name,
+                    p.Description,
+                    p.IsActive,
+                    p.UpdatedAt,
+                    p.BoardCount,
+                    p.MemberCount))
                 .ToList();
 
             return new PagedResponse<GetMyProjectResponse>(

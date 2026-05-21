@@ -70,7 +70,8 @@ namespace KanbanCore.Infrastructure.Repositories
             var totalPages = (int)Math.Ceiling((double)totalCount / pageSize);
 
             var items = await baseQuery
-                .OrderByDescending(p => p.UpdatedAt)
+                .OrderByDescending(p => p.IsActive)
+                .ThenByDescending(p => p.UpdatedAt)
                 .ThenBy(p => p.Id)
                 .Skip((page - 1) * pageSize)
                 .Take(pageSize)
@@ -78,7 +79,10 @@ namespace KanbanCore.Infrastructure.Repositories
                     p.Id,
                     p.Name,
                     p.Description,
-                    p.IsActive))
+                    p.IsActive,
+                    p.UpdatedAt,
+                    p.Boards.Count,
+                    p.Members.Count(m => m.IsActive)))
                 .ToListAsync(ct);
 
             return new PagedResponse<ProjectListItemReadModel>(

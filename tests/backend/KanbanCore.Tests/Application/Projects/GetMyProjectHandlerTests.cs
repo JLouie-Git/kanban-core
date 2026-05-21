@@ -36,8 +36,8 @@ namespace KanbanCore.Tests.Application.Projects
                 .ReturnsAsync(new PagedResponse<ProjectListItemReadModel>(
                     new[]
                     {
-                        new ProjectListItemReadModel(projectA.Id, projectA.Name, projectA.Description, projectA.IsActive),
-                        new ProjectListItemReadModel(projectB.Id, projectB.Name, projectB.Description, projectB.IsActive)
+                        new ProjectListItemReadModel(projectA.Id, projectA.Name, projectA.Description, projectA.IsActive, projectA.UpdatedAt, 0, 1),
+                        new ProjectListItemReadModel(projectB.Id, projectB.Name, projectB.Description, projectB.IsActive, projectB.UpdatedAt, 0, 1)
                     },
                     1,
                     20,
@@ -55,14 +55,20 @@ namespace KanbanCore.Tests.Application.Projects
                 projectA.Id,
                 projectA.Name,
                 projectA.Description,
-                projectA.IsActive
+                projectA.IsActive,
+                projectA.UpdatedAt,
+                0,
+                1
             ));
 
             result.Items[1].Should().BeEquivalentTo(new GetMyProjectResponse(
                 projectB.Id,
                 projectB.Name,
                 projectB.Description,
-                projectB.IsActive
+                projectB.IsActive,
+                projectB.UpdatedAt,
+                0,
+                1
             ));
 
             _repository.Verify(x => x.GetMyProjectOverviewsAsync(_userId, 1, 20, It.IsAny<CancellationToken>()), Times.Once);
@@ -104,8 +110,8 @@ namespace KanbanCore.Tests.Application.Projects
                 .ReturnsAsync(new PagedResponse<ProjectListItemReadModel>(
                     new[]
                     {
-                        new ProjectListItemReadModel(ownedProject.Id, ownedProject.Name, ownedProject.Description, ownedProject.IsActive),
-                        new ProjectListItemReadModel(formerMemberProject.Id, formerMemberProject.Name, formerMemberProject.Description, formerMemberProject.IsActive)
+                        new ProjectListItemReadModel(ownedProject.Id, ownedProject.Name, ownedProject.Description, ownedProject.IsActive, ownedProject.UpdatedAt, 0, 1),
+                        new ProjectListItemReadModel(formerMemberProject.Id, formerMemberProject.Name, formerMemberProject.Description, formerMemberProject.IsActive, formerMemberProject.UpdatedAt, 0, 1)
                     },
                     1,
                     20,
@@ -120,12 +126,18 @@ namespace KanbanCore.Tests.Application.Projects
                     ownedProject.Id,
                     ownedProject.Name,
                     ownedProject.Description,
-                    ownedProject.IsActive),
+                    ownedProject.IsActive,
+                    ownedProject.UpdatedAt,
+                    0,
+                    1),
                 new GetMyProjectResponse(
                     formerMemberProject.Id,
                     formerMemberProject.Name,
                     formerMemberProject.Description,
-                    formerMemberProject.IsActive)
+                    formerMemberProject.IsActive,
+                    formerMemberProject.UpdatedAt,
+                    0,
+                    1)
             });
 
             _repository.Verify(x => x.GetMyProjectOverviewsAsync(formerMemberId, 1, 20, It.IsAny<CancellationToken>()), Times.Once);

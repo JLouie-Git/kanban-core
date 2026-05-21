@@ -76,12 +76,18 @@ function projectsResponse(overrides: Record<string, unknown> = {}) {
         name: 'Launch Roadmap',
         description: 'Coordinate the launch milestones.',
         isActive: true,
+        updatedAt: '2026-05-10T00:00:00Z',
+        boardCount: 5,
+        memberCount: 12,
       },
       {
         id: '22222222-2222-2222-2222-222222222222',
         name: 'Archived Migration',
         description: '',
         isActive: false,
+        updatedAt: '2026-04-20T00:00:00Z',
+        boardCount: 1,
+        memberCount: 1,
       },
     ],
     page: 1,
@@ -305,10 +311,12 @@ describe('KanbanCore routing', () => {
 
     expect(await screen.findByRole('button', { name: /launch roadmap/i }))
       .toBeInTheDocument()
-    expect(screen.queryByText(/coordinate the launch milestones/i)).not.toBeInTheDocument()
+    expect(screen.getByText(/coordinate the launch milestones/i)).toBeInTheDocument()
+    expect(screen.getByText(/5 boards/i)).toBeInTheDocument()
+    expect(screen.getByText(/12 members/i)).toBeInTheDocument()
     expect(screen.getByText(/^active$/i)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /archived migration/i })).toBeInTheDocument()
-    expect(screen.queryByText(/no description provided/i)).not.toBeInTheDocument()
+    expect(screen.getByText(/no description provided/i)).toBeInTheDocument()
     expect(screen.getByText(/^inactive$/i)).toBeInTheDocument()
     expect(screen.getByRole('navigation', { name: /project pagination/i }))
       .toHaveTextContent(/page 1 of 1/i)
@@ -878,7 +886,7 @@ describe('KanbanCore routing', () => {
     expect(screen.getByLabelText(/items per page/i)).toHaveValue('50')
   })
 
-  it('/projects expands project details before navigating to the project', async () => {
+  it('/projects opens project details in a drawer before navigating to the project', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
         jsonResponse({
@@ -894,24 +902,40 @@ describe('KanbanCore routing', () => {
 
     renderRoute('/projects')
 
-    fireEvent.click(await screen.findByRole('button', { name: /launch roadmap/i }))
+    const projectButton = await screen.findByRole('button', { name: /launch roadmap/i })
+    fireEvent.click(projectButton)
 
-    expect(await screen.findByText(/coordinate the launch milestones/i))
-      .toBeInTheDocument()
-    expect(screen.getByText(/start date/i)).toBeInTheDocument()
-    expect(screen.getByText(/end date/i)).toBeInTheDocument()
-    expect(screen.getByText(/created at/i)).toBeInTheDocument()
-    expect(screen.getByText(/updated at/i)).toBeInTheDocument()
-    expect(screen.queryByText(/deactivated at/i)).not.toBeInTheDocument()
+    expect(await screen.findAllByText(/coordinate the launch milestones/i))
+      .toHaveLength(2)
+    const drawer = screen.getByRole('dialog', { name: /launch roadmap/i })
+    expect(projectButton).toHaveAttribute('aria-pressed', 'true')
+    expect(within(drawer).getByText(/start date/i)).toBeInTheDocument()
+    expect(within(drawer).getByText(/end date/i)).toBeInTheDocument()
+    expect(within(drawer).getByText(/created at/i)).toBeInTheDocument()
+    expect(within(drawer).getByText(/updated at/i)).toBeInTheDocument()
+    expect(within(drawer).queryByText(/deactivated at/i)).not.toBeInTheDocument()
     expect(screen.queryByText(/project name/i)).not.toBeInTheDocument()
     expect(screen.queryByText(/project description/i)).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: /^members$/i })).not.toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /go to project/i })).toHaveAttribute(
+    expect(within(drawer).getByRole('link', { name: /go to project/i })).toHaveAttribute(
       'href',
       '/projects/11111111-1111-1111-1111-111111111111',
     )
+    const closeButton = within(drawer).getByRole('button', { name: /close project details/i })
 
-    fireEvent.click(screen.getByRole('link', { name: /go to project/i }))
+    await waitFor(() => expect(closeButton).toHaveFocus())
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('dialog', { name: /launch roadmap/i })).not.toBeInTheDocument()
+    expect(projectButton).toHaveFocus()
+
+    fireEvent.click(projectButton)
+    const drawerClosedByButton = await screen.findByRole('dialog', { name: /launch roadmap/i })
+    fireEvent.click(within(drawerClosedByButton).getByRole('button', { name: /close project details/i }))
+    expect(screen.queryByRole('dialog', { name: /launch roadmap/i })).not.toBeInTheDocument()
+
+    fireEvent.click(projectButton)
+    const navigationDrawer = await screen.findByRole('dialog', { name: /launch roadmap/i })
+    fireEvent.click(within(navigationDrawer).getByRole('link', { name: /go to project/i }))
 
     expect(await screen.findByRole('heading', { name: /launch roadmap/i }))
       .toBeInTheDocument()
