@@ -86,6 +86,34 @@ function hasProfileChanges(form: ProfileFormState, profile: ProfileResponse) {
   )
 }
 
+function getProfileInitials(profile: ProfileResponse) {
+  const nameParts = (profile.displayName || profile.userName || profile.email || '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+
+  if (nameParts.length >= 2) {
+    return `${nameParts[0][0]}${nameParts[1][0]}`.toUpperCase()
+  }
+
+  const fallback = nameParts[0] ?? 'U'
+  return fallback.slice(0, 2).toUpperCase()
+}
+
+function EditProfileIcon() {
+  return (
+    <svg
+      className="project-side-action-icon"
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M12 20h9" />
+      <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+    </svg>
+  )
+}
+
 function isConcurrencyProfileError(error: unknown) {
   return error instanceof ApiError && error.status === 409
 }
@@ -125,6 +153,7 @@ export function ProfilePage() {
   const [successMessage, setSuccessMessage] = useState('')
   const [conflictMessage, setConflictMessage] = useState('')
   const [conflictRefreshError, setConflictRefreshError] = useState('')
+  const [isEditModalOpen, setIsEditModalOpen] = useState(false)
   const [isConflictRefreshPending, setIsConflictRefreshPending] = useState(false)
   const [isProfileRequestPending, setIsProfileRequestPending] = useState(!authProfile)
   const [isSaving, setIsSaving] = useState(false)
@@ -134,6 +163,7 @@ export function ProfilePage() {
   const activeForm = form ?? (activeProfile ? toFormState(activeProfile) : null)
   const isLoading = !activeProfile && (isProfileRequestPending || isAuthProfileLoading)
   const isFormLocked = isSaving || Boolean(conflictMessage)
+  const profileInitials = activeProfile ? getProfileInitials(activeProfile) : 'U'
   const updatedAtLabel = activeProfile?.updatedAt
     ? new Date(activeProfile.updatedAt).toLocaleString()
     : 'Unknown'
@@ -265,6 +295,30 @@ export function ProfilePage() {
     }))
   }
 
+  function openEditModal() {
+    if (!activeProfile) {
+      return
+    }
+
+    setForm(toFormState(activeProfile))
+    setSaveError('')
+    setSuccessMessage('')
+    setIsEditModalOpen(true)
+  }
+
+  function closeEditModal() {
+    if (isSaving) {
+      return
+    }
+
+    if (activeProfile) {
+      setForm(toFormState(activeProfile))
+    }
+
+    setSaveError('')
+    setIsEditModalOpen(false)
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
 
@@ -281,6 +335,7 @@ export function ProfilePage() {
 
     if (activeProfile && !hasProfileChanges(activeForm, activeProfile)) {
       setSuccessMessage('No profile changes to save.')
+      setIsEditModalOpen(false)
       return
     }
 
@@ -309,9 +364,11 @@ export function ProfilePage() {
       setProfile(refreshedProfile)
       setForm(toFormState(refreshedProfile))
       setSuccessMessage('Profile updated.')
+      setIsEditModalOpen(false)
     } catch (error) {
       if (isNoChangesProfileError(error)) {
         setSuccessMessage('No profile changes to save.')
+        setIsEditModalOpen(false)
         return
       }
 
@@ -349,6 +406,7 @@ export function ProfilePage() {
 
     if (didReload) {
       setConflictMessage('')
+      setIsEditModalOpen(false)
       return
     }
 
@@ -356,7 +414,13 @@ export function ProfilePage() {
   }
 
   return (
-    <section className="page-panel profile-panel" aria-labelledby="profile-title">
+    <div className={activeProfile ? 'profile-shell' : undefined}>
+      <section
+        className={activeProfile
+          ? 'page-panel profile-panel has-fixed-action-rail'
+          : 'page-panel profile-panel'}
+        aria-labelledby="profile-title"
+      >
       <div>
         <p className="eyebrow">Account settings</p>
         <h1 id="profile-title">Profile</h1>
@@ -380,97 +444,162 @@ export function ProfilePage() {
         />
       ) : null}
 
-      {!isLoading && activeForm ? (
+      {!isLoading && activeProfile ? (
         <>
-          <dl className="profile-details">
-            <div>
-              <dt>Name</dt>
-              <dd>{activeProfile?.displayName || 'Not set'}</dd>
+          <div className="profile-summary">
+            <div className="profile-avatar" aria-hidden="true">
+              {profileInitials}
             </div>
-            <div>
-              <dt>Email</dt>
-              <dd>{activeProfile?.email || 'No email on file'}</dd>
+            <div className="profile-summary-main">
+              <p className="profile-display-name">{activeProfile.displayName || 'No display name set'}</p>
+              <p className="profile-identity">
+                {activeProfile.userName ? `@${activeProfile.userName}` : 'Username not set'}
+              </p>
             </div>
-            <div>
-              <dt>Username</dt>
-              <dd>{activeProfile?.userName || 'Not set'}</dd>
+          </div>
+
+          {saveError && !isEditModalOpen ? (
+            <p className="form-error" role="alert">
+              {saveError}
+            </p>
+          ) : null}
+
+          {successMessage ? (
+            <p className="form-success" role="status">
+              {successMessage}
+            </p>
+          ) : null}
+
+          <div className="profile-card">
+            <div className="profile-card-header">
+              <h2>Account Information</h2>
+              <p>Core contact details for this workspace account.</p>
             </div>
+            <dl className="profile-details">
+              <div>
+                <dt>Email</dt>
+                <dd>{activeProfile.email || 'No email on file'}</dd>
+              </div>
+              <div>
+                <dt>Username</dt>
+                <dd>{activeProfile.userName || 'Not set'}</dd>
+              </div>
+              <div>
+                <dt>Display Name</dt>
+                <dd>{activeProfile.displayName || 'Not set'}</dd>
+              </div>
+              <div>
+                <dt>Phone Number</dt>
+                <dd>{activeProfile.phoneNumber || 'Not set'}</dd>
+              </div>
+            </dl>
+          </div>
+
+          <dl className="profile-metadata" aria-label="Profile metadata">
             <div>
-              <dt>Last updated</dt>
+              <dt>Last Updated</dt>
               <dd>{updatedAtLabel}</dd>
             </div>
           </dl>
-
-          <form className="login-form profile-form" onSubmit={handleSubmit}>
-            {saveError ? (
-              <p className="form-error" role="alert">
-                {saveError}
-              </p>
-            ) : null}
-
-            {successMessage ? (
-              <p className="form-success" role="status">
-                {successMessage}
-              </p>
-            ) : null}
-
-            <div className="form-field">
-              <label htmlFor="profile-email">Email</label>
-              <input
-                id="profile-email"
-                type="email"
-                name="email"
-                autoComplete="email"
-                value={activeForm.email}
-                onChange={(event) => updateField('email', event.target.value)}
-                required
-              />
-            </div>
-
-            <div className="form-field">
-              <label htmlFor="profile-username">Username</label>
-              <input
-                id="profile-username"
-                type="text"
-                name="userName"
-                autoComplete="username"
-                value={activeForm.userName}
-                onChange={(event) => updateField('userName', event.target.value)}
-                required
-              />
-            </div>
-
-            <div className="form-field">
-              <label htmlFor="profile-display-name">Display name</label>
-              <input
-                id="profile-display-name"
-                type="text"
-                name="displayName"
-                autoComplete="name"
-                value={activeForm.displayName}
-                onChange={(event) => updateField('displayName', event.target.value)}
-                required
-              />
-            </div>
-
-            <div className="form-field">
-              <label htmlFor="profile-phone">Phone number</label>
-              <input
-                id="profile-phone"
-                type="tel"
-                name="phoneNumber"
-                autoComplete="tel"
-                value={activeForm.phoneNumber}
-                onChange={(event) => updateField('phoneNumber', event.target.value)}
-                required
-              />
-            </div>
-
-            <button type="submit" disabled={isFormLocked}>
-              {isSaving ? 'Saving...' : 'Save profile'}
-            </button>
-          </form>
         </>
+      ) : null}
+
+      {isEditModalOpen && activeForm ? (
+        <div className="modal-backdrop" role="presentation">
+          <div
+            className="create-project-modal profile-edit-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="profile-edit-title"
+          >
+            <div className="modal-header">
+              <div>
+                <p className="eyebrow">Account settings</p>
+                <h2 id="profile-edit-title">Edit Profile</h2>
+              </div>
+            </div>
+
+            <form className="login-form profile-form" onSubmit={handleSubmit}>
+              {saveError ? (
+                <p className="form-error" role="alert">
+                  {saveError}
+                </p>
+              ) : null}
+
+              {successMessage ? (
+                <p className="form-success" role="status">
+                  {successMessage}
+                </p>
+              ) : null}
+
+              <div className="form-field">
+                <label htmlFor="profile-email">Email</label>
+                <input
+                  id="profile-email"
+                  type="email"
+                  name="email"
+                  autoComplete="email"
+                  value={activeForm.email}
+                  onChange={(event) => updateField('email', event.target.value)}
+                  required
+                />
+              </div>
+
+              <div className="form-field">
+                <label htmlFor="profile-username">Username</label>
+                <input
+                  id="profile-username"
+                  type="text"
+                  name="userName"
+                  autoComplete="username"
+                  value={activeForm.userName}
+                  onChange={(event) => updateField('userName', event.target.value)}
+                  required
+                />
+              </div>
+
+              <div className="form-field">
+                <label htmlFor="profile-display-name">Display name</label>
+                <input
+                  id="profile-display-name"
+                  type="text"
+                  name="displayName"
+                  autoComplete="name"
+                  value={activeForm.displayName}
+                  onChange={(event) => updateField('displayName', event.target.value)}
+                  required
+                />
+              </div>
+
+              <div className="form-field">
+                <label htmlFor="profile-phone">Phone number</label>
+                <input
+                  id="profile-phone"
+                  type="tel"
+                  name="phoneNumber"
+                  autoComplete="tel"
+                  value={activeForm.phoneNumber}
+                  onChange={(event) => updateField('phoneNumber', event.target.value)}
+                  required
+                />
+              </div>
+
+              <div className="modal-actions">
+                <button
+                  type="button"
+                  className="secondary-button"
+                  disabled={isSaving}
+                  onClick={closeEditModal}
+                >
+                  Cancel
+                </button>
+                <button type="submit" disabled={isFormLocked}>
+                  {isSaving ? 'Saving...' : 'Save profile'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       ) : null}
 
       {conflictMessage ? (
@@ -499,6 +628,21 @@ export function ProfilePage() {
           </div>
         </div>
       ) : null}
-    </section>
+      </section>
+
+      {activeProfile ? (
+        <nav className="project-side-actions profile-side-actions" aria-label="Profile actions">
+          <button
+            type="button"
+            className="project-side-action"
+            aria-label="Edit Profile"
+            title="Edit Profile"
+            onClick={openEditModal}
+          >
+            <EditProfileIcon />
+          </button>
+        </nav>
+      ) : null}
+    </div>
   )
 }

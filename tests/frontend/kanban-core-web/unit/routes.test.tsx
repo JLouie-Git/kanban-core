@@ -40,6 +40,11 @@ function renderProjectRouteWithChanger(path: string, nextPath: string) {
   )
 }
 
+async function openEditProfileModal() {
+  fireEvent.click(await screen.findByRole('button', { name: /edit profile/i }))
+  return screen.getByRole('dialog', { name: /edit profile/i })
+}
+
 function jsonResponse(body: unknown, init: ResponseInit = {}) {
   return new Response(JSON.stringify(body), {
     ...init,
@@ -2368,7 +2373,7 @@ describe('KanbanCore routing', () => {
     )
   })
 
-  it('/profile loads profile details into editable fields', async () => {
+  it('/profile displays profile details read-only and opens them in the edit modal', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
         jsonResponse({
@@ -2382,10 +2387,18 @@ describe('KanbanCore routing', () => {
 
     renderRoute('/profile')
 
-    expect(await screen.findByLabelText(/display name/i)).toHaveValue('Kanban User')
-    expect(screen.getByLabelText(/email/i)).toHaveValue('user@example.com')
-    expect(screen.getByLabelText(/username/i)).toHaveValue('kanban-user')
-    expect(screen.getByLabelText(/phone number/i)).toHaveValue('+15551234567')
+    expect((await screen.findAllByText('Kanban User')).length).toBeGreaterThan(0)
+    expect(screen.getByText('user@example.com')).toBeInTheDocument()
+    expect(screen.getByText('kanban-user')).toBeInTheDocument()
+    expect(screen.getByText('+15551234567')).toBeInTheDocument()
+    expect(screen.queryByLabelText(/display name/i)).not.toBeInTheDocument()
+
+    const editDialog = await openEditProfileModal()
+
+    expect(within(editDialog).getByLabelText(/display name/i)).toHaveValue('Kanban User')
+    expect(within(editDialog).getByLabelText(/email/i)).toHaveValue('user@example.com')
+    expect(within(editDialog).getByLabelText(/username/i)).toHaveValue('kanban-user')
+    expect(within(editDialog).getByLabelText(/phone number/i)).toHaveValue('+15551234567')
     expect(fetcher).toHaveBeenCalledTimes(2)
   })
 
@@ -2420,7 +2433,7 @@ describe('KanbanCore routing', () => {
       await profilePromise
     })
 
-    expect(await screen.findByLabelText(/display name/i)).toHaveValue('Kanban User')
+    expect((await screen.findAllByText('Kanban User')).length).toBeGreaterThan(0)
   })
 
   it('/profile uses the authenticated profile instead of staying stuck on a pending page load', async () => {
@@ -2441,7 +2454,7 @@ describe('KanbanCore routing', () => {
 
     renderRoute('/profile')
 
-    expect(await screen.findByLabelText(/display name/i)).toHaveValue('Kanban User')
+    expect((await screen.findAllByText('Kanban User')).length).toBeGreaterThan(0)
     expect(screen.queryByText(/loading profile/i)).not.toBeInTheDocument()
 
     await act(async () => {
@@ -2503,22 +2516,24 @@ describe('KanbanCore routing', () => {
 
     renderRoute('/profile')
 
-    fireEvent.change(await screen.findByLabelText(/email/i), {
+    const editDialog = await openEditProfileModal()
+
+    fireEvent.change(within(editDialog).getByLabelText(/email/i), {
       target: { value: 'updated@example.com' },
     })
-    fireEvent.change(screen.getByLabelText(/username/i), {
+    fireEvent.change(within(editDialog).getByLabelText(/username/i), {
       target: { value: 'updated-user' },
     })
-    fireEvent.change(screen.getByLabelText(/display name/i), {
+    fireEvent.change(within(editDialog).getByLabelText(/display name/i), {
       target: { value: 'Updated User' },
     })
-    fireEvent.change(screen.getByLabelText(/phone number/i), {
+    fireEvent.change(within(editDialog).getByLabelText(/phone number/i), {
       target: { value: '+15559876543' },
     })
-    fireEvent.click(screen.getByRole('button', { name: /save profile/i }))
+    fireEvent.click(within(editDialog).getByRole('button', { name: /save profile/i }))
 
     expect(await screen.findByRole('status')).toHaveTextContent(/profile updated/i)
-    expect(screen.getByLabelText(/display name/i)).toHaveValue('Updated User')
+    expect(screen.queryByRole('dialog', { name: /edit profile/i })).not.toBeInTheDocument()
     expect(screen.getAllByText(/updated user/i).length).toBeGreaterThan(0)
     expect(fetcher).toHaveBeenCalledWith(
       'https://localhost:7195/me',
@@ -2548,9 +2563,11 @@ describe('KanbanCore routing', () => {
 
     renderRoute('/profile')
 
-    expect(await screen.findByLabelText(/display name/i)).toHaveValue('Kanban User')
+    const editDialog = await openEditProfileModal()
 
-    fireEvent.click(screen.getByRole('button', { name: /save profile/i }))
+    expect(within(editDialog).getByLabelText(/display name/i)).toHaveValue('Kanban User')
+
+    fireEvent.click(within(editDialog).getByRole('button', { name: /save profile/i }))
 
     expect(await screen.findByRole('status')).toHaveTextContent(
       /no profile changes to save/i,
@@ -2578,10 +2595,12 @@ describe('KanbanCore routing', () => {
 
     renderRoute('/profile')
 
-    fireEvent.change(await screen.findByLabelText(/display name/i), {
+    const editDialog = await openEditProfileModal()
+
+    fireEvent.change(within(editDialog).getByLabelText(/display name/i), {
       target: { value: ' Kanban User ' },
     })
-    fireEvent.click(screen.getByRole('button', { name: /save profile/i }))
+    fireEvent.click(within(editDialog).getByRole('button', { name: /save profile/i }))
 
     expect(await screen.findByRole('status')).toHaveTextContent(
       /no profile changes to save/i,
@@ -2621,10 +2640,12 @@ describe('KanbanCore routing', () => {
 
     renderRoute('/profile')
 
-    fireEvent.change(await screen.findByLabelText(/display name/i), {
+    const editDialog = await openEditProfileModal()
+
+    fireEvent.change(within(editDialog).getByLabelText(/display name/i), {
       target: { value: 'Saved During Rotation' },
     })
-    fireEvent.click(screen.getByRole('button', { name: /save profile/i }))
+    fireEvent.click(within(editDialog).getByRole('button', { name: /save profile/i }))
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(30_000)
@@ -2643,7 +2664,7 @@ describe('KanbanCore routing', () => {
     })
 
     expect(await screen.findByRole('status')).toHaveTextContent(/profile updated/i)
-    expect(screen.getByLabelText(/display name/i)).toHaveValue('Saved During Rotation')
+    expect(screen.getAllByText(/saved during rotation/i).length).toBeGreaterThan(0)
     expect(loadAuthSession()?.token).toBe('rotated-token')
   })
 
@@ -2671,10 +2692,12 @@ describe('KanbanCore routing', () => {
 
     renderRoute('/profile')
 
-    fireEvent.change(await screen.findByLabelText(/phone number/i), {
+    const editDialog = await openEditProfileModal()
+
+    fireEvent.change(within(editDialog).getByLabelText(/phone number/i), {
       target: { value: 'bad-phone' },
     })
-    fireEvent.click(screen.getByRole('button', { name: /save profile/i }))
+    fireEvent.click(within(editDialog).getByRole('button', { name: /save profile/i }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/invalid phone number/i)
     expect(screen.queryByRole('status')).not.toBeInTheDocument()
@@ -2699,10 +2722,12 @@ describe('KanbanCore routing', () => {
 
     renderRoute('/profile')
 
-    fireEvent.change(await screen.findByLabelText(/display name/i), {
+    const editDialog = await openEditProfileModal()
+
+    fireEvent.change(within(editDialog).getByLabelText(/display name/i), {
       target: { value: 'This display name is too long.' },
     })
-    fireEvent.click(screen.getByRole('button', { name: /save profile/i }))
+    fireEvent.click(within(editDialog).getByRole('button', { name: /save profile/i }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       /display name cannot exceed 100 characters/i,
@@ -2730,10 +2755,12 @@ describe('KanbanCore routing', () => {
 
     renderRoute('/profile')
 
-    fireEvent.change(await screen.findByLabelText(/display name/i), {
+    const editDialog = await openEditProfileModal()
+
+    fireEvent.change(within(editDialog).getByLabelText(/display name/i), {
       target: { value: 'This display name is too long.' },
     })
-    fireEvent.click(screen.getByRole('button', { name: /save profile/i }))
+    fireEvent.click(within(editDialog).getByRole('button', { name: /save profile/i }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       /^display name cannot exceed 100 characters\.$/i,
@@ -2762,10 +2789,12 @@ describe('KanbanCore routing', () => {
 
     renderRoute('/profile')
 
-    fireEvent.change(await screen.findByLabelText(/display name/i), {
+    const editDialog = await openEditProfileModal()
+
+    fireEvent.change(within(editDialog).getByLabelText(/display name/i), {
       target: { value: 'This display name is too long.' },
     })
-    fireEvent.click(screen.getByRole('button', { name: /save profile/i }))
+    fireEvent.click(within(editDialog).getByRole('button', { name: /save profile/i }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       /^display name must not exceed 50 characters\.$/i,
@@ -2787,10 +2816,12 @@ describe('KanbanCore routing', () => {
 
     renderRoute('/profile')
 
-    fireEvent.change(await screen.findByLabelText(/display name/i), {
+    const editDialog = await openEditProfileModal()
+
+    fireEvent.change(within(editDialog).getByLabelText(/display name/i), {
       target: { value: 'Updated User' },
     })
-    fireEvent.click(screen.getByRole('button', { name: /save profile/i }))
+    fireEvent.click(within(editDialog).getByRole('button', { name: /save profile/i }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       /unable to update your profile/i,
@@ -2824,19 +2855,21 @@ describe('KanbanCore routing', () => {
 
     renderRoute('/profile')
 
-    fireEvent.change(await screen.findByLabelText(/display name/i), {
+    const editDialog = await openEditProfileModal()
+
+    fireEvent.change(within(editDialog).getByLabelText(/display name/i), {
       target: { value: 'Stale Edit' },
     })
-    fireEvent.click(screen.getByRole('button', { name: /save profile/i }))
+    fireEvent.click(within(editDialog).getByRole('button', { name: /save profile/i }))
 
     expect(await screen.findByRole('alertdialog')).toHaveTextContent(
       /your profile was changed elsewhere/i,
     )
-    expect(screen.getByRole('button', { name: /save profile/i })).toBeDisabled()
+    expect(within(editDialog).getByRole('button', { name: /save profile/i })).toBeDisabled()
     fireEvent.click(screen.getByRole('button', { name: /^ok$/i }))
 
-    expect(await screen.findByLabelText(/display name/i)).toHaveValue('Latest User')
-    expect(screen.getByLabelText(/email/i)).toHaveValue('latest@example.com')
+    expect((await screen.findAllByText(/latest user/i)).length).toBeGreaterThan(0)
+    expect(screen.getByText(/latest@example.com/i)).toBeInTheDocument()
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
   })
 
@@ -2869,10 +2902,12 @@ describe('KanbanCore routing', () => {
 
     renderRoute('/profile')
 
-    fireEvent.change(await screen.findByLabelText(/display name/i), {
+    const editDialog = await openEditProfileModal()
+
+    fireEvent.change(within(editDialog).getByLabelText(/display name/i), {
       target: { value: 'Stale Edit' },
     })
-    fireEvent.click(screen.getByRole('button', { name: /save profile/i }))
+    fireEvent.click(within(editDialog).getByRole('button', { name: /save profile/i }))
     fireEvent.click(await screen.findByRole('button', { name: /^ok$/i }))
 
     expect(screen.getByRole('button', { name: /refreshing/i })).toBeDisabled()
@@ -2886,7 +2921,7 @@ describe('KanbanCore routing', () => {
     )
     fireEvent.click(screen.getByRole('button', { name: /^ok$/i }))
 
-    expect(await screen.findByLabelText(/display name/i)).toHaveValue('Recovered User')
+    expect((await screen.findAllByText(/recovered user/i)).length).toBeGreaterThan(0)
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
 
     await act(async () => {
@@ -2896,7 +2931,7 @@ describe('KanbanCore routing', () => {
       }))
       await stalledProfile
     })
-    expect(screen.getByLabelText(/display name/i)).toHaveValue('Recovered User')
+    expect(screen.getAllByText(/recovered user/i).length).toBeGreaterThan(0)
   })
 
   it('/profile ignores late profile reload responses after logout', async () => {
@@ -2930,10 +2965,12 @@ describe('KanbanCore routing', () => {
 
     renderRoute('/profile')
 
-    fireEvent.change(await screen.findByLabelText(/display name/i), {
+    const editDialog = await openEditProfileModal()
+
+    fireEvent.change(within(editDialog).getByLabelText(/display name/i), {
       target: { value: 'Stale Edit' },
     })
-    fireEvent.click(screen.getByRole('button', { name: /save profile/i }))
+    fireEvent.click(within(editDialog).getByRole('button', { name: /save profile/i }))
     fireEvent.click(await screen.findByRole('button', { name: /^ok$/i }))
 
     expect(screen.getByRole('button', { name: /refreshing/i })).toBeDisabled()
