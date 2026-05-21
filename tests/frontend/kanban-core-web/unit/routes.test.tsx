@@ -885,7 +885,7 @@ describe('KanbanCore routing', () => {
     expect(screen.getByLabelText(/items per page/i)).toHaveValue('50')
   })
 
-  it('/projects expands project details before navigating to the project', async () => {
+  it('/projects opens project details in a drawer before navigating to the project', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
         jsonResponse({
@@ -901,24 +901,32 @@ describe('KanbanCore routing', () => {
 
     renderRoute('/projects')
 
-    fireEvent.click(await screen.findByRole('button', { name: /launch roadmap/i }))
+    const projectButton = await screen.findByRole('button', { name: /launch roadmap/i })
+    fireEvent.click(projectButton)
 
     expect(await screen.findAllByText(/coordinate the launch milestones/i))
       .toHaveLength(2)
-    expect(screen.getByText(/start date/i)).toBeInTheDocument()
-    expect(screen.getByText(/end date/i)).toBeInTheDocument()
-    expect(screen.getByText(/created at/i)).toBeInTheDocument()
-    expect(screen.getByText(/updated at/i)).toBeInTheDocument()
-    expect(screen.queryByText(/deactivated at/i)).not.toBeInTheDocument()
+    const drawer = screen.getByRole('dialog', { name: /launch roadmap/i })
+    expect(projectButton).toHaveAttribute('aria-pressed', 'true')
+    expect(within(drawer).getByText(/start date/i)).toBeInTheDocument()
+    expect(within(drawer).getByText(/end date/i)).toBeInTheDocument()
+    expect(within(drawer).getByText(/created at/i)).toBeInTheDocument()
+    expect(within(drawer).getByText(/updated at/i)).toBeInTheDocument()
+    expect(within(drawer).queryByText(/deactivated at/i)).not.toBeInTheDocument()
     expect(screen.queryByText(/project name/i)).not.toBeInTheDocument()
     expect(screen.queryByText(/project description/i)).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: /^members$/i })).not.toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /go to project/i })).toHaveAttribute(
+    expect(within(drawer).getByRole('link', { name: /go to project/i })).toHaveAttribute(
       'href',
       '/projects/11111111-1111-1111-1111-111111111111',
     )
 
-    fireEvent.click(screen.getByRole('link', { name: /go to project/i }))
+    fireEvent.click(within(drawer).getByRole('button', { name: /close project details/i }))
+    expect(screen.queryByRole('dialog', { name: /launch roadmap/i })).not.toBeInTheDocument()
+
+    fireEvent.click(projectButton)
+    const reopenedDrawer = await screen.findByRole('dialog', { name: /launch roadmap/i })
+    fireEvent.click(within(reopenedDrawer).getByRole('link', { name: /go to project/i }))
 
     expect(await screen.findByRole('heading', { name: /launch roadmap/i }))
       .toBeInTheDocument()

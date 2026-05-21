@@ -6,9 +6,9 @@ export type ProjectOverview = {
   name: string
   description: string | null
   isActive: boolean
-  updatedAt: string
-  boardCount: number
-  memberCount: number
+  updatedAt?: string
+  boardCount?: number
+  memberCount?: number
 }
 
 export type ProjectDetails = {

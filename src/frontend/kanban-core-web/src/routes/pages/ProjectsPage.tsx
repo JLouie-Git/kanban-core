@@ -27,6 +27,23 @@ function getProjectDescription(project: ProjectOverview) {
   return project.description?.trim() || 'No description provided.'
 }
 
+function getProjectIconText(projectName: string) {
+  const words = projectName
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+
+  if (words.length === 0) {
+    return 'P'
+  }
+
+  return words
+    .slice(0, 2)
+    .map(word => word[0])
+    .join('')
+    .toUpperCase()
+}
+
 function getPaginationLabel(projectsPage: ProjectPage) {
   if (projectsPage.totalCount === 0) {
     return 'No projects'
@@ -82,18 +99,28 @@ function formatUpdatedDistance(value: string) {
 }
 
 function getProjectMetadata(project: ProjectOverview) {
-  return [
-    pluralize(project.boardCount, 'board'),
-    pluralize(project.memberCount, 'member'),
-    `Updated ${formatUpdatedDistance(project.updatedAt)}`,
-  ].join(' • ')
+  const metadata = []
+
+  if (typeof project.boardCount === 'number') {
+    metadata.push(pluralize(project.boardCount, 'board'))
+  }
+
+  if (typeof project.memberCount === 'number') {
+    metadata.push(pluralize(project.memberCount, 'member'))
+  }
+
+  if (project.updatedAt) {
+    metadata.push(`Updated ${formatUpdatedDistance(project.updatedAt)}`)
+  }
+
+  return metadata.join(' • ')
 }
 
 export function ProjectsPage() {
   const { session } = useAuth()
   const [pageNumber, setPageNumber] = useState(1)
   const [pageSize, setPageSize] = useState(20)
-  const [expandedProjectId, setExpandedProjectId] = useState<string | null>(null)
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null)
   const [projectDetailsById, setProjectDetailsById] = useState<Record<string, ProjectDetails>>({})
   const [projectDetailsErrors, setProjectDetailsErrors] = useState<Record<string, string>>({})
   const [loadingProjectDetailsId, setLoadingProjectDetailsId] = useState<string | null>(null)
@@ -122,10 +149,10 @@ export function ProjectsPage() {
   function handlePageSizeChange(nextPageSize: number) {
     setPageSize(nextPageSize)
     setPageNumber(1)
-    setExpandedProjectId(null)
+    setSelectedProjectId(null)
   }
 
-  async function loadInlineProjectDetails(projectId: string) {
+  async function loadProjectDetails(projectId: string) {
     if (projectDetailsById[projectId] && !projectDetailsErrors[projectId]) {
       return
     }
@@ -156,20 +183,31 @@ export function ProjectsPage() {
     }
   }
 
-  async function toggleProject(projectId: string) {
-    if (expandedProjectId === projectId) {
-      setExpandedProjectId(null)
-      return
-    }
+  async function selectProject(projectId: string) {
+    setSelectedProjectId(projectId)
+    await loadProjectDetails(projectId)
+  }
 
-    setExpandedProjectId(projectId)
-    await loadInlineProjectDetails(projectId)
+  function closeProjectDrawer() {
+    setSelectedProjectId(null)
   }
 
   const hasProjects = Boolean(projectsPage && projectsPage.totalCount > 0)
   const hasProjectsOnCurrentPage = Boolean(projectsPage && projectsPage.items.length > 0)
   const isEmptyWorkspace = Boolean(projectsPage && projectsPage.totalCount === 0)
   const isEmptyPage = Boolean(projectsPage && projectsPage.totalCount > 0 && projectsPage.items.length === 0)
+  const selectedProject = projectsPage?.items.find(project => project.id === selectedProjectId) ?? null
+  const selectedProjectDetails = selectedProjectId ? projectDetailsById[selectedProjectId] : null
+  const selectedProjectDetailsError = selectedProjectId ? projectDetailsErrors[selectedProjectId] : null
+  const isLoadingSelectedProjectDetails = Boolean(
+    selectedProjectId && loadingProjectDetailsId === selectedProjectId,
+  )
+  const hasSelectedProjectCounts = Boolean(
+    selectedProject &&
+      (typeof selectedProject.boardCount === 'number' ||
+        typeof selectedProject.memberCount === 'number'),
+  )
+  const shouldShowProjectDrawerFacts = hasSelectedProjectCounts || Boolean(selectedProjectDetails)
 
   return (
     <section className="page-panel projects-panel" aria-labelledby="projects-title">
@@ -230,116 +268,46 @@ export function ProjectsPage() {
                 .map((project, projectIndex) => ({ project, projectIndex }))
                 .filter(({ projectIndex }) => projectIndex % 2 === columnIndex)
                 .map(({ project, projectIndex }) => {
-            const isExpanded = expandedProjectId === project.id
-            const shouldShowDetails = isExpanded || Boolean(projectDetailsById[project.id])
-            const projectDetails = projectDetailsById[project.id]
-            const projectDetailsError = projectDetailsErrors[project.id]
-            const detailsId = `project-details-${project.id}`
+                  const isSelected = selectedProjectId === project.id
+                  const metadata = getProjectMetadata(project)
 
-            return (
-              <div
-                key={project.id}
-                className="project-list-item"
-                role="listitem"
-                style={{ order: projectIndex }}
-              >
-                <button
-                  type="button"
-                  className="project-summary-button"
-                  aria-expanded={isExpanded}
-                  aria-controls={detailsId}
-                  onClick={() => toggleProject(project.id)}
-                >
-                  <span className="project-card-main">
-                    <span className="project-card-title-shell">
-                      <span className="project-card-title">{project.name}</span>
-                    </span>
-                    <span className={project.isActive ? 'status-pill active' : 'status-pill'}>
-                      {project.isActive ? 'Active' : 'Inactive'}
-                    </span>
-                  </span>
-                  <span className="project-card-description-preview">
-                    {getProjectDescription(project)}
-                  </span>
-                  <span className="project-card-meta">
-                    {getProjectMetadata(project)}
-                  </span>
-                </button>
-
-                <div
-                  className={[
-                    'project-inline-details-shell',
-                    isExpanded ? 'project-inline-details-shell-open' : '',
-                  ].filter(Boolean).join(' ')}
-                  id={detailsId}
-                  aria-hidden={!isExpanded}
-                >
-                  <div className="project-inline-details">
-                    {shouldShowDetails ? (
-                      <>
-                        <div className="project-expanded-summary">
-                          <h2 className="project-expanded-title">{project.name}</h2>
-                          <p className="project-expanded-description">
-                            {projectDetails?.description?.trim() || getProjectDescription(project)}
-                          </p>
-                        </div>
-
-                        {loadingProjectDetailsId === project.id ? (
-                          <LoadingState
-                            title="Loading project details"
-                            message="Getting the project timeline."
-                          />
+                  return (
+                    <div
+                      key={project.id}
+                      className="project-list-item"
+                      role="listitem"
+                      style={{ order: projectIndex }}
+                    >
+                      <button
+                        type="button"
+                        className={[
+                          'project-summary-button',
+                          isSelected ? 'project-summary-button-selected' : '',
+                        ].filter(Boolean).join(' ')}
+                        aria-pressed={isSelected}
+                        onClick={() => void selectProject(project.id)}
+                      >
+                        <span className="project-card-main">
+                          <span className="project-icon-placeholder" aria-hidden="true">
+                            {getProjectIconText(project.name)}
+                          </span>
+                          <span className="project-card-title-shell">
+                            <span className="project-card-title">{project.name}</span>
+                          </span>
+                          <span className={project.isActive ? 'status-pill active' : 'status-pill'}>
+                            {project.isActive ? 'Active' : 'Inactive'}
+                          </span>
+                        </span>
+                        <span className="project-card-description-preview">
+                          {getProjectDescription(project)}
+                        </span>
+                        {metadata ? (
+                          <span className="project-card-meta">{metadata}</span>
                         ) : null}
-
-                        {projectDetailsError ? (
-                          <ErrorState
-                            title="Project details unavailable"
-                            message={projectDetailsError}
-                            onRetry={() => void loadInlineProjectDetails(project.id)}
-                          />
-                        ) : null}
-
-                        {projectDetails ? (
-                          <dl>
-                            <div>
-                              <dt>Start date</dt>
-                              <dd>{formatProjectCardDate(projectDetails.startDate)}</dd>
-                            </div>
-                            <div>
-                              <dt>End date</dt>
-                              <dd>{formatProjectCardDate(projectDetails.endDate)}</dd>
-                            </div>
-                            <div>
-                              <dt>Created at</dt>
-                              <dd>{formatProjectCardDate(projectDetails.createdAt)}</dd>
-                            </div>
-                            <div>
-                              <dt>Updated at</dt>
-                              <dd>{formatProjectCardDate(projectDetails.updatedAt)}</dd>
-                            </div>
-                            {projectDetails.deactivatedAt ? (
-                              <div>
-                                <dt>Deactivated at</dt>
-                                <dd>{formatProjectCardDate(projectDetails.deactivatedAt)}</dd>
-                              </div>
-                            ) : null}
-                          </dl>
-                        ) : null}
-
-                        <Link
-                          className="button-link project-details-link"
-                          to={`/projects/${project.id}`}
-                          tabIndex={isExpanded ? undefined : -1}
-                        >
-                          Go to project
-                        </Link>
-                      </>
-                    ) : null}
-                  </div>
-                </div>
-              </div>
-            )
-          })}
+                      </button>
+                    </div>
+                  )
+                })}
             </div>
           ))}
         </div>
@@ -379,6 +347,124 @@ export function ProjectsPage() {
             </button>
           </div>
         </nav>
+      ) : null}
+
+      {selectedProject ? (
+        <div
+          className="project-drawer-backdrop"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) {
+              closeProjectDrawer()
+            }
+          }}
+        >
+          <aside
+            className="project-details-drawer"
+            aria-labelledby="project-drawer-title"
+            aria-modal="true"
+            role="dialog"
+          >
+            <div className="project-drawer-header">
+              <div className="project-drawer-title-row">
+                <span className="project-icon-placeholder project-drawer-icon" aria-hidden="true">
+                  {getProjectIconText(selectedProject.name)}
+                </span>
+                <h2 id="project-drawer-title">{selectedProject.name}</h2>
+                <span className={selectedProject.isActive ? 'status-pill active' : 'status-pill'}>
+                  {selectedProject.isActive ? 'Active' : 'Inactive'}
+                </span>
+                <button
+                  type="button"
+                  className="project-drawer-close"
+                  aria-label="Close project details"
+                  onClick={closeProjectDrawer}
+                >
+                  <svg
+                    aria-hidden="true"
+                    className="project-drawer-close-icon"
+                    focusable="false"
+                    viewBox="0 0 24 24"
+                  >
+                    <path d="M18 6 6 18" />
+                    <path d="m6 6 12 12" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+
+            <div className="project-drawer-content">
+              <section className="project-drawer-card project-drawer-description-card" aria-label="Project description">
+                <p className="project-drawer-description">
+                  {selectedProjectDetails?.description?.trim() || getProjectDescription(selectedProject)}
+                </p>
+              </section>
+
+              {shouldShowProjectDrawerFacts ? (
+                <dl className="project-drawer-facts project-drawer-card" aria-label="Project facts">
+                  {typeof selectedProject.boardCount === 'number' ? (
+                    <div>
+                      <dt>Boards</dt>
+                      <dd>{selectedProject.boardCount}</dd>
+                    </div>
+                  ) : null}
+                  {typeof selectedProject.memberCount === 'number' ? (
+                    <div>
+                      <dt>Members</dt>
+                      <dd>{selectedProject.memberCount}</dd>
+                    </div>
+                  ) : null}
+                  {selectedProjectDetails ? (
+                    <>
+                      <div>
+                        <dt>Start date</dt>
+                        <dd>{formatProjectCardDate(selectedProjectDetails.startDate)}</dd>
+                      </div>
+                      <div>
+                        <dt>End date</dt>
+                        <dd>{formatProjectCardDate(selectedProjectDetails.endDate)}</dd>
+                      </div>
+                      <div>
+                        <dt>Created at</dt>
+                        <dd>{formatProjectCardDate(selectedProjectDetails.createdAt)}</dd>
+                      </div>
+                      <div>
+                        <dt>Updated at</dt>
+                        <dd>{formatProjectCardDate(selectedProjectDetails.updatedAt)}</dd>
+                      </div>
+                    </>
+                  ) : null}
+                </dl>
+              ) : null}
+
+              {isLoadingSelectedProjectDetails ? (
+                <LoadingState
+                  title="Loading project details"
+                  message="Getting the project timeline."
+                />
+              ) : null}
+
+              {selectedProjectDetailsError ? (
+                <ErrorState
+                  title="Project details unavailable"
+                  message={selectedProjectDetailsError}
+                  onRetry={() => {
+                    if (selectedProjectId) {
+                      void loadProjectDetails(selectedProjectId)
+                    }
+                  }}
+                />
+              ) : null}
+
+              <Link
+                className="button-link project-details-link project-drawer-action"
+                to={`/projects/${selectedProject.id}`}
+              >
+                Go to project
+              </Link>
+            </div>
+          </aside>
+        </div>
       ) : null}
 
       {isCreateProjectOpen ? (
