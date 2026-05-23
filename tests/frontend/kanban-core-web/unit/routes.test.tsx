@@ -1690,6 +1690,116 @@ describe('KanbanCore routing', () => {
     expect(screen.queryByText(/loading members/i)).not.toBeInTheDocument()
   })
 
+  it('/projects/:id/members ignores stale silent refresh responses after search changes', async () => {
+    let resolveSilentRefresh!: (response: Response) => void
+    const silentRefreshPromise = new Promise<Response>((resolve) => {
+      resolveSilentRefresh = resolve
+    })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectMembersResponse({
+        items: [
+          {
+            userId: 'owner-user',
+            displayName: 'Ada Owner',
+            userName: 'ada-owner',
+            email: 'ada@example.com',
+            projectRole: 'Owner',
+            joinedAt: '2026-04-01T00:00:00Z',
+            leftAt: null,
+            isActive: true,
+          },
+          {
+            userId: 'grace-user',
+            displayName: 'Grace Hopper',
+            userName: 'grace',
+            email: 'grace@example.com',
+            projectRole: 'Member',
+            joinedAt: '2026-05-01T00:00:00Z',
+            leftAt: null,
+            isActive: true,
+          },
+        ],
+      }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockReturnValueOnce(silentRefreshPromise)
+      .mockResolvedValueOnce(projectMembersResponse({
+        items: [
+          {
+            userId: 'owner-user',
+            displayName: 'Ada Owner',
+            userName: 'ada-owner',
+            email: 'ada@example.com',
+            projectRole: 'Owner',
+            joinedAt: '2026-04-01T00:00:00Z',
+            leftAt: null,
+            isActive: true,
+          },
+        ],
+        totalCount: 1,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/members')
+
+    expect(await screen.findByText(/grace hopper/i)).toBeInTheDocument()
+    const graceCard = screen.getByText(/grace@example\.com/i).closest('li') as HTMLElement
+    fireEvent.click(within(graceCard).getByRole('button', { name: /^remove$/i }))
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: /^remove$/i }))
+    expect(await screen.findByRole('status')).toHaveTextContent(/grace hopper removed/i)
+
+    fireEvent.change(screen.getByLabelText(/search current members/i), {
+      target: { value: 'ada' },
+    })
+
+    await waitFor(() => {
+      expect(fetcher).toHaveBeenCalledWith(
+        'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=20&search=ada',
+        expect.objectContaining({ method: 'GET' }),
+      )
+    })
+    expect(await screen.findByText(/ada owner/i)).toBeInTheDocument()
+    expect(screen.queryByText(/grace@example\.com/i)).not.toBeInTheDocument()
+
+    await act(async () => {
+      resolveSilentRefresh(projectMembersResponse({
+        items: [
+          {
+            userId: 'owner-user',
+            displayName: 'Ada Owner',
+            userName: 'ada-owner',
+            email: 'ada@example.com',
+            projectRole: 'Owner',
+            joinedAt: '2026-04-01T00:00:00Z',
+            leftAt: null,
+            isActive: true,
+          },
+          {
+            userId: 'grace-user',
+            displayName: 'Grace Hopper',
+            userName: 'grace',
+            email: 'grace@example.com',
+            projectRole: 'Member',
+            joinedAt: '2026-05-01T00:00:00Z',
+            leftAt: '2026-05-23T00:00:00Z',
+            isActive: false,
+          },
+        ],
+      }))
+      await silentRefreshPromise
+    })
+
+    expect(screen.queryByText(/grace@example\.com/i)).not.toBeInTheDocument()
+    expect(screen.getByText(/ada@example\.com/i)).toBeInTheDocument()
+  })
+
   it('/projects/:id/members reactivates inactive members and keeps the notification for five seconds', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(

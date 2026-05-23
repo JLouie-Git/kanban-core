@@ -36,6 +36,13 @@ type MemberActionNotification = {
   isVisible: boolean
 }
 
+type MemberListQuerySnapshot = {
+  pageNumber: number
+  pageSize: number
+  projectId: string | undefined
+  search: string
+}
+
 function EmailIcon() {
   return (
     <svg className="member-meta-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
@@ -298,12 +305,26 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
   const memberDrawerRef = useRef<HTMLElement | null>(null)
   const notificationIdRef = useRef(0)
   const notificationTimerRefs = useRef<number[]>([])
+  const silentRefreshVersionRef = useRef(0)
+  const memberListQueryRef = useRef<MemberListQuerySnapshot>({
+    pageNumber: 1,
+    pageSize: 20,
+    projectId: undefined,
+    search: '',
+  })
   const previouslyFocusedElementRef = useRef<HTMLElement | null>(null)
   const debouncedMemberSearch = useDebouncedValue(memberSearch.trim(), SEARCH_DEBOUNCE_MS)
   const debouncedAvailableUserSearch = useDebouncedValue(availableUserSearch.trim(), SEARCH_DEBOUNCE_MS)
   const trimmedDebouncedMemberSearch = debouncedMemberSearch.trim()
   const trimmedAvailableUserSearch = availableUserSearch.trim()
   const trimmedDebouncedAvailableUserSearch = debouncedAvailableUserSearch.trim()
+
+  memberListQueryRef.current = {
+    pageNumber,
+    pageSize,
+    projectId,
+    search: trimmedDebouncedMemberSearch,
+  }
 
   const openAddMemberModal = useCallback(() => {
     if (!canManageMembers || !projectId) {
@@ -430,21 +451,44 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
   }
 
   async function refreshMembersPageSilently() {
-    if (!projectId) {
+    const refreshQuery = memberListQueryRef.current
+
+    if (!refreshQuery.projectId) {
       return
     }
 
+    const refreshVersion = silentRefreshVersionRef.current + 1
+    silentRefreshVersionRef.current = refreshVersion
+
     try {
       const refreshedMembersPage = await getProjectMembers(
-        projectId,
-        pageNumber,
-        pageSize,
-        trimmedDebouncedMemberSearch,
+        refreshQuery.projectId,
+        refreshQuery.pageNumber,
+        refreshQuery.pageSize,
+        refreshQuery.search,
       )
 
-      setMembersPage(refreshedMembersPage)
+      const currentQuery = memberListQueryRef.current
+      if (
+        silentRefreshVersionRef.current === refreshVersion &&
+        currentQuery.projectId === refreshQuery.projectId &&
+        currentQuery.pageNumber === refreshQuery.pageNumber &&
+        currentQuery.pageSize === refreshQuery.pageSize &&
+        currentQuery.search === refreshQuery.search
+      ) {
+        setMembersPage(refreshedMembersPage)
+      }
     } catch (error) {
-      setActionError(toReadableMembersError(error))
+      const currentQuery = memberListQueryRef.current
+      if (
+        silentRefreshVersionRef.current === refreshVersion &&
+        currentQuery.projectId === refreshQuery.projectId &&
+        currentQuery.pageNumber === refreshQuery.pageNumber &&
+        currentQuery.pageSize === refreshQuery.pageSize &&
+        currentQuery.search === refreshQuery.search
+      ) {
+        setActionError(toReadableMembersError(error))
+      }
     }
   }
 
@@ -1239,6 +1283,11 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
             <p id="member-reactivation-confirmation-message">
               Reactivate {getMemberLabel(pendingReactivation)} for this project?
             </p>
+            {actionError ? (
+              <p className="profile-conflict-error" role="alert">
+                {actionError}
+              </p>
+            ) : null}
             <div className="modal-actions">
               <button
                 type="button"
@@ -1274,6 +1323,11 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
             <p id="member-action-confirmation-message">
               Remove {getMemberLabel(pendingRemoval)} from this project?
             </p>
+            {actionError ? (
+              <p className="profile-conflict-error" role="alert">
+                {actionError}
+              </p>
+            ) : null}
             <div className="modal-actions">
               <button
                 type="button"
