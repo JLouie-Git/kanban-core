@@ -1115,7 +1115,6 @@ describe('KanbanCore routing', () => {
     expect(screen.getByText(/^owner$/i)).toBeInTheDocument()
     expect(screen.getByText(/^member$/i)).toBeInTheDocument()
     expect(screen.getByText(/^Joined April 1, 2026$/i)).toBeInTheDocument()
-    expect(screen.getByText(/^Joined April 3, 2026$/i)).toBeInTheDocument()
     expect(screen.getByText(/^Left April 10, 2026$/i)).toBeInTheDocument()
     expect(screen.getByText(/^active$/i)).toBeInTheDocument()
     expect(screen.getByText(/^inactive$/i)).toBeInTheDocument()
@@ -1123,6 +1122,85 @@ describe('KanbanCore routing', () => {
       'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=20',
       expect.objectContaining({ method: 'GET' }),
     )
+  })
+
+  it('/projects/:id/members opens a member details drawer from a member card', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectMembersResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/members')
+
+    fireEvent.click(await screen.findByRole('button', { name: /former member/i }))
+
+    const drawer = await screen.findByRole('dialog', { name: /former member/i })
+    expect(within(drawer).getByLabelText(/member facts/i)).toHaveTextContent(
+      /former@example\.com/i,
+    )
+    expect(within(drawer).getByLabelText(/member facts/i)).toHaveTextContent(
+      /april 10, 2026/i,
+    )
+    expect(within(drawer).getByRole('button', { name: /^reactivate$/i }))
+      .toBeInTheDocument()
+
+    fireEvent.click(within(drawer).getByRole('button', { name: /close member details/i }))
+
+    expect(screen.queryByRole('dialog', { name: /former member/i })).not.toBeInTheDocument()
+  })
+
+  it('/projects/:id/members middle-truncates long email addresses on cards', async () => {
+    const longEmail = 'refractoryrefactoryrefactoryrefactory@kanban.com'
+    const longDomainEmail = 'short@refractorykanbanworkspace.com'
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse())
+      .mockResolvedValueOnce(projectMembersResponse({
+        items: [
+          {
+            userId: 'long-email-member',
+            displayName: 'Long Email Member',
+            userName: 'long-email-member',
+            email: longEmail,
+            projectRole: 'Member',
+            joinedAt: '2026-04-03T00:00:00Z',
+            leftAt: null,
+            isActive: true,
+          },
+          {
+            userId: 'long-domain-member',
+            displayName: 'Long Domain Member',
+            userName: 'long-domain-member',
+            email: longDomainEmail,
+            projectRole: 'Member',
+            joinedAt: '2026-04-04T00:00:00Z',
+            leftAt: null,
+            isActive: true,
+          },
+        ],
+        totalCount: 2,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/members')
+
+    expect(await screen.findByText('ref...@kanban.com')).toBeInTheDocument()
+    expect(screen.getByText('short@ref....com')).toBeInTheDocument()
+    expect(screen.queryByText(longEmail)).not.toBeInTheDocument()
+    expect(screen.queryByText(longDomainEmail)).not.toBeInTheDocument()
   })
 
   it('/projects/:id/members hides management actions for inactive project owners', async () => {

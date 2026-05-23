@@ -445,13 +445,8 @@ export function ProjectsPage() {
                   </span>
                   {metadata.length > 0 ? (
                     <span className="project-card-meta">
-                      {metadata.map((item, index) => (
+                      {metadata.map((item) => (
                         <span key={item.icon} className="project-card-meta-item-shell">
-                          {index > 0 ? (
-                            <span className="project-card-meta-separator" aria-hidden="true">
-                              {' • '}
-                            </span>
-                          ) : null}
                           <span className="project-card-meta-item">
                             <ProjectMetadataIcon icon={item.icon} />
                             <span>{item.label}</span>

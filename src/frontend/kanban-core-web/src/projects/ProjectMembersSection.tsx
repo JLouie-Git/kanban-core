@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { EmptyState, ErrorState, LoadingState } from '../components/StateComponents'
 import { ApiError } from '../lib/api'
 import { useRequestQuery } from '../lib/requestState'
@@ -50,6 +50,52 @@ function ExitIcon() {
       <path d="M14 3h5v18h-5" />
       <path d="M10 17l5-5-5-5" />
       <path d="M15 12H3" />
+    </svg>
+  )
+}
+
+function UserIcon() {
+  return (
+    <svg className="project-drawer-fact-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4 21a8 8 0 0 1 16 0" />
+    </svg>
+  )
+}
+
+function RoleIcon() {
+  return (
+    <svg className="project-drawer-fact-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+      <path d="M12 3 4 7v6c0 5 3.5 7.5 8 8 4.5-.5 8-3 8-8V7Z" />
+      <path d="m9 12 2 2 4-5" />
+    </svg>
+  )
+}
+
+function StatusIcon() {
+  return (
+    <svg className="project-drawer-fact-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+      <path d="M4 12h4l2-6 4 12 2-6h4" />
+    </svg>
+  )
+}
+
+function RemoveMemberIcon() {
+  return (
+    <svg className="member-action-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="9" />
+      <path d="M8 12h8" />
+    </svg>
+  )
+}
+
+function ReactivateMemberIcon() {
+  return (
+    <svg className="member-action-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+      <path d="M20 6v5h-5" />
+      <path d="M4 18v-5h5" />
+      <path d="M18.2 10A7 7 0 0 0 6.5 6.8L4 9" />
+      <path d="M5.8 14A7 7 0 0 0 17.5 17.2L20 15" />
     </svg>
   )
 }
@@ -111,6 +157,31 @@ function getMemberLabel(member: ProjectMember) {
     member.email.trim() ||
     member.userId
   )
+}
+
+function getMemberEmailPreview(email: string) {
+  const trimmedEmail = email.trim()
+  const atIndex = trimmedEmail.lastIndexOf('@')
+
+  if (atIndex <= 0) {
+    return trimmedEmail
+  }
+
+  const localPart = trimmedEmail.slice(0, atIndex)
+  const domain = trimmedEmail.slice(atIndex)
+  const domainParts = domain.slice(1).split('.')
+  const domainName = domainParts[0] ?? ''
+  const domainSuffix = domainParts.length > 1 ? `.${domainParts.slice(1).join('.')}` : ''
+  const localPreview = localPart.length > 8 ? `${localPart.slice(0, 3)}...` : localPart
+  const domainPreview = domainName.length > 8
+    ? `@${domainName.slice(0, 3)}...${domainSuffix}`
+    : domain
+
+  if (localPreview === localPart && domainPreview === domain) {
+    return trimmedEmail
+  }
+
+  return `${localPreview}${domainPreview}`
 }
 
 function getAvailableUserLabel(user: AvailableProjectUser) {
@@ -192,8 +263,11 @@ export function ProjectMembersSection({
   const [bulkAddResults, setBulkAddResults] = useState<AddProjectMemberResult[]>([])
   const [isAddMemberModalOpen, setIsAddMemberModalOpen] = useState(false)
   const [pendingRemoval, setPendingRemoval] = useState<ProjectMember | null>(null)
+  const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null)
   const [stagedAvailableUsers, setStagedAvailableUsers] = useState<AvailableProjectUser[]>([])
   const [updatingUserId, setUpdatingUserId] = useState('')
+  const memberDrawerRef = useRef<HTMLElement | null>(null)
+  const previouslyFocusedElementRef = useRef<HTMLElement | null>(null)
   const debouncedMemberSearch = useDebouncedValue(memberSearch.trim(), SEARCH_DEBOUNCE_MS)
   const debouncedAvailableUserSearch = useDebouncedValue(availableUserSearch.trim(), SEARCH_DEBOUNCE_MS)
   const trimmedDebouncedMemberSearch = debouncedMemberSearch.trim()
@@ -381,6 +455,89 @@ export function ProjectMembersSection({
   const visibleMembers = membersPage?.items ?? []
   const hasVisibleMembers = visibleMembers.length > 0
   const isMemberSearchEmpty = Boolean(membersPage && trimmedDebouncedMemberSearch && membersPage.totalCount === 0)
+  const selectedMember = visibleMembers.find(member => member.userId === selectedMemberId) ?? null
+
+  function selectMember(member: ProjectMember, triggerElement?: HTMLElement) {
+    previouslyFocusedElementRef.current =
+      triggerElement ??
+      (document.activeElement instanceof HTMLElement ? document.activeElement : null)
+    setSelectedMemberId(member.userId)
+  }
+
+  const closeMemberDrawer = useCallback(() => {
+    setSelectedMemberId(null)
+  }, [])
+
+  useEffect(() => {
+    if (!selectedMember) {
+      return undefined
+    }
+
+    const drawer = memberDrawerRef.current
+    const getFocusableElements = () => {
+      if (!drawer) {
+        return []
+      }
+
+      return Array.from(
+        drawer.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), select:not([disabled]), textarea:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      ).filter(element => !element.hasAttribute('disabled'))
+    }
+
+    const focusTimer = window.setTimeout(() => {
+      const firstFocusableElement = getFocusableElements()[0]
+      ;(firstFocusableElement ?? drawer)?.focus()
+    }, 0)
+
+    function handleDrawerKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        closeMemberDrawer()
+        return
+      }
+
+      if (event.key !== 'Tab') {
+        return
+      }
+
+      const focusableElements = getFocusableElements()
+      if (focusableElements.length === 0) {
+        event.preventDefault()
+        drawer?.focus()
+        return
+      }
+
+      const firstElement = focusableElements[0]
+      const lastElement = focusableElements[focusableElements.length - 1]
+
+      if (event.shiftKey && document.activeElement === firstElement) {
+        event.preventDefault()
+        lastElement.focus()
+        return
+      }
+
+      if (!event.shiftKey && document.activeElement === lastElement) {
+        event.preventDefault()
+        firstElement.focus()
+      }
+    }
+
+    document.addEventListener('keydown', handleDrawerKeyDown)
+
+    return () => {
+      window.clearTimeout(focusTimer)
+      document.removeEventListener('keydown', handleDrawerKeyDown)
+
+      const previouslyFocusedElement = previouslyFocusedElementRef.current
+      if (previouslyFocusedElement && document.contains(previouslyFocusedElement)) {
+        previouslyFocusedElement.focus()
+      }
+
+      previouslyFocusedElementRef.current = null
+    }
+  }, [closeMemberDrawer, selectedMember])
 
   return (
     <section className="project-members-section" aria-labelledby="project-members-title">
@@ -391,12 +548,6 @@ export function ProjectMembersSection({
             <p className="intro">People who currently belong to this project.</p>
           ) : null}
         </div>
-
-        {membersPage ? (
-          <p className="projects-pagination-summary" aria-live="polite">
-            {getPaginationLabel(membersPage)}
-          </p>
-        ) : null}
 
         {showMemberActions ? (
           <button
@@ -478,69 +629,90 @@ export function ProjectMembersSection({
           {visibleMembers.map(member => (
             <li
               key={member.userId}
-              className={`member-list-item ${member.isActive ? 'is-active-member' : 'is-inactive-member'}`}
+              className={[
+                'member-list-item',
+                member.isActive ? 'is-active-member' : 'is-inactive-member',
+                selectedMemberId === member.userId ? 'member-list-item-selected' : '',
+              ].filter(Boolean).join(' ')}
             >
-              <div className="member-profile">
-                <div className="member-avatar" aria-hidden="true">
-                  {getMemberInitials(member)}
-                </div>
-                <div className="member-profile-main">
-                  <strong className="member-name">{getMemberLabel(member)}</strong>
-                  <div className="member-info-line">
-                    <span className="member-meta-item member-email">
-                      <EmailIcon />
-                      {member.email || 'No email set'}
-                    </span>
-                    <span className="member-meta-item">
-                      <CalendarIcon />
-                      Joined {formatJoinedAt(member.joinedAt)}
-                    </span>
-                    {member.leftAt ? (
-                      <>
-                        <span className="member-meta-dot" aria-hidden="true" />
-                        <span className="member-meta-item">
-                          <ExitIcon />
-                          Left {formatJoinedAt(member.leftAt)}
+              <button
+                type="button"
+                className="member-summary-button"
+                aria-pressed={selectedMemberId === member.userId}
+                onClick={(event) => selectMember(member, event.currentTarget)}
+              >
+                <span className="member-profile">
+                  <span className="member-avatar" aria-hidden="true">
+                    {getMemberInitials(member)}
+                  </span>
+                  <span className="member-profile-main">
+                    <strong className="member-name">{getMemberLabel(member)}</strong>
+                    <span className="member-info-line">
+                      <span className="member-meta-item member-email">
+                        <EmailIcon />
+                        <span title={member.email || undefined}>
+                          {member.email ? getMemberEmailPreview(member.email) : 'No email set'}
                         </span>
-                      </>
-                    ) : null}
-                    <span className={`member-badge member-status-${member.isActive ? 'active' : 'inactive'}`}>
-                      <span aria-hidden="true" />
-                      {member.isActive ? 'Active' : 'Inactive'}
+                      </span>
+                      <span className="member-meta-item">
+                        {member.isActive || !member.leftAt ? (
+                          <>
+                            <CalendarIcon />
+                            Joined {formatJoinedAt(member.joinedAt)}
+                          </>
+                        ) : (
+                          <>
+                            <ExitIcon />
+                            Left {formatJoinedAt(member.leftAt)}
+                          </>
+                        )}
+                      </span>
                     </span>
-                    <span className={`member-badge member-role-${member.projectRole.toLowerCase()}`}>
-                      {member.projectRole}
-                    </span>
+                  </span>
+                </span>
+              </button>
+              <div className="member-card-side">
+                <div className="member-card-badges">
+                  <span className={`member-badge member-status-${member.isActive ? 'active' : 'inactive'}`}>
+                    <span aria-hidden="true" />
+                    {member.isActive ? 'Active' : 'Inactive'}
+                  </span>
+                  <span className={`member-badge member-role-${member.projectRole.toLowerCase()}`}>
+                    {member.projectRole}
+                  </span>
+                </div>
+                {showMemberActions && member.projectRole.toLowerCase() !== 'owner' ? (
+                  <div className="member-item-actions">
+                    {member.isActive ? (
+                      <button
+                        type="button"
+                        className="member-action-icon-button member-action-icon-danger"
+                        disabled={Boolean(updatingUserId)}
+                        aria-label="Remove"
+                        title="Remove member"
+                        onClick={() => {
+                          setActionError('')
+                          setActionStatus('')
+                          setPendingRemoval(member)
+                        }}
+                      >
+                        <RemoveMemberIcon />
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="member-action-icon-button"
+                        disabled={Boolean(updatingUserId)}
+                        aria-label="Reactivate"
+                        title={updatingUserId === member.userId ? 'Reactivating member' : 'Reactivate member'}
+                        onClick={() => void handleReactivateMember(member)}
+                      >
+                        <ReactivateMemberIcon />
+                      </button>
+                    )}
                   </div>
-                </div>
+                ) : null}
               </div>
-              {showMemberActions && member.projectRole.toLowerCase() !== 'owner' ? (
-                <div className="member-item-actions">
-                  {member.isActive ? (
-                    <button
-                      type="button"
-                      className="danger-button"
-                      disabled={Boolean(updatingUserId)}
-                      onClick={() => {
-                        setActionError('')
-                        setActionStatus('')
-                        setPendingRemoval(member)
-                      }}
-                    >
-                      Remove
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      className="primary-action-button"
-                      disabled={Boolean(updatingUserId)}
-                      onClick={() => void handleReactivateMember(member)}
-                    >
-                      {updatingUserId === member.userId ? 'Reactivating...' : 'Reactivate'}
-                    </button>
-                  )}
-                </div>
-              ) : null}
             </li>
           ))}
         </ul>
@@ -583,6 +755,131 @@ export function ProjectMembersSection({
             </button>
           </div>
         </nav>
+      ) : null}
+
+      {selectedMember ? (
+        <div
+          className="project-drawer-backdrop"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) {
+              closeMemberDrawer()
+            }
+          }}
+        >
+          <aside
+            ref={memberDrawerRef}
+            className="project-details-drawer"
+            aria-labelledby="member-drawer-title"
+            aria-modal="true"
+            role="dialog"
+            tabIndex={-1}
+          >
+            <div className="project-drawer-header">
+              <div className="project-drawer-title-row member-drawer-title-row">
+                <span className="member-avatar member-drawer-avatar" aria-hidden="true">
+                  {getMemberInitials(selectedMember)}
+                </span>
+                <h2 id="member-drawer-title">{getMemberLabel(selectedMember)}</h2>
+                <span className={`member-badge member-status-${selectedMember.isActive ? 'active' : 'inactive'}`}>
+                  <span aria-hidden="true" />
+                  {selectedMember.isActive ? 'Active' : 'Inactive'}
+                </span>
+                <button
+                  type="button"
+                  className="project-drawer-close"
+                  aria-label="Close member details"
+                  onClick={closeMemberDrawer}
+                >
+                  <svg
+                    aria-hidden="true"
+                    className="project-drawer-close-icon"
+                    focusable="false"
+                    viewBox="0 0 24 24"
+                  >
+                    <path d="M18 6 6 18" />
+                    <path d="m6 6 12 12" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+
+            <div className="project-drawer-content">
+              <dl className="project-drawer-facts project-drawer-card" aria-label="Member facts">
+                <div>
+                  <dt>
+                    <EmailIcon />
+                    <span>Email</span>
+                  </dt>
+                  <dd>{selectedMember.email || 'No email set'}</dd>
+                </div>
+                <div>
+                  <dt>
+                    <UserIcon />
+                    <span>Username</span>
+                  </dt>
+                  <dd>{selectedMember.userName || 'Not set'}</dd>
+                </div>
+                <div>
+                  <dt>
+                    <RoleIcon />
+                    <span>Role</span>
+                  </dt>
+                  <dd>{selectedMember.projectRole}</dd>
+                </div>
+                <div>
+                  <dt>
+                    <StatusIcon />
+                    <span>Status</span>
+                  </dt>
+                  <dd>{selectedMember.isActive ? 'Active' : 'Inactive'}</dd>
+                </div>
+                <div>
+                  <dt>
+                    <CalendarIcon />
+                    <span>Joined</span>
+                  </dt>
+                  <dd>{formatJoinedAt(selectedMember.joinedAt)}</dd>
+                </div>
+                <div>
+                  <dt>
+                    <ExitIcon />
+                    <span>Left</span>
+                  </dt>
+                  <dd>{selectedMember.leftAt ? formatJoinedAt(selectedMember.leftAt) : 'Still a member'}</dd>
+                </div>
+              </dl>
+              {showMemberActions && selectedMember.projectRole.toLowerCase() !== 'owner' ? (
+                <div className="member-drawer-actions">
+                  {selectedMember.isActive ? (
+                    <button
+                      type="button"
+                      className="danger-button"
+                      disabled={Boolean(updatingUserId)}
+                      onClick={() => {
+                        setActionError('')
+                        setActionStatus('')
+                        setPendingRemoval(selectedMember)
+                        closeMemberDrawer()
+                      }}
+                    >
+                      Remove
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="primary-action-button"
+                      disabled={Boolean(updatingUserId)}
+                      onClick={() => void handleReactivateMember(selectedMember)}
+                    >
+                      {updatingUserId === selectedMember.userId ? 'Reactivating...' : 'Reactivate'}
+                    </button>
+                  )}
+                </div>
+              ) : null}
+            </div>
+          </aside>
+        </div>
       ) : null}
 
       {isAddMemberModalOpen ? (
