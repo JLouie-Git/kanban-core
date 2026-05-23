@@ -1541,7 +1541,7 @@ describe('KanbanCore routing', () => {
     )
   })
 
-  it('/projects/:id/members removes active members after confirmation and refreshes', async () => {
+  it('/projects/:id/members stacks remove notifications and quietly refreshes the list', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
         jsonResponse({
@@ -1573,6 +1573,16 @@ describe('KanbanCore routing', () => {
             leftAt: null,
             isActive: true,
           },
+          {
+            userId: 'alan-user',
+            displayName: 'Alan Turing',
+            userName: 'alan',
+            email: 'alan@example.com',
+            projectRole: 'Member',
+            joinedAt: '2026-05-02T00:00:00Z',
+            leftAt: null,
+            isActive: true,
+          },
         ],
       }))
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
@@ -1588,27 +1598,99 @@ describe('KanbanCore routing', () => {
             leftAt: null,
             isActive: true,
           },
+          {
+            userId: 'grace-user',
+            displayName: 'Grace Hopper',
+            userName: 'grace',
+            email: 'grace@example.com',
+            projectRole: 'Member',
+            joinedAt: '2026-05-01T00:00:00Z',
+            leftAt: '2026-05-23T00:00:00Z',
+            isActive: false,
+          },
+          {
+            userId: 'alan-user',
+            displayName: 'Alan Turing',
+            userName: 'alan',
+            email: 'alan@example.com',
+            projectRole: 'Member',
+            joinedAt: '2026-05-02T00:00:00Z',
+            leftAt: null,
+            isActive: true,
+          },
         ],
-        totalCount: 1,
+      }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(projectMembersResponse({
+        items: [
+          {
+            userId: 'owner-user',
+            displayName: 'Ada Owner',
+            userName: 'ada-owner',
+            email: 'ada@example.com',
+            projectRole: 'Owner',
+            joinedAt: '2026-04-01T00:00:00Z',
+            leftAt: null,
+            isActive: true,
+          },
+          {
+            userId: 'grace-user',
+            displayName: 'Grace Hopper',
+            userName: 'grace',
+            email: 'grace@example.com',
+            projectRole: 'Member',
+            joinedAt: '2026-05-01T00:00:00Z',
+            leftAt: '2026-05-23T00:00:00Z',
+            isActive: false,
+          },
+          {
+            userId: 'alan-user',
+            displayName: 'Alan Turing',
+            userName: 'alan',
+            email: 'alan@example.com',
+            projectRole: 'Member',
+            joinedAt: '2026-05-02T00:00:00Z',
+            leftAt: '2026-05-23T00:00:00Z',
+            isActive: false,
+          },
+        ],
       }))
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/projects/11111111-1111-1111-1111-111111111111/members')
 
     expect(await screen.findByText(/grace hopper/i)).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: /^remove$/i }))
+    const graceCard = screen.getByText(/grace@example\.com/i).closest('li') as HTMLElement
+    fireEvent.click(within(graceCard).getByRole('button', { name: /^remove$/i }))
     expect(screen.getByRole('alertdialog', { name: /remove member/i })).toBeInTheDocument()
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: /^remove$/i }))
 
     expect(await screen.findByRole('status')).toHaveTextContent(/grace hopper removed/i)
-    expect(screen.queryByText(/grace@example\.com/i)).not.toBeInTheDocument()
+    expect(screen.getAllByRole('status')).toHaveLength(1)
+    expect(screen.getByText(/^inactive$/i)).toBeInTheDocument()
+    expect(screen.getByText(/grace@example\.com/i)).toBeInTheDocument()
     expect(fetcher).toHaveBeenCalledWith(
       'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/members/grace-user',
       expect.objectContaining({ method: 'DELETE' }),
     )
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(6))
+
+    const alanCard = screen.getByText(/alan@example\.com/i).closest('li') as HTMLElement
+    fireEvent.click(within(alanCard).getByRole('button', { name: /^remove$/i }))
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: /^remove$/i }))
+
+    await waitFor(() => expect(screen.getAllByRole('status')).toHaveLength(2))
+    expect(screen.getAllByRole('status')[0]).toHaveTextContent(/grace hopper removed/i)
+    expect(screen.getAllByRole('status')[1]).toHaveTextContent(/alan turing removed/i)
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/members/alan-user',
+      expect.objectContaining({ method: 'DELETE' }),
+    )
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(8))
+    expect(screen.queryByText(/loading members/i)).not.toBeInTheDocument()
   })
 
-  it('/projects/:id/members reactivates inactive members and refreshes', async () => {
+  it('/projects/:id/members reactivates inactive members and keeps the notification for five seconds', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
         jsonResponse({
@@ -1649,14 +1731,40 @@ describe('KanbanCore routing', () => {
     renderRoute('/projects/11111111-1111-1111-1111-111111111111/members')
 
     expect(await screen.findByText(/former member/i)).toBeInTheDocument()
+    vi.useFakeTimers()
     fireEvent.click(screen.getByRole('button', { name: /^reactivate$/i }))
+    const confirmation = screen.getByRole('alertdialog', { name: /reactivate member/i })
+    await act(async () => {
+      fireEvent.click(within(confirmation).getByRole('button', { name: /^reactivate$/i }))
+      await Promise.resolve()
+    })
 
-    expect(await screen.findByRole('status')).toHaveTextContent(/former member reactivated/i)
+    expect(screen.getByRole('status')).toHaveTextContent(/former member reactivated/i)
     expect(screen.queryByText(/^inactive$/i)).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /^remove$/i }))
+    expect(screen.getByRole('status')).toHaveTextContent(/former member reactivated/i)
+
+    act(() => {
+      vi.advanceTimersByTime(4999)
+    })
+    expect(screen.getByRole('status')).toHaveTextContent(/former member reactivated/i)
+
+    act(() => {
+      vi.advanceTimersByTime(1)
+    })
+    expect(screen.getByRole('status')).toHaveTextContent(/former member reactivated/i)
+
+    act(() => {
+      vi.advanceTimersByTime(1000)
+    })
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    vi.useRealTimers()
     expect(fetcher).toHaveBeenCalledWith(
       'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/members/former-member/reactivate',
       expect.objectContaining({ method: 'PATCH' }),
     )
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(6))
+    expect(screen.queryByText(/loading members/i)).not.toBeInTheDocument()
   })
 
   it('/projects/:id/members shows loading, empty, and inaccessible states', async () => {

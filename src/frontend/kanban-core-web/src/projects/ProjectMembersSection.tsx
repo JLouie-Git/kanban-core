@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { EmptyState, ErrorState, LoadingState } from '../components/StateComponents'
 import { ApiError } from '../lib/api'
 import { useRequestQuery } from '../lib/requestState'
@@ -24,6 +24,16 @@ type ProjectMembersSectionProps = {
   projectId: string | undefined
   canManageMembers?: boolean
   showIntro?: boolean
+}
+
+export type ProjectMembersSectionHandle = {
+  openAddMemberModal: () => void
+}
+
+type MemberActionNotification = {
+  id: number
+  message: string
+  isVisible: boolean
 }
 
 function EmailIcon() {
@@ -249,30 +259,67 @@ function toReadableBulkAddStatus(status: AddProjectMemberResult['status']) {
   }
 }
 
-export function ProjectMembersSection({
+function updateMemberInPage(
+  membersPage: ProjectMembersPage | null,
+  userId: string,
+  updateMember: (member: ProjectMember) => ProjectMember,
+) {
+  if (!membersPage) {
+    return membersPage
+  }
+
+  return {
+    ...membersPage,
+    items: membersPage.items.map(member => (
+      member.userId === userId ? updateMember(member) : member
+    )),
+  }
+}
+
+export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, ProjectMembersSectionProps>(function ProjectMembersSection({
   canManageMembers = true,
   projectId,
   showIntro = false,
-}: ProjectMembersSectionProps) {
+}, ref) {
   const [pageNumber, setPageNumber] = useState(1)
   const [pageSize, setPageSize] = useState(20)
   const [memberSearch, setMemberSearch] = useState('')
   const [availableUserSearch, setAvailableUserSearch] = useState('')
   const [actionError, setActionError] = useState('')
   const [actionStatus, setActionStatus] = useState('')
+  const [memberActionNotifications, setMemberActionNotifications] = useState<MemberActionNotification[]>([])
   const [bulkAddResults, setBulkAddResults] = useState<AddProjectMemberResult[]>([])
   const [isAddMemberModalOpen, setIsAddMemberModalOpen] = useState(false)
   const [pendingRemoval, setPendingRemoval] = useState<ProjectMember | null>(null)
+  const [pendingReactivation, setPendingReactivation] = useState<ProjectMember | null>(null)
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null)
   const [stagedAvailableUsers, setStagedAvailableUsers] = useState<AvailableProjectUser[]>([])
   const [updatingUserId, setUpdatingUserId] = useState('')
   const memberDrawerRef = useRef<HTMLElement | null>(null)
+  const notificationIdRef = useRef(0)
+  const notificationTimerRefs = useRef<number[]>([])
   const previouslyFocusedElementRef = useRef<HTMLElement | null>(null)
   const debouncedMemberSearch = useDebouncedValue(memberSearch.trim(), SEARCH_DEBOUNCE_MS)
   const debouncedAvailableUserSearch = useDebouncedValue(availableUserSearch.trim(), SEARCH_DEBOUNCE_MS)
   const trimmedDebouncedMemberSearch = debouncedMemberSearch.trim()
   const trimmedAvailableUserSearch = availableUserSearch.trim()
   const trimmedDebouncedAvailableUserSearch = debouncedAvailableUserSearch.trim()
+
+  const openAddMemberModal = useCallback(() => {
+    if (!canManageMembers || !projectId) {
+      return
+    }
+
+    setActionError('')
+    setActionStatus('')
+    setBulkAddResults([])
+    setStagedAvailableUsers([])
+    setIsAddMemberModalOpen(true)
+  }, [canManageMembers, projectId])
+
+  useImperativeHandle(ref, () => ({
+    openAddMemberModal,
+  }), [openAddMemberModal])
 
   const loadMembers = useCallback(async () => {
     if (!projectId) {
@@ -300,6 +347,7 @@ export function ProjectMembersSection({
     error: loadError,
     isLoading,
     reload: loadMembersPage,
+    setData: setMembersPage,
   } = useRequestQuery<ProjectMembersPage>({
     clearDataOnLoad: true,
     enabled: Boolean(projectId),
@@ -325,11 +373,78 @@ export function ProjectMembersSection({
     load: loadAvailableUsers,
   })
 
-  async function refreshMemberData() {
-    await loadMembersPage()
+  useEffect(() => () => {
+    notificationTimerRefs.current.forEach(timerId => window.clearTimeout(timerId))
+    notificationTimerRefs.current = []
+  }, [])
 
-    if (isAddMemberModalOpen && canManageMembers && trimmedDebouncedAvailableUserSearch.length >= 2) {
-      await loadAvailableUsersPage()
+  function queueNotificationTimer(callback: () => void, delay: number) {
+    const timerId = window.setTimeout(() => {
+      callback()
+      notificationTimerRefs.current = notificationTimerRefs.current.filter(currentTimerId => (
+        currentTimerId !== timerId
+      ))
+    }, delay)
+
+    notificationTimerRefs.current = [...notificationTimerRefs.current, timerId]
+  }
+
+  function enqueueMemberActionNotification(message: string) {
+    notificationIdRef.current += 1
+    const id = notificationIdRef.current
+
+    setMemberActionNotifications(currentNotifications => [
+      ...currentNotifications,
+      {
+        id,
+        isVisible: false,
+        message,
+      },
+    ])
+
+    queueNotificationTimer(() => {
+      setMemberActionNotifications(currentNotifications => (
+        currentNotifications.map(notification => (
+          notification.id === id
+            ? { ...notification, isVisible: true }
+            : notification
+        ))
+      ))
+    }, 50)
+
+    queueNotificationTimer(() => {
+      setMemberActionNotifications(currentNotifications => (
+        currentNotifications.map(notification => (
+          notification.id === id
+            ? { ...notification, isVisible: false }
+            : notification
+        ))
+      ))
+    }, 5000)
+
+    queueNotificationTimer(() => {
+      setMemberActionNotifications(currentNotifications => (
+        currentNotifications.filter(notification => notification.id !== id)
+      ))
+    }, 6000)
+  }
+
+  async function refreshMembersPageSilently() {
+    if (!projectId) {
+      return
+    }
+
+    try {
+      const refreshedMembersPage = await getProjectMembers(
+        projectId,
+        pageNumber,
+        pageSize,
+        trimmedDebouncedMemberSearch,
+      )
+
+      setMembersPage(refreshedMembersPage)
+    } catch (error) {
+      setActionError(toReadableMembersError(error))
     }
   }
 
@@ -357,7 +472,14 @@ export function ProjectMembersSection({
       ))
 
       if (addedResults.length > 0) {
-        setActionStatus(`${addedResults.length} member${addedResults.length === 1 ? '' : 's'} added to the project.`)
+        const addedMessage = `${addedResults.length} member${addedResults.length === 1 ? '' : 's'} added to the project.`
+
+        if (blockedResults.length > 0) {
+          setActionStatus(addedMessage)
+        } else {
+          enqueueMemberActionNotification(addedMessage)
+        }
+
         await loadMembersPage()
       }
 
@@ -383,14 +505,23 @@ export function ProjectMembersSection({
     }
 
     setActionError('')
-    setActionStatus('')
     setUpdatingUserId(member.userId)
 
     try {
       await reactivateProjectMember(projectId, member.userId)
-      setActionStatus(`${getMemberLabel(member)} reactivated.`)
+      setMembersPage(currentPage => updateMemberInPage(
+        currentPage,
+        member.userId,
+        currentMember => ({
+          ...currentMember,
+          isActive: true,
+          leftAt: null,
+        }),
+      ))
+      enqueueMemberActionNotification(`${getMemberLabel(member)} reactivated.`)
       setPendingRemoval(null)
-      await refreshMemberData()
+      setPendingReactivation(null)
+      void refreshMembersPageSilently()
     } catch (error) {
       setActionError(toReadableMemberMutationError(error))
     } finally {
@@ -431,14 +562,23 @@ export function ProjectMembersSection({
     }
 
     setActionError('')
-    setActionStatus('')
     setUpdatingUserId(member.userId)
 
     try {
       await removeProjectMember(projectId, member.userId)
-      setActionStatus(`${getMemberLabel(member)} removed from the project.`)
+      const removedAt = new Date().toISOString()
+      setMembersPage(currentPage => updateMemberInPage(
+        currentPage,
+        member.userId,
+        currentMember => ({
+          ...currentMember,
+          isActive: false,
+          leftAt: currentMember.leftAt ?? removedAt,
+        }),
+      ))
+      enqueueMemberActionNotification(`${getMemberLabel(member)} removed from the project.`)
       setPendingRemoval(null)
-      await refreshMemberData()
+      void refreshMembersPageSilently()
     } catch (error) {
       setActionError(toReadableMemberMutationError(error))
     } finally {
@@ -549,21 +689,6 @@ export function ProjectMembersSection({
           ) : null}
         </div>
 
-        {showMemberActions ? (
-          <button
-            type="button"
-            className="primary-action-button"
-            onClick={() => {
-              setActionError('')
-              setActionStatus('')
-              setBulkAddResults([])
-              setStagedAvailableUsers([])
-              setIsAddMemberModalOpen(true)
-            }}
-          >
-            Add member
-          </button>
-        ) : null}
       </div>
 
       {membersPage && (hasMembers || trimmedDebouncedMemberSearch) ? (
@@ -590,8 +715,22 @@ export function ProjectMembersSection({
         </form>
       ) : null}
 
-      {showMemberActions && !isAddMemberModalOpen && actionStatus ? (
-        <p className="form-success" role="status">{actionStatus}</p>
+      {showMemberActions && !isAddMemberModalOpen && memberActionNotifications.length > 0 ? (
+        <div className="member-action-status-stack" aria-label="Member notifications">
+          {memberActionNotifications.map(notification => (
+            <p
+              key={notification.id}
+              className={[
+                'form-success',
+                'member-action-status',
+                notification.isVisible ? 'is-visible' : '',
+              ].filter(Boolean).join(' ')}
+              role="status"
+            >
+              {notification.message}
+            </p>
+          ))}
+        </div>
       ) : null}
 
       {showMemberActions && !isAddMemberModalOpen && actionError ? (
@@ -692,7 +831,6 @@ export function ProjectMembersSection({
                         title="Remove member"
                         onClick={() => {
                           setActionError('')
-                          setActionStatus('')
                           setPendingRemoval(member)
                         }}
                       >
@@ -705,7 +843,10 @@ export function ProjectMembersSection({
                         disabled={Boolean(updatingUserId)}
                         aria-label="Reactivate"
                         title={updatingUserId === member.userId ? 'Reactivating member' : 'Reactivate member'}
-                        onClick={() => void handleReactivateMember(member)}
+                        onClick={() => {
+                          setActionError('')
+                          setPendingReactivation(member)
+                        }}
                       >
                         <ReactivateMemberIcon />
                       </button>
@@ -858,7 +999,6 @@ export function ProjectMembersSection({
                       disabled={Boolean(updatingUserId)}
                       onClick={() => {
                         setActionError('')
-                        setActionStatus('')
                         setPendingRemoval(selectedMember)
                         closeMemberDrawer()
                       }}
@@ -870,7 +1010,11 @@ export function ProjectMembersSection({
                       type="button"
                       className="primary-action-button"
                       disabled={Boolean(updatingUserId)}
-                      onClick={() => void handleReactivateMember(selectedMember)}
+                      onClick={() => {
+                        setActionError('')
+                        setPendingReactivation(selectedMember)
+                        closeMemberDrawer()
+                      }}
                     >
                       {updatingUserId === selectedMember.userId ? 'Reactivating...' : 'Reactivate'}
                     </button>
@@ -1082,6 +1226,41 @@ export function ProjectMembersSection({
         </div>
       ) : null}
 
+      {pendingReactivation ? (
+        <div className="modal-backdrop" role="presentation">
+          <div
+            className="profile-conflict-modal"
+            role="alertdialog"
+            aria-labelledby="member-reactivation-confirmation-title"
+            aria-describedby="member-reactivation-confirmation-message"
+          >
+            <p className="eyebrow">Confirm action</p>
+            <h2 id="member-reactivation-confirmation-title">Reactivate member</h2>
+            <p id="member-reactivation-confirmation-message">
+              Reactivate {getMemberLabel(pendingReactivation)} for this project?
+            </p>
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="secondary-button"
+                disabled={Boolean(updatingUserId)}
+                onClick={() => setPendingReactivation(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="primary-action-button"
+                disabled={Boolean(updatingUserId)}
+                onClick={() => void handleReactivateMember(pendingReactivation)}
+              >
+                {updatingUserId === pendingReactivation.userId ? 'Reactivating...' : 'Reactivate'}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
       {pendingRemoval ? (
         <div className="modal-backdrop" role="presentation">
           <div
@@ -1118,4 +1297,4 @@ export function ProjectMembersSection({
       ) : null}
     </section>
   )
-}
+})

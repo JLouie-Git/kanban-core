@@ -8,7 +8,7 @@ import {
   reactivateProject,
   type ProjectDetails,
 } from '../../projects/projectsApi'
-import { ProjectMembersSection } from '../../projects/ProjectMembersSection'
+import { ProjectMembersSection, type ProjectMembersSectionHandle } from '../../projects/ProjectMembersSection'
 
 type LifecycleAction = 'deactivate' | 'reactivate'
 
@@ -119,9 +119,26 @@ function BackToProjectsIcon() {
   )
 }
 
+function AddMemberIcon() {
+  return (
+    <svg
+      className="project-side-action-icon"
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+      <circle cx="8.5" cy="7" r="4" />
+      <path d="M20 8v6" />
+      <path d="M23 11h-6" />
+    </svg>
+  )
+}
+
 export function ProjectDetailsPage() {
   const { projectId } = useParams()
   const location = useLocation()
+  const projectMembersSectionRef = useRef<ProjectMembersSectionHandle | null>(null)
   const [project, setProject] = useState<ProjectDetails | null>(null)
   const [loadedProjectId, setLoadedProjectId] = useState<string | null>(null)
   const [loadError, setLoadError] = useState('')
@@ -379,6 +396,30 @@ export function ProjectDetailsPage() {
       </Link>,
     )
 
+    if (project.isOwner && project.isActive) {
+      actions.push(
+        <span
+          key="project-member-action-separator"
+          className="project-side-action-separator"
+          aria-hidden="true"
+        />,
+      )
+      actions.push(
+        <button
+          key="add-project-member"
+          type="button"
+          className="project-side-action"
+          aria-label="Add member"
+          title="Add member"
+          onClick={() => {
+            projectMembersSectionRef.current?.openAddMemberModal()
+          }}
+        >
+          <AddMemberIcon />
+        </button>,
+      )
+    }
+
     return (
       <nav className="project-side-actions" aria-label="Project actions">
         {actions}
@@ -503,6 +544,7 @@ export function ProjectDetailsPage() {
             {project.isActive ? (
               <ProjectMembersSection
                 canManageMembers={project.isOwner}
+                ref={projectMembersSectionRef}
                 key={loadedProjectId ?? 'pending-project-members'}
                 projectId={loadedProjectId ?? undefined}
               />
