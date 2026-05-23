@@ -47,7 +47,7 @@ export function LoginPage() {
   }
 
   return (
-    <section className="page-panel auth-panel" aria-labelledby="login-title">
+    <section className="auth-card auth-panel" aria-labelledby="login-title">
       <div>
         <p className="eyebrow">KanbanCore</p>
         <h1 id="login-title">Sign in to KanbanCore</h1>
@@ -56,14 +56,14 @@ export function LoginPage() {
         </p>
       </div>
 
-      <form className="login-form" onSubmit={handleSubmit}>
+      <form className="auth-form" onSubmit={handleSubmit}>
         {errorMessage ? (
           <p className="form-error" role="alert">
             {errorMessage}
           </p>
         ) : null}
 
-        <div className="form-field">
+        <div className="auth-field">
           <label htmlFor="identifier">Email or username</label>
           <input
             id="identifier"
@@ -76,7 +76,7 @@ export function LoginPage() {
           />
         </div>
 
-        <div className="form-field">
+        <div className="auth-field">
           <label htmlFor="password">Password</label>
           <input
             id="password"

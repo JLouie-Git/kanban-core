@@ -48,7 +48,7 @@ export function RegisterPage() {
   }
 
   return (
-    <section className="page-panel auth-panel" aria-labelledby="register-title">
+    <section className="auth-card auth-panel" aria-labelledby="register-title">
       <div>
         <p className="eyebrow">KanbanCore</p>
         <h1 id="register-title">Create your account</h1>
@@ -58,14 +58,14 @@ export function RegisterPage() {
         </p>
       </div>
 
-      <form className="login-form" onSubmit={handleSubmit}>
+      <form className="auth-form" onSubmit={handleSubmit}>
         {errorMessage ? (
           <p className="form-error" role="alert">
             {errorMessage}
           </p>
         ) : null}
 
-        <div className="form-field">
+        <div className="auth-field">
           <label htmlFor="email">Email</label>
           <input
             id="email"
@@ -78,7 +78,7 @@ export function RegisterPage() {
           />
         </div>
 
-        <div className="form-field">
+        <div className="auth-field">
           <label htmlFor="username">Username</label>
           <input
             id="username"
@@ -91,7 +91,7 @@ export function RegisterPage() {
           />
         </div>
 
-        <div className="form-field">
+        <div className="auth-field">
           <label htmlFor="new-password">Password</label>
           <input
             id="new-password"
