@@ -232,17 +232,26 @@
   min-height: auto;
 }
 
+.action-rail-shell,
 .project-details-shell,
 .profile-shell {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  width: 100%;
+  grid-template-columns: minmax(0, 1fr);
   align-items: start;
-  gap: 12px;
   min-width: 0;
 }
 
 .project-details-panel {
   min-width: 0;
+}
+
+.action-rail-shell > .page-panel,
+.project-details-shell > .page-panel,
+.profile-shell > .page-panel {
+  grid-column: 1;
+  grid-row: 1;
+  width: 100%;
 }
 
 .project-details-panel h1,
@@ -257,12 +266,36 @@
   top: 86px;
   z-index: 12;
   display: grid;
+  grid-column: 1;
+  grid-row: 1;
+  justify-self: end;
   gap: 10px;
+  transform: translateX(calc(100% + 12px));
   padding: 8px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--panel-bg);
   box-shadow: 0 14px 34px var(--shadow);
+}
+
+@media (max-width: 1640px) {
+  .project-details-panel.has-fixed-action-rail,
+  .projects-panel.has-fixed-action-rail,
+  .profile-panel.has-fixed-action-rail {
+    padding-bottom: calc(var(--screen-padding) + 76px);
+  }
+
+  .project-side-actions {
+    position: fixed;
+    top: auto;
+    right: 12px;
+    bottom: 12px;
+    grid-row: auto;
+    grid-auto-flow: column;
+    grid-template-columns: none;
+    justify-self: end;
+    transform: none;
+  }
 }
 
 .project-side-action {
@@ -2147,19 +2180,6 @@ h1 {
 }
 
 @media (max-width: 1180px) {
-  .project-details-shell,
-  .profile-shell {
-    grid-template-columns: 1fr;
-  }
-
-  .project-side-actions {
-    top: 74px;
-    grid-auto-flow: column;
-    grid-template-columns: none;
-    justify-self: end;
-    order: -1;
-  }
-
   .project-members-section .pagination-controls {
     width: 100%;
     justify-self: center;
@@ -2370,24 +2390,37 @@ h1 {
   .project-side-actions {
     width: fit-content;
     max-width: 100%;
-    justify-self: end;
     overflow-x: auto;
   }
 
   .pagination-controls {
     display: grid;
     width: 100%;
+    gap: 10px;
     justify-items: center;
   }
 
-  .pagination-page-size,
-  .pagination-page-controls {
+  .pagination-page-size {
     width: 100%;
     justify-content: center;
   }
 
+  .pagination-page-controls {
+    display: grid;
+    width: 100%;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    align-items: center;
+  }
+
+  .pagination-page-controls span {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+
   .pagination-page-controls button {
-    flex: 1 1 112px;
+    width: 100%;
+    min-width: 0;
   }
 
   .member-profile {
@@ -2413,6 +2446,12 @@ h1 {
   .member-meta-item,
   .member-email {
     font-size: 0.86rem;
+  }
+}
+
+@media (max-width: 380px) {
+  .pagination-page-controls {
+    grid-template-columns: 1fr;
   }
 }
 
