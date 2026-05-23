@@ -565,21 +565,23 @@ export function ProjectMembersSection({
               ))}
             </select>
           </label>
-          <button
-            type="button"
-            disabled={membersPage.pageNumber <= 1 || isLoading}
-            onClick={() => setPageNumber(currentPage => Math.max(1, currentPage - 1))}
-          >
-            Previous
-          </button>
-          <span>{getPaginationLabel(membersPage)}</span>
-          <button
-            type="button"
-            disabled={membersPage.pageNumber >= membersPage.totalPages || isLoading}
-            onClick={() => setPageNumber(currentPage => currentPage + 1)}
-          >
-            Next
-          </button>
+          <div className="pagination-page-controls">
+            <button
+              type="button"
+              disabled={membersPage.pageNumber <= 1 || isLoading}
+              onClick={() => setPageNumber(currentPage => Math.max(1, currentPage - 1))}
+            >
+              Previous
+            </button>
+            <span>{getPaginationLabel(membersPage)}</span>
+            <button
+              type="button"
+              disabled={membersPage.pageNumber >= membersPage.totalPages || isLoading}
+              onClick={() => setPageNumber(currentPage => currentPage + 1)}
+            >
+              Next
+            </button>
+          </div>
         </nav>
       ) : null}
 

@@ -228,6 +228,7 @@
 
 .projects-panel {
   align-content: start;
+  min-height: auto;
 }
 
 .project-details-shell,
@@ -1540,21 +1541,18 @@ h1 {
 }
 
 .pagination-controls {
-  display: flex;
+  display: inline-flex;
+  width: fit-content;
+  max-width: 100%;
   flex-wrap: wrap;
   gap: 12px;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: center;
+  justify-self: center;
 }
 
 .project-pagination-controls {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  justify-content: stretch;
-}
-
-.project-pagination-controls .pagination-page-size {
-  justify-self: start;
+  justify-self: center;
 }
 
 .pagination-page-controls {
@@ -1638,13 +1636,7 @@ h1 {
 }
 
 .project-members-section .pagination-controls {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto auto minmax(0, 1fr);
-  justify-content: stretch;
-}
-
-.project-members-section .pagination-page-size {
-  justify-self: end;
+  justify-self: center;
 }
 
 .project-members-section h2 {
@@ -2152,17 +2144,11 @@ h1 {
     justify-content: start;
   }
 
-  .pagination-aligned-actions,
-  .pagination-controls {
+  .pagination-aligned-actions {
     justify-content: flex-end;
   }
 
   .project-pagination-controls {
-    grid-template-columns: 1fr;
-    justify-items: center;
-  }
-
-  .project-pagination-controls .pagination-page-size {
     justify-self: center;
   }
 
