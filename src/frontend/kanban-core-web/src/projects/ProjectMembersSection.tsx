@@ -319,13 +319,6 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
   const trimmedAvailableUserSearch = availableUserSearch.trim()
   const trimmedDebouncedAvailableUserSearch = debouncedAvailableUserSearch.trim()
 
-  memberListQueryRef.current = {
-    pageNumber,
-    pageSize,
-    projectId,
-    search: trimmedDebouncedMemberSearch,
-  }
-
   const openAddMemberModal = useCallback(() => {
     if (!canManageMembers || !projectId) {
       return
@@ -341,6 +334,15 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
   useImperativeHandle(ref, () => ({
     openAddMemberModal,
   }), [openAddMemberModal])
+
+  useEffect(() => {
+    memberListQueryRef.current = {
+      pageNumber,
+      pageSize,
+      projectId,
+      search: trimmedDebouncedMemberSearch,
+    }
+  }, [pageNumber, pageSize, projectId, trimmedDebouncedMemberSearch])
 
   const loadMembers = useCallback(async () => {
     if (!projectId) {
