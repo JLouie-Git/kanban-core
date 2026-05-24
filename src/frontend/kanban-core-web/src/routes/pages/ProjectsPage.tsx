@@ -187,6 +187,20 @@ function ProjectMetadataIcon({
   )
 }
 
+function CreateProjectIcon() {
+  return (
+    <svg
+      className="project-side-action-icon"
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M12 5v14" />
+      <path d="M5 12h14" />
+    </svg>
+  )
+}
+
 export function ProjectsPage() {
   const { session } = useAuth()
   const [pageNumber, setPageNumber] = useState(1)
@@ -362,7 +376,8 @@ export function ProjectsPage() {
   }, [closeProjectDrawer, selectedProject])
 
   return (
-    <section className="page-panel projects-panel" aria-labelledby="projects-title">
+    <div className="action-rail-shell">
+      <section className="page-panel projects-panel has-fixed-action-rail" aria-labelledby="projects-title">
       <div className="projects-header">
         <div>
           <p className="eyebrow">Workspace projects</p>
@@ -370,16 +385,6 @@ export function ProjectsPage() {
           <p className="intro">
             Track the project spaces connected to your account.
           </p>
-        </div>
-
-        <div className="projects-header-actions pagination-aligned-actions">
-          <button
-            type="button"
-            className="primary-action-button"
-            onClick={() => setIsCreateProjectOpen(true)}
-          >
-            Create project
-          </button>
         </div>
       </div>
 
@@ -445,13 +450,8 @@ export function ProjectsPage() {
                   </span>
                   {metadata.length > 0 ? (
                     <span className="project-card-meta">
-                      {metadata.map((item, index) => (
+                      {metadata.map((item) => (
                         <span key={item.icon} className="project-card-meta-item-shell">
-                          {index > 0 ? (
-                            <span className="project-card-meta-separator" aria-hidden="true">
-                              {' • '}
-                            </span>
-                          ) : null}
                           <span className="project-card-meta-item">
                             <ProjectMetadataIcon icon={item.icon} />
                             <span>{item.label}</span>
@@ -644,6 +644,19 @@ export function ProjectsPage() {
       {isCreateProjectOpen ? (
         <CreateProjectModal onClose={() => setIsCreateProjectOpen(false)} />
       ) : null}
-    </section>
+      </section>
+
+      <nav className="project-side-actions" aria-label="Project list actions">
+        <button
+          type="button"
+          className="project-side-action"
+          aria-label="Create project"
+          title="Create project"
+          onClick={() => setIsCreateProjectOpen(true)}
+        >
+          <CreateProjectIcon />
+        </button>
+      </nav>
+    </div>
   )
 }

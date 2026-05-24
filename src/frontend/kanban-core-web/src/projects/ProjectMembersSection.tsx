@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { EmptyState, ErrorState, LoadingState } from '../components/StateComponents'
 import { ApiError } from '../lib/api'
 import { useRequestQuery } from '../lib/requestState'
@@ -26,6 +26,23 @@ type ProjectMembersSectionProps = {
   showIntro?: boolean
 }
 
+export type ProjectMembersSectionHandle = {
+  openAddMemberModal: () => void
+}
+
+type MemberActionNotification = {
+  id: number
+  message: string
+  isVisible: boolean
+}
+
+type MemberListQuerySnapshot = {
+  pageNumber: number
+  pageSize: number
+  projectId: string | undefined
+  search: string
+}
+
 function EmailIcon() {
   return (
     <svg className="member-meta-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
@@ -50,6 +67,52 @@ function ExitIcon() {
       <path d="M14 3h5v18h-5" />
       <path d="M10 17l5-5-5-5" />
       <path d="M15 12H3" />
+    </svg>
+  )
+}
+
+function UserIcon() {
+  return (
+    <svg className="project-drawer-fact-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4 21a8 8 0 0 1 16 0" />
+    </svg>
+  )
+}
+
+function RoleIcon() {
+  return (
+    <svg className="project-drawer-fact-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+      <path d="M12 3 4 7v6c0 5 3.5 7.5 8 8 4.5-.5 8-3 8-8V7Z" />
+      <path d="m9 12 2 2 4-5" />
+    </svg>
+  )
+}
+
+function StatusIcon() {
+  return (
+    <svg className="project-drawer-fact-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+      <path d="M4 12h4l2-6 4 12 2-6h4" />
+    </svg>
+  )
+}
+
+function RemoveMemberIcon() {
+  return (
+    <svg className="member-action-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="9" />
+      <path d="M8 12h8" />
+    </svg>
+  )
+}
+
+function ReactivateMemberIcon() {
+  return (
+    <svg className="member-action-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+      <path d="M20 6v5h-5" />
+      <path d="M4 18v-5h5" />
+      <path d="M18.2 10A7 7 0 0 0 6.5 6.8L4 9" />
+      <path d="M5.8 14A7 7 0 0 0 17.5 17.2L20 15" />
     </svg>
   )
 }
@@ -104,6 +167,19 @@ function toReadableMemberMutationError(error: unknown) {
   return 'Unable to reach KanbanCore. Please try again.'
 }
 
+function isStaleReactivationError(error: unknown) {
+  if (!(error instanceof ApiError)) {
+    return false
+  }
+
+  const message = error.message.toLowerCase()
+
+  return (
+    error.status === 409 ||
+    (error.status === 400 && message.includes('already') && message.includes('member'))
+  )
+}
+
 function getMemberLabel(member: ProjectMember) {
   return (
     member.displayName?.trim() ||
@@ -111,6 +187,31 @@ function getMemberLabel(member: ProjectMember) {
     member.email.trim() ||
     member.userId
   )
+}
+
+function getMemberEmailPreview(email: string) {
+  const trimmedEmail = email.trim()
+  const atIndex = trimmedEmail.lastIndexOf('@')
+
+  if (atIndex <= 0) {
+    return trimmedEmail
+  }
+
+  const localPart = trimmedEmail.slice(0, atIndex)
+  const domain = trimmedEmail.slice(atIndex)
+  const domainParts = domain.slice(1).split('.')
+  const domainName = domainParts[0] ?? ''
+  const domainSuffix = domainParts.length > 1 ? `.${domainParts.slice(1).join('.')}` : ''
+  const localPreview = localPart.length > 8 ? `${localPart.slice(0, 3)}...` : localPart
+  const domainPreview = domainName.length > 8
+    ? `@${domainName.slice(0, 3)}...${domainSuffix}`
+    : domain
+
+  if (localPreview === localPart && domainPreview === domain) {
+    return trimmedEmail
+  }
+
+  return `${localPreview}${domainPreview}`
 }
 
 function getAvailableUserLabel(user: AvailableProjectUser) {
@@ -178,27 +279,89 @@ function toReadableBulkAddStatus(status: AddProjectMemberResult['status']) {
   }
 }
 
-export function ProjectMembersSection({
+function updateMemberInPage(
+  membersPage: ProjectMembersPage | null,
+  userId: string,
+  updateMember: (member: ProjectMember) => ProjectMember,
+) {
+  if (!membersPage) {
+    return membersPage
+  }
+
+  return {
+    ...membersPage,
+    items: membersPage.items.map(member => (
+      member.userId === userId ? updateMember(member) : member
+    )),
+  }
+}
+
+export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, ProjectMembersSectionProps>(function ProjectMembersSection({
   canManageMembers = true,
   projectId,
   showIntro = false,
-}: ProjectMembersSectionProps) {
+}, ref) {
   const [pageNumber, setPageNumber] = useState(1)
   const [pageSize, setPageSize] = useState(20)
   const [memberSearch, setMemberSearch] = useState('')
   const [availableUserSearch, setAvailableUserSearch] = useState('')
   const [actionError, setActionError] = useState('')
   const [actionStatus, setActionStatus] = useState('')
+  const [memberActionNotifications, setMemberActionNotifications] = useState<MemberActionNotification[]>([])
   const [bulkAddResults, setBulkAddResults] = useState<AddProjectMemberResult[]>([])
   const [isAddMemberModalOpen, setIsAddMemberModalOpen] = useState(false)
   const [pendingRemoval, setPendingRemoval] = useState<ProjectMember | null>(null)
+  const [pendingReactivation, setPendingReactivation] = useState<ProjectMember | null>(null)
+  const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null)
   const [stagedAvailableUsers, setStagedAvailableUsers] = useState<AvailableProjectUser[]>([])
   const [updatingUserId, setUpdatingUserId] = useState('')
+  const [memberResultsMinHeight, setMemberResultsMinHeight] = useState<number | null>(null)
+  const memberDrawerRef = useRef<HTMLElement | null>(null)
+  const memberResultsRegionRef = useRef<HTMLDivElement | null>(null)
+  const memberRemovalDialogRef = useRef<HTMLDivElement | null>(null)
+  const memberReactivationDialogRef = useRef<HTMLDivElement | null>(null)
+  const notificationIdRef = useRef(0)
+  const notificationTimerRefs = useRef<number[]>([])
+  const silentRefreshVersionRef = useRef(0)
+  const pendingMemberSearchScrollYRef = useRef<number | null>(null)
+  const memberListQueryRef = useRef<MemberListQuerySnapshot>({
+    pageNumber: 1,
+    pageSize: 20,
+    projectId: undefined,
+    search: '',
+  })
+  const previouslyFocusedElementRef = useRef<HTMLElement | null>(null)
+  const skipDrawerFocusRestoreRef = useRef(false)
   const debouncedMemberSearch = useDebouncedValue(memberSearch.trim(), SEARCH_DEBOUNCE_MS)
   const debouncedAvailableUserSearch = useDebouncedValue(availableUserSearch.trim(), SEARCH_DEBOUNCE_MS)
   const trimmedDebouncedMemberSearch = debouncedMemberSearch.trim()
   const trimmedAvailableUserSearch = availableUserSearch.trim()
   const trimmedDebouncedAvailableUserSearch = debouncedAvailableUserSearch.trim()
+
+  const openAddMemberModal = useCallback(() => {
+    if (!canManageMembers || !projectId) {
+      return
+    }
+
+    setActionError('')
+    setActionStatus('')
+    setBulkAddResults([])
+    setStagedAvailableUsers([])
+    setIsAddMemberModalOpen(true)
+  }, [canManageMembers, projectId])
+
+  useImperativeHandle(ref, () => ({
+    openAddMemberModal,
+  }), [openAddMemberModal])
+
+  useEffect(() => {
+    memberListQueryRef.current = {
+      pageNumber,
+      pageSize,
+      projectId,
+      search: trimmedDebouncedMemberSearch,
+    }
+  }, [pageNumber, pageSize, projectId, trimmedDebouncedMemberSearch])
 
   const loadMembers = useCallback(async () => {
     if (!projectId) {
@@ -207,6 +370,18 @@ export function ProjectMembersSection({
 
     return getProjectMembers(projectId, pageNumber, pageSize, trimmedDebouncedMemberSearch)
   }, [pageNumber, pageSize, projectId, trimmedDebouncedMemberSearch])
+
+  const clearSelectedMemberWhenMissing = useCallback((nextMembersPage: ProjectMembersPage) => {
+    setSelectedMemberId(currentSelectedMemberId => {
+      if (!currentSelectedMemberId) {
+        return currentSelectedMemberId
+      }
+
+      return nextMembersPage.items.some(member => member.userId === currentSelectedMemberId)
+        ? currentSelectedMemberId
+        : null
+    })
+  }, [])
 
   const loadAvailableUsers = useCallback(async () => {
     if (!projectId) {
@@ -226,11 +401,13 @@ export function ProjectMembersSection({
     error: loadError,
     isLoading,
     reload: loadMembersPage,
+    setData: setMembersPage,
   } = useRequestQuery<ProjectMembersPage>({
-    clearDataOnLoad: true,
+    clearDataOnLoad: false,
     enabled: Boolean(projectId),
     getErrorMessage: toReadableMembersError,
     load: loadMembers,
+    onSuccess: clearSelectedMemberWhenMissing,
   })
 
   const {
@@ -251,11 +428,102 @@ export function ProjectMembersSection({
     load: loadAvailableUsers,
   })
 
-  async function refreshMemberData() {
-    await loadMembersPage()
+  useEffect(() => () => {
+    notificationTimerRefs.current.forEach(timerId => window.clearTimeout(timerId))
+    notificationTimerRefs.current = []
+  }, [])
 
-    if (isAddMemberModalOpen && canManageMembers && trimmedDebouncedAvailableUserSearch.length >= 2) {
-      await loadAvailableUsersPage()
+  function queueNotificationTimer(callback: () => void, delay: number) {
+    const timerId = window.setTimeout(() => {
+      callback()
+      notificationTimerRefs.current = notificationTimerRefs.current.filter(currentTimerId => (
+        currentTimerId !== timerId
+      ))
+    }, delay)
+
+    notificationTimerRefs.current = [...notificationTimerRefs.current, timerId]
+  }
+
+  function enqueueMemberActionNotification(message: string) {
+    notificationIdRef.current += 1
+    const id = notificationIdRef.current
+
+    setMemberActionNotifications(currentNotifications => [
+      ...currentNotifications,
+      {
+        id,
+        isVisible: false,
+        message,
+      },
+    ])
+
+    queueNotificationTimer(() => {
+      setMemberActionNotifications(currentNotifications => (
+        currentNotifications.map(notification => (
+          notification.id === id
+            ? { ...notification, isVisible: true }
+            : notification
+        ))
+      ))
+    }, 50)
+
+    queueNotificationTimer(() => {
+      setMemberActionNotifications(currentNotifications => (
+        currentNotifications.map(notification => (
+          notification.id === id
+            ? { ...notification, isVisible: false }
+            : notification
+        ))
+      ))
+    }, 5000)
+
+    queueNotificationTimer(() => {
+      setMemberActionNotifications(currentNotifications => (
+        currentNotifications.filter(notification => notification.id !== id)
+      ))
+    }, 6000)
+  }
+
+  async function refreshMembersPageSilently() {
+    const refreshQuery = memberListQueryRef.current
+
+    if (!refreshQuery.projectId) {
+      return
+    }
+
+    const refreshVersion = silentRefreshVersionRef.current + 1
+    silentRefreshVersionRef.current = refreshVersion
+
+    try {
+      const refreshedMembersPage = await getProjectMembers(
+        refreshQuery.projectId,
+        refreshQuery.pageNumber,
+        refreshQuery.pageSize,
+        refreshQuery.search,
+      )
+
+      const currentQuery = memberListQueryRef.current
+      if (
+        silentRefreshVersionRef.current === refreshVersion &&
+        currentQuery.projectId === refreshQuery.projectId &&
+        currentQuery.pageNumber === refreshQuery.pageNumber &&
+        currentQuery.pageSize === refreshQuery.pageSize &&
+        currentQuery.search === refreshQuery.search
+      ) {
+        clearSelectedMemberWhenMissing(refreshedMembersPage)
+        setMembersPage(refreshedMembersPage)
+      }
+    } catch (error) {
+      const currentQuery = memberListQueryRef.current
+      if (
+        silentRefreshVersionRef.current === refreshVersion &&
+        currentQuery.projectId === refreshQuery.projectId &&
+        currentQuery.pageNumber === refreshQuery.pageNumber &&
+        currentQuery.pageSize === refreshQuery.pageSize &&
+        currentQuery.search === refreshQuery.search
+      ) {
+        setActionError(toReadableMembersError(error))
+      }
     }
   }
 
@@ -283,7 +551,14 @@ export function ProjectMembersSection({
       ))
 
       if (addedResults.length > 0) {
-        setActionStatus(`${addedResults.length} member${addedResults.length === 1 ? '' : 's'} added to the project.`)
+        const addedMessage = `${addedResults.length} member${addedResults.length === 1 ? '' : 's'} added to the project.`
+
+        if (blockedResults.length > 0) {
+          setActionStatus(addedMessage)
+        } else {
+          enqueueMemberActionNotification(addedMessage)
+        }
+
         await loadMembersPage()
       }
 
@@ -309,16 +584,32 @@ export function ProjectMembersSection({
     }
 
     setActionError('')
-    setActionStatus('')
     setUpdatingUserId(member.userId)
 
     try {
       await reactivateProjectMember(projectId, member.userId)
-      setActionStatus(`${getMemberLabel(member)} reactivated.`)
+      setMembersPage(currentPage => updateMemberInPage(
+        currentPage,
+        member.userId,
+        currentMember => ({
+          ...currentMember,
+          isActive: true,
+          leftAt: null,
+        }),
+      ))
+      enqueueMemberActionNotification(`${getMemberLabel(member)} reactivated.`)
       setPendingRemoval(null)
-      await refreshMemberData()
+      setPendingReactivation(null)
+      void refreshMembersPageSilently()
     } catch (error) {
       setActionError(toReadableMemberMutationError(error))
+
+      if (isStaleReactivationError(error)) {
+        await loadMembersPage()
+        setPendingReactivation(currentPendingReactivation => (
+          currentPendingReactivation?.userId === member.userId ? null : currentPendingReactivation
+        ))
+      }
     } finally {
       setUpdatingUserId('')
     }
@@ -357,14 +648,23 @@ export function ProjectMembersSection({
     }
 
     setActionError('')
-    setActionStatus('')
     setUpdatingUserId(member.userId)
 
     try {
       await removeProjectMember(projectId, member.userId)
-      setActionStatus(`${getMemberLabel(member)} removed from the project.`)
+      const removedAt = new Date().toISOString()
+      setMembersPage(currentPage => updateMemberInPage(
+        currentPage,
+        member.userId,
+        currentMember => ({
+          ...currentMember,
+          isActive: false,
+          leftAt: currentMember.leftAt ?? removedAt,
+        }),
+      ))
+      enqueueMemberActionNotification(`${getMemberLabel(member)} removed from the project.`)
       setPendingRemoval(null)
-      await refreshMemberData()
+      void refreshMembersPageSilently()
     } catch (error) {
       setActionError(toReadableMemberMutationError(error))
     } finally {
@@ -374,13 +674,187 @@ export function ProjectMembersSection({
 
   const isEmpty = Boolean(membersPage && membersPage.totalCount === 0 && !trimmedDebouncedMemberSearch)
   const hasMembers = Boolean(membersPage && membersPage.items.length > 0)
-  const showsPagination = Boolean(!isLoading && !loadError && membersPage && membersPage.totalCount > 0)
+  const showsPagination = Boolean(!loadError && membersPage && membersPage.totalCount > 0)
   const availableUsers = availableUsersPage?.items ?? []
   const isSearchingAvailableUsers = trimmedDebouncedAvailableUserSearch.length >= 2
   const showMemberActions = canManageMembers && Boolean(projectId)
   const visibleMembers = membersPage?.items ?? []
   const hasVisibleMembers = visibleMembers.length > 0
   const isMemberSearchEmpty = Boolean(membersPage && trimmedDebouncedMemberSearch && membersPage.totalCount === 0)
+  const isRefreshingMembers = isLoading && Boolean(membersPage)
+  const selectedMember = visibleMembers.find(member => member.userId === selectedMemberId) ?? null
+  const isMemberDrawerOpen = Boolean(selectedMember)
+
+  function selectMember(member: ProjectMember, triggerElement?: HTMLElement) {
+    previouslyFocusedElementRef.current =
+      triggerElement ??
+      (document.activeElement instanceof HTMLElement ? document.activeElement : null)
+    setSelectedMemberId(member.userId)
+  }
+
+  const closeMemberDrawer = useCallback(() => {
+    setSelectedMemberId(null)
+  }, [])
+
+  function rememberMemberSearchScrollPosition() {
+    if (pendingMemberSearchScrollYRef.current !== null) {
+      return
+    }
+
+    pendingMemberSearchScrollYRef.current = window.scrollY
+  }
+
+  function rememberMemberResultsLayout() {
+    const resultsRegion = memberResultsRegionRef.current
+
+    if (resultsRegion && memberResultsMinHeight === null) {
+      const resultsHeight = resultsRegion.getBoundingClientRect().height
+
+      if (resultsHeight > 0) {
+        setMemberResultsMinHeight(resultsHeight)
+      }
+    }
+
+    rememberMemberSearchScrollPosition()
+  }
+
+  function restoreMemberSearchScrollPosition() {
+    const scrollY = pendingMemberSearchScrollYRef.current
+
+    if (scrollY === null) {
+      return
+    }
+
+    pendingMemberSearchScrollYRef.current = null
+    window.setTimeout(() => {
+      document.documentElement.scrollTop = scrollY
+      document.body.scrollTop = scrollY
+
+      if (window.scrollY !== scrollY) {
+        window.scrollTo({
+          top: scrollY,
+          behavior: 'auto',
+        })
+      }
+    }, 0)
+  }
+
+  function focusFirstDialogControl(dialog: HTMLElement | null) {
+    const firstFocusableElement = dialog?.querySelector<HTMLElement>(
+      'button:not([disabled]), a[href], select:not([disabled]), textarea:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    )
+
+    ;(firstFocusableElement ?? dialog)?.focus()
+  }
+
+  useEffect(() => {
+    if (!pendingRemoval) {
+      return
+    }
+
+    focusFirstDialogControl(memberRemovalDialogRef.current)
+  }, [pendingRemoval])
+
+  useEffect(() => {
+    if (!pendingReactivation) {
+      return
+    }
+
+    focusFirstDialogControl(memberReactivationDialogRef.current)
+  }, [pendingReactivation])
+
+  useEffect(() => {
+    restoreMemberSearchScrollPosition()
+  }, [membersPage])
+
+  useEffect(() => {
+    if (isLoading || memberResultsMinHeight === null) {
+      return undefined
+    }
+
+    const releaseMinHeightFrame = window.requestAnimationFrame(() => {
+      restoreMemberSearchScrollPosition()
+      setMemberResultsMinHeight(null)
+    })
+
+    return () => window.cancelAnimationFrame(releaseMinHeightFrame)
+  }, [isLoading, memberResultsMinHeight])
+
+  useEffect(() => {
+    if (!isMemberDrawerOpen) {
+      return undefined
+    }
+
+    const drawer = memberDrawerRef.current
+    const getFocusableElements = () => {
+      if (!drawer) {
+        return []
+      }
+
+      return Array.from(
+        drawer.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), select:not([disabled]), textarea:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      ).filter(element => !element.hasAttribute('disabled'))
+    }
+
+    const focusTimer = window.setTimeout(() => {
+      const firstFocusableElement = getFocusableElements()[0]
+      ;(firstFocusableElement ?? drawer)?.focus()
+    }, 0)
+
+    function handleDrawerKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        closeMemberDrawer()
+        return
+      }
+
+      if (event.key !== 'Tab') {
+        return
+      }
+
+      const focusableElements = getFocusableElements()
+      if (focusableElements.length === 0) {
+        event.preventDefault()
+        drawer?.focus()
+        return
+      }
+
+      const firstElement = focusableElements[0]
+      const lastElement = focusableElements[focusableElements.length - 1]
+
+      if (event.shiftKey && document.activeElement === firstElement) {
+        event.preventDefault()
+        lastElement.focus()
+        return
+      }
+
+      if (!event.shiftKey && document.activeElement === lastElement) {
+        event.preventDefault()
+        firstElement.focus()
+      }
+    }
+
+    document.addEventListener('keydown', handleDrawerKeyDown)
+
+    return () => {
+      window.clearTimeout(focusTimer)
+      document.removeEventListener('keydown', handleDrawerKeyDown)
+
+      const previouslyFocusedElement = previouslyFocusedElementRef.current
+      if (
+        !skipDrawerFocusRestoreRef.current &&
+        previouslyFocusedElement &&
+        document.contains(previouslyFocusedElement)
+      ) {
+        previouslyFocusedElement.focus()
+      }
+
+      skipDrawerFocusRestoreRef.current = false
+      previouslyFocusedElementRef.current = null
+    }
+  }, [closeMemberDrawer, isMemberDrawerOpen, selectedMemberId])
 
   return (
     <section className="project-members-section" aria-labelledby="project-members-title">
@@ -392,27 +866,6 @@ export function ProjectMembersSection({
           ) : null}
         </div>
 
-        {membersPage ? (
-          <p className="projects-pagination-summary" aria-live="polite">
-            {getPaginationLabel(membersPage)}
-          </p>
-        ) : null}
-
-        {showMemberActions ? (
-          <button
-            type="button"
-            className="primary-action-button"
-            onClick={() => {
-              setActionError('')
-              setActionStatus('')
-              setBulkAddResults([])
-              setStagedAvailableUsers([])
-              setIsAddMemberModalOpen(true)
-            }}
-          >
-            Add member
-          </button>
-        ) : null}
       </div>
 
       {membersPage && (hasMembers || trimmedDebouncedMemberSearch) ? (
@@ -431,6 +884,7 @@ export function ProjectMembersSection({
               value={memberSearch}
               placeholder="Name, email, role, or status"
               onChange={(event) => {
+                rememberMemberResultsLayout()
                 setMemberSearch(event.target.value)
                 setPageNumber(1)
               }}
@@ -439,71 +893,112 @@ export function ProjectMembersSection({
         </form>
       ) : null}
 
-      {showMemberActions && !isAddMemberModalOpen && actionStatus ? (
-        <p className="form-success" role="status">{actionStatus}</p>
+      {showMemberActions && !isAddMemberModalOpen && memberActionNotifications.length > 0 ? (
+        <div className="member-action-status-stack" aria-label="Member notifications">
+          {memberActionNotifications.map(notification => (
+            <p
+              key={notification.id}
+              className={[
+                'form-success',
+                'member-action-status',
+                notification.isVisible ? 'is-visible' : '',
+              ].filter(Boolean).join(' ')}
+              role="status"
+            >
+              {notification.message}
+            </p>
+          ))}
+        </div>
       ) : null}
 
       {showMemberActions && !isAddMemberModalOpen && actionError ? (
         <p className="form-error" role="alert">{actionError}</p>
       ) : null}
 
-      {isLoading ? (
-        <LoadingState title="Loading members" message="Getting the project member list." />
-      ) : null}
+      <div
+        ref={memberResultsRegionRef}
+        className={[
+          'member-results-region',
+          isRefreshingMembers ? 'is-refreshing-members' : '',
+        ].filter(Boolean).join(' ')}
+        style={memberResultsMinHeight === null ? undefined : { minHeight: memberResultsMinHeight }}
+        aria-busy={isRefreshingMembers}
+      >
+        {isLoading && !membersPage ? (
+          <LoadingState title="Loading members" message="Getting the project member list." />
+        ) : null}
 
-      {!isLoading && loadError ? (
-        <ErrorState
-          title="Members unavailable"
-          message={loadError}
-          onRetry={() => void loadMembersPage()}
-        />
-      ) : null}
+        {!isLoading && loadError ? (
+          <ErrorState
+            title="Members unavailable"
+            message={loadError}
+            onRetry={() => void loadMembersPage()}
+          />
+        ) : null}
 
-      {!isLoading && !loadError && isEmpty ? (
-        <EmptyState
-          title="No members yet"
-          message="Members added to this project will appear here."
-        />
-      ) : null}
+        {!isLoading && !loadError && isEmpty ? (
+          <EmptyState
+            title="No members yet"
+            message="Members added to this project will appear here."
+          />
+        ) : null}
 
-      {!isLoading && !loadError && isMemberSearchEmpty ? (
-        <EmptyState
-          title="No matching members"
-          message="Try a different name, email, role, or status."
-        />
-      ) : null}
+        {!isLoading && !loadError && isMemberSearchEmpty ? (
+          <EmptyState
+            title="No matching members"
+            message="Try a different name, email, role, or status."
+          />
+        ) : null}
 
-      {!isLoading && !loadError && membersPage && hasVisibleMembers ? (
-        <ul className="member-list" aria-label="Project members">
-          {visibleMembers.map(member => (
-            <li
-              key={member.userId}
-              className={`member-list-item ${member.isActive ? 'is-active-member' : 'is-inactive-member'}`}
-            >
-              <div className="member-profile">
-                <div className="member-avatar" aria-hidden="true">
-                  {getMemberInitials(member)}
-                </div>
-                <div className="member-profile-main">
-                  <strong className="member-name">{getMemberLabel(member)}</strong>
-                  <div className="member-info-line">
-                    <span className="member-meta-item member-email">
-                      <EmailIcon />
-                      {member.email || 'No email set'}
+        {!loadError && membersPage && hasVisibleMembers ? (
+          <ul className="member-list" aria-label="Project members">
+            {visibleMembers.map(member => (
+              <li
+                key={member.userId}
+                className={[
+                  'member-list-item',
+                  member.isActive ? 'is-active-member' : 'is-inactive-member',
+                  selectedMemberId === member.userId ? 'member-list-item-selected' : '',
+                ].filter(Boolean).join(' ')}
+              >
+                <button
+                  type="button"
+                  className="member-summary-button"
+                  aria-pressed={selectedMemberId === member.userId}
+                  onClick={(event) => selectMember(member, event.currentTarget)}
+                >
+                  <span className="member-profile">
+                    <span className="member-avatar" aria-hidden="true">
+                      {getMemberInitials(member)}
                     </span>
-                    <span className="member-meta-item">
-                      <CalendarIcon />
-                      Joined {formatJoinedAt(member.joinedAt)}
-                    </span>
-                    {member.leftAt ? (
-                      <>
-                        <span className="member-meta-dot" aria-hidden="true" />
-                        <span className="member-meta-item">
-                          <ExitIcon />
-                          Left {formatJoinedAt(member.leftAt)}
+                    <span className="member-profile-main">
+                      <strong className="member-name">{getMemberLabel(member)}</strong>
+                      <span className="member-info-line">
+                        <span className="member-meta-item member-email">
+                          <EmailIcon />
+                          <span title={member.email || undefined}>
+                            {member.email ? getMemberEmailPreview(member.email) : 'No email set'}
+                          </span>
                         </span>
-                      </>
-                    ) : null}
+                        <span className="member-meta-item">
+                          {member.isActive || !member.leftAt ? (
+                            <>
+                              <CalendarIcon />
+                              Joined {formatJoinedAt(member.joinedAt)}
+                            </>
+                          ) : (
+                            <>
+                              <ExitIcon />
+                              Left {formatJoinedAt(member.leftAt)}
+                            </>
+                          )}
+                        </span>
+                      </span>
+                    </span>
+                  </span>
+                </button>
+                <div className="member-card-side">
+                  <div className="member-card-badges">
                     <span className={`member-badge member-status-${member.isActive ? 'active' : 'inactive'}`}>
                       <span aria-hidden="true" />
                       {member.isActive ? 'Active' : 'Inactive'}
@@ -512,19 +1007,196 @@ export function ProjectMembersSection({
                       {member.projectRole}
                     </span>
                   </div>
+                  {showMemberActions && member.projectRole.toLowerCase() !== 'owner' ? (
+                    <div className="member-item-actions">
+                      {member.isActive ? (
+                        <button
+                          type="button"
+                          className="member-action-icon-button member-action-icon-danger"
+                          disabled={Boolean(updatingUserId)}
+                          aria-label="Remove"
+                          title="Remove member"
+                          onClick={() => {
+                            setActionError('')
+                            setPendingRemoval(member)
+                          }}
+                        >
+                          <RemoveMemberIcon />
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="member-action-icon-button"
+                          disabled={Boolean(updatingUserId)}
+                          aria-label="Reactivate"
+                          title={updatingUserId === member.userId ? 'Reactivating member' : 'Reactivate member'}
+                          onClick={() => {
+                            setActionError('')
+                            setPendingReactivation(member)
+                          }}
+                        >
+                          <ReactivateMemberIcon />
+                        </button>
+                      )}
+                    </div>
+                  ) : null}
                 </div>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+
+        {showsPagination && membersPage ? (
+          <nav className="pagination-controls" aria-label="Member pagination">
+            <label className="pagination-page-size">
+              Items per page
+              <select
+                value={pageSize}
+                disabled={isLoading}
+                onChange={(event) => {
+                  rememberMemberResultsLayout()
+                  setPageSize(Number(event.target.value))
+                  setPageNumber(1)
+                }}
+              >
+                {MEMBERS_PAGE_SIZE_OPTIONS.map(option => (
+                  <option key={option} value={option}>
+                    {option}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="pagination-page-controls">
+              <button
+                type="button"
+                disabled={membersPage.pageNumber <= 1 || isLoading}
+                onClick={() => {
+                  rememberMemberResultsLayout()
+                  setPageNumber(currentPage => Math.max(1, currentPage - 1))
+                }}
+              >
+                Previous
+              </button>
+              <span>{getPaginationLabel(membersPage)}</span>
+              <button
+                type="button"
+                disabled={membersPage.pageNumber >= membersPage.totalPages || isLoading}
+                onClick={() => {
+                  rememberMemberResultsLayout()
+                  setPageNumber(currentPage => currentPage + 1)
+                }}
+              >
+                Next
+              </button>
+            </div>
+          </nav>
+        ) : null}
+      </div>
+
+      {selectedMember ? (
+        <div
+          className="project-drawer-backdrop"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) {
+              closeMemberDrawer()
+            }
+          }}
+        >
+          <aside
+            ref={memberDrawerRef}
+            className="project-details-drawer"
+            aria-labelledby="member-drawer-title"
+            aria-modal="true"
+            role="dialog"
+            tabIndex={-1}
+          >
+            <div className="project-drawer-header">
+              <div className="project-drawer-title-row member-drawer-title-row">
+                <span className="member-avatar member-drawer-avatar" aria-hidden="true">
+                  {getMemberInitials(selectedMember)}
+                </span>
+                <h2 id="member-drawer-title">{getMemberLabel(selectedMember)}</h2>
+                <span className={`member-badge member-status-${selectedMember.isActive ? 'active' : 'inactive'}`}>
+                  <span aria-hidden="true" />
+                  {selectedMember.isActive ? 'Active' : 'Inactive'}
+                </span>
+                <button
+                  type="button"
+                  className="project-drawer-close"
+                  aria-label="Close member details"
+                  onClick={closeMemberDrawer}
+                >
+                  <svg
+                    aria-hidden="true"
+                    className="project-drawer-close-icon"
+                    focusable="false"
+                    viewBox="0 0 24 24"
+                  >
+                    <path d="M18 6 6 18" />
+                    <path d="m6 6 12 12" />
+                  </svg>
+                </button>
               </div>
-              {showMemberActions && member.projectRole.toLowerCase() !== 'owner' ? (
-                <div className="member-item-actions">
-                  {member.isActive ? (
+            </div>
+
+            <div className="project-drawer-content">
+              <dl className="project-drawer-facts project-drawer-card" aria-label="Member facts">
+                <div>
+                  <dt>
+                    <EmailIcon />
+                    <span>Email</span>
+                  </dt>
+                  <dd>{selectedMember.email || 'No email set'}</dd>
+                </div>
+                <div>
+                  <dt>
+                    <UserIcon />
+                    <span>Username</span>
+                  </dt>
+                  <dd>{selectedMember.userName || 'Not set'}</dd>
+                </div>
+                <div>
+                  <dt>
+                    <RoleIcon />
+                    <span>Role</span>
+                  </dt>
+                  <dd>{selectedMember.projectRole}</dd>
+                </div>
+                <div>
+                  <dt>
+                    <StatusIcon />
+                    <span>Status</span>
+                  </dt>
+                  <dd>{selectedMember.isActive ? 'Active' : 'Inactive'}</dd>
+                </div>
+                <div>
+                  <dt>
+                    <CalendarIcon />
+                    <span>Joined</span>
+                  </dt>
+                  <dd>{formatJoinedAt(selectedMember.joinedAt)}</dd>
+                </div>
+                <div>
+                  <dt>
+                    <ExitIcon />
+                    <span>Left</span>
+                  </dt>
+                  <dd>{selectedMember.leftAt ? formatJoinedAt(selectedMember.leftAt) : 'Still a member'}</dd>
+                </div>
+              </dl>
+              {showMemberActions && selectedMember.projectRole.toLowerCase() !== 'owner' ? (
+                <div className="member-drawer-actions">
+                  {selectedMember.isActive ? (
                     <button
                       type="button"
                       className="danger-button"
                       disabled={Boolean(updatingUserId)}
                       onClick={() => {
                         setActionError('')
-                        setActionStatus('')
-                        setPendingRemoval(member)
+                        setPendingRemoval(selectedMember)
+                        skipDrawerFocusRestoreRef.current = true
+                        closeMemberDrawer()
                       }}
                     >
                       Remove
@@ -534,53 +1206,21 @@ export function ProjectMembersSection({
                       type="button"
                       className="primary-action-button"
                       disabled={Boolean(updatingUserId)}
-                      onClick={() => void handleReactivateMember(member)}
+                      onClick={() => {
+                        setActionError('')
+                        setPendingReactivation(selectedMember)
+                        skipDrawerFocusRestoreRef.current = true
+                        closeMemberDrawer()
+                      }}
                     >
-                      {updatingUserId === member.userId ? 'Reactivating...' : 'Reactivate'}
+                      {updatingUserId === selectedMember.userId ? 'Reactivating...' : 'Reactivate'}
                     </button>
                   )}
                 </div>
               ) : null}
-            </li>
-          ))}
-        </ul>
-      ) : null}
-
-      {showsPagination && membersPage ? (
-        <nav className="pagination-controls" aria-label="Member pagination">
-          <label className="pagination-page-size">
-            Items per page
-            <select
-              value={pageSize}
-              disabled={isLoading}
-              onChange={(event) => {
-                setPageSize(Number(event.target.value))
-                setPageNumber(1)
-              }}
-            >
-              {MEMBERS_PAGE_SIZE_OPTIONS.map(option => (
-                <option key={option} value={option}>
-                  {option}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button
-            type="button"
-            disabled={membersPage.pageNumber <= 1 || isLoading}
-            onClick={() => setPageNumber(currentPage => Math.max(1, currentPage - 1))}
-          >
-            Previous
-          </button>
-          <span>{getPaginationLabel(membersPage)}</span>
-          <button
-            type="button"
-            disabled={membersPage.pageNumber >= membersPage.totalPages || isLoading}
-            onClick={() => setPageNumber(currentPage => currentPage + 1)}
-          >
-            Next
-          </button>
-        </nav>
+            </div>
+          </aside>
+        </div>
       ) : null}
 
       {isAddMemberModalOpen ? (
@@ -783,19 +1423,68 @@ export function ProjectMembersSection({
         </div>
       ) : null}
 
+      {pendingReactivation ? (
+        <div className="modal-backdrop" role="presentation">
+          <div
+            ref={memberReactivationDialogRef}
+            className="profile-conflict-modal"
+            role="alertdialog"
+            aria-labelledby="member-reactivation-confirmation-title"
+            aria-describedby="member-reactivation-confirmation-message"
+            tabIndex={-1}
+          >
+            <p className="eyebrow">Confirm action</p>
+            <h2 id="member-reactivation-confirmation-title">Reactivate member</h2>
+            <p id="member-reactivation-confirmation-message">
+              Reactivate {getMemberLabel(pendingReactivation)} for this project?
+            </p>
+            {actionError ? (
+              <p className="profile-conflict-error" role="alert">
+                {actionError}
+              </p>
+            ) : null}
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="secondary-button"
+                disabled={Boolean(updatingUserId)}
+                onClick={() => setPendingReactivation(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="primary-action-button"
+                disabled={Boolean(updatingUserId)}
+                onClick={() => void handleReactivateMember(pendingReactivation)}
+              >
+                {updatingUserId === pendingReactivation.userId ? 'Reactivating...' : 'Reactivate'}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
       {pendingRemoval ? (
         <div className="modal-backdrop" role="presentation">
           <div
+            ref={memberRemovalDialogRef}
             className="profile-conflict-modal"
             role="alertdialog"
             aria-labelledby="member-action-confirmation-title"
             aria-describedby="member-action-confirmation-message"
+            tabIndex={-1}
           >
             <p className="eyebrow">Confirm action</p>
             <h2 id="member-action-confirmation-title">Remove member</h2>
             <p id="member-action-confirmation-message">
               Remove {getMemberLabel(pendingRemoval)} from this project?
             </p>
+            {actionError ? (
+              <p className="profile-conflict-error" role="alert">
+                {actionError}
+              </p>
+            ) : null}
             <div className="modal-actions">
               <button
                 type="button"
@@ -819,4 +1508,4 @@ export function ProjectMembersSection({
       ) : null}
     </section>
   )
-}
+})

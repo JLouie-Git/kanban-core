@@ -1,7 +1,7 @@
-import { useCallback } from 'react'
+import { useCallback, useRef } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { ErrorState, LoadingState } from '../../components/StateComponents'
-import { ProjectMembersSection } from '../../projects/ProjectMembersSection'
+import { ProjectMembersSection, type ProjectMembersSectionHandle } from '../../projects/ProjectMembersSection'
 import { getProjectDetails } from '../../projects/projectsApi'
 import { useRequestQuery } from '../../lib/requestState'
 import { ApiError } from '../../lib/api'
@@ -18,8 +18,25 @@ function toReadableProjectSummaryError(error: unknown) {
   return 'Unable to reach KanbanCore. Please try again.'
 }
 
+function AddMemberIcon() {
+  return (
+    <svg
+      className="project-side-action-icon"
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+      <circle cx="8.5" cy="7" r="4" />
+      <path d="M20 8v6" />
+      <path d="M23 11h-6" />
+    </svg>
+  )
+}
+
 export function ProjectMembersPage() {
   const { projectId } = useParams()
+  const projectMembersSectionRef = useRef<ProjectMembersSectionHandle | null>(null)
   const loadProjectDetails = useCallback(async () => {
     if (!projectId) {
       throw new Error('Project id is missing.')
@@ -38,8 +55,11 @@ export function ProjectMembersPage() {
     load: loadProjectDetails,
   })
 
+  const canManageMembers = Boolean(project?.isOwner && project.isActive)
+
   return (
-    <section className="page-panel projects-panel">
+    <div className={canManageMembers ? 'action-rail-shell' : undefined}>
+      <section className={`page-panel projects-panel${canManageMembers ? ' has-fixed-action-rail' : ''}`}>
       <div>
         <p className="eyebrow">Project membership</p>
         <h1>Project members</h1>
@@ -59,7 +79,8 @@ export function ProjectMembersPage() {
 
       {!isLoadingProject && !projectError ? (
         <ProjectMembersSection
-          canManageMembers={Boolean(project?.isOwner && project.isActive)}
+          canManageMembers={canManageMembers}
+          ref={projectMembersSectionRef}
           key={projectId ?? 'missing-project-members'}
           projectId={projectId}
           showIntro
@@ -71,6 +92,22 @@ export function ProjectMembersPage() {
           Back to project
         </Link>
       </div>
-    </section>
+      </section>
+      {canManageMembers ? (
+        <nav className="project-side-actions" aria-label="Project member actions">
+          <button
+            type="button"
+            className="project-side-action"
+            aria-label="Add member"
+            title="Add member"
+            onClick={() => {
+              projectMembersSectionRef.current?.openAddMemberModal()
+            }}
+          >
+            <AddMemberIcon />
+          </button>
+        </nav>
+      ) : null}
+    </div>
   )
 }
