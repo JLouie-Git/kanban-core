@@ -1372,6 +1372,78 @@ describe('KanbanCore routing', () => {
     expect(screen.queryByText(/ada owner/i)).not.toBeInTheDocument()
   })
 
+  it('/projects/:id/members clears the selected member when filtering removes it', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(projectMembersResponse({
+        items: [
+          {
+            userId: 'former-member',
+            displayName: 'Former Member',
+            userName: 'former-member',
+            email: 'former@example.com',
+            projectRole: 'Member',
+            joinedAt: '2026-04-03T00:00:00Z',
+            leftAt: '2026-04-10T00:00:00Z',
+            isActive: false,
+          },
+        ],
+        totalCount: 1,
+      }))
+      .mockResolvedValueOnce(projectMembersResponse({
+        items: [
+          {
+            userId: 'owner-user',
+            displayName: 'Ada Owner',
+            userName: 'ada-owner',
+            email: 'ada@example.com',
+            projectRole: 'Owner',
+            joinedAt: '2026-04-01T00:00:00Z',
+            leftAt: null,
+            isActive: true,
+          },
+        ],
+        totalCount: 1,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/members')
+
+    fireEvent.click(await screen.findByRole('button', { name: /ada owner/i }))
+    expect(await screen.findByRole('dialog', { name: /ada owner/i })).toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText(/search current members/i), {
+      target: { value: 'former' },
+    })
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(400)
+    })
+
+    expect(await screen.findByText(/former member/i)).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: /ada owner/i })).not.toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText(/search current members/i), {
+      target: { value: 'active' },
+    })
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(400)
+    })
+
+    expect(await screen.findByText(/ada owner/i)).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: /ada owner/i })).not.toBeInTheDocument()
+  })
+
   it('/projects/:id/members lets owners bulk add selected users from a modal', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(

@@ -358,6 +358,18 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
     return getProjectMembers(projectId, pageNumber, pageSize, trimmedDebouncedMemberSearch)
   }, [pageNumber, pageSize, projectId, trimmedDebouncedMemberSearch])
 
+  const clearSelectedMemberWhenMissing = useCallback((nextMembersPage: ProjectMembersPage) => {
+    setSelectedMemberId(currentSelectedMemberId => {
+      if (!currentSelectedMemberId) {
+        return currentSelectedMemberId
+      }
+
+      return nextMembersPage.items.some(member => member.userId === currentSelectedMemberId)
+        ? currentSelectedMemberId
+        : null
+    })
+  }, [])
+
   const loadAvailableUsers = useCallback(async () => {
     if (!projectId) {
       throw new Error('Project id is missing.')
@@ -382,6 +394,7 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
     enabled: Boolean(projectId),
     getErrorMessage: toReadableMembersError,
     load: loadMembers,
+    onSuccess: clearSelectedMemberWhenMissing,
   })
 
   const {
@@ -484,6 +497,7 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
         currentQuery.pageSize === refreshQuery.pageSize &&
         currentQuery.search === refreshQuery.search
       ) {
+        clearSelectedMemberWhenMissing(refreshedMembersPage)
         setMembersPage(refreshedMembersPage)
       }
     } catch (error) {
