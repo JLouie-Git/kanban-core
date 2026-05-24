@@ -167,6 +167,19 @@ function toReadableMemberMutationError(error: unknown) {
   return 'Unable to reach KanbanCore. Please try again.'
 }
 
+function isStaleReactivationError(error: unknown) {
+  if (!(error instanceof ApiError)) {
+    return false
+  }
+
+  const message = error.message.toLowerCase()
+
+  return (
+    error.status === 409 ||
+    (error.status === 400 && message.includes('already') && message.includes('member'))
+  )
+}
+
 function getMemberLabel(member: ProjectMember) {
   return (
     member.displayName?.trim() ||
@@ -590,6 +603,13 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
       void refreshMembersPageSilently()
     } catch (error) {
       setActionError(toReadableMemberMutationError(error))
+
+      if (isStaleReactivationError(error)) {
+        await loadMembersPage()
+        setPendingReactivation(currentPendingReactivation => (
+          currentPendingReactivation?.userId === member.userId ? null : currentPendingReactivation
+        ))
+      }
     } finally {
       setUpdatingUserId('')
     }

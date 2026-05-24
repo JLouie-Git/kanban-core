@@ -2079,6 +2079,69 @@ describe('KanbanCore routing', () => {
     expect(screen.queryByText(/loading members/i)).not.toBeInTheDocument()
   })
 
+  it('/projects/:id/members refreshes stale state when reactivation already happened elsewhere', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { error: 'User is already a member of this project.' },
+          { status: 409, statusText: 'Conflict' },
+        ),
+      )
+      .mockResolvedValueOnce(projectMembersResponse({
+        items: [
+          {
+            userId: 'owner-user',
+            displayName: 'Ada Owner',
+            userName: 'ada-owner',
+            email: 'ada@example.com',
+            projectRole: 'Owner',
+            joinedAt: '2026-04-01T00:00:00Z',
+            leftAt: null,
+            isActive: true,
+          },
+          {
+            userId: 'former-member',
+            displayName: 'Former Member',
+            userName: 'former-member',
+            email: 'former@example.com',
+            projectRole: 'Member',
+            joinedAt: '2026-04-03T00:00:00Z',
+            leftAt: null,
+            isActive: true,
+          },
+        ],
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/members')
+
+    expect(await screen.findByText(/former member/i)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /^reactivate$/i }))
+    fireEvent.click(within(screen.getByRole('alertdialog', { name: /reactivate member/i }))
+      .getByRole('button', { name: /^reactivate$/i }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/already a member/i)
+    expect(screen.queryByRole('alertdialog', { name: /reactivate member/i }))
+      .not.toBeInTheDocument()
+    expect(screen.queryByText(/^inactive$/i)).not.toBeInTheDocument()
+    const formerMemberCard = screen.getByText(/former member/i).closest('li') as HTMLElement
+    expect(within(formerMemberCard).getByText(/^active$/i)).toBeInTheDocument()
+    expect(within(formerMemberCard).getByRole('button', { name: /^remove$/i })).toBeInTheDocument()
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=20',
+      expect.objectContaining({ method: 'GET' }),
+    )
+  })
+
   it('/projects/:id/members shows loading, empty, and inaccessible states', async () => {
     let resolveMembers!: (response: Response) => void
     const membersPromise = new Promise<Response>((resolve) => {
