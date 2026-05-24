@@ -1151,9 +1151,15 @@ describe('KanbanCore routing', () => {
     expect(within(drawer).getByRole('button', { name: /^reactivate$/i }))
       .toBeInTheDocument()
 
-    fireEvent.click(within(drawer).getByRole('button', { name: /close member details/i }))
+    const reactivateButton = within(drawer).getByRole('button', { name: /^reactivate$/i })
+    reactivateButton.focus()
+    fireEvent.click(reactivateButton)
 
     expect(screen.queryByRole('dialog', { name: /former member/i })).not.toBeInTheDocument()
+    const confirmation = screen.getByRole('alertdialog', { name: /reactivate member/i })
+    await waitFor(() => {
+      expect(confirmation).toContainElement(document.activeElement as HTMLElement)
+    })
   })
 
   it('/projects/:id/members middle-truncates long email addresses on cards', async () => {

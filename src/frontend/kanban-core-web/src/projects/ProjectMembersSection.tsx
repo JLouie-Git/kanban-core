@@ -303,6 +303,8 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
   const [stagedAvailableUsers, setStagedAvailableUsers] = useState<AvailableProjectUser[]>([])
   const [updatingUserId, setUpdatingUserId] = useState('')
   const memberDrawerRef = useRef<HTMLElement | null>(null)
+  const memberRemovalDialogRef = useRef<HTMLDivElement | null>(null)
+  const memberReactivationDialogRef = useRef<HTMLDivElement | null>(null)
   const notificationIdRef = useRef(0)
   const notificationTimerRefs = useRef<number[]>([])
   const silentRefreshVersionRef = useRef(0)
@@ -313,6 +315,7 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
     search: '',
   })
   const previouslyFocusedElementRef = useRef<HTMLElement | null>(null)
+  const skipDrawerFocusRestoreRef = useRef(false)
   const debouncedMemberSearch = useDebouncedValue(memberSearch.trim(), SEARCH_DEBOUNCE_MS)
   const debouncedAvailableUserSearch = useDebouncedValue(availableUserSearch.trim(), SEARCH_DEBOUNCE_MS)
   const trimmedDebouncedMemberSearch = debouncedMemberSearch.trim()
@@ -654,6 +657,30 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
     setSelectedMemberId(null)
   }, [])
 
+  function focusFirstDialogControl(dialog: HTMLElement | null) {
+    const firstFocusableElement = dialog?.querySelector<HTMLElement>(
+      'button:not([disabled]), a[href], select:not([disabled]), textarea:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    )
+
+    ;(firstFocusableElement ?? dialog)?.focus()
+  }
+
+  useEffect(() => {
+    if (!pendingRemoval) {
+      return
+    }
+
+    focusFirstDialogControl(memberRemovalDialogRef.current)
+  }, [pendingRemoval])
+
+  useEffect(() => {
+    if (!pendingReactivation) {
+      return
+    }
+
+    focusFirstDialogControl(memberReactivationDialogRef.current)
+  }, [pendingReactivation])
+
   useEffect(() => {
     if (!selectedMember) {
       return undefined
@@ -717,10 +744,15 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
       document.removeEventListener('keydown', handleDrawerKeyDown)
 
       const previouslyFocusedElement = previouslyFocusedElementRef.current
-      if (previouslyFocusedElement && document.contains(previouslyFocusedElement)) {
+      if (
+        !skipDrawerFocusRestoreRef.current &&
+        previouslyFocusedElement &&
+        document.contains(previouslyFocusedElement)
+      ) {
         previouslyFocusedElement.focus()
       }
 
+      skipDrawerFocusRestoreRef.current = false
       previouslyFocusedElementRef.current = null
     }
   }, [closeMemberDrawer, selectedMember])
@@ -1046,6 +1078,7 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
                       onClick={() => {
                         setActionError('')
                         setPendingRemoval(selectedMember)
+                        skipDrawerFocusRestoreRef.current = true
                         closeMemberDrawer()
                       }}
                     >
@@ -1059,6 +1092,7 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
                       onClick={() => {
                         setActionError('')
                         setPendingReactivation(selectedMember)
+                        skipDrawerFocusRestoreRef.current = true
                         closeMemberDrawer()
                       }}
                     >
@@ -1275,10 +1309,12 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
       {pendingReactivation ? (
         <div className="modal-backdrop" role="presentation">
           <div
+            ref={memberReactivationDialogRef}
             className="profile-conflict-modal"
             role="alertdialog"
             aria-labelledby="member-reactivation-confirmation-title"
             aria-describedby="member-reactivation-confirmation-message"
+            tabIndex={-1}
           >
             <p className="eyebrow">Confirm action</p>
             <h2 id="member-reactivation-confirmation-title">Reactivate member</h2>
@@ -1315,10 +1351,12 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
       {pendingRemoval ? (
         <div className="modal-backdrop" role="presentation">
           <div
+            ref={memberRemovalDialogRef}
             className="profile-conflict-modal"
             role="alertdialog"
             aria-labelledby="member-action-confirmation-title"
             aria-describedby="member-action-confirmation-message"
+            tabIndex={-1}
           >
             <p className="eyebrow">Confirm action</p>
             <h2 id="member-action-confirmation-title">Remove member</h2>
