@@ -1162,6 +1162,66 @@ describe('KanbanCore routing', () => {
     })
   })
 
+  it('/projects/:id/members keeps drawer focus restore through member data refreshes', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    let resolveSearch!: (response: Response) => void
+    const searchPromise = new Promise<Response>((resolve) => {
+      resolveSearch = resolve
+    })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockReturnValueOnce(searchPromise)
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/members')
+
+    const adaCardButton = await screen.findByRole('button', { name: /ada owner/i })
+    fireEvent.change(screen.getByLabelText(/search current members/i), {
+      target: { value: 'ada' },
+    })
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(400)
+    })
+
+    fireEvent.click(adaCardButton)
+    expect(await screen.findByRole('dialog', { name: /ada owner/i })).toBeInTheDocument()
+
+    await act(async () => {
+      resolveSearch(projectMembersResponse({
+        items: [
+          {
+            userId: 'owner-user',
+            displayName: 'Ada Owner',
+            userName: 'ada-owner',
+            email: 'ada@example.com',
+            projectRole: 'Owner',
+            joinedAt: '2026-04-01T00:00:00Z',
+            leftAt: null,
+            isActive: true,
+          },
+        ],
+        totalCount: 1,
+      }))
+      await searchPromise
+      await vi.advanceTimersByTimeAsync(0)
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: /close member details/i }))
+
+    await waitFor(() => {
+      expect(adaCardButton).toHaveFocus()
+    })
+  })
+
   it('/projects/:id/members middle-truncates long email addresses on cards', async () => {
     const longEmail = 'refractoryrefactoryrefactoryrefactory@kanban.com'
     const longDomainEmail = 'short@refractorykanbanworkspace.com'

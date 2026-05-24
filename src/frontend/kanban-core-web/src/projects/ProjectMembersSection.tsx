@@ -663,6 +663,7 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
   const isMemberSearchEmpty = Boolean(membersPage && trimmedDebouncedMemberSearch && membersPage.totalCount === 0)
   const isRefreshingMembers = isLoading && Boolean(membersPage)
   const selectedMember = visibleMembers.find(member => member.userId === selectedMemberId) ?? null
+  const isMemberDrawerOpen = Boolean(selectedMember)
 
   function selectMember(member: ProjectMember, triggerElement?: HTMLElement) {
     previouslyFocusedElementRef.current =
@@ -760,7 +761,7 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
   }, [isLoading, memberResultsMinHeight])
 
   useEffect(() => {
-    if (!selectedMember) {
+    if (!isMemberDrawerOpen) {
       return undefined
     }
 
@@ -833,7 +834,7 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
       skipDrawerFocusRestoreRef.current = false
       previouslyFocusedElementRef.current = null
     }
-  }, [closeMemberDrawer, selectedMember])
+  }, [closeMemberDrawer, isMemberDrawerOpen, selectedMemberId])
 
   return (
     <section className="project-members-section" aria-labelledby="project-members-title">
