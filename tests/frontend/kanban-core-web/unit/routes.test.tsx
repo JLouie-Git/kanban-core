@@ -1308,6 +1308,70 @@ describe('KanbanCore routing', () => {
     expect(screen.queryByText(/former member/i)).not.toBeInTheDocument()
   })
 
+  it('/projects/:id/members keeps current member cards visible while search reloads', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    let resolveSearch!: (response: Response) => void
+    const searchPromise = new Promise<Response>((resolve) => {
+      resolveSearch = resolve
+    })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockReturnValueOnce(searchPromise)
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/members')
+
+    expect(await screen.findByText(/ada owner/i)).toBeInTheDocument()
+    expect(screen.getByText(/former member/i)).toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText(/search current members/i), {
+      target: { value: 'former' },
+    })
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(400)
+    })
+
+    await waitFor(() => {
+      expect(fetcher).toHaveBeenCalledWith(
+        'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=20&search=former',
+        expect.objectContaining({ method: 'GET' }),
+      )
+    })
+    expect(screen.getByText(/ada owner/i)).toBeInTheDocument()
+    expect(screen.getByText(/former member/i)).toBeInTheDocument()
+
+    await act(async () => {
+      resolveSearch(projectMembersResponse({
+        items: [
+          {
+            userId: 'former-member',
+            displayName: 'Former Member',
+            userName: 'former-member',
+            email: 'former@example.com',
+            projectRole: 'Member',
+            joinedAt: '2026-04-03T00:00:00Z',
+            leftAt: '2026-04-10T00:00:00Z',
+            isActive: false,
+          },
+        ],
+        totalCount: 1,
+      }))
+      await searchPromise
+    })
+
+    expect(await screen.findByText(/former member/i)).toBeInTheDocument()
+    expect(screen.queryByText(/ada owner/i)).not.toBeInTheDocument()
+  })
+
   it('/projects/:id/members lets owners bulk add selected users from a modal', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(

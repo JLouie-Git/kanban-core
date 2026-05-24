@@ -302,12 +302,15 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null)
   const [stagedAvailableUsers, setStagedAvailableUsers] = useState<AvailableProjectUser[]>([])
   const [updatingUserId, setUpdatingUserId] = useState('')
+  const [memberResultsMinHeight, setMemberResultsMinHeight] = useState<number | null>(null)
   const memberDrawerRef = useRef<HTMLElement | null>(null)
+  const memberResultsRegionRef = useRef<HTMLDivElement | null>(null)
   const memberRemovalDialogRef = useRef<HTMLDivElement | null>(null)
   const memberReactivationDialogRef = useRef<HTMLDivElement | null>(null)
   const notificationIdRef = useRef(0)
   const notificationTimerRefs = useRef<number[]>([])
   const silentRefreshVersionRef = useRef(0)
+  const pendingMemberSearchScrollYRef = useRef<number | null>(null)
   const memberListQueryRef = useRef<MemberListQuerySnapshot>({
     pageNumber: 1,
     pageSize: 20,
@@ -375,7 +378,7 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
     reload: loadMembersPage,
     setData: setMembersPage,
   } = useRequestQuery<ProjectMembersPage>({
-    clearDataOnLoad: true,
+    clearDataOnLoad: false,
     enabled: Boolean(projectId),
     getErrorMessage: toReadableMembersError,
     load: loadMembers,
@@ -637,13 +640,14 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
 
   const isEmpty = Boolean(membersPage && membersPage.totalCount === 0 && !trimmedDebouncedMemberSearch)
   const hasMembers = Boolean(membersPage && membersPage.items.length > 0)
-  const showsPagination = Boolean(!isLoading && !loadError && membersPage && membersPage.totalCount > 0)
+  const showsPagination = Boolean(!loadError && membersPage && membersPage.totalCount > 0)
   const availableUsers = availableUsersPage?.items ?? []
   const isSearchingAvailableUsers = trimmedDebouncedAvailableUserSearch.length >= 2
   const showMemberActions = canManageMembers && Boolean(projectId)
   const visibleMembers = membersPage?.items ?? []
   const hasVisibleMembers = visibleMembers.length > 0
   const isMemberSearchEmpty = Boolean(membersPage && trimmedDebouncedMemberSearch && membersPage.totalCount === 0)
+  const isRefreshingMembers = isLoading && Boolean(membersPage)
   const selectedMember = visibleMembers.find(member => member.userId === selectedMemberId) ?? null
 
   function selectMember(member: ProjectMember, triggerElement?: HTMLElement) {
@@ -656,6 +660,49 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
   const closeMemberDrawer = useCallback(() => {
     setSelectedMemberId(null)
   }, [])
+
+  function rememberMemberSearchScrollPosition() {
+    if (pendingMemberSearchScrollYRef.current !== null) {
+      return
+    }
+
+    pendingMemberSearchScrollYRef.current = window.scrollY
+  }
+
+  function rememberMemberResultsLayout() {
+    const resultsRegion = memberResultsRegionRef.current
+
+    if (resultsRegion && memberResultsMinHeight === null) {
+      const resultsHeight = resultsRegion.getBoundingClientRect().height
+
+      if (resultsHeight > 0) {
+        setMemberResultsMinHeight(resultsHeight)
+      }
+    }
+
+    rememberMemberSearchScrollPosition()
+  }
+
+  function restoreMemberSearchScrollPosition() {
+    const scrollY = pendingMemberSearchScrollYRef.current
+
+    if (scrollY === null) {
+      return
+    }
+
+    pendingMemberSearchScrollYRef.current = null
+    window.setTimeout(() => {
+      document.documentElement.scrollTop = scrollY
+      document.body.scrollTop = scrollY
+
+      if (window.scrollY !== scrollY) {
+        window.scrollTo({
+          top: scrollY,
+          behavior: 'auto',
+        })
+      }
+    }, 0)
+  }
 
   function focusFirstDialogControl(dialog: HTMLElement | null) {
     const firstFocusableElement = dialog?.querySelector<HTMLElement>(
@@ -680,6 +727,23 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
 
     focusFirstDialogControl(memberReactivationDialogRef.current)
   }, [pendingReactivation])
+
+  useEffect(() => {
+    restoreMemberSearchScrollPosition()
+  }, [membersPage])
+
+  useEffect(() => {
+    if (isLoading || memberResultsMinHeight === null) {
+      return undefined
+    }
+
+    const releaseMinHeightFrame = window.requestAnimationFrame(() => {
+      restoreMemberSearchScrollPosition()
+      setMemberResultsMinHeight(null)
+    })
+
+    return () => window.cancelAnimationFrame(releaseMinHeightFrame)
+  }, [isLoading, memberResultsMinHeight])
 
   useEffect(() => {
     if (!selectedMember) {
@@ -785,6 +849,7 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
               value={memberSearch}
               placeholder="Name, email, role, or status"
               onChange={(event) => {
+                rememberMemberResultsLayout()
                 setMemberSearch(event.target.value)
                 setPageNumber(1)
               }}
@@ -815,166 +880,183 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
         <p className="form-error" role="alert">{actionError}</p>
       ) : null}
 
-      {isLoading ? (
-        <LoadingState title="Loading members" message="Getting the project member list." />
-      ) : null}
+      <div
+        ref={memberResultsRegionRef}
+        className={[
+          'member-results-region',
+          isRefreshingMembers ? 'is-refreshing-members' : '',
+        ].filter(Boolean).join(' ')}
+        style={memberResultsMinHeight === null ? undefined : { minHeight: memberResultsMinHeight }}
+        aria-busy={isRefreshingMembers}
+      >
+        {isLoading && !membersPage ? (
+          <LoadingState title="Loading members" message="Getting the project member list." />
+        ) : null}
 
-      {!isLoading && loadError ? (
-        <ErrorState
-          title="Members unavailable"
-          message={loadError}
-          onRetry={() => void loadMembersPage()}
-        />
-      ) : null}
+        {!isLoading && loadError ? (
+          <ErrorState
+            title="Members unavailable"
+            message={loadError}
+            onRetry={() => void loadMembersPage()}
+          />
+        ) : null}
 
-      {!isLoading && !loadError && isEmpty ? (
-        <EmptyState
-          title="No members yet"
-          message="Members added to this project will appear here."
-        />
-      ) : null}
+        {!isLoading && !loadError && isEmpty ? (
+          <EmptyState
+            title="No members yet"
+            message="Members added to this project will appear here."
+          />
+        ) : null}
 
-      {!isLoading && !loadError && isMemberSearchEmpty ? (
-        <EmptyState
-          title="No matching members"
-          message="Try a different name, email, role, or status."
-        />
-      ) : null}
+        {!isLoading && !loadError && isMemberSearchEmpty ? (
+          <EmptyState
+            title="No matching members"
+            message="Try a different name, email, role, or status."
+          />
+        ) : null}
 
-      {!isLoading && !loadError && membersPage && hasVisibleMembers ? (
-        <ul className="member-list" aria-label="Project members">
-          {visibleMembers.map(member => (
-            <li
-              key={member.userId}
-              className={[
-                'member-list-item',
-                member.isActive ? 'is-active-member' : 'is-inactive-member',
-                selectedMemberId === member.userId ? 'member-list-item-selected' : '',
-              ].filter(Boolean).join(' ')}
-            >
-              <button
-                type="button"
-                className="member-summary-button"
-                aria-pressed={selectedMemberId === member.userId}
-                onClick={(event) => selectMember(member, event.currentTarget)}
+        {!loadError && membersPage && hasVisibleMembers ? (
+          <ul className="member-list" aria-label="Project members">
+            {visibleMembers.map(member => (
+              <li
+                key={member.userId}
+                className={[
+                  'member-list-item',
+                  member.isActive ? 'is-active-member' : 'is-inactive-member',
+                  selectedMemberId === member.userId ? 'member-list-item-selected' : '',
+                ].filter(Boolean).join(' ')}
               >
-                <span className="member-profile">
-                  <span className="member-avatar" aria-hidden="true">
-                    {getMemberInitials(member)}
-                  </span>
-                  <span className="member-profile-main">
-                    <strong className="member-name">{getMemberLabel(member)}</strong>
-                    <span className="member-info-line">
-                      <span className="member-meta-item member-email">
-                        <EmailIcon />
-                        <span title={member.email || undefined}>
-                          {member.email ? getMemberEmailPreview(member.email) : 'No email set'}
+                <button
+                  type="button"
+                  className="member-summary-button"
+                  aria-pressed={selectedMemberId === member.userId}
+                  onClick={(event) => selectMember(member, event.currentTarget)}
+                >
+                  <span className="member-profile">
+                    <span className="member-avatar" aria-hidden="true">
+                      {getMemberInitials(member)}
+                    </span>
+                    <span className="member-profile-main">
+                      <strong className="member-name">{getMemberLabel(member)}</strong>
+                      <span className="member-info-line">
+                        <span className="member-meta-item member-email">
+                          <EmailIcon />
+                          <span title={member.email || undefined}>
+                            {member.email ? getMemberEmailPreview(member.email) : 'No email set'}
+                          </span>
                         </span>
-                      </span>
-                      <span className="member-meta-item">
-                        {member.isActive || !member.leftAt ? (
-                          <>
-                            <CalendarIcon />
-                            Joined {formatJoinedAt(member.joinedAt)}
-                          </>
-                        ) : (
-                          <>
-                            <ExitIcon />
-                            Left {formatJoinedAt(member.leftAt)}
-                          </>
-                        )}
+                        <span className="member-meta-item">
+                          {member.isActive || !member.leftAt ? (
+                            <>
+                              <CalendarIcon />
+                              Joined {formatJoinedAt(member.joinedAt)}
+                            </>
+                          ) : (
+                            <>
+                              <ExitIcon />
+                              Left {formatJoinedAt(member.leftAt)}
+                            </>
+                          )}
+                        </span>
                       </span>
                     </span>
                   </span>
-                </span>
-              </button>
-              <div className="member-card-side">
-                <div className="member-card-badges">
-                  <span className={`member-badge member-status-${member.isActive ? 'active' : 'inactive'}`}>
-                    <span aria-hidden="true" />
-                    {member.isActive ? 'Active' : 'Inactive'}
-                  </span>
-                  <span className={`member-badge member-role-${member.projectRole.toLowerCase()}`}>
-                    {member.projectRole}
-                  </span>
-                </div>
-                {showMemberActions && member.projectRole.toLowerCase() !== 'owner' ? (
-                  <div className="member-item-actions">
-                    {member.isActive ? (
-                      <button
-                        type="button"
-                        className="member-action-icon-button member-action-icon-danger"
-                        disabled={Boolean(updatingUserId)}
-                        aria-label="Remove"
-                        title="Remove member"
-                        onClick={() => {
-                          setActionError('')
-                          setPendingRemoval(member)
-                        }}
-                      >
-                        <RemoveMemberIcon />
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        className="member-action-icon-button"
-                        disabled={Boolean(updatingUserId)}
-                        aria-label="Reactivate"
-                        title={updatingUserId === member.userId ? 'Reactivating member' : 'Reactivate member'}
-                        onClick={() => {
-                          setActionError('')
-                          setPendingReactivation(member)
-                        }}
-                      >
-                        <ReactivateMemberIcon />
-                      </button>
-                    )}
+                </button>
+                <div className="member-card-side">
+                  <div className="member-card-badges">
+                    <span className={`member-badge member-status-${member.isActive ? 'active' : 'inactive'}`}>
+                      <span aria-hidden="true" />
+                      {member.isActive ? 'Active' : 'Inactive'}
+                    </span>
+                    <span className={`member-badge member-role-${member.projectRole.toLowerCase()}`}>
+                      {member.projectRole}
+                    </span>
                   </div>
-                ) : null}
-              </div>
-            </li>
-          ))}
-        </ul>
-      ) : null}
+                  {showMemberActions && member.projectRole.toLowerCase() !== 'owner' ? (
+                    <div className="member-item-actions">
+                      {member.isActive ? (
+                        <button
+                          type="button"
+                          className="member-action-icon-button member-action-icon-danger"
+                          disabled={Boolean(updatingUserId)}
+                          aria-label="Remove"
+                          title="Remove member"
+                          onClick={() => {
+                            setActionError('')
+                            setPendingRemoval(member)
+                          }}
+                        >
+                          <RemoveMemberIcon />
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="member-action-icon-button"
+                          disabled={Boolean(updatingUserId)}
+                          aria-label="Reactivate"
+                          title={updatingUserId === member.userId ? 'Reactivating member' : 'Reactivate member'}
+                          onClick={() => {
+                            setActionError('')
+                            setPendingReactivation(member)
+                          }}
+                        >
+                          <ReactivateMemberIcon />
+                        </button>
+                      )}
+                    </div>
+                  ) : null}
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : null}
 
-      {showsPagination && membersPage ? (
-        <nav className="pagination-controls" aria-label="Member pagination">
-          <label className="pagination-page-size">
-            Items per page
-            <select
-              value={pageSize}
-              disabled={isLoading}
-              onChange={(event) => {
-                setPageSize(Number(event.target.value))
-                setPageNumber(1)
-              }}
-            >
-              {MEMBERS_PAGE_SIZE_OPTIONS.map(option => (
-                <option key={option} value={option}>
-                  {option}
-                </option>
-              ))}
-            </select>
-          </label>
-          <div className="pagination-page-controls">
-            <button
-              type="button"
-              disabled={membersPage.pageNumber <= 1 || isLoading}
-              onClick={() => setPageNumber(currentPage => Math.max(1, currentPage - 1))}
-            >
-              Previous
-            </button>
-            <span>{getPaginationLabel(membersPage)}</span>
-            <button
-              type="button"
-              disabled={membersPage.pageNumber >= membersPage.totalPages || isLoading}
-              onClick={() => setPageNumber(currentPage => currentPage + 1)}
-            >
-              Next
-            </button>
-          </div>
-        </nav>
-      ) : null}
+        {showsPagination && membersPage ? (
+          <nav className="pagination-controls" aria-label="Member pagination">
+            <label className="pagination-page-size">
+              Items per page
+              <select
+                value={pageSize}
+                disabled={isLoading}
+                onChange={(event) => {
+                  rememberMemberResultsLayout()
+                  setPageSize(Number(event.target.value))
+                  setPageNumber(1)
+                }}
+              >
+                {MEMBERS_PAGE_SIZE_OPTIONS.map(option => (
+                  <option key={option} value={option}>
+                    {option}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="pagination-page-controls">
+              <button
+                type="button"
+                disabled={membersPage.pageNumber <= 1 || isLoading}
+                onClick={() => {
+                  rememberMemberResultsLayout()
+                  setPageNumber(currentPage => Math.max(1, currentPage - 1))
+                }}
+              >
+                Previous
+              </button>
+              <span>{getPaginationLabel(membersPage)}</span>
+              <button
+                type="button"
+                disabled={membersPage.pageNumber >= membersPage.totalPages || isLoading}
+                onClick={() => {
+                  rememberMemberResultsLayout()
+                  setPageNumber(currentPage => currentPage + 1)
+                }}
+              >
+                Next
+              </button>
+            </div>
+          </nav>
+        ) : null}
+      </div>
 
       {selectedMember ? (
         <div

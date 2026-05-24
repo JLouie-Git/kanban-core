@@ -794,6 +794,13 @@ h1 {
   list-style: none;
 }
 
+.member-results-region {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  align-content: start;
+}
+
 .member-list-item {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
