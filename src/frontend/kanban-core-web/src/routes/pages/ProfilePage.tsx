@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { ApiError } from '../../lib/api'
 import {
+  changeMyPassword,
   getMyProfile,
   updateMyProfile,
   type ProfileResponse,
@@ -17,6 +18,20 @@ type ProfileFormState = {
   displayName: string
   phoneNumber: string
   concurrencyStamp: string
+}
+
+type PasswordFormState = {
+  currentPassword: string
+  newPassword: string
+  confirmPassword: string
+}
+
+type PasswordFormErrors = Partial<Record<keyof PasswordFormState, string>>
+
+const emptyPasswordForm: PasswordFormState = {
+  currentPassword: '',
+  newPassword: '',
+  confirmPassword: '',
 }
 
 function toFormState(profile: ProfileResponse): ProfileFormState {
@@ -75,6 +90,54 @@ function toReadableProfileError(
   return fallback
 }
 
+function toReadablePasswordErrors(error: unknown) {
+  function splitPasswordMessages(message: string) {
+    return message
+      .split(/,\s*/)
+      .map(value => value.trim())
+      .filter(value => value.length > 0)
+  }
+
+  if (error instanceof ApiError) {
+    const validationMessages = extractValidationMessages(error.details)
+      .map(cleanProfileErrorMessage)
+      .filter(message => message.length > 0)
+
+    if (validationMessages.length > 0) {
+      return validationMessages.flatMap(splitPasswordMessages)
+    }
+
+    const apiMessage = cleanProfileErrorMessage(error.message)
+    const statusText = error.statusText.trim()
+
+    if (apiMessage && apiMessage !== statusText) {
+      return splitPasswordMessages(apiMessage)
+    }
+  }
+
+  return ['Unable to update your password. Please try again.']
+}
+
+function validatePasswordForm(form: PasswordFormState) {
+  const errors: PasswordFormErrors = {}
+
+  if (!form.currentPassword.trim()) {
+    errors.currentPassword = 'Current password is required.'
+  }
+
+  if (!form.newPassword.trim()) {
+    errors.newPassword = 'New password is required.'
+  }
+
+  if (!form.confirmPassword.trim()) {
+    errors.confirmPassword = 'Confirm your new password.'
+  } else if (form.newPassword !== form.confirmPassword) {
+    errors.confirmPassword = 'New password and confirmation password must match.'
+  }
+
+  return errors
+}
+
 function hasProfileChanges(form: ProfileFormState, profile: ProfileResponse) {
   const currentProfileForm = toFormState(profile)
 
@@ -110,6 +173,21 @@ function EditProfileIcon() {
     >
       <path d="M12 20h9" />
       <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+    </svg>
+  )
+}
+
+function ChangePasswordIcon() {
+  return (
+    <svg
+      className="project-side-action-icon"
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <rect x="3" y="11" width="18" height="10" rx="2" />
+      <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+      <path d="M12 15v2" />
     </svg>
   )
 }
@@ -154,9 +232,15 @@ export function ProfilePage() {
   const [conflictMessage, setConflictMessage] = useState('')
   const [conflictRefreshError, setConflictRefreshError] = useState('')
   const [isEditModalOpen, setIsEditModalOpen] = useState(false)
+  const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false)
+  const [passwordForm, setPasswordForm] = useState<PasswordFormState>(emptyPasswordForm)
+  const [passwordFieldErrors, setPasswordFieldErrors] = useState<PasswordFormErrors>({})
+  const [passwordSaveErrors, setPasswordSaveErrors] = useState<string[]>([])
+  const [passwordSuccessMessage, setPasswordSuccessMessage] = useState('')
   const [isConflictRefreshPending, setIsConflictRefreshPending] = useState(false)
   const [isProfileRequestPending, setIsProfileRequestPending] = useState(!authProfile)
   const [isSaving, setIsSaving] = useState(false)
+  const [isPasswordSaving, setIsPasswordSaving] = useState(false)
   const profileRequestVersion = useRef(0)
   const hasSession = Boolean(session)
   const activeProfile = authProfile ?? profile
@@ -295,6 +379,19 @@ export function ProfilePage() {
     }))
   }
 
+  function updatePasswordField(field: keyof PasswordFormState, value: string) {
+    setPasswordForm(currentForm => ({
+      ...currentForm,
+      [field]: value,
+    }))
+    setPasswordFieldErrors(currentErrors => ({
+      ...currentErrors,
+      [field]: undefined,
+    }))
+    setPasswordSaveErrors([])
+    setPasswordSuccessMessage('')
+  }
+
   function openEditModal() {
     if (!activeProfile) {
       return
@@ -304,6 +401,26 @@ export function ProfilePage() {
     setSaveError('')
     setSuccessMessage('')
     setIsEditModalOpen(true)
+  }
+
+  function openPasswordModal() {
+    setPasswordForm(emptyPasswordForm)
+    setPasswordFieldErrors({})
+    setPasswordSaveErrors([])
+    setPasswordSuccessMessage('')
+    setIsPasswordModalOpen(true)
+  }
+
+  function closePasswordModal() {
+    if (isPasswordSaving) {
+      return
+    }
+
+    setPasswordForm(emptyPasswordForm)
+    setPasswordFieldErrors({})
+    setPasswordSaveErrors([])
+    setPasswordSuccessMessage('')
+    setIsPasswordModalOpen(false)
   }
 
   function closeEditModal() {
@@ -317,6 +434,38 @@ export function ProfilePage() {
 
     setSaveError('')
     setIsEditModalOpen(false)
+  }
+
+  async function handlePasswordSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+
+    if (!hasSession) {
+      return
+    }
+
+    const nextErrors = validatePasswordForm(passwordForm)
+    setPasswordFieldErrors(nextErrors)
+    setPasswordSaveErrors([])
+    setPasswordSuccessMessage('')
+
+    if (Object.keys(nextErrors).length > 0) {
+      return
+    }
+
+    setIsPasswordSaving(true)
+
+    try {
+      await changeMyPassword({
+        currentPassword: passwordForm.currentPassword,
+        newPassword: passwordForm.newPassword,
+      })
+      setPasswordForm(emptyPasswordForm)
+      setPasswordSuccessMessage('Password updated.')
+    } catch (error) {
+      setPasswordSaveErrors(toReadablePasswordErrors(error))
+    } finally {
+      setIsPasswordSaving(false)
+    }
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -602,6 +751,117 @@ export function ProfilePage() {
         </div>
       ) : null}
 
+      {isPasswordModalOpen ? (
+        <div className="modal-backdrop" role="presentation">
+          <div
+            className="create-project-modal profile-edit-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="change-password-title"
+          >
+            <div className="modal-header">
+              <div>
+                <p className="eyebrow">Account settings</p>
+                <h2 id="change-password-title">Change Password</h2>
+              </div>
+            </div>
+
+            <form className="login-form profile-form" noValidate onSubmit={handlePasswordSubmit}>
+              {passwordSaveErrors.length > 0 ? (
+                <div className="form-error" role="alert">
+                  {passwordSaveErrors.length === 1 ? (
+                    passwordSaveErrors[0]
+                  ) : (
+                    <div className="form-error-list">
+                      {passwordSaveErrors.map(message => (
+                        <p key={message}>{message}</p>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ) : null}
+
+              {passwordSuccessMessage ? (
+                <p className="form-success" role="status">
+                  {passwordSuccessMessage}
+                </p>
+              ) : null}
+
+              <div className="form-field">
+                <label htmlFor="current-password">Current password</label>
+                <input
+                  id="current-password"
+                  type="password"
+                  name="currentPassword"
+                  autoComplete="current-password"
+                  value={passwordForm.currentPassword}
+                  aria-invalid={passwordFieldErrors.currentPassword ? true : undefined}
+                  aria-describedby={passwordFieldErrors.currentPassword ? 'current-password-error' : undefined}
+                  onChange={(event) => updatePasswordField('currentPassword', event.target.value)}
+                />
+                {passwordFieldErrors.currentPassword ? (
+                  <p id="current-password-error" className="field-error">
+                    {passwordFieldErrors.currentPassword}
+                  </p>
+                ) : null}
+              </div>
+
+              <div className="form-field">
+                <label htmlFor="new-password">New password</label>
+                <input
+                  id="new-password"
+                  type="password"
+                  name="newPassword"
+                  autoComplete="new-password"
+                  value={passwordForm.newPassword}
+                  aria-invalid={passwordFieldErrors.newPassword ? true : undefined}
+                  aria-describedby={passwordFieldErrors.newPassword ? 'new-password-error' : undefined}
+                  onChange={(event) => updatePasswordField('newPassword', event.target.value)}
+                />
+                {passwordFieldErrors.newPassword ? (
+                  <p id="new-password-error" className="field-error">
+                    {passwordFieldErrors.newPassword}
+                  </p>
+                ) : null}
+              </div>
+
+              <div className="form-field">
+                <label htmlFor="confirm-password">Confirm new password</label>
+                <input
+                  id="confirm-password"
+                  type="password"
+                  name="confirmPassword"
+                  autoComplete="new-password"
+                  value={passwordForm.confirmPassword}
+                  aria-invalid={passwordFieldErrors.confirmPassword ? true : undefined}
+                  aria-describedby={passwordFieldErrors.confirmPassword ? 'confirm-password-error' : undefined}
+                  onChange={(event) => updatePasswordField('confirmPassword', event.target.value)}
+                />
+                {passwordFieldErrors.confirmPassword ? (
+                  <p id="confirm-password-error" className="field-error">
+                    {passwordFieldErrors.confirmPassword}
+                  </p>
+                ) : null}
+              </div>
+
+              <div className="modal-actions">
+                <button
+                  type="button"
+                  className="secondary-button"
+                  disabled={isPasswordSaving}
+                  onClick={closePasswordModal}
+                >
+                  Cancel
+                </button>
+                <button type="submit" disabled={isPasswordSaving}>
+                  {isPasswordSaving ? 'Updating...' : 'Update password'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      ) : null}
+
       {conflictMessage ? (
         <div className="modal-backdrop" role="presentation">
           <div
@@ -640,6 +900,15 @@ export function ProfilePage() {
             onClick={openEditModal}
           >
             <EditProfileIcon />
+          </button>
+          <button
+            type="button"
+            className="project-side-action"
+            aria-label="Change password"
+            title="Change password"
+            onClick={openPasswordModal}
+          >
+            <ChangePasswordIcon />
           </button>
         </nav>
       ) : null}

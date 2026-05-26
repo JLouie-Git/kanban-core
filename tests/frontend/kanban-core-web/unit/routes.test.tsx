@@ -3578,6 +3578,196 @@ describe('KanbanCore routing', () => {
     expect(screen.queryByText(/late previous user/i)).not.toBeInTheDocument()
   })
 
+  it('/profile opens change password in a modal from the action rail', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(profileResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/profile')
+
+    fireEvent.click(await screen.findByRole('button', { name: /^change password$/i }))
+
+    expect(screen.getByRole('dialog', { name: /^change password$/i }))
+      .toBeInTheDocument()
+    expect(screen.queryByText(/manage the credentials/i)).not.toBeInTheDocument()
+  })
+
+  it('/profile validates required and matching password fields before submitting from the modal', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/profile')
+
+    fireEvent.click(await screen.findByRole('button', { name: /^change password$/i }))
+    const passwordDialog = screen.getByRole('dialog', { name: /^change password$/i })
+
+    fireEvent.click(within(passwordDialog).getByRole('button', { name: /update password/i }))
+
+    expect(screen.getByText(/current password is required/i)).toBeInTheDocument()
+    expect(screen.getByText(/new password is required/i)).toBeInTheDocument()
+    expect(screen.getByText(/confirm your new password/i)).toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText(/^current password$/i), {
+      target: { value: 'CurrentPassword123!' },
+    })
+    fireEvent.change(screen.getByLabelText(/^new password$/i), {
+      target: { value: 'NewPassword123!' },
+    })
+    fireEvent.change(screen.getByLabelText(/^confirm new password$/i), {
+      target: { value: 'DifferentPassword123!' },
+    })
+    fireEvent.click(within(passwordDialog).getByRole('button', { name: /update password/i }))
+
+    expect(screen.getByText(/must match/i)).toBeInTheDocument()
+    expect(fetcher).toHaveBeenCalledTimes(2)
+  })
+
+  it('/profile displays change-password API validation errors clearly in the modal', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(
+        jsonResponse(
+          {
+            title: 'Validation failed',
+            errors: {
+              newPassword: [
+                'Password must contain a special character.',
+                'Password must contain a digit.',
+              ],
+            },
+          },
+          { status: 400, statusText: 'Bad Request' },
+        ),
+      )
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/profile')
+
+    fireEvent.click(await screen.findByRole('button', { name: /^change password$/i }))
+    const passwordDialog = screen.getByRole('dialog', { name: /^change password$/i })
+
+    fireEvent.change(within(passwordDialog).getByLabelText(/^current password$/i), {
+      target: { value: 'CurrentPassword123!' },
+    })
+    fireEvent.change(within(passwordDialog).getByLabelText(/^new password$/i), {
+      target: { value: 'NewPassword123' },
+    })
+    fireEvent.change(within(passwordDialog).getByLabelText(/^confirm new password$/i), {
+      target: { value: 'NewPassword123' },
+    })
+    fireEvent.click(within(passwordDialog).getByRole('button', { name: /update password/i }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /password must contain a special character/i,
+    )
+    expect(screen.getByText(/password must contain a digit/i).tagName)
+      .toBe('P')
+  })
+
+  it('/profile splits comma-separated change-password API messages into separate lines', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(
+        jsonResponse(
+          {
+            error: 'Passwords must be at least 8 characters., Passwords must have at least one lowercase.',
+          },
+          { status: 400, statusText: 'Bad Request' },
+        ),
+      )
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/profile')
+
+    fireEvent.click(await screen.findByRole('button', { name: /^change password$/i }))
+    const passwordDialog = screen.getByRole('dialog', { name: /^change password$/i })
+
+    fireEvent.change(within(passwordDialog).getByLabelText(/^current password$/i), {
+      target: { value: 'CurrentPassword123!' },
+    })
+    fireEvent.change(within(passwordDialog).getByLabelText(/^new password$/i), {
+      target: { value: 'short' },
+    })
+    fireEvent.change(within(passwordDialog).getByLabelText(/^confirm new password$/i), {
+      target: { value: 'short' },
+    })
+    fireEvent.click(within(passwordDialog).getByRole('button', { name: /update password/i }))
+
+    expect(await screen.findByText(/passwords must be at least 8 characters/i))
+      .toBeInTheDocument()
+    expect(screen.getByText(/passwords must have at least one lowercase/i).tagName)
+      .toBe('P')
+  })
+
+  it('/profile shows change-password success feedback and keeps the session after update', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/profile')
+
+    fireEvent.click(await screen.findByRole('button', { name: /^change password$/i }))
+    const passwordDialog = screen.getByRole('dialog', { name: /^change password$/i })
+
+    fireEvent.change(within(passwordDialog).getByLabelText(/^current password$/i), {
+      target: { value: 'CurrentPassword123!' },
+    })
+    fireEvent.change(within(passwordDialog).getByLabelText(/^new password$/i), {
+      target: { value: 'NewPassword123!' },
+    })
+    fireEvent.change(within(passwordDialog).getByLabelText(/^confirm new password$/i), {
+      target: { value: 'NewPassword123!' },
+    })
+    fireEvent.click(within(passwordDialog).getByRole('button', { name: /update password/i }))
+
+    expect(await screen.findByRole('status')).toHaveTextContent(/password updated/i)
+    expect(loadAuthSession()?.token).toBe('refreshed-token')
+    expect(within(passwordDialog).getByLabelText(/^current password$/i)).toHaveValue('')
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/me/change-password',
+      expect.objectContaining({
+        body: JSON.stringify({
+          currentPassword: 'CurrentPassword123!',
+          newPassword: 'NewPassword123!',
+        }),
+        method: 'POST',
+      }),
+    )
+  })
+
   it('/profile redirects unauthenticated users to login', async () => {
     renderRoute('/profile')
 
