@@ -33,6 +33,11 @@ export type UpdateProfileRequest = {
   concurrencyStamp: string
 }
 
+export type ChangePasswordRequest = {
+  currentPassword: string
+  newPassword: string
+}
+
 const authApiClient = createApiClient({
   baseUrl: env.apiRootUrl,
   tokenProvider: () => loadAuthSession()?.token,
@@ -62,6 +67,10 @@ export async function getMyProfile() {
 
 export async function updateMyProfile(profile: UpdateProfileRequest) {
   return authApiClient.put<void>('/me', profile)
+}
+
+export async function changeMyPassword(request: ChangePasswordRequest) {
+  return authApiClient.post<void>('/me/change-password', request)
 }
 
 export async function refresh() {

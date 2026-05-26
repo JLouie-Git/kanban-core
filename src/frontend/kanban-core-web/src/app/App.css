@@ -522,6 +522,19 @@ h1 {
   font-weight: 700;
 }
 
+.form-error-list {
+  margin: 0;
+  padding: 0;
+}
+
+.form-error-list p {
+  margin: 0;
+}
+
+.form-error-list p + p {
+  margin-top: 6px;
+}
+
 .field-error {
   margin: 0;
   color: #ffb2b8;
