@@ -15,6 +15,7 @@ namespace KanbanCore.Tests.Infrastructure
         private const string MemberId = "member-user";
         private const string InactiveMemberId = "inactive-member-user";
         private const string OutsiderId = "outsider-user";
+        private const string AdminId = "admin-user";
 
         private static DbContextOptions<KanbanDbContext> NewInMemoryOptions()
         {
@@ -327,6 +328,34 @@ namespace KanbanCore.Tests.Infrastructure
                 board.Id,
                 column.Id,
                 MemberId,
+                CancellationToken.None);
+
+            result.Should().BeNull();
+        }
+
+        [Fact]
+        public async Task GetBoardForTaskCreateAsync_ShouldReturnNull_ForUnrelatedAdminUser()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            var project = new Project("Project", "Description", OwnerId);
+            var board = new Board(project.Id, "Board");
+            var column = new Column(board.Id, "Backlog", 1);
+            var status = new Status(board.Id, "Open");
+
+            ctx.Projects.Add(project);
+            ctx.Boards.Add(board);
+            ctx.Columns.Add(column);
+            ctx.Statuses.Add(status);
+            await ctx.SaveChangesAsync();
+
+            var repo = new TaskRepository(ctx);
+
+            var result = await repo.GetBoardForTaskCreateAsync(
+                board.Id,
+                column.Id,
+                AdminId,
                 CancellationToken.None);
 
             result.Should().BeNull();

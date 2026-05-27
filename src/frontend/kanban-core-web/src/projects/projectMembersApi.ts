@@ -36,7 +36,6 @@ export type AddProjectMemberStatus =
   | 'Invalid'
   | 'Inactive'
   | 'CannotAddOwner'
-  | 'AdminNotAllowed'
   | 'Conflict'
 
 export type AddProjectMemberResult = {

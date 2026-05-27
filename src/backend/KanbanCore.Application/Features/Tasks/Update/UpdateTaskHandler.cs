@@ -131,9 +131,6 @@ namespace KanbanCore.Application.Features.Tasks.Update
             if (!assigneeStatus.IsActive)
                 throw new ConflictException("Assignee is inactive.");
 
-            if (assigneeStatus.IsAdmin)
-                throw new ConflictException("Admin users cannot be assigned tasks.");
-
             var isActiveProjectMember = await _taskRepository.ActiveProjectMemberExistsAsync(
                 task.Board.ProjectId,
                 assigneeUserId,

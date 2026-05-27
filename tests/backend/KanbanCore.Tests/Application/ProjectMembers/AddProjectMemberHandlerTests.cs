@@ -161,7 +161,7 @@ namespace KanbanCore.Tests.Application.ProjectMembers
         }
 
         [Fact]
-        public async Task HandleAsync_ShouldThrow_WhenTargetUserIsAdmin()
+        public async Task HandleAsync_ShouldAddMember_WhenTargetUserIsAdmin()
         {
             var project = CreateOwnedProject();
 
@@ -169,14 +169,16 @@ namespace KanbanCore.Tests.Application.ProjectMembers
                 .ReturnsAsync(project);
             _userService.Setup(x => x.GetUserStatusAsync(MemberId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new ExistingUserStatusDto(MemberId, true, true));
+            _projectMemberRepository.Setup(x => x.GetJoinedProjectCountsAsync(MemberId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(Constants.MaxProjects - 1);
+            _projectMemberRepository.Setup(x => x.AddMemberIfWithinProjectLimitAsync(project, MemberId, Constants.MaxProjects, It.IsAny<CancellationToken>()))
+                .Callback<Project, string, int, CancellationToken>((p, userId, _, _) => p.AddMember(userId))
+                .ReturnsAsync(true);
 
-            var act = () => _handler.HandleAsync(project.Id, MemberId, CancellationToken.None);
+            await _handler.HandleAsync(project.Id, MemberId, CancellationToken.None);
 
-            await act.Should().ThrowAsync<InvalidOperationException>()
-                .WithMessage("*Admin users cannot be added as project members*");
-
-            _projectMemberRepository.Verify(x => x.GetJoinedProjectCountsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
-            _projectRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+            project.Members.Should().Contain(x => x.UserId == MemberId && x.IsActive);
+            _projectMemberRepository.Verify(x => x.AddMemberIfWithinProjectLimitAsync(project, MemberId, Constants.MaxProjects, It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Fact]

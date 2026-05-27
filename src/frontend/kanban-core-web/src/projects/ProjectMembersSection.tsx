@@ -269,8 +269,6 @@ function toReadableBulkAddStatus(status: AddProjectMemberResult['status']) {
       return 'User is inactive'
     case 'CannotAddOwner':
       return 'Project owner cannot be added'
-    case 'AdminNotAllowed':
-      return 'Admin users cannot be added'
     case 'Conflict':
       return 'Membership conflict'
     case 'Added':

@@ -45,9 +45,6 @@ namespace KanbanCore.Application.Features.ProjectMembers.AddMember
             if (!newMemberStatus.IsActive)
                 throw new InvalidOperationException("Target user is inactive.");
 
-            if (newMemberStatus.IsAdmin)
-                throw new InvalidOperationException("Admin users cannot be added as project members.");
-
             var existingMember = project.Members.FirstOrDefault(m => m.UserId == newMemberId);
             if (existingMember?.IsActive == true)
                 throw new InvalidOperationException("User is already a member.");

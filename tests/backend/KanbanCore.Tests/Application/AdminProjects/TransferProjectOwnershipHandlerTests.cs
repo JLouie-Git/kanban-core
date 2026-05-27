@@ -152,7 +152,7 @@ namespace KanbanCore.Tests.Application.AdminProjects
         }
 
         [Fact]
-        public async Task HandleAsync_ShouldThrow_WhenTargetUserIsAdmin()
+        public async Task HandleAsync_ShouldTransferOwnership_WhenTargetUserIsAdmin()
         {
             var project = CreateProjectWithTargetMember();
             _projectRepository.Setup(x => x.GetProjectWithMembersAsync(project.Id, It.IsAny<CancellationToken>()))
@@ -160,11 +160,11 @@ namespace KanbanCore.Tests.Application.AdminProjects
             _userService.Setup(x => x.GetUserStatusAsync(TargetUserId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new ExistingUserStatusDto(TargetUserId, true, true));
 
-            var act = () => _handler.HandleAsync(project.Id, TargetUserId, CancellationToken.None);
+            await _handler.HandleAsync(project.Id, TargetUserId, CancellationToken.None);
 
-            await act.Should().ThrowAsync<InvalidOperationException>()
-                .WithMessage("Admin users cannot own projects.");
-            _projectRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+            project.OwnerUserId.Should().Be(TargetUserId);
+            project.Members.Single(m => m.UserId == TargetUserId).ProjectRole.Should().Be(ProjectRoles.Owner);
+            _projectRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
         }
 
         private static Project CreateProjectWithTargetMember()

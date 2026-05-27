@@ -58,7 +58,6 @@ namespace KanbanCore.Application.Features.ProjectMembers.AddMembers
                 .Where(id =>
                     userStatusMap.TryGetValue(id, out var user) &&
                     user.IsActive &&
-                    !user.IsAdmin &&
                     id != project.OwnerUserId &&
                     !activeMemberUserIds.Contains(id) &&
                     !inactiveFormerMemberUserIds.Contains(id))
@@ -83,11 +82,6 @@ namespace KanbanCore.Application.Features.ProjectMembers.AddMembers
 
                 if (id == project.OwnerUserId) {
                     statuses[id] = AddProjectMemberStatus.CannotAddOwner;
-                    continue;
-                }
-
-                if (user.IsAdmin) {
-                    statuses[id] = AddProjectMemberStatus.AdminNotAllowed;
                     continue;
                 }
 

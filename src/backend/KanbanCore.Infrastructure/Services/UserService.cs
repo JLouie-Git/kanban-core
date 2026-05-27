@@ -60,22 +60,11 @@ namespace KanbanCore.Infrastructure.Services
                 .Distinct()
                 .ToList();
 
-            var adminUserIds = _appDbContext.UserRoles
-                .Join(
-                    _appDbContext.Roles,
-                    ur => ur.RoleId,
-                    r => r.Id,
-                    (ur, r) => new { ur.UserId, r.NormalizedName }
-                )
-                .Where(x => x.NormalizedName == "ADMIN")
-                .Select(x => x.UserId);
-
             var query = _appDbContext.Users
                 .AsNoTracking()
                 .Where(u =>
                     u.IsActive &&
-                    !excludeUserIds.Contains(u.Id) &&
-                    !adminUserIds.Contains(u.Id));
+                    !excludeUserIds.Contains(u.Id));
 
             if (!string.IsNullOrWhiteSpace(search))
             {
