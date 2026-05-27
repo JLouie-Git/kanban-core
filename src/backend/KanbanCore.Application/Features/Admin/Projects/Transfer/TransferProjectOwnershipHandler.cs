@@ -46,9 +46,6 @@ namespace KanbanCore.Application.Features.Admin.Projects.Transfer
             if (!targetUserStatus.IsActive)
                 throw new InvalidOperationException("Target user is inactive.");
 
-            if (targetUserStatus.IsAdmin)
-                throw new InvalidOperationException("Admin users cannot own projects.");
-
             project.TransferOwnershipAsAdmin(trimmedUserId);
             await _projectRepository.SaveChangesAsync(ct);
         }

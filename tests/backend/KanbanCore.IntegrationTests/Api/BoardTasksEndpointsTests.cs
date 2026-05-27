@@ -30,6 +30,7 @@ namespace KanbanCore.IntegrationTests.Api
             using var ownerClient = CreateClient(factory);
             using var memberClient = CreateClient(factory);
             using var outsiderClient = CreateClient(factory);
+            using var adminClient = CreateClient(factory);
 
             var owner = await RegisterAsync(ownerClient);
             Authenticate(ownerClient, owner.Token);
@@ -39,6 +40,9 @@ namespace KanbanCore.IntegrationTests.Api
 
             var outsider = await RegisterAsync(outsiderClient);
             Authenticate(outsiderClient, outsider.Token);
+
+            var admin = await LoginAsync(adminClient, "Administrator", "Admin:12345!");
+            Authenticate(adminClient, admin.Token);
 
             var project = await PostJsonAsync<CreateProjectResponse>(
                 ownerClient,
@@ -116,6 +120,11 @@ namespace KanbanCore.IntegrationTests.Api
                 $"/api/boards/{board.Id}/tasks",
                 new CreateTaskRequest(backlog.Id, "Outsider", null, null, 2, open.Id, dueDate));
             outsiderResponse.StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+            var unrelatedAdminResponse = await adminClient.PostAsJsonAsync(
+                $"/api/boards/{board.Id}/tasks",
+                new CreateTaskRequest(backlog.Id, "Unrelated Admin", null, null, 2, open.Id, dueDate));
+            unrelatedAdminResponse.StatusCode.Should().Be(HttpStatusCode.NotFound);
 
             await using var verifyDb = CreateKanbanDbContext();
             var persisted = await verifyDb.TaskItems

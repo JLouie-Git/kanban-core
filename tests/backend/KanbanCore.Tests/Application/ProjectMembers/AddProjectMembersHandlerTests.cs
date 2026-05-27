@@ -77,6 +77,7 @@ namespace KanbanCore.Tests.Application.ProjectMembers
             _projectMemberRepository.Setup(x => x.GetJoinedProjectCountsAsync(
                     It.Is<IReadOnlyCollection<string>>(ids =>
                         ids.Contains("eligible-user") &&
+                        ids.Contains("admin-user") &&
                         ids.Contains("limit-user") &&
                         !ids.Contains("already-member") &&
                         !ids.Contains("former-member")),
@@ -88,6 +89,9 @@ namespace KanbanCore.Tests.Application.ProjectMembers
             _projectMemberRepository.Setup(x => x.AddMemberIfWithinProjectLimitAsync(project, "eligible-user", Constants.MaxProjects, It.IsAny<CancellationToken>()))
                 .Callback<Project, string, int, CancellationToken>((p, userId, _, _) => p.AddMember(userId))
                 .ReturnsAsync(true);
+            _projectMemberRepository.Setup(x => x.AddMemberIfWithinProjectLimitAsync(project, "admin-user", Constants.MaxProjects, It.IsAny<CancellationToken>()))
+                .Callback<Project, string, int, CancellationToken>((p, userId, _, _) => p.AddMember(userId))
+                .ReturnsAsync(true);
 
             var result = await _handler.HandleAsync(project.Id, new AddProjectMembersRequest(requestedIds), CancellationToken.None);
 
@@ -97,15 +101,17 @@ namespace KanbanCore.Tests.Application.ProjectMembers
                 new AddProjectMemberResult("already-member", AddProjectMemberStatus.AlreadyMember),
                 new AddProjectMemberResult("former-member", AddProjectMemberStatus.ReactivateRequired),
                 new AddProjectMemberResult("inactive-user", AddProjectMemberStatus.Inactive),
-                new AddProjectMemberResult("admin-user", AddProjectMemberStatus.AdminNotAllowed),
+                new AddProjectMemberResult("admin-user", AddProjectMemberStatus.Added),
                 new AddProjectMemberResult(OwnerId, AddProjectMemberStatus.CannotAddOwner),
                 new AddProjectMemberResult("missing-user", AddProjectMemberStatus.NotFound),
                 new AddProjectMemberResult("limit-user", AddProjectMemberStatus.ProjectLimitReached)
             });
 
             project.Members.Should().Contain(x => x.UserId == "eligible-user" && x.IsActive);
+            project.Members.Should().Contain(x => x.UserId == "admin-user" && x.IsActive);
             project.Members.Single(x => x.UserId == "former-member").IsActive.Should().BeFalse();
             _projectMemberRepository.Verify(x => x.AddMemberIfWithinProjectLimitAsync(project, "eligible-user", Constants.MaxProjects, It.IsAny<CancellationToken>()), Times.Once);
+            _projectMemberRepository.Verify(x => x.AddMemberIfWithinProjectLimitAsync(project, "admin-user", Constants.MaxProjects, It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Fact]

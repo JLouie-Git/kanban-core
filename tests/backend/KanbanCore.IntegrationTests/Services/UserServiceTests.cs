@@ -52,7 +52,7 @@ namespace KanbanCore.IntegrationTests.Services
         }
 
         [Fact]
-        public async Task GetAvailableUsersForProjectAsync_ShouldExcludeActiveMembersAdminsAndUsersAtLimit_ButIncludeInactiveFormerMembers()
+        public async Task GetAvailableUsersForProjectAsync_ShouldExcludeActiveMembersAndUsersAtLimit_ButIncludeAdminsAndInactiveFormerMembers()
         {
             var targetProjectId = Guid.NewGuid();
 
@@ -107,7 +107,7 @@ namespace KanbanCore.IntegrationTests.Services
                     10,
                     CancellationToken.None);
 
-                result.Items.Select(x => x.UserId).Should().BeEquivalentTo(new[] { "eligible-user", "former-member" });
+                result.Items.Select(x => x.UserId).Should().BeEquivalentTo(new[] { "eligible-user", "former-member", "admin-user" });
             }
         }
 

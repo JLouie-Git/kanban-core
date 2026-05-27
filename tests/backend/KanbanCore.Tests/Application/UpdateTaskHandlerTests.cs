@@ -87,7 +87,7 @@ namespace KanbanCore.Tests.Application
             var userService = new Mock<IUserService>();
             userService
                 .Setup(service => service.GetUserStatusAsync(assigneeUserId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new ExistingUserStatusDto(assigneeUserId, true, false));
+                .ReturnsAsync(new ExistingUserStatusDto(assigneeUserId, true, true));
 
             var repository = new Mock<ITaskRepository>();
             repository
