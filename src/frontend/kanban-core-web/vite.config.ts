@@ -20,10 +20,6 @@ export default defineConfig({
         target: 'http://localhost:5102',
         changeOrigin: true,
       },
-      '/admin': {
-        target: 'http://localhost:5102',
-        changeOrigin: true,
-      },
     },
   },
 })
