@@ -728,13 +728,23 @@
 }
 
 .not-found-panel {
+  width: min(100%, 720px);
+  min-height: auto;
+  align-content: start;
   justify-items: start;
+  gap: 20px;
+  padding: 28px;
 }
 
 .not-found-panel .state-panel {
+  gap: 18px;
   padding: 0;
   border: 0;
   background: transparent;
+}
+
+.not-found-panel .state-actions {
+  align-items: center;
 }
 
 .eyebrow {
@@ -2337,10 +2347,12 @@ h1 {
   gap: 10px;
 }
 
-.state-actions button {
+.state-actions button,
+.state-actions .button-link {
   display: inline-flex;
   min-height: 40px;
   width: fit-content;
+  max-width: 100%;
   padding: 0 14px;
   align-items: center;
   justify-content: center;

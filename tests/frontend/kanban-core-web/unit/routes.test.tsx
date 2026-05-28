@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter, useNavigate } from 'react-router-dom'
+import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthProvider } from '@app/auth/AuthContext'
 import { clearAuthSession, loadAuthSession } from '@app/auth/authStorage'
@@ -25,6 +25,24 @@ function ProjectRouteChanger({ to }: { to: string }) {
     <button type="button" onClick={() => navigate(to)}>
       Open missing project
     </button>
+  )
+}
+
+function PathProbe() {
+  const location = useLocation()
+
+  return <output aria-label="Current path">{location.pathname}</output>
+}
+
+function renderRouteWithPathProbe(path: string) {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <AuthProvider>
+        <AppActions nextTheme="light" onToggleTheme={() => undefined} />
+        <PathProbe />
+        <AppRoutes />
+      </AuthProvider>
+    </MemoryRouter>,
   )
 }
 
@@ -349,10 +367,11 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(projectsResponse())
     vi.stubGlobal('fetch', fetcher)
 
-    renderRoute('/admin/projects')
+    renderRouteWithPathProbe('/admin/projects')
 
     expect(await screen.findByRole('button', { name: /launch roadmap/i }))
       .toBeInTheDocument()
+    expect(screen.getByLabelText(/current path/i)).toHaveTextContent('/projects')
     expect(screen.queryByRole('navigation', { name: /admin navigation/i }))
       .not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /^admin$/i })).not.toBeInTheDocument()
@@ -4556,6 +4575,28 @@ describe('KanbanCore routing', () => {
     expect(
       screen.getByRole('heading', { name: /page not found/i }),
     ).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /go to login/i })).toHaveAttribute(
+      'href',
+      '/login',
+    )
+  })
+
+  it('unknown routes offer profile navigation after session restore', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/not-a-real-route')
+
+    expect(
+      await screen.findByRole('link', { name: /go to profile/i }),
+    ).toHaveAttribute('href', '/profile')
   })
 
   it('public and authenticated layouts are separated', async () => {
