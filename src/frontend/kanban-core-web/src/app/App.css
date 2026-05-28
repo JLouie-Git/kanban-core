@@ -108,6 +108,8 @@
 .icon-button:focus-visible,
 .theme-toggle:focus-visible,
 .nav-links a:focus-visible,
+.admin-nav a:focus-visible,
+.admin-quick-links a:focus-visible,
 .button-link:focus-visible,
 .primary-action-button:focus-visible,
 .project-side-action:focus-visible,
@@ -148,6 +150,96 @@
 .authenticated-layout {
   max-width: 1480px;
   margin: 0 auto;
+}
+
+.admin-layout {
+  display: grid;
+  grid-template-columns: 236px minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.admin-sidebar {
+  position: sticky;
+  top: 88px;
+  display: grid;
+  gap: 18px;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-bg);
+  box-shadow: 0 20px 50px var(--shadow);
+}
+
+.admin-sidebar-heading {
+  display: grid;
+  gap: 4px;
+}
+
+.admin-sidebar-heading span {
+  color: var(--accent);
+  font-size: 0.78rem;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.admin-sidebar-heading strong {
+  color: var(--heading);
+  font-size: 1.08rem;
+}
+
+.admin-nav {
+  display: grid;
+  gap: 8px;
+}
+
+.admin-nav a,
+.admin-quick-links a {
+  display: flex;
+  min-height: 38px;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.admin-nav a {
+  padding: 0 12px;
+}
+
+.admin-nav a:hover,
+.admin-nav a.active,
+.admin-quick-links a:hover {
+  border-color: var(--accent);
+  color: var(--heading);
+  background: var(--panel-bg-soft);
+}
+
+.admin-content {
+  min-width: 0;
+}
+
+.admin-page-panel {
+  min-height: 540px;
+  align-content: start;
+}
+
+.admin-page-header {
+  display: grid;
+  gap: 10px;
+  max-width: 760px;
+}
+
+.admin-quick-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.admin-quick-links a {
+  padding: 0 14px;
 }
 
 .nav-links {
@@ -2285,9 +2377,22 @@ h1 {
   }
 
   .page-panel,
+  .admin-page-panel,
   .profile-panel,
   .projects-panel {
     min-height: auto;
+  }
+
+  .admin-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-sidebar {
+    position: static;
+  }
+
+  .admin-nav {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
   .profile-summary {
@@ -2452,6 +2557,12 @@ h1 {
 }
 
 @media (max-width: 560px) {
+  .admin-nav,
+  .admin-quick-links {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+
   .project-side-actions {
     width: fit-content;
     max-width: 100%;

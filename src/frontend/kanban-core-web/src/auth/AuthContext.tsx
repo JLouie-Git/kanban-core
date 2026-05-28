@@ -31,6 +31,7 @@ import {
   ACCESS_TOKEN_REFRESH_RETRY_MS,
   getRefreshDelay,
 } from './refreshSchedule'
+import { sessionHasRole } from './roles'
 
 type AuthProviderProps = {
   children: ReactNode
@@ -331,6 +332,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
       session,
       sessionGeneration,
       user: session?.user ?? null,
+      isAdmin: sessionHasRole(session, 'Admin'),
       profile,
       isProfileLoading,
       login,

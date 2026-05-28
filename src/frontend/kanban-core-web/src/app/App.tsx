@@ -45,7 +45,7 @@ type AppActionsProps = {
 
 export function AppActions({ nextTheme, onToggleTheme }: AppActionsProps) {
   const navigate = useNavigate()
-  const { logout, status, user } = useAuth()
+  const { isAdmin, logout, status, user } = useAuth()
   const isAuthenticated = status === 'authenticated'
   const displayName = user?.displayName || user?.userName || user?.email || 'Workspace'
 
@@ -61,6 +61,7 @@ export function AppActions({ nextTheme, onToggleTheme }: AppActionsProps) {
 
             <nav className="nav-links" aria-label="Primary navigation">
               <NavLink to="/projects">Projects</NavLink>
+              {isAdmin ? <NavLink to="/admin">Admin</NavLink> : null}
               <span aria-disabled="true">Boards</span>
             </nav>
           </>
