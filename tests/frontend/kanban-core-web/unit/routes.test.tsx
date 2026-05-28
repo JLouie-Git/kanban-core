@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter, useNavigate } from 'react-router-dom'
+import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthProvider } from '@app/auth/AuthContext'
 import { clearAuthSession, loadAuthSession } from '@app/auth/authStorage'
@@ -25,6 +25,24 @@ function ProjectRouteChanger({ to }: { to: string }) {
     <button type="button" onClick={() => navigate(to)}>
       Open missing project
     </button>
+  )
+}
+
+function PathProbe() {
+  const location = useLocation()
+
+  return <output aria-label="Current path">{location.pathname}</output>
+}
+
+function renderRouteWithPathProbe(path: string) {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <AuthProvider>
+        <AppActions nextTheme="light" onToggleTheme={() => undefined} />
+        <PathProbe />
+        <AppRoutes />
+      </AuthProvider>
+    </MemoryRouter>,
   )
 }
 
@@ -66,6 +84,16 @@ function profileResponse(overrides: Record<string, unknown> = {}) {
     updatedAt: '2026-01-01T00:00:00Z',
     ...overrides,
   })
+}
+
+function jwtWithClaims(claims: Record<string, unknown>) {
+  const encode = (value: Record<string, unknown>) =>
+    btoa(JSON.stringify(value))
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/g, '')
+
+  return `${encode({ alg: 'none', typ: 'JWT' })}.${encode(claims)}.`
 }
 
 function projectsResponse(overrides: Record<string, unknown> = {}) {
@@ -291,8 +319,92 @@ describe('KanbanCore routing', () => {
       'href',
       '/projects',
     )
+    expect(screen.queryByRole('link', { name: /^admin$/i })).not.toBeInTheDocument()
     expect(screen.getByText(/boards/i)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /sign out/i })).toBeInTheDocument()
+  })
+
+  it('admin users can access the dedicated admin layout and navigation', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: jwtWithClaims({ role: 'Admin' }),
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    const { container } = renderRoute('/administration/users')
+
+    expect(
+      await screen.findByRole('heading', { name: /^users$/i }),
+    ).toBeInTheDocument()
+    expect(container.querySelector('.admin-layout')).toBeInTheDocument()
+    expect(
+      screen.getByRole('navigation', { name: /admin navigation/i }),
+    ).toBeInTheDocument()
+    const primaryNav = screen.getByRole('navigation', { name: /primary navigation/i })
+    expect(screen.getByRole('link', { name: /^admin$/i })).toHaveAttribute(
+      'href',
+      '/administration',
+    )
+    expect(within(primaryNav).getByRole('link', { name: /^projects$/i })).toHaveAttribute(
+      'href',
+      '/projects',
+    )
+  })
+
+  it('non-admin users are redirected away from admin pages', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: jwtWithClaims({ role: 'Member' }),
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectsResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRouteWithPathProbe('/administration/projects')
+
+    expect(await screen.findByRole('button', { name: /launch roadmap/i }))
+      .toBeInTheDocument()
+    expect(screen.getByLabelText(/current path/i)).toHaveTextContent('/projects')
+    expect(screen.queryByRole('navigation', { name: /admin navigation/i }))
+      .not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /^admin$/i })).not.toBeInTheDocument()
+  })
+
+  it('unauthenticated users are redirected from admin pages to login', async () => {
+    renderRoute('/administration')
+
+    expect(
+      await screen.findByRole('heading', { name: /sign in to kanbancore/i }),
+    ).toBeInTheDocument()
+  })
+
+  it('admin users can still access normal user pages', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: jwtWithClaims({ role: 'Admin' }),
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectsResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects')
+
+    expect(await screen.findByRole('button', { name: /launch roadmap/i }))
+      .toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /^admin$/i })).toHaveAttribute(
+      'href',
+      '/administration',
+    )
   })
 
   it('/projects loads and displays authenticated project overviews', async () => {
@@ -4463,6 +4575,28 @@ describe('KanbanCore routing', () => {
     expect(
       screen.getByRole('heading', { name: /page not found/i }),
     ).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /go to login/i })).toHaveAttribute(
+      'href',
+      '/login',
+    )
+  })
+
+  it('unknown routes offer profile navigation after session restore', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/not-a-real-route')
+
+    expect(
+      await screen.findByRole('link', { name: /go to profile/i }),
+    ).toHaveAttribute('href', '/profile')
   })
 
   it('public and authenticated layouts are separated', async () => {

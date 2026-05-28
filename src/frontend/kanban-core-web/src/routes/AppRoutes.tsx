@@ -1,6 +1,13 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
+import { AdminLayout } from './layouts/AdminLayout'
 import { AuthenticatedLayout } from './layouts/AuthenticatedLayout'
 import { PublicLayout } from './layouts/PublicLayout'
+import {
+  AdminHomePage,
+  AdminProjectDetailsPage,
+  AdminProjectsPage,
+  AdminUsersPage,
+} from './pages/AdminPages'
 import { LoginPage } from './pages/LoginPage'
 import { NotFoundPage } from './pages/NotFoundPage'
 import { ProjectDetailsPage } from './pages/ProjectDetailsPage'
@@ -25,6 +32,12 @@ export function AppRoutes() {
         <Route path="/projects/:projectId/edit" element={<ProjectEditPage />} />
         <Route path="/projects/:projectId/members" element={<ProjectMembersPage />} />
         <Route path="/projects/:projectId" element={<ProjectDetailsPage />} />
+        <Route path="/administration" element={<AdminLayout />}>
+          <Route index element={<AdminHomePage />} />
+          <Route path="users" element={<AdminUsersPage />} />
+          <Route path="projects" element={<AdminProjectsPage />} />
+          <Route path="projects/:projectId" element={<AdminProjectDetailsPage />} />
+        </Route>
       </Route>
 
       <Route path="*" element={<NotFoundPage />} />

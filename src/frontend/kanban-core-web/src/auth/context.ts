@@ -9,6 +9,7 @@ export type AuthContextValue = {
   session: AuthSession | null
   sessionGeneration: number
   user: AuthUser | null
+  isAdmin: boolean
   profile: ProfileResponse | null
   isProfileLoading: boolean
   login: (credentials: LoginCredentials) => Promise<void>
