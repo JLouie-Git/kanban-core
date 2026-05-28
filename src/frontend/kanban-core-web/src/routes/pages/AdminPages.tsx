@@ -1,5 +1,20 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
+import {
+  deactivateAdminUser,
+  getAdminUser,
+  getAdminUsers,
+  reactivateAdminUser,
+  type AdminUser,
+  type AdminUsersPageResult,
+  type AdminUserStatusFilter,
+} from '../../admin/adminUsersApi'
+import { getSessionUserId } from '../../auth/roles'
+import { useAuth } from '../../auth/useAuth'
+import { EmptyState, ErrorState, LoadingState } from '../../components/StateComponents'
+import { ApiError } from '../../lib/api'
+import { useDebouncedValue } from '../../lib/useDebouncedValue'
+import { useRequestQuery } from '../../lib/requestState'
 
 const adminStats = [
   { label: 'Users', value: '128', detail: '+12 this month' },
@@ -40,6 +55,7 @@ const projectActivityTrends = {
 }
 
 type ProjectActivityRange = keyof typeof projectActivityTrends
+type UserStatusAction = 'deactivate' | 'reactivate'
 
 const projectActivityRangeLabels: Record<ProjectActivityRange, string> = {
   annual: 'Annual',
@@ -65,6 +81,152 @@ const adminActions = [
   'Transferred ownership for Billing Cleanup',
   'Deactivated inactive user account',
 ]
+
+const ADMIN_USERS_PAGE_SIZE_OPTIONS = [10, 20, 50, 100] as const
+
+function toReadableAdminUsersError(error: unknown) {
+  if (error instanceof ApiError) {
+    if (error.status === 403) {
+      return 'You do not have permission to manage users.'
+    }
+
+    if (error.status === 404) {
+      return 'This user could not be loaded.'
+    }
+
+    return error.message || 'Unable to load users. Please try again.'
+  }
+
+  return 'Unable to reach KanbanCore. Please try again.'
+}
+
+function getUserLabel(user: AdminUser) {
+  return (
+    user.displayName?.trim() ||
+    user.userName?.trim() ||
+    user.email?.trim() ||
+    user.userId
+  )
+}
+
+function getUserInitials(user: AdminUser) {
+  const label = getUserLabel(user)
+  const words = label
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+
+  if (words.length === 0) {
+    return 'U'
+  }
+
+  return words
+    .slice(0, 2)
+    .map(word => word[0])
+    .join('')
+    .toUpperCase()
+}
+
+function getUserEmailPreview(email: string) {
+  if (email.length <= 28) {
+    return email
+  }
+
+  const [localPart, domain = ''] = email.split('@')
+  const localPreview = localPart.length > 12 ? `${localPart.slice(0, 10)}...` : localPart
+  const domainPreview = domain.length > 12 ? `...${domain.slice(-10)}` : domain
+
+  return domain ? `${localPreview}@${domainPreview}` : `${email.slice(0, 24)}...`
+}
+
+function formatAdminDate(value: string | null | undefined) {
+  return value
+    ? new Date(value).toLocaleDateString(undefined, {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+      })
+    : 'Not set'
+}
+
+function EmailIcon() {
+  return (
+    <svg className="member-meta-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+      <path d="M4 6h16v12H4z" />
+      <path d="m4 7 8 6 8-6" />
+    </svg>
+  )
+}
+
+function CalendarIcon() {
+  return (
+    <svg className="member-meta-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+      <path d="M7 3v4" />
+      <path d="M17 3v4" />
+      <path d="M4 8h16" />
+      <rect x="4" y="5" width="16" height="16" rx="2" />
+    </svg>
+  )
+}
+
+function DeactivatedIcon() {
+  return (
+    <svg className="member-meta-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="9" />
+      <path d="M8 12h8" />
+    </svg>
+  )
+}
+
+function DeactivateUserIcon() {
+  return (
+    <svg className="member-action-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="9" />
+      <path d="M8 12h8" />
+    </svg>
+  )
+}
+
+function ReactivateUserIcon() {
+  return (
+    <svg className="member-action-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+      <path d="M20 6v5h-5" />
+      <path d="M4 18v-5h5" />
+      <path d="M18.2 10A7 7 0 0 0 6.5 6.8L4 9" />
+      <path d="M5.8 14A7 7 0 0 0 17.5 17.2L20 15" />
+    </svg>
+  )
+}
+
+function CloseDrawerIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      className="project-drawer-close-icon"
+      focusable="false"
+      viewBox="0 0 24 24"
+    >
+      <path d="M18 6 6 18" />
+      <path d="m6 6 12 12" />
+    </svg>
+  )
+}
+
+function getAdminUsersPaginationLabel(usersPage: AdminUsersPageResult) {
+  if (usersPage.totalCount === 0) {
+    return 'No users'
+  }
+
+  return `Page ${usersPage.pageNumber} of ${usersPage.totalPages} - ${usersPage.totalCount} user${usersPage.totalCount === 1 ? '' : 's'}`
+}
+
+function UserStatusPill({ isActive }: { isActive: boolean }) {
+  return (
+    <span className={isActive ? 'status-pill active' : 'status-pill'}>
+      {isActive ? 'Active' : 'Inactive'}
+    </span>
+  )
+}
 
 function getActivityPolyline(points: Array<{ value: number }>) {
   const width = 640
@@ -212,15 +374,517 @@ export function AdminHomePage() {
 }
 
 export function AdminUsersPage() {
+  const { session } = useAuth()
+  const [pageNumber, setPageNumber] = useState(1)
+  const [pageSize, setPageSize] = useState(20)
+  const [search, setSearch] = useState('')
+  const [statusFilter, setStatusFilter] = useState<AdminUserStatusFilter>('all')
+  const [selectedUserId, setSelectedUserId] = useState<string | null>(null)
+  const [selectedUser, setSelectedUser] = useState<AdminUser | null>(null)
+  const [selectedUserError, setSelectedUserError] = useState('')
+  const [isLoadingSelectedUser, setIsLoadingSelectedUser] = useState(false)
+  const [pendingAction, setPendingAction] = useState<{
+    action: UserStatusAction
+    user: AdminUser
+  } | null>(null)
+  const [actionError, setActionError] = useState('')
+  const [toastMessage, setToastMessage] = useState('')
+  const [isUpdatingUser, setIsUpdatingUser] = useState(false)
+  const detailRequestVersion = useRef(0)
+  const debouncedSearch = useDebouncedValue(search)
+  const currentUserId = getSessionUserId(session)
+
+  const loadUsers = useCallback(() => (
+    getAdminUsers({
+      page: pageNumber,
+      pageSize,
+      search: debouncedSearch,
+      status: statusFilter,
+    })
+  ), [debouncedSearch, pageNumber, pageSize, statusFilter])
+
+  const {
+    data: usersPage,
+    error: loadError,
+    isLoading,
+    reload: reloadUsers,
+  } = useRequestQuery<AdminUsersPageResult>({
+    clearDataOnLoad: false,
+    getErrorMessage: toReadableAdminUsersError,
+    load: loadUsers,
+  })
+
+  useEffect(() => {
+    if (!toastMessage) {
+      return
+    }
+
+    const toastTimer = window.setTimeout(() => {
+      setToastMessage('')
+    }, 4000)
+
+    return () => window.clearTimeout(toastTimer)
+  }, [toastMessage])
+
+  function handlePageSizeChange(nextPageSize: number) {
+    setPageSize(nextPageSize)
+    setPageNumber(1)
+    closeUserDrawer()
+  }
+
+  async function selectUser(user: AdminUser) {
+    const requestVersion = detailRequestVersion.current + 1
+    detailRequestVersion.current = requestVersion
+
+    setSelectedUserId(user.userId)
+    setSelectedUser(user)
+    setSelectedUserError('')
+    setIsLoadingSelectedUser(true)
+
+    try {
+      const details = await getAdminUser(user.userId)
+
+      if (detailRequestVersion.current === requestVersion) {
+        setSelectedUser(details)
+      }
+    } catch (error) {
+      if (detailRequestVersion.current === requestVersion) {
+        setSelectedUserError(toReadableAdminUsersError(error))
+      }
+    } finally {
+      if (detailRequestVersion.current === requestVersion) {
+        setIsLoadingSelectedUser(false)
+      }
+    }
+  }
+
+  function closeUserDrawer() {
+    detailRequestVersion.current += 1
+    setSelectedUserId(null)
+    setSelectedUser(null)
+    setSelectedUserError('')
+    setIsLoadingSelectedUser(false)
+  }
+
+  async function handleConfirmAction() {
+    if (!pendingAction || isUpdatingUser) {
+      return
+    }
+
+    const { action, user } = pendingAction
+    if (action === 'deactivate' && currentUserId === user.userId) {
+      setPendingAction(null)
+      setActionError('')
+      return
+    }
+
+    setIsUpdatingUser(true)
+    setActionError('')
+
+    try {
+      if (action === 'deactivate') {
+        await deactivateAdminUser(user.userId)
+      } else {
+        await reactivateAdminUser(user.userId)
+      }
+
+      setToastMessage(action === 'deactivate' ? 'User deactivated.' : 'User reactivated.')
+      setPendingAction(null)
+      await reloadUsers()
+
+      if (selectedUserId === user.userId) {
+        try {
+          setSelectedUser(await getAdminUser(user.userId))
+        } catch (error) {
+          setSelectedUserError(toReadableAdminUsersError(error))
+        }
+      }
+    } catch (error) {
+      setActionError(toReadableAdminUsersError(error))
+    } finally {
+      setIsUpdatingUser(false)
+    }
+  }
+
+  const hasUsers = Boolean(usersPage && usersPage.totalCount > 0)
+  const hasUsersOnCurrentPage = Boolean(usersPage && usersPage.items.length > 0)
+  const isEmptyResult = Boolean(usersPage && usersPage.totalCount === 0)
+  const isEmptyPage = Boolean(usersPage && usersPage.totalCount > 0 && usersPage.items.length === 0)
+
   return (
     <section className="page-panel admin-page-panel">
       <div className="admin-page-header">
         <p className="eyebrow">Administrator</p>
         <h1>Users</h1>
         <p className="intro">
-          User administration workflows will live here.
+          Manage account access and review user status.
         </p>
       </div>
+
+      {toastMessage ? (
+        <p className="toast-notification" role="status">
+          {toastMessage}
+        </p>
+      ) : null}
+
+      <div className="admin-users-toolbar" aria-label="User search and filters">
+        <label className="admin-search-field">
+          <span>Search users</span>
+          <input
+            type="search"
+            value={search}
+            placeholder="Name, username, or email"
+            onChange={(event) => {
+              setSearch(event.target.value)
+              setPageNumber(1)
+              closeUserDrawer()
+            }}
+          />
+        </label>
+        <label className="admin-filter-field">
+          <span>Status</span>
+          <select
+            value={statusFilter}
+            onChange={(event) => {
+              setStatusFilter(event.target.value as AdminUserStatusFilter)
+              setPageNumber(1)
+              closeUserDrawer()
+            }}
+          >
+            <option value="all">All users</option>
+            <option value="active">Active</option>
+            <option value="inactive">Inactive</option>
+          </select>
+        </label>
+      </div>
+
+      {isLoading ? (
+        <LoadingState
+          title="Loading users"
+          message="Getting user accounts."
+        />
+      ) : null}
+
+      {!isLoading && loadError ? (
+        <ErrorState
+          title="Users unavailable"
+          message={loadError}
+          onRetry={() => void reloadUsers()}
+        />
+      ) : null}
+
+      {!isLoading && !loadError && isEmptyResult ? (
+        <EmptyState
+          title="No users found"
+          message="Adjust the search or status filter to broaden the results."
+        />
+      ) : null}
+
+      {!isLoading && !loadError && isEmptyPage ? (
+        <EmptyState
+          title="No users on this page"
+          message="Use pagination to return to a page with users."
+        />
+      ) : null}
+
+      {!isLoading && !loadError && usersPage && hasUsersOnCurrentPage ? (
+        <ul className="member-list admin-user-list" aria-label="Users">
+          {usersPage.items.map((user) => {
+            const actionDate = user.isActive ? user.createdAt : user.deactivatedAt
+            const actionDateLabel = user.isActive ? 'Created' : 'Deactivated'
+            const isSelf = currentUserId === user.userId
+
+            return (
+              <li
+                key={user.userId}
+                className={[
+                  'member-list-item',
+                  user.isActive ? 'is-active-member' : 'is-inactive-member',
+                  selectedUserId === user.userId ? 'member-list-item-selected' : '',
+                ].filter(Boolean).join(' ')}
+              >
+                <button
+                  type="button"
+                  className="member-summary-button admin-user-summary-link"
+                  aria-pressed={selectedUserId === user.userId}
+                  onClick={() => void selectUser(user)}
+                >
+                  <span className="member-profile">
+                    <span className="member-avatar" aria-hidden="true">
+                      {getUserInitials(user)}
+                    </span>
+                    <span className="member-profile-main">
+                      <strong className="member-name">{getUserLabel(user)}</strong>
+                      <span className="member-info-line">
+                        <span className="member-meta-item member-email">
+                          <EmailIcon />
+                          <span title={user.email || undefined}>
+                            {user.email ? getUserEmailPreview(user.email) : 'No email set'}
+                          </span>
+                        </span>
+                        <span className="member-meta-item">
+                          {user.isActive ? <CalendarIcon /> : <DeactivatedIcon />}
+                          {actionDateLabel} {formatAdminDate(actionDate)}
+                        </span>
+                      </span>
+                    </span>
+                  </span>
+                </button>
+                <div className="member-card-side">
+                  <div className="member-card-badges">
+                    <span className={`member-badge member-status-${user.isActive ? 'active' : 'inactive'}`}>
+                      <span aria-hidden="true" />
+                      {user.isActive ? 'Active' : 'Inactive'}
+                    </span>
+                  </div>
+                  <div className="member-item-actions">
+                    {user.isActive && !isSelf ? (
+                      <button
+                        type="button"
+                        className="member-action-icon-button member-action-icon-danger"
+                        aria-label={`Deactivate ${getUserLabel(user)}`}
+                        title="Deactivate user"
+                        onClick={() => {
+                          setActionError('')
+                          setPendingAction({ action: 'deactivate', user })
+                        }}
+                      >
+                        <DeactivateUserIcon />
+                      </button>
+                    ) : null}
+                    {!user.isActive ? (
+                      <button
+                        type="button"
+                        className="member-action-icon-button"
+                        aria-label={`Reactivate ${getUserLabel(user)}`}
+                        title="Reactivate user"
+                        onClick={() => {
+                          setActionError('')
+                          setPendingAction({ action: 'reactivate', user })
+                        }}
+                      >
+                        <ReactivateUserIcon />
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+              </li>
+            )
+          })}
+        </ul>
+      ) : null}
+
+      {!isLoading && !loadError && usersPage && hasUsers ? (
+        <nav className="pagination-controls" aria-label="User pagination">
+          <label className="pagination-page-size">
+            Items per page
+            <select
+              value={pageSize}
+              disabled={isLoading}
+              onChange={(event) => handlePageSizeChange(Number(event.target.value))}
+            >
+              {ADMIN_USERS_PAGE_SIZE_OPTIONS.map(option => (
+                <option key={option} value={option}>
+                  {option}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="pagination-page-controls">
+            <button
+              type="button"
+              disabled={usersPage.pageNumber <= 1 || isLoading}
+              onClick={() => setPageNumber(currentPage => Math.max(1, currentPage - 1))}
+            >
+              Previous
+            </button>
+            <span aria-live="polite">{getAdminUsersPaginationLabel(usersPage)}</span>
+            <button
+              type="button"
+              disabled={usersPage.pageNumber >= usersPage.totalPages || isLoading}
+              onClick={() => setPageNumber(currentPage => currentPage + 1)}
+            >
+              Next
+            </button>
+          </div>
+        </nav>
+      ) : null}
+
+      {selectedUserId && selectedUser ? (
+        <div
+          className="project-drawer-backdrop"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) {
+              closeUserDrawer()
+            }
+          }}
+        >
+          <aside
+            className="project-details-drawer"
+            aria-labelledby="admin-user-drawer-title"
+            aria-modal="true"
+            role="dialog"
+            tabIndex={-1}
+          >
+            <div className="project-drawer-header">
+              <div className="project-drawer-title-row member-drawer-title-row">
+                <span className="member-avatar member-drawer-avatar" aria-hidden="true">
+                  {getUserInitials(selectedUser)}
+                </span>
+                <h2 id="admin-user-drawer-title">{getUserLabel(selectedUser)}</h2>
+                <UserStatusPill isActive={selectedUser.isActive} />
+                <button
+                  type="button"
+                  className="project-drawer-close"
+                  aria-label="Close user details"
+                  onClick={closeUserDrawer}
+                >
+                  <CloseDrawerIcon />
+                </button>
+              </div>
+            </div>
+
+            <div className="project-drawer-content">
+              {isLoadingSelectedUser ? (
+                <LoadingState title="Loading user" message="Getting account details." />
+              ) : null}
+
+              {selectedUserError ? (
+                <ErrorState
+                  title="User details unavailable"
+                  message={selectedUserError}
+                  onRetry={() => void selectUser(selectedUser)}
+                />
+              ) : null}
+
+              <dl
+                className={[
+                  'project-drawer-facts',
+                  'project-drawer-card',
+                  'admin-user-drawer-facts',
+                  selectedUser.isActive ? 'admin-user-drawer-facts-active' : '',
+                ].filter(Boolean).join(' ')}
+                aria-label="User facts"
+              >
+                <div>
+                  <dt>User ID</dt>
+                  <dd>{selectedUser.userId}</dd>
+                </div>
+                <div>
+                  <dt>Email</dt>
+                  <dd>{selectedUser.email?.trim() || 'Not set'}</dd>
+                </div>
+                <div>
+                  <dt>Username</dt>
+                  <dd>{selectedUser.userName?.trim() || 'Not set'}</dd>
+                </div>
+                <div>
+                  <dt>Display name</dt>
+                  <dd>{selectedUser.displayName?.trim() || 'Not set'}</dd>
+                </div>
+                <div>
+                  <dt>Status</dt>
+                  <dd>{selectedUser.isActive ? 'Active' : 'Inactive'}</dd>
+                </div>
+                <div>
+                  <dt>Created</dt>
+                  <dd>{formatAdminDate(selectedUser.createdAt)}</dd>
+                </div>
+                {!selectedUser.isActive ? (
+                  <div>
+                    <dt>Deactivated</dt>
+                    <dd>{formatAdminDate(selectedUser.deactivatedAt)}</dd>
+                  </div>
+                ) : null}
+                <div>
+                  <dt>Last updated</dt>
+                  <dd>{formatAdminDate(selectedUser.updatedAt)}</dd>
+                </div>
+              </dl>
+
+              <div className="member-drawer-actions">
+                {selectedUser.isActive && currentUserId !== selectedUser.userId ? (
+                  <button
+                    type="button"
+                    className="danger-button"
+                    disabled={isUpdatingUser}
+                    onClick={() => {
+                      setActionError('')
+                      setPendingAction({ action: 'deactivate', user: selectedUser })
+                    }}
+                  >
+                    Deactivate user
+                  </button>
+                ) : null}
+                {!selectedUser.isActive ? (
+                  <button
+                    type="button"
+                    disabled={isUpdatingUser}
+                    onClick={() => {
+                      setActionError('')
+                      setPendingAction({ action: 'reactivate', user: selectedUser })
+                    }}
+                  >
+                    Reactivate user
+                  </button>
+                ) : null}
+              </div>
+            </div>
+          </aside>
+        </div>
+      ) : null}
+
+      {pendingAction ? (
+        <div className="modal-backdrop" role="presentation">
+          <div
+            className="profile-conflict-modal"
+            role="alertdialog"
+            aria-labelledby="admin-user-action-confirmation-title"
+            aria-describedby="admin-user-action-confirmation-message"
+          >
+            <p className="eyebrow">Confirm action</p>
+            <h2 id="admin-user-action-confirmation-title">
+              {pendingAction.action === 'deactivate' ? 'Deactivate user' : 'Reactivate user'}
+            </h2>
+            <p id="admin-user-action-confirmation-message">
+              {pendingAction.action === 'deactivate'
+                ? `Deactivate ${getUserLabel(pendingAction.user)}? They will lose access until reactivated.`
+                : `Reactivate ${getUserLabel(pendingAction.user)}? They will be able to sign in again.`}
+            </p>
+            {actionError ? (
+              <p className="profile-conflict-error" role="alert">
+                {actionError}
+              </p>
+            ) : null}
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="secondary-button"
+                disabled={isUpdatingUser}
+                onClick={() => {
+                  setPendingAction(null)
+                  setActionError('')
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className={pendingAction.action === 'deactivate' ? 'danger-button' : undefined}
+                disabled={isUpdatingUser}
+                onClick={() => void handleConfirmAction()}
+              >
+                {isUpdatingUser
+                  ? 'Updating...'
+                  : pendingAction.action === 'deactivate'
+                    ? 'Deactivate'
+                    : 'Reactivate'}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </section>
   )
 }

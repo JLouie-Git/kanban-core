@@ -204,6 +204,38 @@ function availableProjectUsersResponse(overrides: Record<string, unknown> = {}) 
   })
 }
 
+function adminUsersResponse(overrides: Record<string, unknown> = {}) {
+  return jsonResponse({
+    items: [
+      {
+        userId: 'ada-user',
+        email: 'ada@example.com',
+        userName: 'ada',
+        displayName: 'Ada Lovelace',
+        createdAt: '2026-01-01T00:00:00Z',
+        updatedAt: '2026-05-01T00:00:00Z',
+        deactivatedAt: null,
+        isActive: true,
+      },
+      {
+        userId: 'alan-user',
+        email: 'alan@example.com',
+        userName: 'alan',
+        displayName: 'Alan Turing',
+        createdAt: '2026-01-02T00:00:00Z',
+        updatedAt: '2026-05-02T00:00:00Z',
+        deactivatedAt: '2026-05-02T00:00:00Z',
+        isActive: false,
+      },
+    ],
+    page: 1,
+    pageSize: 20,
+    totalCount: 2,
+    totalPages: 1,
+    ...overrides,
+  })
+}
+
 function mockUnauthenticatedRefresh() {
   vi.stubGlobal(
     'fetch',
@@ -333,6 +365,7 @@ describe('KanbanCore routing', () => {
         }),
       )
       .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(adminUsersResponse())
     vi.stubGlobal('fetch', fetcher)
 
     const { container } = renderRoute('/administration/users')
@@ -352,6 +385,214 @@ describe('KanbanCore routing', () => {
     expect(within(primaryNav).getByRole('link', { name: /^projects$/i })).toHaveAttribute(
       'href',
       '/projects',
+    )
+  })
+
+  it('/administration/users lists, searches, and filters users', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: jwtWithClaims({ role: 'Admin' }),
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(adminUsersResponse())
+      .mockResolvedValueOnce(adminUsersResponse({
+        items: [
+          {
+            userId: 'alan-user',
+            email: 'alan@example.com',
+            userName: 'alan',
+            displayName: 'Alan Turing',
+            createdAt: '2026-01-02T00:00:00Z',
+            updatedAt: '2026-05-02T00:00:00Z',
+            deactivatedAt: '2026-05-02T00:00:00Z',
+            isActive: false,
+          },
+        ],
+        totalCount: 1,
+      }))
+      .mockResolvedValueOnce(adminUsersResponse({
+        items: [],
+        totalCount: 0,
+        totalPages: 1,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/administration/users')
+
+    expect(await screen.findByText(/ada lovelace/i)).toBeInTheDocument()
+    expect(screen.getByText(/alan turing/i)).toBeInTheDocument()
+    expect(screen.getAllByText(/^active$/i).length).toBeGreaterThan(0)
+    expect(screen.getAllByText(/^inactive$/i).length).toBeGreaterThan(0)
+
+    fireEvent.change(screen.getByRole('searchbox', { name: /search users/i }), {
+      target: { value: 'alan' },
+    })
+
+    expect(await screen.findByText(/alan turing/i)).toBeInTheDocument()
+    await waitFor(() => {
+      expect(fetcher).toHaveBeenCalledWith(
+        'https://localhost:7195/admin/users?page=1&pageSize=20&status=all&search=alan',
+        expect.objectContaining({ method: 'GET' }),
+      )
+    })
+
+    fireEvent.change(screen.getByLabelText(/^status$/i), {
+      target: { value: 'inactive' },
+    })
+
+    expect(await screen.findByText(/no users found/i)).toBeInTheDocument()
+    await waitFor(() => {
+      expect(fetcher).toHaveBeenCalledWith(
+        'https://localhost:7195/admin/users?page=1&pageSize=20&status=inactive&search=alan',
+        expect.objectContaining({ method: 'GET' }),
+      )
+    })
+  })
+
+  it('/administration/users requires confirmation and refreshes after status changes', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: jwtWithClaims({ role: 'Admin' }),
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(adminUsersResponse())
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(adminUsersResponse({
+        items: [
+          {
+            userId: 'ada-user',
+            email: 'ada@example.com',
+            userName: 'ada',
+            displayName: 'Ada Lovelace',
+            createdAt: '2026-01-01T00:00:00Z',
+            updatedAt: '2026-05-01T00:00:00Z',
+            deactivatedAt: '2026-05-01T00:00:00Z',
+            isActive: false,
+          },
+        ],
+        totalCount: 1,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/administration/users')
+
+    expect(await screen.findByText(/ada lovelace/i)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /deactivate ada lovelace/i }))
+
+    const dialog = screen.getByRole('alertdialog', { name: /deactivate user/i })
+    expect(within(dialog).getByText(/lose access until reactivated/i)).toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole('button', { name: /^deactivate$/i }))
+
+    expect(await screen.findByText(/user deactivated/i)).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: /reactivate ada lovelace/i })).toBeInTheDocument()
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/admin/users/ada-user',
+      expect.objectContaining({ method: 'DELETE' }),
+    )
+  })
+
+  it('/administration/users does not show deactivate actions for the current admin', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: jwtWithClaims({ role: 'Admin', sub: 'ada-user' }),
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(adminUsersResponse())
+      .mockResolvedValueOnce(jsonResponse({
+        userId: 'ada-user',
+        email: 'ada@example.com',
+        userName: 'ada',
+        displayName: 'Ada Lovelace',
+        createdAt: '2026-01-01T00:00:00Z',
+        updatedAt: '2026-05-01T00:00:00Z',
+        deactivatedAt: null,
+        isActive: true,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/administration/users')
+
+    expect(await screen.findByText(/ada lovelace/i)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /deactivate ada lovelace/i }))
+      .not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /reactivate alan turing/i }))
+      .toBeInTheDocument()
+
+    const usersList = screen.getByRole('list', { name: /^users$/i })
+    fireEvent.click(within(usersList).getAllByRole('button', { name: /ada lovelace/i })[0])
+
+    const drawer = await screen.findByRole('dialog', { name: /ada lovelace/i })
+    expect(within(drawer).queryByRole('button', { name: /deactivate user/i }))
+      .not.toBeInTheDocument()
+  })
+
+  it('/administration/users opens user details in a drawer and reactivates after confirmation', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: jwtWithClaims({ role: 'Admin' }),
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(adminUsersResponse())
+      .mockResolvedValueOnce(jsonResponse({
+        userId: 'alan-user',
+        email: 'alan@example.com',
+        userName: 'alan',
+        displayName: 'Alan Turing',
+        createdAt: '2026-01-02T00:00:00Z',
+        updatedAt: '2026-05-02T00:00:00Z',
+        deactivatedAt: '2026-05-02T00:00:00Z',
+        isActive: false,
+      }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(adminUsersResponse())
+      .mockResolvedValueOnce(jsonResponse({
+        userId: 'alan-user',
+        email: 'alan@example.com',
+        userName: 'alan',
+        displayName: 'Alan Turing',
+        createdAt: '2026-01-02T00:00:00Z',
+        updatedAt: '2026-05-03T00:00:00Z',
+        deactivatedAt: null,
+        isActive: true,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/administration/users')
+
+    expect(await screen.findByText(/alan turing/i)).toBeInTheDocument()
+    const usersList = screen.getByRole('list', { name: /^users$/i })
+    fireEvent.click(within(usersList).getAllByRole('button', { name: /alan turing/i })[0])
+
+    const drawer = await screen.findByRole('dialog', { name: /alan turing/i })
+    expect(within(drawer).getByText(/alan@example.com/i)).toBeInTheDocument()
+    expect(within(drawer).getByText(/alan-user/i)).toBeInTheDocument()
+    expect(within(drawer).getAllByText(/^inactive$/i).length).toBeGreaterThan(0)
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/admin/users/alan-user',
+      expect.objectContaining({ method: 'GET' }),
+    )
+
+    fireEvent.click(within(drawer).getByRole('button', { name: /reactivate user/i }))
+    const dialog = screen.getByRole('alertdialog', { name: /reactivate user/i })
+    fireEvent.click(within(dialog).getByRole('button', { name: /^reactivate$/i }))
+
+    expect(await screen.findByText(/user reactivated/i)).toBeInTheDocument()
+    expect(within(drawer).getAllByText(/^active$/i).length).toBeGreaterThan(0)
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/admin/users/alan-user/reactivate',
+      expect.objectContaining({ method: 'PATCH' }),
     )
   })
 
