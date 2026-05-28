@@ -32,7 +32,7 @@ export function AppRoutes() {
         <Route path="/projects/:projectId/edit" element={<ProjectEditPage />} />
         <Route path="/projects/:projectId/members" element={<ProjectMembersPage />} />
         <Route path="/projects/:projectId" element={<ProjectDetailsPage />} />
-        <Route path="/admin" element={<AdminLayout />}>
+        <Route path="/administration" element={<AdminLayout />}>
           <Route index element={<AdminHomePage />} />
           <Route path="users" element={<AdminUsersPage />} />
           <Route path="projects" element={<AdminProjectsPage />} />

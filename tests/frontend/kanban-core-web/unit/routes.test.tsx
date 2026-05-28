@@ -335,7 +335,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(profileResponse())
     vi.stubGlobal('fetch', fetcher)
 
-    const { container } = renderRoute('/admin/users')
+    const { container } = renderRoute('/administration/users')
 
     expect(
       await screen.findByRole('heading', { name: /^users$/i }),
@@ -347,7 +347,7 @@ describe('KanbanCore routing', () => {
     const primaryNav = screen.getByRole('navigation', { name: /primary navigation/i })
     expect(screen.getByRole('link', { name: /^admin$/i })).toHaveAttribute(
       'href',
-      '/admin',
+      '/administration',
     )
     expect(within(primaryNav).getByRole('link', { name: /^projects$/i })).toHaveAttribute(
       'href',
@@ -367,7 +367,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(projectsResponse())
     vi.stubGlobal('fetch', fetcher)
 
-    renderRouteWithPathProbe('/admin/projects')
+    renderRouteWithPathProbe('/administration/projects')
 
     expect(await screen.findByRole('button', { name: /launch roadmap/i }))
       .toBeInTheDocument()
@@ -378,7 +378,7 @@ describe('KanbanCore routing', () => {
   })
 
   it('unauthenticated users are redirected from admin pages to login', async () => {
-    renderRoute('/admin')
+    renderRoute('/administration')
 
     expect(
       await screen.findByRole('heading', { name: /sign in to kanbancore/i }),
@@ -403,7 +403,7 @@ describe('KanbanCore routing', () => {
       .toBeInTheDocument()
     expect(screen.getByRole('link', { name: /^admin$/i })).toHaveAttribute(
       'href',
-      '/admin',
+      '/administration',
     )
   })
 
