@@ -1,6 +1,7 @@
-﻿using KanbanCore.Application.Common.Pagination;
+using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Admin.Users.Deactivate;
 using KanbanCore.Application.Features.Admin.Users.GetAll;
+using KanbanCore.Application.Features.Admin.Users.GetDetails;
 using KanbanCore.Application.Features.Admin.Users.Reactivate;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -14,11 +15,21 @@ namespace KanbanCore.Api.Controllers
     {
         [HttpGet]
         public async Task<ActionResult<PagedResponse<UserDetailsDto>>> GetAll(
-            [FromQuery] PaginationRequest paginationRequest,
+            [FromQuery] GetAllUsersRequest request,
             [FromServices] GetAllUsersHandler handler,
             CancellationToken ct)
         {
-            var result = await handler.HandleAsync(paginationRequest, ct);
+            var result = await handler.HandleAsync(request, ct);
+            return Ok(result);
+        }
+
+        [HttpGet("{userId}")]
+        public async Task<ActionResult<UserDetailsDto>> GetDetails(
+            string userId,
+            [FromServices] GetUserDetailsHandler handler,
+            CancellationToken ct)
+        {
+            var result = await handler.HandleAsync(userId, ct);
             return Ok(result);
         }
 

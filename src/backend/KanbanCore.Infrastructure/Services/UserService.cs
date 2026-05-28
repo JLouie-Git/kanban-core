@@ -209,14 +209,37 @@ namespace KanbanCore.Infrastructure.Services
         }
 
         public async Task<PagedResponse<UserDetailsDto>> GetAllUsersAsync(
-            string requestedBy,
+            string? search,
+            bool? isActive,
             int page,
             int pageSize,
             CancellationToken ct)
         {
+            search = search?.Trim();
+
             var query = _appDbContext.Users
-                .AsNoTracking()
-                .Where(u => u.Id != requestedBy);
+                .AsNoTracking();
+
+            if (isActive.HasValue)
+            {
+                query = query.Where(u => u.IsActive == isActive.Value);
+            }
+
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                var terms = search
+                    .Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+                foreach (var term in terms)
+                {
+                    var normalizedTerm = term.ToLowerInvariant();
+
+                    query = query.Where(u =>
+                        (u.UserName != null && u.UserName.ToLower().Contains(normalizedTerm)) ||
+                        (u.Email != null && u.Email.ToLower().Contains(normalizedTerm)) ||
+                        (u.DisplayName != null && u.DisplayName.ToLower().Contains(normalizedTerm)));
+                }
+            }
 
             var totalCount = await query.CountAsync(ct);
             var totalPages = (int)Math.Ceiling((double)totalCount / pageSize);
@@ -232,6 +255,7 @@ namespace KanbanCore.Infrastructure.Services
                     DisplayName: u.DisplayName,
                     CreatedAt: u.CreatedAt,
                     UpdatedAt: u.UpdatedAt,
+                    DeactivatedAt: u.DeactivatedAt,
                     IsActive: u.IsActive
                 ))
                 .ToListAsync(ct);
@@ -243,6 +267,26 @@ namespace KanbanCore.Infrastructure.Services
                 totalCount,
                 totalPages
             );
+        }
+
+        public async Task<UserDetailsDto> GetUserDetailsAsync(string userId, CancellationToken ct)
+        {
+            var user = await _appDbContext.Users
+                .AsNoTracking()
+                .Where(u => u.Id == userId)
+                .Select(u => new UserDetailsDto(
+                    UserId: u.Id,
+                    Email: u.Email,
+                    UserName: u.UserName,
+                    DisplayName: u.DisplayName,
+                    CreatedAt: u.CreatedAt,
+                    UpdatedAt: u.UpdatedAt,
+                    DeactivatedAt: u.DeactivatedAt,
+                    IsActive: u.IsActive
+                ))
+                .FirstOrDefaultAsync(ct);
+
+            return user ?? throw new NotFoundException("User not found.");
         }
 
         public async Task DeactivateUserAsync(string userId, CancellationToken ct)

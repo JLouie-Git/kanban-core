@@ -7,6 +7,7 @@
         string? DisplayName,
         DateTime CreatedAt,
         DateTime UpdatedAt,
+        DateTime? DeactivatedAt,
         bool IsActive
     );
 }

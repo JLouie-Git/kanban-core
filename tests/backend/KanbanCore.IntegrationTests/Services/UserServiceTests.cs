@@ -112,7 +112,7 @@ namespace KanbanCore.IntegrationTests.Services
         }
 
         [Fact]
-        public async Task GetAllUsersAsync_ShouldExcludeRequestor_AndReturnPagedUsers()
+        public async Task GetAllUsersAsync_ShouldReturnPagedUsers()
         {
             await using (var appDb = CreateAppDbContext())
             {
@@ -128,17 +128,18 @@ namespace KanbanCore.IntegrationTests.Services
                 var service = new UserService(verifyKanbanDb, verifyAppDb);
 
                 var result = await service.GetAllUsersAsync(
-                    "admin-user",
+                    null,
+                    null,
                     1,
                     2,
                     CancellationToken.None);
 
                 result.Page.Should().Be(1);
                 result.PageSize.Should().Be(2);
-                result.TotalCount.Should().Be(3);
+                result.TotalCount.Should().Be(4);
                 result.TotalPages.Should().Be(2);
-                result.Items.Select(x => x.UserId).Should().Equal("user-a", "user-b");
-                result.Items.Select(x => x.IsActive).Should().Equal(false, true);
+                result.Items.Select(x => x.UserId).Should().Equal("admin-user", "user-a");
+                result.Items.Select(x => x.IsActive).Should().Equal(true, false);
             }
         }
 

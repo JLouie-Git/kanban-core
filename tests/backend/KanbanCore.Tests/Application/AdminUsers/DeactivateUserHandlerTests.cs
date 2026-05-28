@@ -123,7 +123,7 @@ namespace KanbanCore.Tests.Application.AdminUsers
             var act = () => _handler.HandleAsync(AdminUserId, CancellationToken.None);
 
             await act.Should().ThrowAsync<InvalidOperationException>()
-                .WithMessage("Cannot deactivate self,*");
+                .WithMessage("Cannot deactivate self.");
 
             _userService.Verify(x => x.IsAdminAsync(AdminUserId, It.IsAny<CancellationToken>()), Times.Once);
             _userService.Verify(x => x.DeactivateUserAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);

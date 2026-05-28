@@ -27,10 +27,13 @@ namespace KanbanCore.Application.Common.Abstractions
         Task<int> CountActiveAdminsAsync(CancellationToken ct);
 
         Task<PagedResponse<UserDetailsDto>> GetAllUsersAsync(
-            string requestedBy,
+            string? search,
+            bool? isActive,
             int page,
             int pageSize,
             CancellationToken ct);
+
+        Task<UserDetailsDto> GetUserDetailsAsync(string userId, CancellationToken ct);
 
         Task DeactivateUserAsync(string userId, CancellationToken ct);
 

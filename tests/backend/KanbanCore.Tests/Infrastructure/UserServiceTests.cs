@@ -66,7 +66,7 @@ namespace KanbanCore.Tests.Infrastructure
         }
 
         [Fact]
-        public async Task GetAllUsersAsync_ShouldExcludeRequestor_AndReturnPagedUsers()
+        public async Task GetAllUsersAsync_ShouldReturnPagedUsers()
         {
             var appOptions = NewAppOptions();
             var kanbanOptions = NewKanbanOptions();
@@ -83,14 +83,38 @@ namespace KanbanCore.Tests.Infrastructure
 
             var service = new UserService(kanbanDb, appDb);
 
-            var result = await service.GetAllUsersAsync("admin-user", 1, 2, CancellationToken.None);
+            var result = await service.GetAllUsersAsync(null, null, 1, 2, CancellationToken.None);
 
             result.Page.Should().Be(1);
             result.PageSize.Should().Be(2);
-            result.TotalCount.Should().Be(3);
+            result.TotalCount.Should().Be(4);
             result.TotalPages.Should().Be(2);
-            result.Items.Select(x => x.UserId).Should().Equal("user-a", "user-b");
-            result.Items.Select(x => x.IsActive).Should().Equal(false, true);
+            result.Items.Select(x => x.UserId).Should().Equal("admin-user", "user-a");
+            result.Items.Select(x => x.IsActive).Should().Equal(true, false);
+        }
+
+        [Fact]
+        public async Task GetAllUsersAsync_ShouldSearchAndFilterByStatus()
+        {
+            var appOptions = NewAppOptions();
+            var kanbanOptions = NewKanbanOptions();
+
+            await using var appDb = new AppDbContext(appOptions);
+            await using var kanbanDb = new KanbanDbContext(kanbanOptions);
+
+            appDb.Users.AddRange(
+                CreateUser("admin-user", "admin@test.com", "admin", "Admin User"),
+                CreateUser("user-b", "bravo@test.com", "bravo", "Bravo User"),
+                CreateUser("user-a", "alpha@test.com", "alpha", "Alpha User", isActive: false),
+                CreateUser("user-c", "charlie@test.com", "charlie", "Charlie User"));
+            await appDb.SaveChangesAsync();
+
+            var service = new UserService(kanbanDb, appDb);
+
+            var result = await service.GetAllUsersAsync("alpha", false, 1, 10, CancellationToken.None);
+
+            result.TotalCount.Should().Be(1);
+            result.Items.Single().UserId.Should().Be("user-a");
         }
 
         [Fact]
