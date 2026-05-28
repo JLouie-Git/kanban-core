@@ -109,7 +109,8 @@
 .theme-toggle:focus-visible,
 .nav-links a:focus-visible,
 .admin-nav a:focus-visible,
-.admin-quick-links a:focus-visible,
+.admin-control-toggle:focus-visible,
+.admin-chart-range button:focus-visible,
 .button-link:focus-visible,
 .primary-action-button:focus-visible,
 .project-side-action:focus-visible,
@@ -173,6 +174,14 @@
   box-shadow: 0 14px 34px var(--shadow);
 }
 
+.admin-control-toggle {
+  display: contents;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: transparent;
+}
+
 .admin-control-heading {
   display: flex;
   min-width: 0;
@@ -223,6 +232,25 @@
   white-space: nowrap;
 }
 
+.admin-control-chevron {
+  display: none;
+  width: 30px;
+  height: 30px;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+}
+
+.admin-control-chevron svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2;
+}
+
 .admin-nav {
   display: flex;
   flex-wrap: wrap;
@@ -230,8 +258,7 @@
   justify-content: flex-start;
 }
 
-.admin-nav a,
-.admin-quick-links a {
+.admin-nav a {
   display: flex;
   min-height: 34px;
   align-items: center;
@@ -247,8 +274,7 @@
 }
 
 .admin-nav a:hover,
-.admin-nav a.active,
-.admin-quick-links a:hover {
+.admin-nav a.active {
   border-color: var(--accent);
   color: var(--heading);
   background: var(--panel-bg-soft);
@@ -269,14 +295,212 @@
   max-width: 760px;
 }
 
-.admin-quick-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
+.admin-placeholder-note {
+  width: fit-content;
+  margin: -12px 0 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-muted);
+  background: var(--panel-bg-soft);
+  font-size: 0.88rem;
+  font-weight: 700;
 }
 
-.admin-quick-links a {
-  padding: 0 14px;
+.admin-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.admin-stat-card,
+.admin-chart-panel,
+.admin-dashboard-card {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-bg-soft);
+}
+
+.admin-stat-card {
+  display: grid;
+  gap: 6px;
+  padding: 16px;
+}
+
+.admin-stat-card span {
+  color: var(--text-muted);
+  font-size: 0.82rem;
+  font-weight: 800;
+}
+
+.admin-stat-card strong {
+  color: var(--heading);
+  font-size: 1.85rem;
+  line-height: 1;
+}
+
+.admin-stat-card p {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.88rem;
+}
+
+.admin-chart-panel {
+  display: grid;
+  gap: 16px;
+  padding: 18px;
+}
+
+.admin-chart-header {
+  display: flex;
+  min-width: 0;
+  gap: 12px;
+  align-items: start;
+  justify-content: space-between;
+}
+
+.admin-chart-panel h2,
+.admin-dashboard-card h2 {
+  margin: 0;
+  color: var(--heading);
+  font-size: 1.1rem;
+}
+
+.admin-chart-range {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: flex-end;
+}
+
+.admin-chart-range button {
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-muted);
+  background: transparent;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.admin-chart-range button:hover,
+.admin-chart-range button.is-active {
+  border-color: var(--accent);
+  color: var(--heading);
+  background: var(--panel-bg);
+}
+
+.admin-chart {
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.admin-chart svg {
+  display: block;
+  width: 100%;
+  min-width: 520px;
+  height: auto;
+}
+
+.admin-chart line {
+  stroke: var(--border-strong);
+  stroke-width: 1;
+}
+
+.admin-chart polyline {
+  fill: none;
+  stroke: var(--accent);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 4;
+}
+
+.admin-chart circle {
+  fill: var(--panel-bg);
+  stroke: var(--accent);
+  stroke-width: 3;
+}
+
+.admin-chart text {
+  fill: var(--text-muted);
+  font-size: 0.78rem;
+  font-weight: 800;
+  text-anchor: middle;
+}
+
+.admin-secondary-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+
+.admin-dashboard-card {
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+}
+
+.admin-table-wrap {
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.admin-table {
+  width: 100%;
+  min-width: 420px;
+  border-collapse: collapse;
+}
+
+.admin-table th,
+.admin-table td {
+  padding: 10px 8px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+}
+
+.admin-table th {
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
+.admin-table td {
+  color: var(--text);
+  font-size: 0.88rem;
+}
+
+.admin-activity-list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.admin-activity-list li {
+  display: grid;
+  gap: 4px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.admin-activity-list li:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.admin-activity-list strong {
+  color: var(--heading);
+  font-size: 0.9rem;
+}
+
+.admin-activity-list span {
+  color: var(--text-muted);
+  font-size: 0.82rem;
 }
 
 .nav-links {
@@ -2425,13 +2649,26 @@ h1 {
   }
 
   .admin-control-bar {
-    top: 68px;
+    top: 104px;
     display: grid;
     gap: 10px;
   }
 
   .admin-nav {
     justify-content: stretch;
+  }
+
+  .admin-stat-grid,
+  .admin-secondary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .admin-chart-header {
+    display: grid;
+  }
+
+  .admin-chart-range {
+    justify-content: flex-start;
   }
 
   .profile-summary {
@@ -2596,8 +2833,64 @@ h1 {
 }
 
 @media (max-width: 560px) {
-  .admin-nav,
-  .admin-quick-links {
+  .admin-layout {
+    margin-top: -18px;
+  }
+
+  .admin-stat-grid,
+  .admin-secondary-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-control-bar {
+    top: 104px;
+    padding: 8px 10px;
+  }
+
+  .admin-control-toggle {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    justify-content: space-between;
+    cursor: pointer;
+  }
+
+  .admin-control-heading {
+    gap: 8px;
+  }
+
+  .admin-control-icon {
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+  }
+
+  .admin-control-icon svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .admin-control-text span {
+    font-size: 0.68rem;
+  }
+
+  .admin-control-text strong {
+    font-size: 0.92rem;
+  }
+
+  .admin-control-chevron {
+    display: inline-flex;
+  }
+
+  .is-admin-control-open .admin-control-chevron {
+    transform: rotate(180deg);
+  }
+
+  .admin-nav {
+    display: none;
+  }
+
+  .is-admin-control-open .admin-nav {
     display: grid;
     grid-template-columns: 1fr;
   }
