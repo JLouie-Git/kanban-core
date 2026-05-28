@@ -154,49 +154,86 @@
 
 .admin-layout {
   display: grid;
-  grid-template-columns: 236px minmax(0, 1fr);
-  gap: 18px;
-  align-items: start;
+  gap: 14px;
 }
 
-.admin-sidebar {
+.admin-control-bar {
   position: sticky;
-  top: 88px;
-  display: grid;
-  gap: 18px;
-  padding: 18px;
+  top: 78px;
+  z-index: 12;
+  display: flex;
+  min-width: 0;
+  gap: 14px;
+  align-items: center;
+  justify-content: flex-start;
+  padding: 12px 14px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--panel-bg);
-  box-shadow: 0 20px 50px var(--shadow);
+  box-shadow: 0 14px 34px var(--shadow);
 }
 
-.admin-sidebar-heading {
-  display: grid;
-  gap: 4px;
+.admin-control-heading {
+  display: flex;
+  min-width: 0;
+  gap: 10px;
+  align-items: center;
+  padding-right: 4px;
 }
 
-.admin-sidebar-heading span {
+.admin-control-icon {
+  display: inline-flex;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
   color: var(--accent);
-  font-size: 0.78rem;
+  background: var(--panel-bg-soft);
+}
+
+.admin-control-icon svg {
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+}
+
+.admin-control-text {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.admin-control-text span {
+  color: var(--accent);
+  font-size: 0.72rem;
   font-weight: 800;
   text-transform: uppercase;
 }
 
-.admin-sidebar-heading strong {
+.admin-control-text strong {
   color: var(--heading);
-  font-size: 1.08rem;
+  font-size: 1rem;
+  white-space: nowrap;
 }
 
 .admin-nav {
-  display: grid;
+  display: flex;
+  flex-wrap: wrap;
   gap: 8px;
+  justify-content: flex-start;
 }
 
 .admin-nav a,
 .admin-quick-links a {
   display: flex;
-  min-height: 38px;
+  min-height: 34px;
   align-items: center;
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -206,7 +243,7 @@
 }
 
 .admin-nav a {
-  padding: 0 12px;
+  padding: 0 11px;
 }
 
 .admin-nav a:hover,
@@ -2387,12 +2424,14 @@ h1 {
     grid-template-columns: 1fr;
   }
 
-  .admin-sidebar {
-    position: static;
+  .admin-control-bar {
+    top: 68px;
+    display: grid;
+    gap: 10px;
   }
 
   .admin-nav {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    justify-content: stretch;
   }
 
   .profile-summary {
