@@ -18,7 +18,7 @@
 mono_crash.*
 
 # AI instruction files
-.[Aa][Ii]/
+[Aa][Gg][Ee][Nn][Tt][Ss].md
 
 # Build results
 [Dd]ebug/
