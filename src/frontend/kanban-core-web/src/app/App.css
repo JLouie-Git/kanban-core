@@ -85,6 +85,74 @@
   white-space: nowrap;
 }
 
+.app-navigation {
+  min-width: 0;
+}
+
+.app-navigation-select {
+  width: 100%;
+  min-height: 42px;
+  padding: 0 38px 0 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  color: var(--heading);
+  background: var(--panel-bg);
+  font-weight: 900;
+  cursor: pointer;
+}
+
+.app-account-menu-wrap {
+  position: relative;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.app-account-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 20;
+  display: grid;
+  width: min(260px, calc(100vw - 24px));
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-bg);
+  box-shadow: 0 18px 46px var(--shadow);
+}
+
+.app-account-menu a,
+.app-account-menu button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  min-height: 40px;
+  gap: 10px;
+  align-items: center;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--text);
+  background: transparent;
+  font: inherit;
+  font-weight: 800;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.app-account-menu a:hover,
+.app-account-menu button:hover {
+  border-color: var(--border-strong);
+  color: var(--heading);
+  background: var(--panel-bg-soft);
+}
+
+.app-public-theme-toggle {
+  justify-self: end;
+  margin-left: auto;
+}
+
 .icon-button {
   display: inline-flex;
   width: 42px;
@@ -107,6 +175,10 @@
 
 .icon-button:focus-visible,
 .theme-toggle:focus-visible,
+.account-menu-toggle:focus-visible,
+.app-navigation-select:focus-visible,
+.app-account-menu a:focus-visible,
+.app-account-menu button:focus-visible,
 .nav-links a:focus-visible,
 .admin-nav a:focus-visible,
 .admin-control-toggle:focus-visible,
@@ -2879,16 +2951,8 @@ h1 {
     justify-items: start;
   }
 
-  .app-actions {
-    align-items: flex-start;
-  }
-
-  .app-actions-main {
-    flex-wrap: wrap;
-  }
-
   .app-strip-brand {
-    width: 100%;
+    gap: 8px;
   }
 
   .app-strip-brand strong {
@@ -3037,6 +3101,19 @@ h1 {
 }
 
 @media (max-width: 560px) {
+  .app-actions {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 0;
+    min-height: 0;
+    margin-bottom: 0;
+    padding: 0;
+  }
+
+  .app-actions::after {
+    display: none;
+  }
+
   .authenticated-layout,
   .layout-content {
     width: 100%;
@@ -3045,7 +3122,7 @@ h1 {
 
   .admin-layout {
     width: 100%;
-    margin-top: -18px;
+    margin-top: 0;
     justify-items: stretch;
   }
 
@@ -3059,7 +3136,7 @@ h1 {
   }
 
   .admin-control-bar {
-    top: 104px;
+    top: 82px;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     width: 100vw;
@@ -3071,6 +3148,83 @@ h1 {
     border-right: 0;
     border-left: 0;
     border-radius: 0;
+  }
+
+  .mobile-github-topbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 10px;
+    min-width: 0;
+    align-items: center;
+    padding: 8px 8px 6px;
+  }
+
+  .mobile-github-topbar .icon-button {
+    width: 30px;
+    height: 30px;
+    border-radius: 6px;
+  }
+
+  .mobile-github-topbar .app-strip-brand {
+    min-width: 0;
+    overflow: hidden;
+    padding-right: 0;
+  }
+
+  .mobile-github-topbar .app-strip-brand span {
+    font-size: 0.78rem;
+  }
+
+  .mobile-github-topbar .app-strip-brand strong {
+    min-width: 0;
+    max-width: 96px;
+    font-size: 1.05rem;
+  }
+
+  .mobile-top-actions {
+    display: flex;
+    flex: 0 0 auto;
+    gap: 6px;
+    align-items: center;
+    justify-content: flex-end;
+  }
+
+  .mobile-github-tabs {
+    display: flex;
+    min-width: 0;
+    gap: 16px;
+    overflow-x: auto;
+    padding: 0 10px;
+    border-top: 1px solid var(--border);
+  }
+
+  .mobile-github-tabs a,
+  .mobile-github-tabs span {
+    position: relative;
+    display: inline-flex;
+    min-height: 36px;
+    flex: 0 0 auto;
+    align-items: center;
+    color: var(--text-muted);
+    font-size: 0.72rem;
+    font-weight: 900;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+
+  .mobile-github-tabs a.active {
+    color: var(--heading);
+  }
+
+  .mobile-github-tabs a.active::after {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    height: 2px;
+    border-radius: 999px;
+    background: #ff8a3d;
+    content: '';
   }
 
   .admin-control-toggle {
