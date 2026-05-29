@@ -44,7 +44,8 @@ namespace KanbanCore.Tests.Infrastructure
             string email,
             string username,
             string displayName,
-            bool isActive = true)
+            bool isActive = true,
+            DateTime? updatedAt = null)
         {
             var user = new ApplicationUser
             {
@@ -62,6 +63,13 @@ namespace KanbanCore.Tests.Infrastructure
                 user.Deactivate();
             }
 
+            if (updatedAt.HasValue)
+            {
+                typeof(ApplicationUser)
+                    .GetProperty(nameof(ApplicationUser.UpdatedAt))!
+                    .SetValue(user, updatedAt.Value);
+            }
+
             return user;
         }
 
@@ -73,12 +81,13 @@ namespace KanbanCore.Tests.Infrastructure
 
             await using var appDb = new AppDbContext(appOptions);
             await using var kanbanDb = new KanbanDbContext(kanbanOptions);
+            var now = DateTime.UtcNow;
 
             appDb.Users.AddRange(
-                CreateUser("admin-user", "admin@test.com", "admin", "Admin User"),
-                CreateUser("user-b", "bravo@test.com", "bravo", "Bravo User"),
-                CreateUser("user-a", "alpha@test.com", "alpha", "Alpha User", isActive: false),
-                CreateUser("user-c", "charlie@test.com", "charlie", "Charlie User"));
+                CreateUser("admin-user", "admin@test.com", "admin", "Admin User", updatedAt: now.AddMinutes(-10)),
+                CreateUser("user-b", "bravo@test.com", "bravo", "Bravo User", updatedAt: now.AddMinutes(-5)),
+                CreateUser("user-a", "alpha@test.com", "alpha", "Alpha User", isActive: false, updatedAt: now),
+                CreateUser("user-c", "charlie@test.com", "charlie", "Charlie User", updatedAt: now.AddMinutes(-5)));
             await appDb.SaveChangesAsync();
 
             var service = new UserService(kanbanDb, appDb);
@@ -89,8 +98,8 @@ namespace KanbanCore.Tests.Infrastructure
             result.PageSize.Should().Be(2);
             result.TotalCount.Should().Be(4);
             result.TotalPages.Should().Be(2);
-            result.Items.Select(x => x.UserId).Should().Equal("admin-user", "user-a");
-            result.Items.Select(x => x.IsActive).Should().Equal(true, false);
+            result.Items.Select(x => x.UserId).Should().Equal("user-b", "user-c");
+            result.Items.Select(x => x.IsActive).Should().Equal(true, true);
         }
 
         [Fact]

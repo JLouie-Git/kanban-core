@@ -245,7 +245,9 @@ namespace KanbanCore.Infrastructure.Services
             var totalPages = (int)Math.Ceiling((double)totalCount / pageSize);
 
             var items = await query
-                .OrderBy(u => u.Email ?? u.UserName)
+                .OrderByDescending(u => u.IsActive)
+                .ThenByDescending(u => u.UpdatedAt)
+                .ThenBy(u => u.Id)
                 .Skip((page - 1) * pageSize)
                 .Take(pageSize)
                 .Select(u => new UserDetailsDto(
