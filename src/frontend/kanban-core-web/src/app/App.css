@@ -3037,8 +3037,16 @@ h1 {
 }
 
 @media (max-width: 560px) {
+  .authenticated-layout,
+  .layout-content {
+    width: 100%;
+    max-width: none;
+  }
+
   .admin-layout {
+    width: 100%;
     margin-top: -18px;
+    justify-items: stretch;
   }
 
   .admin-stat-grid,
@@ -3052,19 +3060,37 @@ h1 {
 
   .admin-control-bar {
     top: 104px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    width: 100vw;
+    max-width: none;
+    box-sizing: border-box;
+    margin-inline: calc(50% - 50vw);
     padding: 8px 10px;
+    justify-self: stretch;
+    border-right: 0;
+    border-left: 0;
+    border-radius: 0;
   }
 
   .admin-control-toggle {
-    display: flex;
+    display: flex !important;
+    width: 100%;
     min-width: 0;
     align-items: center;
     justify-content: space-between;
+    justify-self: stretch;
     cursor: pointer;
   }
 
   .admin-control-heading {
-    gap: 8px;
+    gap: 14px;
+  }
+
+  .admin-control-toggle .admin-control-heading {
+    flex: 1;
+    justify-content: center;
+    padding-left: 30px;
   }
 
   .admin-control-icon {
@@ -3101,6 +3127,15 @@ h1 {
   .is-admin-control-open .admin-nav {
     display: grid;
     grid-template-columns: 1fr;
+    width: 100%;
+    justify-self: stretch;
+  }
+
+  .admin-nav a {
+    width: 100%;
+    box-sizing: border-box;
+    justify-content: center;
+    text-align: center;
   }
 
   .project-side-actions {
