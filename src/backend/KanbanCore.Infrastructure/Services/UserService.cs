@@ -260,6 +260,8 @@ namespace KanbanCore.Infrastructure.Services
                 ))
                 .ToListAsync(ct);
 
+            items = await AddUserProjectCountsAsync(items, ct);
+
             return new PagedResponse<UserDetailsDto>(
                 items,
                 page,
@@ -286,7 +288,10 @@ namespace KanbanCore.Infrastructure.Services
                 ))
                 .FirstOrDefaultAsync(ct);
 
-            return user ?? throw new NotFoundException("User not found.");
+            if (user is null)
+                throw new NotFoundException("User not found.");
+
+            return (await AddUserProjectCountsAsync(new[] { user }, ct)).Single();
         }
 
         public async Task DeactivateUserAsync(string userId, CancellationToken ct)
@@ -411,6 +416,75 @@ namespace KanbanCore.Infrastructure.Services
             }
 
             await _kanbanDbContext.SaveChangesAsync(ct);
+        }
+
+        private async Task<List<UserDetailsDto>> AddUserProjectCountsAsync(
+            IEnumerable<UserDetailsDto> users,
+            CancellationToken ct)
+        {
+            var userList = users.ToList();
+            if (userList.Count == 0)
+                return userList;
+
+            var userIds = userList.Select(u => u.UserId).ToHashSet();
+
+            var ownedCounts = await _kanbanDbContext.Projects
+                .AsNoTracking()
+                .Where(p => userIds.Contains(p.OwnerUserId))
+                .GroupBy(p => p.OwnerUserId)
+                .Select(g => new
+                {
+                    UserId = g.Key,
+                    Active = g.Count(p => p.IsActive),
+                    Inactive = g.Count(p => !p.IsActive)
+                })
+                .ToDictionaryAsync(x => x.UserId, x => x, ct);
+
+            var membershipCounts = await _kanbanDbContext.ProjectMembers
+                .AsNoTracking()
+                .Join(
+                    _kanbanDbContext.Projects.AsNoTracking(),
+                    member => member.ProjectId,
+                    project => project.Id,
+                    (member, project) => new { member, project })
+                .Where(x =>
+                    userIds.Contains(x.member.UserId) &&
+                    x.project.OwnerUserId != x.member.UserId)
+                .GroupBy(x => x.member.UserId)
+                .Select(g => new
+                {
+                    UserId = g.Key,
+                    Active = g.Count(x => x.member.IsActive),
+                    Inactive = g.Count(x => !x.member.IsActive),
+                    DeactivatedProjects = g
+                        .Where(x => !x.project.IsActive)
+                        .Select(x => x.project.Id)
+                        .Distinct()
+                        .Count()
+                })
+                .ToDictionaryAsync(x => x.UserId, x => x, ct);
+
+            return userList
+                .Select(user =>
+                {
+                    ownedCounts.TryGetValue(user.UserId, out var owned);
+                    membershipCounts.TryGetValue(user.UserId, out var memberships);
+
+                    var activeOwned = owned?.Active ?? 0;
+                    var inactiveOwned = owned?.Inactive ?? 0;
+                    var inactiveMembershipProjects = memberships?.DeactivatedProjects ?? 0;
+
+                    return user with
+                    {
+                        ActiveOwnedProjectCount = activeOwned,
+                        InactiveOwnedProjectCount = inactiveOwned,
+                        OwnedProjectCount = activeOwned + inactiveOwned,
+                        ActiveMembershipCount = memberships?.Active ?? 0,
+                        InactiveMembershipCount = memberships?.Inactive ?? 0,
+                        DeactivatedProjectsCount = inactiveOwned + inactiveMembershipProjects
+                    };
+                })
+                .ToList();
         }
 
         private static bool IsSerializationFailure(Exception? ex)

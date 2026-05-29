@@ -118,6 +118,54 @@ namespace KanbanCore.Tests.Infrastructure
         }
 
         [Fact]
+        public async Task GetAllUsersAsync_ShouldIncludeProjectAndMembershipCounts()
+        {
+            var appOptions = NewAppOptions();
+            var kanbanOptions = NewKanbanOptions();
+
+            await using var appDb = new AppDbContext(appOptions);
+            await using var kanbanDb = new KanbanDbContext(kanbanOptions);
+
+            appDb.Users.Add(CreateUser("target-user", "target@test.com", "target", "Target User"));
+            await appDb.SaveChangesAsync();
+
+            var activeOwnedProject = new Project("Active Owned", "Description", "target-user");
+            var inactiveOwnedProject = new Project("Inactive Owned", "Description", "target-user");
+            inactiveOwnedProject.Deactivate();
+
+            var activeMembershipProject = new Project("Active Membership", "Description", "owner-1");
+            activeMembershipProject.AddMember("target-user");
+
+            var inactiveMembershipProject = new Project("Inactive Membership", "Description", "owner-2");
+            inactiveMembershipProject.AddMember("target-user");
+            inactiveMembershipProject.RemoveMember("target-user");
+
+            var deactivatedMembershipProject = new Project("Deactivated Membership", "Description", "owner-3");
+            deactivatedMembershipProject.AddMember("target-user");
+            deactivatedMembershipProject.Deactivate();
+
+            kanbanDb.Projects.AddRange(
+                activeOwnedProject,
+                inactiveOwnedProject,
+                activeMembershipProject,
+                inactiveMembershipProject,
+                deactivatedMembershipProject);
+            await kanbanDb.SaveChangesAsync();
+
+            var service = new UserService(kanbanDb, appDb);
+
+            var result = await service.GetAllUsersAsync(null, null, 1, 10, CancellationToken.None);
+            var user = result.Items.Single();
+
+            user.OwnedProjectCount.Should().Be(2);
+            user.ActiveOwnedProjectCount.Should().Be(1);
+            user.InactiveOwnedProjectCount.Should().Be(1);
+            user.ActiveMembershipCount.Should().Be(1);
+            user.InactiveMembershipCount.Should().Be(2);
+            user.DeactivatedProjectsCount.Should().Be(2);
+        }
+
+        [Fact]
         public async Task CountActiveAdminsAsync_ShouldCountOnlyActiveAdminUsers()
         {
             var appOptions = NewAppOptions();

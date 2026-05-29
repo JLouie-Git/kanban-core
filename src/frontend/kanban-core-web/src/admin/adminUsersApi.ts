@@ -14,6 +14,12 @@ export type AdminUser = {
   updatedAt: string
   deactivatedAt: string | null
   isActive: boolean
+  ownedProjectCount: number
+  activeOwnedProjectCount: number
+  inactiveOwnedProjectCount: number
+  activeMembershipCount: number
+  inactiveMembershipCount: number
+  deactivatedProjectsCount: number
 }
 
 export type AdminUsersPageResult = PageResult<AdminUser>

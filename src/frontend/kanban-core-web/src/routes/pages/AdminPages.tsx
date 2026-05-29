@@ -149,6 +149,10 @@ function formatAdminDate(value: string | null | undefined) {
     : 'Not set'
 }
 
+function formatCountLabel(count: number, singular: string, plural = `${singular}s`) {
+  return `${count} ${count === 1 ? singular : plural}`
+}
+
 function EmailIcon() {
   return (
     <svg className="member-meta-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
@@ -165,15 +169,6 @@ function CalendarIcon() {
       <path d="M17 3v4" />
       <path d="M4 8h16" />
       <rect x="4" y="5" width="16" height="16" rx="2" />
-    </svg>
-  )
-}
-
-function DeactivatedIcon() {
-  return (
-    <svg className="member-meta-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
-      <circle cx="12" cy="12" r="9" />
-      <path d="M8 12h8" />
     </svg>
   )
 }
@@ -590,8 +585,6 @@ export function AdminUsersPage() {
       {!isLoading && !loadError && usersPage && hasUsersOnCurrentPage ? (
         <ul className="member-list admin-user-list" aria-label="Users">
           {usersPage.items.map((user) => {
-            const actionDate = user.isActive ? user.createdAt : user.deactivatedAt
-            const actionDateLabel = user.isActive ? 'Created' : 'Deactivated'
             const isSelf = currentUserId === user.userId
 
             return (
@@ -623,8 +616,12 @@ export function AdminUsersPage() {
                           </span>
                         </span>
                         <span className="member-meta-item">
-                          {user.isActive ? <CalendarIcon /> : <DeactivatedIcon />}
-                          {actionDateLabel} {formatAdminDate(actionDate)}
+                          <CalendarIcon />
+                          Owned {formatCountLabel(user.ownedProjectCount, 'project')}
+                        </span>
+                        <span className="member-meta-item">
+                          <CalendarIcon />
+                          Active {formatCountLabel(user.activeMembershipCount, 'membership')}
                         </span>
                       </span>
                     </span>
@@ -768,10 +765,6 @@ export function AdminUsersPage() {
                 aria-label="User facts"
               >
                 <div>
-                  <dt>User ID</dt>
-                  <dd>{selectedUser.userId}</dd>
-                </div>
-                <div>
                   <dt>Email</dt>
                   <dd>{selectedUser.email?.trim() || 'Not set'}</dd>
                 </div>
@@ -786,6 +779,26 @@ export function AdminUsersPage() {
                 <div>
                   <dt>Status</dt>
                   <dd>{selectedUser.isActive ? 'Active' : 'Inactive'}</dd>
+                </div>
+                <div>
+                  <dt>Active owned</dt>
+                  <dd>{formatCountLabel(selectedUser.activeOwnedProjectCount, 'project')}</dd>
+                </div>
+                <div>
+                  <dt>Inactive owned</dt>
+                  <dd>{formatCountLabel(selectedUser.inactiveOwnedProjectCount, 'project')}</dd>
+                </div>
+                <div>
+                  <dt>Active memberships</dt>
+                  <dd>{formatCountLabel(selectedUser.activeMembershipCount, 'membership')}</dd>
+                </div>
+                <div>
+                  <dt>Inactive memberships</dt>
+                  <dd>{formatCountLabel(selectedUser.inactiveMembershipCount, 'membership')}</dd>
+                </div>
+                <div>
+                  <dt>Deactivated projects history</dt>
+                  <dd>{formatCountLabel(selectedUser.deactivatedProjectsCount, 'project')}</dd>
                 </div>
                 <div>
                   <dt>Created</dt>
@@ -820,6 +833,7 @@ export function AdminUsersPage() {
                 {!selectedUser.isActive ? (
                   <button
                     type="button"
+                    className="success-button"
                     disabled={isUpdatingUser}
                     onClick={() => {
                       setActionError('')
@@ -871,7 +885,7 @@ export function AdminUsersPage() {
               </button>
               <button
                 type="button"
-                className={pendingAction.action === 'deactivate' ? 'danger-button' : undefined}
+                className={pendingAction.action === 'deactivate' ? 'danger-button' : 'success-button'}
                 disabled={isUpdatingUser}
                 onClick={() => void handleConfirmAction()}
               >

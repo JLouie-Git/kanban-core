@@ -8,6 +8,12 @@
         DateTime CreatedAt,
         DateTime UpdatedAt,
         DateTime? DeactivatedAt,
-        bool IsActive
+        bool IsActive,
+        int OwnedProjectCount = 0,
+        int ActiveOwnedProjectCount = 0,
+        int InactiveOwnedProjectCount = 0,
+        int ActiveMembershipCount = 0,
+        int InactiveMembershipCount = 0,
+        int DeactivatedProjectsCount = 0
     );
 }

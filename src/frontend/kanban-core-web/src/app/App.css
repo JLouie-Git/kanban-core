@@ -1289,6 +1289,16 @@ h1 {
   background: #983845;
 }
 
+.success-button {
+  border-color: #42bf8f;
+  color: #062319;
+  background: #42bf8f;
+}
+
+.success-button:hover {
+  background: #35a97d;
+}
+
 .projects-pagination-summary {
   flex: 0 0 auto;
   margin: 0;
@@ -2774,6 +2784,16 @@ h1 {
 .profile-conflict-modal .secondary-button:hover {
   color: var(--heading);
   background: var(--panel-bg);
+}
+
+.profile-conflict-modal .success-button {
+  border-color: #42bf8f;
+  color: #062319;
+  background: #42bf8f;
+}
+
+.profile-conflict-modal .success-button:hover {
+  background: #35a97d;
 }
 
 .profile-conflict-modal button:disabled {

@@ -216,6 +216,12 @@ function adminUsersResponse(overrides: Record<string, unknown> = {}) {
         updatedAt: '2026-05-01T00:00:00Z',
         deactivatedAt: null,
         isActive: true,
+        ownedProjectCount: 3,
+        activeOwnedProjectCount: 2,
+        inactiveOwnedProjectCount: 1,
+        activeMembershipCount: 4,
+        inactiveMembershipCount: 1,
+        deactivatedProjectsCount: 2,
       },
       {
         userId: 'alan-user',
@@ -226,6 +232,12 @@ function adminUsersResponse(overrides: Record<string, unknown> = {}) {
         updatedAt: '2026-05-02T00:00:00Z',
         deactivatedAt: '2026-05-02T00:00:00Z',
         isActive: false,
+        ownedProjectCount: 1,
+        activeOwnedProjectCount: 0,
+        inactiveOwnedProjectCount: 1,
+        activeMembershipCount: 0,
+        inactiveMembershipCount: 2,
+        deactivatedProjectsCount: 2,
       },
     ],
     page: 1,
@@ -409,6 +421,12 @@ describe('KanbanCore routing', () => {
             updatedAt: '2026-05-02T00:00:00Z',
             deactivatedAt: '2026-05-02T00:00:00Z',
             isActive: false,
+            ownedProjectCount: 1,
+            activeOwnedProjectCount: 0,
+            inactiveOwnedProjectCount: 1,
+            activeMembershipCount: 0,
+            inactiveMembershipCount: 2,
+            deactivatedProjectsCount: 2,
           },
         ],
         totalCount: 1,
@@ -424,6 +442,8 @@ describe('KanbanCore routing', () => {
 
     expect(await screen.findByText(/ada lovelace/i)).toBeInTheDocument()
     expect(screen.getByText(/alan turing/i)).toBeInTheDocument()
+    expect(screen.getByText(/owned 3 projects/i)).toBeInTheDocument()
+    expect(screen.getByText(/active 4 memberships/i)).toBeInTheDocument()
     expect(screen.getAllByText(/^active$/i).length).toBeGreaterThan(0)
     expect(screen.getAllByText(/^inactive$/i).length).toBeGreaterThan(0)
 
@@ -474,6 +494,12 @@ describe('KanbanCore routing', () => {
             updatedAt: '2026-05-01T00:00:00Z',
             deactivatedAt: '2026-05-01T00:00:00Z',
             isActive: false,
+            ownedProjectCount: 3,
+            activeOwnedProjectCount: 2,
+            inactiveOwnedProjectCount: 1,
+            activeMembershipCount: 4,
+            inactiveMembershipCount: 1,
+            deactivatedProjectsCount: 2,
           },
         ],
         totalCount: 1,
@@ -516,6 +542,12 @@ describe('KanbanCore routing', () => {
         updatedAt: '2026-05-01T00:00:00Z',
         deactivatedAt: null,
         isActive: true,
+        ownedProjectCount: 3,
+        activeOwnedProjectCount: 2,
+        inactiveOwnedProjectCount: 1,
+        activeMembershipCount: 4,
+        inactiveMembershipCount: 1,
+        deactivatedProjectsCount: 2,
       }))
     vi.stubGlobal('fetch', fetcher)
 
@@ -554,6 +586,12 @@ describe('KanbanCore routing', () => {
         updatedAt: '2026-05-02T00:00:00Z',
         deactivatedAt: '2026-05-02T00:00:00Z',
         isActive: false,
+        ownedProjectCount: 1,
+        activeOwnedProjectCount: 0,
+        inactiveOwnedProjectCount: 1,
+        activeMembershipCount: 0,
+        inactiveMembershipCount: 2,
+        deactivatedProjectsCount: 2,
       }))
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
       .mockResolvedValueOnce(adminUsersResponse())
@@ -566,6 +604,12 @@ describe('KanbanCore routing', () => {
         updatedAt: '2026-05-03T00:00:00Z',
         deactivatedAt: null,
         isActive: true,
+        ownedProjectCount: 1,
+        activeOwnedProjectCount: 1,
+        inactiveOwnedProjectCount: 0,
+        activeMembershipCount: 1,
+        inactiveMembershipCount: 1,
+        deactivatedProjectsCount: 1,
       }))
     vi.stubGlobal('fetch', fetcher)
 
@@ -577,8 +621,13 @@ describe('KanbanCore routing', () => {
 
     const drawer = await screen.findByRole('dialog', { name: /alan turing/i })
     expect(within(drawer).getByText(/alan@example.com/i)).toBeInTheDocument()
-    expect(within(drawer).getByText(/alan-user/i)).toBeInTheDocument()
+    expect(within(drawer).queryByText(/alan-user/i)).not.toBeInTheDocument()
     expect(within(drawer).getAllByText(/^inactive$/i).length).toBeGreaterThan(0)
+    expect(within(drawer).getByText(/^active owned$/i)).toBeInTheDocument()
+    expect(within(drawer).getByText(/^inactive owned$/i)).toBeInTheDocument()
+    expect(within(drawer).getByText(/^active memberships$/i)).toBeInTheDocument()
+    expect(within(drawer).getByText(/^inactive memberships$/i)).toBeInTheDocument()
+    expect(within(drawer).getByText(/^deactivated projects history$/i)).toBeInTheDocument()
     expect(fetcher).toHaveBeenCalledWith(
       'https://localhost:7195/admin/users/alan-user',
       expect.objectContaining({ method: 'GET' }),
