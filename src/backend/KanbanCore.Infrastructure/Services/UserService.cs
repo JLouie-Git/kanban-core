@@ -209,20 +209,45 @@ namespace KanbanCore.Infrastructure.Services
         }
 
         public async Task<PagedResponse<UserDetailsDto>> GetAllUsersAsync(
-            string requestedBy,
+            string? search,
+            bool? isActive,
             int page,
             int pageSize,
             CancellationToken ct)
         {
+            search = search?.Trim();
+
             var query = _appDbContext.Users
-                .AsNoTracking()
-                .Where(u => u.Id != requestedBy);
+                .AsNoTracking();
+
+            if (isActive.HasValue)
+            {
+                query = query.Where(u => u.IsActive == isActive.Value);
+            }
+
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                var terms = search
+                    .Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+                foreach (var term in terms)
+                {
+                    var normalizedTerm = term.ToLowerInvariant();
+
+                    query = query.Where(u =>
+                        (u.UserName != null && u.UserName.ToLower().Contains(normalizedTerm)) ||
+                        (u.Email != null && u.Email.ToLower().Contains(normalizedTerm)) ||
+                        (u.DisplayName != null && u.DisplayName.ToLower().Contains(normalizedTerm)));
+                }
+            }
 
             var totalCount = await query.CountAsync(ct);
             var totalPages = (int)Math.Ceiling((double)totalCount / pageSize);
 
             var items = await query
-                .OrderBy(u => u.Email ?? u.UserName)
+                .OrderByDescending(u => u.IsActive)
+                .ThenByDescending(u => u.UpdatedAt)
+                .ThenBy(u => u.Id)
                 .Skip((page - 1) * pageSize)
                 .Take(pageSize)
                 .Select(u => new UserDetailsDto(
@@ -232,9 +257,12 @@ namespace KanbanCore.Infrastructure.Services
                     DisplayName: u.DisplayName,
                     CreatedAt: u.CreatedAt,
                     UpdatedAt: u.UpdatedAt,
+                    DeactivatedAt: u.DeactivatedAt,
                     IsActive: u.IsActive
                 ))
                 .ToListAsync(ct);
+
+            items = await AddUserProjectCountsAsync(items, ct);
 
             return new PagedResponse<UserDetailsDto>(
                 items,
@@ -243,6 +271,29 @@ namespace KanbanCore.Infrastructure.Services
                 totalCount,
                 totalPages
             );
+        }
+
+        public async Task<UserDetailsDto> GetUserDetailsAsync(string userId, CancellationToken ct)
+        {
+            var user = await _appDbContext.Users
+                .AsNoTracking()
+                .Where(u => u.Id == userId)
+                .Select(u => new UserDetailsDto(
+                    UserId: u.Id,
+                    Email: u.Email,
+                    UserName: u.UserName,
+                    DisplayName: u.DisplayName,
+                    CreatedAt: u.CreatedAt,
+                    UpdatedAt: u.UpdatedAt,
+                    DeactivatedAt: u.DeactivatedAt,
+                    IsActive: u.IsActive
+                ))
+                .FirstOrDefaultAsync(ct);
+
+            if (user is null)
+                throw new NotFoundException("User not found.");
+
+            return (await AddUserProjectCountsAsync(new[] { user }, ct)).Single();
         }
 
         public async Task DeactivateUserAsync(string userId, CancellationToken ct)
@@ -367,6 +418,75 @@ namespace KanbanCore.Infrastructure.Services
             }
 
             await _kanbanDbContext.SaveChangesAsync(ct);
+        }
+
+        private async Task<List<UserDetailsDto>> AddUserProjectCountsAsync(
+            IEnumerable<UserDetailsDto> users,
+            CancellationToken ct)
+        {
+            var userList = users.ToList();
+            if (userList.Count == 0)
+                return userList;
+
+            var userIds = userList.Select(u => u.UserId).ToHashSet();
+
+            var ownedCounts = await _kanbanDbContext.Projects
+                .AsNoTracking()
+                .Where(p => userIds.Contains(p.OwnerUserId))
+                .GroupBy(p => p.OwnerUserId)
+                .Select(g => new
+                {
+                    UserId = g.Key,
+                    Active = g.Count(p => p.IsActive),
+                    Inactive = g.Count(p => !p.IsActive)
+                })
+                .ToDictionaryAsync(x => x.UserId, x => x, ct);
+
+            var membershipCounts = await _kanbanDbContext.ProjectMembers
+                .AsNoTracking()
+                .Join(
+                    _kanbanDbContext.Projects.AsNoTracking(),
+                    member => member.ProjectId,
+                    project => project.Id,
+                    (member, project) => new { member, project })
+                .Where(x =>
+                    userIds.Contains(x.member.UserId) &&
+                    x.project.OwnerUserId != x.member.UserId)
+                .GroupBy(x => x.member.UserId)
+                .Select(g => new
+                {
+                    UserId = g.Key,
+                    Active = g.Count(x => x.member.IsActive),
+                    Inactive = g.Count(x => !x.member.IsActive),
+                    DeactivatedProjects = g
+                        .Where(x => !x.project.IsActive)
+                        .Select(x => x.project.Id)
+                        .Distinct()
+                        .Count()
+                })
+                .ToDictionaryAsync(x => x.UserId, x => x, ct);
+
+            return userList
+                .Select(user =>
+                {
+                    ownedCounts.TryGetValue(user.UserId, out var owned);
+                    membershipCounts.TryGetValue(user.UserId, out var memberships);
+
+                    var activeOwned = owned?.Active ?? 0;
+                    var inactiveOwned = owned?.Inactive ?? 0;
+                    var inactiveMembershipProjects = memberships?.DeactivatedProjects ?? 0;
+
+                    return user with
+                    {
+                        ActiveOwnedProjectCount = activeOwned,
+                        InactiveOwnedProjectCount = inactiveOwned,
+                        OwnedProjectCount = activeOwned + inactiveOwned,
+                        ActiveMembershipCount = memberships?.Active ?? 0,
+                        InactiveMembershipCount = memberships?.Inactive ?? 0,
+                        DeactivatedProjectsCount = inactiveOwned + inactiveMembershipProjects
+                    };
+                })
+                .ToList();
         }
 
         private static bool IsSerializationFailure(Exception? ex)

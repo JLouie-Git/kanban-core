@@ -1,6 +1,7 @@
 using FluentAssertions;
 using KanbanCore.Api.Controllers;
 using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Common.Constants;
 using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Admin.Users.Deactivate;
 using KanbanCore.Application.Features.Admin.Users.GetAll;
@@ -21,11 +22,11 @@ namespace KanbanCore.Tests.Api
         [Fact]
         public async Task GetAll_ShouldReturnOk_WhenHandlerReturnsUsers()
         {
-            var pagination = new PaginationRequest(1, 10);
+            var request = new GetAllUsersRequest("target", UserStatusFilterConstants.All, 1, 10);
             var response = new PagedResponse<UserDetailsDto>(
                 new List<UserDetailsDto>
                 {
-                    new(TargetUserId, "target@test.com", "target", "Target User", DateTime.UtcNow, DateTime.UtcNow, true)
+                    new(TargetUserId, "target@test.com", "target", "Target User", DateTime.UtcNow, DateTime.UtcNow, null, true)
                 },
                 1,
                 10,
@@ -39,13 +40,13 @@ namespace KanbanCore.Tests.Api
                 .ReturnsAsync(true);
             userService.Setup(x => x.IsAdminAsync(AdminUserId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(true);
-            userService.Setup(x => x.GetAllUsersAsync(AdminUserId, pagination.Page, pagination.PageSize, It.IsAny<CancellationToken>()))
+            userService.Setup(x => x.GetAllUsersAsync(request.Search, null, request.Page, request.PageSize, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(response);
 
             var handler = new GetAllUsersHandler(currentUser.Object, userService.Object);
             var controller = new AdminUsersController();
 
-            var result = await controller.GetAll(pagination, handler, CancellationToken.None);
+            var result = await controller.GetAll(request, handler, CancellationToken.None);
 
             var okResult = result.Result.Should().BeOfType<OkObjectResult>().Subject;
             okResult.Value.Should().Be(response);

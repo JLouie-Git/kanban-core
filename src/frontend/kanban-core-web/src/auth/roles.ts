@@ -6,6 +6,13 @@ const ROLE_CLAIM_KEYS = [
   'http://schemas.microsoft.com/ws/2008/06/identity/claims/role',
 ]
 
+const USER_ID_CLAIM_KEYS = [
+  'sub',
+  'nameid',
+  'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier',
+  'http://schemas.microsoft.com/ws/2008/06/identity/claims/nameidentifier',
+]
+
 type JwtClaims = Record<string, unknown>
 
 function decodeBase64Url(value: string) {
@@ -53,6 +60,28 @@ export function getSessionRoles(session: AuthSession | null) {
   }
 
   return ROLE_CLAIM_KEYS.flatMap((key) => toRoleList(claims[key]))
+}
+
+export function getSessionUserId(session: AuthSession | null) {
+  if (!session) {
+    return null
+  }
+
+  const claims = readJwtClaims(session.token)
+
+  if (!claims) {
+    return null
+  }
+
+  for (const key of USER_ID_CLAIM_KEYS) {
+    const value = claims[key]
+
+    if (typeof value === 'string' && value.trim()) {
+      return value
+    }
+  }
+
+  return null
 }
 
 export function sessionHasRole(session: AuthSession | null, roleName: string) {

@@ -1,0 +1,72 @@
+import { clearAuthSession, loadAuthSession } from '../auth/authStorage'
+import { createApiClient } from '../lib/api'
+import { env } from '../lib/env'
+import { toPageResult, type PageResult, type PagedApiResponse } from '../lib/pagination'
+
+export type AdminUserStatusFilter = 'all' | 'active' | 'inactive'
+
+export type AdminUser = {
+  userId: string
+  email: string | null
+  userName: string | null
+  displayName: string | null
+  createdAt: string
+  updatedAt: string
+  deactivatedAt: string | null
+  isActive: boolean
+  ownedProjectCount: number
+  activeOwnedProjectCount: number
+  inactiveOwnedProjectCount: number
+  activeMembershipCount: number
+  inactiveMembershipCount: number
+  deactivatedProjectsCount: number
+}
+
+export type AdminUsersPageResult = PageResult<AdminUser>
+
+const adminApiClient = createApiClient({
+  baseUrl: env.apiRootUrl,
+  tokenProvider: () => loadAuthSession()?.token,
+  onUnauthorized: clearAuthSession,
+})
+
+export async function getAdminUsers({
+  page,
+  pageSize,
+  search,
+  status,
+}: {
+  page: number
+  pageSize: number
+  search: string
+  status: AdminUserStatusFilter
+}) {
+  const searchParams = new URLSearchParams({
+    page: page.toString(),
+    pageSize: pageSize.toString(),
+    status,
+  })
+
+  const trimmedSearch = search.trim()
+  if (trimmedSearch.length > 0) {
+    searchParams.set('search', trimmedSearch)
+  }
+
+  const response = await adminApiClient.get<PagedApiResponse<AdminUser>>(
+    `/admin/users?${searchParams}`,
+  )
+
+  return toPageResult(response)
+}
+
+export function getAdminUser(userId: string) {
+  return adminApiClient.get<AdminUser>(`/admin/users/${encodeURIComponent(userId)}`)
+}
+
+export function deactivateAdminUser(userId: string) {
+  return adminApiClient.delete<void>(`/admin/users/${encodeURIComponent(userId)}`)
+}
+
+export function reactivateAdminUser(userId: string) {
+  return adminApiClient.patch<void>(`/admin/users/${encodeURIComponent(userId)}/reactivate`, null)
+}

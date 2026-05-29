@@ -112,14 +112,16 @@ namespace KanbanCore.IntegrationTests.Services
         }
 
         [Fact]
-        public async Task GetAllUsersAsync_ShouldExcludeRequestor_AndReturnPagedUsers()
+        public async Task GetAllUsersAsync_ShouldReturnPagedUsers()
         {
             await using (var appDb = CreateAppDbContext())
             {
-                await SeedUserAsync(appDb, "admin-user", true, "Admin User");
-                await SeedUserAsync(appDb, "user-b", true, "Bravo User");
-                await SeedUserAsync(appDb, "user-a", false, "Alpha User");
-                await SeedUserAsync(appDb, "user-c", true, "Charlie User");
+                var now = DateTime.UtcNow;
+
+                await SeedUserAsync(appDb, "admin-user", true, "Admin User", now.AddMinutes(-10));
+                await SeedUserAsync(appDb, "user-b", true, "Bravo User", now.AddMinutes(-5));
+                await SeedUserAsync(appDb, "user-a", false, "Alpha User", now);
+                await SeedUserAsync(appDb, "user-c", true, "Charlie User", now.AddMinutes(-5));
             }
 
             await using (var verifyKanbanDb = CreateKanbanDbContext())
@@ -128,17 +130,18 @@ namespace KanbanCore.IntegrationTests.Services
                 var service = new UserService(verifyKanbanDb, verifyAppDb);
 
                 var result = await service.GetAllUsersAsync(
-                    "admin-user",
+                    null,
+                    null,
                     1,
                     2,
                     CancellationToken.None);
 
                 result.Page.Should().Be(1);
                 result.PageSize.Should().Be(2);
-                result.TotalCount.Should().Be(3);
+                result.TotalCount.Should().Be(4);
                 result.TotalPages.Should().Be(2);
-                result.Items.Select(x => x.UserId).Should().Equal("user-a", "user-b");
-                result.Items.Select(x => x.IsActive).Should().Equal(false, true);
+                result.Items.Select(x => x.UserId).Should().Equal("user-b", "user-c");
+                result.Items.Select(x => x.IsActive).Should().Equal(true, true);
             }
         }
 
@@ -234,7 +237,8 @@ namespace KanbanCore.IntegrationTests.Services
             AppDbContext db,
             string userId,
             bool isActive,
-            string? displayName = null)
+            string? displayName = null,
+            DateTime? updatedAt = null)
         {
             var user = new ApplicationUser
             {
@@ -251,6 +255,13 @@ namespace KanbanCore.IntegrationTests.Services
             if (!isActive)
             {
                 user.Deactivate();
+            }
+
+            if (updatedAt.HasValue)
+            {
+                typeof(ApplicationUser)
+                    .GetProperty(nameof(ApplicationUser.UpdatedAt))!
+                    .SetValue(user, updatedAt.Value);
             }
 
             db.Users.Add(user);

@@ -46,65 +46,134 @@ type AppActionsProps = {
 export function AppActions({ nextTheme, onToggleTheme }: AppActionsProps) {
   const navigate = useNavigate()
   const { isAdmin, logout, status, user } = useAuth()
+  const [isMobileHeader, setIsMobileHeader] = useState(false)
   const isAuthenticated = status === 'authenticated'
   const displayName = user?.displayName || user?.userName || user?.email || 'Workspace'
 
+  async function handleLogout() {
+    await logout()
+    navigate('/login', { replace: true })
+  }
+
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') {
+      return undefined
+    }
+
+    const mobileQuery = window.matchMedia('(max-width: 560px)')
+    const syncMobileHeader = () => {
+      setIsMobileHeader(mobileQuery.matches)
+    }
+
+    syncMobileHeader()
+    mobileQuery.addEventListener('change', syncMobileHeader)
+
+    return () => {
+      mobileQuery.removeEventListener('change', syncMobileHeader)
+    }
+  }, [])
+
   return (
     <div className="app-actions" aria-label="App actions">
-      <div className="app-actions-main">
-        {isAuthenticated ? (
+      {isAuthenticated ? (
+        isMobileHeader ? (
           <>
-            <div className="app-strip-brand">
-              <span>KanbanCore</span>
-              <strong>{displayName}</strong>
+            <div className="mobile-github-topbar">
+              <div className="app-strip-brand">
+                <span>KanbanCore</span>
+                <strong>{displayName}</strong>
+              </div>
+
+              <div className="mobile-top-actions">
+                <Link to="/profile" className="icon-button" aria-label="Open profile" title="Profile">
+                  <ProfileIcon />
+                </Link>
+                <button
+                  type="button"
+                  className="icon-button theme-toggle"
+                  onClick={onToggleTheme}
+                  aria-label={`Switch to ${nextTheme} mode`}
+                  title={`Switch to ${nextTheme} mode`}
+                >
+                  <ThemeIcon mode={nextTheme} />
+                </button>
+                <button
+                  type="button"
+                  className="icon-button"
+                  onClick={() => void handleLogout()}
+                  aria-label="Sign out"
+                  title="Sign out"
+                >
+                  <SignOutIcon />
+                </button>
+              </div>
             </div>
 
-            <nav className="nav-links" aria-label="Primary navigation">
+            <nav className="mobile-github-tabs" aria-label="Primary navigation">
               <NavLink to="/projects">Projects</NavLink>
               {isAdmin ? <NavLink to="/administration">Admin</NavLink> : null}
               <span aria-disabled="true">Boards</span>
+              <span aria-disabled="true">More</span>
             </nav>
           </>
-        ) : null}
-      </div>
+        ) : (
+          <>
+            <div className="app-actions-main">
+              <div className="app-strip-brand">
+                <span>KanbanCore</span>
+                <strong>{displayName}</strong>
+              </div>
 
-      <div className="app-action-buttons">
-        {isAuthenticated ? (
-          <Link
-            to="/profile"
-            className="icon-button"
-            aria-label="Open profile"
-            title="Profile"
-          >
-            <ProfileIcon />
-          </Link>
-        ) : null}
+              <nav className="nav-links" aria-label="Primary navigation">
+                <NavLink to="/projects">Projects</NavLink>
+                {isAdmin ? <NavLink to="/administration">Admin</NavLink> : null}
+                <span aria-disabled="true">Boards</span>
+              </nav>
+            </div>
 
+            <div className="app-action-buttons">
+              <Link
+                to="/profile"
+                className="icon-button"
+                aria-label="Open profile"
+                title="Profile"
+              >
+                <ProfileIcon />
+              </Link>
+
+              <button
+                type="button"
+                className="icon-button theme-toggle"
+                onClick={onToggleTheme}
+                aria-label={`Switch to ${nextTheme} mode`}
+                title={`Switch to ${nextTheme} mode`}
+              >
+                <ThemeIcon mode={nextTheme} />
+              </button>
+
+              <button
+                type="button"
+                className="icon-button"
+                onClick={() => void handleLogout()}
+                aria-label="Sign out"
+                title="Sign out"
+              >
+                <SignOutIcon />
+              </button>
+            </div>
+          </>
+        )
+      ) : (
         <button
           type="button"
-          className="icon-button theme-toggle"
+          className="icon-button theme-toggle app-public-theme-toggle"
           onClick={onToggleTheme}
           aria-label={`Switch to ${nextTheme} mode`}
           title={`Switch to ${nextTheme} mode`}
         >
           <ThemeIcon mode={nextTheme} />
         </button>
-
-        {isAuthenticated ? (
-          <button
-            type="button"
-            className="icon-button"
-            onClick={async () => {
-              await logout()
-              navigate('/login', { replace: true })
-            }}
-            aria-label="Sign out"
-            title="Sign out"
-          >
-            <SignOutIcon />
-          </button>
-        ) : null}
-      </div>
+      )}
     </div>
   )
 }

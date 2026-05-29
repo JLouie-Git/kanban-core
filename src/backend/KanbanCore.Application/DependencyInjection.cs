@@ -32,6 +32,7 @@ using KanbanCore.Application.Features.Statuses.Delete;
 using Microsoft.Extensions.DependencyInjection;
 using KanbanCore.Application.Features.Admin.Projects.GetAll;
 using KanbanCore.Application.Features.Admin.Users.GetAll;
+using KanbanCore.Application.Features.Admin.Users.GetDetails;
 using KanbanCore.Application.Features.Admin.Users.Reactivate;
 using KanbanCore.Application.Features.Admin.Users.Deactivate;
 using KanbanCore.Application.Features.Admin.Projects.Transfer;
@@ -109,6 +110,7 @@ namespace KanbanCore.Application
 
             // Admin-Users
             services.AddScoped<GetAllUsersHandler>();
+            services.AddScoped<GetUserDetailsHandler>();
             services.AddScoped<DeactivateUserHandler>();
             services.AddScoped<ReactivateUserHandler>();
 

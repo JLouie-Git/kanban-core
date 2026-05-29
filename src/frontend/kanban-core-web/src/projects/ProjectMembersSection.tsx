@@ -1,4 +1,12 @@
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
+import {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from 'react'
 import { EmptyState, ErrorState, LoadingState } from '../components/StateComponents'
 import { ApiError } from '../lib/api'
 import { useRequestQuery } from '../lib/requestState'
@@ -322,6 +330,7 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
   const notificationTimerRefs = useRef<number[]>([])
   const silentRefreshVersionRef = useRef(0)
   const pendingMemberSearchScrollYRef = useRef<number | null>(null)
+  const memberActionDialogOpenRef = useRef(false)
   const memberListQueryRef = useRef<MemberListQuerySnapshot>({
     pageNumber: 1,
     pageSize: 20,
@@ -329,7 +338,6 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
     search: '',
   })
   const previouslyFocusedElementRef = useRef<HTMLElement | null>(null)
-  const skipDrawerFocusRestoreRef = useRef(false)
   const debouncedMemberSearch = useDebouncedValue(memberSearch.trim(), SEARCH_DEBOUNCE_MS)
   const debouncedAvailableUserSearch = useDebouncedValue(availableUserSearch.trim(), SEARCH_DEBOUNCE_MS)
   const trimmedDebouncedMemberSearch = debouncedMemberSearch.trim()
@@ -683,6 +691,10 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
   const selectedMember = visibleMembers.find(member => member.userId === selectedMemberId) ?? null
   const isMemberDrawerOpen = Boolean(selectedMember)
 
+  useEffect(() => {
+    memberActionDialogOpenRef.current = Boolean(pendingRemoval || pendingReactivation)
+  }, [pendingReactivation, pendingRemoval])
+
   function selectMember(member: ProjectMember, triggerElement?: HTMLElement) {
     previouslyFocusedElementRef.current =
       triggerElement ??
@@ -745,6 +757,56 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
     ;(firstFocusableElement ?? dialog)?.focus()
   }
 
+  function getDialogFocusableElements(dialog: HTMLElement | null) {
+    if (!dialog) {
+      return []
+    }
+
+    return Array.from(
+      dialog.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), a[href], select:not([disabled]), textarea:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      ),
+    ).filter(element => !element.hasAttribute('disabled'))
+  }
+
+  function handleMemberConfirmationDialogKeyDown(
+    event: ReactKeyboardEvent<HTMLDivElement>,
+    dialog: HTMLElement | null,
+    onCancel: () => void,
+  ) {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      onCancel()
+      memberDrawerRef.current?.focus()
+      return
+    }
+
+    if (event.key !== 'Tab') {
+      return
+    }
+
+    const focusableElements = getDialogFocusableElements(dialog)
+    if (focusableElements.length === 0) {
+      event.preventDefault()
+      dialog?.focus()
+      return
+    }
+
+    const firstElement = focusableElements[0]
+    const lastElement = focusableElements[focusableElements.length - 1]
+
+    if (event.shiftKey && document.activeElement === firstElement) {
+      event.preventDefault()
+      lastElement.focus()
+      return
+    }
+
+    if (!event.shiftKey && document.activeElement === lastElement) {
+      event.preventDefault()
+      firstElement.focus()
+    }
+  }
+
   useEffect(() => {
     if (!pendingRemoval) {
       return
@@ -802,6 +864,10 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
     }, 0)
 
     function handleDrawerKeyDown(event: KeyboardEvent) {
+      if (memberActionDialogOpenRef.current) {
+        return
+      }
+
       if (event.key === 'Escape') {
         event.preventDefault()
         closeMemberDrawer()
@@ -842,14 +908,12 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
 
       const previouslyFocusedElement = previouslyFocusedElementRef.current
       if (
-        !skipDrawerFocusRestoreRef.current &&
         previouslyFocusedElement &&
         document.contains(previouslyFocusedElement)
       ) {
         previouslyFocusedElement.focus()
       }
 
-      skipDrawerFocusRestoreRef.current = false
       previouslyFocusedElementRef.current = null
     }
   }, [closeMemberDrawer, isMemberDrawerOpen, selectedMemberId])
@@ -1193,8 +1257,6 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
                       onClick={() => {
                         setActionError('')
                         setPendingRemoval(selectedMember)
-                        skipDrawerFocusRestoreRef.current = true
-                        closeMemberDrawer()
                       }}
                     >
                       Remove
@@ -1207,8 +1269,6 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
                       onClick={() => {
                         setActionError('')
                         setPendingReactivation(selectedMember)
-                        skipDrawerFocusRestoreRef.current = true
-                        closeMemberDrawer()
                       }}
                     >
                       {updatingUserId === selectedMember.userId ? 'Reactivating...' : 'Reactivate'}
@@ -1429,6 +1489,11 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
             role="alertdialog"
             aria-labelledby="member-reactivation-confirmation-title"
             aria-describedby="member-reactivation-confirmation-message"
+            onKeyDown={(event) => handleMemberConfirmationDialogKeyDown(
+              event,
+              memberReactivationDialogRef.current,
+              () => setPendingReactivation(null),
+            )}
             tabIndex={-1}
           >
             <p className="eyebrow">Confirm action</p>
@@ -1471,6 +1536,11 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
             role="alertdialog"
             aria-labelledby="member-action-confirmation-title"
             aria-describedby="member-action-confirmation-message"
+            onKeyDown={(event) => handleMemberConfirmationDialogKeyDown(
+              event,
+              memberRemovalDialogRef.current,
+              () => setPendingRemoval(null),
+            )}
             tabIndex={-1}
           >
             <p className="eyebrow">Confirm action</p>
