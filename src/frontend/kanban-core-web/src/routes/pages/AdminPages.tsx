@@ -821,6 +821,7 @@ export function AdminUsersPage() {
                   <button
                     type="button"
                     className="danger-button"
+                    aria-label="Deactivate user"
                     disabled={isUpdatingUser}
                     onClick={() => {
                       setActionError('')
@@ -834,6 +835,7 @@ export function AdminUsersPage() {
                   <button
                     type="button"
                     className="success-button"
+                    aria-label="Reactivate user"
                     disabled={isUpdatingUser}
                     onClick={() => {
                       setActionError('')
