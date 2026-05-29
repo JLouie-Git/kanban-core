@@ -827,7 +827,7 @@ export function AdminUsersPage() {
                       setPendingAction({ action: 'deactivate', user: selectedUser })
                     }}
                   >
-                    Deactivate user
+                    Deactivate
                   </button>
                 ) : null}
                 {!selectedUser.isActive ? (
@@ -840,7 +840,7 @@ export function AdminUsersPage() {
                       setPendingAction({ action: 'reactivate', user: selectedUser })
                     }}
                   >
-                    Reactivate user
+                    Reactivate
                   </button>
                 ) : null}
               </div>

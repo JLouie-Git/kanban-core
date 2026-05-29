@@ -1557,7 +1557,7 @@ describe('KanbanCore routing', () => {
     reactivateButton.focus()
     fireEvent.click(reactivateButton)
 
-    expect(screen.queryByRole('dialog', { name: /former member/i })).not.toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: /former member/i })).toBeInTheDocument()
     const confirmation = screen.getByRole('alertdialog', { name: /reactivate member/i })
     await waitFor(() => {
       expect(confirmation).toContainElement(document.activeElement as HTMLElement)

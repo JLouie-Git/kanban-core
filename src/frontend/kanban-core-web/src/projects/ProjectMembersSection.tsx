@@ -322,6 +322,7 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
   const notificationTimerRefs = useRef<number[]>([])
   const silentRefreshVersionRef = useRef(0)
   const pendingMemberSearchScrollYRef = useRef<number | null>(null)
+  const memberActionDialogOpenRef = useRef(false)
   const memberListQueryRef = useRef<MemberListQuerySnapshot>({
     pageNumber: 1,
     pageSize: 20,
@@ -329,7 +330,6 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
     search: '',
   })
   const previouslyFocusedElementRef = useRef<HTMLElement | null>(null)
-  const skipDrawerFocusRestoreRef = useRef(false)
   const debouncedMemberSearch = useDebouncedValue(memberSearch.trim(), SEARCH_DEBOUNCE_MS)
   const debouncedAvailableUserSearch = useDebouncedValue(availableUserSearch.trim(), SEARCH_DEBOUNCE_MS)
   const trimmedDebouncedMemberSearch = debouncedMemberSearch.trim()
@@ -683,6 +683,10 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
   const selectedMember = visibleMembers.find(member => member.userId === selectedMemberId) ?? null
   const isMemberDrawerOpen = Boolean(selectedMember)
 
+  useEffect(() => {
+    memberActionDialogOpenRef.current = Boolean(pendingRemoval || pendingReactivation)
+  }, [pendingReactivation, pendingRemoval])
+
   function selectMember(member: ProjectMember, triggerElement?: HTMLElement) {
     previouslyFocusedElementRef.current =
       triggerElement ??
@@ -802,6 +806,10 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
     }, 0)
 
     function handleDrawerKeyDown(event: KeyboardEvent) {
+      if (memberActionDialogOpenRef.current) {
+        return
+      }
+
       if (event.key === 'Escape') {
         event.preventDefault()
         closeMemberDrawer()
@@ -842,14 +850,12 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
 
       const previouslyFocusedElement = previouslyFocusedElementRef.current
       if (
-        !skipDrawerFocusRestoreRef.current &&
         previouslyFocusedElement &&
         document.contains(previouslyFocusedElement)
       ) {
         previouslyFocusedElement.focus()
       }
 
-      skipDrawerFocusRestoreRef.current = false
       previouslyFocusedElementRef.current = null
     }
   }, [closeMemberDrawer, isMemberDrawerOpen, selectedMemberId])
@@ -1193,8 +1199,6 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
                       onClick={() => {
                         setActionError('')
                         setPendingRemoval(selectedMember)
-                        skipDrawerFocusRestoreRef.current = true
-                        closeMemberDrawer()
                       }}
                     >
                       Remove
@@ -1207,8 +1211,6 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
                       onClick={() => {
                         setActionError('')
                         setPendingReactivation(selectedMember)
-                        skipDrawerFocusRestoreRef.current = true
-                        closeMemberDrawer()
                       }}
                     >
                       {updatingUserId === selectedMember.userId ? 'Reactivating...' : 'Reactivate'}

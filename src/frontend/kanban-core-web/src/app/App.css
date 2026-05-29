@@ -2701,7 +2701,7 @@ h1 {
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 20;
+  z-index: 40;
   display: grid;
   padding: 20px;
   place-items: center;
