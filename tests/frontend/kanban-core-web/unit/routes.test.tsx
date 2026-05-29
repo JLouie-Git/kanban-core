@@ -1559,9 +1559,21 @@ describe('KanbanCore routing', () => {
 
     expect(screen.getByRole('dialog', { name: /former member/i })).toBeInTheDocument()
     const confirmation = screen.getByRole('alertdialog', { name: /reactivate member/i })
+    const cancelButton = within(confirmation).getByRole('button', { name: /^cancel$/i })
+    const confirmButton = within(confirmation).getByRole('button', { name: /^reactivate$/i })
     await waitFor(() => {
-      expect(confirmation).toContainElement(document.activeElement as HTMLElement)
+      expect(cancelButton).toHaveFocus()
     })
+
+    fireEvent.keyDown(cancelButton, { key: 'Tab', shiftKey: true })
+    expect(confirmButton).toHaveFocus()
+
+    fireEvent.keyDown(confirmButton, { key: 'Tab' })
+    expect(cancelButton).toHaveFocus()
+
+    fireEvent.keyDown(cancelButton, { key: 'Escape' })
+    expect(screen.queryByRole('alertdialog', { name: /reactivate member/i })).not.toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: /former member/i })).toBeInTheDocument()
   })
 
   it('/projects/:id/members keeps drawer focus restore through member data refreshes', async () => {

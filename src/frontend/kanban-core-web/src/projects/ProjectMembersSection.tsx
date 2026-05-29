@@ -1,4 +1,12 @@
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
+import {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from 'react'
 import { EmptyState, ErrorState, LoadingState } from '../components/StateComponents'
 import { ApiError } from '../lib/api'
 import { useRequestQuery } from '../lib/requestState'
@@ -749,6 +757,56 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
     ;(firstFocusableElement ?? dialog)?.focus()
   }
 
+  function getDialogFocusableElements(dialog: HTMLElement | null) {
+    if (!dialog) {
+      return []
+    }
+
+    return Array.from(
+      dialog.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), a[href], select:not([disabled]), textarea:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      ),
+    ).filter(element => !element.hasAttribute('disabled'))
+  }
+
+  function handleMemberConfirmationDialogKeyDown(
+    event: ReactKeyboardEvent<HTMLDivElement>,
+    dialog: HTMLElement | null,
+    onCancel: () => void,
+  ) {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      onCancel()
+      memberDrawerRef.current?.focus()
+      return
+    }
+
+    if (event.key !== 'Tab') {
+      return
+    }
+
+    const focusableElements = getDialogFocusableElements(dialog)
+    if (focusableElements.length === 0) {
+      event.preventDefault()
+      dialog?.focus()
+      return
+    }
+
+    const firstElement = focusableElements[0]
+    const lastElement = focusableElements[focusableElements.length - 1]
+
+    if (event.shiftKey && document.activeElement === firstElement) {
+      event.preventDefault()
+      lastElement.focus()
+      return
+    }
+
+    if (!event.shiftKey && document.activeElement === lastElement) {
+      event.preventDefault()
+      firstElement.focus()
+    }
+  }
+
   useEffect(() => {
     if (!pendingRemoval) {
       return
@@ -1431,6 +1489,11 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
             role="alertdialog"
             aria-labelledby="member-reactivation-confirmation-title"
             aria-describedby="member-reactivation-confirmation-message"
+            onKeyDown={(event) => handleMemberConfirmationDialogKeyDown(
+              event,
+              memberReactivationDialogRef.current,
+              () => setPendingReactivation(null),
+            )}
             tabIndex={-1}
           >
             <p className="eyebrow">Confirm action</p>
@@ -1473,6 +1536,11 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
             role="alertdialog"
             aria-labelledby="member-action-confirmation-title"
             aria-describedby="member-action-confirmation-message"
+            onKeyDown={(event) => handleMemberConfirmationDialogKeyDown(
+              event,
+              memberRemovalDialogRef.current,
+              () => setPendingRemoval(null),
+            )}
             tabIndex={-1}
           >
             <p className="eyebrow">Confirm action</p>
