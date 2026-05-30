@@ -31,6 +31,7 @@ using KanbanCore.Application.Features.Statuses.Create;
 using KanbanCore.Application.Features.Statuses.Delete;
 using Microsoft.Extensions.DependencyInjection;
 using KanbanCore.Application.Features.Admin.Projects.GetAll;
+using KanbanCore.Application.Features.Admin.Projects.GetDetails;
 using KanbanCore.Application.Features.Admin.Users.GetAll;
 using KanbanCore.Application.Features.Admin.Users.GetDetails;
 using KanbanCore.Application.Features.Admin.Users.Reactivate;
@@ -116,6 +117,7 @@ namespace KanbanCore.Application
 
             // Admin-Projects
             services.AddScoped<GetAllProjectsHandler>();
+            services.AddScoped<GetProjectDetailsAsAdminHandler>();
             services.AddScoped<GetProjectMembersAsAdminHandler>();
             services.AddScoped<TransferProjectOwnershipHandler>();
             services.AddScoped<ReactivateProjectAsAdminHandler>();

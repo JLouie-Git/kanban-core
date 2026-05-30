@@ -1,5 +1,6 @@
-﻿using KanbanCore.Application.Common.Pagination;
+using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Admin.Projects.GetAll;
+using KanbanCore.Application.Features.Admin.Projects.GetDetails;
 using KanbanCore.Application.Features.Admin.Projects.GetMembers;
 using KanbanCore.Application.Features.Admin.Projects.Reactivate;
 using KanbanCore.Application.Features.Admin.Projects.Transfer;
@@ -16,11 +17,21 @@ namespace KanbanCore.Api.Controllers
     {
         [HttpGet]
         public async Task<ActionResult<PagedResponse<ProjectDetailsDto>>> GetAll(
-            [FromQuery] PaginationRequest paginationRequest,
+            [FromQuery] GetAllProjectsRequest request,
             [FromServices] GetAllProjectsHandler handler,
             CancellationToken ct)
         {
-            var result = await handler.HandleAsync(paginationRequest, ct);
+            var result = await handler.HandleAsync(request, ct);
+            return Ok(result);
+        }
+
+        [HttpGet("{projectId:guid}")]
+        public async Task<ActionResult<ProjectDetailsDto>> GetProjectDetails(
+            [FromRoute] Guid projectId,
+            [FromServices] GetProjectDetailsAsAdminHandler handler,
+            CancellationToken ct)
+        {
+            var result = await handler.HandleAsync(projectId, ct);
             return Ok(result);
         }
 

@@ -39,9 +39,6 @@ namespace KanbanCore.Application.Features.Admin.Projects.GetMembers
             if (!projectStatus.Exists)
                 throw new NotFoundException("Project not found.");
 
-            if (!projectStatus.IsActive)
-                throw new ConflictException("Project is inactive.");
-
             var members = await _projectMemberRepository.GetProjectMembersAsync(
                 projectId,
                 paginationRequest.Page,

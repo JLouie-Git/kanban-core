@@ -1,5 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
+import {
+  getAdminProject,
+  getAdminProjectMembers,
+  getAdminProjects,
+  transferAdminProjectOwnership,
+  type AdminProject,
+  type AdminProjectMembersPageResult,
+  type AdminProjectsPageResult,
+  type AdminProjectStatusFilter,
+} from '../../admin/adminProjectsApi'
 import {
   deactivateAdminUser,
   getAdminUser,
@@ -83,6 +93,8 @@ const adminActions = [
 ]
 
 const ADMIN_USERS_PAGE_SIZE_OPTIONS = [10, 20, 50, 100] as const
+const ADMIN_PROJECTS_PAGE_SIZE_OPTIONS = [10, 20, 50, 100] as const
+const ADMIN_PROJECT_MEMBERS_PAGE_SIZE_OPTIONS = [10, 20, 50] as const
 
 function toReadableAdminUsersError(error: unknown) {
   if (error instanceof ApiError) {
@@ -95,6 +107,26 @@ function toReadableAdminUsersError(error: unknown) {
     }
 
     return error.message || 'Unable to load users. Please try again.'
+  }
+
+  return 'Unable to reach KanbanCore. Please try again.'
+}
+
+function toReadableAdminProjectsError(error: unknown) {
+  if (error instanceof ApiError) {
+    if (error.status === 403) {
+      return 'You do not have permission to review projects.'
+    }
+
+    if (error.status === 404) {
+      return 'This project could not be loaded.'
+    }
+
+    if (error.status === 409) {
+      return error.message || 'This project cannot be changed right now.'
+    }
+
+    return error.message || 'Unable to load projects. Please try again.'
   }
 
   return 'Unable to reach KanbanCore. Please try again.'
@@ -137,6 +169,41 @@ function getUserEmailPreview(email: string) {
   const domainPreview = domain.length > 12 ? `...${domain.slice(-10)}` : domain
 
   return domain ? `${localPreview}@${domainPreview}` : `${email.slice(0, 24)}...`
+}
+
+function getOwnerLabel(project: AdminProject) {
+  return (
+    project.ownerDisplayName?.trim() ||
+    project.ownerUserName?.trim() ||
+    project.ownerEmail?.trim() ||
+    project.ownerId
+  )
+}
+
+function getMemberLabel(member: { displayName: string | null, userName: string | null, email: string | null, userId: string }) {
+  return (
+    member.displayName?.trim() ||
+    member.userName?.trim() ||
+    member.email?.trim() ||
+    member.userId
+  )
+}
+
+function getInitials(label: string) {
+  const words = label
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+
+  if (words.length === 0) {
+    return 'P'
+  }
+
+  return words
+    .slice(0, 2)
+    .map(word => word[0])
+    .join('')
+    .toUpperCase()
 }
 
 function formatAdminDate(value: string | null | undefined) {
@@ -906,31 +973,575 @@ export function AdminUsersPage() {
 }
 
 export function AdminProjectsPage() {
+  const [pageNumber, setPageNumber] = useState(1)
+  const [pageSize, setPageSize] = useState(20)
+  const [search, setSearch] = useState('')
+  const [statusFilter, setStatusFilter] = useState<AdminProjectStatusFilter>('all')
+  const debouncedSearch = useDebouncedValue(search)
+
+  const loadProjects = useCallback(() => (
+    getAdminProjects({
+      page: pageNumber,
+      pageSize,
+      search: debouncedSearch,
+      status: statusFilter,
+    })
+  ), [debouncedSearch, pageNumber, pageSize, statusFilter])
+
+  const {
+    data: projectsPage,
+    error: loadError,
+    isLoading,
+    reload: reloadProjects,
+  } = useRequestQuery<AdminProjectsPageResult>({
+    clearDataOnLoad: false,
+    getErrorMessage: toReadableAdminProjectsError,
+    load: loadProjects,
+  })
+
+  const hasProjects = Boolean(projectsPage && projectsPage.totalCount > 0)
+  const hasProjectsOnCurrentPage = Boolean(projectsPage && projectsPage.items.length > 0)
+  const isEmptyResult = Boolean(projectsPage && projectsPage.totalCount === 0)
+  const isEmptyPage = Boolean(projectsPage && projectsPage.totalCount > 0 && projectsPage.items.length === 0)
+
   return (
     <section className="page-panel admin-page-panel">
       <div className="admin-page-header">
         <p className="eyebrow">Administrator</p>
         <h1>Projects</h1>
         <p className="intro">
-          Project administration workflows will live here.
+          Review project ownership, membership, and lifecycle state across the workspace.
         </p>
       </div>
+
+      <div className="admin-users-toolbar" aria-label="Project search and filters">
+        <label className="admin-search-field">
+          <span>Search projects</span>
+          <input
+            type="search"
+            value={search}
+            placeholder="Name, owner, or description"
+            onChange={(event) => {
+              setSearch(event.target.value)
+              setPageNumber(1)
+            }}
+          />
+        </label>
+        <label className="admin-filter-field">
+          <span>Status</span>
+          <select
+            value={statusFilter}
+            onChange={(event) => {
+              setStatusFilter(event.target.value as AdminProjectStatusFilter)
+              setPageNumber(1)
+            }}
+          >
+            <option value="all">All projects</option>
+            <option value="active">Active</option>
+            <option value="inactive">Inactive</option>
+          </select>
+        </label>
+      </div>
+
+      {isLoading ? (
+        <LoadingState title="Loading projects" message="Getting project governance data." />
+      ) : null}
+
+      {!isLoading && loadError ? (
+        <ErrorState
+          title="Projects unavailable"
+          message={loadError}
+          onRetry={() => void reloadProjects()}
+        />
+      ) : null}
+
+      {!isLoading && !loadError && isEmptyResult ? (
+        <EmptyState
+          title="No projects found"
+          message="Projects will appear here when users create them."
+        />
+      ) : null}
+
+      {!isLoading && !loadError && isEmptyPage ? (
+        <EmptyState
+          title="No projects on this page"
+          message="Use pagination to return to a page with projects."
+        />
+      ) : null}
+
+      {!isLoading && !loadError && projectsPage && hasProjectsOnCurrentPage ? (
+        <ul className="member-list admin-project-list" aria-label="Projects">
+          {projectsPage.items.map((project) => (
+            <li
+              key={project.projectId}
+              className={[
+                'member-list-item',
+                project.isActive ? 'is-active-member' : 'is-inactive-member',
+              ].filter(Boolean).join(' ')}
+            >
+              <Link
+                className="member-summary-button admin-user-summary-link"
+                to={`/administration/projects/${project.projectId}`}
+              >
+                <span className="member-profile">
+                  <span className="member-avatar" aria-hidden="true">
+                    {getInitials(project.projectName)}
+                  </span>
+                  <span className="member-profile-main">
+                    <strong className="member-name">{project.projectName}</strong>
+                    <span className="member-info-line">
+                      <span className="member-meta-item">
+                        <CalendarIcon />
+                        Owner {getOwnerLabel(project)}
+                      </span>
+                      <span className="member-meta-item">
+                        <CalendarIcon />
+                        {formatCountLabel(project.activeMemberCount, 'active member')}
+                      </span>
+                      <span className="member-meta-item">
+                        <CalendarIcon />
+                        Updated {formatAdminDate(project.updatedAt)}
+                      </span>
+                    </span>
+                  </span>
+                </span>
+              </Link>
+              <div className="member-card-side">
+                <div className="member-card-badges">
+                  <span className={`member-badge member-status-${project.isActive ? 'active' : 'inactive'}`}>
+                    <span aria-hidden="true" />
+                    {project.isActive ? 'Active' : 'Inactive'}
+                  </span>
+                  {project.ownerIsActive === false ? (
+                    <span className="member-badge member-status-inactive">
+                      <span aria-hidden="true" />
+                      Inactive owner
+                    </span>
+                  ) : null}
+                </div>
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
+      {!isLoading && !loadError && projectsPage && hasProjects ? (
+        <nav className="pagination-controls" aria-label="Project administration pagination">
+          <label className="pagination-page-size">
+            Items per page
+            <select
+              value={pageSize}
+              disabled={isLoading}
+              onChange={(event) => {
+                setPageSize(Number(event.target.value))
+                setPageNumber(1)
+              }}
+            >
+              {ADMIN_PROJECTS_PAGE_SIZE_OPTIONS.map(option => (
+                <option key={option} value={option}>
+                  {option}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="pagination-page-controls">
+            <button
+              type="button"
+              disabled={projectsPage.pageNumber <= 1 || isLoading}
+              onClick={() => setPageNumber(currentPage => Math.max(1, currentPage - 1))}
+            >
+              Previous
+            </button>
+            <span aria-live="polite">
+              Page {projectsPage.pageNumber} of {projectsPage.totalPages} - {formatCountLabel(projectsPage.totalCount, 'project')}
+            </span>
+            <button
+              type="button"
+              disabled={projectsPage.pageNumber >= projectsPage.totalPages || isLoading}
+              onClick={() => setPageNumber(currentPage => currentPage + 1)}
+            >
+              Next
+            </button>
+          </div>
+        </nav>
+      ) : null}
     </section>
   )
 }
 
 export function AdminProjectDetailsPage() {
   const { projectId } = useParams()
+  const [memberPageNumber, setMemberPageNumber] = useState(1)
+  const [memberPageSize, setMemberPageSize] = useState(20)
+  const [memberSearch, setMemberSearch] = useState('')
+  const [pendingOwner, setPendingOwner] = useState<{ userId: string, label: string } | null>(null)
+  const [ownershipError, setOwnershipError] = useState('')
+  const [toastMessage, setToastMessage] = useState('')
+  const [isTransferringOwnership, setIsTransferringOwnership] = useState(false)
+  const debouncedMemberSearch = useDebouncedValue(memberSearch)
+  const adminProjectId = projectId ?? ''
+
+  const loadProject = useCallback(() => (
+    getAdminProject(adminProjectId)
+  ), [adminProjectId])
+
+  const loadMembers = useCallback(() => (
+    getAdminProjectMembers(
+      adminProjectId,
+      memberPageNumber,
+      memberPageSize,
+      debouncedMemberSearch,
+    )
+  ), [adminProjectId, debouncedMemberSearch, memberPageNumber, memberPageSize])
+
+  const {
+    data: project,
+    error: projectError,
+    isLoading: isLoadingProject,
+    reload: reloadProject,
+  } = useRequestQuery<AdminProject>({
+    clearDataOnLoad: false,
+    getErrorMessage: toReadableAdminProjectsError,
+    load: loadProject,
+  })
+
+  const {
+    data: membersPage,
+    error: membersError,
+    isLoading: isLoadingMembers,
+    reload: reloadMembers,
+  } = useRequestQuery<AdminProjectMembersPageResult>({
+    clearDataOnLoad: false,
+    getErrorMessage: toReadableAdminProjectsError,
+    load: loadMembers,
+  })
+
+  useEffect(() => {
+    if (!toastMessage) {
+      return
+    }
+
+    const toastTimer = window.setTimeout(() => {
+      setToastMessage('')
+    }, 4000)
+
+    return () => window.clearTimeout(toastTimer)
+  }, [toastMessage])
+
+  async function confirmOwnershipTransfer() {
+    if (!pendingOwner || isTransferringOwnership) {
+      return
+    }
+
+    setIsTransferringOwnership(true)
+    setOwnershipError('')
+
+    try {
+      await transferAdminProjectOwnership(adminProjectId, pendingOwner.userId)
+      setToastMessage('Project owner updated.')
+      setPendingOwner(null)
+      await Promise.all([reloadProject(), reloadMembers()])
+    } catch (error) {
+      setOwnershipError(toReadableAdminProjectsError(error))
+    } finally {
+      setIsTransferringOwnership(false)
+    }
+  }
+
+  const hasMembers = Boolean(membersPage && membersPage.totalCount > 0)
+  const hasMembersOnCurrentPage = Boolean(membersPage && membersPage.items.length > 0)
+  const isEmptyMemberResult = Boolean(membersPage && membersPage.totalCount === 0)
+  const ownerLabel = project ? getOwnerLabel(project) : ''
 
   return (
     <section className="page-panel admin-page-panel">
       <div className="admin-page-header">
         <p className="eyebrow">Administrator</p>
-        <h1>Project details</h1>
+        <h1>{project?.projectName ?? 'Project details'}</h1>
         <p className="intro">
-          Administrative project tools will be added for project {projectId}.
+          Governance view for ownership, lifecycle state, and membership visibility.
         </p>
       </div>
+
+      <Link className="button-link project-back-link" to="/administration/projects">
+        Back to projects
+      </Link>
+
+      {toastMessage ? (
+        <p className="toast-notification" role="status">
+          {toastMessage}
+        </p>
+      ) : null}
+
+      {isLoadingProject ? (
+        <LoadingState title="Loading project" message="Getting project details." />
+      ) : null}
+
+      {!isLoadingProject && projectError ? (
+        <ErrorState
+          title="Project unavailable"
+          message={projectError}
+          onRetry={() => void reloadProject()}
+        />
+      ) : null}
+
+      {!isLoadingProject && !projectError && project ? (
+        <div className="project-details-groups">
+          <section aria-labelledby="admin-project-overview-title">
+            <h2 id="admin-project-overview-title">Overview</h2>
+            <p className="project-description">
+              {project.description || 'No description set.'}
+            </p>
+            <dl className="project-overview-details">
+              <div>
+                <dt>Status</dt>
+                <dd>{project.isActive ? 'Active' : 'Inactive'}</dd>
+              </div>
+              <div>
+                <dt>Owner</dt>
+                <dd>{ownerLabel}</dd>
+              </div>
+              <div>
+                <dt>Owner status</dt>
+                <dd>{project.ownerIsActive === false ? 'Inactive' : 'Active'}</dd>
+              </div>
+              <div>
+                <dt>Boards</dt>
+                <dd>{formatCountLabel(project.boardCount, 'board')}</dd>
+              </div>
+              <div>
+                <dt>Members</dt>
+                <dd>{formatCountLabel(project.memberCount, 'member')}</dd>
+              </div>
+              <div>
+                <dt>Active members</dt>
+                <dd>{formatCountLabel(project.activeMemberCount, 'member')}</dd>
+              </div>
+              <div>
+                <dt>Start date</dt>
+                <dd>{formatAdminDate(project.startDate)}</dd>
+              </div>
+              <div>
+                <dt>End date</dt>
+                <dd>{formatAdminDate(project.endDate)}</dd>
+              </div>
+              <div>
+                <dt>Created</dt>
+                <dd>{formatAdminDate(project.createdAt)}</dd>
+              </div>
+              <div>
+                <dt>Updated</dt>
+                <dd>{formatAdminDate(project.updatedAt)}</dd>
+              </div>
+              {!project.isActive ? (
+                <div>
+                  <dt>Deactivated</dt>
+                  <dd>{formatAdminDate(project.deactivatedAt)}</dd>
+                </div>
+              ) : null}
+            </dl>
+          </section>
+
+          <section className="project-members-section" aria-labelledby="admin-project-members-title">
+            <div className="projects-header">
+              <div>
+                <h2 id="admin-project-members-title">Members</h2>
+                <p className="intro">Current and former project members.</p>
+              </div>
+            </div>
+
+            <div className="admin-users-toolbar" aria-label="Project member search">
+              <label className="admin-search-field">
+                <span>Search members</span>
+                <input
+                  type="search"
+                  value={memberSearch}
+                  placeholder="Name, username, or email"
+                  onChange={(event) => {
+                    setMemberSearch(event.target.value)
+                    setMemberPageNumber(1)
+                  }}
+                />
+              </label>
+              <label className="admin-filter-field">
+                <span>Page size</span>
+                <select
+                  value={memberPageSize}
+                  onChange={(event) => {
+                    setMemberPageSize(Number(event.target.value))
+                    setMemberPageNumber(1)
+                  }}
+                >
+                  {ADMIN_PROJECT_MEMBERS_PAGE_SIZE_OPTIONS.map(option => (
+                    <option key={option} value={option}>
+                      {option}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            {isLoadingMembers ? (
+              <LoadingState title="Loading members" message="Getting project membership." />
+            ) : null}
+
+            {!isLoadingMembers && membersError ? (
+              <ErrorState
+                title="Members unavailable"
+                message={membersError}
+                onRetry={() => void reloadMembers()}
+              />
+            ) : null}
+
+            {!isLoadingMembers && !membersError && isEmptyMemberResult ? (
+              <EmptyState
+                title="No members found"
+                message="Adjust the search to broaden the results."
+              />
+            ) : null}
+
+            {!isLoadingMembers && !membersError && membersPage && hasMembersOnCurrentPage ? (
+              <ul className="member-list" aria-label="Project members">
+                {membersPage.items.map((member) => {
+                  const memberLabel = getMemberLabel(member)
+                  const isOwner = project.ownerId === member.userId
+
+                  return (
+                    <li
+                      key={member.userId}
+                      className={[
+                        'member-list-item',
+                        member.isActive ? 'is-active-member' : 'is-inactive-member',
+                      ].filter(Boolean).join(' ')}
+                    >
+                      <div className="member-profile">
+                        <span className="member-avatar" aria-hidden="true">
+                          {getInitials(memberLabel)}
+                        </span>
+                        <span className="member-profile-main">
+                          <strong className="member-name">{memberLabel}</strong>
+                          <span className="member-info-line">
+                            <span className="member-meta-item member-email">
+                              <EmailIcon />
+                              <span title={member.email || undefined}>
+                                {member.email ? getUserEmailPreview(member.email) : 'No email set'}
+                              </span>
+                            </span>
+                            <span className="member-meta-item">
+                              <CalendarIcon />
+                              Joined {formatAdminDate(member.joinedAt)}
+                            </span>
+                            {member.leftAt ? (
+                              <span className="member-meta-item member-left-date">
+                                <CalendarIcon />
+                                Left {formatAdminDate(member.leftAt)}
+                              </span>
+                            ) : null}
+                          </span>
+                        </span>
+                      </div>
+                      <div className="member-card-side">
+                        <div className="member-card-badges">
+                          <span className={`member-badge member-status-${member.isActive ? 'active' : 'inactive'}`}>
+                            <span aria-hidden="true" />
+                            {member.isActive ? 'Active' : 'Inactive'}
+                          </span>
+                          <span className="member-badge">
+                            <span aria-hidden="true" />
+                            {isOwner ? 'Owner' : member.projectRole}
+                          </span>
+                        </div>
+                        {member.isActive && !isOwner ? (
+                          <div className="member-item-actions">
+                            <button
+                              type="button"
+                              className="member-action-icon-button"
+                              aria-label={`Transfer ownership to ${memberLabel}`}
+                              title="Transfer ownership"
+                              onClick={() => {
+                                setOwnershipError('')
+                                setPendingOwner({ userId: member.userId, label: memberLabel })
+                              }}
+                            >
+                              <ReactivateUserIcon />
+                            </button>
+                          </div>
+                        ) : null}
+                      </div>
+                    </li>
+                  )
+                })}
+              </ul>
+            ) : null}
+
+            {!isLoadingMembers && !membersError && membersPage && hasMembers ? (
+              <nav className="pagination-controls" aria-label="Project member pagination">
+                <div className="pagination-page-controls">
+                  <button
+                    type="button"
+                    disabled={membersPage.pageNumber <= 1 || isLoadingMembers}
+                    onClick={() => setMemberPageNumber(currentPage => Math.max(1, currentPage - 1))}
+                  >
+                    Previous
+                  </button>
+                  <span aria-live="polite">
+                    Page {membersPage.pageNumber} of {membersPage.totalPages} - {formatCountLabel(membersPage.totalCount, 'member')}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={membersPage.pageNumber >= membersPage.totalPages || isLoadingMembers}
+                    onClick={() => setMemberPageNumber(currentPage => currentPage + 1)}
+                  >
+                    Next
+                  </button>
+                </div>
+              </nav>
+            ) : null}
+          </section>
+        </div>
+      ) : null}
+
+      {pendingOwner ? (
+        <div className="modal-backdrop" role="presentation">
+          <div
+            className="profile-conflict-modal"
+            role="alertdialog"
+            aria-labelledby="admin-project-owner-confirmation-title"
+            aria-describedby="admin-project-owner-confirmation-message"
+          >
+            <p className="eyebrow">Confirm action</p>
+            <h2 id="admin-project-owner-confirmation-title">Transfer ownership</h2>
+            <p id="admin-project-owner-confirmation-message">
+              Transfer {project?.projectName ?? 'this project'} to {pendingOwner.label}?
+            </p>
+            {ownershipError ? (
+              <p className="profile-conflict-error" role="alert">
+                {ownershipError}
+              </p>
+            ) : null}
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="secondary-button"
+                disabled={isTransferringOwnership}
+                onClick={() => {
+                  setPendingOwner(null)
+                  setOwnershipError('')
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isTransferringOwnership}
+                onClick={() => void confirmOwnershipTransfer()}
+              >
+                {isTransferringOwnership ? 'Updating...' : 'Transfer'}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </section>
   )
 }

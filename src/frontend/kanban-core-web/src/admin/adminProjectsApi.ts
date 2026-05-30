@@ -1,0 +1,98 @@
+import { clearAuthSession, loadAuthSession } from '../auth/authStorage'
+import { createApiClient } from '../lib/api'
+import { env } from '../lib/env'
+import { toPageResult, type PageResult, type PagedApiResponse } from '../lib/pagination'
+import type { ProjectMember } from '../projects/projectMembersApi'
+
+export type AdminProject = {
+  projectId: string
+  projectName: string
+  description: string
+  ownerId: string
+  ownerEmail: string | null
+  ownerUserName: string | null
+  ownerDisplayName: string | null
+  isActive: boolean
+  ownerIsActive: boolean | null
+  startDate: string | null
+  endDate: string | null
+  createdAt: string
+  updatedAt: string
+  deactivatedAt: string | null
+  boardCount: number
+  memberCount: number
+  activeMemberCount: number
+}
+
+export type AdminProjectStatusFilter = 'all' | 'active' | 'inactive'
+export type AdminProjectsPageResult = PageResult<AdminProject>
+export type AdminProjectMembersPageResult = PageResult<ProjectMember>
+
+const adminApiClient = createApiClient({
+  baseUrl: env.apiRootUrl,
+  tokenProvider: () => loadAuthSession()?.token,
+  onUnauthorized: clearAuthSession,
+})
+
+export async function getAdminProjects({
+  page,
+  pageSize,
+  search,
+  status,
+}: {
+  page: number
+  pageSize: number
+  search: string
+  status: AdminProjectStatusFilter
+}) {
+  const searchParams = new URLSearchParams({
+    page: page.toString(),
+    pageSize: pageSize.toString(),
+    status,
+  })
+  const trimmedSearch = search.trim()
+
+  if (trimmedSearch) {
+    searchParams.set('search', trimmedSearch)
+  }
+
+  const response = await adminApiClient.get<PagedApiResponse<AdminProject>>(
+    `/admin/projects?${searchParams}`,
+  )
+
+  return toPageResult(response)
+}
+
+export function getAdminProject(projectId: string) {
+  return adminApiClient.get<AdminProject>(`/admin/projects/${projectId}`)
+}
+
+export async function getAdminProjectMembers(
+  projectId: string,
+  page: number,
+  pageSize: number,
+  search: string,
+) {
+  const searchParams = new URLSearchParams({
+    page: page.toString(),
+    pageSize: pageSize.toString(),
+  })
+  const trimmedSearch = search.trim()
+
+  if (trimmedSearch) {
+    searchParams.set('search', trimmedSearch)
+  }
+
+  const response = await adminApiClient.get<PagedApiResponse<ProjectMember>>(
+    `/admin/projects/${projectId}/members?${searchParams}`,
+  )
+
+  return toPageResult(response)
+}
+
+export function transferAdminProjectOwnership(projectId: string, userId: string) {
+  return adminApiClient.patch<void>(
+    `/admin/projects/${projectId}/${encodeURIComponent(userId)}/ownership`,
+    null,
+  )
+}
