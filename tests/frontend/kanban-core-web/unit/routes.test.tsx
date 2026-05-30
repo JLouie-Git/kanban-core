@@ -248,6 +248,79 @@ function adminUsersResponse(overrides: Record<string, unknown> = {}) {
   })
 }
 
+function adminProjectsResponse(overrides: Record<string, unknown> = {}) {
+  return jsonResponse({
+    items: [
+      {
+        projectId: '11111111-1111-1111-1111-111111111111',
+        projectName: 'Launch Roadmap',
+        description: 'Coordinate the launch milestones.',
+        ownerId: 'owner-user',
+        ownerEmail: 'ada@example.com',
+        ownerUserName: 'ada-owner',
+        ownerDisplayName: 'Ada Owner',
+        isActive: true,
+        ownerIsActive: true,
+        startDate: '2026-05-01T00:00:00Z',
+        endDate: null,
+        createdAt: '2026-04-01T00:00:00Z',
+        updatedAt: '2026-05-10T00:00:00Z',
+        deactivatedAt: null,
+        boardCount: 3,
+        memberCount: 2,
+        activeMemberCount: 2,
+      },
+      {
+        projectId: '22222222-2222-2222-2222-222222222222',
+        projectName: 'Archived Migration',
+        description: 'Closed migration project.',
+        ownerId: 'inactive-owner',
+        ownerEmail: 'inactive@example.com',
+        ownerUserName: 'inactive-owner',
+        ownerDisplayName: 'Inactive Owner',
+        isActive: false,
+        ownerIsActive: false,
+        startDate: null,
+        endDate: '2026-04-20T00:00:00Z',
+        createdAt: '2026-03-01T00:00:00Z',
+        updatedAt: '2026-04-20T00:00:00Z',
+        deactivatedAt: '2026-04-21T00:00:00Z',
+        boardCount: 1,
+        memberCount: 1,
+        activeMemberCount: 1,
+      },
+    ],
+    page: 1,
+    pageSize: 20,
+    totalCount: 2,
+    totalPages: 1,
+    ...overrides,
+  })
+}
+
+function adminProjectsResponseProject(overrides: Record<string, unknown> = {}) {
+  return {
+    projectId: '11111111-1111-1111-1111-111111111111',
+    projectName: 'Launch Roadmap',
+    description: 'Coordinate the launch milestones.',
+    ownerId: 'owner-user',
+    ownerEmail: 'ada@example.com',
+    ownerUserName: 'ada-owner',
+    ownerDisplayName: 'Ada Owner',
+    isActive: true,
+    ownerIsActive: true,
+    startDate: '2026-05-01T00:00:00Z',
+    endDate: null,
+    createdAt: '2026-04-01T00:00:00Z',
+    updatedAt: '2026-05-10T00:00:00Z',
+    deactivatedAt: null,
+    boardCount: 3,
+    memberCount: 2,
+    activeMemberCount: 2,
+    ...overrides,
+  }
+}
+
 function mockUnauthenticatedRefresh() {
   vi.stubGlobal(
     'fetch',
@@ -641,6 +714,188 @@ describe('KanbanCore routing', () => {
     expect(within(drawer).getAllByText(/^active$/i).length).toBeGreaterThan(0)
     expect(fetcher).toHaveBeenCalledWith(
       'https://localhost:7195/admin/users/alan-user/reactivate',
+      expect.objectContaining({ method: 'PATCH' }),
+    )
+  })
+
+  it('/administration/projects lists all projects with owner and lifecycle visibility', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: jwtWithClaims({ role: 'Admin' }),
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(adminProjectsResponse())
+      .mockResolvedValueOnce(adminProjectsResponse({
+        items: [
+          adminProjectsResponseProject({
+            projectName: 'Archived Migration',
+            description: 'Closed migration project.',
+            isActive: false,
+            ownerId: 'inactive-owner',
+            ownerEmail: 'inactive@example.com',
+            ownerUserName: 'inactive-owner',
+            ownerDisplayName: 'Inactive Owner',
+            ownerIsActive: false,
+            startDate: null,
+            endDate: '2026-04-20T00:00:00Z',
+            updatedAt: '2026-04-20T00:00:00Z',
+            deactivatedAt: '2026-04-21T00:00:00Z',
+            boardCount: 1,
+            memberCount: 1,
+            activeMemberCount: 1,
+          }),
+        ],
+        totalCount: 1,
+      }))
+      .mockResolvedValueOnce(adminProjectsResponse({
+        items: [
+          adminProjectsResponseProject({
+            projectName: 'Archived Migration',
+            description: 'Closed migration project.',
+            isActive: false,
+            ownerId: 'inactive-owner',
+            ownerEmail: 'inactive@example.com',
+            ownerUserName: 'inactive-owner',
+            ownerDisplayName: 'Inactive Owner',
+            ownerIsActive: false,
+            startDate: null,
+            endDate: '2026-04-20T00:00:00Z',
+            updatedAt: '2026-04-20T00:00:00Z',
+            deactivatedAt: '2026-04-21T00:00:00Z',
+            boardCount: 1,
+            memberCount: 1,
+            activeMemberCount: 1,
+          }),
+        ],
+        totalCount: 1,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/administration/projects')
+
+    expect(await screen.findByText(/launch roadmap/i)).toBeInTheDocument()
+    expect(screen.getByRole('searchbox', { name: /search projects/i })).toBeInTheDocument()
+    expect(screen.getByLabelText(/^status$/i)).toHaveValue('all')
+    expect(screen.getByText(/archived migration/i)).toBeInTheDocument()
+    expect(screen.getByText(/owner ada owner/i)).toBeInTheDocument()
+    expect(screen.getAllByText(/inactive owner/i).length).toBeGreaterThan(0)
+    expect(screen.queryByRole('link', { name: /boards/i })).not.toBeInTheDocument()
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/admin/projects?page=1&pageSize=20&status=all',
+      expect.objectContaining({ method: 'GET' }),
+    )
+
+    fireEvent.change(screen.getByRole('searchbox', { name: /search projects/i }), {
+      target: { value: 'archive' },
+    })
+    fireEvent.change(screen.getByLabelText(/^status$/i), {
+      target: { value: 'inactive' },
+    })
+
+    await waitFor(() => {
+      expect(fetcher).toHaveBeenCalledWith(
+        'https://localhost:7195/admin/projects?page=1&pageSize=20&status=inactive&search=archive',
+        expect.objectContaining({ method: 'GET' }),
+      )
+    })
+  })
+
+  it('/administration/projects/:projectId shows project details, members, and transfers ownership', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: jwtWithClaims({ role: 'Admin' }),
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(jsonResponse(adminProjectsResponseProject()))
+      .mockResolvedValueOnce(projectMembersResponse({
+        items: [
+          {
+            userId: 'owner-user',
+            displayName: 'Ada Owner',
+            userName: 'ada-owner',
+            email: 'ada@example.com',
+            projectRole: 'Owner',
+            joinedAt: '2026-04-01T00:00:00Z',
+            leftAt: null,
+            isActive: true,
+          },
+          {
+            userId: 'former-member',
+            displayName: 'Former Member',
+            userName: 'former-member',
+            email: 'former@example.com',
+            projectRole: 'Member',
+            joinedAt: '2026-04-03T00:00:00Z',
+            leftAt: null,
+            isActive: true,
+          },
+        ],
+      }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(jsonResponse(adminProjectsResponseProject({
+        ownerId: 'former-member',
+        ownerEmail: 'former@example.com',
+        ownerUserName: 'former-member',
+        ownerDisplayName: 'Former Member',
+      })))
+      .mockResolvedValueOnce(projectMembersResponse({
+        items: [
+          {
+            userId: 'owner-user',
+            displayName: 'Ada Owner',
+            userName: 'ada-owner',
+            email: 'ada@example.com',
+            projectRole: 'Member',
+            joinedAt: '2026-04-01T00:00:00Z',
+            leftAt: null,
+            isActive: true,
+          },
+          {
+            userId: 'former-member',
+            displayName: 'Former Member',
+            userName: 'former-member',
+            email: 'former@example.com',
+            projectRole: 'Owner',
+            joinedAt: '2026-04-03T00:00:00Z',
+            leftAt: null,
+            isActive: true,
+          },
+        ],
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/administration/projects/11111111-1111-1111-1111-111111111111')
+
+    expect(await screen.findByRole('heading', { name: /launch roadmap/i })).toBeInTheDocument()
+    expect(screen.getByText(/coordinate the launch milestones/i)).toBeInTheDocument()
+    expect(screen.getAllByText(/^owner$/i).length).toBeGreaterThan(0)
+    expect(screen.getAllByText(/ada owner/i).length).toBeGreaterThan(0)
+    expect(screen.getByText(/3 boards/i)).toBeInTheDocument()
+    expect(screen.getAllByText(/2 members/i).length).toBeGreaterThan(0)
+    expect(screen.getByText(/former member/i)).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /boards/i })).not.toBeInTheDocument()
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/admin/projects/11111111-1111-1111-1111-111111111111',
+      expect.objectContaining({ method: 'GET' }),
+    )
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/admin/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=20',
+      expect.objectContaining({ method: 'GET' }),
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: /transfer ownership to former member/i }))
+    const dialog = screen.getByRole('alertdialog', { name: /transfer ownership/i })
+    fireEvent.click(within(dialog).getByRole('button', { name: /^transfer$/i }))
+
+    expect(await screen.findByText(/project owner updated/i)).toBeInTheDocument()
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/admin/projects/11111111-1111-1111-1111-111111111111/former-member/ownership',
       expect.objectContaining({ method: 'PATCH' }),
     )
   })

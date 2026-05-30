@@ -117,17 +117,26 @@ namespace KanbanCore.Tests.Application.AdminProjects
         }
 
         [Fact]
-        public async Task HandleAsync_ShouldThrow_WhenProjectIsInactive()
+        public async Task HandleAsync_ShouldReturnMembers_WhenProjectIsInactive()
         {
+            var request = new PaginationRequest(1, 10);
+            var repositoryResponse = new PagedResponse<ProjectMemberReadModel>(
+                new List<ProjectMemberReadModel>(),
+                request.Page,
+                request.PageSize,
+                0,
+                0);
+
             SetupActiveAdmin();
             _projectRepository.Setup(x => x.GetProjectStatusAsync(_projectId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync((true, false));
+            _projectMemberRepository.Setup(x => x.GetProjectMembersAsync(_projectId, request.Page, request.PageSize, true, null, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(repositoryResponse);
 
-            var act = () => _handler.HandleAsync(_projectId, new PaginationRequest(), null, CancellationToken.None);
+            var result = await _handler.HandleAsync(_projectId, request, null, CancellationToken.None);
 
-            await act.Should().ThrowAsync<ConflictException>()
-                .WithMessage("Project is inactive.");
-            _projectMemberRepository.Verify(x => x.GetProjectMembersAsync(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+            result.Items.Should().BeEmpty();
+            _projectMemberRepository.Verify(x => x.GetProjectMembersAsync(_projectId, request.Page, request.PageSize, true, null, It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Fact]
