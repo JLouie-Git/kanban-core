@@ -240,6 +240,16 @@ function CalendarIcon() {
   )
 }
 
+function OwnerIcon() {
+  return (
+    <svg className="member-meta-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+      <path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z" />
+      <path d="M4 21a8 8 0 0 1 16 0" />
+      <path d="m8 3 2 2 2-3 2 3 2-2" />
+    </svg>
+  )
+}
+
 function DeactivateUserIcon() {
   return (
     <svg className="member-action-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
@@ -256,6 +266,40 @@ function ReactivateUserIcon() {
       <path d="M4 18v-5h5" />
       <path d="M18.2 10A7 7 0 0 0 6.5 6.8L4 9" />
       <path d="M5.8 14A7 7 0 0 0 17.5 17.2L20 15" />
+    </svg>
+  )
+}
+
+function MembersIcon() {
+  return (
+    <svg className="member-meta-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+      <circle cx="9" cy="8" r="3" />
+      <path d="M3.5 19a5.5 5.5 0 0 1 11 0" />
+      <circle cx="17" cy="10" r="2.5" />
+      <path d="M15.5 16.5A4.5 4.5 0 0 1 21 19" />
+    </svg>
+  )
+}
+
+function ProjectsIcon() {
+  return (
+    <svg className="member-meta-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+      <path d="M4 6h7v6H4z" />
+      <path d="M13 6h7v6h-7z" />
+      <path d="M4 14h7v4H4z" />
+      <path d="M13 14h7v4h-7z" />
+    </svg>
+  )
+}
+
+function TransferOwnershipIcon() {
+  return (
+    <svg className="member-action-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+      <circle cx="7" cy="7" r="3" />
+      <path d="M3 20a4 4 0 0 1 8 0" />
+      <circle cx="17" cy="17" r="3" />
+      <path d="M13 10h6" />
+      <path d="m16 7 3 3-3 3" />
     </svg>
   )
 }
@@ -685,11 +729,11 @@ export function AdminUsersPage() {
                           </span>
                         </span>
                         <span className="member-meta-item">
-                          <CalendarIcon />
+                          <ProjectsIcon />
                           Owned {formatCountLabel(user.ownedProjectCount, 'project')}
                         </span>
                         <span className="member-meta-item">
-                          <CalendarIcon />
+                          <MembersIcon />
                           Active {formatCountLabel(user.activeMembershipCount, 'membership')}
                         </span>
                       </span>
@@ -1093,18 +1137,24 @@ export function AdminProjectsPage() {
                   </span>
                   <span className="member-profile-main">
                     <strong className="member-name">{project.projectName}</strong>
-                    <span className="member-info-line">
+                    <span className="member-info-line admin-project-meta-line">
                       <span className="member-meta-item">
-                        <CalendarIcon />
-                        Owner {getOwnerLabel(project)}
+                        <OwnerIcon />
+                        <span title={`Owner ${getOwnerLabel(project)}`}>
+                          {getOwnerLabel(project)}
+                        </span>
+                      </span>
+                      <span className="member-meta-item">
+                        <MembersIcon />
+                        <span title={formatCountLabel(project.activeMemberCount, 'active member')}>
+                          {formatCountLabel(project.activeMemberCount, 'active member')}
+                        </span>
                       </span>
                       <span className="member-meta-item">
                         <CalendarIcon />
-                        {formatCountLabel(project.activeMemberCount, 'active member')}
-                      </span>
-                      <span className="member-meta-item">
-                        <CalendarIcon />
-                        Updated {formatAdminDate(project.updatedAt)}
+                        <span title={`Updated ${formatAdminDate(project.updatedAt)}`}>
+                          Updated {formatAdminDate(project.updatedAt)}
+                        </span>
                       </span>
                     </span>
                   </span>
@@ -1467,7 +1517,7 @@ export function AdminProjectDetailsPage() {
                                 setPendingOwner({ userId: member.userId, label: memberLabel })
                               }}
                             >
-                              <ReactivateUserIcon />
+                              <TransferOwnershipIcon />
                             </button>
                           </div>
                         ) : null}

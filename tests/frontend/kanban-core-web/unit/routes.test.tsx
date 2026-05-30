@@ -780,7 +780,7 @@ describe('KanbanCore routing', () => {
     expect(screen.getByRole('searchbox', { name: /search projects/i })).toBeInTheDocument()
     expect(screen.getByLabelText(/^status$/i)).toHaveValue('all')
     expect(screen.getByText(/archived migration/i)).toBeInTheDocument()
-    expect(screen.getByText(/owner ada owner/i)).toBeInTheDocument()
+    expect(screen.getByText(/ada owner/i)).toBeInTheDocument()
     expect(screen.getAllByText(/inactive owner/i).length).toBeGreaterThan(0)
     expect(screen.queryByRole('link', { name: /boards/i })).not.toBeInTheDocument()
     expect(fetcher).toHaveBeenCalledWith(
