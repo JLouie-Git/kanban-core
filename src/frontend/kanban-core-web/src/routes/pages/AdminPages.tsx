@@ -572,6 +572,8 @@ export function AdminUsersPage() {
   const hasUsersOnCurrentPage = Boolean(usersPage && usersPage.items.length > 0)
   const isEmptyResult = Boolean(usersPage && usersPage.totalCount === 0)
   const isEmptyPage = Boolean(usersPage && usersPage.totalCount > 0 && usersPage.items.length === 0)
+  const showInitialUsersLoading = isLoading && !usersPage
+  const showUsersError = Boolean(loadError && !usersPage)
 
   return (
     <section className="page-panel admin-page-panel">
@@ -620,14 +622,14 @@ export function AdminUsersPage() {
         </label>
       </div>
 
-      {isLoading ? (
+      {showInitialUsersLoading ? (
         <LoadingState
           title="Loading users"
           message="Getting user accounts."
         />
       ) : null}
 
-      {!isLoading && loadError ? (
+      {showUsersError ? (
         <ErrorState
           title="Users unavailable"
           message={loadError}
@@ -635,22 +637,22 @@ export function AdminUsersPage() {
         />
       ) : null}
 
-      {!isLoading && !loadError && isEmptyResult ? (
+      {!showInitialUsersLoading && !showUsersError && isEmptyResult ? (
         <EmptyState
           title="No users found"
           message="Adjust the search or status filter to broaden the results."
         />
       ) : null}
 
-      {!isLoading && !loadError && isEmptyPage ? (
+      {!showInitialUsersLoading && !showUsersError && isEmptyPage ? (
         <EmptyState
           title="No users on this page"
           message="Use pagination to return to a page with users."
         />
       ) : null}
 
-      {!isLoading && !loadError && usersPage && hasUsersOnCurrentPage ? (
-        <ul className="member-list admin-user-list" aria-label="Users">
+      {!showInitialUsersLoading && !showUsersError && usersPage && hasUsersOnCurrentPage ? (
+        <ul className="member-list admin-user-list" aria-label="Users" aria-busy={isLoading}>
           {usersPage.items.map((user) => {
             const isSelf = currentUserId === user.userId
 
@@ -738,7 +740,7 @@ export function AdminUsersPage() {
         </ul>
       ) : null}
 
-      {!isLoading && !loadError && usersPage && hasUsers ? (
+      {!showInitialUsersLoading && !showUsersError && usersPage && hasUsers ? (
         <nav className="pagination-controls" aria-label="User pagination">
           <label className="pagination-page-size">
             Items per page
@@ -1003,6 +1005,8 @@ export function AdminProjectsPage() {
   const hasProjectsOnCurrentPage = Boolean(projectsPage && projectsPage.items.length > 0)
   const isEmptyResult = Boolean(projectsPage && projectsPage.totalCount === 0)
   const isEmptyPage = Boolean(projectsPage && projectsPage.totalCount > 0 && projectsPage.items.length === 0)
+  const showInitialProjectsLoading = isLoading && !projectsPage
+  const showProjectsError = Boolean(loadError && !projectsPage)
 
   return (
     <section className="page-panel admin-page-panel">
@@ -1043,11 +1047,11 @@ export function AdminProjectsPage() {
         </label>
       </div>
 
-      {isLoading ? (
+      {showInitialProjectsLoading ? (
         <LoadingState title="Loading projects" message="Getting project governance data." />
       ) : null}
 
-      {!isLoading && loadError ? (
+      {showProjectsError ? (
         <ErrorState
           title="Projects unavailable"
           message={loadError}
@@ -1055,22 +1059,22 @@ export function AdminProjectsPage() {
         />
       ) : null}
 
-      {!isLoading && !loadError && isEmptyResult ? (
+      {!showInitialProjectsLoading && !showProjectsError && isEmptyResult ? (
         <EmptyState
           title="No projects found"
           message="Projects will appear here when users create them."
         />
       ) : null}
 
-      {!isLoading && !loadError && isEmptyPage ? (
+      {!showInitialProjectsLoading && !showProjectsError && isEmptyPage ? (
         <EmptyState
           title="No projects on this page"
           message="Use pagination to return to a page with projects."
         />
       ) : null}
 
-      {!isLoading && !loadError && projectsPage && hasProjectsOnCurrentPage ? (
-        <ul className="member-list admin-project-list" aria-label="Projects">
+      {!showInitialProjectsLoading && !showProjectsError && projectsPage && hasProjectsOnCurrentPage ? (
+        <ul className="member-list admin-project-list" aria-label="Projects" aria-busy={isLoading}>
           {projectsPage.items.map((project) => (
             <li
               key={project.projectId}
@@ -1125,7 +1129,7 @@ export function AdminProjectsPage() {
         </ul>
       ) : null}
 
-      {!isLoading && !loadError && projectsPage && hasProjects ? (
+      {!showInitialProjectsLoading && !showProjectsError && projectsPage && hasProjects ? (
         <nav className="pagination-controls" aria-label="Project administration pagination">
           <label className="pagination-page-size">
             Items per page
