@@ -272,11 +272,11 @@ namespace KanbanCore.IntegrationTests.Repository
             {
                 var repository = new ProjectMemberRepository(verifyDb, verifyAppDb);
 
-                var result = await repository.GetProjectMembersAsync(
+                var result = await repository.GetProjectMembersForActiveMemberAsync(
                     projectId,
                     1,
                     10,
-                    false,
+                    null,
                     null,
                     CancellationToken.None);
 
@@ -320,11 +320,11 @@ namespace KanbanCore.IntegrationTests.Repository
             {
                 var repository = new ProjectMemberRepository(verifyDb, verifyAppDb);
 
-                var result = await repository.GetProjectMembersAsync(
+                var result = await repository.GetProjectMembersForOwnerAsync(
                     projectId,
                     1,
                     10,
-                    true,
+                    null,
                     null,
                     CancellationToken.None);
 
@@ -366,11 +366,11 @@ namespace KanbanCore.IntegrationTests.Repository
             {
                 var repository = new ProjectMemberRepository(verifyDb, verifyAppDb);
 
-                var result = await repository.GetProjectMembersAsync(
+                var result = await repository.GetProjectMembersForOwnerAsync(
                     projectId,
                     1,
                     10,
-                    true,
+                    null,
                     "former",
                     CancellationToken.None);
 
@@ -413,17 +413,15 @@ namespace KanbanCore.IntegrationTests.Repository
             {
                 var repository = new ProjectMemberRepository(verifyDb, verifyAppDb);
 
-                var result = await repository.GetProjectMembersAsync(
+                var result = await repository.GetProjectMembersForOwnerAsync(
                     projectId,
                     1,
                     10,
-                    true,
+                    false,
                     "active",
                     CancellationToken.None);
 
-                result.TotalCount.Should().Be(3);
-                result.Items.Should().Contain(x => x.IsActive && x.UserId == "Owner-User");
-                result.Items.Should().Contain(x => x.IsActive && x.UserId == "Active-User");
+                result.TotalCount.Should().Be(1);
                 result.Items.Should().Contain(x => !x.IsActive && x.UserId == "Former-User");
                 result.Items.Select(x => x.UserId).Should().NotContain("Dormant-User");
             }

@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Common.Enums;
 using KanbanCore.Domain.Entities;
+using KanbanCore.Domain.Services;
 using Npgsql;
 
 namespace KanbanCore.Infrastructure.Repositories
@@ -21,11 +22,26 @@ namespace KanbanCore.Infrastructure.Repositories
             _appDbContext = appDbContext;
         }
 
-        public async Task<PagedResponse<ProjectMemberReadModel>> GetProjectMembersAsync(
+        public Task<PagedResponse<ProjectMemberReadModel>> GetProjectMembersForActiveMemberAsync(
             Guid projectId,
             int page,
             int pageSize,
-            bool includeInactive,
+            bool? isActive,
+            string? search,
+            CancellationToken ct)
+        {
+            var baseQuery = _kanbanDbContext.ProjectMembers
+                .AsNoTracking()
+                .Where(pm => pm.ProjectId == projectId && pm.IsActive);
+
+            return GetProjectMembersFromQueryAsync(baseQuery, page, pageSize, isActive, search, ct);
+        }
+
+        public Task<PagedResponse<ProjectMemberReadModel>> GetProjectMembersForOwnerAsync(
+            Guid projectId,
+            int page,
+            int pageSize,
+            bool? isActive,
             string? search,
             CancellationToken ct)
         {
@@ -33,18 +49,38 @@ namespace KanbanCore.Infrastructure.Repositories
                 .AsNoTracking()
                 .Where(pm => pm.ProjectId == projectId);
 
-            if (!includeInactive)
-            {
-                baseQuery = baseQuery.Where(pm => pm.IsActive);
-            }
+            return GetProjectMembersFromQueryAsync(baseQuery, page, pageSize, isActive, search, ct);
+        }
 
+        public Task<PagedResponse<ProjectMemberReadModel>> GetProjectMembersForAdminAsync(
+            Guid projectId,
+            int page,
+            int pageSize,
+            bool? isActive,
+            string? search,
+            CancellationToken ct)
+        {
+            var baseQuery = _kanbanDbContext.ProjectMembers
+                .AsNoTracking()
+                .Where(pm => pm.ProjectId == projectId);
+
+            return GetProjectMembersFromQueryAsync(baseQuery, page, pageSize, isActive, search, ct);
+        }
+
+        private async Task<PagedResponse<ProjectMemberReadModel>> GetProjectMembersFromQueryAsync(
+            IQueryable<ProjectMember> baseQuery,
+            int page,
+            int pageSize,
+            bool? isActive,
+            string? search,
+            CancellationToken ct)
+        {
+            baseQuery = ApplyStatusFilter(baseQuery, isActive);
             search = search?.Trim();
 
             if (!string.IsNullOrWhiteSpace(search))
             {
-                var loweredSearch = search.ToLowerInvariant();
-                var matchesActive = loweredSearch == "active";
-                var matchesInactive = loweredSearch == "inactive";
+                var normalizedSearch = NameNormalizer.Normalize(search);
                 var projectMemberUserIds = await baseQuery
                     .Select(pm => pm.UserId)
                     .Distinct()
@@ -56,17 +92,15 @@ namespace KanbanCore.Infrastructure.Repositories
                         .AsNoTracking()
                         .Where(u =>
                             projectMemberUserIds.Contains(u.Id) &&
-                            ((u.DisplayName != null && u.DisplayName.ToLower().Contains(loweredSearch)) ||
-                            (u.UserName != null && u.UserName.ToLower().Contains(loweredSearch)) ||
-                            (u.Email != null && u.Email.ToLower().Contains(loweredSearch))))
+                            ((u.DisplayName != null && u.DisplayName.ToUpper().Contains(normalizedSearch)) ||
+                            (u.NormalizedUserName != null && u.NormalizedUserName.Contains(normalizedSearch)) ||
+                            (u.NormalizedEmail != null && u.NormalizedEmail.Contains(normalizedSearch))))
                         .Select(u => u.Id)
                         .ToListAsync(ct);
 
                 baseQuery = baseQuery.Where(pm =>
                     matchingUserIds.Contains(pm.UserId) ||
-                    pm.ProjectRole.ToLower().Contains(loweredSearch) ||
-                    (matchesActive && pm.IsActive) ||
-                    (matchesInactive && !pm.IsActive));
+                    pm.ProjectRole.ToUpper().Contains(normalizedSearch));
             }
 
             var totalCount = await baseQuery.CountAsync(ct);
@@ -404,5 +438,16 @@ namespace KanbanCore.Infrastructure.Repositories
             }
         }
 
+        private static IQueryable<ProjectMember> ApplyStatusFilter(
+            IQueryable<ProjectMember> query,
+            bool? isActive)
+        {
+            return isActive switch
+            {
+                true => query.Where(pm => pm.IsActive),
+                false => query.Where(pm => !pm.IsActive),
+                _ => query
+            };
+        }
     }
 }

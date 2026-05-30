@@ -1,6 +1,7 @@
 using FluentAssertions;
 using KanbanCore.Api.Controllers;
 using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Common.Constants;
 using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.ProjectMembers.AddMember;
 using KanbanCore.Application.Features.ProjectMembers.AddMembers;
@@ -27,7 +28,7 @@ namespace KanbanCore.Tests.Api
         public async Task GetMembers_ShouldReturnOk_WhenHandlerReturnsMembers()
         {
             var projectId = Guid.NewGuid();
-            var pagination = new PaginationRequest(1, 10);
+            var request = new GetProjectMembersRequest(Page: 1, PageSize: 10);
             var joinedAt = DateTime.UtcNow;
             var repositoryResponse = new PagedResponse<ProjectMemberReadModel>(
                 new List<ProjectMemberReadModel>
@@ -59,7 +60,7 @@ namespace KanbanCore.Tests.Api
                 .ReturnsAsync(false);
             projectRepository.Setup(x => x.GetProjectStatusAsync(projectId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync((true, true));
-            projectMemberRepository.Setup(x => x.GetProjectMembersAsync(projectId, 1, 10, false, null, It.IsAny<CancellationToken>()))
+            projectMemberRepository.Setup(x => x.GetProjectMembersForActiveMemberAsync(projectId, 1, 10, null, null, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(repositoryResponse);
 
             var handler = new GetProjectMembersHandler(
@@ -69,7 +70,7 @@ namespace KanbanCore.Tests.Api
 
             var controller = new ProjectMembersController();
 
-            var result = await controller.GetMembers(projectId, handler, pagination, null, CancellationToken.None);
+            var result = await controller.GetMembers(projectId, handler, request, CancellationToken.None);
 
             var okResult = result.Result.Should().BeOfType<OkObjectResult>().Subject;
             okResult.Value.Should().BeEquivalentTo(response);

@@ -2,7 +2,7 @@ import { clearAuthSession, loadAuthSession } from '../auth/authStorage'
 import { createApiClient } from '../lib/api'
 import { env } from '../lib/env'
 import { toPageResult, type PageResult, type PagedApiResponse } from '../lib/pagination'
-import type { ProjectMember } from '../projects/projectMembersApi'
+import type { ProjectMember, ProjectMemberStatusFilter } from '../projects/projectMembersApi'
 
 export type AdminProject = {
   projectId: string
@@ -72,10 +72,12 @@ export async function getAdminProjectMembers(
   page: number,
   pageSize: number,
   search: string,
+  status: ProjectMemberStatusFilter,
 ) {
   const searchParams = new URLSearchParams({
     page: page.toString(),
     pageSize: pageSize.toString(),
+    status,
   })
   const trimmedSearch = search.trim()
 

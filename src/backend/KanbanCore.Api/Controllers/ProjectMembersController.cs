@@ -1,4 +1,4 @@
-﻿using KanbanCore.Application.Common.Pagination;
+using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.ProjectMembers.AddMember;
 using KanbanCore.Application.Features.ProjectMembers.AddMembers;
 using KanbanCore.Application.Features.ProjectMembers.AddMembersBulk;
@@ -20,11 +20,10 @@ namespace KanbanCore.Api.Controllers
         public async Task<ActionResult<PagedResponse<ProjectMemberDto>>> GetMembers(
             [FromRoute] Guid projectId,
             [FromServices] GetProjectMembersHandler handler,
-            [FromQuery] PaginationRequest pagination,
-            [FromQuery] string? search,
+            [FromQuery] GetProjectMembersRequest request,
             CancellationToken ct)
         {
-            var result = await handler.HandleAsync(projectId, pagination, search, ct);
+            var result = await handler.HandleAsync(projectId, request, ct);
             return Ok(result);
         }
 
@@ -37,9 +36,9 @@ namespace KanbanCore.Api.Controllers
             CancellationToken ct)
         {
             var request = new GetAvailableUsersRequest(
-                projectId, 
-                search, 
-                pagination.Page, 
+                projectId,
+                search,
+                pagination.Page,
                 pagination.PageSize
             );
 

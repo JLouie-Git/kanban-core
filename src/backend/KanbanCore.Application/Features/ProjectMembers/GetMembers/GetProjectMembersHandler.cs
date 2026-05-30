@@ -1,4 +1,5 @@
-﻿using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Common.Constants;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Common.Validations;
@@ -12,16 +13,18 @@ namespace KanbanCore.Application.Features.ProjectMembers.GetMembers
         private readonly IProjectRepository _projectRepository;
         private readonly ICurrentUser _currentUser;
 
-        public GetProjectMembersHandler(IProjectMemberRepository projectMemberRepository, IProjectRepository projectRepository, ICurrentUser currentUser) 
-        { 
+        public GetProjectMembersHandler(IProjectMemberRepository projectMemberRepository, IProjectRepository projectRepository, ICurrentUser currentUser)
+        {
             _projectMemberRepository = projectMemberRepository;
             _projectRepository = projectRepository;
             _currentUser = currentUser;
         }
 
-        public async Task<PagedResponse<ProjectMemberDto>> HandleAsync(Guid projectId, PaginationRequest pagination, string? search, CancellationToken ct)
+        public async Task<PagedResponse<ProjectMemberDto>> HandleAsync(Guid projectId, GetProjectMembersRequest request, CancellationToken ct)
         {
             var requestor = _currentUser.UserId;
+            var isActive = MemberStatusFilterConstants.ToIsActiveFilter(request.Status);
+            var pagination = new PaginationRequest(request.Page, request.PageSize);
 
             PaginationValidator.Validate(pagination);
 
@@ -41,14 +44,23 @@ namespace KanbanCore.Application.Features.ProjectMembers.GetMembers
 
             var isOwner = await _projectRepository.IsProjectOwnerAsync(projectId, requestor, ct);
 
-            var members = await _projectMemberRepository.GetProjectMembersAsync(
-                projectId,
-                pagination.Page,
-                pagination.PageSize,
-                includeInactive: isOwner,
-                search,
-                ct
-            );
+            var members = isOwner
+                ? await _projectMemberRepository.GetProjectMembersForOwnerAsync(
+                    projectId,
+                    pagination.Page,
+                    pagination.PageSize,
+                    isActive,
+                    request.Search,
+                    ct
+                )
+                : await _projectMemberRepository.GetProjectMembersForActiveMemberAsync(
+                    projectId,
+                    pagination.Page,
+                    pagination.PageSize,
+                    isActive,
+                    request.Search,
+                    ct
+                );
 
             var items = members.Items
                 .Select(member => new ProjectMemberDto(

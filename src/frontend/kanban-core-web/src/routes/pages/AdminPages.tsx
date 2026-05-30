@@ -25,6 +25,7 @@ import { EmptyState, ErrorState, LoadingState } from '../../components/StateComp
 import { ApiError } from '../../lib/api'
 import { useDebouncedValue } from '../../lib/useDebouncedValue'
 import { useRequestQuery } from '../../lib/requestState'
+import type { ProjectMemberStatusFilter } from '../../projects/projectMembersApi'
 
 const adminStats = [
   { label: 'Users', value: '128', detail: '+12 this month' },
@@ -94,7 +95,6 @@ const adminActions = [
 
 const ADMIN_USERS_PAGE_SIZE_OPTIONS = [10, 20, 50, 100] as const
 const ADMIN_PROJECTS_PAGE_SIZE_OPTIONS = [10, 20, 50, 100] as const
-const ADMIN_PROJECT_MEMBERS_PAGE_SIZE_OPTIONS = [10, 20, 50] as const
 
 function toReadableAdminUsersError(error: unknown) {
   if (error instanceof ApiError) {
@@ -1174,6 +1174,7 @@ export function AdminProjectDetailsPage() {
   const [memberPageNumber, setMemberPageNumber] = useState(1)
   const [memberPageSize, setMemberPageSize] = useState(20)
   const [memberSearch, setMemberSearch] = useState('')
+  const [memberStatusFilter, setMemberStatusFilter] = useState<ProjectMemberStatusFilter>('all')
   const [pendingOwner, setPendingOwner] = useState<{ userId: string, label: string } | null>(null)
   const [ownershipError, setOwnershipError] = useState('')
   const [toastMessage, setToastMessage] = useState('')
@@ -1191,8 +1192,9 @@ export function AdminProjectDetailsPage() {
       memberPageNumber,
       memberPageSize,
       debouncedMemberSearch,
+      memberStatusFilter,
     )
-  ), [adminProjectId, debouncedMemberSearch, memberPageNumber, memberPageSize])
+  ), [adminProjectId, debouncedMemberSearch, memberPageNumber, memberPageSize, memberStatusFilter])
 
   const {
     data: project,
@@ -1356,7 +1358,7 @@ export function AdminProjectDetailsPage() {
                 <input
                   type="search"
                   value={memberSearch}
-                  placeholder="Name, username, or email"
+                  placeholder="Name, email, or role"
                   onChange={(event) => {
                     setMemberSearch(event.target.value)
                     setMemberPageNumber(1)
@@ -1364,19 +1366,17 @@ export function AdminProjectDetailsPage() {
                 />
               </label>
               <label className="admin-filter-field">
-                <span>Page size</span>
+                <span>Status</span>
                 <select
-                  value={memberPageSize}
+                  value={memberStatusFilter}
                   onChange={(event) => {
-                    setMemberPageSize(Number(event.target.value))
+                    setMemberStatusFilter(event.target.value as ProjectMemberStatusFilter)
                     setMemberPageNumber(1)
                   }}
                 >
-                  {ADMIN_PROJECT_MEMBERS_PAGE_SIZE_OPTIONS.map(option => (
-                    <option key={option} value={option}>
-                      {option}
-                    </option>
-                  ))}
+                  <option value="all">All members</option>
+                  <option value="active">Active</option>
+                  <option value="inactive">Inactive</option>
                 </select>
               </label>
             </div>

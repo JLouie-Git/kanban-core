@@ -21,10 +21,16 @@ import {
   type AvailableProjectUser,
   type AvailableProjectUsersPage,
   type ProjectMember,
+  type ProjectMemberStatusFilter,
   type ProjectMembersPage,
 } from './projectMembersApi'
 
 const MEMBERS_PAGE_SIZE_OPTIONS = [10, 20, 50, 100] as const
+const MEMBER_STATUS_FILTER_OPTIONS: Array<{ label: string, value: ProjectMemberStatusFilter }> = [
+  { label: 'All members', value: 'all' },
+  { label: 'Active', value: 'active' },
+  { label: 'Inactive', value: 'inactive' },
+]
 const AVAILABLE_USERS_PAGE_SIZE = 8
 const SEARCH_DEBOUNCE_MS = 350
 
@@ -49,6 +55,7 @@ type MemberListQuerySnapshot = {
   pageSize: number
   projectId: string | undefined
   search: string
+  status: ProjectMemberStatusFilter
 }
 
 function EmailIcon() {
@@ -310,6 +317,7 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
   const [pageNumber, setPageNumber] = useState(1)
   const [pageSize, setPageSize] = useState(20)
   const [memberSearch, setMemberSearch] = useState('')
+  const [memberStatusFilter, setMemberStatusFilter] = useState<ProjectMemberStatusFilter>('all')
   const [availableUserSearch, setAvailableUserSearch] = useState('')
   const [actionError, setActionError] = useState('')
   const [actionStatus, setActionStatus] = useState('')
@@ -336,6 +344,7 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
     pageSize: 20,
     projectId: undefined,
     search: '',
+    status: 'all',
   })
   const previouslyFocusedElementRef = useRef<HTMLElement | null>(null)
   const debouncedMemberSearch = useDebouncedValue(memberSearch.trim(), SEARCH_DEBOUNCE_MS)
@@ -366,16 +375,17 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
       pageSize,
       projectId,
       search: trimmedDebouncedMemberSearch,
+      status: memberStatusFilter,
     }
-  }, [pageNumber, pageSize, projectId, trimmedDebouncedMemberSearch])
+  }, [memberStatusFilter, pageNumber, pageSize, projectId, trimmedDebouncedMemberSearch])
 
   const loadMembers = useCallback(async () => {
     if (!projectId) {
       throw new Error('Project id is missing.')
     }
 
-    return getProjectMembers(projectId, pageNumber, pageSize, trimmedDebouncedMemberSearch)
-  }, [pageNumber, pageSize, projectId, trimmedDebouncedMemberSearch])
+    return getProjectMembers(projectId, pageNumber, pageSize, trimmedDebouncedMemberSearch, memberStatusFilter)
+  }, [memberStatusFilter, pageNumber, pageSize, projectId, trimmedDebouncedMemberSearch])
 
   const clearSelectedMemberWhenMissing = useCallback((nextMembersPage: ProjectMembersPage) => {
     setSelectedMemberId(currentSelectedMemberId => {
@@ -506,6 +516,7 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
         refreshQuery.pageNumber,
         refreshQuery.pageSize,
         refreshQuery.search,
+        refreshQuery.status,
       )
 
       const currentQuery = memberListQueryRef.current
@@ -514,7 +525,8 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
         currentQuery.projectId === refreshQuery.projectId &&
         currentQuery.pageNumber === refreshQuery.pageNumber &&
         currentQuery.pageSize === refreshQuery.pageSize &&
-        currentQuery.search === refreshQuery.search
+        currentQuery.search === refreshQuery.search &&
+        currentQuery.status === refreshQuery.status
       ) {
         clearSelectedMemberWhenMissing(refreshedMembersPage)
         setMembersPage(refreshedMembersPage)
@@ -526,7 +538,8 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
         currentQuery.projectId === refreshQuery.projectId &&
         currentQuery.pageNumber === refreshQuery.pageNumber &&
         currentQuery.pageSize === refreshQuery.pageSize &&
-        currentQuery.search === refreshQuery.search
+        currentQuery.search === refreshQuery.search &&
+        currentQuery.status === refreshQuery.status
       ) {
         setActionError(toReadableMembersError(error))
       }
@@ -930,7 +943,7 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
 
       </div>
 
-      {membersPage && (hasMembers || trimmedDebouncedMemberSearch) ? (
+      {membersPage && (hasMembers || trimmedDebouncedMemberSearch || memberStatusFilter !== 'all') ? (
         <form
           className="member-management-panel"
           role="search"
@@ -944,13 +957,30 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
             <input
               type="search"
               value={memberSearch}
-              placeholder="Name, email, role, or status"
+              placeholder="Name, email, or role"
               onChange={(event) => {
                 rememberMemberResultsLayout()
                 setMemberSearch(event.target.value)
                 setPageNumber(1)
               }}
             />
+          </label>
+          <label className="form-field">
+            Status
+            <select
+              value={memberStatusFilter}
+              onChange={(event) => {
+                rememberMemberResultsLayout()
+                setMemberStatusFilter(event.target.value as ProjectMemberStatusFilter)
+                setPageNumber(1)
+              }}
+            >
+              {MEMBER_STATUS_FILTER_OPTIONS.map(option => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
           </label>
         </form>
       ) : null}
@@ -1008,7 +1038,7 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
         {!isLoading && !loadError && isMemberSearchEmpty ? (
           <EmptyState
             title="No matching members"
-            message="Try a different name, email, role, or status."
+            message="Try a different name, email, role, or status filter."
           />
         ) : null}
 

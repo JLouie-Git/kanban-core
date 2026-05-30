@@ -1,5 +1,6 @@
 using FluentAssertions;
 using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Common.Constants;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Admin.Projects.GetMembers;
@@ -39,7 +40,7 @@ namespace KanbanCore.Tests.Application.AdminProjects
         [Fact]
         public async Task HandleAsync_ShouldReturnMembersIncludingInactive_WhenRequestorIsActiveAdmin()
         {
-            var request = new PaginationRequest(1, 10);
+            var request = new GetProjectMembersAsAdminRequest(Page: 1, PageSize: 10);
             var joinedAt = DateTime.UtcNow;
             var repositoryResponse = new PagedResponse<ProjectMemberReadModel>(
                 new List<ProjectMemberReadModel>
@@ -63,13 +64,13 @@ namespace KanbanCore.Tests.Application.AdminProjects
             SetupActiveAdmin();
             _projectRepository.Setup(x => x.GetProjectStatusAsync(_projectId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync((true, true));
-            _projectMemberRepository.Setup(x => x.GetProjectMembersAsync(_projectId, request.Page, request.PageSize, true, null, It.IsAny<CancellationToken>()))
+            _projectMemberRepository.Setup(x => x.GetProjectMembersForAdminAsync(_projectId, request.Page, request.PageSize, null, null, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(repositoryResponse);
 
-            var result = await _handler.HandleAsync(_projectId, request, null, CancellationToken.None);
+            var result = await _handler.HandleAsync(_projectId, request, CancellationToken.None);
 
             result.Should().BeEquivalentTo(response);
-            _projectMemberRepository.Verify(x => x.GetProjectMembersAsync(_projectId, request.Page, request.PageSize, true, null, It.IsAny<CancellationToken>()), Times.Once);
+            _projectMemberRepository.Verify(x => x.GetProjectMembersForAdminAsync(_projectId, request.Page, request.PageSize, null, null, It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Fact]
@@ -78,12 +79,12 @@ namespace KanbanCore.Tests.Application.AdminProjects
             _userService.Setup(x => x.IsAdminAsync(AdminUserId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(false);
 
-            var act = () => _handler.HandleAsync(_projectId, new PaginationRequest(), null, CancellationToken.None);
+            var act = () => _handler.HandleAsync(_projectId, new GetProjectMembersAsAdminRequest(), CancellationToken.None);
 
             await act.Should().ThrowAsync<ForbiddenException>()
                 .WithMessage("Unauthorized access.");
             _projectRepository.Verify(x => x.GetProjectStatusAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
-            _projectMemberRepository.Verify(x => x.GetProjectMembersAsync(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+            _projectMemberRepository.Verify(x => x.GetProjectMembersForAdminAsync(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
         }
 
         [Fact]
@@ -94,12 +95,12 @@ namespace KanbanCore.Tests.Application.AdminProjects
             _userService.Setup(x => x.IsActiveUserAsync(AdminUserId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(false);
 
-            var act = () => _handler.HandleAsync(_projectId, new PaginationRequest(), null, CancellationToken.None);
+            var act = () => _handler.HandleAsync(_projectId, new GetProjectMembersAsAdminRequest(), CancellationToken.None);
 
             await act.Should().ThrowAsync<ForbiddenException>()
                 .WithMessage("Unauthorized access.");
             _projectRepository.Verify(x => x.GetProjectStatusAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
-            _projectMemberRepository.Verify(x => x.GetProjectMembersAsync(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+            _projectMemberRepository.Verify(x => x.GetProjectMembersForAdminAsync(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
         }
 
         [Fact]
@@ -109,17 +110,17 @@ namespace KanbanCore.Tests.Application.AdminProjects
             _projectRepository.Setup(x => x.GetProjectStatusAsync(_projectId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync((false, false));
 
-            var act = () => _handler.HandleAsync(_projectId, new PaginationRequest(), null, CancellationToken.None);
+            var act = () => _handler.HandleAsync(_projectId, new GetProjectMembersAsAdminRequest(), CancellationToken.None);
 
             await act.Should().ThrowAsync<NotFoundException>()
                 .WithMessage("Project not found.");
-            _projectMemberRepository.Verify(x => x.GetProjectMembersAsync(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+            _projectMemberRepository.Verify(x => x.GetProjectMembersForAdminAsync(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
         }
 
         [Fact]
         public async Task HandleAsync_ShouldReturnMembers_WhenProjectIsInactive()
         {
-            var request = new PaginationRequest(1, 10);
+            var request = new GetProjectMembersAsAdminRequest(Page: 1, PageSize: 10);
             var repositoryResponse = new PagedResponse<ProjectMemberReadModel>(
                 new List<ProjectMemberReadModel>(),
                 request.Page,
@@ -130,19 +131,41 @@ namespace KanbanCore.Tests.Application.AdminProjects
             SetupActiveAdmin();
             _projectRepository.Setup(x => x.GetProjectStatusAsync(_projectId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync((true, false));
-            _projectMemberRepository.Setup(x => x.GetProjectMembersAsync(_projectId, request.Page, request.PageSize, true, null, It.IsAny<CancellationToken>()))
+            _projectMemberRepository.Setup(x => x.GetProjectMembersForAdminAsync(_projectId, request.Page, request.PageSize, null, null, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(repositoryResponse);
 
-            var result = await _handler.HandleAsync(_projectId, request, null, CancellationToken.None);
+            var result = await _handler.HandleAsync(_projectId, request, CancellationToken.None);
 
             result.Items.Should().BeEmpty();
-            _projectMemberRepository.Verify(x => x.GetProjectMembersAsync(_projectId, request.Page, request.PageSize, true, null, It.IsAny<CancellationToken>()), Times.Once);
+            _projectMemberRepository.Verify(x => x.GetProjectMembersForAdminAsync(_projectId, request.Page, request.PageSize, null, null, It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Fact]
+        public async Task HandleAsync_ShouldPassStatusFilterToRepository()
+        {
+            var request = new GetProjectMembersAsAdminRequest(Status: MemberStatusFilterConstants.Inactive, Page: 1, PageSize: 10);
+            var repositoryResponse = new PagedResponse<ProjectMemberReadModel>(
+                new List<ProjectMemberReadModel>(),
+                request.Page,
+                request.PageSize,
+                0,
+                0);
+
+            SetupActiveAdmin();
+            _projectRepository.Setup(x => x.GetProjectStatusAsync(_projectId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync((true, true));
+            _projectMemberRepository.Setup(x => x.GetProjectMembersForAdminAsync(_projectId, request.Page, request.PageSize, false, null, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(repositoryResponse);
+
+            await _handler.HandleAsync(_projectId, request, CancellationToken.None);
+
+            _projectMemberRepository.Verify(x => x.GetProjectMembersForAdminAsync(_projectId, request.Page, request.PageSize, false, null, It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Fact]
         public async Task HandleAsync_ShouldValidateProjectId()
         {
-            var act = () => _handler.HandleAsync(Guid.Empty, new PaginationRequest(), null, CancellationToken.None);
+            var act = () => _handler.HandleAsync(Guid.Empty, new GetProjectMembersAsAdminRequest(), CancellationToken.None);
 
             await act.Should().ThrowAsync<ArgumentException>()
                 .WithMessage("*Project ID is required*");

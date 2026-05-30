@@ -1040,7 +1040,8 @@ h1 {
   line-height: 1.2;
 }
 
-.member-management-panel input {
+.member-management-panel input,
+.member-management-panel select {
   min-height: 44px;
   width: 100%;
   min-width: 0;

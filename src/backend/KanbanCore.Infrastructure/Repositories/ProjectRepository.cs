@@ -177,18 +177,18 @@ namespace KanbanCore.Infrastructure.Repositories
             var trimmedSearch = search?.Trim();
             if (!string.IsNullOrWhiteSpace(trimmedSearch))
             {
-                var normalizedSearch = trimmedSearch.ToUpperInvariant();
+                var normalizedSearch = NameNormalizer.Normalize(trimmedSearch);
                 var matchingOwnerIds = await _appDbContext.Users
                     .AsNoTracking()
                     .Where(u =>
                         (u.DisplayName != null && u.DisplayName.ToUpper().Contains(normalizedSearch)) ||
-                        (u.UserName != null && u.UserName.ToUpper().Contains(normalizedSearch)) ||
-                        (u.Email != null && u.Email.ToUpper().Contains(normalizedSearch)))
+                        (u.NormalizedUserName != null && u.NormalizedUserName.Contains(normalizedSearch)) ||
+                        (u.NormalizedEmail != null && u.NormalizedEmail.Contains(normalizedSearch)))
                     .Select(u => u.Id)
                     .ToListAsync(ct);
 
                 projectsQuery = projectsQuery.Where(p =>
-                    p.Name.ToUpper().Contains(normalizedSearch) ||
+                    p.NormalizedName.Contains(normalizedSearch) ||
                     p.Description.ToUpper().Contains(normalizedSearch) ||
                     p.OwnerUserId.ToUpper().Contains(normalizedSearch) ||
                     matchingOwnerIds.Contains(p.OwnerUserId));

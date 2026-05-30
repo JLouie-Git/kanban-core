@@ -885,7 +885,7 @@ describe('KanbanCore routing', () => {
       expect.objectContaining({ method: 'GET' }),
     )
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/admin/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=20',
+      'https://localhost:7195/admin/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=20&status=all',
       expect.objectContaining({ method: 'GET' }),
     )
 
@@ -1773,10 +1773,11 @@ describe('KanbanCore routing', () => {
     expect(screen.getByText(/^member$/i)).toBeInTheDocument()
     expect(screen.getByText(/^Joined April 1, 2026$/i)).toBeInTheDocument()
     expect(screen.getByText(/^Left April 10, 2026$/i)).toBeInTheDocument()
-    expect(screen.getByText(/^active$/i)).toBeInTheDocument()
-    expect(screen.getByText(/^inactive$/i)).toBeInTheDocument()
+    const memberList = screen.getByRole('list', { name: /project members/i })
+    expect(within(memberList).getByText(/^active$/i)).toBeInTheDocument()
+    expect(within(memberList).getByText(/^inactive$/i)).toBeInTheDocument()
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=20',
+      'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=20&status=all',
       expect.objectContaining({ method: 'GET' }),
     )
   })
@@ -2016,7 +2017,7 @@ describe('KanbanCore routing', () => {
 
     await waitFor(() => {
       expect(fetcher).toHaveBeenCalledWith(
-        'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=20&search=former',
+        'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=20&status=all&search=former',
         expect.objectContaining({ method: 'GET' }),
       )
     })
@@ -2029,7 +2030,7 @@ describe('KanbanCore routing', () => {
 
     await waitFor(() => {
       expect(fetcher).toHaveBeenCalledWith(
-        'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=20&search=active',
+        'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=20&status=all&search=active',
         expect.objectContaining({ method: 'GET' }),
       )
     })
@@ -2071,7 +2072,7 @@ describe('KanbanCore routing', () => {
 
     await waitFor(() => {
       expect(fetcher).toHaveBeenCalledWith(
-        'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=20&search=former',
+        'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=20&status=all&search=former',
         expect.objectContaining({ method: 'GET' }),
       )
     })
@@ -2538,7 +2539,8 @@ describe('KanbanCore routing', () => {
 
     expect(await screen.findByRole('status')).toHaveTextContent(/grace hopper removed/i)
     expect(screen.getAllByRole('status')).toHaveLength(1)
-    expect(screen.getByText(/^inactive$/i)).toBeInTheDocument()
+    const memberList = screen.getByRole('list', { name: /project members/i })
+    expect(within(memberList).getByText(/^inactive$/i)).toBeInTheDocument()
     expect(screen.getByText(/grace@example\.com/i)).toBeInTheDocument()
     expect(fetcher).toHaveBeenCalledWith(
       'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/members/grace-user',
@@ -2632,7 +2634,7 @@ describe('KanbanCore routing', () => {
 
     await waitFor(() => {
       expect(fetcher).toHaveBeenCalledWith(
-        'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=20&search=ada',
+        'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=20&status=all&search=ada',
         expect.objectContaining({ method: 'GET' }),
       )
     })
@@ -2721,7 +2723,8 @@ describe('KanbanCore routing', () => {
     })
 
     expect(screen.getByRole('status')).toHaveTextContent(/former member reactivated/i)
-    expect(screen.queryByText(/^inactive$/i)).not.toBeInTheDocument()
+    expect(within(screen.getByRole('list', { name: /project members/i })).queryByText(/^inactive$/i))
+      .not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /^remove$/i }))
     expect(screen.getByRole('status')).toHaveTextContent(/former member reactivated/i)
 
@@ -2801,12 +2804,13 @@ describe('KanbanCore routing', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(/already a member/i)
     expect(screen.queryByRole('alertdialog', { name: /reactivate member/i }))
       .not.toBeInTheDocument()
-    expect(screen.queryByText(/^inactive$/i)).not.toBeInTheDocument()
+    expect(within(screen.getByRole('list', { name: /project members/i })).queryByText(/^inactive$/i))
+      .not.toBeInTheDocument()
     const formerMemberCard = screen.getByText(/former member/i).closest('li') as HTMLElement
     expect(within(formerMemberCard).getByText(/^active$/i)).toBeInTheDocument()
     expect(within(formerMemberCard).getByRole('button', { name: /^remove$/i })).toBeInTheDocument()
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=20',
+      'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=20&status=all',
       expect.objectContaining({ method: 'GET' }),
     )
   })
@@ -2956,7 +2960,7 @@ describe('KanbanCore routing', () => {
     expect(await screen.findByRole('heading', { name: /second project/i })).toBeInTheDocument()
     expect(await screen.findByText(/second owner/i)).toBeInTheDocument()
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/api/projects/22222222-2222-2222-2222-222222222222/members?page=1&pageSize=20',
+      'https://localhost:7195/api/projects/22222222-2222-2222-2222-222222222222/members?page=1&pageSize=20&status=all',
       expect.objectContaining({ method: 'GET' }),
     )
   })

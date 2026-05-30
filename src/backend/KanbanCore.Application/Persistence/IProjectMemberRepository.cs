@@ -6,11 +6,27 @@ namespace KanbanCore.Application.Persistence
 {
     public interface IProjectMemberRepository
     {
-        Task<PagedResponse<ProjectMemberReadModel>> GetProjectMembersAsync(
+        Task<PagedResponse<ProjectMemberReadModel>> GetProjectMembersForActiveMemberAsync(
             Guid projectId,
             int page,
             int pageSize,
-            bool includeInactive,
+            bool? isActive,
+            string? search,
+            CancellationToken ct);
+
+        Task<PagedResponse<ProjectMemberReadModel>> GetProjectMembersForOwnerAsync(
+            Guid projectId,
+            int page,
+            int pageSize,
+            bool? isActive,
+            string? search,
+            CancellationToken ct);
+
+        Task<PagedResponse<ProjectMemberReadModel>> GetProjectMembersForAdminAsync(
+            Guid projectId,
+            int page,
+            int pageSize,
+            bool? isActive,
             string? search,
             CancellationToken ct);
 
