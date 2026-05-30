@@ -1854,7 +1854,7 @@ describe('KanbanCore routing', () => {
     renderRoute('/projects/11111111-1111-1111-1111-111111111111/members')
 
     const adaCardButton = await screen.findByRole('button', { name: /ada owner/i })
-    fireEvent.change(screen.getByLabelText(/search current members/i), {
+    fireEvent.change(screen.getByLabelText(/search users/i), {
       target: { value: 'ada' },
     })
 
@@ -2011,7 +2011,7 @@ describe('KanbanCore routing', () => {
     expect(await screen.findByText(/ada owner/i)).toBeInTheDocument()
     expect(screen.getByText(/former member/i)).toBeInTheDocument()
 
-    fireEvent.change(screen.getByLabelText(/search current members/i), {
+    fireEvent.change(screen.getByLabelText(/search users/i), {
       target: { value: 'former' },
     })
 
@@ -2024,7 +2024,7 @@ describe('KanbanCore routing', () => {
     expect(await screen.findByText(/former member/i)).toBeInTheDocument()
     expect(screen.queryByText(/ada owner/i)).not.toBeInTheDocument()
 
-    fireEvent.change(screen.getByLabelText(/search current members/i), {
+    fireEvent.change(screen.getByLabelText(/search users/i), {
       target: { value: 'active' },
     })
 
@@ -2062,7 +2062,7 @@ describe('KanbanCore routing', () => {
     expect(await screen.findByText(/ada owner/i)).toBeInTheDocument()
     expect(screen.getByText(/former member/i)).toBeInTheDocument()
 
-    fireEvent.change(screen.getByLabelText(/search current members/i), {
+    fireEvent.change(screen.getByLabelText(/search users/i), {
       target: { value: 'former' },
     })
 
@@ -2151,7 +2151,7 @@ describe('KanbanCore routing', () => {
     fireEvent.click(await screen.findByRole('button', { name: /ada owner/i }))
     expect(await screen.findByRole('dialog', { name: /ada owner/i })).toBeInTheDocument()
 
-    fireEvent.change(screen.getByLabelText(/search current members/i), {
+    fireEvent.change(screen.getByLabelText(/search users/i), {
       target: { value: 'former' },
     })
 
@@ -2162,7 +2162,7 @@ describe('KanbanCore routing', () => {
     expect(await screen.findByText(/former member/i)).toBeInTheDocument()
     expect(screen.queryByRole('dialog', { name: /ada owner/i })).not.toBeInTheDocument()
 
-    fireEvent.change(screen.getByLabelText(/search current members/i), {
+    fireEvent.change(screen.getByLabelText(/search users/i), {
       target: { value: 'active' },
     })
 
@@ -2628,7 +2628,7 @@ describe('KanbanCore routing', () => {
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: /^remove$/i }))
     expect(await screen.findByRole('status')).toHaveTextContent(/grace hopper removed/i)
 
-    fireEvent.change(screen.getByLabelText(/search current members/i), {
+    fireEvent.change(screen.getByLabelText(/search users/i), {
       target: { value: 'ada' },
     })
 

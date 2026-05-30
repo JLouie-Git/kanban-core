@@ -1683,14 +1683,19 @@ h1 {
   display: grid;
   gap: 12px;
   align-items: end;
-  padding: 16px;
+  padding: 14px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 8px;
   background: var(--panel-bg-soft);
 }
 
 .member-management-panel .form-field {
-  gap: 8px;
+  min-width: 0;
+  gap: 7px;
+}
+
+.member-list-filter-panel {
+  grid-template-columns: minmax(220px, 1fr) minmax(180px, 264px);
 }
 
 .member-management-panel button {

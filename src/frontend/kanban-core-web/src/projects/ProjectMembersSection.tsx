@@ -27,7 +27,7 @@ import {
 
 const MEMBERS_PAGE_SIZE_OPTIONS = [10, 20, 50, 100] as const
 const MEMBER_STATUS_FILTER_OPTIONS: Array<{ label: string, value: ProjectMemberStatusFilter }> = [
-  { label: 'All members', value: 'all' },
+  { label: 'All users', value: 'all' },
   { label: 'Active', value: 'active' },
   { label: 'Inactive', value: 'inactive' },
 ]
@@ -945,7 +945,7 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
 
       {membersPage && (hasMembers || trimmedDebouncedMemberSearch || memberStatusFilter !== 'all') ? (
         <form
-          className="member-management-panel"
+          className="member-management-panel member-list-filter-panel"
           role="search"
           aria-label="Current member search"
           onSubmit={(event) => {
@@ -953,11 +953,11 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
           }}
         >
           <label className="form-field">
-            Search current members
+            Search users
             <input
               type="search"
               value={memberSearch}
-              placeholder="Name, email, or role"
+              placeholder="Name, username, or email"
               onChange={(event) => {
                 rememberMemberResultsLayout()
                 setMemberSearch(event.target.value)
