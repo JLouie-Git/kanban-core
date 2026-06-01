@@ -1072,19 +1072,18 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
                             {member.email ? getMemberEmailPreview(member.email) : 'No email set'}
                           </span>
                         </span>
-                        <span className="member-meta-item">
-                          {member.isActive || !member.leftAt ? (
-                            <>
-                              <CalendarIcon />
-                              Joined {formatJoinedAt(member.joinedAt)}
-                            </>
-                          ) : (
-                            <>
-                              <ExitIcon />
-                              Left {formatJoinedAt(member.leftAt)}
-                            </>
-                          )}
-                        </span>
+                        {member.isActive ? (
+                          <span className="member-meta-item">
+                            <CalendarIcon />
+                            Joined {formatJoinedAt(member.joinedAt)}
+                          </span>
+                        ) : null}
+                        {!member.isActive && member.leftAt ? (
+                          <span className="member-meta-item">
+                            <ExitIcon />
+                            Left {formatJoinedAt(member.leftAt)}
+                          </span>
+                        ) : null}
                       </span>
                     </span>
                   </span>

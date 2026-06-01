@@ -318,6 +318,20 @@ function CloseDrawerIcon() {
   )
 }
 
+function BackToProjectsIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      className="project-side-action-icon"
+      focusable="false"
+      viewBox="0 0 24 24"
+    >
+      <path d="M19 12H5" />
+      <path d="m12 19-7-7 7-7" />
+    </svg>
+  )
+}
+
 function getAdminUsersPaginationLabel(usersPage: AdminUsersPageResult) {
   if (usersPage.totalCount === 0) {
     return 'No users'
@@ -1023,6 +1037,7 @@ export function AdminProjectsPage() {
   const [pageSize, setPageSize] = useState(20)
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<AdminProjectStatusFilter>('all')
+  const [selectedProject, setSelectedProject] = useState<AdminProject | null>(null)
   const debouncedSearch = useDebouncedValue(search)
 
   const loadProjects = useCallback(() => (
@@ -1052,6 +1067,10 @@ export function AdminProjectsPage() {
   const showInitialProjectsLoading = isLoading && !projectsPage
   const showProjectsError = Boolean(loadError && !projectsPage)
 
+  function closeProjectDrawer() {
+    setSelectedProject(null)
+  }
+
   return (
     <section className="page-panel admin-page-panel">
       <div className="admin-page-header">
@@ -1072,6 +1091,7 @@ export function AdminProjectsPage() {
             onChange={(event) => {
               setSearch(event.target.value)
               setPageNumber(1)
+              closeProjectDrawer()
             }}
           />
         </label>
@@ -1082,6 +1102,7 @@ export function AdminProjectsPage() {
             onChange={(event) => {
               setStatusFilter(event.target.value as AdminProjectStatusFilter)
               setPageNumber(1)
+              closeProjectDrawer()
             }}
           >
             <option value="all">All projects</option>
@@ -1127,9 +1148,11 @@ export function AdminProjectsPage() {
                 project.isActive ? 'is-active-member' : 'is-inactive-member',
               ].filter(Boolean).join(' ')}
             >
-              <Link
+              <button
+                type="button"
                 className="member-summary-button admin-user-summary-link"
-                to={`/administration/projects/${project.projectId}`}
+                aria-pressed={selectedProject?.projectId === project.projectId}
+                onClick={() => setSelectedProject(project)}
               >
                 <span className="member-profile">
                   <span className="member-avatar" aria-hidden="true">
@@ -1159,7 +1182,7 @@ export function AdminProjectsPage() {
                     </span>
                   </span>
                 </span>
-              </Link>
+              </button>
               <div className="member-card-side">
                 <div className="member-card-badges">
                   <span className={`member-badge member-status-${project.isActive ? 'active' : 'inactive'}`}>
@@ -1189,6 +1212,7 @@ export function AdminProjectsPage() {
               onChange={(event) => {
                 setPageSize(Number(event.target.value))
                 setPageNumber(1)
+                closeProjectDrawer()
               }}
             >
               {ADMIN_PROJECTS_PAGE_SIZE_OPTIONS.map(option => (
@@ -1202,7 +1226,10 @@ export function AdminProjectsPage() {
             <button
               type="button"
               disabled={projectsPage.pageNumber <= 1 || isLoading}
-              onClick={() => setPageNumber(currentPage => Math.max(1, currentPage - 1))}
+              onClick={() => {
+                closeProjectDrawer()
+                setPageNumber(currentPage => Math.max(1, currentPage - 1))
+              }}
             >
               Previous
             </button>
@@ -1212,12 +1239,113 @@ export function AdminProjectsPage() {
             <button
               type="button"
               disabled={projectsPage.pageNumber >= projectsPage.totalPages || isLoading}
-              onClick={() => setPageNumber(currentPage => currentPage + 1)}
+              onClick={() => {
+                closeProjectDrawer()
+                setPageNumber(currentPage => currentPage + 1)
+              }}
             >
               Next
             </button>
           </div>
         </nav>
+      ) : null}
+
+      {selectedProject ? (
+        <div
+          className="project-drawer-backdrop"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) {
+              closeProjectDrawer()
+            }
+          }}
+        >
+          <aside
+            className="project-details-drawer"
+            aria-labelledby="admin-project-drawer-title"
+            aria-modal="true"
+            role="dialog"
+            tabIndex={-1}
+          >
+            <div className="project-drawer-header">
+              <div className="project-drawer-title-row member-drawer-title-row">
+                <span className="member-avatar member-drawer-avatar" aria-hidden="true">
+                  {getInitials(selectedProject.projectName)}
+                </span>
+                <h2 id="admin-project-drawer-title">{selectedProject.projectName}</h2>
+                <span className={`member-badge member-status-${selectedProject.isActive ? 'active' : 'inactive'}`}>
+                  <span aria-hidden="true" />
+                  {selectedProject.isActive ? 'Active' : 'Inactive'}
+                </span>
+                <button
+                  type="button"
+                  className="project-drawer-close"
+                  aria-label="Close project overview"
+                  onClick={closeProjectDrawer}
+                >
+                  <CloseDrawerIcon />
+                </button>
+              </div>
+            </div>
+
+            <div className="project-drawer-content">
+              {selectedProject.description.trim() ? (
+                <section className="project-drawer-card project-drawer-description-card">
+                  <p className="project-drawer-description">{selectedProject.description}</p>
+                </section>
+              ) : null}
+
+              <dl
+                className="project-drawer-facts project-drawer-card"
+                aria-label="Project overview facts"
+              >
+                <div>
+                  <dt>Owner</dt>
+                  <dd>{getOwnerLabel(selectedProject)}</dd>
+                </div>
+                <div>
+                  <dt>Owner status</dt>
+                  <dd>{selectedProject.ownerIsActive === false ? 'Inactive' : 'Active'}</dd>
+                </div>
+                <div>
+                  <dt>Members</dt>
+                  <dd>{formatCountLabel(selectedProject.memberCount, 'member')}</dd>
+                </div>
+                <div>
+                  <dt>Active members</dt>
+                  <dd>{formatCountLabel(selectedProject.activeMemberCount, 'member')}</dd>
+                </div>
+                <div>
+                  <dt>Boards</dt>
+                  <dd>{formatCountLabel(selectedProject.boardCount, 'board')}</dd>
+                </div>
+                <div>
+                  <dt>Created</dt>
+                  <dd>{formatAdminDate(selectedProject.createdAt)}</dd>
+                </div>
+                <div>
+                  <dt>Updated</dt>
+                  <dd>{formatAdminDate(selectedProject.updatedAt)}</dd>
+                </div>
+                {selectedProject.deactivatedAt ? (
+                  <div>
+                    <dt>Deactivated</dt>
+                    <dd>{formatAdminDate(selectedProject.deactivatedAt)}</dd>
+                  </div>
+                ) : null}
+              </dl>
+
+              <div className="member-drawer-actions">
+                <Link
+                  className="button-link primary-button-link"
+                  to={`/administration/projects/${selectedProject.projectId}`}
+                >
+                  View Details
+                </Link>
+              </div>
+            </div>
+          </aside>
+        </div>
       ) : null}
     </section>
   )
@@ -1307,21 +1435,20 @@ export function AdminProjectDetailsPage() {
   const hasMembers = Boolean(membersPage && membersPage.totalCount > 0)
   const hasMembersOnCurrentPage = Boolean(membersPage && membersPage.items.length > 0)
   const isEmptyMemberResult = Boolean(membersPage && membersPage.totalCount === 0)
+  const isRefreshingMembers = Boolean(isLoadingMembers && membersPage)
+  const showInitialMembersLoading = Boolean(isLoadingMembers && !membersPage)
   const ownerLabel = project ? getOwnerLabel(project) : ''
 
   return (
-    <section className="page-panel admin-page-panel">
+    <div className="action-rail-shell">
+      <section className="page-panel admin-page-panel has-fixed-action-rail">
       <div className="admin-page-header">
         <p className="eyebrow">Administrator</p>
         <h1>{project?.projectName ?? 'Project details'}</h1>
-        <p className="intro">
-          Governance view for ownership, lifecycle state, and membership visibility.
-        </p>
+        {project ? (
+          <p className="intro">{project.description || 'No description set.'}</p>
+        ) : null}
       </div>
-
-      <Link className="button-link project-back-link" to="/administration/projects">
-        Back to projects
-      </Link>
 
       {toastMessage ? (
         <p className="toast-notification" role="status">
@@ -1345,9 +1472,6 @@ export function AdminProjectDetailsPage() {
         <div className="project-details-groups">
           <section aria-labelledby="admin-project-overview-title">
             <h2 id="admin-project-overview-title">Overview</h2>
-            <p className="project-description">
-              {project.description || 'No description set.'}
-            </p>
             <dl className="project-overview-details">
               <div>
                 <dt>Status</dt>
@@ -1402,11 +1526,13 @@ export function AdminProjectDetailsPage() {
             <div className="projects-header">
               <div>
                 <h2 id="admin-project-members-title">Members</h2>
-                <p className="intro">Current and former project members.</p>
               </div>
             </div>
 
-            <div className="admin-users-toolbar" aria-label="Project member search">
+            <div
+              className="admin-users-toolbar admin-project-members-toolbar"
+              aria-label="Project member search"
+            >
               <label className="admin-search-field">
                 <span>Search members</span>
                 <input
@@ -1435,122 +1561,132 @@ export function AdminProjectDetailsPage() {
               </label>
             </div>
 
-            {isLoadingMembers ? (
-              <LoadingState title="Loading members" message="Getting project membership." />
-            ) : null}
+            <div
+              className={[
+                'member-results-region',
+                isRefreshingMembers ? 'is-refreshing-members' : '',
+              ].filter(Boolean).join(' ')}
+              aria-busy={isRefreshingMembers}
+            >
+              {showInitialMembersLoading ? (
+                <LoadingState title="Loading members" message="Getting project membership." />
+              ) : null}
 
-            {!isLoadingMembers && membersError ? (
-              <ErrorState
-                title="Members unavailable"
-                message={membersError}
-                onRetry={() => void reloadMembers()}
-              />
-            ) : null}
+              {!isLoadingMembers && membersError ? (
+                <ErrorState
+                  title="Members unavailable"
+                  message={membersError}
+                  onRetry={() => void reloadMembers()}
+                />
+              ) : null}
 
-            {!isLoadingMembers && !membersError && isEmptyMemberResult ? (
-              <EmptyState
-                title="No members found"
-                message="Adjust the search to broaden the results."
-              />
-            ) : null}
+              {!isLoadingMembers && !membersError && isEmptyMemberResult ? (
+                <EmptyState
+                  title="No members found"
+                  message="Adjust the search to broaden the results."
+                />
+              ) : null}
 
-            {!isLoadingMembers && !membersError && membersPage && hasMembersOnCurrentPage ? (
-              <ul className="member-list" aria-label="Project members">
-                {membersPage.items.map((member) => {
-                  const memberLabel = getMemberLabel(member)
-                  const isOwner = project.ownerId === member.userId
+              {!membersError && membersPage && hasMembersOnCurrentPage ? (
+                <ul className="member-list" aria-label="Project members">
+                  {membersPage.items.map((member) => {
+                    const memberLabel = getMemberLabel(member)
+                    const isOwner = project.ownerId === member.userId
 
-                  return (
-                    <li
-                      key={member.userId}
-                      className={[
-                        'member-list-item',
-                        member.isActive ? 'is-active-member' : 'is-inactive-member',
-                      ].filter(Boolean).join(' ')}
-                    >
-                      <div className="member-profile">
-                        <span className="member-avatar" aria-hidden="true">
-                          {getInitials(memberLabel)}
-                        </span>
-                        <span className="member-profile-main">
-                          <strong className="member-name">{memberLabel}</strong>
-                          <span className="member-info-line">
-                            <span className="member-meta-item member-email">
-                              <EmailIcon />
-                              <span title={member.email || undefined}>
-                                {member.email ? getUserEmailPreview(member.email) : 'No email set'}
-                              </span>
-                            </span>
-                            <span className="member-meta-item">
-                              <CalendarIcon />
-                              Joined {formatAdminDate(member.joinedAt)}
-                            </span>
-                            {member.leftAt ? (
-                              <span className="member-meta-item member-left-date">
-                                <CalendarIcon />
-                                Left {formatAdminDate(member.leftAt)}
-                              </span>
-                            ) : null}
+                    return (
+                      <li
+                        key={member.userId}
+                        className={[
+                          'member-list-item',
+                          member.isActive ? 'is-active-member' : 'is-inactive-member',
+                        ].filter(Boolean).join(' ')}
+                      >
+                        <div className="member-profile">
+                          <span className="member-avatar" aria-hidden="true">
+                            {getInitials(memberLabel)}
                           </span>
-                        </span>
-                      </div>
-                      <div className="member-card-side">
-                        <div className="member-card-badges">
-                          <span className={`member-badge member-status-${member.isActive ? 'active' : 'inactive'}`}>
-                            <span aria-hidden="true" />
-                            {member.isActive ? 'Active' : 'Inactive'}
-                          </span>
-                          <span className="member-badge">
-                            <span aria-hidden="true" />
-                            {isOwner ? 'Owner' : member.projectRole}
+                          <span className="member-profile-main">
+                            <strong className="member-name">{memberLabel}</strong>
+                            <span className="member-info-line">
+                              <span className="member-meta-item member-email">
+                                <EmailIcon />
+                                <span title={member.email || undefined}>
+                                  {member.email ? getUserEmailPreview(member.email) : 'No email set'}
+                                </span>
+                              </span>
+                              {member.isActive ? (
+                                <span className="member-meta-item">
+                                  <CalendarIcon />
+                                  Joined {formatAdminDate(member.joinedAt)}
+                                </span>
+                              ) : null}
+                              {!member.isActive && member.leftAt ? (
+                                <span className="member-meta-item member-left-date">
+                                  <CalendarIcon />
+                                  Left {formatAdminDate(member.leftAt)}
+                                </span>
+                              ) : null}
+                            </span>
                           </span>
                         </div>
-                        {member.isActive && !isOwner ? (
-                          <div className="member-item-actions">
-                            <button
-                              type="button"
-                              className="member-action-icon-button"
-                              aria-label={`Transfer ownership to ${memberLabel}`}
-                              title="Transfer ownership"
-                              onClick={() => {
-                                setOwnershipError('')
-                                setPendingOwner({ userId: member.userId, label: memberLabel })
-                              }}
-                            >
-                              <TransferOwnershipIcon />
-                            </button>
+                        <div className="member-card-side">
+                          <div className="member-card-badges">
+                            <span className={`member-badge member-status-${member.isActive ? 'active' : 'inactive'}`}>
+                              <span aria-hidden="true" />
+                              {member.isActive ? 'Active' : 'Inactive'}
+                            </span>
+                            <span className="member-badge">
+                              <span aria-hidden="true" />
+                              {isOwner ? 'Owner' : member.projectRole}
+                            </span>
                           </div>
-                        ) : null}
-                      </div>
-                    </li>
-                  )
-                })}
-              </ul>
-            ) : null}
+                          {member.isActive && !isOwner ? (
+                            <div className="member-item-actions">
+                              <button
+                                type="button"
+                                className="member-action-icon-button"
+                                aria-label={`Transfer ownership to ${memberLabel}`}
+                                title="Transfer ownership"
+                                onClick={() => {
+                                  setOwnershipError('')
+                                  setPendingOwner({ userId: member.userId, label: memberLabel })
+                                }}
+                              >
+                                <TransferOwnershipIcon />
+                              </button>
+                            </div>
+                          ) : null}
+                        </div>
+                      </li>
+                    )
+                  })}
+                </ul>
+              ) : null}
 
-            {!isLoadingMembers && !membersError && membersPage && hasMembers ? (
-              <nav className="pagination-controls" aria-label="Project member pagination">
-                <div className="pagination-page-controls">
-                  <button
-                    type="button"
-                    disabled={membersPage.pageNumber <= 1 || isLoadingMembers}
-                    onClick={() => setMemberPageNumber(currentPage => Math.max(1, currentPage - 1))}
-                  >
-                    Previous
-                  </button>
-                  <span aria-live="polite">
-                    Page {membersPage.pageNumber} of {membersPage.totalPages} - {formatCountLabel(membersPage.totalCount, 'member')}
-                  </span>
-                  <button
-                    type="button"
-                    disabled={membersPage.pageNumber >= membersPage.totalPages || isLoadingMembers}
-                    onClick={() => setMemberPageNumber(currentPage => currentPage + 1)}
-                  >
-                    Next
-                  </button>
-                </div>
-              </nav>
-            ) : null}
+              {!membersError && membersPage && hasMembers ? (
+                <nav className="pagination-controls" aria-label="Project member pagination">
+                  <div className="pagination-page-controls">
+                    <button
+                      type="button"
+                      disabled={membersPage.pageNumber <= 1 || isLoadingMembers}
+                      onClick={() => setMemberPageNumber(currentPage => Math.max(1, currentPage - 1))}
+                    >
+                      Previous
+                    </button>
+                    <span aria-live="polite">
+                      Page {membersPage.pageNumber} of {membersPage.totalPages} - {formatCountLabel(membersPage.totalCount, 'member')}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={membersPage.pageNumber >= membersPage.totalPages || isLoadingMembers}
+                      onClick={() => setMemberPageNumber(currentPage => currentPage + 1)}
+                    >
+                      Next
+                    </button>
+                  </div>
+                </nav>
+              ) : null}
+            </div>
           </section>
         </div>
       ) : null}
@@ -1596,6 +1732,21 @@ export function AdminProjectDetailsPage() {
           </div>
         </div>
       ) : null}
-    </section>
+      </section>
+
+      <nav
+        className="project-side-actions admin-project-details-rail"
+        aria-label="Admin project details actions"
+      >
+        <Link
+          aria-label="Back to projects"
+          className="project-side-action"
+          title="Back to projects"
+          to="/administration/projects"
+        >
+          <BackToProjectsIcon />
+        </Link>
+      </nav>
+    </div>
   )
 }

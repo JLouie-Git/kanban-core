@@ -634,7 +634,7 @@ export function ProjectsPage() {
                 className="button-link project-details-link project-drawer-action"
                 to={`/projects/${selectedProject.id}`}
               >
-                Go to project
+                View Details
               </Link>
             </div>
           </aside>
