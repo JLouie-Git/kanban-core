@@ -443,6 +443,35 @@ namespace KanbanCore.Tests.Infrastructure
         }
 
         [Fact]
+        public async Task GetAllProjectsAsync_ShouldSearchOwnerDisplayNameWithUnicodeCasing()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+            var ownerId = "unicode-owner";
+            var owner = new ApplicationUser
+            {
+                Id = ownerId,
+                UserName = "elodie-owner",
+                NormalizedUserName = "ELODIE-OWNER",
+                Email = "elodie@test.com",
+                NormalizedEmail = "ELODIE@TEST.COM"
+            };
+            owner.SetDisplayName("Élodie Owner");
+            var project = new Project("Launch Roadmap", "Public launch work", ownerId);
+
+            _appDbContext.Users.Add(owner);
+            ctx.Projects.Add(project);
+            await _appDbContext.SaveChangesAsync();
+            await ctx.SaveChangesAsync();
+
+            var repo = new ProjectRepository(ctx, _appDbContext);
+
+            var result = await repo.GetAllProjectsAsync("élodie", null, 1, 10, CancellationToken.None);
+
+            result.Items.Should().ContainSingle(x => x.ProjectId == project.Id);
+        }
+
+        [Fact]
         public async Task SaveChangesAsync_ThrowsConcurrencyExeption()
         {
             var options = new DbContextOptionsBuilder<KanbanDbContext>()

@@ -5,7 +5,6 @@ using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Admin.Users.GetAll;
 using KanbanCore.Application.Features.ProjectMembers.Common;
 using KanbanCore.Application.Features.ProjectMembers.GetAvailableUsers;
-using KanbanCore.Domain.Services;
 using KanbanCore.Infrastructure.Identity.Constants;
 using KanbanCore.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -233,7 +232,7 @@ namespace KanbanCore.Infrastructure.Services
 
                 foreach (var term in terms)
                 {
-                    var normalizedTerm = NameNormalizer.Normalize(term);
+                    var normalizedTerm = UserSearchNormalizer.Normalize(term);
 
                     query = query.Where(u =>
                         (u.NormalizedUserName != null && u.NormalizedUserName.Contains(normalizedTerm)) ||

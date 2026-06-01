@@ -2,11 +2,11 @@
 using KanbanCore.Application.Features.ProjectMembers.GetMembers;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Infrastructure.Persistence;
+using KanbanCore.Infrastructure.Services;
 using Microsoft.EntityFrameworkCore;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Common.Enums;
 using KanbanCore.Domain.Entities;
-using KanbanCore.Domain.Services;
 using Npgsql;
 
 namespace KanbanCore.Infrastructure.Repositories
@@ -80,7 +80,7 @@ namespace KanbanCore.Infrastructure.Repositories
 
             if (!string.IsNullOrWhiteSpace(search))
             {
-                var normalizedSearch = NameNormalizer.Normalize(search);
+                var normalizedSearch = UserSearchNormalizer.Normalize(search);
                 var projectMemberUserIds = await baseQuery
                     .Select(pm => pm.UserId)
                     .Distinct()

@@ -7,6 +7,7 @@ using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
 using KanbanCore.Domain.Services;
 using KanbanCore.Infrastructure.Persistence;
+using KanbanCore.Infrastructure.Services;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
@@ -178,19 +179,20 @@ namespace KanbanCore.Infrastructure.Repositories
             if (!string.IsNullOrWhiteSpace(trimmedSearch))
             {
                 var normalizedSearch = NameNormalizer.Normalize(trimmedSearch);
+                var normalizedUserSearch = UserSearchNormalizer.Normalize(trimmedSearch);
                 var matchingOwnerIds = await _appDbContext.Users
                     .AsNoTracking()
                     .Where(u =>
-                        (u.DisplayName != null && u.DisplayName.ToUpper().Contains(normalizedSearch)) ||
-                        (u.NormalizedUserName != null && u.NormalizedUserName.Contains(normalizedSearch)) ||
-                        (u.NormalizedEmail != null && u.NormalizedEmail.Contains(normalizedSearch)))
+                        (u.DisplayName != null && u.DisplayName.ToUpper().Contains(normalizedUserSearch)) ||
+                        (u.NormalizedUserName != null && u.NormalizedUserName.Contains(normalizedUserSearch)) ||
+                        (u.NormalizedEmail != null && u.NormalizedEmail.Contains(normalizedUserSearch)))
                     .Select(u => u.Id)
                     .ToListAsync(ct);
 
                 projectsQuery = projectsQuery.Where(p =>
                     p.NormalizedName.Contains(normalizedSearch) ||
-                    p.Description.ToUpper().Contains(normalizedSearch) ||
-                    p.OwnerUserId.ToUpper().Contains(normalizedSearch) ||
+                    p.Description.ToUpper().Contains(normalizedUserSearch) ||
+                    p.OwnerUserId.ToUpper().Contains(normalizedUserSearch) ||
                     matchingOwnerIds.Contains(p.OwnerUserId));
             }
 
