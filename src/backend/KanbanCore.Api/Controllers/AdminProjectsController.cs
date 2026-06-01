@@ -1,5 +1,6 @@
-﻿using KanbanCore.Application.Common.Pagination;
+using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Admin.Projects.GetAll;
+using KanbanCore.Application.Features.Admin.Projects.GetDetails;
 using KanbanCore.Application.Features.Admin.Projects.GetMembers;
 using KanbanCore.Application.Features.Admin.Projects.Reactivate;
 using KanbanCore.Application.Features.Admin.Projects.Transfer;
@@ -16,23 +17,32 @@ namespace KanbanCore.Api.Controllers
     {
         [HttpGet]
         public async Task<ActionResult<PagedResponse<ProjectDetailsDto>>> GetAll(
-            [FromQuery] PaginationRequest paginationRequest,
+            [FromQuery] GetAllProjectsRequest request,
             [FromServices] GetAllProjectsHandler handler,
             CancellationToken ct)
         {
-            var result = await handler.HandleAsync(paginationRequest, ct);
+            var result = await handler.HandleAsync(request, ct);
+            return Ok(result);
+        }
+
+        [HttpGet("{projectId:guid}")]
+        public async Task<ActionResult<ProjectDetailsDto>> GetProjectDetails(
+            [FromRoute] Guid projectId,
+            [FromServices] GetProjectDetailsAsAdminHandler handler,
+            CancellationToken ct)
+        {
+            var result = await handler.HandleAsync(projectId, ct);
             return Ok(result);
         }
 
         [HttpGet("{projectId:guid}/members")]
         public async Task<ActionResult<PagedResponse<ProjectMemberDto>>> GetProjectMembers(
             [FromRoute] Guid projectId,
-            [FromQuery] PaginationRequest paginationRequest,
-            [FromQuery] string? search,
+            [FromQuery] GetProjectMembersAsAdminRequest request,
             [FromServices] GetProjectMembersAsAdminHandler handler,
             CancellationToken ct)
         {
-            var result = await handler.HandleAsync(projectId, paginationRequest, search, ct);
+            var result = await handler.HandleAsync(projectId, request, ct);
             return Ok(result);
         }
 

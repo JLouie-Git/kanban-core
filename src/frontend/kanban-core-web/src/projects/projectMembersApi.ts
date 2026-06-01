@@ -13,6 +13,7 @@ export type ProjectMember = {
 }
 
 export type ProjectMembersPage = PageResult<ProjectMember>
+export type ProjectMemberStatusFilter = 'all' | 'active' | 'inactive'
 
 type PagedProjectMembersResponse = PagedApiResponse<ProjectMember>
 
@@ -47,10 +48,17 @@ export type AddProjectMembersResponse = {
   results: AddProjectMemberResult[]
 }
 
-export async function getProjectMembers(projectId: string, page = 1, pageSize = 20, search = '') {
+export async function getProjectMembers(
+  projectId: string,
+  page = 1,
+  pageSize = 20,
+  search = '',
+  status: ProjectMemberStatusFilter = 'all',
+) {
   const searchParams = new URLSearchParams({
     page: String(page),
     pageSize: String(pageSize),
+    status,
   })
   const trimmedSearch = search.trim()
 

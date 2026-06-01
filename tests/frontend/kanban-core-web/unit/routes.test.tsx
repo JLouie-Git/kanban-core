@@ -248,6 +248,79 @@ function adminUsersResponse(overrides: Record<string, unknown> = {}) {
   })
 }
 
+function adminProjectsResponse(overrides: Record<string, unknown> = {}) {
+  return jsonResponse({
+    items: [
+      {
+        projectId: '11111111-1111-1111-1111-111111111111',
+        projectName: 'Launch Roadmap',
+        description: 'Coordinate the launch milestones.',
+        ownerId: 'owner-user',
+        ownerEmail: 'ada@example.com',
+        ownerUserName: 'ada-owner',
+        ownerDisplayName: 'Ada Owner',
+        isActive: true,
+        ownerIsActive: true,
+        startDate: '2026-05-01T00:00:00Z',
+        endDate: null,
+        createdAt: '2026-04-01T00:00:00Z',
+        updatedAt: '2026-05-10T00:00:00Z',
+        deactivatedAt: null,
+        boardCount: 3,
+        memberCount: 2,
+        activeMemberCount: 2,
+      },
+      {
+        projectId: '22222222-2222-2222-2222-222222222222',
+        projectName: 'Archived Migration',
+        description: 'Closed migration project.',
+        ownerId: 'inactive-owner',
+        ownerEmail: 'inactive@example.com',
+        ownerUserName: 'inactive-owner',
+        ownerDisplayName: 'Inactive Owner',
+        isActive: false,
+        ownerIsActive: false,
+        startDate: null,
+        endDate: '2026-04-20T00:00:00Z',
+        createdAt: '2026-03-01T00:00:00Z',
+        updatedAt: '2026-04-20T00:00:00Z',
+        deactivatedAt: '2026-04-21T00:00:00Z',
+        boardCount: 1,
+        memberCount: 1,
+        activeMemberCount: 1,
+      },
+    ],
+    page: 1,
+    pageSize: 20,
+    totalCount: 2,
+    totalPages: 1,
+    ...overrides,
+  })
+}
+
+function adminProjectsResponseProject(overrides: Record<string, unknown> = {}) {
+  return {
+    projectId: '11111111-1111-1111-1111-111111111111',
+    projectName: 'Launch Roadmap',
+    description: 'Coordinate the launch milestones.',
+    ownerId: 'owner-user',
+    ownerEmail: 'ada@example.com',
+    ownerUserName: 'ada-owner',
+    ownerDisplayName: 'Ada Owner',
+    isActive: true,
+    ownerIsActive: true,
+    startDate: '2026-05-01T00:00:00Z',
+    endDate: null,
+    createdAt: '2026-04-01T00:00:00Z',
+    updatedAt: '2026-05-10T00:00:00Z',
+    deactivatedAt: null,
+    boardCount: 3,
+    memberCount: 2,
+    activeMemberCount: 2,
+    ...overrides,
+  }
+}
+
 function mockUnauthenticatedRefresh() {
   vi.stubGlobal(
     'fetch',
@@ -641,6 +714,243 @@ describe('KanbanCore routing', () => {
     expect(within(drawer).getAllByText(/^active$/i).length).toBeGreaterThan(0)
     expect(fetcher).toHaveBeenCalledWith(
       'https://localhost:7195/admin/users/alan-user/reactivate',
+      expect.objectContaining({ method: 'PATCH' }),
+    )
+  })
+
+  it('/administration/projects lists all projects with owner and lifecycle visibility', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: jwtWithClaims({ role: 'Admin' }),
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(adminProjectsResponse())
+      .mockResolvedValueOnce(adminProjectsResponse({
+        items: [
+          adminProjectsResponseProject({
+            projectName: 'Archived Migration',
+            description: 'Closed migration project.',
+            isActive: false,
+            ownerId: 'inactive-owner',
+            ownerEmail: 'inactive@example.com',
+            ownerUserName: 'inactive-owner',
+            ownerDisplayName: 'Inactive Owner',
+            ownerIsActive: false,
+            startDate: null,
+            endDate: '2026-04-20T00:00:00Z',
+            updatedAt: '2026-04-20T00:00:00Z',
+            deactivatedAt: '2026-04-21T00:00:00Z',
+            boardCount: 1,
+            memberCount: 1,
+            activeMemberCount: 1,
+          }),
+        ],
+        totalCount: 1,
+      }))
+      .mockResolvedValueOnce(adminProjectsResponse({
+        items: [
+          adminProjectsResponseProject({
+            projectName: 'Archived Migration',
+            description: 'Closed migration project.',
+            isActive: false,
+            ownerId: 'inactive-owner',
+            ownerEmail: 'inactive@example.com',
+            ownerUserName: 'inactive-owner',
+            ownerDisplayName: 'Inactive Owner',
+            ownerIsActive: false,
+            startDate: null,
+            endDate: '2026-04-20T00:00:00Z',
+            updatedAt: '2026-04-20T00:00:00Z',
+            deactivatedAt: '2026-04-21T00:00:00Z',
+            boardCount: 1,
+            memberCount: 1,
+            activeMemberCount: 1,
+          }),
+        ],
+        totalCount: 1,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/administration/projects')
+
+    expect(await screen.findByText(/launch roadmap/i)).toBeInTheDocument()
+    expect(screen.getByRole('searchbox', { name: /search projects/i })).toBeInTheDocument()
+    expect(screen.getByLabelText(/^status$/i)).toHaveValue('all')
+    expect(screen.getByText(/archived migration/i)).toBeInTheDocument()
+    expect(screen.getByText(/ada owner/i)).toBeInTheDocument()
+    expect(screen.getAllByText(/inactive owner/i).length).toBeGreaterThan(0)
+    expect(screen.queryByRole('link', { name: /boards/i })).not.toBeInTheDocument()
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/admin/projects?page=1&pageSize=20&status=all',
+      expect.objectContaining({ method: 'GET' }),
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: /launch roadmap/i }))
+    const drawer = screen.getByRole('dialog', { name: /launch roadmap/i })
+    expect(within(drawer).getByText(/^owner$/i)).toBeInTheDocument()
+    expect(within(drawer).getByText(/ada owner/i)).toBeInTheDocument()
+    expect(within(drawer).getByText(/^active members$/i)).toBeInTheDocument()
+    expect(within(drawer).getByRole('link', { name: /view details/i })).toHaveAttribute(
+      'href',
+      '/administration/projects/11111111-1111-1111-1111-111111111111',
+    )
+    expect(fetcher).not.toHaveBeenCalledWith(
+      'https://localhost:7195/admin/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=20&status=all',
+      expect.objectContaining({ method: 'GET' }),
+    )
+
+    fireEvent.change(screen.getByRole('searchbox', { name: /search projects/i }), {
+      target: { value: 'archive' },
+    })
+    fireEvent.change(screen.getByLabelText(/^status$/i), {
+      target: { value: 'inactive' },
+    })
+
+    await waitFor(() => {
+      expect(fetcher).toHaveBeenCalledWith(
+        'https://localhost:7195/admin/projects?page=1&pageSize=20&status=inactive&search=archive',
+        expect.objectContaining({ method: 'GET' }),
+      )
+    })
+  })
+
+  it('/administration/projects/:projectId shows project details, members, and transfers ownership', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: jwtWithClaims({ role: 'Admin' }),
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(jsonResponse(adminProjectsResponseProject()))
+      .mockResolvedValueOnce(projectMembersResponse({
+        items: [
+          {
+            userId: 'owner-user',
+            displayName: 'Ada Owner',
+            userName: 'ada-owner',
+            email: 'ada@example.com',
+            projectRole: 'Owner',
+            joinedAt: '2026-04-01T00:00:00Z',
+            leftAt: null,
+            isActive: true,
+          },
+          {
+            userId: 'former-member',
+            displayName: 'Former Member',
+            userName: 'former-member',
+            email: 'former@example.com',
+            projectRole: 'Member',
+            joinedAt: '2026-04-03T00:00:00Z',
+            leftAt: null,
+            isActive: true,
+          },
+        ],
+      }))
+      .mockResolvedValueOnce(projectMembersResponse({
+        pageSize: 50,
+        items: [
+          {
+            userId: 'owner-user',
+            displayName: 'Ada Owner',
+            userName: 'ada-owner',
+            email: 'ada@example.com',
+            projectRole: 'Owner',
+            joinedAt: '2026-04-01T00:00:00Z',
+            leftAt: null,
+            isActive: true,
+          },
+          {
+            userId: 'former-member',
+            displayName: 'Former Member',
+            userName: 'former-member',
+            email: 'former@example.com',
+            projectRole: 'Member',
+            joinedAt: '2026-04-03T00:00:00Z',
+            leftAt: null,
+            isActive: true,
+          },
+        ],
+      }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(jsonResponse(adminProjectsResponseProject({
+        ownerId: 'former-member',
+        ownerEmail: 'former@example.com',
+        ownerUserName: 'former-member',
+        ownerDisplayName: 'Former Member',
+      })))
+      .mockResolvedValueOnce(projectMembersResponse({
+        items: [
+          {
+            userId: 'owner-user',
+            displayName: 'Ada Owner',
+            userName: 'ada-owner',
+            email: 'ada@example.com',
+            projectRole: 'Member',
+            joinedAt: '2026-04-01T00:00:00Z',
+            leftAt: null,
+            isActive: true,
+          },
+          {
+            userId: 'former-member',
+            displayName: 'Former Member',
+            userName: 'former-member',
+            email: 'former@example.com',
+            projectRole: 'Owner',
+            joinedAt: '2026-04-03T00:00:00Z',
+            leftAt: null,
+            isActive: true,
+          },
+        ],
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/administration/projects/11111111-1111-1111-1111-111111111111')
+
+    expect(await screen.findByRole('heading', { name: /launch roadmap/i })).toBeInTheDocument()
+    expect(screen.getByText(/coordinate the launch milestones/i)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /back to projects/i })).toHaveAttribute(
+      'href',
+      '/administration/projects',
+    )
+    expect(screen.queryByText(/governance view for ownership/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/current and former project members/i)).not.toBeInTheDocument()
+    expect(screen.getAllByText(/^owner$/i).length).toBeGreaterThan(0)
+    expect(screen.getAllByText(/ada owner/i).length).toBeGreaterThan(0)
+    expect(screen.getByText(/3 boards/i)).toBeInTheDocument()
+    expect(screen.getAllByText(/2 members/i).length).toBeGreaterThan(0)
+    expect(screen.getByText(/former member/i)).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /boards/i })).not.toBeInTheDocument()
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/admin/projects/11111111-1111-1111-1111-111111111111',
+      expect.objectContaining({ method: 'GET' }),
+    )
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/admin/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=20&status=all',
+      expect.objectContaining({ method: 'GET' }),
+    )
+
+    fireEvent.change(screen.getByLabelText(/items per page/i), {
+      target: { value: '50' },
+    })
+    await waitFor(() => {
+      expect(fetcher).toHaveBeenCalledWith(
+        'https://localhost:7195/admin/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=50&status=all',
+        expect.objectContaining({ method: 'GET' }),
+      )
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: /transfer ownership to former member/i }))
+    const dialog = screen.getByRole('alertdialog', { name: /transfer ownership/i })
+    fireEvent.click(within(dialog).getByRole('button', { name: /^transfer$/i }))
+
+    expect(await screen.findByText(/project owner updated/i)).toBeInTheDocument()
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/admin/projects/11111111-1111-1111-1111-111111111111/former-member/ownership',
       expect.objectContaining({ method: 'PATCH' }),
     )
   })
@@ -1319,7 +1629,7 @@ describe('KanbanCore routing', () => {
     expect(screen.queryByText(/project name/i)).not.toBeInTheDocument()
     expect(screen.queryByText(/project description/i)).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: /^members$/i })).not.toBeInTheDocument()
-    expect(within(drawer).getByRole('link', { name: /go to project/i })).toHaveAttribute(
+    expect(within(drawer).getByRole('link', { name: /view details/i })).toHaveAttribute(
       'href',
       '/projects/11111111-1111-1111-1111-111111111111',
     )
@@ -1337,7 +1647,7 @@ describe('KanbanCore routing', () => {
 
     fireEvent.click(projectButton)
     const navigationDrawer = await screen.findByRole('dialog', { name: /launch roadmap/i })
-    fireEvent.click(within(navigationDrawer).getByRole('link', { name: /go to project/i }))
+    fireEvent.click(within(navigationDrawer).getByRole('link', { name: /view details/i }))
 
     expect(await screen.findByRole('heading', { name: /launch roadmap/i }))
       .toBeInTheDocument()
@@ -1518,10 +1828,11 @@ describe('KanbanCore routing', () => {
     expect(screen.getByText(/^member$/i)).toBeInTheDocument()
     expect(screen.getByText(/^Joined April 1, 2026$/i)).toBeInTheDocument()
     expect(screen.getByText(/^Left April 10, 2026$/i)).toBeInTheDocument()
-    expect(screen.getByText(/^active$/i)).toBeInTheDocument()
-    expect(screen.getByText(/^inactive$/i)).toBeInTheDocument()
+    const memberList = screen.getByRole('list', { name: /project members/i })
+    expect(within(memberList).getByText(/^active$/i)).toBeInTheDocument()
+    expect(within(memberList).getByText(/^inactive$/i)).toBeInTheDocument()
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=20',
+      'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=20&status=all',
       expect.objectContaining({ method: 'GET' }),
     )
   })
@@ -1598,7 +1909,7 @@ describe('KanbanCore routing', () => {
     renderRoute('/projects/11111111-1111-1111-1111-111111111111/members')
 
     const adaCardButton = await screen.findByRole('button', { name: /ada owner/i })
-    fireEvent.change(screen.getByLabelText(/search current members/i), {
+    fireEvent.change(screen.getByLabelText(/search users/i), {
       target: { value: 'ada' },
     })
 
@@ -1755,26 +2066,26 @@ describe('KanbanCore routing', () => {
     expect(await screen.findByText(/ada owner/i)).toBeInTheDocument()
     expect(screen.getByText(/former member/i)).toBeInTheDocument()
 
-    fireEvent.change(screen.getByLabelText(/search current members/i), {
+    fireEvent.change(screen.getByLabelText(/search users/i), {
       target: { value: 'former' },
     })
 
     await waitFor(() => {
       expect(fetcher).toHaveBeenCalledWith(
-        'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=20&search=former',
+        'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=20&status=all&search=former',
         expect.objectContaining({ method: 'GET' }),
       )
     })
     expect(await screen.findByText(/former member/i)).toBeInTheDocument()
     expect(screen.queryByText(/ada owner/i)).not.toBeInTheDocument()
 
-    fireEvent.change(screen.getByLabelText(/search current members/i), {
+    fireEvent.change(screen.getByLabelText(/search users/i), {
       target: { value: 'active' },
     })
 
     await waitFor(() => {
       expect(fetcher).toHaveBeenCalledWith(
-        'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=20&search=active',
+        'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=20&status=all&search=active',
         expect.objectContaining({ method: 'GET' }),
       )
     })
@@ -1806,7 +2117,7 @@ describe('KanbanCore routing', () => {
     expect(await screen.findByText(/ada owner/i)).toBeInTheDocument()
     expect(screen.getByText(/former member/i)).toBeInTheDocument()
 
-    fireEvent.change(screen.getByLabelText(/search current members/i), {
+    fireEvent.change(screen.getByLabelText(/search users/i), {
       target: { value: 'former' },
     })
 
@@ -1816,7 +2127,7 @@ describe('KanbanCore routing', () => {
 
     await waitFor(() => {
       expect(fetcher).toHaveBeenCalledWith(
-        'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=20&search=former',
+        'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=20&status=all&search=former',
         expect.objectContaining({ method: 'GET' }),
       )
     })
@@ -1895,7 +2206,7 @@ describe('KanbanCore routing', () => {
     fireEvent.click(await screen.findByRole('button', { name: /ada owner/i }))
     expect(await screen.findByRole('dialog', { name: /ada owner/i })).toBeInTheDocument()
 
-    fireEvent.change(screen.getByLabelText(/search current members/i), {
+    fireEvent.change(screen.getByLabelText(/search users/i), {
       target: { value: 'former' },
     })
 
@@ -1906,7 +2217,7 @@ describe('KanbanCore routing', () => {
     expect(await screen.findByText(/former member/i)).toBeInTheDocument()
     expect(screen.queryByRole('dialog', { name: /ada owner/i })).not.toBeInTheDocument()
 
-    fireEvent.change(screen.getByLabelText(/search current members/i), {
+    fireEvent.change(screen.getByLabelText(/search users/i), {
       target: { value: 'active' },
     })
 
@@ -2283,7 +2594,8 @@ describe('KanbanCore routing', () => {
 
     expect(await screen.findByRole('status')).toHaveTextContent(/grace hopper removed/i)
     expect(screen.getAllByRole('status')).toHaveLength(1)
-    expect(screen.getByText(/^inactive$/i)).toBeInTheDocument()
+    const memberList = screen.getByRole('list', { name: /project members/i })
+    expect(within(memberList).getByText(/^inactive$/i)).toBeInTheDocument()
     expect(screen.getByText(/grace@example\.com/i)).toBeInTheDocument()
     expect(fetcher).toHaveBeenCalledWith(
       'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/members/grace-user',
@@ -2371,13 +2683,13 @@ describe('KanbanCore routing', () => {
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: /^remove$/i }))
     expect(await screen.findByRole('status')).toHaveTextContent(/grace hopper removed/i)
 
-    fireEvent.change(screen.getByLabelText(/search current members/i), {
+    fireEvent.change(screen.getByLabelText(/search users/i), {
       target: { value: 'ada' },
     })
 
     await waitFor(() => {
       expect(fetcher).toHaveBeenCalledWith(
-        'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=20&search=ada',
+        'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=20&status=all&search=ada',
         expect.objectContaining({ method: 'GET' }),
       )
     })
@@ -2466,7 +2778,8 @@ describe('KanbanCore routing', () => {
     })
 
     expect(screen.getByRole('status')).toHaveTextContent(/former member reactivated/i)
-    expect(screen.queryByText(/^inactive$/i)).not.toBeInTheDocument()
+    expect(within(screen.getByRole('list', { name: /project members/i })).queryByText(/^inactive$/i))
+      .not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /^remove$/i }))
     expect(screen.getByRole('status')).toHaveTextContent(/former member reactivated/i)
 
@@ -2546,12 +2859,13 @@ describe('KanbanCore routing', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(/already a member/i)
     expect(screen.queryByRole('alertdialog', { name: /reactivate member/i }))
       .not.toBeInTheDocument()
-    expect(screen.queryByText(/^inactive$/i)).not.toBeInTheDocument()
+    expect(within(screen.getByRole('list', { name: /project members/i })).queryByText(/^inactive$/i))
+      .not.toBeInTheDocument()
     const formerMemberCard = screen.getByText(/former member/i).closest('li') as HTMLElement
     expect(within(formerMemberCard).getByText(/^active$/i)).toBeInTheDocument()
     expect(within(formerMemberCard).getByRole('button', { name: /^remove$/i })).toBeInTheDocument()
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=20',
+      'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=20&status=all',
       expect.objectContaining({ method: 'GET' }),
     )
   })
@@ -2701,7 +3015,7 @@ describe('KanbanCore routing', () => {
     expect(await screen.findByRole('heading', { name: /second project/i })).toBeInTheDocument()
     expect(await screen.findByText(/second owner/i)).toBeInTheDocument()
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/api/projects/22222222-2222-2222-2222-222222222222/members?page=1&pageSize=20',
+      'https://localhost:7195/api/projects/22222222-2222-2222-2222-222222222222/members?page=1&pageSize=20&status=all',
       expect.objectContaining({ method: 'GET' }),
     )
   })

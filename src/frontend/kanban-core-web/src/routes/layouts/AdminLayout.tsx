@@ -78,7 +78,7 @@ function AdminControlHeading() {
       </span>
       <span className="admin-control-text">
         <span>Admin</span>
-        <strong>Control center</strong>
+        <strong>Control Center</strong>
       </span>
     </span>
   )

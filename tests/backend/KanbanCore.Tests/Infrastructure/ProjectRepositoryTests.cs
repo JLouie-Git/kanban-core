@@ -401,12 +401,74 @@ namespace KanbanCore.Tests.Infrastructure
 
             var repo = new ProjectRepository(ctx, _appDbContext);
 
-            var result = await repo.GetAllProjectsAsync(1, 10, CancellationToken.None);
+            var result = await repo.GetAllProjectsAsync(null, null, 1, 10, CancellationToken.None);
 
             var item = result.Items.Should().ContainSingle().Subject;
             item.OwnerIsActive.Should().BeFalse();
             item.OwnerEmail.Should().Be("owner@test.com");
             item.OwnerDisplayName.Should().Be("Owner User");
+        }
+
+        [Fact]
+        public async Task GetAllProjectsAsync_ShouldFilterBySearchAndStatus()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+            var owner = new ApplicationUser
+            {
+                Id = _ownerId,
+                UserName = "project-owner",
+                Email = "owner@test.com"
+            };
+            owner.SetDisplayName("Project Owner");
+
+            var activeProject = new Project("Launch Roadmap", "Public launch work", _ownerId);
+            var inactiveProject = new Project("Archive Cleanup", "Old work", _ownerId);
+            inactiveProject.Deactivate();
+            var otherProject = new Project("Billing", "Finance work", _ownerId);
+
+            _appDbContext.Users.Add(owner);
+            ctx.Projects.AddRange(activeProject, inactiveProject, otherProject);
+            await _appDbContext.SaveChangesAsync();
+            await ctx.SaveChangesAsync();
+
+            var repo = new ProjectRepository(ctx, _appDbContext);
+
+            var result = await repo.GetAllProjectsAsync("owner", true, 1, 10, CancellationToken.None);
+
+            result.Items.Should().HaveCount(2);
+            result.Items.Should().Contain(x => x.ProjectId == activeProject.Id);
+            result.Items.Should().Contain(x => x.ProjectId == otherProject.Id);
+            result.Items.Should().NotContain(x => x.ProjectId == inactiveProject.Id);
+        }
+
+        [Fact]
+        public async Task GetAllProjectsAsync_ShouldSearchOwnerDisplayNameWithUnicodeCasing()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+            var ownerId = "unicode-owner";
+            var owner = new ApplicationUser
+            {
+                Id = ownerId,
+                UserName = "elodie-owner",
+                NormalizedUserName = "ELODIE-OWNER",
+                Email = "elodie@test.com",
+                NormalizedEmail = "ELODIE@TEST.COM"
+            };
+            owner.SetDisplayName("Élodie Owner");
+            var project = new Project("Launch Roadmap", "Public launch work", ownerId);
+
+            _appDbContext.Users.Add(owner);
+            ctx.Projects.Add(project);
+            await _appDbContext.SaveChangesAsync();
+            await ctx.SaveChangesAsync();
+
+            var repo = new ProjectRepository(ctx, _appDbContext);
+
+            var result = await repo.GetAllProjectsAsync("élodie", null, 1, 10, CancellationToken.None);
+
+            result.Items.Should().ContainSingle(x => x.ProjectId == project.Id);
         }
 
         [Fact]

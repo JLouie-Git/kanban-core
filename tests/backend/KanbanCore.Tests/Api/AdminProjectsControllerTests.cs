@@ -1,6 +1,8 @@
 using FluentAssertions;
 using KanbanCore.Api.Controllers;
 using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Features.Admin.Projects.GetAll;
+using KanbanCore.Application.Features.Admin.Projects.GetDetails;
 using KanbanCore.Application.Features.Admin.Projects.Reactivate;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
@@ -42,6 +44,49 @@ namespace KanbanCore.Tests.Api
         }
 
         [Fact]
+        public async Task GetProjectDetails_ShouldReturnOk_WhenHandlerSucceeds()
+        {
+            var projectId = Guid.NewGuid();
+            var currentUser = new Mock<ICurrentUser>();
+            var userService = new Mock<IUserService>();
+            var projectRepository = new Mock<IProjectRepository>();
+            var response = new ProjectDetailsDto(
+                projectId,
+                "Project",
+                "Description",
+                OwnerId,
+                "owner@test.com",
+                "owner",
+                "Owner User",
+                true,
+                true,
+                null,
+                null,
+                DateTime.UtcNow,
+                DateTime.UtcNow,
+                null,
+                1,
+                2,
+                2);
+
+            currentUser.Setup(x => x.UserId).Returns(AdminUserId);
+            userService.Setup(x => x.IsActiveUserAsync(AdminUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
+            userService.Setup(x => x.IsAdminAsync(AdminUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
+            projectRepository.Setup(x => x.GetProjectDetailsAsAdminAsync(projectId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(response);
+
+            var handler = new GetProjectDetailsAsAdminHandler(currentUser.Object, userService.Object, projectRepository.Object);
+            var controller = new AdminProjectsController();
+
+            var result = await controller.GetProjectDetails(projectId, handler, CancellationToken.None);
+
+            result.Result.Should().BeOfType<OkObjectResult>()
+                .Which.Value.Should().Be(response);
+        }
+
+        [Fact]
         public void ReactivateProject_ShouldUseProjectOnlyRoute()
         {
             var method = typeof(AdminProjectsController).GetMethod(nameof(AdminProjectsController.ReactivateProject));
@@ -51,6 +96,18 @@ namespace KanbanCore.Tests.Api
                 .Subject.Should().BeOfType<HttpPatchAttribute>().Subject;
 
             route.Template.Should().Be("{projectId:guid}/reactivate");
+        }
+
+        [Fact]
+        public void GetProjectDetails_ShouldUseProjectRoute()
+        {
+            var method = typeof(AdminProjectsController).GetMethod(nameof(AdminProjectsController.GetProjectDetails));
+
+            var route = method!.GetCustomAttributes(typeof(HttpGetAttribute), inherit: true)
+                .Should().ContainSingle()
+                .Subject.Should().BeOfType<HttpGetAttribute>().Subject;
+
+            route.Template.Should().Be("{projectId:guid}");
         }
     }
 }

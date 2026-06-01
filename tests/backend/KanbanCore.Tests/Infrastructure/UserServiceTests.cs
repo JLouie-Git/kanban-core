@@ -127,6 +127,28 @@ namespace KanbanCore.Tests.Infrastructure
         }
 
         [Fact]
+        public async Task GetAllUsersAsync_ShouldSearchDisplayNameWithUnicodeCasing()
+        {
+            var appOptions = NewAppOptions();
+            var kanbanOptions = NewKanbanOptions();
+
+            await using var appDb = new AppDbContext(appOptions);
+            await using var kanbanDb = new KanbanDbContext(kanbanOptions);
+
+            appDb.Users.AddRange(
+                CreateUser("elodie-user", "elodie@test.com", "elodie", "Élodie User"),
+                CreateUser("other-user", "other@test.com", "other", "Other User"));
+            await appDb.SaveChangesAsync();
+
+            var service = new UserService(kanbanDb, appDb);
+
+            var result = await service.GetAllUsersAsync("élodie", null, 1, 10, CancellationToken.None);
+
+            result.TotalCount.Should().Be(1);
+            result.Items.Single().UserId.Should().Be("elodie-user");
+        }
+
+        [Fact]
         public async Task GetAllUsersAsync_ShouldIncludeProjectAndMembershipCounts()
         {
             var appOptions = NewAppOptions();

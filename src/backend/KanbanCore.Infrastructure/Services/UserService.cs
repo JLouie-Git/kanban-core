@@ -232,12 +232,12 @@ namespace KanbanCore.Infrastructure.Services
 
                 foreach (var term in terms)
                 {
-                    var normalizedTerm = term.ToLowerInvariant();
+                    var normalizedTerm = UserSearchNormalizer.Normalize(term);
 
                     query = query.Where(u =>
-                        (u.UserName != null && u.UserName.ToLower().Contains(normalizedTerm)) ||
-                        (u.Email != null && u.Email.ToLower().Contains(normalizedTerm)) ||
-                        (u.DisplayName != null && u.DisplayName.ToLower().Contains(normalizedTerm)));
+                        (u.NormalizedUserName != null && u.NormalizedUserName.Contains(normalizedTerm)) ||
+                        (u.NormalizedEmail != null && u.NormalizedEmail.Contains(normalizedTerm)) ||
+                        (u.DisplayName != null && u.DisplayName.ToUpper().Contains(normalizedTerm)));
                 }
             }
 
