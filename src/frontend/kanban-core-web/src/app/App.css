@@ -562,24 +562,25 @@
 }
 
 .admin-users-toolbar {
+  position: sticky;
+  top: 140px;
+  z-index: 11;
   display: grid;
   grid-template-columns: minmax(220px, 1fr) minmax(180px, 240px);
   gap: 12px;
   align-items: end;
   padding: 14px;
   border: 1px solid var(--border);
+  border-top-color: var(--border-strong);
   border-radius: 8px;
   background: var(--panel-bg-soft);
-}
-
-.admin-project-members-toolbar {
-  position: sticky;
-  top: 140px;
-  z-index: 11;
-  border-top-color: var(--border-strong);
   box-shadow:
     inset 0 1px 0 var(--border),
     0 14px 28px var(--shadow);
+}
+
+.admin-project-members-toolbar {
+  top: 140px;
 }
 
 .admin-search-field,
@@ -1739,7 +1740,14 @@ h1 {
 }
 
 .member-list-filter-panel {
+  position: sticky;
+  top: 68px;
+  z-index: 10;
   grid-template-columns: minmax(220px, 1fr) minmax(180px, 264px);
+  border-top-color: var(--border-strong);
+  box-shadow:
+    inset 0 1px 0 var(--border),
+    0 14px 28px var(--shadow);
 }
 
 .member-management-panel button {
@@ -2525,6 +2533,10 @@ h1 {
   gap: 16px;
 }
 
+.admin-project-members-section {
+  gap: 10px;
+}
+
 .project-members-section .pagination-controls {
   justify-self: center;
 }
@@ -2539,6 +2551,10 @@ h1 {
   margin: 0 0 12px;
   color: var(--heading);
   font-size: 1.15rem;
+}
+
+.project-details-groups .admin-project-members-section h2 {
+  margin-bottom: 0;
 }
 
 .project-description {
@@ -3183,10 +3199,15 @@ h1 {
 
   .admin-users-toolbar {
     grid-template-columns: 1fr;
+    top: 136px;
   }
 
   .admin-project-members-toolbar {
     top: 136px;
+  }
+
+  .member-list-filter-panel {
+    top: 64px;
   }
 
   .admin-control-bar {

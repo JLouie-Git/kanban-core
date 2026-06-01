@@ -95,6 +95,7 @@ const adminActions = [
 
 const ADMIN_USERS_PAGE_SIZE_OPTIONS = [10, 20, 50, 100] as const
 const ADMIN_PROJECTS_PAGE_SIZE_OPTIONS = [10, 20, 50, 100] as const
+const ADMIN_PROJECT_MEMBERS_PAGE_SIZE_OPTIONS = [10, 20, 50, 100] as const
 
 function toReadableAdminUsersError(error: unknown) {
   if (error instanceof ApiError) {
@@ -1522,7 +1523,10 @@ export function AdminProjectDetailsPage() {
             </dl>
           </section>
 
-          <section className="project-members-section" aria-labelledby="admin-project-members-title">
+          <section
+            className="project-members-section admin-project-members-section"
+            aria-labelledby="admin-project-members-title"
+          >
             <div className="projects-header">
               <div>
                 <h2 id="admin-project-members-title">Members</h2>
@@ -1665,6 +1669,23 @@ export function AdminProjectDetailsPage() {
 
               {!membersError && membersPage && hasMembers ? (
                 <nav className="pagination-controls" aria-label="Project member pagination">
+                  <label className="pagination-page-size">
+                    Items per page
+                    <select
+                      value={memberPageSize}
+                      disabled={isLoadingMembers}
+                      onChange={(event) => {
+                        setMemberPageSize(Number(event.target.value))
+                        setMemberPageNumber(1)
+                      }}
+                    >
+                      {ADMIN_PROJECT_MEMBERS_PAGE_SIZE_OPTIONS.map(option => (
+                        <option key={option} value={option}>
+                          {option}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
                   <div className="pagination-page-controls">
                     <button
                       type="button"

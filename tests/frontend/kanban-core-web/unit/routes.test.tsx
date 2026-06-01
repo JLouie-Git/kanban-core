@@ -788,6 +788,20 @@ describe('KanbanCore routing', () => {
       expect.objectContaining({ method: 'GET' }),
     )
 
+    fireEvent.click(screen.getByRole('button', { name: /launch roadmap/i }))
+    const drawer = screen.getByRole('dialog', { name: /launch roadmap/i })
+    expect(within(drawer).getByText(/^owner$/i)).toBeInTheDocument()
+    expect(within(drawer).getByText(/ada owner/i)).toBeInTheDocument()
+    expect(within(drawer).getByText(/^active members$/i)).toBeInTheDocument()
+    expect(within(drawer).getByRole('link', { name: /view details/i })).toHaveAttribute(
+      'href',
+      '/administration/projects/11111111-1111-1111-1111-111111111111',
+    )
+    expect(fetcher).not.toHaveBeenCalledWith(
+      'https://localhost:7195/admin/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=20&status=all',
+      expect.objectContaining({ method: 'GET' }),
+    )
+
     fireEvent.change(screen.getByRole('searchbox', { name: /search projects/i }), {
       target: { value: 'archive' },
     })
@@ -814,6 +828,31 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(jsonResponse(adminProjectsResponseProject()))
       .mockResolvedValueOnce(projectMembersResponse({
+        items: [
+          {
+            userId: 'owner-user',
+            displayName: 'Ada Owner',
+            userName: 'ada-owner',
+            email: 'ada@example.com',
+            projectRole: 'Owner',
+            joinedAt: '2026-04-01T00:00:00Z',
+            leftAt: null,
+            isActive: true,
+          },
+          {
+            userId: 'former-member',
+            displayName: 'Former Member',
+            userName: 'former-member',
+            email: 'former@example.com',
+            projectRole: 'Member',
+            joinedAt: '2026-04-03T00:00:00Z',
+            leftAt: null,
+            isActive: true,
+          },
+        ],
+      }))
+      .mockResolvedValueOnce(projectMembersResponse({
+        pageSize: 50,
         items: [
           {
             userId: 'owner-user',
@@ -874,6 +913,12 @@ describe('KanbanCore routing', () => {
 
     expect(await screen.findByRole('heading', { name: /launch roadmap/i })).toBeInTheDocument()
     expect(screen.getByText(/coordinate the launch milestones/i)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /back to projects/i })).toHaveAttribute(
+      'href',
+      '/administration/projects',
+    )
+    expect(screen.queryByText(/governance view for ownership/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/current and former project members/i)).not.toBeInTheDocument()
     expect(screen.getAllByText(/^owner$/i).length).toBeGreaterThan(0)
     expect(screen.getAllByText(/ada owner/i).length).toBeGreaterThan(0)
     expect(screen.getByText(/3 boards/i)).toBeInTheDocument()
@@ -888,6 +933,16 @@ describe('KanbanCore routing', () => {
       'https://localhost:7195/admin/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=20&status=all',
       expect.objectContaining({ method: 'GET' }),
     )
+
+    fireEvent.change(screen.getByLabelText(/items per page/i), {
+      target: { value: '50' },
+    })
+    await waitFor(() => {
+      expect(fetcher).toHaveBeenCalledWith(
+        'https://localhost:7195/admin/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=50&status=all',
+        expect.objectContaining({ method: 'GET' }),
+      )
+    })
 
     fireEvent.click(screen.getByRole('button', { name: /transfer ownership to former member/i }))
     const dialog = screen.getByRole('alertdialog', { name: /transfer ownership/i })
@@ -1574,7 +1629,7 @@ describe('KanbanCore routing', () => {
     expect(screen.queryByText(/project name/i)).not.toBeInTheDocument()
     expect(screen.queryByText(/project description/i)).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: /^members$/i })).not.toBeInTheDocument()
-    expect(within(drawer).getByRole('link', { name: /go to project/i })).toHaveAttribute(
+    expect(within(drawer).getByRole('link', { name: /view details/i })).toHaveAttribute(
       'href',
       '/projects/11111111-1111-1111-1111-111111111111',
     )
@@ -1592,7 +1647,7 @@ describe('KanbanCore routing', () => {
 
     fireEvent.click(projectButton)
     const navigationDrawer = await screen.findByRole('dialog', { name: /launch roadmap/i })
-    fireEvent.click(within(navigationDrawer).getByRole('link', { name: /go to project/i }))
+    fireEvent.click(within(navigationDrawer).getByRole('link', { name: /view details/i }))
 
     expect(await screen.findByRole('heading', { name: /launch roadmap/i }))
       .toBeInTheDocument()
