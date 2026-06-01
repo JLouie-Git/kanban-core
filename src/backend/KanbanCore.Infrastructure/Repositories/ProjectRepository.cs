@@ -198,8 +198,9 @@ namespace KanbanCore.Infrastructure.Repositories
             var totalPages = (int)Math.Ceiling((double)totalCount / pageSize);
 
             var projectsList = await projectsQuery
-                .OrderBy(p => p.Name)
-                .ThenBy(p => p.OwnerUserId)
+                .OrderByDescending(p => p.IsActive)
+                .ThenByDescending(p => p.UpdatedAt)
+                .ThenBy(p => p.Id)
                 .Skip((page - 1) * pageSize)
                 .Take(pageSize)
                 .Select(p => new {
