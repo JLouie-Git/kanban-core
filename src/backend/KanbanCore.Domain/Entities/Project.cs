@@ -161,9 +161,23 @@ namespace KanbanCore.Domain.Entities
 
         public void TransferOwnershipAsAdmin(string targetUserId)
         {
-            var (newOwner, ownersToDemote) = PrepareOwnershipTransfer(
-                targetUserId,
-                allowInactiveTargetMember: true);
+            DomainGuard.AgainstNullOrWhiteSpace(targetUserId, nameof(targetUserId), "Target user ID is required.");
+
+            if (targetUserId == OwnerUserId)
+                throw new InvalidOperationException("Target user is already the project owner.");
+
+            var newOwner = Members.FirstOrDefault(m => m.UserId == targetUserId);
+            if (newOwner is null)
+            {
+                newOwner = new ProjectMember(Id, targetUserId, ProjectRoles.Member);
+                Members.Add(newOwner);
+            }
+
+            var ownersToDemote = Members
+                .Where(m =>
+                    m.UserId != targetUserId &&
+                    string.Equals(m.ProjectRole, ProjectRoles.Owner, StringComparison.OrdinalIgnoreCase))
+                .ToList();
 
             ApplyOwnershipTransfer(
                 targetUserId,

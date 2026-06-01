@@ -532,6 +532,24 @@ namespace KanbanCore.Tests.Domain
         }
 
         [Fact]
+        public void TransferOwnershipAsAdmin_ShouldAddTargetMember_WhenTargetIsNotProjectMember()
+        {
+            var project = CreateValidProject();
+            var newOwnerId = "NewOwner";
+
+            project.TransferOwnershipAsAdmin(newOwnerId);
+
+            var previousOwner = project.Members.First(m => m.UserId == _ownerId);
+            var newOwner = project.Members.First(m => m.UserId == newOwnerId);
+
+            project.OwnerUserId.Should().Be(newOwnerId);
+            previousOwner.ProjectRole.Should().Be(ProjectRoles.Member);
+            newOwner.IsActive.Should().BeTrue();
+            newOwner.LeftAt.Should().BeNull();
+            newOwner.ProjectRole.Should().Be(ProjectRoles.Owner);
+        }
+
+        [Fact]
         public void RemoveMember_ShouldRemoveMember_WithoutTouchingUpdatedAt()
         {
             var project = CreateValidProject();

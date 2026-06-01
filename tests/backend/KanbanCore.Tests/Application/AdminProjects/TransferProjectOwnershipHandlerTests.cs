@@ -57,6 +57,26 @@ namespace KanbanCore.Tests.Application.AdminProjects
         }
 
         [Fact]
+        public async Task HandleAsync_ShouldTransferOwnership_WhenTargetUserIsActiveNonMember()
+        {
+            var project = new Project("Project", "Description", OwnerId);
+            _projectRepository.Setup(x => x.GetProjectWithMembersAsync(project.Id, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(project);
+            _userService.Setup(x => x.GetUserStatusAsync(TargetUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ExistingUserStatusDto(TargetUserId, true, false));
+
+            await _handler.HandleAsync(project.Id, TargetUserId, CancellationToken.None);
+
+            var targetMember = project.Members.Single(m => m.UserId == TargetUserId);
+
+            project.OwnerUserId.Should().Be(TargetUserId);
+            targetMember.IsActive.Should().BeTrue();
+            targetMember.ProjectRole.Should().Be(ProjectRoles.Owner);
+            project.Members.Single(m => m.UserId == OwnerId).ProjectRole.Should().Be(ProjectRoles.Member);
+            _projectRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Fact]
         public async Task HandleAsync_ShouldTransferOwnership_WhenCurrentOwnerMembershipIsInactive()
         {
             var project = CreateProjectWithTargetMember();
@@ -73,6 +93,24 @@ namespace KanbanCore.Tests.Application.AdminProjects
             project.OwnerUserId.Should().Be(TargetUserId);
             previousOwner.IsActive.Should().BeFalse();
             previousOwner.ProjectRole.Should().Be(ProjectRoles.Member);
+            project.Members.Single(m => m.UserId == TargetUserId).ProjectRole.Should().Be(ProjectRoles.Owner);
+            _projectRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Fact]
+        public async Task HandleAsync_ShouldTransferOwnership_WhenProjectIsInactive()
+        {
+            var project = CreateProjectWithTargetMember();
+            project.Deactivate();
+            _projectRepository.Setup(x => x.GetProjectWithMembersAsync(project.Id, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(project);
+            _userService.Setup(x => x.GetUserStatusAsync(TargetUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ExistingUserStatusDto(TargetUserId, true, false));
+
+            await _handler.HandleAsync(project.Id, TargetUserId, CancellationToken.None);
+
+            project.OwnerUserId.Should().Be(TargetUserId);
+            project.IsActive.Should().BeFalse();
             project.Members.Single(m => m.UserId == TargetUserId).ProjectRole.Should().Be(ProjectRoles.Owner);
             _projectRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
         }
@@ -148,6 +186,22 @@ namespace KanbanCore.Tests.Application.AdminProjects
 
             await act.Should().ThrowAsync<InvalidOperationException>()
                 .WithMessage("Target user is inactive.");
+            _projectRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task HandleAsync_ShouldThrow_WhenTargetUserIsCurrentOwner()
+        {
+            var project = CreateProjectWithTargetMember();
+            _projectRepository.Setup(x => x.GetProjectWithMembersAsync(project.Id, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(project);
+            _userService.Setup(x => x.GetUserStatusAsync(OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ExistingUserStatusDto(OwnerId, true, false));
+
+            var act = () => _handler.HandleAsync(project.Id, OwnerId, CancellationToken.None);
+
+            await act.Should().ThrowAsync<InvalidOperationException>()
+                .WithMessage("Target user is already the project owner.");
             _projectRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
         }
 
