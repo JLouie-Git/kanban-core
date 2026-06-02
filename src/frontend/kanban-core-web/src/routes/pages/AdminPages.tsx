@@ -1361,12 +1361,15 @@ export function AdminProjectDetailsPage() {
   const [memberStatusFilter, setMemberStatusFilter] = useState<ProjectMemberStatusFilter>('all')
   const [ownerCandidatePageNumber, setOwnerCandidatePageNumber] = useState(1)
   const [ownerCandidateSearch, setOwnerCandidateSearch] = useState('')
+  const [isOwnerTransferModalOpen, setIsOwnerTransferModalOpen] = useState(false)
   const [pendingOwner, setPendingOwner] = useState<{ userId: string, label: string } | null>(null)
   const [ownershipError, setOwnershipError] = useState('')
   const [toastMessage, setToastMessage] = useState('')
   const [isTransferringOwnership, setIsTransferringOwnership] = useState(false)
   const debouncedMemberSearch = useDebouncedValue(memberSearch)
   const debouncedOwnerCandidateSearch = useDebouncedValue(ownerCandidateSearch)
+  const trimmedOwnerCandidateSearch = ownerCandidateSearch.trim()
+  const canSearchOwnerCandidates = debouncedOwnerCandidateSearch.trim().length >= 2
   const adminProjectId = projectId ?? ''
 
   const loadProject = useCallback(() => (
@@ -1420,7 +1423,8 @@ export function AdminProjectDetailsPage() {
     isLoading: isLoadingOwnerCandidates,
     reload: reloadOwnerCandidates,
   } = useRequestQuery<AdminUsersPageResult>({
-    clearDataOnLoad: false,
+    enabled: isOwnerTransferModalOpen && canSearchOwnerCandidates,
+    clearDataOnLoad: true,
     getErrorMessage: toReadableAdminUsersError,
     load: loadOwnerCandidates,
   })
@@ -1449,9 +1453,10 @@ export function AdminProjectDetailsPage() {
       await transferAdminProjectOwnership(adminProjectId, pendingOwner.userId)
       setToastMessage('Project owner updated.')
       setPendingOwner(null)
+      setIsOwnerTransferModalOpen(false)
       setOwnerCandidateSearch('')
       setOwnerCandidatePageNumber(1)
-      await Promise.all([reloadProject(), reloadMembers(), reloadOwnerCandidates()])
+      await Promise.all([reloadProject(), reloadMembers()])
     } catch (error) {
       setOwnershipError(toReadableAdminProjectsError(error))
     } finally {
@@ -1467,14 +1472,28 @@ export function AdminProjectDetailsPage() {
   const ownerLabel = project ? getOwnerLabel(project) : ''
   const ownerCandidates = ownerCandidatesPage?.items.filter(user => user.userId !== project?.ownerId) ?? []
   const hasOwnerCandidates = ownerCandidates.length > 0
-  const isRefreshingOwnerCandidates = Boolean(isLoadingOwnerCandidates && ownerCandidatesPage)
   const showInitialOwnerCandidatesLoading = Boolean(isLoadingOwnerCandidates && !ownerCandidatesPage)
   const showOwnerCandidatesEmpty = Boolean(
+    isOwnerTransferModalOpen &&
     ownerCandidatesPage &&
     ownerCandidates.length === 0 &&
     !isLoadingOwnerCandidates &&
     !ownerCandidatesError,
   )
+
+  function openOwnerTransferModal() {
+    setOwnershipError('')
+    setOwnerCandidateSearch('')
+    setOwnerCandidatePageNumber(1)
+    setIsOwnerTransferModalOpen(true)
+  }
+
+  function closeOwnerTransferModal() {
+    setIsOwnerTransferModalOpen(false)
+    setOwnershipError('')
+    setOwnerCandidateSearch('')
+    setOwnerCandidatePageNumber(1)
+  }
 
   return (
     <div className="action-rail-shell">
@@ -1557,144 +1576,6 @@ export function AdminProjectDetailsPage() {
                 </div>
               ) : null}
             </dl>
-          </section>
-
-          <section
-            className="project-members-section admin-owner-transfer-section"
-            aria-labelledby="admin-owner-transfer-title"
-          >
-            <div className="projects-header">
-              <div>
-                <h2 id="admin-owner-transfer-title">Transfer ownership</h2>
-              </div>
-            </div>
-
-            <div
-              className="admin-users-toolbar admin-project-members-toolbar"
-              aria-label="Ownership candidate search"
-            >
-              <label className="admin-search-field">
-                <span>Search active users</span>
-                <input
-                  type="search"
-                  value={ownerCandidateSearch}
-                  placeholder="Name, email, or username"
-                  onChange={(event) => {
-                    setOwnerCandidateSearch(event.target.value)
-                    setOwnerCandidatePageNumber(1)
-                  }}
-                />
-              </label>
-            </div>
-
-            <div
-              className={[
-                'member-results-region',
-                isRefreshingOwnerCandidates ? 'is-refreshing-members' : '',
-              ].filter(Boolean).join(' ')}
-              aria-busy={isRefreshingOwnerCandidates}
-            >
-              {showInitialOwnerCandidatesLoading ? (
-                <LoadingState title="Loading users" message="Finding active users." />
-              ) : null}
-
-              {!isLoadingOwnerCandidates && ownerCandidatesError ? (
-                <ErrorState
-                  title="Users unavailable"
-                  message={ownerCandidatesError}
-                  onRetry={() => void reloadOwnerCandidates()}
-                />
-              ) : null}
-
-              {showOwnerCandidatesEmpty ? (
-                <EmptyState
-                  title="No eligible users found"
-                  message="Adjust the search to find an active user who is not the current owner."
-                />
-              ) : null}
-
-              {!ownerCandidatesError && hasOwnerCandidates ? (
-                <ul className="member-list owner-candidate-list" aria-label="Ownership candidates">
-                  {ownerCandidates.map((user) => {
-                    const userLabel = getUserLabel(user)
-
-                    return (
-                      <li
-                        key={user.userId}
-                        className="member-list-item is-active-member"
-                      >
-                        <div className="member-profile">
-                          <span className="member-avatar" aria-hidden="true">
-                            {getUserInitials(user)}
-                          </span>
-                          <span className="member-profile-main">
-                            <strong className="member-name">{userLabel}</strong>
-                            <span className="member-info-line">
-                              <span className="member-meta-item member-email">
-                                <EmailIcon />
-                                <span title={user.email || undefined}>
-                                  {user.email ? getUserEmailPreview(user.email) : 'No email set'}
-                                </span>
-                              </span>
-                              <span className="member-meta-item">
-                                <OwnerIcon />
-                                {formatCountLabel(user.activeOwnedProjectCount, 'owned project')}
-                              </span>
-                            </span>
-                          </span>
-                        </div>
-                        <div className="member-card-side">
-                          <div className="member-card-badges">
-                            <span className="member-badge member-status-active">
-                              <span aria-hidden="true" />
-                              Active
-                            </span>
-                          </div>
-                          <div className="member-item-actions">
-                            <button
-                              type="button"
-                              className="member-action-icon-button"
-                              aria-label={`Transfer ownership to ${userLabel}`}
-                              title="Transfer ownership"
-                              onClick={() => {
-                                setOwnershipError('')
-                                setPendingOwner({ userId: user.userId, label: userLabel })
-                              }}
-                            >
-                              <TransferOwnershipIcon />
-                            </button>
-                          </div>
-                        </div>
-                      </li>
-                    )
-                  })}
-                </ul>
-              ) : null}
-
-              {!ownerCandidatesError && ownerCandidatesPage && ownerCandidatesPage.totalCount > 0 ? (
-                <nav className="pagination-controls" aria-label="Ownership candidate pagination">
-                  <div className="pagination-page-controls">
-                    <button
-                      type="button"
-                      disabled={ownerCandidatesPage.pageNumber <= 1 || isLoadingOwnerCandidates}
-                      onClick={() => setOwnerCandidatePageNumber(currentPage => Math.max(1, currentPage - 1))}
-                    >
-                      Previous
-                    </button>
-                    <span aria-live="polite">
-                      Page {ownerCandidatesPage.pageNumber} of {ownerCandidatesPage.totalPages} - {formatCountLabel(ownerCandidatesPage.totalCount, 'active user')}
-                    </span>
-                    <button
-                      type="button"
-                      disabled={ownerCandidatesPage.pageNumber >= ownerCandidatesPage.totalPages || isLoadingOwnerCandidates}
-                      onClick={() => setOwnerCandidatePageNumber(currentPage => currentPage + 1)}
-                    >
-                      Next
-                    </button>
-                  </div>
-                </nav>
-              ) : null}
-            </div>
           </section>
 
           <section
@@ -1886,6 +1767,136 @@ export function AdminProjectDetailsPage() {
         </div>
       ) : null}
 
+      {isOwnerTransferModalOpen ? (
+        <div className="modal-backdrop" role="presentation">
+          <div
+            className="create-project-modal add-member-modal owner-transfer-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="admin-owner-transfer-modal-title"
+          >
+            <div className="modal-header">
+              <div>
+                <p className="eyebrow">Governance action</p>
+                <h2 id="admin-owner-transfer-modal-title">Transfer ownership</h2>
+              </div>
+            </div>
+
+            <form
+              className="member-management-panel"
+              role="search"
+              aria-label="Ownership candidate search"
+              onSubmit={(event) => {
+                event.preventDefault()
+              }}
+            >
+              <label className="form-field">
+                Find active users
+                <input
+                  type="search"
+                  value={ownerCandidateSearch}
+                  placeholder="Name, email, or username"
+                  onChange={(event) => {
+                    setOwnerCandidateSearch(event.target.value)
+                    setOwnerCandidatePageNumber(1)
+                  }}
+                />
+              </label>
+            </form>
+
+            {trimmedOwnerCandidateSearch.length > 0 && trimmedOwnerCandidateSearch.length < 2 ? (
+              <p className="member-action-hint">Enter at least 2 characters to search.</p>
+            ) : null}
+
+            {showInitialOwnerCandidatesLoading ? (
+              <LoadingState title="Loading users" message="Finding active users." />
+            ) : null}
+
+            {!isLoadingOwnerCandidates && ownerCandidatesError ? (
+              <ErrorState
+                title="Users unavailable"
+                message={ownerCandidatesError}
+                onRetry={() => void reloadOwnerCandidates()}
+              />
+            ) : null}
+
+            {showOwnerCandidatesEmpty ? (
+              <EmptyState
+                title="No eligible users found"
+                message="Adjust the search to find an active user who is not the current owner."
+              />
+            ) : null}
+
+            {!ownerCandidatesError && hasOwnerCandidates ? (
+              <ul className="available-user-list owner-candidate-list" aria-label="Ownership candidates">
+                {ownerCandidates.map((user) => {
+                  const userLabel = getUserLabel(user)
+
+                  return (
+                    <li key={user.userId} className="available-user-list-item">
+                      <div className="available-user-option">
+                        <span>
+                          <strong>{userLabel}</strong>
+                          <span>{user.email?.trim() || user.userName?.trim() || user.userId}</span>
+                          <span>{formatCountLabel(user.activeOwnedProjectCount, 'owned project')}</span>
+                        </span>
+                        <button
+                          type="button"
+                          className="add-member-icon-button ownership-transfer-icon-button"
+                          aria-label={`Transfer ownership to ${userLabel}`}
+                          title="Transfer ownership"
+                          onClick={() => {
+                            setOwnershipError('')
+                            setIsOwnerTransferModalOpen(false)
+                            setPendingOwner({ userId: user.userId, label: userLabel })
+                          }}
+                        >
+                          <TransferOwnershipIcon />
+                        </button>
+                      </div>
+                    </li>
+                  )
+                })}
+              </ul>
+            ) : null}
+
+            {!ownerCandidatesError && ownerCandidatesPage && ownerCandidatesPage.totalCount > 0 ? (
+              <nav className="pagination-controls" aria-label="Ownership candidate pagination">
+                <div className="pagination-page-controls">
+                  <button
+                    type="button"
+                    disabled={ownerCandidatesPage.pageNumber <= 1 || isLoadingOwnerCandidates}
+                    onClick={() => setOwnerCandidatePageNumber(currentPage => Math.max(1, currentPage - 1))}
+                  >
+                    Previous
+                  </button>
+                  <span aria-live="polite">
+                    Page {ownerCandidatesPage.pageNumber} of {ownerCandidatesPage.totalPages} - {formatCountLabel(ownerCandidatesPage.totalCount, 'active user')}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={ownerCandidatesPage.pageNumber >= ownerCandidatesPage.totalPages || isLoadingOwnerCandidates}
+                    onClick={() => setOwnerCandidatePageNumber(currentPage => currentPage + 1)}
+                  >
+                    Next
+                  </button>
+                </div>
+              </nav>
+            ) : null}
+
+            <div className="modal-actions add-member-modal-actions">
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={closeOwnerTransferModal}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
       {pendingOwner ? (
         <div className="modal-backdrop" role="presentation">
           <div
@@ -1933,6 +1944,15 @@ export function AdminProjectDetailsPage() {
         className="project-side-actions admin-project-details-rail"
         aria-label="Admin project details actions"
       >
+        <button
+          type="button"
+          aria-label="Transfer ownership"
+          className="project-side-action"
+          title="Transfer ownership"
+          onClick={openOwnerTransferModal}
+        >
+          <TransferOwnershipIcon />
+        </button>
         <Link
           aria-label="Back to projects"
           className="project-side-action"

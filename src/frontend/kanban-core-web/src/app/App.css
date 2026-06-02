@@ -1605,6 +1605,11 @@ h1 {
   stroke-linejoin: round;
 }
 
+.project-side-action .member-action-icon {
+  width: 21px;
+  height: 21px;
+}
+
 .member-meta-dot {
   width: 5px;
   height: 5px;
@@ -2784,6 +2789,17 @@ h1 {
   color: var(--text);
   background: var(--panel-bg);
   box-shadow: 0 24px 70px var(--shadow);
+}
+
+.owner-transfer-modal {
+  width: min(100%, 620px);
+  max-height: calc(100vh - 40px);
+  overflow: auto;
+}
+
+.ownership-transfer-icon-button .member-action-icon {
+  width: 18px;
+  height: 18px;
 }
 
 .create-project-modal {

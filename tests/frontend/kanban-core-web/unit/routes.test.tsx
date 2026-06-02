@@ -818,6 +818,7 @@ describe('KanbanCore routing', () => {
   })
 
   it('/administration/projects/:projectId shows project details, members, and transfers ownership', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
         jsonResponse({
@@ -848,43 +849,6 @@ describe('KanbanCore routing', () => {
             joinedAt: '2026-04-03T00:00:00Z',
             leftAt: null,
             isActive: true,
-          },
-        ],
-      }))
-      .mockResolvedValueOnce(adminUsersResponse({
-        pageSize: 10,
-        items: [
-          {
-            userId: 'owner-user',
-            email: 'ada@example.com',
-            userName: 'ada-owner',
-            displayName: 'Ada Owner',
-            createdAt: '2026-01-01T00:00:00Z',
-            updatedAt: '2026-05-01T00:00:00Z',
-            deactivatedAt: null,
-            isActive: true,
-            ownedProjectCount: 1,
-            activeOwnedProjectCount: 1,
-            inactiveOwnedProjectCount: 0,
-            activeMembershipCount: 0,
-            inactiveMembershipCount: 0,
-            deactivatedProjectsCount: 0,
-          },
-          {
-            userId: 'former-member',
-            email: 'former@example.com',
-            userName: 'former-member',
-            displayName: 'Former Member',
-            createdAt: '2026-01-02T00:00:00Z',
-            updatedAt: '2026-05-02T00:00:00Z',
-            deactivatedAt: null,
-            isActive: true,
-            ownedProjectCount: 0,
-            activeOwnedProjectCount: 0,
-            inactiveOwnedProjectCount: 0,
-            activeMembershipCount: 1,
-            inactiveMembershipCount: 0,
-            deactivatedProjectsCount: 0,
           },
         ],
       }))
@@ -993,6 +957,7 @@ describe('KanbanCore routing', () => {
     )
     expect(screen.queryByText(/governance view for ownership/i)).not.toBeInTheDocument()
     expect(screen.queryByText(/current and former project members/i)).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: /^transfer ownership$/i })).not.toBeInTheDocument()
     expect(screen.getAllByText(/^owner$/i).length).toBeGreaterThan(0)
     expect(screen.getAllByText(/ada owner/i).length).toBeGreaterThan(0)
     expect(screen.getByText(/3 boards/i)).toBeInTheDocument()
@@ -1019,8 +984,29 @@ describe('KanbanCore routing', () => {
       )
     })
 
+    fireEvent.click(screen.getByRole('button', { name: /^transfer ownership$/i }))
+    const ownershipModal = await screen.findByRole('dialog', { name: /^transfer ownership$/i })
+    expect(within(ownershipModal).getByLabelText(/find active users/i)).toBeInTheDocument()
+    expect(fetcher).not.toHaveBeenCalledWith(
+      'https://localhost:7195/admin/users?page=1&pageSize=10&status=active',
+      expect.objectContaining({ method: 'GET' }),
+    )
+
+    fireEvent.change(within(ownershipModal).getByLabelText(/find active users/i), {
+      target: { value: 'former' },
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(400)
+    })
+    await waitFor(() => {
+      expect(fetcher).toHaveBeenCalledWith(
+        'https://localhost:7195/admin/users?page=1&pageSize=10&status=active&search=former',
+        expect.objectContaining({ method: 'GET' }),
+      )
+    })
+
     fireEvent.click(
-      within(projectMembersList).getByRole('button', { name: /transfer ownership to former member/i }),
+      within(ownershipModal).getByRole('button', { name: /transfer ownership to former member/i }),
     )
     const dialog = screen.getByRole('alertdialog', { name: /transfer ownership/i })
     fireEvent.click(within(dialog).getByRole('button', { name: /^transfer$/i }))
