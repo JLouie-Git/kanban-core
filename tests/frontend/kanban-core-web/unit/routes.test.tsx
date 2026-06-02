@@ -851,6 +851,43 @@ describe('KanbanCore routing', () => {
           },
         ],
       }))
+      .mockResolvedValueOnce(adminUsersResponse({
+        pageSize: 10,
+        items: [
+          {
+            userId: 'owner-user',
+            email: 'ada@example.com',
+            userName: 'ada-owner',
+            displayName: 'Ada Owner',
+            createdAt: '2026-01-01T00:00:00Z',
+            updatedAt: '2026-05-01T00:00:00Z',
+            deactivatedAt: null,
+            isActive: true,
+            ownedProjectCount: 1,
+            activeOwnedProjectCount: 1,
+            inactiveOwnedProjectCount: 0,
+            activeMembershipCount: 0,
+            inactiveMembershipCount: 0,
+            deactivatedProjectsCount: 0,
+          },
+          {
+            userId: 'former-member',
+            email: 'former@example.com',
+            userName: 'former-member',
+            displayName: 'Former Member',
+            createdAt: '2026-01-02T00:00:00Z',
+            updatedAt: '2026-05-02T00:00:00Z',
+            deactivatedAt: null,
+            isActive: true,
+            ownedProjectCount: 0,
+            activeOwnedProjectCount: 0,
+            inactiveOwnedProjectCount: 0,
+            activeMembershipCount: 1,
+            inactiveMembershipCount: 0,
+            deactivatedProjectsCount: 0,
+          },
+        ],
+      }))
       .mockResolvedValueOnce(projectMembersResponse({
         pageSize: 50,
         items: [
@@ -873,6 +910,43 @@ describe('KanbanCore routing', () => {
             joinedAt: '2026-04-03T00:00:00Z',
             leftAt: null,
             isActive: true,
+          },
+        ],
+      }))
+      .mockResolvedValueOnce(adminUsersResponse({
+        pageSize: 10,
+        items: [
+          {
+            userId: 'owner-user',
+            email: 'ada@example.com',
+            userName: 'ada-owner',
+            displayName: 'Ada Owner',
+            createdAt: '2026-01-01T00:00:00Z',
+            updatedAt: '2026-05-01T00:00:00Z',
+            deactivatedAt: null,
+            isActive: true,
+            ownedProjectCount: 0,
+            activeOwnedProjectCount: 0,
+            inactiveOwnedProjectCount: 0,
+            activeMembershipCount: 1,
+            inactiveMembershipCount: 0,
+            deactivatedProjectsCount: 0,
+          },
+          {
+            userId: 'former-member',
+            email: 'former@example.com',
+            userName: 'former-member',
+            displayName: 'Former Member',
+            createdAt: '2026-01-02T00:00:00Z',
+            updatedAt: '2026-05-02T00:00:00Z',
+            deactivatedAt: null,
+            isActive: true,
+            ownedProjectCount: 1,
+            activeOwnedProjectCount: 1,
+            inactiveOwnedProjectCount: 0,
+            activeMembershipCount: 1,
+            inactiveMembershipCount: 0,
+            deactivatedProjectsCount: 0,
           },
         ],
       }))
@@ -923,7 +997,8 @@ describe('KanbanCore routing', () => {
     expect(screen.getAllByText(/ada owner/i).length).toBeGreaterThan(0)
     expect(screen.getByText(/3 boards/i)).toBeInTheDocument()
     expect(screen.getAllByText(/2 members/i).length).toBeGreaterThan(0)
-    expect(screen.getByText(/former member/i)).toBeInTheDocument()
+    const projectMembersList = screen.getByRole('list', { name: /project members/i })
+    expect(within(projectMembersList).getByText(/former member/i)).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /boards/i })).not.toBeInTheDocument()
     expect(fetcher).toHaveBeenCalledWith(
       'https://localhost:7195/admin/projects/11111111-1111-1111-1111-111111111111',
@@ -944,7 +1019,9 @@ describe('KanbanCore routing', () => {
       )
     })
 
-    fireEvent.click(screen.getByRole('button', { name: /transfer ownership to former member/i }))
+    fireEvent.click(
+      within(projectMembersList).getByRole('button', { name: /transfer ownership to former member/i }),
+    )
     const dialog = screen.getByRole('alertdialog', { name: /transfer ownership/i })
     fireEvent.click(within(dialog).getByRole('button', { name: /^transfer$/i }))
 
