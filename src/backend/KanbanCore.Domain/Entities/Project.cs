@@ -161,9 +161,23 @@ namespace KanbanCore.Domain.Entities
 
         public void TransferOwnershipAsAdmin(string targetUserId)
         {
-            var (newOwner, ownersToDemote) = PrepareOwnershipTransfer(
-                targetUserId,
-                allowInactiveTargetMember: true);
+            DomainGuard.AgainstNullOrWhiteSpace(targetUserId, nameof(targetUserId), "Target user ID is required.");
+
+            if (targetUserId == OwnerUserId)
+                throw new InvalidOperationException("Target user is already the project owner.");
+
+            var newOwner = Members.FirstOrDefault(m => m.UserId == targetUserId);
+            if (newOwner is null)
+            {
+                newOwner = new ProjectMember(Id, targetUserId, ProjectRoles.Member);
+                Members.Add(newOwner);
+            }
+
+            var ownersToDemote = Members
+                .Where(m =>
+                    m.UserId != targetUserId &&
+                    string.Equals(m.ProjectRole, ProjectRoles.Owner, StringComparison.OrdinalIgnoreCase))
+                .ToList();
 
             ApplyOwnershipTransfer(
                 targetUserId,
@@ -171,6 +185,8 @@ namespace KanbanCore.Domain.Entities
                 ownersToDemote,
                 allowInactiveOwnerDemotion: true,
                 reactivateInactiveTargetMember: true);
+
+            DeactivateDemotedOwnersWhenProjectIsInactive(ownersToDemote);
         }
 
         public void RemoveMember(string targetUserId)
@@ -268,6 +284,17 @@ namespace KanbanCore.Domain.Entities
 
             newOwner.ChangeRole(ProjectRoles.Owner);
             Touch();
+        }
+
+        private void DeactivateDemotedOwnersWhenProjectIsInactive(IReadOnlyCollection<ProjectMember> ownersToDemote)
+        {
+            if (IsActive)
+                return;
+
+            foreach (var owner in ownersToDemote.Where(m => m.IsActive))
+            {
+                owner.Leave();
+            }
         }
 
         private ProjectMember GetRequiredMember(string userId, string notFoundMessage)

@@ -36,9 +36,6 @@ namespace KanbanCore.Application.Features.Admin.Projects.Transfer
             if (project is null)
                 throw new NotFoundException("Project not found.");
 
-            if (!project.IsActive)
-                throw new ConflictException("Project is inactive.");
-
             var targetUserStatus = await _userService.GetUserStatusAsync(trimmedUserId, ct);
             if (targetUserStatus is null)
                 throw new NotFoundException("User not found.");
