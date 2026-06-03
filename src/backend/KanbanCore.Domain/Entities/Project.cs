@@ -185,6 +185,8 @@ namespace KanbanCore.Domain.Entities
                 ownersToDemote,
                 allowInactiveOwnerDemotion: true,
                 reactivateInactiveTargetMember: true);
+
+            DeactivateDemotedOwnersWhenProjectIsInactive(ownersToDemote);
         }
 
         public void RemoveMember(string targetUserId)
@@ -282,6 +284,17 @@ namespace KanbanCore.Domain.Entities
 
             newOwner.ChangeRole(ProjectRoles.Owner);
             Touch();
+        }
+
+        private void DeactivateDemotedOwnersWhenProjectIsInactive(IReadOnlyCollection<ProjectMember> ownersToDemote)
+        {
+            if (IsActive)
+                return;
+
+            foreach (var owner in ownersToDemote.Where(m => m.IsActive))
+            {
+                owner.Leave();
+            }
         }
 
         private ProjectMember GetRequiredMember(string userId, string notFoundMessage)

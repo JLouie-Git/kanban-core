@@ -109,9 +109,15 @@ namespace KanbanCore.Tests.Application.AdminProjects
 
             await _handler.HandleAsync(project.Id, TargetUserId, CancellationToken.None);
 
+            var previousOwner = project.Members.Single(m => m.UserId == OwnerId);
+            var targetMember = project.Members.Single(m => m.UserId == TargetUserId);
+
             project.OwnerUserId.Should().Be(TargetUserId);
             project.IsActive.Should().BeFalse();
-            project.Members.Single(m => m.UserId == TargetUserId).ProjectRole.Should().Be(ProjectRoles.Owner);
+            previousOwner.IsActive.Should().BeFalse();
+            previousOwner.ProjectRole.Should().Be(ProjectRoles.Member);
+            targetMember.IsActive.Should().BeTrue();
+            targetMember.ProjectRole.Should().Be(ProjectRoles.Owner);
             _projectRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
         }
 
