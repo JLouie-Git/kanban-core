@@ -7,6 +7,7 @@ using KanbanCore.Application.Features.Projects.Deactivate;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using KanbanCore.Application.Features.Projects.Reactivate;
+using KanbanCore.Application.Features.Projects.Transfer;
 
 namespace KanbanCore.Api.Controllers
 {
@@ -82,6 +83,28 @@ namespace KanbanCore.Api.Controllers
 
             await handler.HandleAsync(projectId, version.Value, ct);
             return NoContent();
+        }
+
+        [HttpPost("{projectId:guid}/transfer-owner")]
+        public async Task<ActionResult> TransferOwner(
+            [FromRoute] Guid projectId,
+            [FromBody] TransferProjectOwnerRequest request,
+            [FromServices] TransferProjectOwnerHandler handler,
+            CancellationToken ct)
+        {
+            await handler.HandleAsync(projectId, request, ct);
+            return NoContent();
+        }
+
+        [HttpGet("{projectId:guid}/transfer-owner/candidates")]
+        public async Task<ActionResult<PagedResponse<KanbanCore.Application.Features.ProjectMembers.GetMembers.ProjectMemberDto>>> GetTransferOwnerCandidates(
+            [FromRoute] Guid projectId,
+            [FromServices] GetProjectOwnerTransferCandidatesHandler handler,
+            [FromQuery] PaginationRequest pagination,
+            CancellationToken ct)
+        {
+            var result = await handler.HandleAsync(projectId, pagination, ct);
+            return Ok(result);
         }
     }
 }

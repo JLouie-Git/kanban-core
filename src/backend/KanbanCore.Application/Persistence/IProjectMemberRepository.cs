@@ -30,6 +30,14 @@ namespace KanbanCore.Application.Persistence
             string? search,
             CancellationToken ct);
 
+        Task<PagedResponse<ProjectMemberReadModel>> GetOwnerTransferCandidatesAsync(
+            Guid projectId,
+            string currentOwnerUserId,
+            int page,
+            int pageSize,
+            bool? isActive,
+            CancellationToken ct);
+
         Task<Dictionary<string, int>> GetJoinedProjectCountsAsync(
             IReadOnlyCollection<string> userIds,
             CancellationToken ct);

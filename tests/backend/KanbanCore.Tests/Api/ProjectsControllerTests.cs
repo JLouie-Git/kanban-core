@@ -5,6 +5,7 @@ using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Projects.Deactivate;
 using KanbanCore.Application.Features.Projects.GetMine;
 using KanbanCore.Application.Features.Projects.Reactivate;
+using KanbanCore.Application.Features.Projects.Transfer;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
 using Microsoft.AspNetCore.Mvc;
@@ -86,6 +87,36 @@ namespace KanbanCore.Tests.Api
                 .WithMessage("*Version is required*");
             repository.Verify(x => x.SetOriginalXmin(It.IsAny<Project>(), It.IsAny<uint>()), Times.Never);
             repository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task TransferOwner_ShouldReturnNoContent_WhenHandlerSucceeds()
+        {
+            const string ownerId = "owner-user";
+            const string targetUserId = "target-user";
+            var project = new Project("Project", "Description", ownerId);
+            project.AddMember(targetUserId);
+            var repository = new Mock<IProjectRepository>();
+            var userService = new Mock<IUserService>();
+            var currentUser = new Mock<ICurrentUser>();
+
+            currentUser.Setup(x => x.UserId).Returns(ownerId);
+            repository.Setup(x => x.GetByIdForOwnedProjectWithMembersAsync(project.Id, ownerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(project);
+            userService.Setup(x => x.GetUserStatusAsync(targetUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new KanbanCore.Application.Features.ProjectMembers.Common.ExistingUserStatusDto(targetUserId, true, false));
+
+            var handler = new TransferProjectOwnerHandler(repository.Object, userService.Object, currentUser.Object);
+            var controller = new ProjectsController();
+
+            var result = await controller.TransferOwner(
+                project.Id,
+                new TransferProjectOwnerRequest(targetUserId),
+                handler,
+                CancellationToken.None);
+
+            result.Should().BeOfType<NoContentResult>();
+            project.OwnerUserId.Should().Be(targetUserId);
         }
     }
 }

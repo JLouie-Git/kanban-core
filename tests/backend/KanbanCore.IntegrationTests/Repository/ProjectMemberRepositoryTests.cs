@@ -336,6 +336,65 @@ namespace KanbanCore.IntegrationTests.Repository
         }
 
         [Fact]
+        public async Task GetOwnerTransferCandidatesAsync_ShouldFilterEligibilityBeforePagingAndCounting()
+        {
+            Guid projectId;
+
+            await using (var kanbanDb = CreateKanbanDbContext())
+            await using (var appDb = CreateAppDbContext())
+            {
+                var project = new Project("Project", "Description", "Owner-User");
+                project.AddMember("Active-User");
+                project.AddMember("Former-User");
+                project.RemoveMember("Former-User");
+
+                kanbanDb.Projects.Add(project);
+
+                appDb.Users.AddRange(
+                    CreateUser("Owner-User"),
+                    CreateUser("Active-User"),
+                    CreateUser("Former-User"));
+
+                await kanbanDb.SaveChangesAsync();
+                await appDb.SaveChangesAsync();
+
+                projectId = project.Id;
+            }
+
+            await using (var verifyDb = CreateKanbanDbContext())
+            await using (var verifyAppDb = CreateAppDbContext())
+            {
+                var repository = new ProjectMemberRepository(verifyDb, verifyAppDb);
+
+                var activeCandidates = await repository.GetOwnerTransferCandidatesAsync(
+                    projectId,
+                    "Owner-User",
+                    1,
+                    1,
+                    true,
+                    CancellationToken.None);
+
+                activeCandidates.TotalCount.Should().Be(1);
+                activeCandidates.TotalPages.Should().Be(1);
+                activeCandidates.Items.Should().ContainSingle(x => x.UserId == "Active-User");
+
+                var allCandidates = await repository.GetOwnerTransferCandidatesAsync(
+                    projectId,
+                    "Owner-User",
+                    1,
+                    10,
+                    null,
+                    CancellationToken.None);
+
+                allCandidates.TotalCount.Should().Be(2);
+                allCandidates.Items.Select(x => x.UserId)
+                    .Should().BeEquivalentTo(new[] { "Active-User", "Former-User" });
+                allCandidates.Items.Should().NotContain(x => x.UserId == "Owner-User");
+                allCandidates.Items.Should().OnlyContain(x => x.ProjectRole != "Owner");
+            }
+        }
+
+        [Fact]
         public async Task GetProjectMembersAsync_ShouldFilterMembersBySearch()
         {
             Guid projectId;

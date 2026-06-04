@@ -1,0 +1,150 @@
+using FluentAssertions;
+using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Common.Exceptions;
+using KanbanCore.Application.Features.ProjectMembers.Common;
+using KanbanCore.Application.Features.Projects.Transfer;
+using KanbanCore.Application.Persistence;
+using KanbanCore.Domain.Constants;
+using KanbanCore.Domain.Entities;
+using Moq;
+
+namespace KanbanCore.Tests.Application.Projects
+{
+    public class TransferProjectOwnerHandlerTests
+    {
+        private const string OwnerId = "owner-user";
+        private const string TargetUserId = "target-user";
+
+        private readonly Mock<IProjectRepository> _repository;
+        private readonly Mock<IUserService> _userService;
+        private readonly Mock<ICurrentUser> _currentUser;
+        private readonly TransferProjectOwnerHandler _handler;
+
+        public TransferProjectOwnerHandlerTests()
+        {
+            _repository = new Mock<IProjectRepository>();
+            _userService = new Mock<IUserService>();
+            _currentUser = new Mock<ICurrentUser>();
+
+            _currentUser.Setup(x => x.UserId).Returns(OwnerId);
+            _handler = new TransferProjectOwnerHandler(
+                _repository.Object,
+                _userService.Object,
+                _currentUser.Object);
+        }
+
+        [Fact]
+        public async Task HandleAsync_ShouldTransferOwnership_WhenCurrentUserOwnsActiveProjectAndTargetIsActiveMember()
+        {
+            var project = new Project("Project", "Description", OwnerId);
+            project.AddMember(TargetUserId);
+
+            _repository.Setup(x => x.GetByIdForOwnedProjectWithMembersAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(project);
+            _userService.Setup(x => x.GetUserStatusAsync(TargetUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ExistingUserStatusDto(TargetUserId, true, false));
+
+            await _handler.HandleAsync(
+                project.Id,
+                new TransferProjectOwnerRequest($" {TargetUserId} "),
+                CancellationToken.None);
+
+            project.OwnerUserId.Should().Be(TargetUserId);
+            project.Members.Single(m => m.UserId == TargetUserId).ProjectRole.Should().Be(ProjectRoles.Owner);
+            project.Members.Single(m => m.UserId == OwnerId).ProjectRole.Should().Be(ProjectRoles.Member);
+            _repository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Fact]
+        public async Task HandleAsync_ShouldThrowNotFound_WhenCurrentUserDoesNotOwnProject()
+        {
+            var projectId = Guid.NewGuid();
+
+            _repository.Setup(x => x.GetByIdForOwnedProjectWithMembersAsync(projectId, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync((Project?)null);
+
+            var act = () => _handler.HandleAsync(
+                projectId,
+                new TransferProjectOwnerRequest(TargetUserId),
+                CancellationToken.None);
+
+            await act.Should().ThrowAsync<NotFoundException>()
+                .WithMessage("Project not found.");
+            _userService.Verify(x => x.GetUserStatusAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+            _repository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task HandleAsync_ShouldTransferOwnership_WhenProjectIsInactive()
+        {
+            var project = new Project("Project", "Description", OwnerId);
+            project.AddMember(TargetUserId);
+            project.Deactivate();
+
+            _repository.Setup(x => x.GetByIdForOwnedProjectWithMembersAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(project);
+            _userService.Setup(x => x.GetUserStatusAsync(TargetUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ExistingUserStatusDto(TargetUserId, true, false));
+
+            await _handler.HandleAsync(
+                project.Id,
+                new TransferProjectOwnerRequest(TargetUserId),
+                CancellationToken.None);
+
+            var previousOwner = project.Members.Single(m => m.UserId == OwnerId);
+            var newOwner = project.Members.Single(m => m.UserId == TargetUserId);
+
+            project.IsActive.Should().BeFalse();
+            project.OwnerUserId.Should().Be(TargetUserId);
+            previousOwner.IsActive.Should().BeFalse();
+            previousOwner.ProjectRole.Should().Be(ProjectRoles.Member);
+            newOwner.IsActive.Should().BeTrue();
+            newOwner.ProjectRole.Should().Be(ProjectRoles.Owner);
+            _repository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Fact]
+        public async Task HandleAsync_ShouldThrowNotFound_WhenTargetUserDoesNotExist()
+        {
+            var project = new Project("Project", "Description", OwnerId);
+            project.AddMember(TargetUserId);
+
+            _repository.Setup(x => x.GetByIdForOwnedProjectWithMembersAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(project);
+            _userService.Setup(x => x.GetUserStatusAsync(TargetUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync((ExistingUserStatusDto?)null);
+
+            var act = () => _handler.HandleAsync(
+                project.Id,
+                new TransferProjectOwnerRequest(TargetUserId),
+                CancellationToken.None);
+
+            await act.Should().ThrowAsync<NotFoundException>()
+                .WithMessage("User not found.");
+            project.OwnerUserId.Should().Be(OwnerId);
+            _repository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task HandleAsync_ShouldThrow_WhenTargetUserIsInactive()
+        {
+            var project = new Project("Project", "Description", OwnerId);
+            project.AddMember(TargetUserId);
+
+            _repository.Setup(x => x.GetByIdForOwnedProjectWithMembersAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(project);
+            _userService.Setup(x => x.GetUserStatusAsync(TargetUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ExistingUserStatusDto(TargetUserId, false, false));
+
+            var act = () => _handler.HandleAsync(
+                project.Id,
+                new TransferProjectOwnerRequest(TargetUserId),
+                CancellationToken.None);
+
+            await act.Should().ThrowAsync<InvalidOperationException>()
+                .WithMessage("Target user is inactive.");
+            project.OwnerUserId.Should().Be(OwnerId);
+            _repository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+        }
+    }
+}

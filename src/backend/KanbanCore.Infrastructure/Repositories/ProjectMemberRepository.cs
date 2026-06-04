@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Common.Enums;
 using KanbanCore.Domain.Entities;
+using KanbanCore.Domain.Constants;
 using Npgsql;
 
 namespace KanbanCore.Infrastructure.Repositories
@@ -65,6 +66,24 @@ namespace KanbanCore.Infrastructure.Repositories
                 .Where(pm => pm.ProjectId == projectId);
 
             return GetProjectMembersFromQueryAsync(baseQuery, page, pageSize, isActive, search, ct);
+        }
+
+        public Task<PagedResponse<ProjectMemberReadModel>> GetOwnerTransferCandidatesAsync(
+            Guid projectId,
+            string currentOwnerUserId,
+            int page,
+            int pageSize,
+            bool? isActive,
+            CancellationToken ct)
+        {
+            var baseQuery = _kanbanDbContext.ProjectMembers
+                .AsNoTracking()
+                .Where(pm =>
+                    pm.ProjectId == projectId &&
+                    pm.UserId != currentOwnerUserId &&
+                    pm.ProjectRole != ProjectRoles.Owner);
+
+            return GetProjectMembersFromQueryAsync(baseQuery, page, pageSize, isActive, search: null, ct);
         }
 
         private async Task<PagedResponse<ProjectMemberReadModel>> GetProjectMembersFromQueryAsync(
