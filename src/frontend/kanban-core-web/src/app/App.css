@@ -2797,6 +2797,22 @@ h1 {
   overflow: auto;
 }
 
+.ownership-confirmation-check {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 10px;
+  align-items: start;
+  color: var(--muted);
+  font-size: 0.95rem;
+  line-height: 1.45;
+}
+
+.ownership-confirmation-check input {
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+}
+
 .ownership-transfer-icon-button .member-action-icon {
   width: 18px;
   height: 18px;

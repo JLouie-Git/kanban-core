@@ -3263,6 +3263,167 @@ describe('KanbanCore routing', () => {
     expect(await screen.findByRole('heading', { name: /launch roadmap/i })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /deactivate project/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /reactivate project/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /transfer ownership/i })).not.toBeInTheDocument()
+  })
+
+  it('/projects/:id lets owners transfer ownership after selecting an active member and confirming', async () => {
+    const projectId = '11111111-1111-1111-1111-111111111111'
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(projectMembersResponse({
+        items: [
+          {
+            userId: 'owner-user',
+            displayName: 'Ada Owner',
+            userName: 'ada-owner',
+            email: 'ada@example.com',
+            projectRole: 'Owner',
+            joinedAt: '2026-04-01T00:00:00Z',
+            leftAt: null,
+            isActive: true,
+          },
+          {
+            userId: 'grace-user',
+            displayName: 'Grace Hopper',
+            userName: 'grace',
+            email: 'grace@example.com',
+            projectRole: 'Member',
+            joinedAt: '2026-04-03T00:00:00Z',
+            leftAt: null,
+            isActive: true,
+          },
+        ],
+      }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(projectDetailsResponse({
+        isOwner: false,
+        owner: {
+          userId: 'grace-user',
+          displayName: 'Grace Hopper',
+          userName: 'grace',
+          email: 'grace@example.com',
+        },
+        version: 2,
+      }))
+      .mockResolvedValueOnce(projectMembersResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute(`/projects/${projectId}`)
+
+    fireEvent.click(await screen.findByRole('button', { name: /transfer ownership/i }))
+
+    const dialog = await screen.findByRole('dialog', { name: /transfer ownership/i })
+    expect(within(dialog).getByLabelText(/new owner/i)).toHaveValue('grace-user')
+    expect(within(dialog).getByRole('button', { name: /^transfer$/i })).toBeDisabled()
+
+    fireEvent.click(within(dialog).getByLabelText(/owner-only controls will move/i))
+    fireEvent.click(within(dialog).getByRole('button', { name: /^transfer$/i }))
+
+    expect(await screen.findByRole('status')).toHaveTextContent(/project owner updated/i)
+    await waitFor(() => {
+      expect(within(screen.getByLabelText(/project owner/i)).getByText(/grace hopper/i))
+        .toBeInTheDocument()
+    })
+    expect(screen.queryByRole('link', { name: /edit project/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /add member/i })).not.toBeInTheDocument()
+    expect(fetcher).toHaveBeenCalledWith(
+      `https://localhost:7195/api/projects/${projectId}/transfer-owner`,
+      expect.objectContaining({
+        body: JSON.stringify({ newOwnerId: 'grace-user' }),
+        method: 'POST',
+      }),
+    )
+  })
+
+  it('/projects/:id lets owners transfer ownership while the project is inactive', async () => {
+    const projectId = '11111111-1111-1111-1111-111111111111'
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({
+        isOwner: true,
+        isActive: false,
+        deactivatedAt: '2026-05-12T00:00:00Z',
+      }))
+      .mockResolvedValueOnce(projectMembersResponse({
+        items: [
+          {
+            userId: 'owner-user',
+            displayName: 'Ada Owner',
+            userName: 'ada-owner',
+            email: 'ada@example.com',
+            projectRole: 'Owner',
+            joinedAt: '2026-04-01T00:00:00Z',
+            leftAt: null,
+            isActive: true,
+          },
+          {
+            userId: 'grace-user',
+            displayName: 'Grace Hopper',
+            userName: 'grace',
+            email: 'grace@example.com',
+            projectRole: 'Member',
+            joinedAt: '2026-04-03T00:00:00Z',
+            leftAt: '2026-05-12T00:00:00Z',
+            isActive: false,
+          },
+        ],
+      }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(projectDetailsResponse({
+        isOwner: false,
+        isActive: false,
+        deactivatedAt: '2026-05-12T00:00:00Z',
+        owner: {
+          userId: 'grace-user',
+          displayName: 'Grace Hopper',
+          userName: 'grace',
+          email: 'grace@example.com',
+        },
+        version: 2,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute(`/projects/${projectId}`)
+
+    expect(await screen.findByRole('button', { name: /reactivate project/i })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /transfer ownership/i }))
+
+    const dialog = await screen.findByRole('dialog', { name: /transfer ownership/i })
+    expect(within(dialog).getByLabelText(/new owner/i)).toHaveValue('grace-user')
+    fireEvent.click(within(dialog).getByLabelText(/owner-only controls will move/i))
+    fireEvent.click(within(dialog).getByRole('button', { name: /^transfer$/i }))
+
+    expect(await screen.findByRole('status')).toHaveTextContent(/project owner updated/i)
+    await waitFor(() => {
+      expect(within(screen.getByLabelText(/project owner/i)).getByText(/grace hopper/i))
+        .toBeInTheDocument()
+    })
+    expect(screen.queryByRole('button', { name: /reactivate project/i })).not.toBeInTheDocument()
+    expect(fetcher).toHaveBeenCalledWith(
+      `https://localhost:7195/api/projects/${projectId}/transfer-owner/candidates?page=1&pageSize=100`,
+      expect.objectContaining({ method: 'GET' }),
+    )
+    expect(fetcher).toHaveBeenCalledWith(
+      `https://localhost:7195/api/projects/${projectId}/transfer-owner`,
+      expect.objectContaining({
+        body: JSON.stringify({ newOwnerId: 'grace-user' }),
+        method: 'POST',
+      }),
+    )
   })
 
   it('/projects/:id refreshes project data after lifecycle concurrency conflicts', async () => {

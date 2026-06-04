@@ -119,3 +119,20 @@ export async function reactivateProjectMember(projectId: string, userId: string)
     `/projects/${projectId}/members/${encodeURIComponent(userId)}/reactivate`,
   )
 }
+
+export async function getProjectOwnerTransferCandidates(
+  projectId: string,
+  page = 1,
+  pageSize = 20,
+) {
+  const searchParams = new URLSearchParams({
+    page: String(page),
+    pageSize: String(pageSize),
+  })
+
+  const response = await apiClient.get<PagedProjectMembersResponse>(
+    `/projects/${projectId}/transfer-owner/candidates?${searchParams}`,
+  )
+
+  return toPageResult(response)
+}

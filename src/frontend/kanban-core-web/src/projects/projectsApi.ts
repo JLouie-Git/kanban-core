@@ -84,3 +84,9 @@ export async function deactivateProject(projectId: string, version: number) {
 export async function reactivateProject(projectId: string, version: number) {
   return apiClient.post<void>(`/projects/${projectId}/reactivate?version=${version}`)
 }
+
+export async function transferProjectOwner(projectId: string, newOwnerId: string) {
+  return apiClient.post<void>(`/projects/${projectId}/transfer-owner`, {
+    newOwnerId,
+  })
+}
