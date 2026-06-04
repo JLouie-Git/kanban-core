@@ -12,11 +12,12 @@ import {
 import {
   getProjectOwnerTransferCandidates,
   type ProjectMember,
+  type ProjectMembersPage,
 } from '../../projects/projectMembersApi'
 import { ProjectMembersSection, type ProjectMembersSectionHandle } from '../../projects/ProjectMembersSection'
 
 type LifecycleAction = 'deactivate' | 'reactivate'
-const OWNERSHIP_CANDIDATE_PAGE_SIZE = 100
+const OWNERSHIP_CANDIDATE_PAGE_SIZE = 5
 
 function toReadableProjectDetailsError(error: unknown) {
   if (error instanceof ApiError) {
@@ -161,6 +162,36 @@ function AddMemberIcon() {
   )
 }
 
+function OwnershipProjectTokenIcon() {
+  return (
+    <svg
+      className="ownership-transfer-highlight-icon"
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M8 8h8" />
+      <path d="M8 12h5" />
+      <path d="M8 16h7" />
+    </svg>
+  )
+}
+
+function OwnershipPersonTokenIcon() {
+  return (
+    <svg
+      className="ownership-transfer-highlight-icon"
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4 21a8 8 0 0 1 16 0" />
+    </svg>
+  )
+}
+
 function getMemberTransferLabel(member: ProjectMember) {
   return (
     member.displayName?.trim() ||
@@ -204,13 +235,15 @@ export function ProjectDetailsPage() {
   const [isUpdatingLifecycle, setIsUpdatingLifecycle] = useState(false)
   const [isRefreshingLifecycleConflict, setIsRefreshingLifecycleConflict] = useState(false)
   const [isTransferOwnerModalOpen, setIsTransferOwnerModalOpen] = useState(false)
-  const [ownershipCandidates, setOwnershipCandidates] = useState<ProjectMember[]>([])
+  const [ownershipCandidatesPage, setOwnershipCandidatesPage] = useState<ProjectMembersPage | null>(null)
   const [selectedOwnerId, setSelectedOwnerId] = useState('')
+  const [pendingOwner, setPendingOwner] = useState<ProjectMember | null>(null)
+  const [ownershipCandidatePageNumber, setOwnershipCandidatePageNumber] = useState(1)
   const [isLoadingOwnershipCandidates, setIsLoadingOwnershipCandidates] = useState(false)
+  const [ownershipCandidateSearch, setOwnershipCandidateSearch] = useState('')
   const [ownershipError, setOwnershipError] = useState('')
   const [ownershipRefreshError, setOwnershipRefreshError] = useState('')
   const [isTransferringOwnership, setIsTransferringOwnership] = useState(false)
-  const [hasConfirmedOwnershipTransfer, setHasConfirmedOwnershipTransfer] = useState(false)
   const requestVersion = useRef(0)
   const previousProjectId = useRef(projectId)
 
@@ -288,12 +321,14 @@ export function ProjectDetailsPage() {
     setIsUpdatingLifecycle(false)
     setIsRefreshingLifecycleConflict(false)
     setIsTransferOwnerModalOpen(false)
-    setOwnershipCandidates([])
+    setOwnershipCandidatesPage(null)
     setSelectedOwnerId('')
+    setPendingOwner(null)
+    setOwnershipCandidatePageNumber(1)
+    setOwnershipCandidateSearch('')
     setOwnershipError('')
     setOwnershipRefreshError('')
     setIsTransferringOwnership(false)
-    setHasConfirmedOwnershipTransfer(false)
     setToastMessage('')
   }, [projectId])
 
@@ -406,23 +441,18 @@ export function ProjectDetailsPage() {
     }
   }
 
-  async function openOwnershipTransferModal() {
+  async function loadOwnershipCandidates(pageNumber: number) {
     if (!projectId || !project?.isOwner || isLoadingOwnershipCandidates) {
       return
     }
 
-    setIsTransferOwnerModalOpen(true)
-    setOwnershipCandidates([])
-    setSelectedOwnerId('')
     setOwnershipError('')
-    setOwnershipRefreshError('')
-    setHasConfirmedOwnershipTransfer(false)
     setIsLoadingOwnershipCandidates(true)
 
     try {
       const candidatesPage = await getProjectOwnerTransferCandidates(
         projectId,
-        1,
+        pageNumber,
         OWNERSHIP_CANDIDATE_PAGE_SIZE,
       )
       const candidates = candidatesPage.items.filter(member => (
@@ -430,13 +460,33 @@ export function ProjectDetailsPage() {
         member.projectRole.toLowerCase() !== 'owner' &&
         (project.isActive ? member.isActive : true)
       ))
-      setOwnershipCandidates(candidates)
-      setSelectedOwnerId(candidates[0]?.userId ?? '')
+      setOwnershipCandidatesPage({
+        ...candidatesPage,
+        items: candidates,
+      })
+      setOwnershipCandidatePageNumber(candidatesPage.pageNumber)
     } catch (error) {
       setOwnershipError(toReadableMemberTransferError(error))
     } finally {
       setIsLoadingOwnershipCandidates(false)
     }
+  }
+
+  async function openOwnershipTransferModal() {
+    if (!projectId || !project?.isOwner || isLoadingOwnershipCandidates) {
+      return
+    }
+
+    setIsTransferOwnerModalOpen(true)
+    setOwnershipCandidatesPage(null)
+    setSelectedOwnerId('')
+    setPendingOwner(null)
+    setOwnershipCandidatePageNumber(1)
+    setOwnershipCandidateSearch('')
+    setOwnershipError('')
+    setOwnershipRefreshError('')
+
+    await loadOwnershipCandidates(1)
   }
 
   function closeOwnershipTransferModal() {
@@ -445,18 +495,19 @@ export function ProjectDetailsPage() {
     }
 
     setIsTransferOwnerModalOpen(false)
-    setOwnershipCandidates([])
+    setOwnershipCandidatesPage(null)
     setSelectedOwnerId('')
+    setPendingOwner(null)
+    setOwnershipCandidatePageNumber(1)
+    setOwnershipCandidateSearch('')
     setOwnershipError('')
-    setHasConfirmedOwnershipTransfer(false)
   }
 
-  async function handleOwnershipTransferConfirm() {
+  async function handleOwnershipTransferConfirm(newOwnerId: string) {
     if (
       !projectId ||
       !project?.isOwner ||
-      !selectedOwnerId ||
-      !hasConfirmedOwnershipTransfer ||
+      !newOwnerId ||
       isTransferringOwnership
     ) {
       return
@@ -464,21 +515,25 @@ export function ProjectDetailsPage() {
 
     setOwnershipError('')
     setOwnershipRefreshError('')
+    setSelectedOwnerId(newOwnerId)
     setIsTransferringOwnership(true)
 
     try {
-      await transferProjectOwner(projectId, selectedOwnerId)
+      await transferProjectOwner(projectId, newOwnerId)
     } catch (error) {
       setOwnershipError(toReadableMemberTransferError(error))
+      setSelectedOwnerId('')
       setIsTransferringOwnership(false)
       return
     }
 
     setToastMessage('Project owner updated.')
     setIsTransferOwnerModalOpen(false)
-    setOwnershipCandidates([])
+    setOwnershipCandidatesPage(null)
     setSelectedOwnerId('')
-    setHasConfirmedOwnershipTransfer(false)
+    setPendingOwner(null)
+    setOwnershipCandidatePageNumber(1)
+    setOwnershipCandidateSearch('')
 
     const refreshVersion = requestVersion.current + 1
     requestVersion.current = refreshVersion
@@ -615,6 +670,24 @@ export function ProjectDetailsPage() {
 
   const projectActionRail = getProjectActionRail()
   const hasProjectActionRail = Boolean(projectActionRail)
+  const ownershipCandidates = ownershipCandidatesPage?.items ?? []
+  const trimmedOwnershipCandidateSearch = ownershipCandidateSearch.trim().toLowerCase()
+  const filteredOwnershipCandidates = ownershipCandidates.filter(member => {
+    if (!trimmedOwnershipCandidateSearch) {
+      return true
+    }
+
+    return [
+      member.displayName,
+      member.userName,
+      member.email,
+      member.userId,
+    ].some(value => value?.toLowerCase().includes(trimmedOwnershipCandidateSearch))
+  })
+  const hasOwnershipCandidates = Boolean(ownershipCandidatesPage && ownershipCandidatesPage.totalCount > 0)
+  const showOwnershipCandidatePagination = Boolean(
+    ownershipCandidatesPage && ownershipCandidatesPage.totalPages > 1,
+  )
 
   return (
     <div className={project ? 'project-details-shell' : undefined}>
@@ -824,7 +897,7 @@ export function ProjectDetailsPage() {
       {isTransferOwnerModalOpen ? (
         <div className="modal-backdrop" role="presentation">
           <div
-            className="create-project-modal owner-transfer-modal"
+            className="create-project-modal add-member-modal owner-transfer-modal"
             role="dialog"
             aria-modal="true"
             aria-labelledby="project-owner-transfer-title"
@@ -840,7 +913,7 @@ export function ProjectDetailsPage() {
               <LoadingState title="Loading members" message="Finding eligible owners." />
             ) : null}
 
-            {!isLoadingOwnershipCandidates && !ownershipError && ownershipCandidates.length === 0 ? (
+            {!isLoadingOwnershipCandidates && !ownershipError && ownershipCandidatesPage && !hasOwnershipCandidates ? (
               <EmptyState
                 title="No eligible members"
                 message="Add an active member before transferring ownership."
@@ -853,38 +926,98 @@ export function ProjectDetailsPage() {
               </p>
             ) : null}
 
-            {ownershipCandidates.length > 0 ? (
-              <>
+            {hasOwnershipCandidates ? (
+              <form
+                className="member-management-panel owner-transfer-panel"
+                role="search"
+                aria-label="Ownership candidate search"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                }}
+              >
                 <label className="form-field">
-                  New owner
-                  <select
-                    value={selectedOwnerId}
-                    disabled={isTransferringOwnership}
-                    onChange={(event) => {
-                      setSelectedOwnerId(event.target.value)
-                      setHasConfirmedOwnershipTransfer(false)
-                    }}
-                  >
-                    {ownershipCandidates.map(member => (
-                      <option key={member.userId} value={member.userId}>
-                        {getMemberTransferLabel(member)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="ownership-confirmation-check">
+                  Find members
                   <input
-                    type="checkbox"
-                    checked={hasConfirmedOwnershipTransfer}
+                    type="search"
+                    value={ownershipCandidateSearch}
+                    placeholder="Name, username, or email"
                     disabled={isTransferringOwnership}
-                    onChange={(event) => setHasConfirmedOwnershipTransfer(event.target.checked)}
+                    onChange={(event) => setOwnershipCandidateSearch(event.target.value)}
                   />
-                  <span>I understand that owner-only controls will move to the selected member.</span>
                 </label>
-              </>
+              </form>
             ) : null}
 
-            <div className="modal-actions">
+            {ownershipCandidates.length > 0 && filteredOwnershipCandidates.length === 0 ? (
+              <p className="member-action-hint">No eligible members match that search.</p>
+            ) : null}
+
+            {filteredOwnershipCandidates.length > 0 ? (
+              <ul className="available-user-list owner-candidate-list" aria-label="Ownership candidates">
+                {filteredOwnershipCandidates.map(member => {
+                  const memberLabel = getMemberTransferLabel(member)
+                  const isTransferringToMember = selectedOwnerId === member.userId
+
+                  return (
+                    <li
+                      key={member.userId}
+                      className="available-user-list-item"
+                    >
+                      <div className="available-user-option">
+                        <span>
+                          <strong>{memberLabel}</strong>
+                          <span>{member.email || member.userName}</span>
+                        </span>
+                        <button
+                          type="button"
+                          className="owner-transfer-candidate-button"
+                          aria-label={`Transfer ownership to ${memberLabel}`}
+                          disabled={isTransferringOwnership}
+                          onClick={() => {
+                            setPendingOwner(member)
+                            setOwnershipError('')
+                          }}
+                        >
+                          {isTransferringToMember && isTransferringOwnership ? 'Transferring...' : 'Transfer'}
+                        </button>
+                      </div>
+                    </li>
+                  )
+                })}
+              </ul>
+            ) : null}
+
+            {showOwnershipCandidatePagination && ownershipCandidatesPage ? (
+              <nav className="pagination-controls owner-candidate-pagination" aria-label="Ownership candidate pagination">
+                <div className="pagination-page-controls">
+                  <button
+                    type="button"
+                    disabled={ownershipCandidatesPage.pageNumber <= 1 || isLoadingOwnershipCandidates}
+                    onClick={() => {
+                      setOwnershipCandidateSearch('')
+                      void loadOwnershipCandidates(Math.max(1, ownershipCandidatePageNumber - 1))
+                    }}
+                  >
+                    Previous
+                  </button>
+                  <span aria-live="polite">
+                    Page {ownershipCandidatesPage.pageNumber} of {ownershipCandidatesPage.totalPages} - {ownershipCandidatesPage.totalCount} candidate{ownershipCandidatesPage.totalCount === 1 ? '' : 's'}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={ownershipCandidatesPage.pageNumber >= ownershipCandidatesPage.totalPages || isLoadingOwnershipCandidates}
+                    onClick={() => {
+                      setOwnershipCandidateSearch('')
+                      void loadOwnershipCandidates(ownershipCandidatePageNumber + 1)
+                    }}
+                  >
+                    Next
+                  </button>
+                </div>
+              </nav>
+            ) : null}
+
+            <div className="modal-actions add-member-modal-actions">
               <button
                 type="button"
                 className="secondary-button"
@@ -893,15 +1026,48 @@ export function ProjectDetailsPage() {
               >
                 Cancel
               </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {pendingOwner ? (
+        <div className="modal-backdrop" role="presentation">
+          <div
+            className="profile-conflict-modal"
+            role="alertdialog"
+            aria-labelledby="project-owner-transfer-confirmation-title"
+            aria-describedby="project-owner-transfer-confirmation-message"
+          >
+            <p className="eyebrow">Confirm action</p>
+            <h2 id="project-owner-transfer-confirmation-title">Transfer ownership</h2>
+            <p
+              id="project-owner-transfer-confirmation-message"
+              className="ownership-transfer-confirmation-message"
+            >
+              Transfer <strong className="ownership-transfer-highlight"><OwnershipProjectTokenIcon />{project?.name ?? 'this project'}</strong> to <strong className="ownership-transfer-highlight"><OwnershipPersonTokenIcon />{getMemberTransferLabel(pendingOwner)}</strong>? Owner-only controls will move to this member.
+            </p>
+            {ownershipError ? (
+              <p className="profile-conflict-error" role="alert">
+                {ownershipError}
+              </p>
+            ) : null}
+            <div className="modal-actions">
               <button
                 type="button"
-                disabled={
-                  isTransferringOwnership ||
-                  !selectedOwnerId ||
-                  !hasConfirmedOwnershipTransfer ||
-                  ownershipCandidates.length === 0
-                }
-                onClick={() => void handleOwnershipTransferConfirm()}
+                className="secondary-button"
+                disabled={isTransferringOwnership}
+                onClick={() => {
+                  setPendingOwner(null)
+                  setOwnershipError('')
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isTransferringOwnership}
+                onClick={() => void handleOwnershipTransferConfirm(pendingOwner.userId)}
               >
                 {isTransferringOwnership ? 'Transferring...' : 'Transfer'}
               </button>

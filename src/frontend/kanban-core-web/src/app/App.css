@@ -1841,6 +1841,35 @@ h1 {
   opacity: 0.58;
 }
 
+.owner-transfer-candidate-button {
+  display: inline-flex;
+  min-width: 132px;
+  min-height: 36px;
+  flex: 0 0 auto;
+  padding: 0 12px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  color: var(--heading);
+  background: rgb(50 130 125 / 0.82);
+  font-size: 0.92rem;
+  font-weight: 900;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.owner-transfer-candidate-button:hover {
+  border-color: var(--accent-soft);
+  background: rgb(65 150 145 / 0.95);
+}
+
+.owner-transfer-candidate-button:disabled {
+  cursor: wait;
+  opacity: 0.72;
+}
+
 .available-user-list-item strong,
 .available-user-list-item span,
 .member-staged-list strong,
@@ -2797,20 +2826,24 @@ h1 {
   overflow: auto;
 }
 
+.owner-transfer-panel {
+  align-items: stretch;
+}
+
 .ownership-confirmation-check {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 10px;
-  align-items: start;
+  display: flex;
+  gap: 12px;
+  align-items: center;
   color: var(--muted);
   font-size: 0.95rem;
   line-height: 1.45;
 }
 
 .ownership-confirmation-check input {
+  flex: 0 0 auto;
   width: 18px;
   height: 18px;
-  margin-top: 2px;
+  margin: 0;
 }
 
 .ownership-transfer-icon-button .member-action-icon {
@@ -2913,6 +2946,37 @@ h1 {
 
 .profile-conflict-modal p {
   margin: 0;
+}
+
+.ownership-transfer-confirmation-message {
+  color: var(--muted);
+  line-height: 1.6;
+}
+
+.ownership-transfer-highlight {
+  display: inline-flex;
+  max-width: 100%;
+  padding: 2px 6px;
+  align-items: center;
+  gap: 5px;
+  vertical-align: baseline;
+  border: 1px solid rgb(143 195 255 / 0.34);
+  border-radius: 5px;
+  color: var(--heading);
+  background: rgb(143 195 255 / 0.12);
+  font-weight: 900;
+  overflow-wrap: anywhere;
+}
+
+.ownership-transfer-highlight-icon {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 auto;
+  stroke: currentcolor;
+  stroke-width: 2;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .profile-conflict-error {

@@ -3266,7 +3266,7 @@ describe('KanbanCore routing', () => {
     expect(screen.queryByRole('button', { name: /transfer ownership/i })).not.toBeInTheDocument()
   })
 
-  it('/projects/:id lets owners transfer ownership after selecting an active member and confirming', async () => {
+  it('/projects/:id lets owners transfer ownership by confirming an active member', async () => {
     const projectId = '11111111-1111-1111-1111-111111111111'
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
@@ -3321,11 +3321,14 @@ describe('KanbanCore routing', () => {
     fireEvent.click(await screen.findByRole('button', { name: /transfer ownership/i }))
 
     const dialog = await screen.findByRole('dialog', { name: /transfer ownership/i })
-    expect(within(dialog).getByLabelText(/new owner/i)).toHaveValue('grace-user')
-    expect(within(dialog).getByRole('button', { name: /^transfer$/i })).toBeDisabled()
+    expect(within(dialog).getByLabelText(/find members/i)).toBeInTheDocument()
 
-    fireEvent.click(within(dialog).getByLabelText(/owner-only controls will move/i))
-    fireEvent.click(within(dialog).getByRole('button', { name: /^transfer$/i }))
+    fireEvent.click(within(dialog).getByRole('button', { name: /transfer ownership to grace hopper/i }))
+
+    const confirmation = screen.getByRole('alertdialog', { name: /transfer ownership/i })
+    expect(confirmation).toHaveTextContent(/transfer launch roadmap to grace hopper/i)
+    expect(confirmation).toHaveTextContent(/owner-only controls will move/i)
+    fireEvent.click(within(confirmation).getByRole('button', { name: /^transfer$/i }))
 
     expect(await screen.findByRole('status')).toHaveTextContent(/project owner updated/i)
     await waitFor(() => {
@@ -3403,9 +3406,11 @@ describe('KanbanCore routing', () => {
     fireEvent.click(screen.getByRole('button', { name: /transfer ownership/i }))
 
     const dialog = await screen.findByRole('dialog', { name: /transfer ownership/i })
-    expect(within(dialog).getByLabelText(/new owner/i)).toHaveValue('grace-user')
-    fireEvent.click(within(dialog).getByLabelText(/owner-only controls will move/i))
-    fireEvent.click(within(dialog).getByRole('button', { name: /^transfer$/i }))
+    expect(within(dialog).getByText(/grace hopper/i)).toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole('button', { name: /transfer ownership to grace hopper/i }))
+
+    const confirmation = screen.getByRole('alertdialog', { name: /transfer ownership/i })
+    fireEvent.click(within(confirmation).getByRole('button', { name: /^transfer$/i }))
 
     expect(await screen.findByRole('status')).toHaveTextContent(/project owner updated/i)
     await waitFor(() => {
@@ -3414,7 +3419,7 @@ describe('KanbanCore routing', () => {
     })
     expect(screen.queryByRole('button', { name: /reactivate project/i })).not.toBeInTheDocument()
     expect(fetcher).toHaveBeenCalledWith(
-      `https://localhost:7195/api/projects/${projectId}/transfer-owner/candidates?page=1&pageSize=100`,
+      `https://localhost:7195/api/projects/${projectId}/transfer-owner/candidates?page=1&pageSize=5`,
       expect.objectContaining({ method: 'GET' }),
     )
     expect(fetcher).toHaveBeenCalledWith(
@@ -3424,6 +3429,103 @@ describe('KanbanCore routing', () => {
         method: 'POST',
       }),
     )
+  })
+
+  it('/projects/:id paginates ownership transfer candidates', async () => {
+    const projectId = '11111111-1111-1111-1111-111111111111'
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(projectMembersResponse({
+        items: [
+          {
+            userId: 'grace-user',
+            displayName: 'Grace Hopper',
+            userName: 'grace',
+            email: 'grace@example.com',
+            projectRole: 'Member',
+            joinedAt: '2026-04-03T00:00:00Z',
+            leftAt: null,
+            isActive: true,
+          },
+        ],
+        page: 1,
+        pageSize: 5,
+        totalCount: 6,
+        totalPages: 2,
+      }))
+      .mockResolvedValueOnce(projectMembersResponse({
+        items: [
+          {
+            userId: 'alan-user',
+            displayName: 'Alan Turing',
+            userName: 'alan',
+            email: 'alan@example.com',
+            projectRole: 'Member',
+            joinedAt: '2026-04-04T00:00:00Z',
+            leftAt: null,
+            isActive: true,
+          },
+        ],
+        page: 2,
+        pageSize: 5,
+        totalCount: 6,
+        totalPages: 2,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute(`/projects/${projectId}`)
+
+    fireEvent.click(await screen.findByRole('button', { name: /transfer ownership/i }))
+
+    const dialog = await screen.findByRole('dialog', { name: /transfer ownership/i })
+    expect(await within(dialog).findByText(/grace hopper/i)).toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole('button', { name: /^next$/i }))
+
+    expect(await within(dialog).findByText(/alan turing/i)).toBeInTheDocument()
+    expect(within(dialog).getByText(/page 2 of 2 - 6 candidates/i)).toBeInTheDocument()
+    expect(fetcher).toHaveBeenCalledWith(
+      `https://localhost:7195/api/projects/${projectId}/transfer-owner/candidates?page=2&pageSize=5`,
+      expect.objectContaining({ method: 'GET' }),
+    )
+  })
+
+  it('/projects/:id hides ownership candidate search when no eligible members exist', async () => {
+    const projectId = '11111111-1111-1111-1111-111111111111'
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(projectMembersResponse({
+        items: [],
+        page: 1,
+        pageSize: 5,
+        totalCount: 0,
+        totalPages: 0,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute(`/projects/${projectId}`)
+
+    fireEvent.click(await screen.findByRole('button', { name: /transfer ownership/i }))
+
+    const dialog = await screen.findByRole('dialog', { name: /transfer ownership/i })
+    expect(await within(dialog).findByText(/no eligible members/i)).toBeInTheDocument()
+    expect(within(dialog).queryByLabelText(/find members/i)).not.toBeInTheDocument()
+    expect(within(dialog).queryByRole('button', { name: /transfer ownership to/i })).not.toBeInTheDocument()
   })
 
   it('/projects/:id refreshes project data after lifecycle concurrency conflicts', async () => {
