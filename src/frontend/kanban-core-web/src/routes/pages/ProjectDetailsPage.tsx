@@ -201,10 +201,10 @@ function getMemberTransferLabel(member: ProjectMember) {
   )
 }
 
-function TransferOwnerIcon() {
+function TransferOwnerIcon({ className = 'project-side-action-icon' }: { className?: string }) {
   return (
     <svg
-      className="project-side-action-icon"
+      className={className}
       viewBox="0 0 24 24"
       aria-hidden="true"
       focusable="false"
@@ -236,7 +236,6 @@ export function ProjectDetailsPage() {
   const [isRefreshingLifecycleConflict, setIsRefreshingLifecycleConflict] = useState(false)
   const [isTransferOwnerModalOpen, setIsTransferOwnerModalOpen] = useState(false)
   const [ownershipCandidatesPage, setOwnershipCandidatesPage] = useState<ProjectMembersPage | null>(null)
-  const [selectedOwnerId, setSelectedOwnerId] = useState('')
   const [pendingOwner, setPendingOwner] = useState<ProjectMember | null>(null)
   const [ownershipCandidatePageNumber, setOwnershipCandidatePageNumber] = useState(1)
   const [isLoadingOwnershipCandidates, setIsLoadingOwnershipCandidates] = useState(false)
@@ -322,7 +321,6 @@ export function ProjectDetailsPage() {
     setIsRefreshingLifecycleConflict(false)
     setIsTransferOwnerModalOpen(false)
     setOwnershipCandidatesPage(null)
-    setSelectedOwnerId('')
     setPendingOwner(null)
     setOwnershipCandidatePageNumber(1)
     setOwnershipCandidateSearch('')
@@ -479,7 +477,6 @@ export function ProjectDetailsPage() {
 
     setIsTransferOwnerModalOpen(true)
     setOwnershipCandidatesPage(null)
-    setSelectedOwnerId('')
     setPendingOwner(null)
     setOwnershipCandidatePageNumber(1)
     setOwnershipCandidateSearch('')
@@ -496,7 +493,6 @@ export function ProjectDetailsPage() {
 
     setIsTransferOwnerModalOpen(false)
     setOwnershipCandidatesPage(null)
-    setSelectedOwnerId('')
     setPendingOwner(null)
     setOwnershipCandidatePageNumber(1)
     setOwnershipCandidateSearch('')
@@ -515,14 +511,12 @@ export function ProjectDetailsPage() {
 
     setOwnershipError('')
     setOwnershipRefreshError('')
-    setSelectedOwnerId(newOwnerId)
     setIsTransferringOwnership(true)
 
     try {
       await transferProjectOwner(projectId, newOwnerId)
     } catch (error) {
       setOwnershipError(toReadableMemberTransferError(error))
-      setSelectedOwnerId('')
       setIsTransferringOwnership(false)
       return
     }
@@ -530,7 +524,6 @@ export function ProjectDetailsPage() {
     setToastMessage('Project owner updated.')
     setIsTransferOwnerModalOpen(false)
     setOwnershipCandidatesPage(null)
-    setSelectedOwnerId('')
     setPendingOwner(null)
     setOwnershipCandidatePageNumber(1)
     setOwnershipCandidateSearch('')
@@ -685,6 +678,9 @@ export function ProjectDetailsPage() {
     ].some(value => value?.toLowerCase().includes(trimmedOwnershipCandidateSearch))
   })
   const hasOwnershipCandidates = Boolean(ownershipCandidatesPage && ownershipCandidatesPage.totalCount > 0)
+  const showInitialOwnershipCandidatesLoading = Boolean(
+    isLoadingOwnershipCandidates && !ownershipCandidatesPage,
+  )
   const showOwnershipCandidatePagination = Boolean(
     ownershipCandidatesPage && ownershipCandidatesPage.totalPages > 1,
   )
@@ -909,7 +905,7 @@ export function ProjectDetailsPage() {
               </div>
             </div>
 
-            {isLoadingOwnershipCandidates ? (
+            {showInitialOwnershipCandidatesLoading ? (
               <LoadingState title="Loading members" message="Finding eligible owners." />
             ) : null}
 
@@ -956,7 +952,6 @@ export function ProjectDetailsPage() {
               <ul className="available-user-list owner-candidate-list" aria-label="Ownership candidates">
                 {filteredOwnershipCandidates.map(member => {
                   const memberLabel = getMemberTransferLabel(member)
-                  const isTransferringToMember = selectedOwnerId === member.userId
 
                   return (
                     <li
@@ -970,15 +965,16 @@ export function ProjectDetailsPage() {
                         </span>
                         <button
                           type="button"
-                          className="owner-transfer-candidate-button"
+                          className="add-member-icon-button ownership-transfer-icon-button"
                           aria-label={`Transfer ownership to ${memberLabel}`}
+                          title="Transfer ownership"
                           disabled={isTransferringOwnership}
                           onClick={() => {
                             setPendingOwner(member)
                             setOwnershipError('')
                           }}
                         >
-                          {isTransferringToMember && isTransferringOwnership ? 'Transferring...' : 'Transfer'}
+                          <TransferOwnerIcon className="member-action-icon" />
                         </button>
                       </div>
                     </li>

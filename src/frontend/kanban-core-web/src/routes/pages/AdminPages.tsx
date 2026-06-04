@@ -297,11 +297,9 @@ function ProjectsIcon() {
 function TransferOwnershipIcon() {
   return (
     <svg className="member-action-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
-      <circle cx="7" cy="7" r="3" />
-      <path d="M3 20a4 4 0 0 1 8 0" />
-      <circle cx="17" cy="17" r="3" />
-      <path d="M13 10h6" />
-      <path d="m16 7 3 3-3 3" />
+      <path d="M12 3 4 7v6c0 5 3.5 7.5 8 8 4.5-.5 8-3 8-8V7Z" />
+      <path d="M9 13h6" />
+      <path d="m12 10 3 3-3 3" />
     </svg>
   )
 }
@@ -1424,7 +1422,7 @@ export function AdminProjectDetailsPage() {
     reload: reloadOwnerCandidates,
   } = useRequestQuery<AdminUsersPageResult>({
     enabled: isOwnerTransferModalOpen && canSearchOwnerCandidates,
-    clearDataOnLoad: true,
+    clearDataOnLoad: false,
     getErrorMessage: toReadableAdminUsersError,
     load: loadOwnerCandidates,
   })
@@ -1479,6 +1477,11 @@ export function AdminProjectDetailsPage() {
     ownerCandidates.length === 0 &&
     !isLoadingOwnerCandidates &&
     !ownerCandidatesError,
+  )
+  const showOwnerCandidatePagination = Boolean(
+    ownerCandidatesPage &&
+    ownerCandidatesPage.totalCount > 0 &&
+    (hasOwnerCandidates || ownerCandidatesPage.totalPages > 1),
   )
 
   function openOwnerTransferModal() {
@@ -1847,7 +1850,6 @@ export function AdminProjectDetailsPage() {
                           title="Transfer ownership"
                           onClick={() => {
                             setOwnershipError('')
-                            setIsOwnerTransferModalOpen(false)
                             setPendingOwner({ userId: user.userId, label: userLabel })
                           }}
                         >
@@ -1860,7 +1862,7 @@ export function AdminProjectDetailsPage() {
               </ul>
             ) : null}
 
-            {!ownerCandidatesError && ownerCandidatesPage && ownerCandidatesPage.totalCount > 0 ? (
+            {!ownerCandidatesError && ownerCandidatesPage && showOwnerCandidatePagination ? (
               <nav className="pagination-controls" aria-label="Ownership candidate pagination">
                 <div className="pagination-page-controls">
                   <button

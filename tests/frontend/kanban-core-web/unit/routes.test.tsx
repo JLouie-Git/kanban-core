@@ -1009,6 +1009,7 @@ describe('KanbanCore routing', () => {
       within(ownershipModal).getByRole('button', { name: /transfer ownership to former member/i }),
     )
     const dialog = screen.getByRole('alertdialog', { name: /transfer ownership/i })
+    expect(ownershipModal).toBeInTheDocument()
     fireEvent.click(within(dialog).getByRole('button', { name: /^transfer$/i }))
 
     expect(await screen.findByText(/project owner updated/i)).toBeInTheDocument()
@@ -1016,6 +1017,158 @@ describe('KanbanCore routing', () => {
       'https://localhost:7195/admin/projects/11111111-1111-1111-1111-111111111111/former-member/ownership',
       expect.objectContaining({ method: 'PATCH' }),
     )
+  })
+
+  it('/administration/projects/:projectId hides owner candidate pagination when only the current owner matches', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: jwtWithClaims({ role: 'Admin' }),
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(jsonResponse(adminProjectsResponseProject()))
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(adminUsersResponse({
+        pageSize: 10,
+        items: [
+          {
+            userId: 'owner-user',
+            email: 'ada@example.com',
+            userName: 'ada-owner',
+            displayName: 'Ada Owner',
+            createdAt: '2026-01-01T00:00:00Z',
+            updatedAt: '2026-05-01T00:00:00Z',
+            deactivatedAt: null,
+            isActive: true,
+            ownedProjectCount: 1,
+            activeOwnedProjectCount: 1,
+            inactiveOwnedProjectCount: 0,
+            activeMembershipCount: 1,
+            inactiveMembershipCount: 0,
+            deactivatedProjectsCount: 0,
+          },
+        ],
+        totalCount: 1,
+        totalPages: 1,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/administration/projects/11111111-1111-1111-1111-111111111111')
+
+    fireEvent.click(await screen.findByRole('button', { name: /^transfer ownership$/i }))
+    const ownershipModal = await screen.findByRole('dialog', { name: /^transfer ownership$/i })
+
+    fireEvent.change(within(ownershipModal).getByLabelText(/find active users/i), {
+      target: { value: 'admin' },
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(400)
+    })
+
+    expect(await within(ownershipModal).findByText(/no eligible users found/i)).toBeInTheDocument()
+    expect(within(ownershipModal).queryByRole('navigation', { name: /ownership candidate pagination/i }))
+      .not.toBeInTheDocument()
+  })
+
+  it('/administration/projects/:projectId keeps owner candidates visible while paginating', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    let resolveNextCandidates!: (response: Response) => void
+    const nextCandidatesPromise = new Promise<Response>((resolve) => {
+      resolveNextCandidates = resolve
+    })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: jwtWithClaims({ role: 'Admin' }),
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(jsonResponse(adminProjectsResponseProject()))
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(adminUsersResponse({
+        page: 1,
+        pageSize: 10,
+        totalCount: 2,
+        totalPages: 2,
+        items: [
+          {
+            userId: 'former-member',
+            email: 'former@example.com',
+            userName: 'former-member',
+            displayName: 'Former Member',
+            createdAt: '2026-01-02T00:00:00Z',
+            updatedAt: '2026-05-02T00:00:00Z',
+            deactivatedAt: null,
+            isActive: true,
+            ownedProjectCount: 1,
+            activeOwnedProjectCount: 1,
+            inactiveOwnedProjectCount: 0,
+            activeMembershipCount: 1,
+            inactiveMembershipCount: 0,
+            deactivatedProjectsCount: 0,
+          },
+        ],
+      }))
+      .mockReturnValueOnce(nextCandidatesPromise)
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/administration/projects/11111111-1111-1111-1111-111111111111')
+
+    fireEvent.click(await screen.findByRole('button', { name: /^transfer ownership$/i }))
+    const ownershipModal = await screen.findByRole('dialog', { name: /^transfer ownership$/i })
+
+    fireEvent.change(within(ownershipModal).getByLabelText(/find active users/i), {
+      target: { value: 'member' },
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(400)
+    })
+
+    expect(await within(ownershipModal).findByText(/former member/i)).toBeInTheDocument()
+    fireEvent.click(within(ownershipModal).getByRole('button', { name: /^next$/i }))
+
+    await waitFor(() => {
+      expect(fetcher).toHaveBeenCalledWith(
+        'https://localhost:7195/admin/users?page=2&pageSize=10&status=active&search=member',
+        expect.objectContaining({ method: 'GET' }),
+      )
+    })
+    expect(within(ownershipModal).getByText(/former member/i)).toBeInTheDocument()
+    expect(within(ownershipModal).queryByText(/finding active users/i)).not.toBeInTheDocument()
+
+    await act(async () => {
+      resolveNextCandidates(adminUsersResponse({
+        page: 2,
+        pageSize: 10,
+        totalCount: 2,
+        totalPages: 2,
+        items: [
+          {
+            userId: 'alan-user',
+            email: 'alan@example.com',
+            userName: 'alan',
+            displayName: 'Alan Turing',
+            createdAt: '2026-01-03T00:00:00Z',
+            updatedAt: '2026-05-03T00:00:00Z',
+            deactivatedAt: null,
+            isActive: true,
+            ownedProjectCount: 0,
+            activeOwnedProjectCount: 0,
+            inactiveOwnedProjectCount: 0,
+            activeMembershipCount: 1,
+            inactiveMembershipCount: 0,
+            deactivatedProjectsCount: 0,
+          },
+        ],
+      }))
+      await nextCandidatesPromise
+    })
+
+    expect(await within(ownershipModal).findByText(/alan turing/i)).toBeInTheDocument()
   })
 
   it('non-admin users are redirected away from admin pages', async () => {
@@ -3318,6 +3471,13 @@ describe('KanbanCore routing', () => {
 
     renderRoute(`/projects/${projectId}`)
 
+    await waitFor(() => {
+      expect(fetcher).toHaveBeenCalledWith(
+        `https://localhost:7195/api/projects/${projectId}/members?page=1&pageSize=20&status=all`,
+        expect.objectContaining({ method: 'GET' }),
+      )
+    })
+
     fireEvent.click(await screen.findByRole('button', { name: /transfer ownership/i }))
 
     const dialog = await screen.findByRole('dialog', { name: /transfer ownership/i })
@@ -3483,6 +3643,13 @@ describe('KanbanCore routing', () => {
 
     renderRoute(`/projects/${projectId}`)
 
+    await waitFor(() => {
+      expect(fetcher).toHaveBeenCalledWith(
+        `https://localhost:7195/api/projects/${projectId}/members?page=1&pageSize=20&status=all`,
+        expect.objectContaining({ method: 'GET' }),
+      )
+    })
+
     fireEvent.click(await screen.findByRole('button', { name: /transfer ownership/i }))
 
     const dialog = await screen.findByRole('dialog', { name: /transfer ownership/i })
@@ -3495,6 +3662,92 @@ describe('KanbanCore routing', () => {
       `https://localhost:7195/api/projects/${projectId}/transfer-owner/candidates?page=2&pageSize=5`,
       expect.objectContaining({ method: 'GET' }),
     )
+  })
+
+  it('/projects/:id keeps ownership candidates visible while paginating', async () => {
+    const projectId = '11111111-1111-1111-1111-111111111111'
+    let resolveNextCandidates!: (response: Response) => void
+    const nextCandidatesPromise = new Promise<Response>((resolve) => {
+      resolveNextCandidates = resolve
+    })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(projectMembersResponse({
+        items: [
+          {
+            userId: 'grace-user',
+            displayName: 'Grace Hopper',
+            userName: 'grace',
+            email: 'grace@example.com',
+            projectRole: 'Member',
+            joinedAt: '2026-04-03T00:00:00Z',
+            leftAt: null,
+            isActive: true,
+          },
+        ],
+        page: 1,
+        pageSize: 5,
+        totalCount: 6,
+        totalPages: 2,
+      }))
+      .mockReturnValueOnce(nextCandidatesPromise)
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute(`/projects/${projectId}`)
+
+    await waitFor(() => {
+      expect(fetcher).toHaveBeenCalledWith(
+        `https://localhost:7195/api/projects/${projectId}/members?page=1&pageSize=20&status=all`,
+        expect.objectContaining({ method: 'GET' }),
+      )
+    })
+
+    fireEvent.click(await screen.findByRole('button', { name: /transfer ownership/i }))
+
+    const dialog = await screen.findByRole('dialog', { name: /transfer ownership/i })
+    expect(await within(dialog).findByText(/grace hopper/i)).toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole('button', { name: /^next$/i }))
+
+    await waitFor(() => {
+      expect(fetcher).toHaveBeenCalledWith(
+        `https://localhost:7195/api/projects/${projectId}/transfer-owner/candidates?page=2&pageSize=5`,
+        expect.objectContaining({ method: 'GET' }),
+      )
+    })
+    expect(within(dialog).getByText(/grace hopper/i)).toBeInTheDocument()
+    expect(within(dialog).queryByText(/finding eligible owners/i)).not.toBeInTheDocument()
+
+    await act(async () => {
+      resolveNextCandidates(projectMembersResponse({
+        items: [
+          {
+            userId: 'alan-user',
+            displayName: 'Alan Turing',
+            userName: 'alan',
+            email: 'alan@example.com',
+            projectRole: 'Member',
+            joinedAt: '2026-04-04T00:00:00Z',
+            leftAt: null,
+            isActive: true,
+          },
+        ],
+        page: 2,
+        pageSize: 5,
+        totalCount: 6,
+        totalPages: 2,
+      }))
+      await nextCandidatesPromise
+    })
+
+    expect(await within(dialog).findByText(/alan turing/i)).toBeInTheDocument()
   })
 
   it('/projects/:id hides ownership candidate search when no eligible members exist', async () => {
@@ -3553,6 +3806,13 @@ describe('KanbanCore routing', () => {
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    await waitFor(() => {
+      expect(fetcher).toHaveBeenCalledWith(
+        'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=20&status=all',
+        expect.objectContaining({ method: 'GET' }),
+      )
+    })
 
     fireEvent.click(await screen.findByRole('button', { name: /deactivate project/i }))
     fireEvent.click(screen.getByRole('button', { name: /^deactivate$/i }))
