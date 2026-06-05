@@ -84,7 +84,7 @@ namespace KanbanCore.Infrastructure.Repositories
                     pm.UserId != currentOwnerUserId &&
                     pm.ProjectRole != ProjectRoles.Owner);
 
-            return GetProjectMembersFromQueryAsync(baseQuery, page, pageSize, isActive, search, ct);
+            return GetProjectMembersFromQueryAsync(baseQuery, page, pageSize, isActive, search, ct, requireActiveUsers: true);
         }
 
         private async Task<PagedResponse<ProjectMemberReadModel>> GetProjectMembersFromQueryAsync(
@@ -93,10 +93,29 @@ namespace KanbanCore.Infrastructure.Repositories
             int pageSize,
             bool? isActive,
             string? search,
-            CancellationToken ct)
+            CancellationToken ct,
+            bool requireActiveUsers = false)
         {
             baseQuery = ApplyStatusFilter(baseQuery, isActive);
             search = search?.Trim();
+
+            if (requireActiveUsers)
+            {
+                var projectMemberUserIds = await baseQuery
+                    .Select(pm => pm.UserId)
+                    .Distinct()
+                    .ToListAsync(ct);
+
+                var activeUserIds = projectMemberUserIds.Count == 0
+                    ? new List<string>()
+                    : await _appDbContext.Users
+                        .AsNoTracking()
+                        .Where(u => projectMemberUserIds.Contains(u.Id) && u.IsActive)
+                        .Select(u => u.Id)
+                        .ToListAsync(ct);
+
+                baseQuery = baseQuery.Where(pm => activeUserIds.Contains(pm.UserId));
+            }
 
             if (!string.IsNullOrWhiteSpace(search))
             {

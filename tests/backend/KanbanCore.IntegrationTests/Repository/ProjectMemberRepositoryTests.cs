@@ -444,6 +444,56 @@ namespace KanbanCore.IntegrationTests.Repository
         }
 
         [Fact]
+        public async Task GetOwnerTransferCandidatesAsync_ShouldExcludeInactiveIdentityUsersBeforePagingAndCounting()
+        {
+            Guid projectId;
+
+            await using (var kanbanDb = CreateKanbanDbContext())
+            await using (var appDb = CreateAppDbContext())
+            {
+                var project = new Project("Project", "Description", "Owner-User");
+                project.AddMember("Inactive-User");
+                project.AddMember("Active-User");
+                project.Deactivate();
+
+                kanbanDb.Projects.Add(project);
+
+                var inactiveUser = CreateUser("Inactive-User", displayName: "Inactive Candidate");
+                inactiveUser.Deactivate();
+
+                appDb.Users.AddRange(
+                    CreateUser("Owner-User"),
+                    inactiveUser,
+                    CreateUser("Active-User", displayName: "Active Candidate"));
+
+                await kanbanDb.SaveChangesAsync();
+                await appDb.SaveChangesAsync();
+
+                projectId = project.Id;
+            }
+
+            await using (var verifyDb = CreateKanbanDbContext())
+            await using (var verifyAppDb = CreateAppDbContext())
+            {
+                var repository = new ProjectMemberRepository(verifyDb, verifyAppDb);
+
+                var result = await repository.GetOwnerTransferCandidatesAsync(
+                    projectId,
+                    "Owner-User",
+                    1,
+                    1,
+                    null,
+                    null,
+                    CancellationToken.None);
+
+                result.TotalCount.Should().Be(1);
+                result.TotalPages.Should().Be(1);
+                result.Items.Should().ContainSingle(x => x.UserId == "Active-User");
+                result.Items.Should().NotContain(x => x.UserId == "Inactive-User");
+            }
+        }
+
+        [Fact]
         public async Task GetProjectMembersAsync_ShouldFilterMembersBySearch()
         {
             Guid projectId;
