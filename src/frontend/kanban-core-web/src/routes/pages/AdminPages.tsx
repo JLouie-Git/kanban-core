@@ -1367,6 +1367,7 @@ export function AdminProjectDetailsPage() {
   const debouncedMemberSearch = useDebouncedValue(memberSearch)
   const debouncedOwnerCandidateSearch = useDebouncedValue(ownerCandidateSearch)
   const trimmedOwnerCandidateSearch = ownerCandidateSearch.trim()
+  const hasValidOwnerCandidateSearch = trimmedOwnerCandidateSearch.length >= 2
   const canSearchOwnerCandidates = debouncedOwnerCandidateSearch.trim().length >= 2
   const adminProjectId = projectId ?? ''
 
@@ -1468,20 +1469,25 @@ export function AdminProjectDetailsPage() {
   const isRefreshingMembers = Boolean(isLoadingMembers && membersPage)
   const showInitialMembersLoading = Boolean(isLoadingMembers && !membersPage)
   const ownerLabel = project ? getOwnerLabel(project) : ''
-  const ownerCandidates = ownerCandidatesPage?.items.filter(user => user.userId !== project?.ownerId) ?? []
+  const effectiveOwnerCandidatesPage = hasValidOwnerCandidateSearch ? ownerCandidatesPage : null
+  const ownerCandidates = effectiveOwnerCandidatesPage?.items.filter(user => user.userId !== project?.ownerId) ?? []
   const hasOwnerCandidates = ownerCandidates.length > 0
-  const showInitialOwnerCandidatesLoading = Boolean(isLoadingOwnerCandidates && !ownerCandidatesPage)
+  const showInitialOwnerCandidatesLoading = Boolean(
+    hasValidOwnerCandidateSearch &&
+    isLoadingOwnerCandidates &&
+    !effectiveOwnerCandidatesPage,
+  )
   const showOwnerCandidatesEmpty = Boolean(
     isOwnerTransferModalOpen &&
-    ownerCandidatesPage &&
+    effectiveOwnerCandidatesPage &&
     ownerCandidates.length === 0 &&
     !isLoadingOwnerCandidates &&
     !ownerCandidatesError,
   )
   const showOwnerCandidatePagination = Boolean(
-    ownerCandidatesPage &&
-    ownerCandidatesPage.totalCount > 0 &&
-    (hasOwnerCandidates || ownerCandidatesPage.totalPages > 1),
+    effectiveOwnerCandidatesPage &&
+    effectiveOwnerCandidatesPage.totalCount > 0 &&
+    (hasOwnerCandidates || effectiveOwnerCandidatesPage.totalPages > 1),
   )
 
   function openOwnerTransferModal() {
@@ -1815,7 +1821,7 @@ export function AdminProjectDetailsPage() {
               <LoadingState title="Loading users" message="Finding active users." />
             ) : null}
 
-            {!isLoadingOwnerCandidates && ownerCandidatesError ? (
+            {hasValidOwnerCandidateSearch && !isLoadingOwnerCandidates && ownerCandidatesError ? (
               <ErrorState
                 title="Users unavailable"
                 message={ownerCandidatesError}
@@ -1862,22 +1868,22 @@ export function AdminProjectDetailsPage() {
               </ul>
             ) : null}
 
-            {!ownerCandidatesError && ownerCandidatesPage && showOwnerCandidatePagination ? (
+            {!ownerCandidatesError && effectiveOwnerCandidatesPage && showOwnerCandidatePagination ? (
               <nav className="pagination-controls" aria-label="Ownership candidate pagination">
                 <div className="pagination-page-controls">
                   <button
                     type="button"
-                    disabled={ownerCandidatesPage.pageNumber <= 1 || isLoadingOwnerCandidates}
+                    disabled={effectiveOwnerCandidatesPage.pageNumber <= 1 || isLoadingOwnerCandidates}
                     onClick={() => setOwnerCandidatePageNumber(currentPage => Math.max(1, currentPage - 1))}
                   >
                     Previous
                   </button>
                   <span aria-live="polite">
-                    Page {ownerCandidatesPage.pageNumber} of {ownerCandidatesPage.totalPages} - {formatCountLabel(ownerCandidatesPage.totalCount, 'active user')}
+                    Page {effectiveOwnerCandidatesPage.pageNumber} of {effectiveOwnerCandidatesPage.totalPages} - {formatCountLabel(effectiveOwnerCandidatesPage.totalCount, 'active user')}
                   </span>
                   <button
                     type="button"
-                    disabled={ownerCandidatesPage.pageNumber >= ownerCandidatesPage.totalPages || isLoadingOwnerCandidates}
+                    disabled={effectiveOwnerCandidatesPage.pageNumber >= effectiveOwnerCandidatesPage.totalPages || isLoadingOwnerCandidates}
                     onClick={() => setOwnerCandidatePageNumber(currentPage => currentPage + 1)}
                   >
                     Next

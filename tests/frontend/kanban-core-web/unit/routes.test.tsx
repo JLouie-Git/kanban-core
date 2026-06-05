@@ -1073,6 +1073,77 @@ describe('KanbanCore routing', () => {
       .not.toBeInTheDocument()
   })
 
+  it('/administration/projects/:projectId clears stale owner candidates when search is invalid', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: jwtWithClaims({ role: 'Admin' }),
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(jsonResponse(adminProjectsResponseProject()))
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(adminUsersResponse({
+        page: 1,
+        pageSize: 10,
+        totalCount: 1,
+        totalPages: 1,
+        items: [
+          {
+            userId: 'former-member',
+            email: 'former@example.com',
+            userName: 'former-member',
+            displayName: 'Former Member',
+            createdAt: '2026-01-02T00:00:00Z',
+            updatedAt: '2026-05-02T00:00:00Z',
+            deactivatedAt: null,
+            isActive: true,
+            ownedProjectCount: 0,
+            activeOwnedProjectCount: 0,
+            inactiveOwnedProjectCount: 0,
+            activeMembershipCount: 1,
+            inactiveMembershipCount: 0,
+            deactivatedProjectsCount: 0,
+          },
+        ],
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/administration/projects/11111111-1111-1111-1111-111111111111')
+
+    fireEvent.click(await screen.findByRole('button', { name: /^transfer ownership$/i }))
+    const ownershipModal = await screen.findByRole('dialog', { name: /^transfer ownership$/i })
+    const searchInput = within(ownershipModal).getByLabelText(/find active users/i)
+
+    fireEvent.change(searchInput, {
+      target: { value: 'former' },
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(400)
+    })
+
+    expect(await within(ownershipModal).findByText(/former member/i)).toBeInTheDocument()
+
+    fireEvent.change(searchInput, {
+      target: { value: '' },
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(400)
+    })
+
+    expect(within(ownershipModal).queryByText(/former member/i)).not.toBeInTheDocument()
+    expect(within(ownershipModal).queryByRole('button', { name: /transfer ownership to former member/i }))
+      .not.toBeInTheDocument()
+    expect(within(ownershipModal).queryByRole('navigation', { name: /ownership candidate pagination/i }))
+      .not.toBeInTheDocument()
+    expect(fetcher).not.toHaveBeenCalledWith(
+      'https://localhost:7195/admin/users?page=1&pageSize=10&status=active',
+      expect.objectContaining({ method: 'GET' }),
+    )
+  })
+
   it('/administration/projects/:projectId keeps owner candidates visible while paginating', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     let resolveNextCandidates!: (response: Response) => void
