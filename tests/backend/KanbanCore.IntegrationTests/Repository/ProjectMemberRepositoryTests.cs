@@ -626,6 +626,105 @@ namespace KanbanCore.IntegrationTests.Repository
             }
         }
 
+        [Fact]
+        public async Task TransferOwnershipWithDemotedOwnerLimitAsync_ShouldDeactivatePreviousOwner_WhenAtProjectLimit()
+        {
+            const string ownerId = "Transfer-Limit-Owner";
+            const string newOwnerId = "Transfer-New-Owner";
+            Guid projectId;
+
+            await using (var kanbanDb = CreateKanbanDbContext())
+            {
+                var project = new Project("Transfer Project", "Description", ownerId);
+                project.AddMember(newOwnerId);
+                kanbanDb.Projects.Add(project);
+
+                for (var i = 0; i < Constants.MaxProjects; i++)
+                {
+                    var joinedProject = new Project($"Joined Project {i}", "Description", $"Other-Owner-{i}");
+                    joinedProject.AddMember(ownerId);
+                    kanbanDb.Projects.Add(joinedProject);
+                }
+
+                await kanbanDb.SaveChangesAsync();
+                projectId = project.Id;
+            }
+
+            await using (var verifyDb = CreateKanbanDbContext())
+            await using (var verifyAppDb = CreateAppDbContext())
+            {
+                var project = await verifyDb.Projects
+                    .Include(p => p.Members)
+                    .SingleAsync(p => p.Id == projectId);
+                var repository = new ProjectMemberRepository(verifyDb, verifyAppDb);
+
+                await repository.TransferOwnershipWithDemotedOwnerLimitAsync(
+                    project,
+                    newOwnerId,
+                    transferAsAdmin: false,
+                    Constants.MaxProjects,
+                    CancellationToken.None);
+
+                var previousOwner = project.Members.Single(m => m.UserId == ownerId);
+                var newOwner = project.Members.Single(m => m.UserId == newOwnerId);
+
+                project.OwnerUserId.Should().Be(newOwnerId);
+                previousOwner.ProjectRole.Should().Be("Member");
+                previousOwner.IsActive.Should().BeFalse();
+                previousOwner.LeftAt.Should().NotBeNull();
+                newOwner.ProjectRole.Should().Be("Owner");
+                newOwner.IsActive.Should().BeTrue();
+            }
+        }
+
+        [Fact]
+        public async Task ReactivateProjectWithMemberLimitAsync_ShouldDeactivateActiveNonOwner_WhenActivationWouldExceedProjectLimit()
+        {
+            const string ownerId = "Reactivation-Owner";
+            const string memberId = "Reactivation-Limit-Member";
+            Guid projectId;
+
+            await using (var kanbanDb = CreateKanbanDbContext())
+            {
+                var project = new Project("Reactivation Project", "Description", ownerId);
+                project.AddMember(memberId);
+                project.Deactivate();
+                project.RejoinMember(memberId);
+                kanbanDb.Projects.Add(project);
+
+                for (var i = 0; i < Constants.MaxProjects; i++)
+                {
+                    var joinedProject = new Project($"Existing Active Project {i}", "Description", $"Existing-Owner-{i}");
+                    joinedProject.AddMember(memberId);
+                    kanbanDb.Projects.Add(joinedProject);
+                }
+
+                await kanbanDb.SaveChangesAsync();
+                projectId = project.Id;
+            }
+
+            await using (var verifyDb = CreateKanbanDbContext())
+            await using (var verifyAppDb = CreateAppDbContext())
+            {
+                var project = await verifyDb.Projects
+                    .Include(p => p.Members)
+                    .SingleAsync(p => p.Id == projectId);
+                var repository = new ProjectMemberRepository(verifyDb, verifyAppDb);
+
+                await repository.ReactivateProjectWithMemberLimitAsync(
+                    project,
+                    Constants.MaxProjects,
+                    CancellationToken.None);
+
+                var member = project.Members.Single(m => m.UserId == memberId);
+
+                project.IsActive.Should().BeTrue();
+                member.ProjectRole.Should().Be("Member");
+                member.IsActive.Should().BeFalse();
+                member.LeftAt.Should().NotBeNull();
+            }
+        }
+
         private static Infrastructure.Identity.ApplicationUser CreateUser(string userId, string? userName = null, string? displayName = null)
         {
             var resolvedUserName = userName ?? userId;

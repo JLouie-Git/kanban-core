@@ -26,21 +26,33 @@ namespace KanbanCore.Tests.Api
             var currentUser = new Mock<ICurrentUser>();
             var userService = new Mock<IUserService>();
             var projectRepository = new Mock<IProjectRepository>();
+            var projectMemberRepository = new Mock<IProjectMemberRepository>();
             currentUser.Setup(x => x.UserId).Returns(AdminUserId);
             userService.Setup(x => x.IsActiveUserAsync(AdminUserId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(true);
             userService.Setup(x => x.IsAdminAsync(AdminUserId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(true);
-            projectRepository.Setup(x => x.GetProjectOverviewAsync(project.Id, It.IsAny<CancellationToken>()))
+            projectRepository.Setup(x => x.GetProjectWithMembersAsync(project.Id, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(project);
+            projectMemberRepository
+                .Setup(x => x.ReactivateProjectWithMemberLimitAsync(project, It.IsAny<int>(), It.IsAny<CancellationToken>()))
+                .Callback<Project, int, CancellationToken>((reactivatedProject, _, _) => reactivatedProject.Activate())
+                .Returns(Task.CompletedTask);
 
-            var handler = new ReactivateProjectAsAdminHandler(currentUser.Object, userService.Object, projectRepository.Object);
+            var handler = new ReactivateProjectAsAdminHandler(
+                currentUser.Object,
+                userService.Object,
+                projectRepository.Object,
+                projectMemberRepository.Object);
             var controller = new AdminProjectsController();
 
             var result = await controller.ReactivateProject(project.Id, handler, CancellationToken.None);
 
             result.Should().BeOfType<NoContentResult>();
-            projectRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+            projectMemberRepository.Verify(x => x.ReactivateProjectWithMemberLimitAsync(
+                project,
+                It.IsAny<int>(),
+                It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Fact]

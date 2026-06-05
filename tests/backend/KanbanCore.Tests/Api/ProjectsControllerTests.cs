@@ -73,8 +73,12 @@ namespace KanbanCore.Tests.Api
         public async Task Reactivate_ShouldThrow_WhenVersionIsMissing()
         {
             var repository = new Mock<IProjectRepository>();
+            var projectMemberRepository = new Mock<IProjectMemberRepository>();
             var currentUser = new Mock<ICurrentUser>();
-            var handler = new ReactivateProjectHandler(repository.Object, currentUser.Object);
+            var handler = new ReactivateProjectHandler(
+                repository.Object,
+                projectMemberRepository.Object,
+                currentUser.Object);
             var controller = new ProjectsController();
 
             var act = async () => await controller.Reactivate(
@@ -104,6 +108,21 @@ namespace KanbanCore.Tests.Api
             currentUser.Setup(x => x.UserId).Returns(ownerId);
             repository.Setup(x => x.GetByIdForOwnedProjectWithMembersAsync(project.Id, ownerId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(project);
+            projectMemberRepository
+                .Setup(x => x.TransferOwnershipWithDemotedOwnerLimitAsync(
+                    project,
+                    targetUserId,
+                    It.IsAny<bool>(),
+                    It.IsAny<int>(),
+                    It.IsAny<CancellationToken>()))
+                .Callback<Project, string, bool, int, CancellationToken>((transferProject, newOwnerId, transferAsAdmin, _, _) =>
+                {
+                    if (transferAsAdmin)
+                        transferProject.TransferOwnershipAsAdmin(newOwnerId);
+                    else
+                        transferProject.TransferOwnership(newOwnerId);
+                })
+                .Returns(Task.CompletedTask);
             userService.Setup(x => x.GetUserStatusAsync(targetUserId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new KanbanCore.Application.Features.ProjectMembers.Common.ExistingUserStatusDto(targetUserId, true, false));
 

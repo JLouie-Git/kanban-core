@@ -68,5 +68,17 @@ namespace KanbanCore.Application.Persistence
             string userId,
             int maxProjects,
             CancellationToken ct);
+
+        Task TransferOwnershipWithDemotedOwnerLimitAsync(
+            Project project,
+            string newOwnerId,
+            bool transferAsAdmin,
+            int maxProjects,
+            CancellationToken ct);
+
+        Task ReactivateProjectWithMemberLimitAsync(
+            Project project,
+            int maxProjects,
+            CancellationToken ct);
     }
 }

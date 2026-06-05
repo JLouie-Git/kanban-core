@@ -303,6 +303,74 @@ namespace KanbanCore.Infrastructure.Repositories
                 ct);
         }
 
+        public async Task TransferOwnershipWithDemotedOwnerLimitAsync(
+            Project project,
+            string newOwnerId,
+            bool transferAsAdmin,
+            int maxProjects,
+            CancellationToken ct)
+        {
+            var strategy = _kanbanDbContext.Database.CreateExecutionStrategy();
+
+            await strategy.ExecuteAsync(async () =>
+            {
+                var previousOwnerId = project.OwnerUserId;
+                await EnsureMembershipLimitGuardExistsAsync(previousOwnerId, ct);
+
+                await using var transaction = await _kanbanDbContext.Database.BeginTransactionAsync(ct);
+
+                await LockExistingMembershipLimitGuardForUserAsync(previousOwnerId, ct);
+
+                var currentProjects = await GetJoinedProjectCountsAsync(previousOwnerId, ct);
+                var deactivateDemotedOwners = currentProjects >= maxProjects;
+
+                if (transferAsAdmin)
+                    project.TransferOwnershipAsAdmin(newOwnerId, deactivateDemotedOwners);
+                else
+                    project.TransferOwnership(newOwnerId, deactivateDemotedOwners);
+
+                await SaveChangesAsync(ct);
+                await transaction.CommitAsync(ct);
+            });
+        }
+
+        public async Task ReactivateProjectWithMemberLimitAsync(
+            Project project,
+            int maxProjects,
+            CancellationToken ct)
+        {
+            var strategy = _kanbanDbContext.Database.CreateExecutionStrategy();
+
+            await strategy.ExecuteAsync(async () =>
+            {
+                var activeNonOwnerUserIds = project.Members
+                    .Where(m => m.IsActive && m.UserId != project.OwnerUserId)
+                    .Select(m => m.UserId)
+                    .Distinct()
+                    .OrderBy(userId => userId)
+                    .ToList();
+
+                foreach (var userId in activeNonOwnerUserIds)
+                    await EnsureMembershipLimitGuardExistsAsync(userId, ct);
+
+                await using var transaction = await _kanbanDbContext.Database.BeginTransactionAsync(ct);
+
+                foreach (var userId in activeNonOwnerUserIds)
+                    await LockExistingMembershipLimitGuardForUserAsync(userId, ct);
+
+                foreach (var userId in activeNonOwnerUserIds)
+                {
+                    var currentProjects = await GetJoinedProjectCountsAsync(userId, ct);
+                    if (currentProjects >= maxProjects)
+                        project.RemoveMember(userId);
+                }
+
+                project.Activate();
+                await SaveChangesAsync(ct);
+                await transaction.CommitAsync(ct);
+            });
+        }
+
         private async Task<bool> SaveMembershipChangeIfWithinProjectLimitAsync(
             Project project,
             string userId,

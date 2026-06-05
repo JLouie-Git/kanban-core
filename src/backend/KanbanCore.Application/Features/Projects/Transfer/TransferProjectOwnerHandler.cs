@@ -49,15 +49,12 @@ namespace KanbanCore.Application.Features.Projects.Transfer
             if (!project.Members.Any(member => member.UserId == newOwnerId))
                 throw new InvalidOperationException("Member not found in this project.");
 
-            var shouldDeactivatePreviousOwner =
-                await _projectMemberRepository.GetJoinedProjectCountsAsync(project.OwnerUserId, ct) >= Constants.MaxProjects;
-
-            if (project.IsActive)
-                project.TransferOwnership(newOwnerId, shouldDeactivatePreviousOwner);
-            else
-                project.TransferOwnershipAsAdmin(newOwnerId, shouldDeactivatePreviousOwner);
-
-            await _repository.SaveChangesAsync(ct);
+            await _projectMemberRepository.TransferOwnershipWithDemotedOwnerLimitAsync(
+                project,
+                newOwnerId,
+                transferAsAdmin: !project.IsActive,
+                Constants.MaxProjects,
+                ct);
         }
     }
 }
