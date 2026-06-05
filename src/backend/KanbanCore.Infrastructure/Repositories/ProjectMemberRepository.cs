@@ -74,6 +74,7 @@ namespace KanbanCore.Infrastructure.Repositories
             int page,
             int pageSize,
             bool? isActive,
+            string? search,
             CancellationToken ct)
         {
             var baseQuery = _kanbanDbContext.ProjectMembers
@@ -83,7 +84,7 @@ namespace KanbanCore.Infrastructure.Repositories
                     pm.UserId != currentOwnerUserId &&
                     pm.ProjectRole != ProjectRoles.Owner);
 
-            return GetProjectMembersFromQueryAsync(baseQuery, page, pageSize, isActive, search: null, ct);
+            return GetProjectMembersFromQueryAsync(baseQuery, page, pageSize, isActive, search, ct);
         }
 
         private async Task<PagedResponse<ProjectMemberReadModel>> GetProjectMembersFromQueryAsync(

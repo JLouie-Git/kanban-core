@@ -100,10 +100,10 @@ namespace KanbanCore.Api.Controllers
         public async Task<ActionResult<PagedResponse<KanbanCore.Application.Features.ProjectMembers.GetMembers.ProjectMemberDto>>> GetTransferOwnerCandidates(
             [FromRoute] Guid projectId,
             [FromServices] GetProjectOwnerTransferCandidatesHandler handler,
-            [FromQuery] PaginationRequest pagination,
+            [FromQuery] GetProjectOwnerTransferCandidatesRequest request,
             CancellationToken ct)
         {
-            var result = await handler.HandleAsync(projectId, pagination, ct);
+            var result = await handler.HandleAsync(projectId, request, ct);
             return Ok(result);
         }
     }

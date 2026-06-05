@@ -244,6 +244,7 @@ export function ProjectDetailsPage() {
   const [ownershipRefreshError, setOwnershipRefreshError] = useState('')
   const [isTransferringOwnership, setIsTransferringOwnership] = useState(false)
   const requestVersion = useRef(0)
+  const ownershipCandidatesRequestVersion = useRef(0)
   const previousProjectId = useRef(projectId)
 
   const loadProject = useCallback(async () => {
@@ -439,11 +440,13 @@ export function ProjectDetailsPage() {
     }
   }
 
-  async function loadOwnershipCandidates(pageNumber: number) {
-    if (!projectId || !project?.isOwner || isLoadingOwnershipCandidates) {
+  async function loadOwnershipCandidates(pageNumber: number, search = ownershipCandidateSearch) {
+    if (!projectId || !project?.isOwner) {
       return
     }
 
+    const currentRequestVersion = ownershipCandidatesRequestVersion.current + 1
+    ownershipCandidatesRequestVersion.current = currentRequestVersion
     setOwnershipError('')
     setIsLoadingOwnershipCandidates(true)
 
@@ -452,21 +455,21 @@ export function ProjectDetailsPage() {
         projectId,
         pageNumber,
         OWNERSHIP_CANDIDATE_PAGE_SIZE,
+        search,
       )
-      const candidates = candidatesPage.items.filter(member => (
-        member.userId !== project.owner.userId &&
-        member.projectRole.toLowerCase() !== 'owner' &&
-        (project.isActive ? member.isActive : true)
-      ))
-      setOwnershipCandidatesPage({
-        ...candidatesPage,
-        items: candidates,
-      })
-      setOwnershipCandidatePageNumber(candidatesPage.pageNumber)
+
+      if (ownershipCandidatesRequestVersion.current === currentRequestVersion) {
+        setOwnershipCandidatesPage(candidatesPage)
+        setOwnershipCandidatePageNumber(candidatesPage.pageNumber)
+      }
     } catch (error) {
-      setOwnershipError(toReadableMemberTransferError(error))
+      if (ownershipCandidatesRequestVersion.current === currentRequestVersion) {
+        setOwnershipError(toReadableMemberTransferError(error))
+      }
     } finally {
-      setIsLoadingOwnershipCandidates(false)
+      if (ownershipCandidatesRequestVersion.current === currentRequestVersion) {
+        setIsLoadingOwnershipCandidates(false)
+      }
     }
   }
 
@@ -483,7 +486,7 @@ export function ProjectDetailsPage() {
     setOwnershipError('')
     setOwnershipRefreshError('')
 
-    await loadOwnershipCandidates(1)
+    await loadOwnershipCandidates(1, '')
   }
 
   function closeOwnershipTransferModal() {
@@ -664,20 +667,9 @@ export function ProjectDetailsPage() {
   const projectActionRail = getProjectActionRail()
   const hasProjectActionRail = Boolean(projectActionRail)
   const ownershipCandidates = ownershipCandidatesPage?.items ?? []
-  const trimmedOwnershipCandidateSearch = ownershipCandidateSearch.trim().toLowerCase()
-  const filteredOwnershipCandidates = ownershipCandidates.filter(member => {
-    if (!trimmedOwnershipCandidateSearch) {
-      return true
-    }
-
-    return [
-      member.displayName,
-      member.userName,
-      member.email,
-      member.userId,
-    ].some(value => value?.toLowerCase().includes(trimmedOwnershipCandidateSearch))
-  })
+  const hasOwnershipCandidateSearch = Boolean(ownershipCandidateSearch.trim())
   const hasOwnershipCandidates = Boolean(ownershipCandidatesPage && ownershipCandidatesPage.totalCount > 0)
+  const canSearchOwnershipCandidates = Boolean(ownershipCandidatesPage && (hasOwnershipCandidates || hasOwnershipCandidateSearch))
   const showInitialOwnershipCandidatesLoading = Boolean(
     isLoadingOwnershipCandidates && !ownershipCandidatesPage,
   )
@@ -909,7 +901,7 @@ export function ProjectDetailsPage() {
               <LoadingState title="Loading members" message="Finding eligible owners." />
             ) : null}
 
-            {!isLoadingOwnershipCandidates && !ownershipError && ownershipCandidatesPage && !hasOwnershipCandidates ? (
+            {!isLoadingOwnershipCandidates && !ownershipError && ownershipCandidatesPage && !hasOwnershipCandidateSearch && !hasOwnershipCandidates ? (
               <EmptyState
                 title="No eligible members"
                 message="Add an active member before transferring ownership."
@@ -922,7 +914,7 @@ export function ProjectDetailsPage() {
               </p>
             ) : null}
 
-            {hasOwnershipCandidates ? (
+            {canSearchOwnershipCandidates ? (
               <form
                 className="member-management-panel owner-transfer-panel"
                 role="search"
@@ -938,19 +930,24 @@ export function ProjectDetailsPage() {
                     value={ownershipCandidateSearch}
                     placeholder="Name, username, or email"
                     disabled={isTransferringOwnership}
-                    onChange={(event) => setOwnershipCandidateSearch(event.target.value)}
+                    onChange={(event) => {
+                      const nextSearch = event.target.value
+                      setOwnershipCandidateSearch(nextSearch)
+                      setPendingOwner(null)
+                      void loadOwnershipCandidates(1, nextSearch)
+                    }}
                   />
                 </label>
               </form>
             ) : null}
 
-            {ownershipCandidates.length > 0 && filteredOwnershipCandidates.length === 0 ? (
+            {ownershipCandidatesPage && hasOwnershipCandidateSearch && ownershipCandidates.length === 0 ? (
               <p className="member-action-hint">No eligible members match that search.</p>
             ) : null}
 
-            {filteredOwnershipCandidates.length > 0 ? (
+            {ownershipCandidates.length > 0 ? (
               <ul className="available-user-list owner-candidate-list" aria-label="Ownership candidates">
-                {filteredOwnershipCandidates.map(member => {
+                {ownershipCandidates.map(member => {
                   const memberLabel = getMemberTransferLabel(member)
 
                   return (
@@ -990,7 +987,6 @@ export function ProjectDetailsPage() {
                     type="button"
                     disabled={ownershipCandidatesPage.pageNumber <= 1 || isLoadingOwnershipCandidates}
                     onClick={() => {
-                      setOwnershipCandidateSearch('')
                       void loadOwnershipCandidates(Math.max(1, ownershipCandidatePageNumber - 1))
                     }}
                   >
@@ -1003,7 +999,6 @@ export function ProjectDetailsPage() {
                     type="button"
                     disabled={ownershipCandidatesPage.pageNumber >= ownershipCandidatesPage.totalPages || isLoadingOwnershipCandidates}
                     onClick={() => {
-                      setOwnershipCandidateSearch('')
                       void loadOwnershipCandidates(ownershipCandidatePageNumber + 1)
                     }}
                   >

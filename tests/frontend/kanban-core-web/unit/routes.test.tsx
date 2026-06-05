@@ -3664,6 +3664,75 @@ describe('KanbanCore routing', () => {
     )
   })
 
+  it('/projects/:id searches ownership transfer candidates server-side', async () => {
+    const projectId = '11111111-1111-1111-1111-111111111111'
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(projectMembersResponse({
+        items: [
+          {
+            userId: 'grace-user',
+            displayName: 'Grace Hopper',
+            userName: 'grace',
+            email: 'grace@example.com',
+            projectRole: 'Member',
+            joinedAt: '2026-04-03T00:00:00Z',
+            leftAt: null,
+            isActive: true,
+          },
+        ],
+        page: 1,
+        pageSize: 5,
+        totalCount: 6,
+        totalPages: 2,
+      }))
+      .mockResolvedValueOnce(projectMembersResponse({
+        items: [
+          {
+            userId: 'alan-user',
+            displayName: 'Alan Turing',
+            userName: 'alan',
+            email: 'alan@example.com',
+            projectRole: 'Member',
+            joinedAt: '2026-04-04T00:00:00Z',
+            leftAt: null,
+            isActive: true,
+          },
+        ],
+        page: 1,
+        pageSize: 5,
+        totalCount: 1,
+        totalPages: 1,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute(`/projects/${projectId}`)
+
+    fireEvent.click(await screen.findByRole('button', { name: /transfer ownership/i }))
+
+    const dialog = await screen.findByRole('dialog', { name: /transfer ownership/i })
+    expect(await within(dialog).findByText(/grace hopper/i)).toBeInTheDocument()
+
+    fireEvent.change(within(dialog).getByLabelText(/find members/i), {
+      target: { value: 'Alan' },
+    })
+
+    expect(await within(dialog).findByText(/alan turing/i)).toBeInTheDocument()
+    expect(within(dialog).queryByText(/no eligible members match/i)).not.toBeInTheDocument()
+    expect(fetcher).toHaveBeenCalledWith(
+      `https://localhost:7195/api/projects/${projectId}/transfer-owner/candidates?page=1&pageSize=5&search=Alan`,
+      expect.objectContaining({ method: 'GET' }),
+    )
+  })
+
   it('/projects/:id keeps ownership candidates visible while paginating', async () => {
     const projectId = '11111111-1111-1111-1111-111111111111'
     let resolveNextCandidates!: (response: Response) => void

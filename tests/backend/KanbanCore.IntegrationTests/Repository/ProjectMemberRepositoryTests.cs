@@ -372,6 +372,7 @@ namespace KanbanCore.IntegrationTests.Repository
                     1,
                     1,
                     true,
+                    null,
                     CancellationToken.None);
 
                 activeCandidates.TotalCount.Should().Be(1);
@@ -384,6 +385,7 @@ namespace KanbanCore.IntegrationTests.Repository
                     1,
                     10,
                     null,
+                    null,
                     CancellationToken.None);
 
                 allCandidates.TotalCount.Should().Be(2);
@@ -391,6 +393,53 @@ namespace KanbanCore.IntegrationTests.Repository
                     .Should().BeEquivalentTo(new[] { "Active-User", "Former-User" });
                 allCandidates.Items.Should().NotContain(x => x.UserId == "Owner-User");
                 allCandidates.Items.Should().OnlyContain(x => x.ProjectRole != "Owner");
+            }
+        }
+
+        [Fact]
+        public async Task GetOwnerTransferCandidatesAsync_ShouldApplySearchBeforePagingAndCounting()
+        {
+            Guid projectId;
+
+            await using (var kanbanDb = CreateKanbanDbContext())
+            await using (var appDb = CreateAppDbContext())
+            {
+                var project = new Project("Project", "Description", "Owner-User");
+                project.AddMember("Needle-User");
+                project.AddMember("Later-User-1");
+                project.AddMember("Later-User-2");
+
+                kanbanDb.Projects.Add(project);
+
+                appDb.Users.AddRange(
+                    CreateUser("Owner-User"),
+                    CreateUser("Needle-User", displayName: "Needle Candidate"),
+                    CreateUser("Later-User-1", displayName: "Later Candidate One"),
+                    CreateUser("Later-User-2", displayName: "Later Candidate Two"));
+
+                await kanbanDb.SaveChangesAsync();
+                await appDb.SaveChangesAsync();
+
+                projectId = project.Id;
+            }
+
+            await using (var verifyDb = CreateKanbanDbContext())
+            await using (var verifyAppDb = CreateAppDbContext())
+            {
+                var repository = new ProjectMemberRepository(verifyDb, verifyAppDb);
+
+                var result = await repository.GetOwnerTransferCandidatesAsync(
+                    projectId,
+                    "Owner-User",
+                    1,
+                    1,
+                    true,
+                    "needle",
+                    CancellationToken.None);
+
+                result.TotalCount.Should().Be(1);
+                result.TotalPages.Should().Be(1);
+                result.Items.Should().ContainSingle(x => x.UserId == "Needle-User");
             }
         }
 

@@ -36,6 +36,7 @@ namespace KanbanCore.Application.Persistence
             int page,
             int pageSize,
             bool? isActive,
+            string? search,
             CancellationToken ct);
 
         Task<Dictionary<string, int>> GetJoinedProjectCountsAsync(

@@ -25,10 +25,11 @@ namespace KanbanCore.Application.Features.Projects.Transfer
 
         public async Task<PagedResponse<ProjectMemberDto>> HandleAsync(
             Guid projectId,
-            PaginationRequest pagination,
+            GetProjectOwnerTransferCandidatesRequest request,
             CancellationToken ct)
         {
             var userId = _currentUser.UserId;
+            var pagination = new PaginationRequest(request.Page, request.PageSize);
             PaginationValidator.Validate(pagination);
 
             if (projectId == Guid.Empty)
@@ -44,6 +45,7 @@ namespace KanbanCore.Application.Features.Projects.Transfer
                 pagination.Page,
                 pagination.PageSize,
                 project.IsActive ? true : null,
+                request.Search,
                 ct);
 
             var items = candidates.Items
