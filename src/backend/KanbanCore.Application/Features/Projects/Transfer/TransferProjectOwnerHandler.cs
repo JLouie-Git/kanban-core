@@ -1,4 +1,5 @@
 using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Common.Constants;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Persistence;
 
@@ -7,15 +8,18 @@ namespace KanbanCore.Application.Features.Projects.Transfer
     public sealed class TransferProjectOwnerHandler
     {
         private readonly IProjectRepository _repository;
+        private readonly IProjectMemberRepository _projectMemberRepository;
         private readonly IUserService _userService;
         private readonly ICurrentUser _currentUser;
 
         public TransferProjectOwnerHandler(
             IProjectRepository repository,
+            IProjectMemberRepository projectMemberRepository,
             IUserService userService,
             ICurrentUser currentUser)
         {
             _repository = repository;
+            _projectMemberRepository = projectMemberRepository;
             _userService = userService;
             _currentUser = currentUser;
         }
@@ -45,10 +49,13 @@ namespace KanbanCore.Application.Features.Projects.Transfer
             if (!project.Members.Any(member => member.UserId == newOwnerId))
                 throw new InvalidOperationException("Member not found in this project.");
 
+            var shouldDeactivatePreviousOwner = project.IsActive &&
+                await _projectMemberRepository.GetJoinedProjectCountsAsync(project.OwnerUserId, ct) >= Constants.MaxProjects;
+
             if (project.IsActive)
-                project.TransferOwnership(newOwnerId);
+                project.TransferOwnership(newOwnerId, shouldDeactivatePreviousOwner);
             else
-                project.TransferOwnershipAsAdmin(newOwnerId);
+                project.TransferOwnershipAsAdmin(newOwnerId, shouldDeactivatePreviousOwner);
 
             await _repository.SaveChangesAsync(ct);
         }

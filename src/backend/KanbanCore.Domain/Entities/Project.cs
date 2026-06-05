@@ -143,7 +143,7 @@ namespace KanbanCore.Domain.Entities
             member.ChangeRole(normalizedRole);
         }
 
-        public void TransferOwnership(string targetUserId)
+        public void TransferOwnership(string targetUserId, bool deactivateDemotedOwners = false)
         {
             var (newOwner, ownersToDemote) = PrepareOwnershipTransfer(
                 targetUserId,
@@ -157,9 +157,12 @@ namespace KanbanCore.Domain.Entities
                 ownersToDemote,
                 allowInactiveOwnerDemotion: false,
                 reactivateInactiveTargetMember: false);
+
+            if (deactivateDemotedOwners)
+                DeactivateDemotedOwners(ownersToDemote);
         }
 
-        public void TransferOwnershipAsAdmin(string targetUserId)
+        public void TransferOwnershipAsAdmin(string targetUserId, bool deactivateDemotedOwners = false)
         {
             DomainGuard.AgainstNullOrWhiteSpace(targetUserId, nameof(targetUserId), "Target user ID is required.");
 
@@ -186,7 +189,8 @@ namespace KanbanCore.Domain.Entities
                 allowInactiveOwnerDemotion: true,
                 reactivateInactiveTargetMember: true);
 
-            DeactivateDemotedOwnersWhenProjectIsInactive(ownersToDemote);
+            if (deactivateDemotedOwners)
+                DeactivateDemotedOwners(ownersToDemote);
         }
 
         public void RemoveMember(string targetUserId)
@@ -286,11 +290,8 @@ namespace KanbanCore.Domain.Entities
             Touch();
         }
 
-        private void DeactivateDemotedOwnersWhenProjectIsInactive(IReadOnlyCollection<ProjectMember> ownersToDemote)
+        private static void DeactivateDemotedOwners(IReadOnlyCollection<ProjectMember> ownersToDemote)
         {
-            if (IsActive)
-                return;
-
             foreach (var owner in ownersToDemote.Where(m => m.IsActive))
             {
                 owner.Leave();

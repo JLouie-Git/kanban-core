@@ -1010,6 +1010,7 @@ describe('KanbanCore routing', () => {
     )
     const dialog = screen.getByRole('alertdialog', { name: /transfer ownership/i })
     expect(ownershipModal).toBeInTheDocument()
+    expect(dialog).toHaveTextContent(/ada owner will remain an active member unless this would exceed the active project limit/i)
     fireEvent.click(within(dialog).getByRole('button', { name: /^transfer$/i }))
 
     expect(await screen.findByText(/project owner updated/i)).toBeInTheDocument()
@@ -3559,6 +3560,7 @@ describe('KanbanCore routing', () => {
     const confirmation = screen.getByRole('alertdialog', { name: /transfer ownership/i })
     expect(confirmation).toHaveTextContent(/transfer launch roadmap to grace hopper/i)
     expect(confirmation).toHaveTextContent(/owner-only controls will move/i)
+    expect(confirmation).toHaveTextContent(/ada owner will remain an active member unless this would exceed the active project limit/i)
     fireEvent.click(within(confirmation).getByRole('button', { name: /^transfer$/i }))
 
     expect(await screen.findByRole('status')).toHaveTextContent(/project owner updated/i)

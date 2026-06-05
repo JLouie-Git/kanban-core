@@ -1916,7 +1916,7 @@ export function AdminProjectDetailsPage() {
             <p className="eyebrow">Confirm action</p>
             <h2 id="admin-project-owner-confirmation-title">Transfer ownership</h2>
             <p id="admin-project-owner-confirmation-message">
-              Transfer {project?.projectName ?? 'this project'} to {pendingOwner.label}?
+              Transfer {project?.projectName ?? 'this project'} to {pendingOwner.label}? {ownerLabel || 'The current owner'} will remain an active member unless this would exceed the active project limit.
             </p>
             {ownershipError ? (
               <p className="profile-conflict-error" role="alert">

@@ -1,4 +1,5 @@
-﻿using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Common.Constants;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Persistence;
 
@@ -9,12 +10,18 @@ namespace KanbanCore.Application.Features.Admin.Projects.Transfer
         private readonly ICurrentUser _currentUser;
         private readonly IUserService _userService;
         private readonly IProjectRepository _projectRepository;
+        private readonly IProjectMemberRepository _projectMemberRepository;
 
-        public TransferProjectOwnershipHandler(ICurrentUser currentUser, IUserService userService, IProjectRepository projectRepository)
+        public TransferProjectOwnershipHandler(
+            ICurrentUser currentUser,
+            IUserService userService,
+            IProjectRepository projectRepository,
+            IProjectMemberRepository projectMemberRepository)
         {
             _currentUser = currentUser;
             _userService = userService;
             _projectRepository = projectRepository;
+            _projectMemberRepository = projectMemberRepository;
         }
 
         public async Task HandleAsync(Guid projectId, string userId, CancellationToken ct)
@@ -43,7 +50,10 @@ namespace KanbanCore.Application.Features.Admin.Projects.Transfer
             if (!targetUserStatus.IsActive)
                 throw new InvalidOperationException("Target user is inactive.");
 
-            project.TransferOwnershipAsAdmin(trimmedUserId);
+            var shouldDeactivatePreviousOwner = project.IsActive &&
+                await _projectMemberRepository.GetJoinedProjectCountsAsync(project.OwnerUserId, ct) >= Constants.MaxProjects;
+
+            project.TransferOwnershipAsAdmin(trimmedUserId, shouldDeactivatePreviousOwner);
             await _projectRepository.SaveChangesAsync(ct);
         }
     }

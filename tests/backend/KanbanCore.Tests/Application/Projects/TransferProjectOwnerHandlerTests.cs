@@ -1,5 +1,6 @@
 using FluentAssertions;
 using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Common.Constants;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.ProjectMembers.Common;
 using KanbanCore.Application.Features.Projects.Transfer;
@@ -16,6 +17,7 @@ namespace KanbanCore.Tests.Application.Projects
         private const string TargetUserId = "target-user";
 
         private readonly Mock<IProjectRepository> _repository;
+        private readonly Mock<IProjectMemberRepository> _projectMemberRepository;
         private readonly Mock<IUserService> _userService;
         private readonly Mock<ICurrentUser> _currentUser;
         private readonly TransferProjectOwnerHandler _handler;
@@ -23,12 +25,16 @@ namespace KanbanCore.Tests.Application.Projects
         public TransferProjectOwnerHandlerTests()
         {
             _repository = new Mock<IProjectRepository>();
+            _projectMemberRepository = new Mock<IProjectMemberRepository>();
             _userService = new Mock<IUserService>();
             _currentUser = new Mock<ICurrentUser>();
+            _projectMemberRepository.Setup(x => x.GetJoinedProjectCountsAsync(OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(Constants.MaxProjects - 1);
 
             _currentUser.Setup(x => x.UserId).Returns(OwnerId);
             _handler = new TransferProjectOwnerHandler(
                 _repository.Object,
+                _projectMemberRepository.Object,
                 _userService.Object,
                 _currentUser.Object);
         }
@@ -49,9 +55,40 @@ namespace KanbanCore.Tests.Application.Projects
                 new TransferProjectOwnerRequest($" {TargetUserId} "),
                 CancellationToken.None);
 
+            var previousOwner = project.Members.Single(m => m.UserId == OwnerId);
+
             project.OwnerUserId.Should().Be(TargetUserId);
             project.Members.Single(m => m.UserId == TargetUserId).ProjectRole.Should().Be(ProjectRoles.Owner);
-            project.Members.Single(m => m.UserId == OwnerId).ProjectRole.Should().Be(ProjectRoles.Member);
+            previousOwner.ProjectRole.Should().Be(ProjectRoles.Member);
+            previousOwner.IsActive.Should().BeTrue();
+            previousOwner.LeftAt.Should().BeNull();
+            _repository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Fact]
+        public async Task HandleAsync_ShouldDeactivatePreviousOwner_WhenTransferWouldExceedActiveProjectLimit()
+        {
+            var project = new Project("Project", "Description", OwnerId);
+            project.AddMember(TargetUserId);
+
+            _repository.Setup(x => x.GetByIdForOwnedProjectWithMembersAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(project);
+            _userService.Setup(x => x.GetUserStatusAsync(TargetUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ExistingUserStatusDto(TargetUserId, true, false));
+            _projectMemberRepository.Setup(x => x.GetJoinedProjectCountsAsync(OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(Constants.MaxProjects);
+
+            await _handler.HandleAsync(
+                project.Id,
+                new TransferProjectOwnerRequest(TargetUserId),
+                CancellationToken.None);
+
+            var previousOwner = project.Members.Single(m => m.UserId == OwnerId);
+
+            project.OwnerUserId.Should().Be(TargetUserId);
+            previousOwner.ProjectRole.Should().Be(ProjectRoles.Member);
+            previousOwner.IsActive.Should().BeFalse();
+            previousOwner.LeftAt.Should().NotBeNull();
             _repository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
         }
 
@@ -96,10 +133,12 @@ namespace KanbanCore.Tests.Application.Projects
 
             project.IsActive.Should().BeFalse();
             project.OwnerUserId.Should().Be(TargetUserId);
-            previousOwner.IsActive.Should().BeFalse();
+            previousOwner.IsActive.Should().BeTrue();
+            previousOwner.LeftAt.Should().BeNull();
             previousOwner.ProjectRole.Should().Be(ProjectRoles.Member);
             newOwner.IsActive.Should().BeTrue();
             newOwner.ProjectRole.Should().Be(ProjectRoles.Owner);
+            _projectMemberRepository.Verify(x => x.GetJoinedProjectCountsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
             _repository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
         }
 

@@ -97,6 +97,7 @@ namespace KanbanCore.Tests.Api
             var project = new Project("Project", "Description", ownerId);
             project.AddMember(targetUserId);
             var repository = new Mock<IProjectRepository>();
+            var projectMemberRepository = new Mock<IProjectMemberRepository>();
             var userService = new Mock<IUserService>();
             var currentUser = new Mock<ICurrentUser>();
 
@@ -106,7 +107,11 @@ namespace KanbanCore.Tests.Api
             userService.Setup(x => x.GetUserStatusAsync(targetUserId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new KanbanCore.Application.Features.ProjectMembers.Common.ExistingUserStatusDto(targetUserId, true, false));
 
-            var handler = new TransferProjectOwnerHandler(repository.Object, userService.Object, currentUser.Object);
+            var handler = new TransferProjectOwnerHandler(
+                repository.Object,
+                projectMemberRepository.Object,
+                userService.Object,
+                currentUser.Object);
             var controller = new ProjectsController();
 
             var result = await controller.TransferOwner(
