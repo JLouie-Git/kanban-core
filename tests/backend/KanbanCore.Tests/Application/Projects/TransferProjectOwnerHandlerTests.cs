@@ -138,7 +138,39 @@ namespace KanbanCore.Tests.Application.Projects
             previousOwner.ProjectRole.Should().Be(ProjectRoles.Member);
             newOwner.IsActive.Should().BeTrue();
             newOwner.ProjectRole.Should().Be(ProjectRoles.Owner);
-            _projectMemberRepository.Verify(x => x.GetJoinedProjectCountsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+            _projectMemberRepository.Verify(x => x.GetJoinedProjectCountsAsync(OwnerId, It.IsAny<CancellationToken>()), Times.Once);
+            _repository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Fact]
+        public async Task HandleAsync_ShouldDeactivatePreviousOwner_WhenInactiveProjectTransferWouldExceedActiveProjectLimit()
+        {
+            var project = new Project("Project", "Description", OwnerId);
+            project.AddMember(TargetUserId);
+            project.Deactivate();
+
+            _repository.Setup(x => x.GetByIdForOwnedProjectWithMembersAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(project);
+            _userService.Setup(x => x.GetUserStatusAsync(TargetUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ExistingUserStatusDto(TargetUserId, true, false));
+            _projectMemberRepository.Setup(x => x.GetJoinedProjectCountsAsync(OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(Constants.MaxProjects);
+
+            await _handler.HandleAsync(
+                project.Id,
+                new TransferProjectOwnerRequest(TargetUserId),
+                CancellationToken.None);
+
+            var previousOwner = project.Members.Single(m => m.UserId == OwnerId);
+            var newOwner = project.Members.Single(m => m.UserId == TargetUserId);
+
+            project.IsActive.Should().BeFalse();
+            project.OwnerUserId.Should().Be(TargetUserId);
+            previousOwner.IsActive.Should().BeFalse();
+            previousOwner.LeftAt.Should().NotBeNull();
+            previousOwner.ProjectRole.Should().Be(ProjectRoles.Member);
+            newOwner.IsActive.Should().BeTrue();
+            newOwner.ProjectRole.Should().Be(ProjectRoles.Owner);
             _repository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
         }
 

@@ -50,7 +50,7 @@ namespace KanbanCore.Application.Features.Admin.Projects.Transfer
             if (!targetUserStatus.IsActive)
                 throw new InvalidOperationException("Target user is inactive.");
 
-            var shouldDeactivatePreviousOwner = project.IsActive &&
+            var shouldDeactivatePreviousOwner =
                 await _projectMemberRepository.GetJoinedProjectCountsAsync(project.OwnerUserId, ct) >= Constants.MaxProjects;
 
             project.TransferOwnershipAsAdmin(trimmedUserId, shouldDeactivatePreviousOwner);

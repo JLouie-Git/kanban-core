@@ -49,7 +49,7 @@ namespace KanbanCore.Application.Features.Projects.Transfer
             if (!project.Members.Any(member => member.UserId == newOwnerId))
                 throw new InvalidOperationException("Member not found in this project.");
 
-            var shouldDeactivatePreviousOwner = project.IsActive &&
+            var shouldDeactivatePreviousOwner =
                 await _projectMemberRepository.GetJoinedProjectCountsAsync(project.OwnerUserId, ct) >= Constants.MaxProjects;
 
             if (project.IsActive)
