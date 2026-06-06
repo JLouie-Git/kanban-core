@@ -509,6 +509,23 @@ namespace KanbanCore.Infrastructure.Repositories
             projectEntry.CurrentValues[nameof(Project.DeactivatedAt)] = snapshot.DeactivatedAt;
             projectEntry.CurrentValues[nameof(Project.UpdatedAt)] = snapshot.UpdatedAt;
 
+            var capturedMemberIds = snapshot.Members
+                .Select(member => member.Member.UserId)
+                .ToHashSet();
+
+            var addedMembers = snapshot.Project.Members
+                .Where(member => !capturedMemberIds.Contains(member.UserId))
+                .ToList();
+
+            foreach (var member in addedMembers)
+            {
+                var memberEntry = _kanbanDbContext.Entry(member);
+                if (memberEntry.State != EntityState.Detached)
+                    memberEntry.State = EntityState.Detached;
+
+                snapshot.Project.Members.Remove(member);
+            }
+
             foreach (var memberSnapshot in snapshot.Members)
             {
                 var memberEntry = _kanbanDbContext.Entry(memberSnapshot.Member);

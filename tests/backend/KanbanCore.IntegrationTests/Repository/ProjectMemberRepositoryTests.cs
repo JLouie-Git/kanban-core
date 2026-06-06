@@ -678,6 +678,58 @@ namespace KanbanCore.IntegrationTests.Repository
         }
 
         [Fact]
+        public async Task TransferOwnershipWithDemotedOwnerLimitAsync_ShouldAddNewOwner_WhenAdminTargetIsNotMember()
+        {
+            const string ownerId = "Admin-Transfer-Owner";
+            const string newOwnerId = "Admin-New-Owner";
+            Guid projectId;
+
+            await using (var kanbanDb = CreateKanbanDbContext())
+            {
+                var project = new Project("Admin Transfer Project", "Description", ownerId);
+                kanbanDb.Projects.Add(project);
+
+                await kanbanDb.SaveChangesAsync();
+                projectId = project.Id;
+            }
+
+            await using (var verifyDb = CreateKanbanDbContext())
+            await using (var verifyAppDb = CreateAppDbContext())
+            {
+                var project = await verifyDb.Projects
+                    .Include(p => p.Members)
+                    .SingleAsync(p => p.Id == projectId);
+                var repository = new ProjectMemberRepository(verifyDb, verifyAppDb);
+
+                await repository.TransferOwnershipWithDemotedOwnerLimitAsync(
+                    project,
+                    newOwnerId,
+                    transferAsAdmin: true,
+                    Constants.MaxProjects,
+                    CancellationToken.None);
+
+                var previousOwner = project.Members.Single(m => m.UserId == ownerId);
+                var newOwner = project.Members.Single(m => m.UserId == newOwnerId);
+
+                project.OwnerUserId.Should().Be(newOwnerId);
+                previousOwner.ProjectRole.Should().Be("Member");
+                previousOwner.IsActive.Should().BeTrue();
+                newOwner.ProjectRole.Should().Be("Owner");
+                newOwner.IsActive.Should().BeTrue();
+            }
+
+            await using (var verifyDb = CreateKanbanDbContext())
+            {
+                var persistedProject = await verifyDb.Projects
+                    .Include(p => p.Members)
+                    .SingleAsync(p => p.Id == projectId);
+
+                persistedProject.OwnerUserId.Should().Be(newOwnerId);
+                persistedProject.Members.Should().ContainSingle(m => m.UserId == newOwnerId);
+            }
+        }
+
+        [Fact]
         public async Task ReactivateProjectWithMemberLimitAsync_ShouldDeactivateActiveNonOwner_WhenActivationWouldExceedProjectLimit()
         {
             const string ownerId = "Reactivation-Owner";
