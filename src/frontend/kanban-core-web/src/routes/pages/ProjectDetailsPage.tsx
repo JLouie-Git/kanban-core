@@ -1,16 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
-import { ErrorState, LoadingState } from '../../components/StateComponents'
+import { EmptyState, ErrorState, LoadingState } from '../../components/StateComponents'
 import { ApiError } from '../../lib/api'
 import {
   deactivateProject,
   getProjectDetails,
   reactivateProject,
+  transferProjectOwner,
   type ProjectDetails,
 } from '../../projects/projectsApi'
+import {
+  getProjectOwnerTransferCandidates,
+  type ProjectMember,
+  type ProjectMembersPage,
+} from '../../projects/projectMembersApi'
 import { ProjectMembersSection, type ProjectMembersSectionHandle } from '../../projects/ProjectMembersSection'
 
 type LifecycleAction = 'deactivate' | 'reactivate'
+const OWNERSHIP_CANDIDATE_PAGE_SIZE = 5
 
 function toReadableProjectDetailsError(error: unknown) {
   if (error instanceof ApiError) {
@@ -48,6 +55,26 @@ function getOwnerLabel(project: ProjectDetails) {
 function toReadableLifecycleError(error: unknown) {
   if (error instanceof ApiError) {
     return error.message || 'Unable to update this project. Please try again.'
+  }
+
+  return 'Unable to reach KanbanCore. Please try again.'
+}
+
+function toReadableMemberTransferError(error: unknown) {
+  if (error instanceof ApiError) {
+    if (error.status === 403) {
+      return 'You do not have permission to transfer this project.'
+    }
+
+    if (error.status === 404) {
+      return 'This project or member could not be found.'
+    }
+
+    if (error.status === 409) {
+      return error.message || 'This ownership transfer conflicts with the current project state.'
+    }
+
+    return error.message || 'Unable to transfer ownership. Please try again.'
   }
 
   return 'Unable to reach KanbanCore. Please try again.'
@@ -135,6 +162,60 @@ function AddMemberIcon() {
   )
 }
 
+function OwnershipProjectTokenIcon() {
+  return (
+    <svg
+      className="ownership-transfer-highlight-icon"
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M8 8h8" />
+      <path d="M8 12h5" />
+      <path d="M8 16h7" />
+    </svg>
+  )
+}
+
+function OwnershipPersonTokenIcon() {
+  return (
+    <svg
+      className="ownership-transfer-highlight-icon"
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4 21a8 8 0 0 1 16 0" />
+    </svg>
+  )
+}
+
+function getMemberTransferLabel(member: ProjectMember) {
+  return (
+    member.displayName?.trim() ||
+    member.userName.trim() ||
+    member.email.trim() ||
+    member.userId
+  )
+}
+
+function TransferOwnerIcon({ className = 'project-side-action-icon' }: { className?: string }) {
+  return (
+    <svg
+      className={className}
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M12 3 4 7v6c0 5 3.5 7.5 8 8 4.5-.5 8-3 8-8V7Z" />
+      <path d="M9 13h6" />
+      <path d="m12 10 3 3-3 3" />
+    </svg>
+  )
+}
+
 export function ProjectDetailsPage() {
   const { projectId } = useParams()
   const location = useLocation()
@@ -153,7 +234,17 @@ export function ProjectDetailsPage() {
   const [lifecycleRefreshError, setLifecycleRefreshError] = useState('')
   const [isUpdatingLifecycle, setIsUpdatingLifecycle] = useState(false)
   const [isRefreshingLifecycleConflict, setIsRefreshingLifecycleConflict] = useState(false)
+  const [isTransferOwnerModalOpen, setIsTransferOwnerModalOpen] = useState(false)
+  const [ownershipCandidatesPage, setOwnershipCandidatesPage] = useState<ProjectMembersPage | null>(null)
+  const [pendingOwner, setPendingOwner] = useState<ProjectMember | null>(null)
+  const [ownershipCandidatePageNumber, setOwnershipCandidatePageNumber] = useState(1)
+  const [isLoadingOwnershipCandidates, setIsLoadingOwnershipCandidates] = useState(false)
+  const [ownershipCandidateSearch, setOwnershipCandidateSearch] = useState('')
+  const [ownershipError, setOwnershipError] = useState('')
+  const [ownershipRefreshError, setOwnershipRefreshError] = useState('')
+  const [isTransferringOwnership, setIsTransferringOwnership] = useState(false)
   const requestVersion = useRef(0)
+  const ownershipCandidatesRequestVersion = useRef(0)
   const previousProjectId = useRef(projectId)
 
   const loadProject = useCallback(async () => {
@@ -229,6 +320,14 @@ export function ProjectDetailsPage() {
     setLifecycleRefreshError('')
     setIsUpdatingLifecycle(false)
     setIsRefreshingLifecycleConflict(false)
+    setIsTransferOwnerModalOpen(false)
+    setOwnershipCandidatesPage(null)
+    setPendingOwner(null)
+    setOwnershipCandidatePageNumber(1)
+    setOwnershipCandidateSearch('')
+    setOwnershipError('')
+    setOwnershipRefreshError('')
+    setIsTransferringOwnership(false)
     setToastMessage('')
   }, [projectId])
 
@@ -332,6 +431,127 @@ export function ProjectDetailsPage() {
     setLifecycleAction(action)
   }
 
+  async function handleOwnershipRefresh() {
+    setOwnershipRefreshError('')
+    const didReload = await loadProject()
+
+    if (!didReload) {
+      setOwnershipRefreshError('Unable to refresh the latest project details. Please try again.')
+    }
+  }
+
+  async function loadOwnershipCandidates(pageNumber: number, search = ownershipCandidateSearch) {
+    if (!projectId || !project?.isOwner) {
+      return
+    }
+
+    const currentRequestVersion = ownershipCandidatesRequestVersion.current + 1
+    ownershipCandidatesRequestVersion.current = currentRequestVersion
+    setOwnershipError('')
+    setIsLoadingOwnershipCandidates(true)
+
+    try {
+      const candidatesPage = await getProjectOwnerTransferCandidates(
+        projectId,
+        pageNumber,
+        OWNERSHIP_CANDIDATE_PAGE_SIZE,
+        search,
+      )
+
+      if (ownershipCandidatesRequestVersion.current === currentRequestVersion) {
+        setOwnershipCandidatesPage(candidatesPage)
+        setOwnershipCandidatePageNumber(candidatesPage.pageNumber)
+      }
+    } catch (error) {
+      if (ownershipCandidatesRequestVersion.current === currentRequestVersion) {
+        setOwnershipError(toReadableMemberTransferError(error))
+      }
+    } finally {
+      if (ownershipCandidatesRequestVersion.current === currentRequestVersion) {
+        setIsLoadingOwnershipCandidates(false)
+      }
+    }
+  }
+
+  async function openOwnershipTransferModal() {
+    if (!projectId || !project?.isOwner || isLoadingOwnershipCandidates) {
+      return
+    }
+
+    setIsTransferOwnerModalOpen(true)
+    setOwnershipCandidatesPage(null)
+    setPendingOwner(null)
+    setOwnershipCandidatePageNumber(1)
+    setOwnershipCandidateSearch('')
+    setOwnershipError('')
+    setOwnershipRefreshError('')
+
+    await loadOwnershipCandidates(1, '')
+  }
+
+  function closeOwnershipTransferModal() {
+    if (isTransferringOwnership) {
+      return
+    }
+
+    setIsTransferOwnerModalOpen(false)
+    setOwnershipCandidatesPage(null)
+    setPendingOwner(null)
+    setOwnershipCandidatePageNumber(1)
+    setOwnershipCandidateSearch('')
+    setOwnershipError('')
+  }
+
+  async function handleOwnershipTransferConfirm(newOwnerId: string) {
+    if (
+      !projectId ||
+      !project?.isOwner ||
+      !newOwnerId ||
+      isTransferringOwnership
+    ) {
+      return
+    }
+
+    setOwnershipError('')
+    setOwnershipRefreshError('')
+    setIsTransferringOwnership(true)
+
+    try {
+      await transferProjectOwner(projectId, newOwnerId)
+    } catch (error) {
+      setOwnershipError(toReadableMemberTransferError(error))
+      setIsTransferringOwnership(false)
+      return
+    }
+
+    setToastMessage('Project owner updated.')
+    setIsTransferOwnerModalOpen(false)
+    setOwnershipCandidatesPage(null)
+    setPendingOwner(null)
+    setOwnershipCandidatePageNumber(1)
+    setOwnershipCandidateSearch('')
+
+    const refreshVersion = requestVersion.current + 1
+    requestVersion.current = refreshVersion
+
+    try {
+      const refreshedProject = await getProjectDetails(projectId)
+
+      if (requestVersion.current === refreshVersion) {
+        setProject(refreshedProject)
+        setLoadedProjectId(projectId)
+      }
+    } catch (error) {
+      if (requestVersion.current === refreshVersion) {
+        setOwnershipRefreshError(toReadableProjectDetailsError(error))
+      }
+    } finally {
+      if (requestVersion.current === refreshVersion) {
+        setIsTransferringOwnership(false)
+      }
+    }
+  }
+
   function getProjectActionRail() {
     if (!project) {
       return null
@@ -384,6 +604,23 @@ export function ProjectDetailsPage() {
       )
     }
 
+    if (project.isOwner) {
+      actions.push(
+        <button
+          key="transfer-project-owner"
+          type="button"
+          className="project-side-action"
+          aria-label="Transfer ownership"
+          title="Transfer ownership"
+          onClick={() => {
+            void openOwnershipTransferModal()
+          }}
+        >
+          <TransferOwnerIcon />
+        </button>,
+      )
+    }
+
     actions.push(
       <Link
         key="back-to-projects"
@@ -429,6 +666,16 @@ export function ProjectDetailsPage() {
 
   const projectActionRail = getProjectActionRail()
   const hasProjectActionRail = Boolean(projectActionRail)
+  const ownershipCandidates = ownershipCandidatesPage?.items ?? []
+  const hasOwnershipCandidateSearch = Boolean(ownershipCandidateSearch.trim())
+  const hasOwnershipCandidates = Boolean(ownershipCandidatesPage && ownershipCandidatesPage.totalCount > 0)
+  const canSearchOwnershipCandidates = Boolean(ownershipCandidatesPage && (hasOwnershipCandidates || hasOwnershipCandidateSearch))
+  const showInitialOwnershipCandidatesLoading = Boolean(
+    isLoadingOwnershipCandidates && !ownershipCandidatesPage,
+  )
+  const showOwnershipCandidatePagination = Boolean(
+    ownershipCandidatesPage && ownershipCandidatesPage.totalPages > 1,
+  )
 
   return (
     <div className={project ? 'project-details-shell' : undefined}>
@@ -461,6 +708,19 @@ export function ProjectDetailsPage() {
           </p>
           <div className="state-actions">
             <button type="button" onClick={() => void handleLifecycleRefresh()}>
+              Refresh project data
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {ownershipRefreshError ? (
+        <div className="state-panel state-panel-error">
+          <p role="alert">
+            Project owner updated. {ownershipRefreshError}
+          </p>
+          <div className="state-actions">
+            <button type="button" onClick={() => void handleOwnershipRefresh()}>
               Refresh project data
             </button>
           </div>
@@ -545,7 +805,7 @@ export function ProjectDetailsPage() {
               <ProjectMembersSection
                 canManageMembers={project.isOwner}
                 ref={projectMembersSectionRef}
-                key={loadedProjectId ?? 'pending-project-members'}
+                key={`${loadedProjectId ?? 'pending-project-members'}-${project.owner.userId}`}
                 projectId={loadedProjectId ?? undefined}
               />
             ) : null}
@@ -617,6 +877,191 @@ export function ProjectDetailsPage() {
                       : 'Reactivate'}
                 </button>
               )}
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {isTransferOwnerModalOpen ? (
+        <div className="modal-backdrop" role="presentation">
+          <div
+            className="create-project-modal add-member-modal owner-transfer-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="project-owner-transfer-title"
+          >
+            <div className="modal-header">
+              <div>
+                <p className="eyebrow">Project ownership</p>
+                <h2 id="project-owner-transfer-title">Transfer ownership</h2>
+              </div>
+            </div>
+
+            {showInitialOwnershipCandidatesLoading ? (
+              <LoadingState title="Loading members" message="Finding eligible owners." />
+            ) : null}
+
+            {!isLoadingOwnershipCandidates && !ownershipError && ownershipCandidatesPage && !hasOwnershipCandidateSearch && !hasOwnershipCandidates ? (
+              <EmptyState
+                title="No eligible members"
+                message="Add an active member before transferring ownership."
+              />
+            ) : null}
+
+            {ownershipError ? (
+              <p className="profile-conflict-error" role="alert">
+                {ownershipError}
+              </p>
+            ) : null}
+
+            {canSearchOwnershipCandidates ? (
+              <form
+                className="member-management-panel owner-transfer-panel"
+                role="search"
+                aria-label="Ownership candidate search"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                }}
+              >
+                <label className="form-field">
+                  Find members
+                  <input
+                    type="search"
+                    value={ownershipCandidateSearch}
+                    placeholder="Name, username, or email"
+                    disabled={isTransferringOwnership}
+                    onChange={(event) => {
+                      const nextSearch = event.target.value
+                      setOwnershipCandidateSearch(nextSearch)
+                      setPendingOwner(null)
+                      void loadOwnershipCandidates(1, nextSearch)
+                    }}
+                  />
+                </label>
+              </form>
+            ) : null}
+
+            {ownershipCandidatesPage && hasOwnershipCandidateSearch && ownershipCandidates.length === 0 ? (
+              <p className="member-action-hint">No eligible members match that search.</p>
+            ) : null}
+
+            {ownershipCandidates.length > 0 ? (
+              <ul className="available-user-list owner-candidate-list" aria-label="Ownership candidates">
+                {ownershipCandidates.map(member => {
+                  const memberLabel = getMemberTransferLabel(member)
+
+                  return (
+                    <li
+                      key={member.userId}
+                      className="available-user-list-item"
+                    >
+                      <div className="available-user-option">
+                        <span>
+                          <strong>{memberLabel}</strong>
+                          <span>{member.email || member.userName}</span>
+                        </span>
+                        <button
+                          type="button"
+                          className="add-member-icon-button ownership-transfer-icon-button"
+                          aria-label={`Transfer ownership to ${memberLabel}`}
+                          title="Transfer ownership"
+                          disabled={isTransferringOwnership}
+                          onClick={() => {
+                            setPendingOwner(member)
+                            setOwnershipError('')
+                          }}
+                        >
+                          <TransferOwnerIcon className="member-action-icon" />
+                        </button>
+                      </div>
+                    </li>
+                  )
+                })}
+              </ul>
+            ) : null}
+
+            {showOwnershipCandidatePagination && ownershipCandidatesPage ? (
+              <nav className="pagination-controls owner-candidate-pagination" aria-label="Ownership candidate pagination">
+                <div className="pagination-page-controls">
+                  <button
+                    type="button"
+                    disabled={ownershipCandidatesPage.pageNumber <= 1 || isLoadingOwnershipCandidates}
+                    onClick={() => {
+                      void loadOwnershipCandidates(Math.max(1, ownershipCandidatePageNumber - 1))
+                    }}
+                  >
+                    Previous
+                  </button>
+                  <span aria-live="polite">
+                    Page {ownershipCandidatesPage.pageNumber} of {ownershipCandidatesPage.totalPages} - {ownershipCandidatesPage.totalCount} candidate{ownershipCandidatesPage.totalCount === 1 ? '' : 's'}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={ownershipCandidatesPage.pageNumber >= ownershipCandidatesPage.totalPages || isLoadingOwnershipCandidates}
+                    onClick={() => {
+                      void loadOwnershipCandidates(ownershipCandidatePageNumber + 1)
+                    }}
+                  >
+                    Next
+                  </button>
+                </div>
+              </nav>
+            ) : null}
+
+            <div className="modal-actions add-member-modal-actions">
+              <button
+                type="button"
+                className="secondary-button"
+                disabled={isTransferringOwnership}
+                onClick={closeOwnershipTransferModal}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {pendingOwner ? (
+        <div className="modal-backdrop" role="presentation">
+          <div
+            className="profile-conflict-modal"
+            role="alertdialog"
+            aria-labelledby="project-owner-transfer-confirmation-title"
+            aria-describedby="project-owner-transfer-confirmation-message"
+          >
+            <p className="eyebrow">Confirm action</p>
+            <h2 id="project-owner-transfer-confirmation-title">Transfer ownership</h2>
+            <p
+              id="project-owner-transfer-confirmation-message"
+              className="ownership-transfer-confirmation-message"
+            >
+              Transfer <strong className="ownership-transfer-highlight"><OwnershipProjectTokenIcon />{project?.name ?? 'this project'}</strong> to <strong className="ownership-transfer-highlight"><OwnershipPersonTokenIcon />{getMemberTransferLabel(pendingOwner)}</strong>? Owner-only controls will move to this member. {project ? getOwnerLabel(project) : 'The current owner'} will remain an active member unless this would exceed the active project limit.
+            </p>
+            {ownershipError ? (
+              <p className="profile-conflict-error" role="alert">
+                {ownershipError}
+              </p>
+            ) : null}
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="secondary-button"
+                disabled={isTransferringOwnership}
+                onClick={() => {
+                  setPendingOwner(null)
+                  setOwnershipError('')
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isTransferringOwnership}
+                onClick={() => void handleOwnershipTransferConfirm(pendingOwner.userId)}
+              >
+                {isTransferringOwnership ? 'Transferring...' : 'Transfer'}
+              </button>
             </div>
           </div>
         </div>

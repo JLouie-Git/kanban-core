@@ -336,6 +336,164 @@ namespace KanbanCore.IntegrationTests.Repository
         }
 
         [Fact]
+        public async Task GetOwnerTransferCandidatesAsync_ShouldFilterEligibilityBeforePagingAndCounting()
+        {
+            Guid projectId;
+
+            await using (var kanbanDb = CreateKanbanDbContext())
+            await using (var appDb = CreateAppDbContext())
+            {
+                var project = new Project("Project", "Description", "Owner-User");
+                project.AddMember("Active-User");
+                project.AddMember("Former-User");
+                project.RemoveMember("Former-User");
+
+                kanbanDb.Projects.Add(project);
+
+                appDb.Users.AddRange(
+                    CreateUser("Owner-User"),
+                    CreateUser("Active-User"),
+                    CreateUser("Former-User"));
+
+                await kanbanDb.SaveChangesAsync();
+                await appDb.SaveChangesAsync();
+
+                projectId = project.Id;
+            }
+
+            await using (var verifyDb = CreateKanbanDbContext())
+            await using (var verifyAppDb = CreateAppDbContext())
+            {
+                var repository = new ProjectMemberRepository(verifyDb, verifyAppDb);
+
+                var activeCandidates = await repository.GetOwnerTransferCandidatesAsync(
+                    projectId,
+                    "Owner-User",
+                    1,
+                    1,
+                    true,
+                    null,
+                    CancellationToken.None);
+
+                activeCandidates.TotalCount.Should().Be(1);
+                activeCandidates.TotalPages.Should().Be(1);
+                activeCandidates.Items.Should().ContainSingle(x => x.UserId == "Active-User");
+
+                var allCandidates = await repository.GetOwnerTransferCandidatesAsync(
+                    projectId,
+                    "Owner-User",
+                    1,
+                    10,
+                    null,
+                    null,
+                    CancellationToken.None);
+
+                allCandidates.TotalCount.Should().Be(2);
+                allCandidates.Items.Select(x => x.UserId)
+                    .Should().BeEquivalentTo(new[] { "Active-User", "Former-User" });
+                allCandidates.Items.Should().NotContain(x => x.UserId == "Owner-User");
+                allCandidates.Items.Should().OnlyContain(x => x.ProjectRole != "Owner");
+            }
+        }
+
+        [Fact]
+        public async Task GetOwnerTransferCandidatesAsync_ShouldApplySearchBeforePagingAndCounting()
+        {
+            Guid projectId;
+
+            await using (var kanbanDb = CreateKanbanDbContext())
+            await using (var appDb = CreateAppDbContext())
+            {
+                var project = new Project("Project", "Description", "Owner-User");
+                project.AddMember("Needle-User");
+                project.AddMember("Later-User-1");
+                project.AddMember("Later-User-2");
+
+                kanbanDb.Projects.Add(project);
+
+                appDb.Users.AddRange(
+                    CreateUser("Owner-User"),
+                    CreateUser("Needle-User", displayName: "Needle Candidate"),
+                    CreateUser("Later-User-1", displayName: "Later Candidate One"),
+                    CreateUser("Later-User-2", displayName: "Later Candidate Two"));
+
+                await kanbanDb.SaveChangesAsync();
+                await appDb.SaveChangesAsync();
+
+                projectId = project.Id;
+            }
+
+            await using (var verifyDb = CreateKanbanDbContext())
+            await using (var verifyAppDb = CreateAppDbContext())
+            {
+                var repository = new ProjectMemberRepository(verifyDb, verifyAppDb);
+
+                var result = await repository.GetOwnerTransferCandidatesAsync(
+                    projectId,
+                    "Owner-User",
+                    1,
+                    1,
+                    true,
+                    "needle",
+                    CancellationToken.None);
+
+                result.TotalCount.Should().Be(1);
+                result.TotalPages.Should().Be(1);
+                result.Items.Should().ContainSingle(x => x.UserId == "Needle-User");
+            }
+        }
+
+        [Fact]
+        public async Task GetOwnerTransferCandidatesAsync_ShouldExcludeInactiveIdentityUsersBeforePagingAndCounting()
+        {
+            Guid projectId;
+
+            await using (var kanbanDb = CreateKanbanDbContext())
+            await using (var appDb = CreateAppDbContext())
+            {
+                var project = new Project("Project", "Description", "Owner-User");
+                project.AddMember("Inactive-User");
+                project.AddMember("Active-User");
+                project.Deactivate();
+
+                kanbanDb.Projects.Add(project);
+
+                var inactiveUser = CreateUser("Inactive-User", displayName: "Inactive Candidate");
+                inactiveUser.Deactivate();
+
+                appDb.Users.AddRange(
+                    CreateUser("Owner-User"),
+                    inactiveUser,
+                    CreateUser("Active-User", displayName: "Active Candidate"));
+
+                await kanbanDb.SaveChangesAsync();
+                await appDb.SaveChangesAsync();
+
+                projectId = project.Id;
+            }
+
+            await using (var verifyDb = CreateKanbanDbContext())
+            await using (var verifyAppDb = CreateAppDbContext())
+            {
+                var repository = new ProjectMemberRepository(verifyDb, verifyAppDb);
+
+                var result = await repository.GetOwnerTransferCandidatesAsync(
+                    projectId,
+                    "Owner-User",
+                    1,
+                    1,
+                    null,
+                    null,
+                    CancellationToken.None);
+
+                result.TotalCount.Should().Be(1);
+                result.TotalPages.Should().Be(1);
+                result.Items.Should().ContainSingle(x => x.UserId == "Active-User");
+                result.Items.Should().NotContain(x => x.UserId == "Inactive-User");
+            }
+        }
+
+        [Fact]
         public async Task GetProjectMembersAsync_ShouldFilterMembersBySearch()
         {
             Guid projectId;
@@ -465,6 +623,157 @@ namespace KanbanCore.IntegrationTests.Repository
                 result.TotalCount.Should().Be(1);
                 result.Items.Should().Contain(x => !x.IsActive && x.UserId == "Former-User");
                 result.Items.Select(x => x.UserId).Should().NotContain("Dormant-User");
+            }
+        }
+
+        [Fact]
+        public async Task TransferOwnershipWithDemotedOwnerLimitAsync_ShouldDeactivatePreviousOwner_WhenAtProjectLimit()
+        {
+            const string ownerId = "Transfer-Limit-Owner";
+            const string newOwnerId = "Transfer-New-Owner";
+            Guid projectId;
+
+            await using (var kanbanDb = CreateKanbanDbContext())
+            {
+                var project = new Project("Transfer Project", "Description", ownerId);
+                project.AddMember(newOwnerId);
+                kanbanDb.Projects.Add(project);
+
+                for (var i = 0; i < Constants.MaxProjects; i++)
+                {
+                    var joinedProject = new Project($"Joined Project {i}", "Description", $"Other-Owner-{i}");
+                    joinedProject.AddMember(ownerId);
+                    kanbanDb.Projects.Add(joinedProject);
+                }
+
+                await kanbanDb.SaveChangesAsync();
+                projectId = project.Id;
+            }
+
+            await using (var verifyDb = CreateKanbanDbContext())
+            await using (var verifyAppDb = CreateAppDbContext())
+            {
+                var project = await verifyDb.Projects
+                    .Include(p => p.Members)
+                    .SingleAsync(p => p.Id == projectId);
+                var repository = new ProjectMemberRepository(verifyDb, verifyAppDb);
+
+                await repository.TransferOwnershipWithDemotedOwnerLimitAsync(
+                    project,
+                    newOwnerId,
+                    transferAsAdmin: false,
+                    Constants.MaxProjects,
+                    CancellationToken.None);
+
+                var previousOwner = project.Members.Single(m => m.UserId == ownerId);
+                var newOwner = project.Members.Single(m => m.UserId == newOwnerId);
+
+                project.OwnerUserId.Should().Be(newOwnerId);
+                previousOwner.ProjectRole.Should().Be("Member");
+                previousOwner.IsActive.Should().BeFalse();
+                previousOwner.LeftAt.Should().NotBeNull();
+                newOwner.ProjectRole.Should().Be("Owner");
+                newOwner.IsActive.Should().BeTrue();
+            }
+        }
+
+        [Fact]
+        public async Task TransferOwnershipWithDemotedOwnerLimitAsync_ShouldAddNewOwner_WhenAdminTargetIsNotMember()
+        {
+            const string ownerId = "Admin-Transfer-Owner";
+            const string newOwnerId = "Admin-New-Owner";
+            Guid projectId;
+
+            await using (var kanbanDb = CreateKanbanDbContext())
+            {
+                var project = new Project("Admin Transfer Project", "Description", ownerId);
+                kanbanDb.Projects.Add(project);
+
+                await kanbanDb.SaveChangesAsync();
+                projectId = project.Id;
+            }
+
+            await using (var verifyDb = CreateKanbanDbContext())
+            await using (var verifyAppDb = CreateAppDbContext())
+            {
+                var project = await verifyDb.Projects
+                    .Include(p => p.Members)
+                    .SingleAsync(p => p.Id == projectId);
+                var repository = new ProjectMemberRepository(verifyDb, verifyAppDb);
+
+                await repository.TransferOwnershipWithDemotedOwnerLimitAsync(
+                    project,
+                    newOwnerId,
+                    transferAsAdmin: true,
+                    Constants.MaxProjects,
+                    CancellationToken.None);
+
+                var previousOwner = project.Members.Single(m => m.UserId == ownerId);
+                var newOwner = project.Members.Single(m => m.UserId == newOwnerId);
+
+                project.OwnerUserId.Should().Be(newOwnerId);
+                previousOwner.ProjectRole.Should().Be("Member");
+                previousOwner.IsActive.Should().BeTrue();
+                newOwner.ProjectRole.Should().Be("Owner");
+                newOwner.IsActive.Should().BeTrue();
+            }
+
+            await using (var verifyDb = CreateKanbanDbContext())
+            {
+                var persistedProject = await verifyDb.Projects
+                    .Include(p => p.Members)
+                    .SingleAsync(p => p.Id == projectId);
+
+                persistedProject.OwnerUserId.Should().Be(newOwnerId);
+                persistedProject.Members.Should().ContainSingle(m => m.UserId == newOwnerId);
+            }
+        }
+
+        [Fact]
+        public async Task ReactivateProjectWithMemberLimitAsync_ShouldDeactivateActiveNonOwner_WhenActivationWouldExceedProjectLimit()
+        {
+            const string ownerId = "Reactivation-Owner";
+            const string memberId = "Reactivation-Limit-Member";
+            Guid projectId;
+
+            await using (var kanbanDb = CreateKanbanDbContext())
+            {
+                var project = new Project("Reactivation Project", "Description", ownerId);
+                project.AddMember(memberId);
+                project.Deactivate();
+                project.RejoinMember(memberId);
+                kanbanDb.Projects.Add(project);
+
+                for (var i = 0; i < Constants.MaxProjects; i++)
+                {
+                    var joinedProject = new Project($"Existing Active Project {i}", "Description", $"Existing-Owner-{i}");
+                    joinedProject.AddMember(memberId);
+                    kanbanDb.Projects.Add(joinedProject);
+                }
+
+                await kanbanDb.SaveChangesAsync();
+                projectId = project.Id;
+            }
+
+            await using (var verifyDb = CreateKanbanDbContext())
+            await using (var verifyAppDb = CreateAppDbContext())
+            {
+                var project = await verifyDb.Projects
+                    .Include(p => p.Members)
+                    .SingleAsync(p => p.Id == projectId);
+                var repository = new ProjectMemberRepository(verifyDb, verifyAppDb);
+
+                await repository.ReactivateProjectWithMemberLimitAsync(
+                    project,
+                    Constants.MaxProjects,
+                    CancellationToken.None);
+
+                var member = project.Members.Single(m => m.UserId == memberId);
+
+                project.IsActive.Should().BeTrue();
+                member.ProjectRole.Should().Be("Member");
+                member.IsActive.Should().BeFalse();
+                member.LeftAt.Should().NotBeNull();
             }
         }
 

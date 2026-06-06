@@ -1,5 +1,6 @@
 using FluentAssertions;
 using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Common.Constants;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.Admin.Projects.Transfer;
 using KanbanCore.Application.Features.ProjectMembers.Common;
@@ -19,6 +20,7 @@ namespace KanbanCore.Tests.Application.AdminProjects
         private readonly Mock<ICurrentUser> _currentUser;
         private readonly Mock<IUserService> _userService;
         private readonly Mock<IProjectRepository> _projectRepository;
+        private readonly Mock<IProjectMemberRepository> _projectMemberRepository;
         private readonly TransferProjectOwnershipHandler _handler;
 
         public TransferProjectOwnershipHandlerTests()
@@ -26,17 +28,29 @@ namespace KanbanCore.Tests.Application.AdminProjects
             _currentUser = new Mock<ICurrentUser>();
             _userService = new Mock<IUserService>();
             _projectRepository = new Mock<IProjectRepository>();
+            _projectMemberRepository = new Mock<IProjectMemberRepository>();
 
             _currentUser.Setup(x => x.UserId).Returns(AdminUserId);
             _userService.Setup(x => x.IsActiveUserAsync(AdminUserId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(true);
             _userService.Setup(x => x.IsAdminAsync(AdminUserId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(true);
+            _projectMemberRepository
+                .Setup(x => x.TransferOwnershipWithDemotedOwnerLimitAsync(
+                    It.IsAny<Project>(),
+                    It.IsAny<string>(),
+                    It.IsAny<bool>(),
+                    It.IsAny<int>(),
+                    It.IsAny<CancellationToken>()))
+                .Callback<Project, string, bool, int, CancellationToken>((project, newOwnerId, _, _, _) =>
+                    project.TransferOwnershipAsAdmin(newOwnerId))
+                .Returns(Task.CompletedTask);
 
             _handler = new TransferProjectOwnershipHandler(
                 _currentUser.Object,
                 _userService.Object,
-                _projectRepository.Object);
+                _projectRepository.Object,
+                _projectMemberRepository.Object);
         }
 
         [Fact]
@@ -50,10 +64,54 @@ namespace KanbanCore.Tests.Application.AdminProjects
 
             await _handler.HandleAsync(project.Id, TargetUserId, CancellationToken.None);
 
+            var previousOwner = project.Members.Single(m => m.UserId == OwnerId);
+
             project.OwnerUserId.Should().Be(TargetUserId);
             project.Members.Single(m => m.UserId == TargetUserId).ProjectRole.Should().Be(ProjectRoles.Owner);
-            project.Members.Single(m => m.UserId == OwnerId).ProjectRole.Should().Be(ProjectRoles.Member);
-            _projectRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+            previousOwner.ProjectRole.Should().Be(ProjectRoles.Member);
+            previousOwner.IsActive.Should().BeTrue();
+            previousOwner.LeftAt.Should().BeNull();
+            _projectMemberRepository.Verify(x => x.TransferOwnershipWithDemotedOwnerLimitAsync(
+                project,
+                TargetUserId,
+                true,
+                Constants.MaxProjects,
+                It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Fact]
+        public async Task HandleAsync_ShouldDeactivatePreviousOwner_WhenTransferWouldExceedActiveProjectLimit()
+        {
+            var project = CreateProjectWithTargetMember();
+            _projectRepository.Setup(x => x.GetProjectWithMembersAsync(project.Id, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(project);
+            _userService.Setup(x => x.GetUserStatusAsync(TargetUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ExistingUserStatusDto(TargetUserId, true, false));
+            _projectMemberRepository
+                .Setup(x => x.TransferOwnershipWithDemotedOwnerLimitAsync(
+                    project,
+                    TargetUserId,
+                    true,
+                    Constants.MaxProjects,
+                    It.IsAny<CancellationToken>()))
+                .Callback<Project, string, bool, int, CancellationToken>((transferProject, newOwnerId, _, _, _) =>
+                    transferProject.TransferOwnershipAsAdmin(newOwnerId, deactivateDemotedOwners: true))
+                .Returns(Task.CompletedTask);
+
+            await _handler.HandleAsync(project.Id, TargetUserId, CancellationToken.None);
+
+            var previousOwner = project.Members.Single(m => m.UserId == OwnerId);
+
+            project.OwnerUserId.Should().Be(TargetUserId);
+            previousOwner.ProjectRole.Should().Be(ProjectRoles.Member);
+            previousOwner.IsActive.Should().BeFalse();
+            previousOwner.LeftAt.Should().NotBeNull();
+            _projectMemberRepository.Verify(x => x.TransferOwnershipWithDemotedOwnerLimitAsync(
+                project,
+                TargetUserId,
+                true,
+                Constants.MaxProjects,
+                It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Fact]
@@ -73,7 +131,13 @@ namespace KanbanCore.Tests.Application.AdminProjects
             targetMember.IsActive.Should().BeTrue();
             targetMember.ProjectRole.Should().Be(ProjectRoles.Owner);
             project.Members.Single(m => m.UserId == OwnerId).ProjectRole.Should().Be(ProjectRoles.Member);
-            _projectRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+            project.Members.Single(m => m.UserId == OwnerId).IsActive.Should().BeTrue();
+            _projectMemberRepository.Verify(x => x.TransferOwnershipWithDemotedOwnerLimitAsync(
+                project,
+                TargetUserId,
+                true,
+                Constants.MaxProjects,
+                It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Fact]
@@ -94,7 +158,12 @@ namespace KanbanCore.Tests.Application.AdminProjects
             previousOwner.IsActive.Should().BeFalse();
             previousOwner.ProjectRole.Should().Be(ProjectRoles.Member);
             project.Members.Single(m => m.UserId == TargetUserId).ProjectRole.Should().Be(ProjectRoles.Owner);
-            _projectRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+            _projectMemberRepository.Verify(x => x.TransferOwnershipWithDemotedOwnerLimitAsync(
+                project,
+                TargetUserId,
+                true,
+                Constants.MaxProjects,
+                It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Fact]
@@ -114,11 +183,57 @@ namespace KanbanCore.Tests.Application.AdminProjects
 
             project.OwnerUserId.Should().Be(TargetUserId);
             project.IsActive.Should().BeFalse();
-            previousOwner.IsActive.Should().BeFalse();
+            previousOwner.IsActive.Should().BeTrue();
+            previousOwner.LeftAt.Should().BeNull();
             previousOwner.ProjectRole.Should().Be(ProjectRoles.Member);
             targetMember.IsActive.Should().BeTrue();
             targetMember.ProjectRole.Should().Be(ProjectRoles.Owner);
-            _projectRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+            _projectMemberRepository.Verify(x => x.TransferOwnershipWithDemotedOwnerLimitAsync(
+                project,
+                TargetUserId,
+                true,
+                Constants.MaxProjects,
+                It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Fact]
+        public async Task HandleAsync_ShouldDeactivatePreviousOwner_WhenInactiveProjectTransferWouldExceedActiveProjectLimit()
+        {
+            var project = CreateProjectWithTargetMember();
+            project.Deactivate();
+            _projectRepository.Setup(x => x.GetProjectWithMembersAsync(project.Id, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(project);
+            _userService.Setup(x => x.GetUserStatusAsync(TargetUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ExistingUserStatusDto(TargetUserId, true, false));
+            _projectMemberRepository
+                .Setup(x => x.TransferOwnershipWithDemotedOwnerLimitAsync(
+                    project,
+                    TargetUserId,
+                    true,
+                    Constants.MaxProjects,
+                    It.IsAny<CancellationToken>()))
+                .Callback<Project, string, bool, int, CancellationToken>((transferProject, newOwnerId, _, _, _) =>
+                    transferProject.TransferOwnershipAsAdmin(newOwnerId, deactivateDemotedOwners: true))
+                .Returns(Task.CompletedTask);
+
+            await _handler.HandleAsync(project.Id, TargetUserId, CancellationToken.None);
+
+            var previousOwner = project.Members.Single(m => m.UserId == OwnerId);
+            var targetMember = project.Members.Single(m => m.UserId == TargetUserId);
+
+            project.OwnerUserId.Should().Be(TargetUserId);
+            project.IsActive.Should().BeFalse();
+            previousOwner.IsActive.Should().BeFalse();
+            previousOwner.LeftAt.Should().NotBeNull();
+            previousOwner.ProjectRole.Should().Be(ProjectRoles.Member);
+            targetMember.IsActive.Should().BeTrue();
+            targetMember.ProjectRole.Should().Be(ProjectRoles.Owner);
+            _projectMemberRepository.Verify(x => x.TransferOwnershipWithDemotedOwnerLimitAsync(
+                project,
+                TargetUserId,
+                true,
+                Constants.MaxProjects,
+                It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Fact]
@@ -138,7 +253,12 @@ namespace KanbanCore.Tests.Application.AdminProjects
             project.Members.Single(m => m.UserId == OwnerId).ProjectRole.Should().Be(ProjectRoles.Member);
             project.Members.Single(m => m.UserId == TargetUserId).ProjectRole.Should().Be(ProjectRoles.Owner);
             _userService.Verify(x => x.GetUserStatusAsync(OwnerId, It.IsAny<CancellationToken>()), Times.Never);
-            _projectRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+            _projectMemberRepository.Verify(x => x.TransferOwnershipWithDemotedOwnerLimitAsync(
+                project,
+                TargetUserId,
+                true,
+                Constants.MaxProjects,
+                It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Fact]
@@ -160,7 +280,12 @@ namespace KanbanCore.Tests.Application.AdminProjects
             targetMember.LeftAt.Should().BeNull();
             targetMember.ProjectRole.Should().Be(ProjectRoles.Owner);
             project.Members.Single(m => m.UserId == OwnerId).ProjectRole.Should().Be(ProjectRoles.Member);
-            _projectRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+            _projectMemberRepository.Verify(x => x.TransferOwnershipWithDemotedOwnerLimitAsync(
+                project,
+                TargetUserId,
+                true,
+                Constants.MaxProjects,
+                It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Fact]
@@ -224,7 +349,12 @@ namespace KanbanCore.Tests.Application.AdminProjects
 
             project.OwnerUserId.Should().Be(TargetUserId);
             project.Members.Single(m => m.UserId == TargetUserId).ProjectRole.Should().Be(ProjectRoles.Owner);
-            _projectRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+            _projectMemberRepository.Verify(x => x.TransferOwnershipWithDemotedOwnerLimitAsync(
+                project,
+                TargetUserId,
+                true,
+                Constants.MaxProjects,
+                It.IsAny<CancellationToken>()), Times.Once);
         }
 
         private static Project CreateProjectWithTargetMember()

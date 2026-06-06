@@ -26,6 +26,7 @@ using KanbanCore.Application.Features.Projects.Deactivate;
 using KanbanCore.Application.Features.Projects.GetDetails;
 using KanbanCore.Application.Features.Projects.GetMine;
 using KanbanCore.Application.Features.Projects.Reactivate;
+using KanbanCore.Application.Features.Projects.Transfer;
 using KanbanCore.Application.Features.Projects.Update;
 using KanbanCore.Application.Features.Statuses.Create;
 using KanbanCore.Application.Features.Statuses.Delete;
@@ -62,6 +63,8 @@ namespace KanbanCore.Application
             services.AddScoped<UpdateProjectHandler>();
             services.AddScoped<DeactivateProjectHandler>();
             services.AddScoped<ReactivateProjectHandler>();
+            services.AddScoped<TransferProjectOwnerHandler>();
+            services.AddScoped<GetProjectOwnerTransferCandidatesHandler>();
 
             // Board
             services.AddScoped<CreateBoardHandler>();

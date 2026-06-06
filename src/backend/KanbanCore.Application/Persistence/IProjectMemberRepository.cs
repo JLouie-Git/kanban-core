@@ -30,6 +30,15 @@ namespace KanbanCore.Application.Persistence
             string? search,
             CancellationToken ct);
 
+        Task<PagedResponse<ProjectMemberReadModel>> GetOwnerTransferCandidatesAsync(
+            Guid projectId,
+            string currentOwnerUserId,
+            int page,
+            int pageSize,
+            bool? isActive,
+            string? search,
+            CancellationToken ct);
+
         Task<Dictionary<string, int>> GetJoinedProjectCountsAsync(
             IReadOnlyCollection<string> userIds,
             CancellationToken ct);
@@ -57,6 +66,18 @@ namespace KanbanCore.Application.Persistence
         Task<bool> RejoinMemberIfWithinProjectLimitAsync(
             Project project,
             string userId,
+            int maxProjects,
+            CancellationToken ct);
+
+        Task TransferOwnershipWithDemotedOwnerLimitAsync(
+            Project project,
+            string newOwnerId,
+            bool transferAsAdmin,
+            int maxProjects,
+            CancellationToken ct);
+
+        Task ReactivateProjectWithMemberLimitAsync(
+            Project project,
             int maxProjects,
             CancellationToken ct);
     }

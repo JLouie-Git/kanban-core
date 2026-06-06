@@ -297,11 +297,9 @@ function ProjectsIcon() {
 function TransferOwnershipIcon() {
   return (
     <svg className="member-action-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
-      <circle cx="7" cy="7" r="3" />
-      <path d="M3 20a4 4 0 0 1 8 0" />
-      <circle cx="17" cy="17" r="3" />
-      <path d="M13 10h6" />
-      <path d="m16 7 3 3-3 3" />
+      <path d="M12 3 4 7v6c0 5 3.5 7.5 8 8 4.5-.5 8-3 8-8V7Z" />
+      <path d="M9 13h6" />
+      <path d="m12 10 3 3-3 3" />
     </svg>
   )
 }
@@ -1369,6 +1367,7 @@ export function AdminProjectDetailsPage() {
   const debouncedMemberSearch = useDebouncedValue(memberSearch)
   const debouncedOwnerCandidateSearch = useDebouncedValue(ownerCandidateSearch)
   const trimmedOwnerCandidateSearch = ownerCandidateSearch.trim()
+  const hasValidOwnerCandidateSearch = trimmedOwnerCandidateSearch.length >= 2
   const canSearchOwnerCandidates = debouncedOwnerCandidateSearch.trim().length >= 2
   const adminProjectId = projectId ?? ''
 
@@ -1424,7 +1423,7 @@ export function AdminProjectDetailsPage() {
     reload: reloadOwnerCandidates,
   } = useRequestQuery<AdminUsersPageResult>({
     enabled: isOwnerTransferModalOpen && canSearchOwnerCandidates,
-    clearDataOnLoad: true,
+    clearDataOnLoad: false,
     getErrorMessage: toReadableAdminUsersError,
     load: loadOwnerCandidates,
   })
@@ -1470,15 +1469,25 @@ export function AdminProjectDetailsPage() {
   const isRefreshingMembers = Boolean(isLoadingMembers && membersPage)
   const showInitialMembersLoading = Boolean(isLoadingMembers && !membersPage)
   const ownerLabel = project ? getOwnerLabel(project) : ''
-  const ownerCandidates = ownerCandidatesPage?.items.filter(user => user.userId !== project?.ownerId) ?? []
+  const effectiveOwnerCandidatesPage = hasValidOwnerCandidateSearch ? ownerCandidatesPage : null
+  const ownerCandidates = effectiveOwnerCandidatesPage?.items.filter(user => user.userId !== project?.ownerId) ?? []
   const hasOwnerCandidates = ownerCandidates.length > 0
-  const showInitialOwnerCandidatesLoading = Boolean(isLoadingOwnerCandidates && !ownerCandidatesPage)
+  const showInitialOwnerCandidatesLoading = Boolean(
+    hasValidOwnerCandidateSearch &&
+    isLoadingOwnerCandidates &&
+    !effectiveOwnerCandidatesPage,
+  )
   const showOwnerCandidatesEmpty = Boolean(
     isOwnerTransferModalOpen &&
-    ownerCandidatesPage &&
+    effectiveOwnerCandidatesPage &&
     ownerCandidates.length === 0 &&
     !isLoadingOwnerCandidates &&
     !ownerCandidatesError,
+  )
+  const showOwnerCandidatePagination = Boolean(
+    effectiveOwnerCandidatesPage &&
+    effectiveOwnerCandidatesPage.totalCount > 0 &&
+    (hasOwnerCandidates || effectiveOwnerCandidatesPage.totalPages > 1),
   )
 
   function openOwnerTransferModal() {
@@ -1812,7 +1821,7 @@ export function AdminProjectDetailsPage() {
               <LoadingState title="Loading users" message="Finding active users." />
             ) : null}
 
-            {!isLoadingOwnerCandidates && ownerCandidatesError ? (
+            {hasValidOwnerCandidateSearch && !isLoadingOwnerCandidates && ownerCandidatesError ? (
               <ErrorState
                 title="Users unavailable"
                 message={ownerCandidatesError}
@@ -1847,7 +1856,6 @@ export function AdminProjectDetailsPage() {
                           title="Transfer ownership"
                           onClick={() => {
                             setOwnershipError('')
-                            setIsOwnerTransferModalOpen(false)
                             setPendingOwner({ userId: user.userId, label: userLabel })
                           }}
                         >
@@ -1860,22 +1868,22 @@ export function AdminProjectDetailsPage() {
               </ul>
             ) : null}
 
-            {!ownerCandidatesError && ownerCandidatesPage && ownerCandidatesPage.totalCount > 0 ? (
+            {!ownerCandidatesError && effectiveOwnerCandidatesPage && showOwnerCandidatePagination ? (
               <nav className="pagination-controls" aria-label="Ownership candidate pagination">
                 <div className="pagination-page-controls">
                   <button
                     type="button"
-                    disabled={ownerCandidatesPage.pageNumber <= 1 || isLoadingOwnerCandidates}
+                    disabled={effectiveOwnerCandidatesPage.pageNumber <= 1 || isLoadingOwnerCandidates}
                     onClick={() => setOwnerCandidatePageNumber(currentPage => Math.max(1, currentPage - 1))}
                   >
                     Previous
                   </button>
                   <span aria-live="polite">
-                    Page {ownerCandidatesPage.pageNumber} of {ownerCandidatesPage.totalPages} - {formatCountLabel(ownerCandidatesPage.totalCount, 'active user')}
+                    Page {effectiveOwnerCandidatesPage.pageNumber} of {effectiveOwnerCandidatesPage.totalPages} - {formatCountLabel(effectiveOwnerCandidatesPage.totalCount, 'active user')}
                   </span>
                   <button
                     type="button"
-                    disabled={ownerCandidatesPage.pageNumber >= ownerCandidatesPage.totalPages || isLoadingOwnerCandidates}
+                    disabled={effectiveOwnerCandidatesPage.pageNumber >= effectiveOwnerCandidatesPage.totalPages || isLoadingOwnerCandidates}
                     onClick={() => setOwnerCandidatePageNumber(currentPage => currentPage + 1)}
                   >
                     Next
@@ -1908,7 +1916,7 @@ export function AdminProjectDetailsPage() {
             <p className="eyebrow">Confirm action</p>
             <h2 id="admin-project-owner-confirmation-title">Transfer ownership</h2>
             <p id="admin-project-owner-confirmation-message">
-              Transfer {project?.projectName ?? 'this project'} to {pendingOwner.label}?
+              Transfer {project?.projectName ?? 'this project'} to {pendingOwner.label}? {ownerLabel || 'The current owner'} will remain an active member unless this would exceed the active project limit.
             </p>
             {ownershipError ? (
               <p className="profile-conflict-error" role="alert">
