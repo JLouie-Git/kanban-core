@@ -343,6 +343,8 @@ namespace KanbanCore.Infrastructure.Repositories
 
             await strategy.ExecuteAsync(async () =>
             {
+                var projectSnapshot = ProjectReactivationSnapshot.Capture(project);
+
                 var activeNonOwnerUserIds = project.Members
                     .Where(m => m.IsActive && m.UserId != project.OwnerUserId)
                     .Select(m => m.UserId)
@@ -365,9 +367,17 @@ namespace KanbanCore.Infrastructure.Repositories
                         project.RemoveMember(userId);
                 }
 
-                project.Activate();
-                await SaveChangesAsync(ct);
-                await transaction.CommitAsync(ct);
+                try
+                {
+                    project.Activate();
+                    await SaveChangesAsync(ct);
+                    await transaction.CommitAsync(ct);
+                }
+                catch
+                {
+                    RestoreProjectReactivationSnapshot(projectSnapshot);
+                    throw;
+                }
             });
         }
 
@@ -480,6 +490,58 @@ namespace KanbanCore.Infrastructure.Repositories
 
             if (entry.State != EntityState.Detached)
                 entry.State = EntityState.Unchanged;
+        }
+
+        private void RestoreProjectReactivationSnapshot(ProjectReactivationSnapshot snapshot)
+        {
+            var projectEntry = _kanbanDbContext.Entry(snapshot.Project);
+            projectEntry.CurrentValues[nameof(Project.IsActive)] = snapshot.IsActive;
+            projectEntry.CurrentValues[nameof(Project.DeactivatedAt)] = snapshot.DeactivatedAt;
+            projectEntry.CurrentValues[nameof(Project.UpdatedAt)] = snapshot.UpdatedAt;
+
+            foreach (var memberSnapshot in snapshot.Members)
+            {
+                var memberEntry = _kanbanDbContext.Entry(memberSnapshot.Member);
+                memberEntry.CurrentValues[nameof(ProjectMember.ProjectRole)] = memberSnapshot.ProjectRole;
+                memberEntry.CurrentValues[nameof(ProjectMember.IsActive)] = memberSnapshot.IsActive;
+                memberEntry.CurrentValues[nameof(ProjectMember.LeftAt)] = memberSnapshot.LeftAt;
+            }
+        }
+
+        private sealed record ProjectReactivationSnapshot(
+            Project Project,
+            bool IsActive,
+            DateTime? DeactivatedAt,
+            DateTime UpdatedAt,
+            IReadOnlyList<ProjectMemberSnapshot> Members)
+        {
+            public static ProjectReactivationSnapshot Capture(Project project)
+            {
+                var members = project.Members
+                    .Select(ProjectMemberSnapshot.Capture)
+                    .ToList();
+
+                return new ProjectReactivationSnapshot(
+                    project,
+                    project.IsActive,
+                    project.DeactivatedAt,
+                    project.UpdatedAt,
+                    members);
+            }
+        }
+
+        private sealed record ProjectMemberSnapshot(
+            ProjectMember Member,
+            string ProjectRole,
+            bool IsActive,
+            DateTime? LeftAt)
+        {
+            public static ProjectMemberSnapshot Capture(ProjectMember member)
+                => new ProjectMemberSnapshot(
+                    member,
+                    member.ProjectRole,
+                    member.IsActive,
+                    member.LeftAt);
         }
 
         private async Task EnsureMembershipLimitGuardExistsAsync(string userId, CancellationToken ct)
