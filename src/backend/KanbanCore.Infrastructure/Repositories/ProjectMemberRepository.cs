@@ -314,6 +314,7 @@ namespace KanbanCore.Infrastructure.Repositories
 
             await strategy.ExecuteAsync(async () =>
             {
+                var projectSnapshot = ProjectMutationSnapshot.Capture(project);
                 var previousOwnerId = project.OwnerUserId;
                 await EnsureMembershipLimitGuardExistsAsync(previousOwnerId, ct);
 
@@ -324,13 +325,21 @@ namespace KanbanCore.Infrastructure.Repositories
                 var currentProjects = await GetJoinedProjectCountsAsync(previousOwnerId, ct);
                 var deactivateDemotedOwners = currentProjects >= maxProjects;
 
-                if (transferAsAdmin)
-                    project.TransferOwnershipAsAdmin(newOwnerId, deactivateDemotedOwners);
-                else
-                    project.TransferOwnership(newOwnerId, deactivateDemotedOwners);
+                try
+                {
+                    if (transferAsAdmin)
+                        project.TransferOwnershipAsAdmin(newOwnerId, deactivateDemotedOwners);
+                    else
+                        project.TransferOwnership(newOwnerId, deactivateDemotedOwners);
 
-                await SaveChangesAsync(ct);
-                await transaction.CommitAsync(ct);
+                    await SaveChangesAsync(ct);
+                    await transaction.CommitAsync(ct);
+                }
+                catch
+                {
+                    RestoreProjectMutationSnapshot(projectSnapshot);
+                    throw;
+                }
             });
         }
 
@@ -343,7 +352,7 @@ namespace KanbanCore.Infrastructure.Repositories
 
             await strategy.ExecuteAsync(async () =>
             {
-                var projectSnapshot = ProjectReactivationSnapshot.Capture(project);
+                var projectSnapshot = ProjectMutationSnapshot.Capture(project);
 
                 var activeNonOwnerUserIds = project.Members
                     .Where(m => m.IsActive && m.UserId != project.OwnerUserId)
@@ -375,7 +384,7 @@ namespace KanbanCore.Infrastructure.Repositories
                 }
                 catch
                 {
-                    RestoreProjectReactivationSnapshot(projectSnapshot);
+                    RestoreProjectMutationSnapshot(projectSnapshot);
                     throw;
                 }
             });
@@ -492,9 +501,10 @@ namespace KanbanCore.Infrastructure.Repositories
                 entry.State = EntityState.Unchanged;
         }
 
-        private void RestoreProjectReactivationSnapshot(ProjectReactivationSnapshot snapshot)
+        private void RestoreProjectMutationSnapshot(ProjectMutationSnapshot snapshot)
         {
             var projectEntry = _kanbanDbContext.Entry(snapshot.Project);
+            projectEntry.CurrentValues[nameof(Project.OwnerUserId)] = snapshot.OwnerUserId;
             projectEntry.CurrentValues[nameof(Project.IsActive)] = snapshot.IsActive;
             projectEntry.CurrentValues[nameof(Project.DeactivatedAt)] = snapshot.DeactivatedAt;
             projectEntry.CurrentValues[nameof(Project.UpdatedAt)] = snapshot.UpdatedAt;
@@ -508,21 +518,23 @@ namespace KanbanCore.Infrastructure.Repositories
             }
         }
 
-        private sealed record ProjectReactivationSnapshot(
+        private sealed record ProjectMutationSnapshot(
             Project Project,
+            string OwnerUserId,
             bool IsActive,
             DateTime? DeactivatedAt,
             DateTime UpdatedAt,
             IReadOnlyList<ProjectMemberSnapshot> Members)
         {
-            public static ProjectReactivationSnapshot Capture(Project project)
+            public static ProjectMutationSnapshot Capture(Project project)
             {
                 var members = project.Members
                     .Select(ProjectMemberSnapshot.Capture)
                     .ToList();
 
-                return new ProjectReactivationSnapshot(
+                return new ProjectMutationSnapshot(
                     project,
+                    project.OwnerUserId,
                     project.IsActive,
                     project.DeactivatedAt,
                     project.UpdatedAt,
