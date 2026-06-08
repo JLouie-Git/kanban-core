@@ -148,8 +148,10 @@ function getDeactivateActiveProjectsConflict(message: string) {
     return null
   }
 
-  const rawProjectList = trimmedMessage
+  const rawProjectListWithWhitespace = trimmedMessage
     .slice(projectListIndex + DEACTIVATE_ACTIVE_PROJECTS_TRANSFER_PREFIX.length)
+  const hasLineDelimitedProjectList = /\r?\n/.test(rawProjectListWithWhitespace)
+  const rawProjectList = rawProjectListWithWhitespace
     .trim()
 
   const lineItems = rawProjectList
@@ -157,7 +159,7 @@ function getDeactivateActiveProjectsConflict(message: string) {
     .map(projectName => projectName.trim())
     .filter(Boolean)
 
-  const projectNames = lineItems.length > 1
+  const projectNames = hasLineDelimitedProjectList
     ? lineItems
     : rawProjectList
         .split(/,\s*/)
