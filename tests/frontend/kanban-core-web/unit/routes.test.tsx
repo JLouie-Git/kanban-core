@@ -31,7 +31,17 @@ function ProjectRouteChanger({ to }: { to: string }) {
 function PathProbe() {
   const location = useLocation()
 
-  return <output aria-label="Current path">{location.pathname}</output>
+  return <output aria-label="Current path">{`${location.pathname}${location.search}`}</output>
+}
+
+function BackButton() {
+  const navigate = useNavigate()
+
+  return (
+    <button type="button" onClick={() => navigate(-1)}>
+      Go back
+    </button>
+  )
 }
 
 function renderRouteWithPathProbe(path: string) {
@@ -39,6 +49,19 @@ function renderRouteWithPathProbe(path: string) {
     <MemoryRouter initialEntries={[path]}>
       <AuthProvider>
         <AppActions nextTheme="light" onToggleTheme={() => undefined} />
+        <PathProbe />
+        <AppRoutes />
+      </AuthProvider>
+    </MemoryRouter>,
+  )
+}
+
+function renderRouteWithHistoryControls(path: string) {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <AuthProvider>
+        <AppActions nextTheme="light" onToggleTheme={() => undefined} />
+        <BackButton />
         <PathProbe />
         <AppRoutes />
       </AuthProvider>
@@ -782,6 +805,169 @@ describe('KanbanCore routing', () => {
     expect(fetcher).toHaveBeenCalledWith(
       'https://localhost:7195/admin/users/alan-user/reactivate',
       expect.objectContaining({ method: 'PATCH' }),
+    )
+  })
+
+  it('/administration/users disables owned-project navigation when the selected user owns no projects', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: jwtWithClaims({ role: 'Admin' }),
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(adminUsersResponse({
+        items: [
+          {
+            userId: 'alan-user',
+            email: 'alan@example.com',
+            userName: 'alan',
+            displayName: 'Alan Turing',
+            createdAt: '2026-01-02T00:00:00Z',
+            updatedAt: '2026-05-02T00:00:00Z',
+            deactivatedAt: null,
+            isActive: true,
+            ownedProjectCount: 0,
+            activeOwnedProjectCount: 0,
+            inactiveOwnedProjectCount: 0,
+            activeMembershipCount: 0,
+            inactiveMembershipCount: 0,
+            deactivatedProjectsCount: 0,
+          },
+        ],
+        totalCount: 1,
+      }))
+      .mockResolvedValueOnce(jsonResponse({
+        userId: 'alan-user',
+        email: 'alan@example.com',
+        userName: 'alan',
+        displayName: 'Alan Turing',
+        createdAt: '2026-01-02T00:00:00Z',
+        updatedAt: '2026-05-02T00:00:00Z',
+        deactivatedAt: null,
+        isActive: true,
+        ownedProjectCount: 0,
+        activeOwnedProjectCount: 0,
+        inactiveOwnedProjectCount: 0,
+        activeMembershipCount: 0,
+        inactiveMembershipCount: 0,
+        deactivatedProjectsCount: 0,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRouteWithHistoryControls('/administration/users')
+
+    expect(await screen.findByText(/alan turing/i)).toBeInTheDocument()
+    const usersList = screen.getByRole('list', { name: /^users$/i })
+    fireEvent.click(within(usersList).getAllByRole('button', { name: /alan turing/i })[0])
+
+    const drawer = await screen.findByRole('dialog', { name: /alan turing/i })
+    const viewOwnedProjectsButton = within(drawer).getByRole('button', {
+      name: /view owned projects/i,
+    })
+    expect(viewOwnedProjectsButton).toBeDisabled()
+
+    fireEvent.click(viewOwnedProjectsButton)
+
+    expect(screen.getByLabelText(/current path/i)).toHaveTextContent(
+      '/administration/users?userId=alan-user',
+    )
+    expect(fetcher).not.toHaveBeenCalledWith(
+      expect.stringContaining('/admin/projects'),
+      expect.anything(),
+    )
+  })
+
+  it('/administration/users navigates to owned projects and browser back restores the user drawer context', async () => {
+    const adaDetails = {
+      userId: 'ada-user',
+      email: 'ada@example.com',
+      userName: 'ada',
+      displayName: 'Ada Lovelace',
+      createdAt: '2026-01-01T00:00:00Z',
+      updatedAt: '2026-05-01T00:00:00Z',
+      deactivatedAt: null,
+      isActive: true,
+      ownedProjectCount: 3,
+      activeOwnedProjectCount: 2,
+      inactiveOwnedProjectCount: 1,
+      activeMembershipCount: 4,
+      inactiveMembershipCount: 1,
+      deactivatedProjectsCount: 2,
+    }
+    const filteredUsersPage = adminUsersResponse({
+      items: [adaDetails],
+      page: 2,
+      pageSize: 10,
+      totalCount: 11,
+      totalPages: 2,
+    })
+    const fetcher = vi.fn<typeof fetch>(async (input) => {
+      const url = input.toString()
+
+      if (url.endsWith('/auth/refresh')) {
+        return jsonResponse({
+          token: jwtWithClaims({ role: 'Admin' }),
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        })
+      }
+
+      if (url.endsWith('/me')) {
+        return profileResponse()
+      }
+
+      if (url.includes('/admin/users/ada-user')) {
+        return jsonResponse(adaDetails)
+      }
+
+      if (url.includes('/admin/users?')) {
+        return filteredUsersPage
+      }
+
+      if (url.includes('/admin/projects?')) {
+        return adminProjectsResponse({
+          items: [
+            adminProjectsResponseProject({
+              ownerId: 'ada-user',
+              ownerDisplayName: 'Ada Lovelace',
+            }),
+          ],
+          totalCount: 1,
+        })
+      }
+
+      return jsonResponse({ error: 'Unexpected request.' }, { status: 500 })
+    })
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRouteWithHistoryControls('/administration/users?page=2&pageSize=10&search=ada&status=active')
+
+    expect(await screen.findByText(/ada lovelace/i)).toBeInTheDocument()
+    const usersList = screen.getByRole('list', { name: /^users$/i })
+    fireEvent.click(within(usersList).getAllByRole('button', { name: /ada lovelace/i })[0])
+
+    const drawer = await screen.findByRole('dialog', { name: /ada lovelace/i })
+    fireEvent.click(within(drawer).getByRole('button', { name: /view owned projects/i }))
+
+    expect(await screen.findByRole('heading', { name: /^projects$/i })).toBeInTheDocument()
+    await waitFor(() => {
+      expect(fetcher).toHaveBeenCalledWith(
+        'https://localhost:7195/admin/projects?page=1&pageSize=20&status=all&ownerId=ada-user',
+        expect.objectContaining({ method: 'GET' }),
+      )
+    })
+    expect(screen.getByText(/showing projects owned by ada lovelace/i)).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /go back/i }))
+
+    expect(await screen.findByRole('heading', { name: /^users$/i })).toBeInTheDocument()
+    expect(screen.getByRole('searchbox', { name: /search users/i })).toHaveValue('ada')
+    expect(screen.getByLabelText(/^status$/i)).toHaveValue('active')
+    expect(await screen.findByRole('dialog', { name: /ada lovelace/i })).toBeInTheDocument()
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/admin/users?page=2&pageSize=10&status=active&search=ada',
+      expect.objectContaining({ method: 'GET' }),
     )
   })
 

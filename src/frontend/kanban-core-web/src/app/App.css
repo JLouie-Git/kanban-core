@@ -583,6 +583,26 @@
   top: 140px;
 }
 
+.admin-filter-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  background: var(--panel-bg);
+}
+
+.admin-filter-summary span {
+  min-width: 0;
+  font-size: 0.9rem;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+
 .admin-search-field,
 .admin-filter-field {
   display: grid;

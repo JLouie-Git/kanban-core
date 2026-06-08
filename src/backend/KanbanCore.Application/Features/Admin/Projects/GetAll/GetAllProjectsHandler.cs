@@ -41,6 +41,7 @@ namespace KanbanCore.Application.Features.Admin.Projects.GetAll
             return await _projectRepository.GetAllProjectsAsync(
                 request.Search,
                 isActive,
+                request.OwnerId,
                 paginationRequest.Page,
                 paginationRequest.PageSize,
                 ct

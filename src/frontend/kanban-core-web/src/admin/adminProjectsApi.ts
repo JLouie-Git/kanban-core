@@ -39,11 +39,13 @@ export async function getAdminProjects({
   pageSize,
   search,
   status,
+  ownerId,
 }: {
   page: number
   pageSize: number
   search: string
   status: AdminProjectStatusFilter
+  ownerId?: string | null
 }) {
   const searchParams = new URLSearchParams({
     page: page.toString(),
@@ -54,6 +56,11 @@ export async function getAdminProjects({
 
   if (trimmedSearch) {
     searchParams.set('search', trimmedSearch)
+  }
+
+  const trimmedOwnerId = ownerId?.trim()
+  if (trimmedOwnerId) {
+    searchParams.set('ownerId', trimmedOwnerId)
   }
 
   const response = await adminApiClient.get<PagedApiResponse<AdminProject>>(
