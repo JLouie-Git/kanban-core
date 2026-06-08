@@ -355,6 +355,36 @@ function ProjectsIcon() {
   )
 }
 
+function OwnershipProjectTokenIcon() {
+  return (
+    <svg
+      className="ownership-transfer-highlight-icon"
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M8 8h8" />
+      <path d="M8 12h5" />
+      <path d="M8 16h7" />
+    </svg>
+  )
+}
+
+function OwnershipPersonTokenIcon() {
+  return (
+    <svg
+      className="ownership-transfer-highlight-icon"
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4 21a8 8 0 0 1 16 0" />
+    </svg>
+  )
+}
+
 function TransferOwnershipIcon() {
   return (
     <svg className="member-action-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
@@ -1065,7 +1095,7 @@ export function AdminUsersPage() {
                 <div className="member-drawer-actions">
                   <button
                     type="button"
-                    className="secondary-button"
+                    className="admin-owned-projects-button"
                     aria-label="View owned projects"
                     disabled={selectedUser.ownedProjectCount <= 0}
                     onClick={() => viewOwnedProjects(selectedUser)}
@@ -2119,7 +2149,7 @@ export function AdminProjectDetailsPage() {
             <p className="eyebrow">Confirm action</p>
             <h2 id="admin-project-owner-confirmation-title">Transfer ownership</h2>
             <p id="admin-project-owner-confirmation-message">
-              Transfer {project?.projectName ?? 'this project'} to {pendingOwner.label}? {ownerLabel || 'The current owner'} will remain an active member unless this would exceed the active project limit.
+              Transfer <strong className="ownership-transfer-highlight"><OwnershipProjectTokenIcon />{project?.projectName ?? 'this project'}</strong> to <strong className="ownership-transfer-highlight"><OwnershipPersonTokenIcon />{pendingOwner.label}</strong>? Owner-only controls will move to this member. <strong className="ownership-transfer-highlight"><OwnershipPersonTokenIcon />{ownerLabel || 'The current owner'}</strong> will remain an active member unless this would exceed the active project limit.
             </p>
             {ownershipError ? (
               <p className="profile-conflict-error" role="alert">
