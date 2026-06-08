@@ -77,6 +77,25 @@ namespace KanbanCore.Tests.Application.AdminUsers
         }
 
         [Fact]
+        public async Task HandleAsync_ShouldSanitizeProjectNameLineBreaks_WhenTargetOwnsActiveProject()
+        {
+            _userService.Setup(x => x.IsActiveUserAsync(AdminUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
+            _userService.Setup(x => x.IsAdminAsync(AdminUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
+            _userService.Setup(x => x.GetUserStatusAsync(TargetUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ExistingUserStatusDto(TargetUserId, true, false));
+            _projectRepository.Setup(x => x.GetActiveProjectsOwnedByUserAsync(TargetUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new[] { new ActiveOwnedProjectDto(Guid.NewGuid(), "Sales\r\nMarketing") });
+
+            var act = () => _handler.HandleAsync(TargetUserId, CancellationToken.None);
+
+            var exception = await act.Should().ThrowAsync<ConflictException>();
+            exception.Which.Message.Should().Contain("Sales Marketing");
+            exception.Which.Message.Should().NotContain("Sales\r\nMarketing");
+        }
+
+        [Fact]
         public async Task HandleAsync_ShouldThrow_WhenTargetIsLastActiveAdmin()
         {
             _userService.Setup(x => x.IsActiveUserAsync(AdminUserId, It.IsAny<CancellationToken>()))
