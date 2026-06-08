@@ -1043,7 +1043,7 @@ export function AdminUsersPage() {
               <div className="profile-conflict-error admin-user-deactivation-conflict" role="alert">
                 <p>{deactivateConflict.intro}</p>
                 <p>{deactivateConflict.instruction}</p>
-                <ul aria-label="Affected active projects">
+                <ul className="admin-user-deactivation-conflict-list" aria-label="Affected active projects">
                   {deactivateConflict.projectNames.map((projectName) => (
                     <li key={projectName}>{projectName}</li>
                   ))}

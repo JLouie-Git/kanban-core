@@ -625,7 +625,9 @@ describe('KanbanCore routing', () => {
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveClass('admin-user-deactivation-conflict')
     expect(alert).toHaveTextContent(/cannot deactivate user because they own active projects/i)
-    expect(within(alert).getByRole('list', { name: /affected active projects/i })).toBeInTheDocument()
+    const affectedProjectsList = within(alert).getByRole('list', { name: /affected active projects/i })
+    expect(affectedProjectsList).toBeInTheDocument()
+    expect(affectedProjectsList).toHaveClass('admin-user-deactivation-conflict-list')
     expect(within(alert).getAllByRole('listitem')).toHaveLength(blockedProjectNames.length)
     blockedProjectNames.forEach(projectName => {
       expect(within(alert).getByText(projectName)).toBeInTheDocument()
