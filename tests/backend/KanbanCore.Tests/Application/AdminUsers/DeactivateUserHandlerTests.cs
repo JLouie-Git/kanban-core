@@ -68,8 +68,10 @@ namespace KanbanCore.Tests.Application.AdminUsers
 
             var act = () => _handler.HandleAsync(TargetUserId, CancellationToken.None);
 
-            await act.Should().ThrowAsync<ConflictException>()
-                .WithMessage($"*Transfer ownership first*Owned Active Project*{projectId}*");
+            var exception = await act.Should().ThrowAsync<ConflictException>();
+            exception.Which.Message.Should().Contain("Transfer ownership first");
+            exception.Which.Message.Should().Contain("Owned Active Project");
+            exception.Which.Message.Should().NotContain(projectId.ToString());
 
             _userService.Verify(x => x.DeactivateUserAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
         }

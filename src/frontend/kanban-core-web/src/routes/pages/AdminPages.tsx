@@ -97,6 +97,8 @@ const ADMIN_USERS_PAGE_SIZE_OPTIONS = [10, 20, 50, 100] as const
 const ADMIN_PROJECTS_PAGE_SIZE_OPTIONS = [10, 20, 50, 100] as const
 const ADMIN_PROJECT_MEMBERS_PAGE_SIZE_OPTIONS = [10, 20, 50, 100] as const
 const ADMIN_OWNER_CANDIDATES_PAGE_SIZE = 10
+const DEACTIVATE_ACTIVE_PROJECTS_CONFLICT = 'Cannot deactivate user because they own active projects.'
+const DEACTIVATE_ACTIVE_PROJECTS_TRANSFER_PREFIX = 'Transfer ownership first for:'
 
 function toReadableAdminUsersError(error: unknown) {
   if (error instanceof ApiError) {
@@ -132,6 +134,45 @@ function toReadableAdminProjectsError(error: unknown) {
   }
 
   return 'Unable to reach KanbanCore. Please try again.'
+}
+
+function getDeactivateActiveProjectsConflict(message: string) {
+  const trimmedMessage = message.trim()
+
+  if (!trimmedMessage.startsWith(DEACTIVATE_ACTIVE_PROJECTS_CONFLICT)) {
+    return null
+  }
+
+  const projectListIndex = trimmedMessage.indexOf(DEACTIVATE_ACTIVE_PROJECTS_TRANSFER_PREFIX)
+  if (projectListIndex < 0) {
+    return null
+  }
+
+  const rawProjectList = trimmedMessage
+    .slice(projectListIndex + DEACTIVATE_ACTIVE_PROJECTS_TRANSFER_PREFIX.length)
+    .trim()
+
+  const lineItems = rawProjectList
+    .split(/\r?\n/)
+    .map(projectName => projectName.trim())
+    .filter(Boolean)
+
+  const projectNames = lineItems.length > 1
+    ? lineItems
+    : rawProjectList
+        .split(/,\s*/)
+        .map(projectName => projectName.trim())
+        .filter(Boolean)
+
+  if (projectNames.length === 0) {
+    return null
+  }
+
+  return {
+    intro: DEACTIVATE_ACTIVE_PROJECTS_CONFLICT,
+    instruction: DEACTIVATE_ACTIVE_PROJECTS_TRANSFER_PREFIX,
+    projectNames,
+  }
 }
 
 function getUserLabel(user: AdminUser) {
@@ -632,6 +673,7 @@ export function AdminUsersPage() {
   const isEmptyPage = Boolean(usersPage && usersPage.totalCount > 0 && usersPage.items.length === 0)
   const showInitialUsersLoading = isLoading && !usersPage
   const showUsersError = Boolean(loadError && !usersPage)
+  const deactivateConflict = getDeactivateActiveProjectsConflict(actionError)
 
   return (
     <section className="page-panel admin-page-panel">
@@ -995,7 +1037,17 @@ export function AdminUsersPage() {
                 ? `Deactivate ${getUserLabel(pendingAction.user)}? They will lose access until reactivated.`
                 : `Reactivate ${getUserLabel(pendingAction.user)}? They will be able to sign in again.`}
             </p>
-            {actionError ? (
+            {deactivateConflict ? (
+              <div className="profile-conflict-error admin-user-deactivation-conflict" role="alert">
+                <p>{deactivateConflict.intro}</p>
+                <p>{deactivateConflict.instruction}</p>
+                <ul aria-label="Affected active projects">
+                  {deactivateConflict.projectNames.map((projectName) => (
+                    <li key={projectName}>{projectName}</li>
+                  ))}
+                </ul>
+              </div>
+            ) : actionError ? (
               <p className="profile-conflict-error" role="alert">
                 {actionError}
               </p>

@@ -2976,6 +2976,27 @@ h1 {
   font-weight: 700;
 }
 
+.admin-user-deactivation-conflict {
+  display: grid;
+  max-width: 100%;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+
+.admin-user-deactivation-conflict ul {
+  display: grid;
+  max-width: 100%;
+  gap: 6px;
+  margin: 0;
+  padding-left: 20px;
+}
+
+.admin-user-deactivation-conflict li {
+  min-width: 0;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
 .profile-conflict-modal button {
   display: inline-flex;
   min-height: 42px;
