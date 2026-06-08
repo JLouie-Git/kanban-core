@@ -957,7 +957,10 @@ describe('KanbanCore routing', () => {
         expect.objectContaining({ method: 'GET' }),
       )
     })
-    expect(screen.getByText(/showing projects owned by ada lovelace/i)).toBeInTheDocument()
+    const projectToolbar = screen.getByLabelText(/project search and filters/i)
+    expect(within(projectToolbar).getByRole('button', {
+      name: /clear owner filter/i,
+    })).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: /go back/i }))
 

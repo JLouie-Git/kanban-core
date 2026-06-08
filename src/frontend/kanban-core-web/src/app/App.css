@@ -593,28 +593,17 @@
     0 14px 28px var(--shadow);
 }
 
+.admin-projects-toolbar.has-owner-filter {
+  grid-template-columns: minmax(220px, 1fr) minmax(180px, 240px) auto;
+}
+
+.admin-clear-owner-filter-button {
+  min-height: 42px;
+  white-space: nowrap;
+}
+
 .admin-project-members-toolbar {
   top: 140px;
-}
-
-.admin-filter-summary {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  align-items: center;
-  justify-content: space-between;
-  padding: 12px 14px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  color: var(--text);
-  background: var(--panel-bg);
-}
-
-.admin-filter-summary span {
-  min-width: 0;
-  font-size: 0.9rem;
-  font-weight: 800;
-  overflow-wrap: anywhere;
 }
 
 .admin-search-field,
@@ -1129,6 +1118,7 @@ h1 {
 .auth-form button,
 .login-form button,
 .primary-action-button,
+.secondary-button,
 .danger-button,
 .button-link {
   display: inline-flex;
@@ -1154,6 +1144,7 @@ h1 {
 .auth-form button:hover,
 .login-form button:hover,
 .primary-action-button:hover,
+.secondary-button:hover,
 .danger-button:hover,
 .button-link:hover {
   background: var(--button-bg-hover);
@@ -3367,6 +3358,10 @@ h1 {
   .admin-users-toolbar {
     grid-template-columns: 1fr;
     top: 136px;
+  }
+
+  .admin-projects-toolbar.has-owner-filter {
+    grid-template-columns: 1fr;
   }
 
   .admin-project-members-toolbar {

@@ -725,7 +725,6 @@ export function AdminUsersPage() {
 
     const projectsParams = new URLSearchParams({
       ownerId: user.userId,
-      ownerLabel: getUserLabel(user),
     })
 
     navigate(`/administration/projects?${projectsParams}`)
@@ -1209,7 +1208,6 @@ export function AdminProjectsPage() {
   const [search, setSearch] = useState(() => searchParams.get('search') ?? '')
   const [statusFilter, setStatusFilter] = useState<AdminProjectStatusFilter>(() => getAdminProjectStatusSearchParam(searchParams))
   const [ownerId, setOwnerId] = useState(() => searchParams.get('ownerId') ?? '')
-  const [ownerLabel, setOwnerLabel] = useState(() => searchParams.get('ownerLabel') ?? '')
   const [selectedProject, setSelectedProject] = useState<AdminProject | null>(null)
   const debouncedSearch = useDebouncedValue(search)
 
@@ -1236,15 +1234,10 @@ export function AdminProjectsPage() {
     const trimmedOwnerId = ownerId.trim()
     if (trimmedOwnerId) {
       nextParams.set('ownerId', trimmedOwnerId)
-
-      const trimmedOwnerLabel = ownerLabel.trim()
-      if (trimmedOwnerLabel) {
-        nextParams.set('ownerLabel', trimmedOwnerLabel)
-      }
     }
 
     setSearchParams(nextParams, { replace: true })
-  }, [ownerId, ownerLabel, pageNumber, pageSize, search, statusFilter, setSearchParams])
+  }, [ownerId, pageNumber, pageSize, search, statusFilter, setSearchParams])
 
   const loadProjects = useCallback(() => (
     getAdminProjects({
@@ -1280,7 +1273,6 @@ export function AdminProjectsPage() {
 
   function clearOwnerFilter() {
     setOwnerId('')
-    setOwnerLabel('')
     setPageNumber(1)
     closeProjectDrawer()
   }
@@ -1295,7 +1287,14 @@ export function AdminProjectsPage() {
         </p>
       </div>
 
-      <div className="admin-users-toolbar" aria-label="Project search and filters">
+      <div
+        className={[
+          'admin-users-toolbar',
+          'admin-projects-toolbar',
+          ownerId.trim() ? 'has-owner-filter' : '',
+        ].filter(Boolean).join(' ')}
+        aria-label="Project search and filters"
+      >
         <label className="admin-search-field">
           <span>Search projects</span>
           <input
@@ -1324,22 +1323,17 @@ export function AdminProjectsPage() {
             <option value="inactive">Inactive</option>
           </select>
         </label>
-      </div>
-
-      {ownerId.trim() ? (
-        <div className="admin-filter-summary" role="status">
-          <span>
-            Showing projects owned by {ownerLabel.trim() || ownerId.trim()}
-          </span>
+        {ownerId.trim() ? (
           <button
             type="button"
-            className="secondary-button"
+            className="secondary-button admin-clear-owner-filter-button"
+            aria-label="Clear owner filter"
             onClick={clearOwnerFilter}
           >
-            Clear owner filter
+            Clear Owner Filter
           </button>
-        </div>
-      ) : null}
+        ) : null}
+      </div>
 
       {showInitialProjectsLoading ? (
         <LoadingState title="Loading projects" message="Getting project governance data." />
