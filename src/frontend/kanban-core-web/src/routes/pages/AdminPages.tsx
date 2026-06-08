@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   getAdminProject,
@@ -593,9 +593,7 @@ export function AdminUsersPage() {
   const [search, setSearch] = useState(() => searchParams.get('search') ?? '')
   const [statusFilter, setStatusFilter] = useState<AdminUserStatusFilter>(() => getAdminUserStatusSearchParam(searchParams))
   const [selectedUserId, setSelectedUserId] = useState<string | null>(() => searchParams.get('userId'))
-  const [selectedUser, setSelectedUser] = useState<AdminUser | null>(null)
-  const [selectedUserError, setSelectedUserError] = useState('')
-  const [isLoadingSelectedUser, setIsLoadingSelectedUser] = useState(false)
+  const [selectedUserPreview, setSelectedUserPreview] = useState<AdminUser | null>(null)
   const [pendingAction, setPendingAction] = useState<{
     action: UserStatusAction
     user: AdminUser
@@ -603,7 +601,6 @@ export function AdminUsersPage() {
   const [actionError, setActionError] = useState('')
   const [toastMessage, setToastMessage] = useState('')
   const [isUpdatingUser, setIsUpdatingUser] = useState(false)
-  const detailRequestVersion = useRef(0)
   const debouncedSearch = useDebouncedValue(search)
   const currentUserId = getSessionUserId(session)
 
@@ -654,6 +651,27 @@ export function AdminUsersPage() {
     load: loadUsers,
   })
 
+  const loadSelectedUser = useCallback(() => {
+    if (!selectedUserId) {
+      return Promise.reject(new Error('User ID is required.'))
+    }
+
+    return getAdminUser(selectedUserId)
+  }, [selectedUserId])
+
+  const {
+    data: loadedSelectedUser,
+    error: selectedUserError,
+    isLoading: isLoadingSelectedUser,
+    reload: reloadSelectedUser,
+    reset: resetSelectedUser,
+  } = useRequestQuery<AdminUser>({
+    clearDataOnLoad: false,
+    enabled: Boolean(selectedUserId),
+    getErrorMessage: toReadableAdminUsersError,
+    load: loadSelectedUser,
+  })
+
   useEffect(() => {
     if (!toastMessage) {
       return
@@ -672,50 +690,21 @@ export function AdminUsersPage() {
     closeUserDrawer()
   }
 
-  const loadSelectedUserById = useCallback(async (userId: string, fallbackUser?: AdminUser) => {
-    const requestVersion = detailRequestVersion.current + 1
-    detailRequestVersion.current = requestVersion
-
-    setSelectedUserId(userId)
-    setSelectedUser(fallbackUser ?? null)
-    setSelectedUserError('')
-    setIsLoadingSelectedUser(true)
-
-    try {
-      const details = await getAdminUser(userId)
-
-      if (detailRequestVersion.current === requestVersion) {
-        setSelectedUser(details)
-      }
-    } catch (error) {
-      if (detailRequestVersion.current === requestVersion) {
-        setSelectedUserError(toReadableAdminUsersError(error))
-      }
-    } finally {
-      if (detailRequestVersion.current === requestVersion) {
-        setIsLoadingSelectedUser(false)
-      }
-    }
-  }, [])
-
-  useEffect(() => {
-    if (!selectedUserId || selectedUser?.userId === selectedUserId || isLoadingSelectedUser) {
-      return
-    }
-
-    void loadSelectedUserById(selectedUserId)
-  }, [isLoadingSelectedUser, loadSelectedUserById, selectedUser?.userId, selectedUserId])
+  const selectedUser = loadedSelectedUser?.userId === selectedUserId
+    ? loadedSelectedUser
+    : selectedUserPreview?.userId === selectedUserId
+      ? selectedUserPreview
+      : null
 
   function selectUser(user: AdminUser) {
-    void loadSelectedUserById(user.userId, user)
+    setSelectedUserId(user.userId)
+    setSelectedUserPreview(user)
   }
 
   function closeUserDrawer() {
-    detailRequestVersion.current += 1
     setSelectedUserId(null)
-    setSelectedUser(null)
-    setSelectedUserError('')
-    setIsLoadingSelectedUser(false)
+    setSelectedUserPreview(null)
+    resetSelectedUser(null)
   }
 
   function viewOwnedProjects(user: AdminUser) {
@@ -757,11 +746,7 @@ export function AdminUsersPage() {
       await reloadUsers()
 
       if (selectedUserId === user.userId) {
-        try {
-          setSelectedUser(await getAdminUser(user.userId))
-        } catch (error) {
-          setSelectedUserError(toReadableAdminUsersError(error))
-        }
+        await reloadSelectedUser()
       }
     } catch (error) {
       setActionError(toReadableAdminUsersError(error))
@@ -1023,7 +1008,7 @@ export function AdminUsersPage() {
                 <ErrorState
                   title="User details unavailable"
                   message={selectedUserError}
-                  onRetry={() => void loadSelectedUserById(selectedUserId)}
+                  onRetry={() => void reloadSelectedUser()}
                 />
               ) : null}
 
