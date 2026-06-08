@@ -596,6 +596,73 @@ describe('KanbanCore routing', () => {
     )
   })
 
+  it('/administration/users lists owned active projects when deactivation is blocked', async () => {
+    const blockedProjectNames = [
+      'Enterprise Launch Roadmap With A Very Long Name That Needs To Wrap Across Narrow Dialogs',
+      'Customer Success Migration',
+    ]
+    const blockedProjectId = '11111111-1111-1111-1111-111111111111'
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: jwtWithClaims({ role: 'Admin' }),
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(adminUsersResponse())
+      .mockResolvedValueOnce(jsonResponse({
+        error: `Cannot deactivate user because they own active projects. Transfer ownership first for:\n${blockedProjectNames.join('\n')}`,
+      }, { status: 409 }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/administration/users')
+
+    expect(await screen.findByText(/ada lovelace/i)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /deactivate ada lovelace/i }))
+    fireEvent.click(within(screen.getByRole('alertdialog', { name: /deactivate user/i })).getByRole('button', { name: /^deactivate$/i }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveClass('admin-user-deactivation-conflict')
+    expect(alert).toHaveTextContent(/cannot deactivate user because they own active projects/i)
+    const affectedProjectsList = within(alert).getByRole('list', { name: /affected active projects/i })
+    expect(affectedProjectsList).toBeInTheDocument()
+    expect(affectedProjectsList).toHaveClass('admin-user-deactivation-conflict-list')
+    expect(within(alert).getAllByRole('listitem')).toHaveLength(blockedProjectNames.length)
+    blockedProjectNames.forEach(projectName => {
+      expect(within(alert).getByText(projectName)).toBeInTheDocument()
+    })
+    expect(alert).not.toHaveTextContent(blockedProjectId)
+  })
+
+  it('/administration/users preserves commas in a single owned active project name', async () => {
+    const blockedProjectName = 'Sales, Marketing'
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: jwtWithClaims({ role: 'Admin' }),
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(adminUsersResponse())
+      .mockResolvedValueOnce(jsonResponse({
+        error: `Cannot deactivate user because they own active projects. Transfer ownership first for:\n${blockedProjectName}`,
+      }, { status: 409 }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/administration/users')
+
+    expect(await screen.findByText(/ada lovelace/i)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /deactivate ada lovelace/i }))
+    fireEvent.click(within(screen.getByRole('alertdialog', { name: /deactivate user/i })).getByRole('button', { name: /^deactivate$/i }))
+
+    const alert = await screen.findByRole('alert')
+    const affectedProjects = within(alert).getAllByRole('listitem')
+    expect(affectedProjects).toHaveLength(1)
+    expect(affectedProjects[0]).toHaveTextContent(blockedProjectName)
+  })
+
   it('/administration/users does not show deactivate actions for the current admin', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
