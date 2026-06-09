@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   getAdminProject,
@@ -588,11 +588,20 @@ export function AdminUsersPage() {
   const { session } = useAuth()
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
-  const [pageNumber, setPageNumber] = useState(() => getPositiveIntegerSearchParam(searchParams, 'page', 1))
-  const [pageSize, setPageSize] = useState(() => getPositiveIntegerSearchParam(searchParams, 'pageSize', 20))
-  const [search, setSearch] = useState(() => searchParams.get('search') ?? '')
-  const [statusFilter, setStatusFilter] = useState<AdminUserStatusFilter>(() => getAdminUserStatusSearchParam(searchParams))
-  const [selectedUserId, setSelectedUserId] = useState<string | null>(() => searchParams.get('userId'))
+  const userFilters = useMemo(() => ({
+    pageNumber: getPositiveIntegerSearchParam(searchParams, 'page', 1),
+    pageSize: getPositiveIntegerSearchParam(searchParams, 'pageSize', 20),
+    search: searchParams.get('search') ?? '',
+    selectedUserId: searchParams.get('userId'),
+    statusFilter: getAdminUserStatusSearchParam(searchParams),
+  }), [searchParams])
+  const {
+    pageNumber,
+    pageSize,
+    search,
+    selectedUserId,
+    statusFilter,
+  } = userFilters
   const [selectedUserPreview, setSelectedUserPreview] = useState<AdminUser | null>(null)
   const [pendingAction, setPendingAction] = useState<{
     action: UserStatusAction
@@ -604,32 +613,45 @@ export function AdminUsersPage() {
   const debouncedSearch = useDebouncedValue(search)
   const currentUserId = getSessionUserId(session)
 
-  useEffect(() => {
+  function updateUserFilters(nextFilters: {
+    pageNumber?: number
+    pageSize?: number
+    search?: string
+    selectedUserId?: string | null
+    statusFilter?: AdminUserStatusFilter
+  }) {
+    const nextPageNumber = nextFilters.pageNumber ?? pageNumber
+    const nextPageSize = nextFilters.pageSize ?? pageSize
+    const nextSearch = nextFilters.search ?? search
+    const nextStatusFilter = nextFilters.statusFilter ?? statusFilter
+    const nextSelectedUserId = nextFilters.selectedUserId === undefined
+      ? selectedUserId
+      : nextFilters.selectedUserId
     const nextParams = new URLSearchParams()
 
-    if (pageNumber !== 1) {
-      nextParams.set('page', pageNumber.toString())
+    if (nextPageNumber !== 1) {
+      nextParams.set('page', nextPageNumber.toString())
     }
 
-    if (pageSize !== 20) {
-      nextParams.set('pageSize', pageSize.toString())
+    if (nextPageSize !== 20) {
+      nextParams.set('pageSize', nextPageSize.toString())
     }
 
-    const trimmedSearch = search.trim()
+    const trimmedSearch = nextSearch.trim()
     if (trimmedSearch) {
       nextParams.set('search', trimmedSearch)
     }
 
-    if (statusFilter !== 'all') {
-      nextParams.set('status', statusFilter)
+    if (nextStatusFilter !== 'all') {
+      nextParams.set('status', nextStatusFilter)
     }
 
-    if (selectedUserId) {
-      nextParams.set('userId', selectedUserId)
+    if (nextSelectedUserId) {
+      nextParams.set('userId', nextSelectedUserId)
     }
 
     setSearchParams(nextParams, { replace: true })
-  }, [pageNumber, pageSize, search, statusFilter, selectedUserId, setSearchParams])
+  }
 
   const loadUsers = useCallback(() => (
     getAdminUsers({
@@ -685,9 +707,12 @@ export function AdminUsersPage() {
   }, [toastMessage])
 
   function handlePageSizeChange(nextPageSize: number) {
-    setPageSize(nextPageSize)
-    setPageNumber(1)
-    closeUserDrawer()
+    updateUserFilters({
+      pageNumber: 1,
+      pageSize: nextPageSize,
+      selectedUserId: null,
+    })
+    resetUserDrawerState()
   }
 
   const selectedUser = loadedSelectedUser?.userId === selectedUserId
@@ -697,14 +722,18 @@ export function AdminUsersPage() {
       : null
 
   function selectUser(user: AdminUser) {
-    setSelectedUserId(user.userId)
+    updateUserFilters({ selectedUserId: user.userId })
     setSelectedUserPreview(user)
   }
 
-  function closeUserDrawer() {
-    setSelectedUserId(null)
+  function resetUserDrawerState() {
     setSelectedUserPreview(null)
     resetSelectedUser(null)
+  }
+
+  function closeUserDrawer() {
+    updateUserFilters({ selectedUserId: null })
+    resetUserDrawerState()
   }
 
   function viewOwnedProjects(user: AdminUser) {
@@ -787,9 +816,12 @@ export function AdminUsersPage() {
             value={search}
             placeholder="Name, username, or email"
             onChange={(event) => {
-              setSearch(event.target.value)
-              setPageNumber(1)
-              closeUserDrawer()
+              updateUserFilters({
+                pageNumber: 1,
+                search: event.target.value,
+                selectedUserId: null,
+              })
+              resetUserDrawerState()
             }}
           />
         </label>
@@ -798,9 +830,12 @@ export function AdminUsersPage() {
           <select
             value={statusFilter}
             onChange={(event) => {
-              setStatusFilter(event.target.value as AdminUserStatusFilter)
-              setPageNumber(1)
-              closeUserDrawer()
+              updateUserFilters({
+                pageNumber: 1,
+                selectedUserId: null,
+                statusFilter: event.target.value as AdminUserStatusFilter,
+              })
+              resetUserDrawerState()
             }}
           >
             <option value="all">All users</option>
@@ -948,7 +983,7 @@ export function AdminUsersPage() {
             <button
               type="button"
               disabled={usersPage.pageNumber <= 1 || isLoading}
-              onClick={() => setPageNumber(currentPage => Math.max(1, currentPage - 1))}
+              onClick={() => updateUserFilters({ pageNumber: Math.max(1, pageNumber - 1) })}
             >
               Previous
             </button>
@@ -956,7 +991,7 @@ export function AdminUsersPage() {
             <button
               type="button"
               disabled={usersPage.pageNumber >= usersPage.totalPages || isLoading}
-              onClick={() => setPageNumber(currentPage => currentPage + 1)}
+              onClick={() => updateUserFilters({ pageNumber: pageNumber + 1 })}
             >
               Next
             </button>

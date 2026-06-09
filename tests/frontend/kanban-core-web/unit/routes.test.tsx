@@ -974,6 +974,82 @@ describe('KanbanCore routing', () => {
     )
   })
 
+  it('/administration/users clears URL-backed filters and drawer when navigating to the bare users route', async () => {
+    const adaDetails = {
+      userId: 'ada-user',
+      email: 'ada@example.com',
+      userName: 'ada',
+      displayName: 'Ada Lovelace',
+      createdAt: '2026-01-01T00:00:00Z',
+      updatedAt: '2026-05-01T00:00:00Z',
+      deactivatedAt: null,
+      isActive: true,
+      ownedProjectCount: 3,
+      activeOwnedProjectCount: 2,
+      inactiveOwnedProjectCount: 1,
+      activeMembershipCount: 4,
+      inactiveMembershipCount: 1,
+      deactivatedProjectsCount: 2,
+    }
+    const fetcher = vi.fn<typeof fetch>(async (input) => {
+      const url = input.toString()
+
+      if (url.endsWith('/auth/refresh')) {
+        return jsonResponse({
+          token: jwtWithClaims({ role: 'Admin' }),
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        })
+      }
+
+      if (url.endsWith('/me')) {
+        return profileResponse()
+      }
+
+      if (url.includes('/admin/users/ada-user')) {
+        return jsonResponse(adaDetails)
+      }
+
+      if (url.includes('/admin/users?') && url.includes('search=ada')) {
+        return adminUsersResponse({
+          items: [adaDetails],
+          page: 2,
+          pageSize: 10,
+          totalCount: 11,
+          totalPages: 2,
+        })
+      }
+
+      if (url.includes('/admin/users?')) {
+        return adminUsersResponse()
+      }
+
+      return jsonResponse({ error: 'Unexpected request.' }, { status: 500 })
+    })
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRouteWithPathProbe('/administration/users?page=2&pageSize=10&search=ada&status=active&userId=ada-user')
+
+    expect(await screen.findByRole('dialog', { name: /ada lovelace/i })).toBeInTheDocument()
+    expect(screen.getByRole('searchbox', { name: /search users/i })).toHaveValue('ada')
+    expect(screen.getByLabelText(/^status$/i)).toHaveValue('active')
+
+    const adminNavigation = screen.getByRole('navigation', { name: /admin navigation/i })
+    fireEvent.click(within(adminNavigation).getByRole('link', { name: /^users$/i }))
+
+    await waitFor(() => {
+      expect(screen.getByLabelText(/current path/i)).toHaveTextContent('/administration/users')
+    })
+    expect(screen.getByRole('searchbox', { name: /search users/i })).toHaveValue('')
+    expect(screen.getByLabelText(/^status$/i)).toHaveValue('all')
+    expect(screen.queryByRole('dialog', { name: /ada lovelace/i })).not.toBeInTheDocument()
+    await waitFor(() => {
+      expect(fetcher).toHaveBeenCalledWith(
+        'https://localhost:7195/admin/users?page=1&pageSize=20&status=all',
+        expect.objectContaining({ method: 'GET' }),
+      )
+    })
+  })
+
   it('/administration/projects clears URL-backed owner filters when navigating to the bare projects route', async () => {
     const fetcher = vi.fn<typeof fetch>(async (input) => {
       const url = input.toString()
