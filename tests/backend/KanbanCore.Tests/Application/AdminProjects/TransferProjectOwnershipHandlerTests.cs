@@ -42,8 +42,13 @@ namespace KanbanCore.Tests.Application.AdminProjects
                     It.IsAny<bool>(),
                     It.IsAny<int>(),
                     It.IsAny<CancellationToken>()))
-                .Callback<Project, string, bool, int, CancellationToken>((project, newOwnerId, _, _, _) =>
-                    project.TransferOwnershipAsAdmin(newOwnerId))
+                .Callback<Project, string, bool, int, CancellationToken>((project, newOwnerId, transferAsAdmin, _, _) =>
+                {
+                    if (transferAsAdmin)
+                        project.TransferOwnershipAsAdmin(newOwnerId);
+                    else
+                        project.TransferOwnership(newOwnerId);
+                })
                 .Returns(Task.CompletedTask);
 
             _handler = new TransferProjectOwnershipHandler(
@@ -262,7 +267,7 @@ namespace KanbanCore.Tests.Application.AdminProjects
         }
 
         [Fact]
-        public async Task HandleAsync_ShouldTransferOwnership_AndReactivateTargetMember_WhenTargetMembershipIsInactive()
+        public async Task HandleAsync_ShouldReactivateTargetMember_WhenTargetMembershipIsInactive()
         {
             var project = CreateProjectWithTargetMember();
             project.Members.Single(m => m.UserId == TargetUserId).Leave();

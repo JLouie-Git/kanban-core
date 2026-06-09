@@ -368,7 +368,6 @@ namespace KanbanCore.IntegrationTests.Repository
 
                 var activeCandidates = await repository.GetOwnerTransferCandidatesAsync(
                     projectId,
-                    "Owner-User",
                     1,
                     1,
                     true,
@@ -381,7 +380,6 @@ namespace KanbanCore.IntegrationTests.Repository
 
                 var allCandidates = await repository.GetOwnerTransferCandidatesAsync(
                     projectId,
-                    "Owner-User",
                     1,
                     10,
                     null,
@@ -430,7 +428,6 @@ namespace KanbanCore.IntegrationTests.Repository
 
                 var result = await repository.GetOwnerTransferCandidatesAsync(
                     projectId,
-                    "Owner-User",
                     1,
                     1,
                     true,
@@ -479,7 +476,6 @@ namespace KanbanCore.IntegrationTests.Repository
 
                 var result = await repository.GetOwnerTransferCandidatesAsync(
                     projectId,
-                    "Owner-User",
                     1,
                     1,
                     null,

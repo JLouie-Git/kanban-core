@@ -1269,40 +1269,33 @@ describe('KanbanCore routing', () => {
           },
         ],
       }))
-      .mockResolvedValueOnce(adminUsersResponse({
+      .mockResolvedValueOnce(projectMembersResponse({
         pageSize: 10,
         items: [
-          {
-            userId: 'owner-user',
-            email: 'ada@example.com',
-            userName: 'ada-owner',
-            displayName: 'Ada Owner',
-            createdAt: '2026-01-01T00:00:00Z',
-            updatedAt: '2026-05-01T00:00:00Z',
-            deactivatedAt: null,
-            isActive: true,
-            ownedProjectCount: 0,
-            activeOwnedProjectCount: 0,
-            inactiveOwnedProjectCount: 0,
-            activeMembershipCount: 1,
-            inactiveMembershipCount: 0,
-            deactivatedProjectsCount: 0,
-          },
           {
             userId: 'former-member',
             email: 'former@example.com',
             userName: 'former-member',
             displayName: 'Former Member',
-            createdAt: '2026-01-02T00:00:00Z',
-            updatedAt: '2026-05-02T00:00:00Z',
-            deactivatedAt: null,
+            projectRole: 'Member',
+            joinedAt: '2026-04-03T00:00:00Z',
+            leftAt: null,
             isActive: true,
-            ownedProjectCount: 1,
-            activeOwnedProjectCount: 1,
-            inactiveOwnedProjectCount: 0,
-            activeMembershipCount: 1,
-            inactiveMembershipCount: 0,
-            deactivatedProjectsCount: 0,
+          },
+        ],
+      }))
+      .mockResolvedValueOnce(projectMembersResponse({
+        pageSize: 10,
+        items: [
+          {
+            userId: 'former-member',
+            email: 'former@example.com',
+            userName: 'former-member',
+            displayName: 'Former Member',
+            projectRole: 'Member',
+            joinedAt: '2026-04-03T00:00:00Z',
+            leftAt: null,
+            isActive: true,
           },
         ],
       }))
@@ -1424,28 +1417,17 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(jsonResponse(adminProjectsResponseProject()))
       .mockResolvedValueOnce(projectMembersResponse())
-      .mockResolvedValueOnce(adminUsersResponse({
+      .mockResolvedValueOnce(projectMembersResponse({
         pageSize: 10,
-        items: [
-          {
-            userId: 'owner-user',
-            email: 'ada@example.com',
-            userName: 'ada-owner',
-            displayName: 'Ada Owner',
-            createdAt: '2026-01-01T00:00:00Z',
-            updatedAt: '2026-05-01T00:00:00Z',
-            deactivatedAt: null,
-            isActive: true,
-            ownedProjectCount: 1,
-            activeOwnedProjectCount: 1,
-            inactiveOwnedProjectCount: 0,
-            activeMembershipCount: 1,
-            inactiveMembershipCount: 0,
-            deactivatedProjectsCount: 0,
-          },
-        ],
-        totalCount: 1,
-        totalPages: 1,
+        items: [],
+        totalCount: 0,
+        totalPages: 0,
+      }))
+      .mockResolvedValueOnce(projectMembersResponse({
+        pageSize: 10,
+        items: [],
+        totalCount: 0,
+        totalPages: 0,
       }))
     vi.stubGlobal('fetch', fetcher)
 
@@ -1466,7 +1448,7 @@ describe('KanbanCore routing', () => {
       .not.toBeInTheDocument()
   })
 
-  it('/administration/projects/:projectId clears stale owner candidates when search is invalid', async () => {
+  it('/administration/projects/:projectId refreshes owner candidates when search is cleared', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
@@ -1526,7 +1508,9 @@ describe('KanbanCore routing', () => {
       await vi.advanceTimersByTimeAsync(400)
     })
 
-    expect(within(ownershipModal).queryByText(/former member/i)).not.toBeInTheDocument()
+    await waitFor(() => {
+      expect(within(ownershipModal).queryByText(/former member/i)).not.toBeInTheDocument()
+    })
     expect(within(ownershipModal).queryByRole('button', { name: /transfer ownership to former member/i }))
       .not.toBeInTheDocument()
     expect(within(ownershipModal).queryByRole('navigation', { name: /ownership candidate pagination/i }))
@@ -4257,7 +4241,7 @@ describe('KanbanCore routing', () => {
       )
     })
     expect(within(dialog).getByText(/grace hopper/i)).toBeInTheDocument()
-    expect(within(dialog).queryByText(/finding eligible owners/i)).not.toBeInTheDocument()
+    expect(within(dialog).queryByText(/finding active users/i)).not.toBeInTheDocument()
 
     await act(async () => {
       resolveNextCandidates(projectMembersResponse({

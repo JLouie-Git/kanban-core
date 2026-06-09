@@ -515,6 +515,29 @@ namespace KanbanCore.Tests.Domain
         }
 
         [Fact]
+        public void TransferOwnership_ShouldAllowInactiveTargetMember_WhenProjectIsInactive()
+        {
+            var project = CreateValidProject();
+            var newOwnerId = "NewOwner";
+
+            project.AddMember(newOwnerId);
+            project.Deactivate();
+
+            project.TransferOwnership(newOwnerId);
+
+            var previousOwner = project.Members.First(m => m.UserId == _ownerId);
+            var newOwner = project.Members.First(m => m.UserId == newOwnerId);
+
+            project.IsActive.Should().BeFalse();
+            project.OwnerUserId.Should().Be(newOwnerId);
+            previousOwner.ProjectRole.Should().Be(ProjectRoles.Member);
+            previousOwner.IsActive.Should().BeTrue();
+            newOwner.ProjectRole.Should().Be(ProjectRoles.Owner);
+            newOwner.IsActive.Should().BeFalse();
+            newOwner.LeftAt.Should().NotBeNull();
+        }
+
+        [Fact]
         public void TransferOwnershipAsAdmin_ShouldTransfer_WhenCurrentOwnerMembershipIsInactive()
         {
             var project = CreateValidProject();

@@ -32,7 +32,6 @@ namespace KanbanCore.Application.Persistence
 
         Task<PagedResponse<ProjectMemberReadModel>> GetOwnerTransferCandidatesAsync(
             Guid projectId,
-            string currentOwnerUserId,
             int page,
             int pageSize,
             bool? isActive,
