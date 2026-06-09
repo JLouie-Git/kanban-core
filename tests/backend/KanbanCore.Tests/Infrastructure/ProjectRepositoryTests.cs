@@ -401,7 +401,7 @@ namespace KanbanCore.Tests.Infrastructure
 
             var repo = new ProjectRepository(ctx, _appDbContext);
 
-            var result = await repo.GetAllProjectsAsync(null, null, 1, 10, CancellationToken.None);
+            var result = await repo.GetAllProjectsAsync(null, null, null, 1, 10, CancellationToken.None);
 
             var item = result.Items.Should().ContainSingle().Subject;
             item.OwnerIsActive.Should().BeFalse();
@@ -434,7 +434,7 @@ namespace KanbanCore.Tests.Infrastructure
 
             var repo = new ProjectRepository(ctx, _appDbContext);
 
-            var result = await repo.GetAllProjectsAsync("owner", true, 1, 10, CancellationToken.None);
+            var result = await repo.GetAllProjectsAsync("owner", true, null, 1, 10, CancellationToken.None);
 
             result.Items.Should().HaveCount(2);
             result.Items.Should().Contain(x => x.ProjectId == activeProject.Id);
@@ -466,9 +466,44 @@ namespace KanbanCore.Tests.Infrastructure
 
             var repo = new ProjectRepository(ctx, _appDbContext);
 
-            var result = await repo.GetAllProjectsAsync("élodie", null, 1, 10, CancellationToken.None);
+            var result = await repo.GetAllProjectsAsync("élodie", null, null, 1, 10, CancellationToken.None);
 
             result.Items.Should().ContainSingle(x => x.ProjectId == project.Id);
+        }
+
+        [Fact]
+        public async Task GetAllProjectsAsync_ShouldFilterByExactOwnerId()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+            var targetOwner = new ApplicationUser
+            {
+                Id = _ownerId,
+                UserName = "target-owner",
+                Email = "target@test.com"
+            };
+            targetOwner.SetDisplayName("Target Owner");
+            var otherOwner = new ApplicationUser
+            {
+                Id = _otherId,
+                UserName = "other-owner",
+                Email = "other@test.com"
+            };
+            otherOwner.SetDisplayName("Other Owner");
+            var targetProject = new Project("Target Project", "Description", _ownerId);
+            var otherProject = new Project("Other Project", "Description", _otherId);
+
+            _appDbContext.Users.AddRange(targetOwner, otherOwner);
+            ctx.Projects.AddRange(targetProject, otherProject);
+            await _appDbContext.SaveChangesAsync();
+            await ctx.SaveChangesAsync();
+
+            var repo = new ProjectRepository(ctx, _appDbContext);
+
+            var result = await repo.GetAllProjectsAsync(null, null, _ownerId, 1, 10, CancellationToken.None);
+
+            result.Items.Should().ContainSingle(x => x.ProjectId == targetProject.Id);
+            result.Items.Should().NotContain(x => x.ProjectId == otherProject.Id);
         }
 
         [Fact]

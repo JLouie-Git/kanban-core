@@ -34,7 +34,7 @@ namespace KanbanCore.Tests.Application.AdminProjects
         [Fact]
         public async Task HandleAsync_ShouldReturnProjects_WhenRequestorIsActiveAdmin()
         {
-            var request = new GetAllProjectsRequest("launch", "active", 2, 5);
+            var request = new GetAllProjectsRequest("launch", "active", "owner-user", 2, 5);
             var response = new PagedResponse<ProjectDetailsDto>(
                 new List<ProjectDetailsDto>
                 {
@@ -66,13 +66,13 @@ namespace KanbanCore.Tests.Application.AdminProjects
                 .ReturnsAsync(true);
             _userService.Setup(x => x.IsAdminAsync(AdminUserId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(true);
-            _projectRepository.Setup(x => x.GetAllProjectsAsync(request.Search, true, request.Page, request.PageSize, It.IsAny<CancellationToken>()))
+            _projectRepository.Setup(x => x.GetAllProjectsAsync(request.Search, true, request.OwnerId, request.Page, request.PageSize, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(response);
 
             var result = await _handler.HandleAsync(request, CancellationToken.None);
 
             result.Should().Be(response);
-            _projectRepository.Verify(x => x.GetAllProjectsAsync(request.Search, true, request.Page, request.PageSize, It.IsAny<CancellationToken>()), Times.Once);
+            _projectRepository.Verify(x => x.GetAllProjectsAsync(request.Search, true, request.OwnerId, request.Page, request.PageSize, It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Fact]
@@ -86,7 +86,7 @@ namespace KanbanCore.Tests.Application.AdminProjects
             await act.Should().ThrowAsync<ForbiddenException>()
                 .WithMessage("Unauthorized access.");
             _userService.Verify(x => x.IsAdminAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
-            _projectRepository.Verify(x => x.GetAllProjectsAsync(It.IsAny<string?>(), It.IsAny<bool?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
+            _projectRepository.Verify(x => x.GetAllProjectsAsync(It.IsAny<string?>(), It.IsAny<bool?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
         }
 
         [Fact]
@@ -101,7 +101,7 @@ namespace KanbanCore.Tests.Application.AdminProjects
 
             await act.Should().ThrowAsync<ForbiddenException>()
                 .WithMessage("Unauthorized access.");
-            _projectRepository.Verify(x => x.GetAllProjectsAsync(It.IsAny<string?>(), It.IsAny<bool?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
+            _projectRepository.Verify(x => x.GetAllProjectsAsync(It.IsAny<string?>(), It.IsAny<bool?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
         }
 
         [Fact]
@@ -111,7 +111,7 @@ namespace KanbanCore.Tests.Application.AdminProjects
 
             await act.Should().ThrowAsync<ArgumentException>();
             _userService.Verify(x => x.IsActiveUserAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
-            _projectRepository.Verify(x => x.GetAllProjectsAsync(It.IsAny<string?>(), It.IsAny<bool?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
+            _projectRepository.Verify(x => x.GetAllProjectsAsync(It.IsAny<string?>(), It.IsAny<bool?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
         }
 
         [Fact]
@@ -122,7 +122,7 @@ namespace KanbanCore.Tests.Application.AdminProjects
             await act.Should().ThrowAsync<InvalidInputException>()
                 .WithMessage("Project status filter must be all, active, or inactive.");
             _userService.Verify(x => x.IsActiveUserAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
-            _projectRepository.Verify(x => x.GetAllProjectsAsync(It.IsAny<string?>(), It.IsAny<bool?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
+            _projectRepository.Verify(x => x.GetAllProjectsAsync(It.IsAny<string?>(), It.IsAny<bool?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
         }
     }
 }

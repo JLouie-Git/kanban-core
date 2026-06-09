@@ -167,13 +167,17 @@ namespace KanbanCore.Infrastructure.Repositories
                 .FirstOrDefaultAsync(ct);
         }
 
-        public async Task<PagedResponse<ProjectDetailsDto>> GetAllProjectsAsync(string? search, bool? isActive, int page, int pageSize, CancellationToken ct)
+        public async Task<PagedResponse<ProjectDetailsDto>> GetAllProjectsAsync(string? search, bool? isActive, string? ownerId, int page, int pageSize, CancellationToken ct)
         {
             var projectsQuery = _kanbanDbContext.Projects
                 .AsNoTracking();
 
             if (isActive.HasValue)
                 projectsQuery = projectsQuery.Where(p => p.IsActive == isActive.Value);
+
+            var trimmedOwnerId = ownerId?.Trim();
+            if (!string.IsNullOrWhiteSpace(trimmedOwnerId))
+                projectsQuery = projectsQuery.Where(p => p.OwnerUserId == trimmedOwnerId);
 
             var trimmedSearch = search?.Trim();
             if (!string.IsNullOrWhiteSpace(trimmedSearch))

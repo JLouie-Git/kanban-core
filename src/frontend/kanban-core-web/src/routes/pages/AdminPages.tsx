@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   getAdminProject,
   getAdminProjectMembers,
@@ -99,6 +99,24 @@ const ADMIN_PROJECT_MEMBERS_PAGE_SIZE_OPTIONS = [10, 20, 50, 100] as const
 const ADMIN_OWNER_CANDIDATES_PAGE_SIZE = 10
 const DEACTIVATE_ACTIVE_PROJECTS_CONFLICT = 'Cannot deactivate user because they own active projects.'
 const DEACTIVATE_ACTIVE_PROJECTS_TRANSFER_PREFIX = 'Transfer ownership first for:'
+
+function getPositiveIntegerSearchParam(searchParams: URLSearchParams, key: string, fallback: number) {
+  const value = Number(searchParams.get(key))
+
+  return Number.isInteger(value) && value > 0 ? value : fallback
+}
+
+function getAdminUserStatusSearchParam(searchParams: URLSearchParams): AdminUserStatusFilter {
+  const value = searchParams.get('status')
+
+  return value === 'active' || value === 'inactive' ? value : 'all'
+}
+
+function getAdminProjectStatusSearchParam(searchParams: URLSearchParams): AdminProjectStatusFilter {
+  const value = searchParams.get('status')
+
+  return value === 'active' || value === 'inactive' ? value : 'all'
+}
 
 function toReadableAdminUsersError(error: unknown) {
   if (error instanceof ApiError) {
@@ -337,6 +355,36 @@ function ProjectsIcon() {
   )
 }
 
+function OwnershipProjectTokenIcon() {
+  return (
+    <svg
+      className="ownership-transfer-highlight-icon"
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M8 8h8" />
+      <path d="M8 12h5" />
+      <path d="M8 16h7" />
+    </svg>
+  )
+}
+
+function OwnershipPersonTokenIcon() {
+  return (
+    <svg
+      className="ownership-transfer-highlight-icon"
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4 21a8 8 0 0 1 16 0" />
+    </svg>
+  )
+}
+
 function TransferOwnershipIcon() {
   return (
     <svg className="member-action-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
@@ -538,14 +586,23 @@ export function AdminHomePage() {
 
 export function AdminUsersPage() {
   const { session } = useAuth()
-  const [pageNumber, setPageNumber] = useState(1)
-  const [pageSize, setPageSize] = useState(20)
-  const [search, setSearch] = useState('')
-  const [statusFilter, setStatusFilter] = useState<AdminUserStatusFilter>('all')
-  const [selectedUserId, setSelectedUserId] = useState<string | null>(null)
-  const [selectedUser, setSelectedUser] = useState<AdminUser | null>(null)
-  const [selectedUserError, setSelectedUserError] = useState('')
-  const [isLoadingSelectedUser, setIsLoadingSelectedUser] = useState(false)
+  const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const userFilters = useMemo(() => ({
+    pageNumber: getPositiveIntegerSearchParam(searchParams, 'page', 1),
+    pageSize: getPositiveIntegerSearchParam(searchParams, 'pageSize', 20),
+    search: searchParams.get('search') ?? '',
+    selectedUserId: searchParams.get('userId'),
+    statusFilter: getAdminUserStatusSearchParam(searchParams),
+  }), [searchParams])
+  const {
+    pageNumber,
+    pageSize,
+    search,
+    selectedUserId,
+    statusFilter,
+  } = userFilters
+  const [selectedUserPreview, setSelectedUserPreview] = useState<AdminUser | null>(null)
   const [pendingAction, setPendingAction] = useState<{
     action: UserStatusAction
     user: AdminUser
@@ -553,9 +610,48 @@ export function AdminUsersPage() {
   const [actionError, setActionError] = useState('')
   const [toastMessage, setToastMessage] = useState('')
   const [isUpdatingUser, setIsUpdatingUser] = useState(false)
-  const detailRequestVersion = useRef(0)
   const debouncedSearch = useDebouncedValue(search)
   const currentUserId = getSessionUserId(session)
+
+  function updateUserFilters(nextFilters: {
+    pageNumber?: number
+    pageSize?: number
+    search?: string
+    selectedUserId?: string | null
+    statusFilter?: AdminUserStatusFilter
+  }) {
+    const nextPageNumber = nextFilters.pageNumber ?? pageNumber
+    const nextPageSize = nextFilters.pageSize ?? pageSize
+    const nextSearch = nextFilters.search ?? search
+    const nextStatusFilter = nextFilters.statusFilter ?? statusFilter
+    const nextSelectedUserId = nextFilters.selectedUserId === undefined
+      ? selectedUserId
+      : nextFilters.selectedUserId
+    const nextParams = new URLSearchParams()
+
+    if (nextPageNumber !== 1) {
+      nextParams.set('page', nextPageNumber.toString())
+    }
+
+    if (nextPageSize !== 20) {
+      nextParams.set('pageSize', nextPageSize.toString())
+    }
+
+    const trimmedSearch = nextSearch.trim()
+    if (trimmedSearch) {
+      nextParams.set('search', trimmedSearch)
+    }
+
+    if (nextStatusFilter !== 'all') {
+      nextParams.set('status', nextStatusFilter)
+    }
+
+    if (nextSelectedUserId) {
+      nextParams.set('userId', nextSelectedUserId)
+    }
+
+    setSearchParams(nextParams, { replace: true })
+  }
 
   const loadUsers = useCallback(() => (
     getAdminUsers({
@@ -577,6 +673,27 @@ export function AdminUsersPage() {
     load: loadUsers,
   })
 
+  const loadSelectedUser = useCallback(() => {
+    if (!selectedUserId) {
+      return Promise.reject(new Error('User ID is required.'))
+    }
+
+    return getAdminUser(selectedUserId)
+  }, [selectedUserId])
+
+  const {
+    data: loadedSelectedUser,
+    error: selectedUserError,
+    isLoading: isLoadingSelectedUser,
+    reload: reloadSelectedUser,
+    reset: resetSelectedUser,
+  } = useRequestQuery<AdminUser>({
+    clearDataOnLoad: false,
+    enabled: Boolean(selectedUserId),
+    getErrorMessage: toReadableAdminUsersError,
+    load: loadSelectedUser,
+  })
+
   useEffect(() => {
     if (!toastMessage) {
       return
@@ -590,43 +707,45 @@ export function AdminUsersPage() {
   }, [toastMessage])
 
   function handlePageSizeChange(nextPageSize: number) {
-    setPageSize(nextPageSize)
-    setPageNumber(1)
-    closeUserDrawer()
+    updateUserFilters({
+      pageNumber: 1,
+      pageSize: nextPageSize,
+      selectedUserId: null,
+    })
+    resetUserDrawerState()
   }
 
-  async function selectUser(user: AdminUser) {
-    const requestVersion = detailRequestVersion.current + 1
-    detailRequestVersion.current = requestVersion
+  const selectedUser = loadedSelectedUser?.userId === selectedUserId
+    ? loadedSelectedUser
+    : selectedUserPreview?.userId === selectedUserId
+      ? selectedUserPreview
+      : null
 
-    setSelectedUserId(user.userId)
-    setSelectedUser(user)
-    setSelectedUserError('')
-    setIsLoadingSelectedUser(true)
+  function selectUser(user: AdminUser) {
+    updateUserFilters({ selectedUserId: user.userId })
+    setSelectedUserPreview(user)
+  }
 
-    try {
-      const details = await getAdminUser(user.userId)
-
-      if (detailRequestVersion.current === requestVersion) {
-        setSelectedUser(details)
-      }
-    } catch (error) {
-      if (detailRequestVersion.current === requestVersion) {
-        setSelectedUserError(toReadableAdminUsersError(error))
-      }
-    } finally {
-      if (detailRequestVersion.current === requestVersion) {
-        setIsLoadingSelectedUser(false)
-      }
-    }
+  function resetUserDrawerState() {
+    setSelectedUserPreview(null)
+    resetSelectedUser(null)
   }
 
   function closeUserDrawer() {
-    detailRequestVersion.current += 1
-    setSelectedUserId(null)
-    setSelectedUser(null)
-    setSelectedUserError('')
-    setIsLoadingSelectedUser(false)
+    updateUserFilters({ selectedUserId: null })
+    resetUserDrawerState()
+  }
+
+  function viewOwnedProjects(user: AdminUser) {
+    if (user.ownedProjectCount <= 0) {
+      return
+    }
+
+    const projectsParams = new URLSearchParams({
+      ownerId: user.userId,
+    })
+
+    navigate(`/administration/projects?${projectsParams}`)
   }
 
   async function handleConfirmAction() {
@@ -656,11 +775,7 @@ export function AdminUsersPage() {
       await reloadUsers()
 
       if (selectedUserId === user.userId) {
-        try {
-          setSelectedUser(await getAdminUser(user.userId))
-        } catch (error) {
-          setSelectedUserError(toReadableAdminUsersError(error))
-        }
+        await reloadSelectedUser()
       }
     } catch (error) {
       setActionError(toReadableAdminUsersError(error))
@@ -701,9 +816,12 @@ export function AdminUsersPage() {
             value={search}
             placeholder="Name, username, or email"
             onChange={(event) => {
-              setSearch(event.target.value)
-              setPageNumber(1)
-              closeUserDrawer()
+              updateUserFilters({
+                pageNumber: 1,
+                search: event.target.value,
+                selectedUserId: null,
+              })
+              resetUserDrawerState()
             }}
           />
         </label>
@@ -712,9 +830,12 @@ export function AdminUsersPage() {
           <select
             value={statusFilter}
             onChange={(event) => {
-              setStatusFilter(event.target.value as AdminUserStatusFilter)
-              setPageNumber(1)
-              closeUserDrawer()
+              updateUserFilters({
+                pageNumber: 1,
+                selectedUserId: null,
+                statusFilter: event.target.value as AdminUserStatusFilter,
+              })
+              resetUserDrawerState()
             }}
           >
             <option value="all">All users</option>
@@ -771,7 +892,7 @@ export function AdminUsersPage() {
                   type="button"
                   className="member-summary-button admin-user-summary-link"
                   aria-pressed={selectedUserId === user.userId}
-                  onClick={() => void selectUser(user)}
+                  onClick={() => selectUser(user)}
                 >
                   <span className="member-profile">
                     <span className="member-avatar" aria-hidden="true">
@@ -862,7 +983,7 @@ export function AdminUsersPage() {
             <button
               type="button"
               disabled={usersPage.pageNumber <= 1 || isLoading}
-              onClick={() => setPageNumber(currentPage => Math.max(1, currentPage - 1))}
+              onClick={() => updateUserFilters({ pageNumber: Math.max(1, pageNumber - 1) })}
             >
               Previous
             </button>
@@ -870,7 +991,7 @@ export function AdminUsersPage() {
             <button
               type="button"
               disabled={usersPage.pageNumber >= usersPage.totalPages || isLoading}
-              onClick={() => setPageNumber(currentPage => currentPage + 1)}
+              onClick={() => updateUserFilters({ pageNumber: pageNumber + 1 })}
             >
               Next
             </button>
@@ -878,7 +999,7 @@ export function AdminUsersPage() {
         </nav>
       ) : null}
 
-      {selectedUserId && selectedUser ? (
+      {selectedUserId ? (
         <div
           className="project-drawer-backdrop"
           role="presentation"
@@ -898,10 +1019,10 @@ export function AdminUsersPage() {
             <div className="project-drawer-header">
               <div className="project-drawer-title-row member-drawer-title-row">
                 <span className="member-avatar member-drawer-avatar" aria-hidden="true">
-                  {getUserInitials(selectedUser)}
+                  {selectedUser ? getUserInitials(selectedUser) : 'U'}
                 </span>
-                <h2 id="admin-user-drawer-title">{getUserLabel(selectedUser)}</h2>
-                <UserStatusPill isActive={selectedUser.isActive} />
+                <h2 id="admin-user-drawer-title">{selectedUser ? getUserLabel(selectedUser) : 'User details'}</h2>
+                {selectedUser ? <UserStatusPill isActive={selectedUser.isActive} /> : null}
                 <button
                   type="button"
                   className="project-drawer-close"
@@ -922,72 +1043,84 @@ export function AdminUsersPage() {
                 <ErrorState
                   title="User details unavailable"
                   message={selectedUserError}
-                  onRetry={() => void selectUser(selectedUser)}
+                  onRetry={() => void reloadSelectedUser()}
                 />
               ) : null}
 
-              <dl
-                className={[
-                  'project-drawer-facts',
-                  'project-drawer-card',
-                  'admin-user-drawer-facts',
-                  selectedUser.isActive ? 'admin-user-drawer-facts-active' : '',
-                ].filter(Boolean).join(' ')}
-                aria-label="User facts"
-              >
-                <div>
-                  <dt>Email</dt>
-                  <dd>{selectedUser.email?.trim() || 'Not set'}</dd>
-                </div>
-                <div>
-                  <dt>Username</dt>
-                  <dd>{selectedUser.userName?.trim() || 'Not set'}</dd>
-                </div>
-                <div>
-                  <dt>Display name</dt>
-                  <dd>{selectedUser.displayName?.trim() || 'Not set'}</dd>
-                </div>
-                <div>
-                  <dt>Status</dt>
-                  <dd>{selectedUser.isActive ? 'Active' : 'Inactive'}</dd>
-                </div>
-                <div>
-                  <dt>Active owned</dt>
-                  <dd>{formatCountLabel(selectedUser.activeOwnedProjectCount, 'project')}</dd>
-                </div>
-                <div>
-                  <dt>Inactive owned</dt>
-                  <dd>{formatCountLabel(selectedUser.inactiveOwnedProjectCount, 'project')}</dd>
-                </div>
-                <div>
-                  <dt>Active memberships</dt>
-                  <dd>{formatCountLabel(selectedUser.activeMembershipCount, 'membership')}</dd>
-                </div>
-                <div>
-                  <dt>Inactive memberships</dt>
-                  <dd>{formatCountLabel(selectedUser.inactiveMembershipCount, 'membership')}</dd>
-                </div>
-                <div>
-                  <dt>Deactivated projects history</dt>
-                  <dd>{formatCountLabel(selectedUser.deactivatedProjectsCount, 'project')}</dd>
-                </div>
-                <div>
-                  <dt>Created</dt>
-                  <dd>{formatAdminDate(selectedUser.createdAt)}</dd>
-                </div>
-                {!selectedUser.isActive ? (
+              {selectedUser ? (
+                <dl
+                  className={[
+                    'project-drawer-facts',
+                    'project-drawer-card',
+                    'admin-user-drawer-facts',
+                    selectedUser.isActive ? 'admin-user-drawer-facts-active' : '',
+                  ].filter(Boolean).join(' ')}
+                  aria-label="User facts"
+                >
                   <div>
-                    <dt>Deactivated</dt>
-                    <dd>{formatAdminDate(selectedUser.deactivatedAt)}</dd>
+                    <dt>Email</dt>
+                    <dd>{selectedUser.email?.trim() || 'Not set'}</dd>
                   </div>
-                ) : null}
-                <div>
-                  <dt>Last updated</dt>
-                  <dd>{formatAdminDate(selectedUser.updatedAt)}</dd>
-                </div>
-              </dl>
+                  <div>
+                    <dt>Username</dt>
+                    <dd>{selectedUser.userName?.trim() || 'Not set'}</dd>
+                  </div>
+                  <div>
+                    <dt>Display name</dt>
+                    <dd>{selectedUser.displayName?.trim() || 'Not set'}</dd>
+                  </div>
+                  <div>
+                    <dt>Status</dt>
+                    <dd>{selectedUser.isActive ? 'Active' : 'Inactive'}</dd>
+                  </div>
+                  <div>
+                    <dt>Active owned</dt>
+                    <dd>{formatCountLabel(selectedUser.activeOwnedProjectCount, 'project')}</dd>
+                  </div>
+                  <div>
+                    <dt>Inactive owned</dt>
+                    <dd>{formatCountLabel(selectedUser.inactiveOwnedProjectCount, 'project')}</dd>
+                  </div>
+                  <div>
+                    <dt>Active memberships</dt>
+                    <dd>{formatCountLabel(selectedUser.activeMembershipCount, 'membership')}</dd>
+                  </div>
+                  <div>
+                    <dt>Inactive memberships</dt>
+                    <dd>{formatCountLabel(selectedUser.inactiveMembershipCount, 'membership')}</dd>
+                  </div>
+                  <div>
+                    <dt>Deactivated projects history</dt>
+                    <dd>{formatCountLabel(selectedUser.deactivatedProjectsCount, 'project')}</dd>
+                  </div>
+                  <div>
+                    <dt>Created</dt>
+                    <dd>{formatAdminDate(selectedUser.createdAt)}</dd>
+                  </div>
+                  {!selectedUser.isActive ? (
+                    <div>
+                      <dt>Deactivated</dt>
+                      <dd>{formatAdminDate(selectedUser.deactivatedAt)}</dd>
+                    </div>
+                  ) : null}
+                  <div>
+                    <dt>Last updated</dt>
+                    <dd>{formatAdminDate(selectedUser.updatedAt)}</dd>
+                  </div>
+                </dl>
+              ) : null}
 
-              <div className="member-drawer-actions">
+              {selectedUser ? (
+                <div className="member-drawer-actions">
+                  <button
+                    type="button"
+                    className="admin-owned-projects-button"
+                    aria-label="View owned projects"
+                    disabled={selectedUser.ownedProjectCount <= 0}
+                    onClick={() => viewOwnedProjects(selectedUser)}
+                  >
+                    View Owned Projects
+                  </button>
                 {selectedUser.isActive && currentUserId !== selectedUser.userId ? (
                   <button
                     type="button"
@@ -1016,7 +1149,8 @@ export function AdminUsersPage() {
                     Reactivate
                   </button>
                 ) : null}
-              </div>
+                </div>
+              ) : null}
             </div>
           </aside>
         </div>
@@ -1087,12 +1221,54 @@ export function AdminUsersPage() {
 }
 
 export function AdminProjectsPage() {
-  const [pageNumber, setPageNumber] = useState(1)
-  const [pageSize, setPageSize] = useState(20)
-  const [search, setSearch] = useState('')
-  const [statusFilter, setStatusFilter] = useState<AdminProjectStatusFilter>('all')
+  const location = useLocation()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const pageNumber = getPositiveIntegerSearchParam(searchParams, 'page', 1)
+  const pageSize = getPositiveIntegerSearchParam(searchParams, 'pageSize', 20)
+  const search = searchParams.get('search') ?? ''
+  const statusFilter = getAdminProjectStatusSearchParam(searchParams)
+  const ownerId = searchParams.get('ownerId') ?? ''
   const [selectedProject, setSelectedProject] = useState<AdminProject | null>(null)
   const debouncedSearch = useDebouncedValue(search)
+
+  function updateProjectFilters(nextFilters: {
+    ownerId?: string
+    pageNumber?: number
+    pageSize?: number
+    search?: string
+    statusFilter?: AdminProjectStatusFilter
+  }) {
+    const nextPageNumber = nextFilters.pageNumber ?? pageNumber
+    const nextPageSize = nextFilters.pageSize ?? pageSize
+    const nextSearch = nextFilters.search ?? search
+    const nextStatusFilter = nextFilters.statusFilter ?? statusFilter
+    const nextOwnerId = nextFilters.ownerId ?? ownerId
+    const nextParams = new URLSearchParams()
+
+    if (nextPageNumber !== 1) {
+      nextParams.set('page', nextPageNumber.toString())
+    }
+
+    if (nextPageSize !== 20) {
+      nextParams.set('pageSize', nextPageSize.toString())
+    }
+
+    const trimmedSearch = nextSearch.trim()
+    if (trimmedSearch) {
+      nextParams.set('search', trimmedSearch)
+    }
+
+    if (nextStatusFilter !== 'all') {
+      nextParams.set('status', nextStatusFilter)
+    }
+
+    const trimmedOwnerId = nextOwnerId.trim()
+    if (trimmedOwnerId) {
+      nextParams.set('ownerId', trimmedOwnerId)
+    }
+
+    setSearchParams(nextParams, { replace: true })
+  }
 
   const loadProjects = useCallback(() => (
     getAdminProjects({
@@ -1100,8 +1276,9 @@ export function AdminProjectsPage() {
       pageSize,
       search: debouncedSearch,
       status: statusFilter,
+      ownerId,
     })
-  ), [debouncedSearch, pageNumber, pageSize, statusFilter])
+  ), [debouncedSearch, ownerId, pageNumber, pageSize, statusFilter])
 
   const {
     data: projectsPage,
@@ -1125,6 +1302,11 @@ export function AdminProjectsPage() {
     setSelectedProject(null)
   }
 
+  function clearOwnerFilter() {
+    updateProjectFilters({ ownerId: '', pageNumber: 1 })
+    closeProjectDrawer()
+  }
+
   return (
     <section className="page-panel admin-page-panel">
       <div className="admin-page-header">
@@ -1135,7 +1317,14 @@ export function AdminProjectsPage() {
         </p>
       </div>
 
-      <div className="admin-users-toolbar" aria-label="Project search and filters">
+      <div
+        className={[
+          'admin-users-toolbar',
+          'admin-projects-toolbar',
+          ownerId.trim() ? 'has-owner-filter' : '',
+        ].filter(Boolean).join(' ')}
+        aria-label="Project search and filters"
+      >
         <label className="admin-search-field">
           <span>Search projects</span>
           <input
@@ -1143,8 +1332,7 @@ export function AdminProjectsPage() {
             value={search}
             placeholder="Name, owner, or description"
             onChange={(event) => {
-              setSearch(event.target.value)
-              setPageNumber(1)
+              updateProjectFilters({ pageNumber: 1, search: event.target.value })
               closeProjectDrawer()
             }}
           />
@@ -1154,8 +1342,10 @@ export function AdminProjectsPage() {
           <select
             value={statusFilter}
             onChange={(event) => {
-              setStatusFilter(event.target.value as AdminProjectStatusFilter)
-              setPageNumber(1)
+              updateProjectFilters({
+                pageNumber: 1,
+                statusFilter: event.target.value as AdminProjectStatusFilter,
+              })
               closeProjectDrawer()
             }}
           >
@@ -1164,6 +1354,16 @@ export function AdminProjectsPage() {
             <option value="inactive">Inactive</option>
           </select>
         </label>
+        {ownerId.trim() ? (
+          <button
+            type="button"
+            className="secondary-button admin-clear-owner-filter-button"
+            aria-label="Clear owner filter"
+            onClick={clearOwnerFilter}
+          >
+            Clear Owner Filter
+          </button>
+        ) : null}
       </div>
 
       {showInitialProjectsLoading ? (
@@ -1264,8 +1464,7 @@ export function AdminProjectsPage() {
               value={pageSize}
               disabled={isLoading}
               onChange={(event) => {
-                setPageSize(Number(event.target.value))
-                setPageNumber(1)
+                updateProjectFilters({ pageNumber: 1, pageSize: Number(event.target.value) })
                 closeProjectDrawer()
               }}
             >
@@ -1282,7 +1481,7 @@ export function AdminProjectsPage() {
               disabled={projectsPage.pageNumber <= 1 || isLoading}
               onClick={() => {
                 closeProjectDrawer()
-                setPageNumber(currentPage => Math.max(1, currentPage - 1))
+                updateProjectFilters({ pageNumber: Math.max(1, pageNumber - 1) })
               }}
             >
               Previous
@@ -1295,7 +1494,7 @@ export function AdminProjectsPage() {
               disabled={projectsPage.pageNumber >= projectsPage.totalPages || isLoading}
               onClick={() => {
                 closeProjectDrawer()
-                setPageNumber(currentPage => currentPage + 1)
+                updateProjectFilters({ pageNumber: pageNumber + 1 })
               }}
             >
               Next
@@ -1392,7 +1591,10 @@ export function AdminProjectsPage() {
               <div className="member-drawer-actions">
                 <Link
                   className="button-link primary-button-link"
-                  to={`/administration/projects/${selectedProject.projectId}`}
+                  to={{
+                    pathname: `/administration/projects/${selectedProject.projectId}`,
+                    search: location.search,
+                  }}
                 >
                   View Details
                 </Link>
@@ -1407,6 +1609,7 @@ export function AdminProjectsPage() {
 
 export function AdminProjectDetailsPage() {
   const { projectId } = useParams()
+  const location = useLocation()
   const [memberPageNumber, setMemberPageNumber] = useState(1)
   const [memberPageSize, setMemberPageSize] = useState(20)
   const [memberSearch, setMemberSearch] = useState('')
@@ -1970,7 +2173,7 @@ export function AdminProjectDetailsPage() {
             <p className="eyebrow">Confirm action</p>
             <h2 id="admin-project-owner-confirmation-title">Transfer ownership</h2>
             <p id="admin-project-owner-confirmation-message">
-              Transfer {project?.projectName ?? 'this project'} to {pendingOwner.label}? {ownerLabel || 'The current owner'} will remain an active member unless this would exceed the active project limit.
+              Transfer <strong className="ownership-transfer-highlight"><OwnershipProjectTokenIcon />{project?.projectName ?? 'this project'}</strong> to <strong className="ownership-transfer-highlight"><OwnershipPersonTokenIcon />{pendingOwner.label}</strong>? Owner-only controls will move to this member. <strong className="ownership-transfer-highlight"><OwnershipPersonTokenIcon />{ownerLabel || 'The current owner'}</strong> will remain an active member unless this would exceed the active project limit.
             </p>
             {ownershipError ? (
               <p className="profile-conflict-error" role="alert">
@@ -2019,7 +2222,10 @@ export function AdminProjectDetailsPage() {
           aria-label="Back to projects"
           className="project-side-action"
           title="Back to projects"
-          to="/administration/projects"
+          to={{
+            pathname: '/administration/projects',
+            search: location.search,
+          }}
         >
           <BackToProjectsIcon />
         </Link>
