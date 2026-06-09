@@ -1838,6 +1838,15 @@ h1 {
   gap: 4px;
 }
 
+.owner-candidate-actions {
+  display: inline-flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: flex-end;
+}
+
 .add-member-icon-button {
   display: inline-flex;
   width: 36px;

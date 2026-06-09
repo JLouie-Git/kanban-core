@@ -4016,6 +4016,7 @@ describe('KanbanCore routing', () => {
 
     const dialog = await screen.findByRole('dialog', { name: /transfer ownership/i })
     expect(within(dialog).getByText(/grace hopper/i)).toBeInTheDocument()
+    expect(within(dialog).getByText(/^inactive member$/i)).toBeInTheDocument()
     fireEvent.click(within(dialog).getByRole('button', { name: /transfer ownership to grace hopper/i }))
 
     const confirmation = screen.getByRole('alertdialog', { name: /transfer ownership/i })

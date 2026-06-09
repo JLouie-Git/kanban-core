@@ -670,6 +670,9 @@ export function ProjectDetailsPage() {
   const hasOwnershipCandidateSearch = Boolean(ownershipCandidateSearch.trim())
   const hasOwnershipCandidates = Boolean(ownershipCandidatesPage && ownershipCandidatesPage.totalCount > 0)
   const canSearchOwnershipCandidates = Boolean(ownershipCandidatesPage && (hasOwnershipCandidates || hasOwnershipCandidateSearch))
+  const ownerTransferEmptyMessage = project?.isActive
+    ? 'Add an active member before transferring ownership.'
+    : 'No members with active user accounts are eligible for this inactive project.'
   const showInitialOwnershipCandidatesLoading = Boolean(
     isLoadingOwnershipCandidates && !ownershipCandidatesPage,
   )
@@ -904,7 +907,7 @@ export function ProjectDetailsPage() {
             {!isLoadingOwnershipCandidates && !ownershipError && ownershipCandidatesPage && !hasOwnershipCandidateSearch && !hasOwnershipCandidates ? (
               <EmptyState
                 title="No eligible members"
-                message="Add an active member before transferring ownership."
+                message={ownerTransferEmptyMessage}
               />
             ) : null}
 
@@ -960,6 +963,11 @@ export function ProjectDetailsPage() {
                           <strong>{memberLabel}</strong>
                           <span>{member.email || member.userName}</span>
                         </span>
+                        <span className="owner-candidate-actions">
+                          <span className={`member-badge member-status-${member.isActive ? 'active' : 'inactive'}`}>
+                            <span aria-hidden="true" />
+                            {member.isActive ? 'Active member' : 'Inactive member'}
+                          </span>
                         <button
                           type="button"
                           className="add-member-icon-button ownership-transfer-icon-button"
@@ -973,6 +981,7 @@ export function ProjectDetailsPage() {
                         >
                           <TransferOwnerIcon className="member-action-icon" />
                         </button>
+                        </span>
                       </div>
                     </li>
                   )
