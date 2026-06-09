@@ -1188,41 +1188,52 @@ export function AdminUsersPage() {
 export function AdminProjectsPage() {
   const location = useLocation()
   const [searchParams, setSearchParams] = useSearchParams()
-  const [pageNumber, setPageNumber] = useState(() => getPositiveIntegerSearchParam(searchParams, 'page', 1))
-  const [pageSize, setPageSize] = useState(() => getPositiveIntegerSearchParam(searchParams, 'pageSize', 20))
-  const [search, setSearch] = useState(() => searchParams.get('search') ?? '')
-  const [statusFilter, setStatusFilter] = useState<AdminProjectStatusFilter>(() => getAdminProjectStatusSearchParam(searchParams))
-  const [ownerId, setOwnerId] = useState(() => searchParams.get('ownerId') ?? '')
+  const pageNumber = getPositiveIntegerSearchParam(searchParams, 'page', 1)
+  const pageSize = getPositiveIntegerSearchParam(searchParams, 'pageSize', 20)
+  const search = searchParams.get('search') ?? ''
+  const statusFilter = getAdminProjectStatusSearchParam(searchParams)
+  const ownerId = searchParams.get('ownerId') ?? ''
   const [selectedProject, setSelectedProject] = useState<AdminProject | null>(null)
   const debouncedSearch = useDebouncedValue(search)
 
-  useEffect(() => {
+  function updateProjectFilters(nextFilters: {
+    ownerId?: string
+    pageNumber?: number
+    pageSize?: number
+    search?: string
+    statusFilter?: AdminProjectStatusFilter
+  }) {
+    const nextPageNumber = nextFilters.pageNumber ?? pageNumber
+    const nextPageSize = nextFilters.pageSize ?? pageSize
+    const nextSearch = nextFilters.search ?? search
+    const nextStatusFilter = nextFilters.statusFilter ?? statusFilter
+    const nextOwnerId = nextFilters.ownerId ?? ownerId
     const nextParams = new URLSearchParams()
 
-    if (pageNumber !== 1) {
-      nextParams.set('page', pageNumber.toString())
+    if (nextPageNumber !== 1) {
+      nextParams.set('page', nextPageNumber.toString())
     }
 
-    if (pageSize !== 20) {
-      nextParams.set('pageSize', pageSize.toString())
+    if (nextPageSize !== 20) {
+      nextParams.set('pageSize', nextPageSize.toString())
     }
 
-    const trimmedSearch = search.trim()
+    const trimmedSearch = nextSearch.trim()
     if (trimmedSearch) {
       nextParams.set('search', trimmedSearch)
     }
 
-    if (statusFilter !== 'all') {
-      nextParams.set('status', statusFilter)
+    if (nextStatusFilter !== 'all') {
+      nextParams.set('status', nextStatusFilter)
     }
 
-    const trimmedOwnerId = ownerId.trim()
+    const trimmedOwnerId = nextOwnerId.trim()
     if (trimmedOwnerId) {
       nextParams.set('ownerId', trimmedOwnerId)
     }
 
     setSearchParams(nextParams, { replace: true })
-  }, [ownerId, pageNumber, pageSize, search, statusFilter, setSearchParams])
+  }
 
   const loadProjects = useCallback(() => (
     getAdminProjects({
@@ -1257,8 +1268,7 @@ export function AdminProjectsPage() {
   }
 
   function clearOwnerFilter() {
-    setOwnerId('')
-    setPageNumber(1)
+    updateProjectFilters({ ownerId: '', pageNumber: 1 })
     closeProjectDrawer()
   }
 
@@ -1287,8 +1297,7 @@ export function AdminProjectsPage() {
             value={search}
             placeholder="Name, owner, or description"
             onChange={(event) => {
-              setSearch(event.target.value)
-              setPageNumber(1)
+              updateProjectFilters({ pageNumber: 1, search: event.target.value })
               closeProjectDrawer()
             }}
           />
@@ -1298,8 +1307,10 @@ export function AdminProjectsPage() {
           <select
             value={statusFilter}
             onChange={(event) => {
-              setStatusFilter(event.target.value as AdminProjectStatusFilter)
-              setPageNumber(1)
+              updateProjectFilters({
+                pageNumber: 1,
+                statusFilter: event.target.value as AdminProjectStatusFilter,
+              })
               closeProjectDrawer()
             }}
           >
@@ -1418,8 +1429,7 @@ export function AdminProjectsPage() {
               value={pageSize}
               disabled={isLoading}
               onChange={(event) => {
-                setPageSize(Number(event.target.value))
-                setPageNumber(1)
+                updateProjectFilters({ pageNumber: 1, pageSize: Number(event.target.value) })
                 closeProjectDrawer()
               }}
             >
@@ -1436,7 +1446,7 @@ export function AdminProjectsPage() {
               disabled={projectsPage.pageNumber <= 1 || isLoading}
               onClick={() => {
                 closeProjectDrawer()
-                setPageNumber(currentPage => Math.max(1, currentPage - 1))
+                updateProjectFilters({ pageNumber: Math.max(1, pageNumber - 1) })
               }}
             >
               Previous
@@ -1449,7 +1459,7 @@ export function AdminProjectsPage() {
               disabled={projectsPage.pageNumber >= projectsPage.totalPages || isLoading}
               onClick={() => {
                 closeProjectDrawer()
-                setPageNumber(currentPage => currentPage + 1)
+                updateProjectFilters({ pageNumber: pageNumber + 1 })
               }}
             >
               Next

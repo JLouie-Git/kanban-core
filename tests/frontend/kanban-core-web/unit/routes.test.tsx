@@ -974,6 +974,66 @@ describe('KanbanCore routing', () => {
     )
   })
 
+  it('/administration/projects clears URL-backed owner filters when navigating to the bare projects route', async () => {
+    const fetcher = vi.fn<typeof fetch>(async (input) => {
+      const url = input.toString()
+
+      if (url.endsWith('/auth/refresh')) {
+        return jsonResponse({
+          token: jwtWithClaims({ role: 'Admin' }),
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        })
+      }
+
+      if (url.endsWith('/me')) {
+        return profileResponse()
+      }
+
+      if (url.includes('/admin/projects?') && url.includes('ownerId=ada-user')) {
+        return adminProjectsResponse({
+          items: [
+            adminProjectsResponseProject({
+              ownerId: 'ada-user',
+              ownerDisplayName: 'Ada Lovelace',
+            }),
+          ],
+          totalCount: 1,
+        })
+      }
+
+      if (url.includes('/admin/projects?')) {
+        return adminProjectsResponse()
+      }
+
+      return jsonResponse({ error: 'Unexpected request.' }, { status: 500 })
+    })
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRouteWithPathProbe('/administration/projects?ownerId=ada-user')
+
+    expect(await screen.findByText(/ada lovelace/i)).toBeInTheDocument()
+    const projectToolbar = screen.getByLabelText(/project search and filters/i)
+    expect(within(projectToolbar).getByRole('button', {
+      name: /clear owner filter/i,
+    })).toBeInTheDocument()
+
+    const adminNavigation = screen.getByRole('navigation', { name: /admin navigation/i })
+    fireEvent.click(within(adminNavigation).getByRole('link', { name: /^projects$/i }))
+
+    await waitFor(() => {
+      expect(screen.getByLabelText(/current path/i)).toHaveTextContent('/administration/projects')
+    })
+    await waitFor(() => {
+      expect(fetcher).toHaveBeenCalledWith(
+        'https://localhost:7195/admin/projects?page=1&pageSize=20&status=all',
+        expect.objectContaining({ method: 'GET' }),
+      )
+    })
+    expect(within(projectToolbar).queryByRole('button', {
+      name: /clear owner filter/i,
+    })).not.toBeInTheDocument()
+  })
+
   it('/administration/projects lists all projects with owner and lifecycle visibility', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
