@@ -1349,6 +1349,8 @@ describe('KanbanCore routing', () => {
     expect(screen.getAllByText(/2 members/i).length).toBeGreaterThan(0)
     const projectMembersList = screen.getByRole('list', { name: /project members/i })
     expect(within(projectMembersList).getByText(/former member/i)).toBeInTheDocument()
+    expect(within(projectMembersList).getByRole('button', { name: /transfer ownership to former member/i }))
+      .toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /boards/i })).not.toBeInTheDocument()
     expect(fetcher).toHaveBeenCalledWith(
       'https://localhost:7195/admin/projects/11111111-1111-1111-1111-111111111111',

@@ -1965,13 +1965,14 @@ export function AdminProjectDetailsPage() {
                               {isOwner ? 'Owner' : member.projectRole}
                             </span>
                           </div>
-                          {member.isActive && !isOwner ? (
+                          {!isOwner ? (
                             <div className="member-item-actions">
                               <button
                                 type="button"
-                                className="member-action-icon-button"
+                                className="member-action-icon-button ownership-transfer-icon-button"
                                 aria-label={`Transfer ownership to ${memberLabel}`}
                                 title="Transfer ownership"
+                                disabled={isTransferringOwnership}
                                 onClick={() => {
                                   setOwnershipError('')
                                   setPendingOwner({ userId: member.userId, label: memberLabel })
