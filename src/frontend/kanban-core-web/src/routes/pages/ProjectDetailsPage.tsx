@@ -808,7 +808,11 @@ export function ProjectDetailsPage() {
               <ProjectMembersSection
                 canManageMembers={project.isOwner && project.isActive}
                 ref={projectMembersSectionRef}
-                key={`${loadedProjectId ?? 'pending-project-members'}-${project.owner.userId}`}
+                key={[
+                  loadedProjectId ?? 'pending-project-members',
+                  project.owner.userId,
+                  project.isActive ? 'active' : 'inactive',
+                ].join('-')}
                 projectId={loadedProjectId ?? undefined}
               />
             ) : null}
