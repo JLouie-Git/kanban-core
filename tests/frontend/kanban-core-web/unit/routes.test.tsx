@@ -2429,6 +2429,41 @@ describe('KanbanCore routing', () => {
     expect(screen.queryByRole('heading', { name: /^members$/i })).not.toBeInTheDocument()
   })
 
+  it('/projects/:id keeps the member list visible for inactive project owners', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({
+        isOwner: true,
+        isActive: false,
+        deactivatedAt: '2026-05-12T00:00:00Z',
+      }))
+      .mockResolvedValueOnce(projectMembersResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    expect(await screen.findByRole('heading', { name: /^members$/i })).toBeInTheDocument()
+    const memberList = await screen.findByRole('list', { name: /project members/i })
+    expect(within(memberList).getByText(/ada owner/i)).toBeInTheDocument()
+    expect(within(memberList).getByText(/former member/i)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^add member$/i }))
+      .not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^remove$/i }))
+      .not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^reactivate$/i }))
+      .not.toBeInTheDocument()
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=20&status=all',
+      expect.objectContaining({ method: 'GET' }),
+    )
+  })
+
   it('/projects/:id shows a not-found state for inaccessible projects', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
@@ -3826,6 +3861,7 @@ describe('KanbanCore routing', () => {
         isActive: false,
         deactivatedAt: '2026-05-12T00:00:00Z',
       }))
+      .mockResolvedValueOnce(projectMembersResponse())
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
       .mockResolvedValueOnce(projectDetailsResponse({
         isOwner: true,
@@ -3841,7 +3877,9 @@ describe('KanbanCore routing', () => {
     expect(screen.getByRole('alertdialog', { name: /reactivate project/i })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /^reactivate$/i }))
 
-    expect(await screen.findByText(/^active$/i)).toBeInTheDocument()
+    expect(
+      await within(await screen.findByLabelText(/project status/i)).findByText(/^active$/i),
+    ).toBeInTheDocument()
     expect(screen.getByRole('status')).toHaveTextContent(/project reactivated/i)
     expect(fetcher).toHaveBeenCalledWith(
       'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/reactivate?version=1',
@@ -3971,6 +4009,30 @@ describe('KanbanCore routing', () => {
         isOwner: true,
         isActive: false,
         deactivatedAt: '2026-05-12T00:00:00Z',
+      }))
+      .mockResolvedValueOnce(projectMembersResponse({
+        items: [
+          {
+            userId: 'owner-user',
+            displayName: 'Ada Owner',
+            userName: 'ada-owner',
+            email: 'ada@example.com',
+            projectRole: 'Owner',
+            joinedAt: '2026-04-01T00:00:00Z',
+            leftAt: null,
+            isActive: true,
+          },
+          {
+            userId: 'grace-user',
+            displayName: 'Grace Hopper',
+            userName: 'grace',
+            email: 'grace@example.com',
+            projectRole: 'Member',
+            joinedAt: '2026-04-03T00:00:00Z',
+            leftAt: '2026-05-12T00:00:00Z',
+            isActive: false,
+          },
+        ],
       }))
       .mockResolvedValueOnce(projectMembersResponse({
         items: [

@@ -39,10 +39,10 @@ namespace KanbanCore.Application.Features.ProjectMembers.GetMembers
             if (!projectStatus.Exists)
                 throw new NotFoundException("Project not found.");
 
-            if (!projectStatus.IsActive)
-                throw new ConflictException("Project is inactive.");
-
             var isOwner = await _projectRepository.IsProjectOwnerAsync(projectId, requestor, ct);
+
+            if (!projectStatus.IsActive && !isOwner)
+                throw new ConflictException("Project is inactive.");
 
             var members = isOwner
                 ? await _projectMemberRepository.GetProjectMembersForOwnerAsync(

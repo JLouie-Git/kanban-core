@@ -804,9 +804,9 @@ export function ProjectDetailsPage() {
               </dl>
             </section>
 
-            {project.isActive ? (
+            {project.isActive || project.isOwner ? (
               <ProjectMembersSection
-                canManageMembers={project.isOwner}
+                canManageMembers={project.isOwner && project.isActive}
                 ref={projectMembersSectionRef}
                 key={`${loadedProjectId ?? 'pending-project-members'}-${project.owner.userId}`}
                 projectId={loadedProjectId ?? undefined}
