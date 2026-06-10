@@ -966,21 +966,21 @@ export function ProjectDetailsPage() {
                         <span className="owner-candidate-actions">
                           <span className={`member-badge member-status-${member.isActive ? 'active' : 'inactive'}`}>
                             <span aria-hidden="true" />
-                            {member.isActive ? 'Active member' : 'Inactive member'}
+                            {member.isActive ? 'Active' : 'Inactive'}
                           </span>
-                        <button
-                          type="button"
-                          className="add-member-icon-button ownership-transfer-icon-button"
-                          aria-label={`Transfer ownership to ${memberLabel}`}
-                          title="Transfer ownership"
-                          disabled={isTransferringOwnership}
-                          onClick={() => {
-                            setPendingOwner(member)
-                            setOwnershipError('')
-                          }}
-                        >
-                          <TransferOwnerIcon className="member-action-icon" />
-                        </button>
+                          <button
+                            type="button"
+                            className="add-member-icon-button ownership-transfer-icon-button"
+                            aria-label={`Transfer ownership to ${memberLabel}`}
+                            title="Transfer ownership"
+                            disabled={isTransferringOwnership}
+                            onClick={() => {
+                              setPendingOwner(member)
+                              setOwnershipError('')
+                            }}
+                          >
+                            <TransferOwnerIcon className="member-action-icon" />
+                          </button>
                         </span>
                       </div>
                     </li>

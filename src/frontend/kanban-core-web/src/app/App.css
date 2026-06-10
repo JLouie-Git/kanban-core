@@ -1838,10 +1838,14 @@ h1 {
   gap: 4px;
 }
 
-.owner-candidate-actions {
+.available-user-option > span:first-child {
+  flex: 1 1 auto;
+}
+
+.available-user-option > .owner-candidate-actions {
   display: inline-flex;
-  flex: 0 0 auto;
-  flex-wrap: wrap;
+  flex: 0 0 max-content;
+  flex-wrap: nowrap;
   gap: 8px;
   align-items: center;
   justify-content: flex-end;
