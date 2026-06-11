@@ -157,8 +157,8 @@ namespace KanbanCore.Domain.Entities
                 newOwner,
                 ownersToDemote,
                 allowInactiveOwnerDemotion: false,
-                reactivateInactiveTargetMember: false,
-                allowInactiveTargetRoleChange: allowInactiveTargetMember);
+                reactivateInactiveTargetMember: allowInactiveTargetMember,
+                allowInactiveTargetRoleChange: false);
 
             if (deactivateDemotedOwners)
                 DeactivateDemotedOwners(ownersToDemote);

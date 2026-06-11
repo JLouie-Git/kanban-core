@@ -533,8 +533,14 @@ namespace KanbanCore.Tests.Domain
             previousOwner.ProjectRole.Should().Be(ProjectRoles.Member);
             previousOwner.IsActive.Should().BeTrue();
             newOwner.ProjectRole.Should().Be(ProjectRoles.Owner);
-            newOwner.IsActive.Should().BeFalse();
-            newOwner.LeftAt.Should().NotBeNull();
+            newOwner.IsActive.Should().BeTrue();
+            newOwner.LeftAt.Should().BeNull();
+
+            project.TransferOwnership(_ownerId);
+
+            project.OwnerUserId.Should().Be(_ownerId);
+            project.Members.First(m => m.UserId == _ownerId).ProjectRole.Should().Be(ProjectRoles.Owner);
+            project.Members.First(m => m.UserId == _ownerId).IsActive.Should().BeTrue();
         }
 
         [Fact]

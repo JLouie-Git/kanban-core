@@ -167,7 +167,8 @@ namespace KanbanCore.Tests.Application.Projects
             previousOwner.IsActive.Should().BeTrue();
             previousOwner.LeftAt.Should().BeNull();
             previousOwner.ProjectRole.Should().Be(ProjectRoles.Member);
-            newOwner.IsActive.Should().BeFalse();
+            newOwner.IsActive.Should().BeTrue();
+            newOwner.LeftAt.Should().BeNull();
             newOwner.ProjectRole.Should().Be(ProjectRoles.Owner);
             _projectMemberRepository.Verify(x => x.TransferOwnershipWithDemotedOwnerLimitAsync(
                 project,
@@ -212,7 +213,8 @@ namespace KanbanCore.Tests.Application.Projects
             previousOwner.IsActive.Should().BeFalse();
             previousOwner.LeftAt.Should().NotBeNull();
             previousOwner.ProjectRole.Should().Be(ProjectRoles.Member);
-            newOwner.IsActive.Should().BeFalse();
+            newOwner.IsActive.Should().BeTrue();
+            newOwner.LeftAt.Should().BeNull();
             newOwner.ProjectRole.Should().Be(ProjectRoles.Owner);
             _projectMemberRepository.Verify(x => x.TransferOwnershipWithDemotedOwnerLimitAsync(
                 project,
@@ -244,7 +246,8 @@ namespace KanbanCore.Tests.Application.Projects
             project.IsActive.Should().BeFalse();
             project.OwnerUserId.Should().Be(TargetUserId);
             newOwner.ProjectRole.Should().Be(ProjectRoles.Owner);
-            newOwner.IsActive.Should().BeFalse();
+            newOwner.IsActive.Should().BeTrue();
+            newOwner.LeftAt.Should().BeNull();
             _projectMemberRepository.Verify(x => x.TransferOwnershipWithDemotedOwnerLimitAsync(
                 project,
                 TargetUserId,
