@@ -145,9 +145,10 @@ namespace KanbanCore.Domain.Entities
 
         public void TransferOwnership(string targetUserId, bool deactivateDemotedOwners = false)
         {
+            var allowInactiveTargetMember = !IsActive;
             var (newOwner, ownersToDemote) = PrepareOwnershipTransfer(
                 targetUserId,
-                allowInactiveTargetMember: false);
+                allowInactiveTargetMember);
 
             EnsureOwnerMembershipsCanBeDemoted(ownersToDemote);
 
@@ -156,7 +157,8 @@ namespace KanbanCore.Domain.Entities
                 newOwner,
                 ownersToDemote,
                 allowInactiveOwnerDemotion: false,
-                reactivateInactiveTargetMember: false);
+                reactivateInactiveTargetMember: allowInactiveTargetMember,
+                allowInactiveTargetRoleChange: false);
 
             if (deactivateDemotedOwners)
                 DeactivateDemotedOwners(ownersToDemote);
@@ -187,7 +189,8 @@ namespace KanbanCore.Domain.Entities
                 newOwner,
                 ownersToDemote,
                 allowInactiveOwnerDemotion: true,
-                reactivateInactiveTargetMember: true);
+                reactivateInactiveTargetMember: true,
+                allowInactiveTargetRoleChange: !IsActive);
 
             if (deactivateDemotedOwners)
                 DeactivateDemotedOwners(ownersToDemote);
@@ -271,7 +274,8 @@ namespace KanbanCore.Domain.Entities
             ProjectMember newOwner,
             IReadOnlyCollection<ProjectMember> ownersToDemote,
             bool allowInactiveOwnerDemotion,
-            bool reactivateInactiveTargetMember)
+            bool reactivateInactiveTargetMember,
+            bool allowInactiveTargetRoleChange)
         {
             OwnerUserId = targetUserId;
 
@@ -286,7 +290,11 @@ namespace KanbanCore.Domain.Entities
             if (reactivateInactiveTargetMember && !newOwner.IsActive)
                 newOwner.Rejoin();
 
-            newOwner.ChangeRole(ProjectRoles.Owner);
+            if (allowInactiveTargetRoleChange && !newOwner.IsActive)
+                newOwner.ChangeRoleForAdminRecovery(ProjectRoles.Owner);
+            else
+                newOwner.ChangeRole(ProjectRoles.Owner);
+
             Touch();
         }
 

@@ -670,6 +670,9 @@ export function ProjectDetailsPage() {
   const hasOwnershipCandidateSearch = Boolean(ownershipCandidateSearch.trim())
   const hasOwnershipCandidates = Boolean(ownershipCandidatesPage && ownershipCandidatesPage.totalCount > 0)
   const canSearchOwnershipCandidates = Boolean(ownershipCandidatesPage && (hasOwnershipCandidates || hasOwnershipCandidateSearch))
+  const ownerTransferEmptyMessage = project?.isActive
+    ? 'Add an active member before transferring ownership.'
+    : 'No members with active user accounts are eligible for this inactive project.'
   const showInitialOwnershipCandidatesLoading = Boolean(
     isLoadingOwnershipCandidates && !ownershipCandidatesPage,
   )
@@ -801,11 +804,15 @@ export function ProjectDetailsPage() {
               </dl>
             </section>
 
-            {project.isActive ? (
+            {project.isActive || project.isOwner ? (
               <ProjectMembersSection
-                canManageMembers={project.isOwner}
+                canManageMembers={project.isOwner && project.isActive}
                 ref={projectMembersSectionRef}
-                key={`${loadedProjectId ?? 'pending-project-members'}-${project.owner.userId}`}
+                key={[
+                  loadedProjectId ?? 'pending-project-members',
+                  project.owner.userId,
+                  project.isActive ? 'active' : 'inactive',
+                ].join('-')}
                 projectId={loadedProjectId ?? undefined}
               />
             ) : null}
@@ -904,7 +911,7 @@ export function ProjectDetailsPage() {
             {!isLoadingOwnershipCandidates && !ownershipError && ownershipCandidatesPage && !hasOwnershipCandidateSearch && !hasOwnershipCandidates ? (
               <EmptyState
                 title="No eligible members"
-                message="Add an active member before transferring ownership."
+                message={ownerTransferEmptyMessage}
               />
             ) : null}
 
@@ -960,19 +967,25 @@ export function ProjectDetailsPage() {
                           <strong>{memberLabel}</strong>
                           <span>{member.email || member.userName}</span>
                         </span>
-                        <button
-                          type="button"
-                          className="add-member-icon-button ownership-transfer-icon-button"
-                          aria-label={`Transfer ownership to ${memberLabel}`}
-                          title="Transfer ownership"
-                          disabled={isTransferringOwnership}
-                          onClick={() => {
-                            setPendingOwner(member)
-                            setOwnershipError('')
-                          }}
-                        >
-                          <TransferOwnerIcon className="member-action-icon" />
-                        </button>
+                        <span className="owner-candidate-actions">
+                          <span className={`member-badge member-status-${member.isActive ? 'active' : 'inactive'}`}>
+                            <span aria-hidden="true" />
+                            {member.isActive ? 'Active' : 'Inactive'}
+                          </span>
+                          <button
+                            type="button"
+                            className="add-member-icon-button ownership-transfer-icon-button"
+                            aria-label={`Transfer ownership to ${memberLabel}`}
+                            title="Transfer ownership"
+                            disabled={isTransferringOwnership}
+                            onClick={() => {
+                              setPendingOwner(member)
+                              setOwnershipError('')
+                            }}
+                          >
+                            <TransferOwnerIcon className="member-action-icon" />
+                          </button>
+                        </span>
                       </div>
                     </li>
                   )

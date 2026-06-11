@@ -70,7 +70,6 @@ namespace KanbanCore.Infrastructure.Repositories
 
         public Task<PagedResponse<ProjectMemberReadModel>> GetOwnerTransferCandidatesAsync(
             Guid projectId,
-            string currentOwnerUserId,
             int page,
             int pageSize,
             bool? isActive,
@@ -81,7 +80,7 @@ namespace KanbanCore.Infrastructure.Repositories
                 .AsNoTracking()
                 .Where(pm =>
                     pm.ProjectId == projectId &&
-                    pm.UserId != currentOwnerUserId &&
+                    pm.UserId != pm.Project.OwnerUserId &&
                     pm.ProjectRole != ProjectRoles.Owner);
 
             return GetProjectMembersFromQueryAsync(baseQuery, page, pageSize, isActive, search, ct, requireActiveUsers: true);

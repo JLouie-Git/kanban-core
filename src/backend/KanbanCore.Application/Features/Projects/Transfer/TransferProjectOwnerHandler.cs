@@ -52,7 +52,7 @@ namespace KanbanCore.Application.Features.Projects.Transfer
             await _projectMemberRepository.TransferOwnershipWithDemotedOwnerLimitAsync(
                 project,
                 newOwnerId,
-                transferAsAdmin: !project.IsActive,
+                transferAsAdmin: false,
                 Constants.MaxProjects,
                 ct);
         }

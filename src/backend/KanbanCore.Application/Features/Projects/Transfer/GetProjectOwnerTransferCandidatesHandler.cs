@@ -35,16 +35,18 @@ namespace KanbanCore.Application.Features.Projects.Transfer
             if (projectId == Guid.Empty)
                 throw new ArgumentException("Project ID is required.", nameof(projectId));
 
-            var project = await _projectRepository.GetByIdForOwnedProjectWithMembersNoTrackingAsync(projectId, userId, ct);
-            if (project is null)
+            if (!await _projectRepository.IsProjectOwnerAsync(projectId, userId, ct))
+                throw new NotFoundException("Project not found.");
+
+            var projectStatus = await _projectRepository.GetProjectStatusAsync(projectId, ct);
+            if (!projectStatus.Exists)
                 throw new NotFoundException("Project not found.");
 
             var candidates = await _projectMemberRepository.GetOwnerTransferCandidatesAsync(
                 projectId,
-                project.OwnerUserId,
                 pagination.Page,
                 pagination.PageSize,
-                project.IsActive ? true : null,
+                projectStatus.IsActive ? true : null,
                 request.Search,
                 ct);
 

@@ -212,7 +212,7 @@ namespace KanbanCore.Tests.Application.ProjectMembers
         }
 
         [Fact]
-        public async Task HandleAsync_ShouldThrow_WhenProjectIsInactive()
+        public async Task HandleAsync_ShouldThrow_WhenProjectIsInactiveAndRequestorIsNotOwner()
         {
             var projectId = Guid.NewGuid();
             var request = new GetProjectMembersRequest(Page: 1, PageSize: 10);
@@ -221,6 +221,8 @@ namespace KanbanCore.Tests.Application.ProjectMembers
                 .ReturnsAsync(true);
             _projectRepository.Setup(x => x.GetProjectStatusAsync(projectId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync((true, false));
+            _projectRepository.Setup(x => x.IsProjectOwnerAsync(projectId, RequestorId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(false);
 
             var act = () => _handler.HandleAsync(projectId, request, CancellationToken.None);
 
@@ -228,6 +230,42 @@ namespace KanbanCore.Tests.Application.ProjectMembers
                 .WithMessage("*inactive*");
 
             VerifyProjectMembersWereNotLoaded();
+        }
+
+        [Fact]
+        public async Task HandleAsync_ShouldReturnAllMembers_WhenProjectIsInactiveAndRequestorIsOwner()
+        {
+            var projectId = Guid.NewGuid();
+            var request = new GetProjectMembersRequest(Page: 1, PageSize: 10);
+            var joinedAt = DateTime.UtcNow;
+            var repositoryResponse = new PagedResponse<ProjectMemberReadModel>(
+                new List<ProjectMemberReadModel>
+                {
+                    new(OwnerId, "Owner", "owner", "owner@test.com", "Owner", joinedAt, null, true),
+                    new("former-member", "Former Member", "former", "former@test.com", "Member", joinedAt.AddDays(-1), joinedAt, false)
+                },
+                1,
+                10,
+                2,
+                1);
+
+            _currentUser.Setup(x => x.UserId).Returns(OwnerId);
+            _projectRepository.Setup(x => x.CanAccessProjectAsync(projectId, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
+            _projectRepository.Setup(x => x.GetProjectStatusAsync(projectId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync((true, false));
+            _projectRepository.Setup(x => x.IsProjectOwnerAsync(projectId, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
+            _projectMemberRepository.Setup(x => x.GetProjectMembersForOwnerAsync(projectId, 1, 10, null, null, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(repositoryResponse);
+
+            var result = await _handler.HandleAsync(projectId, request, CancellationToken.None);
+
+            result.TotalCount.Should().Be(2);
+            result.Items.Should().Contain(x => x.UserId == OwnerId);
+            result.Items.Should().Contain(x => x.UserId == "former-member" && !x.IsActive);
+            _projectMemberRepository.Verify(x => x.GetProjectMembersForOwnerAsync(projectId, 1, 10, null, null, It.IsAny<CancellationToken>()), Times.Once);
+            _projectMemberRepository.Verify(x => x.GetProjectMembersForActiveMemberAsync(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
         }
 
         private void VerifyProjectMembersWereNotLoaded()
