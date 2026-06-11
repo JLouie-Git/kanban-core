@@ -2,7 +2,7 @@ using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Common.Validations;
-using KanbanCore.Application.Features.ProjectMembers.GetMembers;
+using KanbanCore.Application.Features.ProjectMembers.GetAvailableUsers;
 using KanbanCore.Application.Persistence;
 
 namespace KanbanCore.Application.Features.Projects.Transfer
@@ -23,7 +23,7 @@ namespace KanbanCore.Application.Features.Projects.Transfer
             _currentUser = currentUser;
         }
 
-        public async Task<PagedResponse<ProjectMemberDto>> HandleAsync(
+        public async Task<PagedResponse<AvailableUserDto>> HandleAsync(
             Guid projectId,
             GetProjectOwnerTransferCandidatesRequest request,
             CancellationToken ct)
@@ -51,18 +51,13 @@ namespace KanbanCore.Application.Features.Projects.Transfer
                 ct);
 
             var items = candidates.Items
-                .Select(member => new ProjectMemberDto(
+                .Select(member => new AvailableUserDto(
                     member.UserId,
                     member.DisplayName,
-                    member.UserName,
-                    member.Email,
-                    member.ProjectRole,
-                    member.JoinedAt,
-                    member.LeftAt,
-                    member.IsActive))
+                    member.Email))
                 .ToList();
 
-            return new PagedResponse<ProjectMemberDto>(
+            return new PagedResponse<AvailableUserDto>(
                 items,
                 candidates.Page,
                 candidates.PageSize,

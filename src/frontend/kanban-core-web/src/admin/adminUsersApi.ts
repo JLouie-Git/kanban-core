@@ -24,6 +24,14 @@ export type AdminUser = {
 
 export type AdminUsersPageResult = PageResult<AdminUser>
 
+export type AdminUserLookup = {
+  id: string
+  displayName: string | null
+  email: string | null
+}
+
+export type AdminUserLookupPageResult = PageResult<AdminUserLookup>
+
 const adminApiClient = createApiClient({
   baseUrl: env.apiRootUrl,
   tokenProvider: () => loadAuthSession()?.token,
@@ -54,6 +62,32 @@ export async function getAdminUsers({
 
   const response = await adminApiClient.get<PagedApiResponse<AdminUser>>(
     `/admin/users?${searchParams}`,
+  )
+
+  return toPageResult(response)
+}
+
+export async function getAdminUserLookup({
+  page,
+  pageSize,
+  search,
+}: {
+  page: number
+  pageSize: number
+  search: string
+}) {
+  const searchParams = new URLSearchParams({
+    page: page.toString(),
+    pageSize: pageSize.toString(),
+  })
+
+  const trimmedSearch = search.trim()
+  if (trimmedSearch.length > 0) {
+    searchParams.set('search', trimmedSearch)
+  }
+
+  const response = await adminApiClient.get<PagedApiResponse<AdminUserLookup>>(
+    `/admin/users/lookup?${searchParams}`,
   )
 
   return toPageResult(response)

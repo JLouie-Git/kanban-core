@@ -507,6 +507,33 @@ namespace KanbanCore.Tests.Infrastructure
         }
 
         [Fact]
+        public async Task GetProjectLookupAsync_ShouldReturnActiveProjectsMatchingSearch()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            var activeProject = new Project("Launch Roadmap", "Description", _ownerId);
+            var inactiveProject = new Project("Launch Archive", "Description", _ownerId);
+            inactiveProject.Deactivate();
+            var otherProject = new Project("Billing", "Description", _ownerId);
+
+            ctx.Projects.AddRange(activeProject, inactiveProject, otherProject);
+            await ctx.SaveChangesAsync();
+
+            var repo = new ProjectRepository(ctx, _appDbContext);
+
+            var result = await repo.GetProjectLookupAsync("launch", 1, 10, CancellationToken.None);
+
+            result.Items.Should().ContainSingle();
+            result.Items.Single().Should().BeEquivalentTo(new
+            {
+                Id = activeProject.Id,
+                Name = "Launch Roadmap"
+            });
+            result.TotalCount.Should().Be(1);
+        }
+
+        [Fact]
         public async Task SaveChangesAsync_ThrowsConcurrencyExeption()
         {
             var options = new DbContextOptionsBuilder<KanbanDbContext>()

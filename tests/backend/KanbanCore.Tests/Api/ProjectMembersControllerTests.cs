@@ -84,7 +84,7 @@ namespace KanbanCore.Tests.Api
             var response = new PagedResponse<AvailableUserDto>(
                 new List<AvailableUserDto>
                 {
-                    new("available-user", "Available User", "available", "available@test.com")
+                    new("available-user", "Available User", "available@test.com")
                 },
                 1,
                 10,

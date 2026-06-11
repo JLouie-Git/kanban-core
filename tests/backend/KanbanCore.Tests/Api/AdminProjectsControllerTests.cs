@@ -1,8 +1,10 @@
 using FluentAssertions;
 using KanbanCore.Api.Controllers;
 using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Admin.Projects.GetAll;
 using KanbanCore.Application.Features.Admin.Projects.GetDetails;
+using KanbanCore.Application.Features.Admin.Projects.Lookup;
 using KanbanCore.Application.Features.Admin.Projects.Reactivate;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
@@ -93,6 +95,40 @@ namespace KanbanCore.Tests.Api
             var controller = new AdminProjectsController();
 
             var result = await controller.GetProjectDetails(projectId, handler, CancellationToken.None);
+
+            result.Result.Should().BeOfType<OkObjectResult>()
+                .Which.Value.Should().Be(response);
+        }
+
+        [Fact]
+        public async Task Lookup_ShouldReturnOk_WhenHandlerSucceeds()
+        {
+            var currentUser = new Mock<ICurrentUser>();
+            var userService = new Mock<IUserService>();
+            var projectRepository = new Mock<IProjectRepository>();
+            var request = new GetProjectLookupRequest("project", 1, 10);
+            var response = new PagedResponse<ProjectLookupDto>(
+                new List<ProjectLookupDto>
+                {
+                    new(Guid.NewGuid(), "Project")
+                },
+                request.Page,
+                request.PageSize,
+                1,
+                1);
+
+            currentUser.Setup(x => x.UserId).Returns(AdminUserId);
+            userService.Setup(x => x.IsActiveUserAsync(AdminUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
+            userService.Setup(x => x.IsAdminAsync(AdminUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
+            projectRepository.Setup(x => x.GetProjectLookupAsync(request.Search, request.Page, request.PageSize, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(response);
+
+            var handler = new GetProjectLookupHandler(currentUser.Object, userService.Object, projectRepository.Object);
+            var controller = new AdminProjectsController();
+
+            var result = await controller.Lookup(request, handler, CancellationToken.None);
 
             result.Result.Should().BeOfType<OkObjectResult>()
                 .Which.Value.Should().Be(response);

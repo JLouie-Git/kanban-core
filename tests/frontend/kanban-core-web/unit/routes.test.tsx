@@ -207,20 +207,40 @@ function availableProjectUsersResponse(overrides: Record<string, unknown> = {}) 
   return jsonResponse({
     items: [
       {
-        userId: 'grace-user',
+        id: 'grace-user',
         displayName: 'Grace Hopper',
-        userName: 'grace',
         email: 'grace@example.com',
       },
       {
-        userId: 'alan-user',
+        id: 'alan-user',
         displayName: 'Alan Turing',
-        userName: 'alan',
         email: 'alan@example.com',
       },
     ],
     page: 1,
     pageSize: 8,
+    totalCount: 2,
+    totalPages: 1,
+    ...overrides,
+  })
+}
+
+function ownershipCandidatesResponse(overrides: Record<string, unknown> = {}) {
+  return jsonResponse({
+    items: [
+      {
+        id: 'grace-user',
+        displayName: 'Grace Hopper',
+        email: 'grace@example.com',
+      },
+      {
+        id: 'alan-user',
+        displayName: 'Alan Turing',
+        email: 'alan@example.com',
+      },
+    ],
+    page: 1,
+    pageSize: 5,
     totalCount: 2,
     totalPages: 1,
     ...overrides,
@@ -265,6 +285,28 @@ function adminUsersResponse(overrides: Record<string, unknown> = {}) {
     ],
     page: 1,
     pageSize: 20,
+    totalCount: 2,
+    totalPages: 1,
+    ...overrides,
+  })
+}
+
+function adminUserLookupResponse(overrides: Record<string, unknown> = {}) {
+  return jsonResponse({
+    items: [
+      {
+        id: 'ada-user',
+        email: 'ada@example.com',
+        displayName: 'Ada Lovelace',
+      },
+      {
+        id: 'alan-user',
+        email: 'alan@example.com',
+        displayName: 'Alan Turing',
+      },
+    ],
+    page: 1,
+    pageSize: 10,
     totalCount: 2,
     totalPages: 1,
     ...overrides,
@@ -1269,18 +1311,13 @@ describe('KanbanCore routing', () => {
           },
         ],
       }))
-      .mockResolvedValueOnce(projectMembersResponse({
+      .mockResolvedValueOnce(adminUserLookupResponse({
         pageSize: 10,
         items: [
           {
-            userId: 'former-member',
+            id: 'former-member',
             email: 'former@example.com',
-            userName: 'former-member',
             displayName: 'Former Member',
-            projectRole: 'Member',
-            joinedAt: '2026-04-03T00:00:00Z',
-            leftAt: null,
-            isActive: true,
           },
         ],
       }))
@@ -1375,7 +1412,7 @@ describe('KanbanCore routing', () => {
     const ownershipModal = await screen.findByRole('dialog', { name: /^transfer ownership$/i })
     expect(within(ownershipModal).getByLabelText(/find active users/i)).toBeInTheDocument()
     expect(fetcher).not.toHaveBeenCalledWith(
-      'https://localhost:7195/admin/users?page=1&pageSize=10&status=active',
+      'https://localhost:7195/admin/users/lookup?page=1&pageSize=10',
       expect.objectContaining({ method: 'GET' }),
     )
 
@@ -1387,7 +1424,7 @@ describe('KanbanCore routing', () => {
     })
     await waitFor(() => {
       expect(fetcher).toHaveBeenCalledWith(
-        'https://localhost:7195/admin/users?page=1&pageSize=10&status=active&search=former',
+        'https://localhost:7195/admin/users/lookup?page=1&pageSize=10&search=former',
         expect.objectContaining({ method: 'GET' }),
       )
     })
@@ -1419,17 +1456,17 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(jsonResponse(adminProjectsResponseProject()))
       .mockResolvedValueOnce(projectMembersResponse())
-      .mockResolvedValueOnce(projectMembersResponse({
+      .mockResolvedValueOnce(adminUserLookupResponse({
         pageSize: 10,
-        items: [],
-        totalCount: 0,
-        totalPages: 0,
-      }))
-      .mockResolvedValueOnce(projectMembersResponse({
-        pageSize: 10,
-        items: [],
-        totalCount: 0,
-        totalPages: 0,
+        items: [
+          {
+            id: 'owner-user',
+            email: 'ada@example.com',
+            displayName: 'Ada Owner',
+          },
+        ],
+        totalCount: 1,
+        totalPages: 1,
       }))
     vi.stubGlobal('fetch', fetcher)
 
@@ -1462,27 +1499,16 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(jsonResponse(adminProjectsResponseProject()))
       .mockResolvedValueOnce(projectMembersResponse())
-      .mockResolvedValueOnce(adminUsersResponse({
+      .mockResolvedValueOnce(adminUserLookupResponse({
         page: 1,
         pageSize: 10,
         totalCount: 1,
         totalPages: 1,
         items: [
           {
-            userId: 'former-member',
+            id: 'former-member',
             email: 'former@example.com',
-            userName: 'former-member',
             displayName: 'Former Member',
-            createdAt: '2026-01-02T00:00:00Z',
-            updatedAt: '2026-05-02T00:00:00Z',
-            deactivatedAt: null,
-            isActive: true,
-            ownedProjectCount: 0,
-            activeOwnedProjectCount: 0,
-            inactiveOwnedProjectCount: 0,
-            activeMembershipCount: 1,
-            inactiveMembershipCount: 0,
-            deactivatedProjectsCount: 0,
           },
         ],
       }))
@@ -1518,7 +1544,7 @@ describe('KanbanCore routing', () => {
     expect(within(ownershipModal).queryByRole('navigation', { name: /ownership candidate pagination/i }))
       .not.toBeInTheDocument()
     expect(fetcher).not.toHaveBeenCalledWith(
-      'https://localhost:7195/admin/users?page=1&pageSize=10&status=active',
+      'https://localhost:7195/admin/users/lookup?page=1&pageSize=10',
       expect.objectContaining({ method: 'GET' }),
     )
   })
@@ -1539,27 +1565,16 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(jsonResponse(adminProjectsResponseProject()))
       .mockResolvedValueOnce(projectMembersResponse())
-      .mockResolvedValueOnce(adminUsersResponse({
+      .mockResolvedValueOnce(adminUserLookupResponse({
         page: 1,
         pageSize: 10,
         totalCount: 2,
         totalPages: 2,
         items: [
           {
-            userId: 'former-member',
+            id: 'former-member',
             email: 'former@example.com',
-            userName: 'former-member',
             displayName: 'Former Member',
-            createdAt: '2026-01-02T00:00:00Z',
-            updatedAt: '2026-05-02T00:00:00Z',
-            deactivatedAt: null,
-            isActive: true,
-            ownedProjectCount: 1,
-            activeOwnedProjectCount: 1,
-            inactiveOwnedProjectCount: 0,
-            activeMembershipCount: 1,
-            inactiveMembershipCount: 0,
-            deactivatedProjectsCount: 0,
           },
         ],
       }))
@@ -1583,7 +1598,7 @@ describe('KanbanCore routing', () => {
 
     await waitFor(() => {
       expect(fetcher).toHaveBeenCalledWith(
-        'https://localhost:7195/admin/users?page=2&pageSize=10&status=active&search=member',
+        'https://localhost:7195/admin/users/lookup?page=2&pageSize=10&search=member',
         expect.objectContaining({ method: 'GET' }),
       )
     })
@@ -1591,27 +1606,16 @@ describe('KanbanCore routing', () => {
     expect(within(ownershipModal).queryByText(/finding active users/i)).not.toBeInTheDocument()
 
     await act(async () => {
-      resolveNextCandidates(adminUsersResponse({
+      resolveNextCandidates(adminUserLookupResponse({
         page: 2,
         pageSize: 10,
         totalCount: 2,
         totalPages: 2,
         items: [
           {
-            userId: 'alan-user',
+            id: 'alan-user',
             email: 'alan@example.com',
-            userName: 'alan',
             displayName: 'Alan Turing',
-            createdAt: '2026-01-03T00:00:00Z',
-            updatedAt: '2026-05-03T00:00:00Z',
-            deactivatedAt: null,
-            isActive: true,
-            ownedProjectCount: 0,
-            activeOwnedProjectCount: 0,
-            inactiveOwnedProjectCount: 0,
-            activeMembershipCount: 1,
-            inactiveMembershipCount: 0,
-            deactivatedProjectsCount: 0,
           },
         ],
       }))
@@ -3977,27 +3981,12 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
       .mockResolvedValueOnce(projectMembersResponse())
-      .mockResolvedValueOnce(projectMembersResponse({
+      .mockResolvedValueOnce(ownershipCandidatesResponse({
         items: [
           {
-            userId: 'owner-user',
-            displayName: 'Ada Owner',
-            userName: 'ada-owner',
-            email: 'ada@example.com',
-            projectRole: 'Owner',
-            joinedAt: '2026-04-01T00:00:00Z',
-            leftAt: null,
-            isActive: true,
-          },
-          {
-            userId: 'grace-user',
+            id: 'grace-user',
             displayName: 'Grace Hopper',
-            userName: 'grace',
             email: 'grace@example.com',
-            projectRole: 'Member',
-            joinedAt: '2026-04-03T00:00:00Z',
-            leftAt: null,
-            isActive: true,
           },
         ],
       }))
@@ -4092,27 +4081,12 @@ describe('KanbanCore routing', () => {
           },
         ],
       }))
-      .mockResolvedValueOnce(projectMembersResponse({
+      .mockResolvedValueOnce(ownershipCandidatesResponse({
         items: [
           {
-            userId: 'owner-user',
-            displayName: 'Ada Owner',
-            userName: 'ada-owner',
-            email: 'ada@example.com',
-            projectRole: 'Owner',
-            joinedAt: '2026-04-01T00:00:00Z',
-            leftAt: null,
-            isActive: true,
-          },
-          {
-            userId: 'grace-user',
+            id: 'grace-user',
             displayName: 'Grace Hopper',
-            userName: 'grace',
             email: 'grace@example.com',
-            projectRole: 'Member',
-            joinedAt: '2026-04-03T00:00:00Z',
-            leftAt: '2026-05-12T00:00:00Z',
-            isActive: false,
           },
         ],
       }))
@@ -4134,11 +4108,17 @@ describe('KanbanCore routing', () => {
     renderRoute(`/projects/${projectId}`)
 
     expect(await screen.findByRole('button', { name: /reactivate project/i })).toBeInTheDocument()
+    await waitFor(() => {
+      expect(fetcher).toHaveBeenCalledWith(
+        `https://localhost:7195/api/projects/${projectId}/members?page=1&pageSize=20&status=all`,
+        expect.objectContaining({ method: 'GET' }),
+      )
+    })
     fireEvent.click(screen.getByRole('button', { name: /transfer ownership/i }))
 
     const dialog = await screen.findByRole('dialog', { name: /transfer ownership/i })
     expect(within(dialog).getByText(/grace hopper/i)).toBeInTheDocument()
-    expect(within(dialog).getByText(/^inactive$/i)).toBeInTheDocument()
+    expect(within(dialog).queryByText(/^inactive$/i)).not.toBeInTheDocument()
     fireEvent.click(within(dialog).getByRole('button', { name: /transfer ownership to grace hopper/i }))
 
     const confirmation = screen.getByRole('alertdialog', { name: /transfer ownership/i })
@@ -4175,17 +4155,12 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
       .mockResolvedValueOnce(projectMembersResponse())
-      .mockResolvedValueOnce(projectMembersResponse({
+      .mockResolvedValueOnce(ownershipCandidatesResponse({
         items: [
           {
-            userId: 'grace-user',
+            id: 'grace-user',
             displayName: 'Grace Hopper',
-            userName: 'grace',
             email: 'grace@example.com',
-            projectRole: 'Member',
-            joinedAt: '2026-04-03T00:00:00Z',
-            leftAt: null,
-            isActive: true,
           },
         ],
         page: 1,
@@ -4193,17 +4168,12 @@ describe('KanbanCore routing', () => {
         totalCount: 6,
         totalPages: 2,
       }))
-      .mockResolvedValueOnce(projectMembersResponse({
+      .mockResolvedValueOnce(ownershipCandidatesResponse({
         items: [
           {
-            userId: 'alan-user',
+            id: 'alan-user',
             displayName: 'Alan Turing',
-            userName: 'alan',
             email: 'alan@example.com',
-            projectRole: 'Member',
-            joinedAt: '2026-04-04T00:00:00Z',
-            leftAt: null,
-            isActive: true,
           },
         ],
         page: 2,
@@ -4248,17 +4218,12 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
       .mockResolvedValueOnce(projectMembersResponse())
-      .mockResolvedValueOnce(projectMembersResponse({
+      .mockResolvedValueOnce(ownershipCandidatesResponse({
         items: [
           {
-            userId: 'grace-user',
+            id: 'grace-user',
             displayName: 'Grace Hopper',
-            userName: 'grace',
             email: 'grace@example.com',
-            projectRole: 'Member',
-            joinedAt: '2026-04-03T00:00:00Z',
-            leftAt: null,
-            isActive: true,
           },
         ],
         page: 1,
@@ -4266,17 +4231,12 @@ describe('KanbanCore routing', () => {
         totalCount: 6,
         totalPages: 2,
       }))
-      .mockResolvedValueOnce(projectMembersResponse({
+      .mockResolvedValueOnce(ownershipCandidatesResponse({
         items: [
           {
-            userId: 'alan-user',
+            id: 'alan-user',
             displayName: 'Alan Turing',
-            userName: 'alan',
             email: 'alan@example.com',
-            projectRole: 'Member',
-            joinedAt: '2026-04-04T00:00:00Z',
-            leftAt: null,
-            isActive: true,
           },
         ],
         page: 1,
@@ -4288,6 +4248,12 @@ describe('KanbanCore routing', () => {
 
     renderRoute(`/projects/${projectId}`)
 
+    await waitFor(() => {
+      expect(fetcher).toHaveBeenCalledWith(
+        `https://localhost:7195/api/projects/${projectId}/members?page=1&pageSize=20&status=all`,
+        expect.objectContaining({ method: 'GET' }),
+      )
+    })
     fireEvent.click(await screen.findByRole('button', { name: /transfer ownership/i }))
 
     const dialog = await screen.findByRole('dialog', { name: /transfer ownership/i })
@@ -4321,17 +4287,12 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
       .mockResolvedValueOnce(projectMembersResponse())
-      .mockResolvedValueOnce(projectMembersResponse({
+      .mockResolvedValueOnce(ownershipCandidatesResponse({
         items: [
           {
-            userId: 'grace-user',
+            id: 'grace-user',
             displayName: 'Grace Hopper',
-            userName: 'grace',
             email: 'grace@example.com',
-            projectRole: 'Member',
-            joinedAt: '2026-04-03T00:00:00Z',
-            leftAt: null,
-            isActive: true,
           },
         ],
         page: 1,
@@ -4367,17 +4328,12 @@ describe('KanbanCore routing', () => {
     expect(within(dialog).queryByText(/finding active users/i)).not.toBeInTheDocument()
 
     await act(async () => {
-      resolveNextCandidates(projectMembersResponse({
+      resolveNextCandidates(ownershipCandidatesResponse({
         items: [
           {
-            userId: 'alan-user',
+            id: 'alan-user',
             displayName: 'Alan Turing',
-            userName: 'alan',
             email: 'alan@example.com',
-            projectRole: 'Member',
-            joinedAt: '2026-04-04T00:00:00Z',
-            leftAt: null,
-            isActive: true,
           },
         ],
         page: 2,
@@ -4403,7 +4359,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
       .mockResolvedValueOnce(projectMembersResponse())
-      .mockResolvedValueOnce(projectMembersResponse({
+      .mockResolvedValueOnce(ownershipCandidatesResponse({
         items: [],
         page: 1,
         pageSize: 5,
@@ -4414,6 +4370,12 @@ describe('KanbanCore routing', () => {
 
     renderRoute(`/projects/${projectId}`)
 
+    await waitFor(() => {
+      expect(fetcher).toHaveBeenCalledWith(
+        `https://localhost:7195/api/projects/${projectId}/members?page=1&pageSize=20&status=all`,
+        expect.objectContaining({ method: 'GET' }),
+      )
+    })
     fireEvent.click(await screen.findByRole('button', { name: /transfer ownership/i }))
 
     const dialog = await screen.findByRole('dialog', { name: /transfer ownership/i })

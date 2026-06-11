@@ -306,6 +306,8 @@ Main workflow routes:
 - `api/projects`
 - `api/projects/{projectId}/boards`
 - `api/projects/{projectId}/members`
+- `api/projects/{projectId}/members/available-users` returns active user selection results with `id`, `displayName`, and `email`.
+- `api/projects/{projectId}/transfer-owner/candidates` returns owner-transfer selection results with `id`, `displayName`, and `email`.
 - `api/boards/{boardId}/columns`
 - `api/boards/{boardId}/statuses`
 - `api/boards/{boardId}/tasks`
@@ -313,7 +315,9 @@ Main workflow routes:
 Admin routes:
 
 - `admin/users`
+- `admin/users/lookup` returns active user selection results with `id`, `displayName`, and `email`.
 - `admin/projects`
+- `admin/projects/lookup` returns active project selection results with `id` and `name`.
 
 Profile and auth routes:
 

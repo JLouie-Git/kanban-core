@@ -1,9 +1,8 @@
 ﻿namespace KanbanCore.Application.Features.ProjectMembers.GetAvailableUsers
 {
     public sealed record AvailableUserDto(
-        string UserId,
+        string Id,
         string? DisplayName,
-        string UserName,
         string Email
     );
 }

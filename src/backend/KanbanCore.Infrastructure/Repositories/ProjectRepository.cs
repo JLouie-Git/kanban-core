@@ -1,6 +1,7 @@
 ﻿using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Admin.Projects.GetAll;
+using KanbanCore.Application.Features.Admin.Projects.Lookup;
 using KanbanCore.Application.Features.Admin.Users.Deactivate;
 using KanbanCore.Application.Features.Projects.GetMine;
 using KanbanCore.Application.Persistence;
@@ -277,6 +278,44 @@ namespace KanbanCore.Infrastructure.Repositories
                 TotalCount: totalCount,
                 TotalPages: totalPages
             );
+        }
+
+        public async Task<PagedResponse<ProjectLookupDto>> GetProjectLookupAsync(
+            string? search,
+            int page,
+            int pageSize,
+            CancellationToken ct)
+        {
+            var projectsQuery = _kanbanDbContext.Projects
+                .AsNoTracking()
+                .Where(p => p.IsActive);
+
+            var trimmedSearch = search?.Trim();
+            if (!string.IsNullOrWhiteSpace(trimmedSearch))
+            {
+                var normalizedSearch = NameNormalizer.Normalize(trimmedSearch);
+                projectsQuery = projectsQuery.Where(p => p.NormalizedName.Contains(normalizedSearch));
+            }
+
+            var totalCount = await projectsQuery.CountAsync(ct);
+            var totalPages = (int)Math.Ceiling((double)totalCount / pageSize);
+
+            var items = await projectsQuery
+                .OrderBy(p => p.Name)
+                .ThenBy(p => p.Id)
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
+                .Select(p => new ProjectLookupDto(
+                    p.Id,
+                    p.Name))
+                .ToListAsync(ct);
+
+            return new PagedResponse<ProjectLookupDto>(
+                items,
+                page,
+                pageSize,
+                totalCount,
+                totalPages);
         }
 
         public async Task<ProjectDetailsDto?> GetProjectDetailsAsAdminAsync(Guid projectId, CancellationToken ct)

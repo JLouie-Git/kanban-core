@@ -28,6 +28,13 @@ export type AdminProjectStatusFilter = 'all' | 'active' | 'inactive'
 export type AdminProjectsPageResult = PageResult<AdminProject>
 export type AdminProjectMembersPageResult = PageResult<ProjectMember>
 
+export type AdminProjectLookup = {
+  id: string
+  name: string
+}
+
+export type AdminProjectLookupPageResult = PageResult<AdminProjectLookup>
+
 const adminApiClient = createApiClient({
   baseUrl: env.apiRootUrl,
   tokenProvider: () => loadAuthSession()?.token,
@@ -65,6 +72,32 @@ export async function getAdminProjects({
 
   const response = await adminApiClient.get<PagedApiResponse<AdminProject>>(
     `/admin/projects?${searchParams}`,
+  )
+
+  return toPageResult(response)
+}
+
+export async function getAdminProjectLookup({
+  page,
+  pageSize,
+  search,
+}: {
+  page: number
+  pageSize: number
+  search: string
+}) {
+  const searchParams = new URLSearchParams({
+    page: page.toString(),
+    pageSize: pageSize.toString(),
+  })
+  const trimmedSearch = search.trim()
+
+  if (trimmedSearch) {
+    searchParams.set('search', trimmedSearch)
+  }
+
+  const response = await adminApiClient.get<PagedApiResponse<AdminProjectLookup>>(
+    `/admin/projects/lookup?${searchParams}`,
   )
 
   return toPageResult(response)

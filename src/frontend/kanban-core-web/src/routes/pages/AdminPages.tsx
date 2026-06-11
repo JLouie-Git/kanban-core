@@ -13,9 +13,12 @@ import {
 import {
   deactivateAdminUser,
   getAdminUser,
+  getAdminUserLookup,
   getAdminUsers,
   reactivateAdminUser,
   type AdminUser,
+  type AdminUserLookup,
+  type AdminUserLookupPageResult,
   type AdminUsersPageResult,
   type AdminUserStatusFilter,
 } from '../../admin/adminUsersApi'
@@ -220,6 +223,14 @@ function getUserInitials(user: AdminUser) {
     .map(word => word[0])
     .join('')
     .toUpperCase()
+}
+
+function getLookupUserLabel(user: AdminUserLookup) {
+  return (
+    user.displayName?.trim() ||
+    user.email?.trim() ||
+    user.id
+  )
 }
 
 function getUserEmailPreview(email: string) {
@@ -1643,11 +1654,10 @@ export function AdminProjectDetailsPage() {
   ), [adminProjectId, debouncedMemberSearch, memberPageNumber, memberPageSize, memberStatusFilter])
 
   const loadOwnerCandidates = useCallback(() => (
-    getAdminUsers({
+    getAdminUserLookup({
       page: ownerCandidatePageNumber,
       pageSize: ADMIN_OWNER_CANDIDATES_PAGE_SIZE,
       search: debouncedOwnerCandidateSearch,
-      status: 'active',
     })
   ), [debouncedOwnerCandidateSearch, ownerCandidatePageNumber])
 
@@ -1678,7 +1688,7 @@ export function AdminProjectDetailsPage() {
     error: ownerCandidatesError,
     isLoading: isLoadingOwnerCandidates,
     reload: reloadOwnerCandidates,
-  } = useRequestQuery<AdminUsersPageResult>({
+  } = useRequestQuery<AdminUserLookupPageResult>({
     enabled: isOwnerTransferModalOpen && canSearchOwnerCandidates,
     clearDataOnLoad: false,
     getErrorMessage: toReadableAdminUsersError,
@@ -1727,7 +1737,7 @@ export function AdminProjectDetailsPage() {
   const showInitialMembersLoading = Boolean(isLoadingMembers && !membersPage)
   const ownerLabel = project ? getOwnerLabel(project) : ''
   const effectiveOwnerCandidatesPage = hasValidOwnerCandidateSearch ? ownerCandidatesPage : null
-  const ownerCandidates = effectiveOwnerCandidatesPage?.items.filter(user => user.userId !== project?.ownerId) ?? []
+  const ownerCandidates = effectiveOwnerCandidatesPage?.items.filter(user => user.id !== project?.ownerId) ?? []
   const hasOwnerCandidates = ownerCandidates.length > 0
   const showInitialOwnerCandidatesLoading = Boolean(
     hasValidOwnerCandidateSearch &&
@@ -2097,15 +2107,14 @@ export function AdminProjectDetailsPage() {
             {!ownerCandidatesError && hasOwnerCandidates ? (
               <ul className="available-user-list owner-candidate-list" aria-label="Ownership candidates">
                 {ownerCandidates.map((user) => {
-                  const userLabel = getUserLabel(user)
+                  const userLabel = getLookupUserLabel(user)
 
                   return (
-                    <li key={user.userId} className="available-user-list-item">
+                    <li key={user.id} className="available-user-list-item">
                       <div className="available-user-option">
                         <span>
                           <strong>{userLabel}</strong>
-                          <span>{user.email?.trim() || user.userName?.trim() || user.userId}</span>
-                          <span>{formatCountLabel(user.activeOwnedProjectCount, 'owned project')}</span>
+                          <span>{user.email?.trim() || user.id}</span>
                         </span>
                         <button
                           type="button"
@@ -2114,7 +2123,7 @@ export function AdminProjectDetailsPage() {
                           title="Transfer ownership"
                           onClick={() => {
                             setOwnershipError('')
-                            setPendingOwner({ userId: user.userId, label: userLabel })
+                            setPendingOwner({ userId: user.id, label: userLabel })
                           }}
                         >
                           <TransferOwnershipIcon />

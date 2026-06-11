@@ -97,7 +97,7 @@ namespace KanbanCore.Api.Controllers
         }
 
         [HttpGet("{projectId:guid}/transfer-owner/candidates")]
-        public async Task<ActionResult<PagedResponse<KanbanCore.Application.Features.ProjectMembers.GetMembers.ProjectMemberDto>>> GetTransferOwnerCandidates(
+        public async Task<ActionResult<PagedResponse<KanbanCore.Application.Features.ProjectMembers.GetAvailableUsers.AvailableUserDto>>> GetTransferOwnerCandidates(
             [FromRoute] Guid projectId,
             [FromServices] GetProjectOwnerTransferCandidatesHandler handler,
             [FromQuery] GetProjectOwnerTransferCandidatesRequest request,

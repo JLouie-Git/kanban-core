@@ -2,6 +2,7 @@ using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Admin.Users.Deactivate;
 using KanbanCore.Application.Features.Admin.Users.GetAll;
 using KanbanCore.Application.Features.Admin.Users.GetDetails;
+using KanbanCore.Application.Features.Admin.Users.Lookup;
 using KanbanCore.Application.Features.Admin.Users.Reactivate;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -17,6 +18,16 @@ namespace KanbanCore.Api.Controllers
         public async Task<ActionResult<PagedResponse<UserDetailsDto>>> GetAll(
             [FromQuery] GetAllUsersRequest request,
             [FromServices] GetAllUsersHandler handler,
+            CancellationToken ct)
+        {
+            var result = await handler.HandleAsync(request, ct);
+            return Ok(result);
+        }
+
+        [HttpGet("lookup")]
+        public async Task<ActionResult<PagedResponse<UserLookupDto>>> Lookup(
+            [FromQuery] GetUserLookupRequest request,
+            [FromServices] GetUserLookupHandler handler,
             CancellationToken ct)
         {
             var result = await handler.HandleAsync(request, ct);
