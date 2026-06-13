@@ -232,9 +232,8 @@ function getMemberEmailPreview(email: string) {
 function getAvailableUserLabel(user: AvailableProjectUser) {
   return (
     user.displayName?.trim() ||
-    user.userName.trim() ||
     user.email.trim() ||
-    user.userId
+    user.id
   )
 }
 
@@ -557,7 +556,7 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
     setUpdatingUserId('bulk-add')
 
     try {
-      const stagedUserIds = stagedAvailableUsers.map(user => user.userId)
+      const stagedUserIds = stagedAvailableUsers.map(user => user.id)
       const response = await addProjectMembersBulk(projectId, stagedUserIds)
       const addedResults = response.results.filter(result => result.status === 'Added')
       const blockedResults = response.results.filter(result => result.status !== 'Added')
@@ -565,7 +564,7 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
       setBulkAddResults(blockedResults)
       setStagedAvailableUsers(currentUsers => (
         blockedResults.length > 0
-          ? currentUsers.filter(user => blockedResults.some(result => result.userId === user.userId))
+          ? currentUsers.filter(user => blockedResults.some(result => result.userId === user.id))
           : []
       ))
 
@@ -641,16 +640,16 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
 
     setActionError('')
     setActionStatus('')
-    setUpdatingUserId(user.userId)
+    setUpdatingUserId(user.id)
 
     try {
-      await reactivateProjectMember(projectId, user.userId)
+      await reactivateProjectMember(projectId, user.id)
       setActionStatus(`${getAvailableUserLabel(user)} reactivated.`)
       setBulkAddResults(currentResults => (
-        currentResults.filter(result => result.userId !== user.userId)
+        currentResults.filter(result => result.userId !== user.id)
       ))
       setStagedAvailableUsers(currentUsers => (
-        currentUsers.filter(currentUser => currentUser.userId !== user.userId)
+        currentUsers.filter(currentUser => currentUser.id !== user.id)
       ))
       await loadMembersPage()
       await loadAvailableUsersPage()
@@ -1374,14 +1373,14 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
               <>
                 <ul className="available-user-list" aria-label="Available users">
                   {availableUsers.map(user => {
-                    const isStaged = stagedAvailableUsers.some(stagedUser => stagedUser.userId === user.userId)
+                    const isStaged = stagedAvailableUsers.some(stagedUser => stagedUser.id === user.id)
 
                     return (
-                      <li key={user.userId} className="available-user-list-item">
+                      <li key={user.id} className="available-user-list-item">
                         <div className="available-user-option">
                           <span>
                             <strong>{getAvailableUserLabel(user)}</strong>
-                            <span>{user.email || user.userName}</span>
+                            <span>{user.email || user.id}</span>
                           </span>
                           <button
                             type="button"
@@ -1394,7 +1393,7 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
                               setActionStatus('')
                               setBulkAddResults([])
                               setStagedAvailableUsers(currentUsers => (
-                                currentUsers.some(currentUser => currentUser.userId === user.userId)
+                                currentUsers.some(currentUser => currentUser.id === user.id)
                                   ? currentUsers
                                   : [...currentUsers, user]
                               ))
@@ -1420,11 +1419,11 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
                 </div>
                 <ul className="member-staged-list" aria-label="Pending members to add">
                   {stagedAvailableUsers.map(user => {
-                    const addResult = bulkAddResults.find(result => result.userId === user.userId)
+                    const addResult = bulkAddResults.find(result => result.userId === user.id)
 
                     return (
                       <li
-                        key={user.userId}
+                        key={user.id}
                         className={addResult ? 'member-staged-list-item has-member-staged-error' : 'member-staged-list-item'}
                       >
                         <span>
@@ -1435,7 +1434,7 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
                             </span>
                           ) : null}
                           <strong>{getAvailableUserLabel(user)}</strong>
-                          <span>{user.email || user.userName}</span>
+                          <span>{user.email || user.id}</span>
                         </span>
                         <div className="member-staged-actions">
                           {addResult?.status === 'ReactivateRequired' ? (
@@ -1445,7 +1444,7 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
                               disabled={Boolean(updatingUserId)}
                               onClick={() => void handleReactivatePendingMember(user)}
                             >
-                              {updatingUserId === user.userId ? 'Reactivating...' : 'Reactivate'}
+                              {updatingUserId === user.id ? 'Reactivating...' : 'Reactivate'}
                             </button>
                           ) : null}
                           <button
@@ -1457,10 +1456,10 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
                             onClick={() => {
                               setActionError('')
                               setBulkAddResults(currentResults => (
-                                currentResults.filter(result => result.userId !== user.userId)
+                                currentResults.filter(result => result.userId !== user.id)
                               ))
                               setStagedAvailableUsers(currentUsers => (
-                                currentUsers.filter(currentUser => currentUser.userId !== user.userId)
+                                currentUsers.filter(currentUser => currentUser.id !== user.id)
                               ))
                             }}
                           >

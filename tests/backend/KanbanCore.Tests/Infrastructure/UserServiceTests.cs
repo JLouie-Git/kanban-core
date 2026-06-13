@@ -197,6 +197,35 @@ namespace KanbanCore.Tests.Infrastructure
         }
 
         [Fact]
+        public async Task GetUserLookupAsync_ShouldReturnActiveUsersMatchingSearch()
+        {
+            var appOptions = NewAppOptions();
+            var kanbanOptions = NewKanbanOptions();
+
+            await using var appDb = new AppDbContext(appOptions);
+            await using var kanbanDb = new KanbanDbContext(kanbanOptions);
+
+            appDb.Users.AddRange(
+                CreateUser("active-target", "target@test.com", "target", "Target User"),
+                CreateUser("inactive-target", "inactive-target@test.com", "inactive-target", "Inactive Target", isActive: false),
+                CreateUser("other-user", "other@test.com", "other", "Other User"));
+            await appDb.SaveChangesAsync();
+
+            var service = new UserService(kanbanDb, appDb);
+
+            var result = await service.GetUserLookupAsync("target", 1, 10, CancellationToken.None);
+
+            result.Items.Should().ContainSingle();
+            result.Items.Single().Should().BeEquivalentTo(new
+            {
+                Id = "active-target",
+                DisplayName = "Target User",
+                Email = "target@test.com"
+            });
+            result.TotalCount.Should().Be(1);
+        }
+
+        [Fact]
         public async Task CountActiveAdminsAsync_ShouldCountOnlyActiveAdminUsers()
         {
             var appOptions = NewAppOptions();

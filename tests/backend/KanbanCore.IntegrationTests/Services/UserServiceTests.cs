@@ -107,7 +107,7 @@ namespace KanbanCore.IntegrationTests.Services
                     10,
                     CancellationToken.None);
 
-                result.Items.Select(x => x.UserId).Should().BeEquivalentTo(new[] { "eligible-user", "former-member", "admin-user" });
+                result.Items.Select(x => x.Id).Should().BeEquivalentTo(new[] { "eligible-user", "former-member", "admin-user" });
             }
         }
 

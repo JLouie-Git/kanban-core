@@ -143,7 +143,7 @@ namespace KanbanCore.Tests.Application.Projects
         }
 
         [Fact]
-        public async Task HandleAsync_ShouldTransferOwnership_WhenProjectIsInactive()
+        public async Task HandleAsync_ShouldDeactivatePreviousOwner_WhenProjectIsInactive()
         {
             var project = new Project("Project", "Description", OwnerId);
             project.AddMember(TargetUserId);
@@ -164,8 +164,8 @@ namespace KanbanCore.Tests.Application.Projects
 
             project.IsActive.Should().BeFalse();
             project.OwnerUserId.Should().Be(TargetUserId);
-            previousOwner.IsActive.Should().BeTrue();
-            previousOwner.LeftAt.Should().BeNull();
+            previousOwner.IsActive.Should().BeFalse();
+            previousOwner.LeftAt.Should().NotBeNull();
             previousOwner.ProjectRole.Should().Be(ProjectRoles.Member);
             newOwner.IsActive.Should().BeTrue();
             newOwner.LeftAt.Should().BeNull();

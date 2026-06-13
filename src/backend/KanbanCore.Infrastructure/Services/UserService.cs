@@ -3,6 +3,7 @@ using KanbanCore.Application.Common.Constants;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Admin.Users.GetAll;
+using KanbanCore.Application.Features.Admin.Users.Lookup;
 using KanbanCore.Application.Features.ProjectMembers.Common;
 using KanbanCore.Application.Features.ProjectMembers.GetAvailableUsers;
 using KanbanCore.Infrastructure.Identity.Constants;
@@ -94,7 +95,6 @@ namespace KanbanCore.Infrastructure.Services
                 .Select(u => new AvailableUserDto(
                     u.Id,
                     u.DisplayName,
-                    u.UserName!,
                     u.Email!))
                 .ToListAsync(ct);
 
@@ -294,6 +294,56 @@ namespace KanbanCore.Infrastructure.Services
                 throw new NotFoundException("User not found.");
 
             return (await AddUserProjectCountsAsync(new[] { user }, ct)).Single();
+        }
+
+        public async Task<PagedResponse<UserLookupDto>> GetUserLookupAsync(
+            string? search,
+            int page,
+            int pageSize,
+            CancellationToken ct)
+        {
+            search = search?.Trim();
+
+            var query = _appDbContext.Users
+                .AsNoTracking()
+                .Where(u => u.IsActive);
+
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                var terms = search
+                    .Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+                foreach (var term in terms)
+                {
+                    var normalizedTerm = UserSearchNormalizer.Normalize(term);
+
+                    query = query.Where(u =>
+                        (u.NormalizedUserName != null && u.NormalizedUserName.Contains(normalizedTerm)) ||
+                        (u.NormalizedEmail != null && u.NormalizedEmail.Contains(normalizedTerm)) ||
+                        (u.DisplayName != null && u.DisplayName.ToUpper().Contains(normalizedTerm)));
+                }
+            }
+
+            var totalCount = await query.CountAsync(ct);
+            var totalPages = (int)Math.Ceiling((double)totalCount / pageSize);
+
+            var items = await query
+                .OrderBy(u => u.DisplayName ?? u.UserName)
+                .ThenBy(u => u.Id)
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
+                .Select(u => new UserLookupDto(
+                    u.Id,
+                    u.DisplayName,
+                    u.Email))
+                .ToListAsync(ct);
+
+            return new PagedResponse<UserLookupDto>(
+                items,
+                page,
+                pageSize,
+                totalCount,
+                totalPages);
         }
 
         public async Task DeactivateUserAsync(string userId, CancellationToken ct)

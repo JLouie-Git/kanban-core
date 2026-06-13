@@ -18,9 +18,8 @@ export type ProjectMemberStatusFilter = 'all' | 'active' | 'inactive'
 type PagedProjectMembersResponse = PagedApiResponse<ProjectMember>
 
 export type AvailableProjectUser = {
-  userId: string
+  id: string
   displayName: string | null
-  userName: string
   email: string
 }
 
@@ -136,7 +135,7 @@ export async function getProjectOwnerTransferCandidates(
     searchParams.set('search', trimmedSearch)
   }
 
-  const response = await apiClient.get<PagedProjectMembersResponse>(
+  const response = await apiClient.get<PagedAvailableProjectUsersResponse>(
     `/projects/${projectId}/transfer-owner/candidates?${searchParams}`,
   )
 

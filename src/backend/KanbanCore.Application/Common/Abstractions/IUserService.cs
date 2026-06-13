@@ -1,5 +1,6 @@
 ﻿using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Admin.Users.GetAll;
+using KanbanCore.Application.Features.Admin.Users.Lookup;
 using KanbanCore.Application.Features.ProjectMembers.Common;
 using KanbanCore.Application.Features.ProjectMembers.GetAvailableUsers;
 
@@ -29,6 +30,12 @@ namespace KanbanCore.Application.Common.Abstractions
         Task<PagedResponse<UserDetailsDto>> GetAllUsersAsync(
             string? search,
             bool? isActive,
+            int page,
+            int pageSize,
+            CancellationToken ct);
+
+        Task<PagedResponse<UserLookupDto>> GetUserLookupAsync(
+            string? search,
             int page,
             int pageSize,
             CancellationToken ct);

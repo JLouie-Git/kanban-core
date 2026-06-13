@@ -40,7 +40,7 @@ namespace KanbanCore.IntegrationTests.Api
                 $"/api/projects/{project.Id}/members/available-users?search={candidate.Username}&page=1&pageSize=20");
 
             available.Should().NotBeNull();
-            available!.Items.Should().Contain(x => x.UserId == candidate.UserId);
+            available!.Items.Should().Contain(x => x.Id == candidate.UserId);
 
             var add = await client.PostAsJsonAsync(
                 $"/api/projects/{project.Id}/members",

@@ -1,6 +1,7 @@
 using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Admin.Projects.GetAll;
 using KanbanCore.Application.Features.Admin.Projects.GetDetails;
+using KanbanCore.Application.Features.Admin.Projects.Lookup;
 using KanbanCore.Application.Features.Admin.Projects.GetMembers;
 using KanbanCore.Application.Features.Admin.Projects.Reactivate;
 using KanbanCore.Application.Features.Admin.Projects.Transfer;
@@ -19,6 +20,16 @@ namespace KanbanCore.Api.Controllers
         public async Task<ActionResult<PagedResponse<ProjectDetailsDto>>> GetAll(
             [FromQuery] GetAllProjectsRequest request,
             [FromServices] GetAllProjectsHandler handler,
+            CancellationToken ct)
+        {
+            var result = await handler.HandleAsync(request, ct);
+            return Ok(result);
+        }
+
+        [HttpGet("lookup")]
+        public async Task<ActionResult<PagedResponse<ProjectLookupDto>>> Lookup(
+            [FromQuery] GetProjectLookupRequest request,
+            [FromServices] GetProjectLookupHandler handler,
             CancellationToken ct)
         {
             var result = await handler.HandleAsync(request, ct);

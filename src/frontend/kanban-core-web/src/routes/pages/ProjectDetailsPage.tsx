@@ -11,8 +11,8 @@ import {
 } from '../../projects/projectsApi'
 import {
   getProjectOwnerTransferCandidates,
-  type ProjectMember,
-  type ProjectMembersPage,
+  type AvailableProjectUser,
+  type AvailableProjectUsersPage,
 } from '../../projects/projectMembersApi'
 import { ProjectMembersSection, type ProjectMembersSectionHandle } from '../../projects/ProjectMembersSection'
 
@@ -192,12 +192,11 @@ function OwnershipPersonTokenIcon() {
   )
 }
 
-function getMemberTransferLabel(member: ProjectMember) {
+function getMemberTransferLabel(member: AvailableProjectUser) {
   return (
     member.displayName?.trim() ||
-    member.userName.trim() ||
     member.email.trim() ||
-    member.userId
+    member.id
   )
 }
 
@@ -235,8 +234,8 @@ export function ProjectDetailsPage() {
   const [isUpdatingLifecycle, setIsUpdatingLifecycle] = useState(false)
   const [isRefreshingLifecycleConflict, setIsRefreshingLifecycleConflict] = useState(false)
   const [isTransferOwnerModalOpen, setIsTransferOwnerModalOpen] = useState(false)
-  const [ownershipCandidatesPage, setOwnershipCandidatesPage] = useState<ProjectMembersPage | null>(null)
-  const [pendingOwner, setPendingOwner] = useState<ProjectMember | null>(null)
+  const [ownershipCandidatesPage, setOwnershipCandidatesPage] = useState<AvailableProjectUsersPage | null>(null)
+  const [pendingOwner, setPendingOwner] = useState<AvailableProjectUser | null>(null)
   const [ownershipCandidatePageNumber, setOwnershipCandidatePageNumber] = useState(1)
   const [isLoadingOwnershipCandidates, setIsLoadingOwnershipCandidates] = useState(false)
   const [ownershipCandidateSearch, setOwnershipCandidateSearch] = useState('')
@@ -959,19 +958,15 @@ export function ProjectDetailsPage() {
 
                   return (
                     <li
-                      key={member.userId}
+                      key={member.id}
                       className="available-user-list-item"
                     >
                       <div className="available-user-option">
                         <span>
                           <strong>{memberLabel}</strong>
-                          <span>{member.email || member.userName}</span>
+                          <span>{member.email || member.id}</span>
                         </span>
                         <span className="owner-candidate-actions">
-                          <span className={`member-badge member-status-${member.isActive ? 'active' : 'inactive'}`}>
-                            <span aria-hidden="true" />
-                            {member.isActive ? 'Active' : 'Inactive'}
-                          </span>
                           <button
                             type="button"
                             className="add-member-icon-button ownership-transfer-icon-button"
@@ -1049,7 +1044,7 @@ export function ProjectDetailsPage() {
               id="project-owner-transfer-confirmation-message"
               className="ownership-transfer-confirmation-message"
             >
-              Transfer <strong className="ownership-transfer-highlight"><OwnershipProjectTokenIcon />{project?.name ?? 'this project'}</strong> to <strong className="ownership-transfer-highlight"><OwnershipPersonTokenIcon />{getMemberTransferLabel(pendingOwner)}</strong>? Owner-only controls will move to this member. <strong className="ownership-transfer-highlight"><OwnershipPersonTokenIcon />{project ? getOwnerLabel(project) : 'The current owner'}</strong> will remain an active member unless this would exceed the active project limit.
+              Transfer <strong className="ownership-transfer-highlight"><OwnershipProjectTokenIcon />{project?.name ?? 'this project'}</strong> to <strong className="ownership-transfer-highlight"><OwnershipPersonTokenIcon />{getMemberTransferLabel(pendingOwner)}</strong>? Owner-only controls will move to this member. <strong className="ownership-transfer-highlight"><OwnershipPersonTokenIcon />{project ? getOwnerLabel(project) : 'The current owner'}</strong>{project?.isActive === false ? ' will be moved to inactive members because this project is inactive.' : ' will remain an active member unless this would exceed the active project limit.'}
             </p>
             {ownershipError ? (
               <p className="profile-conflict-error" role="alert">
@@ -1071,7 +1066,7 @@ export function ProjectDetailsPage() {
               <button
                 type="button"
                 disabled={isTransferringOwnership}
-                onClick={() => void handleOwnershipTransferConfirm(pendingOwner.userId)}
+                onClick={() => void handleOwnershipTransferConfirm(pendingOwner.id)}
               >
                 {isTransferringOwnership ? 'Transferring...' : 'Transfer'}
               </button>

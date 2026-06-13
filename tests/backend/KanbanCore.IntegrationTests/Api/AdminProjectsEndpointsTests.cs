@@ -70,7 +70,7 @@ namespace KanbanCore.IntegrationTests.Api
             var candidates = await ownerClient.GetFromJsonAsync<PagedResponse<AvailableUserDto>>(
                 $"/api/projects/{userOwnedProject.Id}/members/available-users?page=1&pageSize=20");
             candidates.Should().NotBeNull();
-            candidates!.Items.Should().Contain(x => x.UserId == adminUserId);
+            candidates!.Items.Should().Contain(x => x.Id == adminUserId);
 
             var adminOwnedProject = await PostJsonAsync<CreateProjectResponse>(
                 adminClient,

@@ -37,7 +37,7 @@ namespace KanbanCore.Tests.Application.ProjectMembers
             var projectId = Guid.NewGuid();
             var request = new GetAvailableUsersRequest(projectId, "test", 1, 10);
             var expected = new PagedResponse<AvailableUserDto>(
-                new List<AvailableUserDto> { new("eligible", "Eligible User", "eligible", "eligible@test.com") },
+                new List<AvailableUserDto> { new("eligible", "Eligible User", "eligible@test.com") },
                 1,
                 10,
                 1,
