@@ -2183,7 +2183,7 @@ export function AdminProjectDetailsPage() {
             <p className="eyebrow">Confirm action</p>
             <h2 id="admin-project-owner-confirmation-title">Transfer ownership</h2>
             <p id="admin-project-owner-confirmation-message">
-              Transfer <strong className="ownership-transfer-highlight"><OwnershipProjectTokenIcon />{project?.projectName ?? 'this project'}</strong> to <strong className="ownership-transfer-highlight"><OwnershipPersonTokenIcon />{pendingOwner.label}</strong>? Owner-only controls will move to this member. <strong className="ownership-transfer-highlight"><OwnershipPersonTokenIcon />{ownerLabel || 'The current owner'}</strong> will remain an active member unless this would exceed the active project limit.
+              Transfer <strong className="ownership-transfer-highlight"><OwnershipProjectTokenIcon />{project?.projectName ?? 'this project'}</strong> to <strong className="ownership-transfer-highlight"><OwnershipPersonTokenIcon />{pendingOwner.label}</strong>? Owner-only controls will move to this member. <strong className="ownership-transfer-highlight"><OwnershipPersonTokenIcon />{ownerLabel || 'The current owner'}</strong>{project?.isActive === false ? ' will be moved to inactive members because this project is inactive.' : ' will remain an active member unless this would exceed the active project limit.'}
             </p>
             {ownershipError ? (
               <p className="profile-conflict-error" role="alert">

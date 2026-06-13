@@ -160,7 +160,7 @@ namespace KanbanCore.Domain.Entities
                 reactivateInactiveTargetMember: allowInactiveTargetMember,
                 allowInactiveTargetRoleChange: false);
 
-            if (deactivateDemotedOwners)
+            if (deactivateDemotedOwners || !IsActive)
                 DeactivateDemotedOwners(ownersToDemote);
         }
 
@@ -192,7 +192,7 @@ namespace KanbanCore.Domain.Entities
                 reactivateInactiveTargetMember: true,
                 allowInactiveTargetRoleChange: !IsActive);
 
-            if (deactivateDemotedOwners)
+            if (deactivateDemotedOwners || !IsActive)
                 DeactivateDemotedOwners(ownersToDemote);
         }
 

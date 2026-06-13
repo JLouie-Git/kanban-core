@@ -4122,6 +4122,7 @@ describe('KanbanCore routing', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: /transfer ownership to grace hopper/i }))
 
     const confirmation = screen.getByRole('alertdialog', { name: /transfer ownership/i })
+    expect(confirmation).toHaveTextContent(/ada owner will be moved to inactive members because this project is inactive/i)
     fireEvent.click(within(confirmation).getByRole('button', { name: /^transfer$/i }))
 
     expect(await screen.findByRole('status')).toHaveTextContent(/project owner updated/i)
