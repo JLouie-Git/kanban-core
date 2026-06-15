@@ -16,6 +16,7 @@ export type ProjectDetails = {
   description: string | null
   isActive: boolean
   isOwner: boolean
+  isActiveMember: boolean
   startDate: string | null
   endDate: string | null
   createdAt: string

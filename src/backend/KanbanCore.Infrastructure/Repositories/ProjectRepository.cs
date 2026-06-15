@@ -99,6 +99,7 @@ namespace KanbanCore.Infrastructure.Repositories
         {
             return await _kanbanDbContext.Projects
                 .AsNoTracking()
+                .Include(p => p.Members.Where(m => m.UserId == userId))
                 .Where(p => p.Id == projectId &&
                     (p.OwnerUserId == userId || p.Members.Any(m => m.UserId == userId)))
                 .FirstOrDefaultAsync(ct);

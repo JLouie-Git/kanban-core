@@ -155,6 +155,7 @@ function projectDetailsResponse(overrides: Record<string, unknown> = {}) {
     description: 'Coordinate the launch milestones.',
     isActive: true,
     isOwner: false,
+    isActiveMember: true,
     startDate: '2026-05-01T00:00:00Z',
     endDate: null,
     createdAt: '2026-04-01T00:00:00Z',
@@ -3653,6 +3654,32 @@ describe('KanbanCore routing', () => {
     expect(await screen.findByText(/former member/i)).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: /^members$/i })).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /view members/i })).not.toBeInTheDocument()
+  })
+
+  it('/projects/:id hides members when the viewer is an inactive member of an active project', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({
+        isActive: true,
+        isOwner: false,
+        isActiveMember: false,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    expect(await screen.findByRole('heading', { name: /^launch roadmap$/i })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: /^members$/i })).not.toBeInTheDocument()
+    expect(fetcher).not.toHaveBeenCalledWith(
+      expect.stringContaining('/members?'),
+      expect.anything(),
+    )
   })
 
   it('/projects/:id resets member pagination when switching projects', async () => {

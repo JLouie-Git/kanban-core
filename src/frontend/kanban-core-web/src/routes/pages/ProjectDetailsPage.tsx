@@ -245,6 +245,7 @@ export function ProjectDetailsPage() {
   const requestVersion = useRef(0)
   const ownershipCandidatesRequestVersion = useRef(0)
   const previousProjectId = useRef(projectId)
+  const canViewMembers = project?.isOwner || (project?.isActive && project.isActiveMember)
 
   const loadProject = useCallback(async () => {
     if (!projectId) {
@@ -803,7 +804,7 @@ export function ProjectDetailsPage() {
               </dl>
             </section>
 
-            {project.isActive || project.isOwner ? (
+            {canViewMembers ? (
               <ProjectMembersSection
                 canManageMembers={project.isOwner && project.isActive}
                 ref={projectMembersSectionRef}
@@ -811,6 +812,7 @@ export function ProjectDetailsPage() {
                   loadedProjectId ?? 'pending-project-members',
                   project.owner.userId,
                   project.isActive ? 'active' : 'inactive',
+                  project.isActiveMember ? 'active-member' : 'inactive-member',
                 ].join('-')}
                 projectId={loadedProjectId ?? undefined}
               />
