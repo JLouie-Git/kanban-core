@@ -653,7 +653,16 @@ describe('KanbanCore routing', () => {
     expect(within(dialog).getByText(/lose access until reactivated/i)).toBeInTheDocument()
     fireEvent.click(within(dialog).getByRole('button', { name: /^deactivate$/i }))
 
-    expect(await screen.findByText(/user deactivated/i)).toBeInTheDocument()
+    const notification = await screen.findByText(/user deactivated/i)
+    const usersListAfterAction = await screen.findByRole('list', { name: /^users$/i })
+    expect(notification).toHaveClass('table-notification')
+    expect(notification).toHaveClass('member-action-status')
+    await waitFor(() => {
+      expect(notification).toHaveClass('is-visible')
+    })
+    expect(
+      notification.compareDocumentPosition(usersListAfterAction) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
     expect(await screen.findByRole('button', { name: /reactivate ada lovelace/i })).toBeInTheDocument()
     expect(fetcher).toHaveBeenCalledWith(
       'https://localhost:7195/admin/users/ada-user',
@@ -827,6 +836,8 @@ describe('KanbanCore routing', () => {
     const drawer = await screen.findByRole('dialog', { name: /alan turing/i })
     expect(within(drawer).getByText(/alan@example.com/i)).toBeInTheDocument()
     expect(within(drawer).queryByText(/alan-user/i)).not.toBeInTheDocument()
+    expect(within(drawer).getByRole('button', { name: /view owned projects/i }))
+      .toBeInTheDocument()
     expect(within(drawer).getAllByText(/^inactive$/i).length).toBeGreaterThan(0)
     expect(within(drawer).getByText(/^active owned$/i)).toBeInTheDocument()
     expect(within(drawer).getByText(/^inactive owned$/i)).toBeInTheDocument()
@@ -850,7 +861,7 @@ describe('KanbanCore routing', () => {
     )
   })
 
-  it('/administration/users disables owned-project navigation when the selected user owns no projects', async () => {
+  it('/administration/users hides owned-project navigation when the selected user owns no projects', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
         jsonResponse({
@@ -905,12 +916,8 @@ describe('KanbanCore routing', () => {
     fireEvent.click(within(usersList).getAllByRole('button', { name: /alan turing/i })[0])
 
     const drawer = await screen.findByRole('dialog', { name: /alan turing/i })
-    const viewOwnedProjectsButton = within(drawer).getByRole('button', {
-      name: /view owned projects/i,
-    })
-    expect(viewOwnedProjectsButton).toBeDisabled()
-
-    fireEvent.click(viewOwnedProjectsButton)
+    expect(within(drawer).queryByRole('button', { name: /view owned projects/i }))
+      .not.toBeInTheDocument()
 
     expect(screen.getByLabelText(/current path/i)).toHaveTextContent(
       '/administration/users?userId=alan-user',
@@ -921,7 +928,7 @@ describe('KanbanCore routing', () => {
     )
   })
 
-  it('/administration/users navigates to owned projects and browser back restores the user drawer context', async () => {
+  it('/administration/users navigates to owned projects when the selected user owns projects', async () => {
     const adaDetails = {
       userId: 'ada-user',
       email: 'ada@example.com',
@@ -1003,13 +1010,9 @@ describe('KanbanCore routing', () => {
     expect(within(projectToolbar).getByRole('button', {
       name: /clear owner filter/i,
     })).toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole('button', { name: /go back/i }))
-
-    expect(await screen.findByRole('heading', { name: /^users$/i })).toBeInTheDocument()
-    expect(screen.getByRole('searchbox', { name: /search users/i })).toHaveValue('ada')
-    expect(screen.getByLabelText(/^status$/i)).toHaveValue('active')
-    expect(await screen.findByRole('dialog', { name: /ada lovelace/i })).toBeInTheDocument()
+    expect(screen.getByLabelText(/current path/i)).toHaveTextContent(
+      '/administration/projects?ownerId=ada-user',
+    )
     expect(fetcher).toHaveBeenCalledWith(
       'https://localhost:7195/admin/users?page=2&pageSize=10&status=active&search=ada',
       expect.objectContaining({ method: 'GET' }),
@@ -4903,6 +4906,8 @@ describe('KanbanCore routing', () => {
     expect(within(editDialog).getByLabelText(/email/i)).toHaveValue('user@example.com')
     expect(within(editDialog).getByLabelText(/username/i)).toHaveValue('kanban-user')
     expect(within(editDialog).getByLabelText(/phone number/i)).toHaveValue('+15551234567')
+    expect(within(editDialog).getByRole('button', { name: /^cancel$/i }))
+      .toHaveClass('danger-button')
     expect(fetcher).toHaveBeenCalledTimes(2)
   })
 
@@ -5515,6 +5520,8 @@ describe('KanbanCore routing', () => {
 
     expect(screen.getByRole('dialog', { name: /^change password$/i }))
       .toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^cancel$/i }))
+      .toHaveClass('danger-button')
     expect(screen.queryByText(/manage the credentials/i)).not.toBeInTheDocument()
   })
 
