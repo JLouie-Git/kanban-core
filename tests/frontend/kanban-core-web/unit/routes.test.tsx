@@ -155,6 +155,7 @@ function projectDetailsResponse(overrides: Record<string, unknown> = {}) {
     description: 'Coordinate the launch milestones.',
     isActive: true,
     isOwner: false,
+    isActiveMember: true,
     startDate: '2026-05-01T00:00:00Z',
     endDate: null,
     createdAt: '2026-04-01T00:00:00Z',
@@ -653,7 +654,16 @@ describe('KanbanCore routing', () => {
     expect(within(dialog).getByText(/lose access until reactivated/i)).toBeInTheDocument()
     fireEvent.click(within(dialog).getByRole('button', { name: /^deactivate$/i }))
 
-    expect(await screen.findByText(/user deactivated/i)).toBeInTheDocument()
+    const notification = await screen.findByText(/user deactivated/i)
+    const usersListAfterAction = await screen.findByRole('list', { name: /^users$/i })
+    expect(notification).toHaveClass('table-notification')
+    expect(notification).toHaveClass('member-action-status')
+    await waitFor(() => {
+      expect(notification).toHaveClass('is-visible')
+    })
+    expect(
+      notification.compareDocumentPosition(usersListAfterAction) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
     expect(await screen.findByRole('button', { name: /reactivate ada lovelace/i })).toBeInTheDocument()
     expect(fetcher).toHaveBeenCalledWith(
       'https://localhost:7195/admin/users/ada-user',
@@ -827,6 +837,8 @@ describe('KanbanCore routing', () => {
     const drawer = await screen.findByRole('dialog', { name: /alan turing/i })
     expect(within(drawer).getByText(/alan@example.com/i)).toBeInTheDocument()
     expect(within(drawer).queryByText(/alan-user/i)).not.toBeInTheDocument()
+    expect(within(drawer).getByRole('button', { name: /view owned projects/i }))
+      .toBeInTheDocument()
     expect(within(drawer).getAllByText(/^inactive$/i).length).toBeGreaterThan(0)
     expect(within(drawer).getByText(/^active owned$/i)).toBeInTheDocument()
     expect(within(drawer).getByText(/^inactive owned$/i)).toBeInTheDocument()
@@ -850,7 +862,7 @@ describe('KanbanCore routing', () => {
     )
   })
 
-  it('/administration/users disables owned-project navigation when the selected user owns no projects', async () => {
+  it('/administration/users hides owned-project navigation when the selected user owns no projects', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
         jsonResponse({
@@ -905,12 +917,8 @@ describe('KanbanCore routing', () => {
     fireEvent.click(within(usersList).getAllByRole('button', { name: /alan turing/i })[0])
 
     const drawer = await screen.findByRole('dialog', { name: /alan turing/i })
-    const viewOwnedProjectsButton = within(drawer).getByRole('button', {
-      name: /view owned projects/i,
-    })
-    expect(viewOwnedProjectsButton).toBeDisabled()
-
-    fireEvent.click(viewOwnedProjectsButton)
+    expect(within(drawer).queryByRole('button', { name: /view owned projects/i }))
+      .not.toBeInTheDocument()
 
     expect(screen.getByLabelText(/current path/i)).toHaveTextContent(
       '/administration/users?userId=alan-user',
@@ -921,7 +929,7 @@ describe('KanbanCore routing', () => {
     )
   })
 
-  it('/administration/users navigates to owned projects and browser back restores the user drawer context', async () => {
+  it('/administration/users navigates to owned projects when the selected user owns projects', async () => {
     const adaDetails = {
       userId: 'ada-user',
       email: 'ada@example.com',
@@ -1003,13 +1011,9 @@ describe('KanbanCore routing', () => {
     expect(within(projectToolbar).getByRole('button', {
       name: /clear owner filter/i,
     })).toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole('button', { name: /go back/i }))
-
-    expect(await screen.findByRole('heading', { name: /^users$/i })).toBeInTheDocument()
-    expect(screen.getByRole('searchbox', { name: /search users/i })).toHaveValue('ada')
-    expect(screen.getByLabelText(/^status$/i)).toHaveValue('active')
-    expect(await screen.findByRole('dialog', { name: /ada lovelace/i })).toBeInTheDocument()
+    expect(screen.getByLabelText(/current path/i)).toHaveTextContent(
+      '/administration/projects?ownerId=ada-user',
+    )
     expect(fetcher).toHaveBeenCalledWith(
       'https://localhost:7195/admin/users?page=2&pageSize=10&status=active&search=ada',
       expect.objectContaining({ method: 'GET' }),
@@ -3652,6 +3656,32 @@ describe('KanbanCore routing', () => {
     expect(screen.queryByRole('link', { name: /view members/i })).not.toBeInTheDocument()
   })
 
+  it('/projects/:id hides members when the viewer is an inactive member of an active project', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({
+        isActive: true,
+        isOwner: false,
+        isActiveMember: false,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    expect(await screen.findByRole('heading', { name: /^launch roadmap$/i })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: /^members$/i })).not.toBeInTheDocument()
+    expect(fetcher).not.toHaveBeenCalledWith(
+      expect.stringContaining('/members?'),
+      expect.anything(),
+    )
+  })
+
   it('/projects/:id resets member pagination when switching projects', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
@@ -4903,6 +4933,8 @@ describe('KanbanCore routing', () => {
     expect(within(editDialog).getByLabelText(/email/i)).toHaveValue('user@example.com')
     expect(within(editDialog).getByLabelText(/username/i)).toHaveValue('kanban-user')
     expect(within(editDialog).getByLabelText(/phone number/i)).toHaveValue('+15551234567')
+    expect(within(editDialog).getByRole('button', { name: /^cancel$/i }))
+      .toHaveClass('danger-button')
     expect(fetcher).toHaveBeenCalledTimes(2)
   })
 
@@ -5515,6 +5547,8 @@ describe('KanbanCore routing', () => {
 
     expect(screen.getByRole('dialog', { name: /^change password$/i }))
       .toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^cancel$/i }))
+      .toHaveClass('danger-button')
     expect(screen.queryByText(/manage the credentials/i)).not.toBeInTheDocument()
   })
 

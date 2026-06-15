@@ -322,7 +322,8 @@ namespace KanbanCore.Infrastructure.Repositories
                 await LockExistingMembershipLimitGuardForUserAsync(previousOwnerId, ct);
 
                 var currentProjects = await GetJoinedProjectCountsAsync(previousOwnerId, ct);
-                var deactivateDemotedOwners = currentProjects >= maxProjects;
+                var projectedProjectsAfterDemotion = currentProjects + (project.IsActive ? 1 : 0);
+                var deactivateDemotedOwners = projectedProjectsAfterDemotion > maxProjects;
 
                 try
                 {

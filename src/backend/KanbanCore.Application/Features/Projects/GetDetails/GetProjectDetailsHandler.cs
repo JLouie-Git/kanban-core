@@ -33,12 +33,16 @@ namespace KanbanCore.Application.Features.Projects.GetDetails
                 throw new NotFoundException("Project not found.");
 
             var owner = await TryGetOwnerAsync(project.OwnerUserId, ct);
+            var isActiveMember = project.Members.Any(member =>
+                member.UserId == userId &&
+                member.IsActive);
 
             return new GetProjectDetailsResponse(
                 project.Name,
                 project.Description,
                 project.IsActive,
                 project.OwnerUserId == userId,
+                isActiveMember,
                 project.StartDate,
                 project.EndDate,
                 project.CreatedAt,

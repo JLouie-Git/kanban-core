@@ -2091,14 +2091,6 @@ h1 {
   background: #287a70;
 }
 
-.member-drawer-actions .admin-owned-projects-button:disabled {
-  border-color: var(--border-strong);
-  color: var(--text-muted);
-  background: var(--panel-bg-soft);
-  cursor: not-allowed;
-  opacity: 0.68;
-}
-
 .add-member-modal .modal-actions .secondary-button {
   display: inline-flex;
   min-height: 42px;
@@ -2696,6 +2688,14 @@ h1 {
   background: color-mix(in srgb, #3fae8f 18%, var(--panel-bg));
   box-shadow: 0 16px 36px var(--shadow);
   font-weight: 800;
+}
+
+.table-notification {
+  position: static;
+  right: auto;
+  bottom: auto;
+  z-index: auto;
+  box-shadow: none;
 }
 
 .state-panel {

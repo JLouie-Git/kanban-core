@@ -12,6 +12,7 @@ namespace KanbanCore.Application.Features.Projects.GetDetails
         string Description,
         bool IsActive,
         bool IsOwner,
+        bool IsActiveMember,
         DateTime? StartDate,
         DateTime? EndDate,
         DateTime CreatedAt,

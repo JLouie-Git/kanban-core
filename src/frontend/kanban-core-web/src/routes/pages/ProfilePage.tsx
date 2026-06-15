@@ -736,7 +736,7 @@ export function ProfilePage() {
               <div className="modal-actions">
                 <button
                   type="button"
-                  className="secondary-button"
+                  className="danger-button"
                   disabled={isSaving}
                   onClick={closeEditModal}
                 >
@@ -847,7 +847,7 @@ export function ProfilePage() {
               <div className="modal-actions">
                 <button
                   type="button"
-                  className="secondary-button"
+                  className="danger-button"
                   disabled={isPasswordSaving}
                   onClick={closePasswordModal}
                 >

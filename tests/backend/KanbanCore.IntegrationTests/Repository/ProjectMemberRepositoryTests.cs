@@ -674,6 +674,56 @@ namespace KanbanCore.IntegrationTests.Repository
         }
 
         [Fact]
+        public async Task TransferOwnershipWithDemotedOwnerLimitAsync_ShouldKeepPreviousOwnerActive_WhenDemotionReachesProjectLimit()
+        {
+            const string ownerId = "Transfer-Limit-Boundary-Owner";
+            const string newOwnerId = "Transfer-Boundary-New-Owner";
+            Guid projectId;
+
+            await using (var kanbanDb = CreateKanbanDbContext())
+            {
+                var project = new Project("Transfer Boundary Project", "Description", ownerId);
+                project.AddMember(newOwnerId);
+                kanbanDb.Projects.Add(project);
+
+                for (var i = 0; i < Constants.MaxProjects - 1; i++)
+                {
+                    var joinedProject = new Project($"Boundary Joined Project {i}", "Description", $"Boundary-Owner-{i}");
+                    joinedProject.AddMember(ownerId);
+                    kanbanDb.Projects.Add(joinedProject);
+                }
+
+                await kanbanDb.SaveChangesAsync();
+                projectId = project.Id;
+            }
+
+            await using (var verifyDb = CreateKanbanDbContext())
+            await using (var verifyAppDb = CreateAppDbContext())
+            {
+                var project = await verifyDb.Projects
+                    .Include(p => p.Members)
+                    .SingleAsync(p => p.Id == projectId);
+                var repository = new ProjectMemberRepository(verifyDb, verifyAppDb);
+
+                await repository.TransferOwnershipWithDemotedOwnerLimitAsync(
+                    project,
+                    newOwnerId,
+                    transferAsAdmin: false,
+                    Constants.MaxProjects,
+                    CancellationToken.None);
+
+                var previousOwner = project.Members.Single(m => m.UserId == ownerId);
+                var activeProjectCount = await repository.GetJoinedProjectCountsAsync(ownerId, CancellationToken.None);
+
+                project.OwnerUserId.Should().Be(newOwnerId);
+                previousOwner.ProjectRole.Should().Be("Member");
+                previousOwner.IsActive.Should().BeTrue();
+                previousOwner.LeftAt.Should().BeNull();
+                activeProjectCount.Should().Be(Constants.MaxProjects);
+            }
+        }
+
+        [Fact]
         public async Task TransferOwnershipWithDemotedOwnerLimitAsync_ShouldAddNewOwner_WhenAdminTargetIsNotMember()
         {
             const string ownerId = "Admin-Transfer-Owner";

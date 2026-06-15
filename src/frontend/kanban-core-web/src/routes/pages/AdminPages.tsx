@@ -620,6 +620,7 @@ export function AdminUsersPage() {
   } | null>(null)
   const [actionError, setActionError] = useState('')
   const [toastMessage, setToastMessage] = useState('')
+  const [isTableNotificationVisible, setIsTableNotificationVisible] = useState(false)
   const [isUpdatingUser, setIsUpdatingUser] = useState(false)
   const debouncedSearch = useDebouncedValue(search)
   const currentUserId = getSessionUserId(session)
@@ -710,11 +711,21 @@ export function AdminUsersPage() {
       return
     }
 
-    const toastTimer = window.setTimeout(() => {
+    const showNotificationTimer = window.setTimeout(() => {
+      setIsTableNotificationVisible(true)
+    }, 50)
+    const hideNotificationTimer = window.setTimeout(() => {
+      setIsTableNotificationVisible(false)
+    }, 5000)
+    const clearNotificationTimer = window.setTimeout(() => {
       setToastMessage('')
-    }, 4000)
+    }, 6000)
 
-    return () => window.clearTimeout(toastTimer)
+    return () => {
+      window.clearTimeout(showNotificationTimer)
+      window.clearTimeout(hideNotificationTimer)
+      window.clearTimeout(clearNotificationTimer)
+    }
   }, [toastMessage])
 
   function handlePageSizeChange(nextPageSize: number) {
@@ -731,6 +742,11 @@ export function AdminUsersPage() {
     : selectedUserPreview?.userId === selectedUserId
       ? selectedUserPreview
       : null
+  const canDeactivateSelectedUser = Boolean(
+    selectedUser?.isActive && currentUserId !== selectedUser.userId,
+  )
+  const canReactivateSelectedUser = Boolean(selectedUser && !selectedUser.isActive)
+  const canViewOwnedProjects = Boolean(selectedUser && selectedUser.ownedProjectCount > 0)
 
   function selectUser(user: AdminUser) {
     updateUserFilters({ selectedUserId: user.userId })
@@ -781,6 +797,7 @@ export function AdminUsersPage() {
         await reactivateAdminUser(user.userId)
       }
 
+      setIsTableNotificationVisible(false)
       setToastMessage(action === 'deactivate' ? 'User deactivated.' : 'User reactivated.')
       setPendingAction(null)
       await reloadUsers()
@@ -812,12 +829,6 @@ export function AdminUsersPage() {
           Manage account access and review user status.
         </p>
       </div>
-
-      {toastMessage ? (
-        <p className="toast-notification" role="status">
-          {toastMessage}
-        </p>
-      ) : null}
 
       <div className="admin-users-toolbar" aria-label="User search and filters">
         <label className="admin-search-field">
@@ -883,6 +894,20 @@ export function AdminUsersPage() {
           title="No users on this page"
           message="Use pagination to return to a page with users."
         />
+      ) : null}
+
+      {toastMessage ? (
+        <p
+          className={[
+            'toast-notification',
+            'table-notification',
+            'member-action-status',
+            isTableNotificationVisible ? 'is-visible' : '',
+          ].filter(Boolean).join(' ')}
+          role="status"
+        >
+          {toastMessage}
+        </p>
       ) : null}
 
       {!showInitialUsersLoading && !showUsersError && usersPage && hasUsersOnCurrentPage ? (
@@ -1121,45 +1146,46 @@ export function AdminUsersPage() {
                 </dl>
               ) : null}
 
-              {selectedUser ? (
+              {selectedUser && (canViewOwnedProjects || canDeactivateSelectedUser || canReactivateSelectedUser) ? (
                 <div className="member-drawer-actions">
-                  <button
-                    type="button"
-                    className="admin-owned-projects-button"
-                    aria-label="View owned projects"
-                    disabled={selectedUser.ownedProjectCount <= 0}
-                    onClick={() => viewOwnedProjects(selectedUser)}
-                  >
-                    View Owned Projects
-                  </button>
-                {selectedUser.isActive && currentUserId !== selectedUser.userId ? (
-                  <button
-                    type="button"
-                    className="danger-button"
-                    aria-label="Deactivate user"
-                    disabled={isUpdatingUser}
-                    onClick={() => {
-                      setActionError('')
-                      setPendingAction({ action: 'deactivate', user: selectedUser })
-                    }}
-                  >
-                    Deactivate
-                  </button>
-                ) : null}
-                {!selectedUser.isActive ? (
-                  <button
-                    type="button"
-                    className="success-button"
-                    aria-label="Reactivate user"
-                    disabled={isUpdatingUser}
-                    onClick={() => {
-                      setActionError('')
-                      setPendingAction({ action: 'reactivate', user: selectedUser })
-                    }}
-                  >
-                    Reactivate
-                  </button>
-                ) : null}
+                  {canViewOwnedProjects ? (
+                    <button
+                      type="button"
+                      className="admin-owned-projects-button"
+                      aria-label="View owned projects"
+                      onClick={() => viewOwnedProjects(selectedUser)}
+                    >
+                      View Owned Projects
+                    </button>
+                  ) : null}
+                  {canDeactivateSelectedUser ? (
+                    <button
+                      type="button"
+                      className="danger-button"
+                      aria-label="Deactivate user"
+                      disabled={isUpdatingUser}
+                      onClick={() => {
+                        setActionError('')
+                        setPendingAction({ action: 'deactivate', user: selectedUser })
+                      }}
+                    >
+                      Deactivate
+                    </button>
+                  ) : null}
+                  {canReactivateSelectedUser ? (
+                    <button
+                      type="button"
+                      className="success-button"
+                      aria-label="Reactivate user"
+                      disabled={isUpdatingUser}
+                      onClick={() => {
+                        setActionError('')
+                        setPendingAction({ action: 'reactivate', user: selectedUser })
+                      }}
+                    >
+                      Reactivate
+                    </button>
+                  ) : null}
                 </div>
               ) : null}
             </div>
