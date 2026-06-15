@@ -708,7 +708,6 @@ export function AdminUsersPage() {
 
   useEffect(() => {
     if (!toastMessage) {
-      setIsTableNotificationVisible(false)
       return
     }
 
@@ -798,6 +797,7 @@ export function AdminUsersPage() {
         await reactivateAdminUser(user.userId)
       }
 
+      setIsTableNotificationVisible(false)
       setToastMessage(action === 'deactivate' ? 'User deactivated.' : 'User reactivated.')
       setPendingAction(null)
       await reloadUsers()
