@@ -204,6 +204,34 @@ function projectMembersResponse(overrides: Record<string, unknown> = {}) {
   })
 }
 
+function projectBoardsResponse(overrides: Record<string, unknown> = {}) {
+  return jsonResponse({
+    items: [
+      {
+        id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+        name: 'Delivery Board',
+        startDate: '2026-05-01T00:00:00Z',
+        endDate: '2026-06-01T00:00:00Z',
+        status: 'InProgress',
+        isActive: true,
+      },
+      {
+        id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+        name: 'Retrospective Board',
+        startDate: null,
+        endDate: null,
+        status: 'NotStarted',
+        isActive: false,
+      },
+    ],
+    page: 1,
+    pageSize: 20,
+    totalCount: 2,
+    totalPages: 1,
+    ...overrides,
+  })
+}
+
 function availableProjectUsersResponse(overrides: Record<string, unknown> = {}) {
   return jsonResponse({
     items: [
@@ -2350,7 +2378,8 @@ describe('KanbanCore routing', () => {
         }),
       )
       .mockResolvedValueOnce(profileResponse())
-      .mockResolvedValueOnce(projectDetailsResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse())
       .mockResolvedValueOnce(projectMembersResponse())
       .mockResolvedValueOnce(
         jsonResponse(
@@ -2412,6 +2441,147 @@ describe('KanbanCore routing', () => {
       .toBeInTheDocument()
   })
 
+  it('/projects/:id shows boards with status, metadata, and action rail section links', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    const { container } = renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    const boardList = await screen.findByRole('list', { name: /project boards/i })
+    expect(within(boardList).getByText(/delivery board/i)).toBeInTheDocument()
+    expect(within(boardList).getByText(/retrospective board/i)).toBeInTheDocument()
+    expect(within(boardList).getByText(/in progress/i)).toBeInTheDocument()
+    expect(within(boardList).getByText(/not started/i)).toBeInTheDocument()
+    expect(within(boardList).getAllByText(/^active$/i).length).toBeGreaterThan(0)
+    expect(within(boardList).getByText(/^inactive$/i)).toBeInTheDocument()
+    const overviewNavLink = screen.getByRole('link', { name: /go to project overview/i })
+    const memberNavLink = screen.getByRole('link', { name: /go to member section/i })
+    const boardNavLink = screen.getByRole('link', { name: /go to board section/i })
+
+    expect(overviewNavLink).toHaveAttribute(
+      'href',
+      '#project-details-top',
+    )
+    expect(memberNavLink).toHaveAttribute(
+      'href',
+      '#project-members-section',
+    )
+    expect(boardNavLink).toHaveAttribute(
+      'href',
+      '#project-boards-section',
+    )
+    expect(overviewNavLink).toHaveClass('project-side-action-page-nav')
+    expect(memberNavLink).toHaveClass('project-side-action-page-nav')
+    expect(boardNavLink).toHaveClass('project-side-action-page-nav')
+    const pageNavLabels = Array.from(
+      container.querySelectorAll<HTMLAnchorElement>('.project-side-action-page-nav'),
+      link => link.getAttribute('aria-label'),
+    )
+    expect(pageNavLabels).toEqual([
+      'Go to project overview',
+      'Go to board section',
+      'Go to member section',
+    ])
+    expect(
+      container.querySelectorAll('.project-side-actions .project-side-action-separator'),
+    ).toHaveLength(2)
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/boards?page=1&pageSize=20',
+      expect.objectContaining({ method: 'GET' }),
+    )
+  })
+
+  it('/projects/:id shows a board loading state while boards are loading', async () => {
+    let resolveBoards!: (response: Response) => void
+    const boardsPromise = new Promise<Response>((resolve) => {
+      resolveBoards = resolve
+    })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse())
+      .mockReturnValueOnce(boardsPromise)
+      .mockResolvedValueOnce(projectMembersResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    expect(await screen.findByText(/loading boards/i)).toBeInTheDocument()
+
+    await act(async () => {
+      resolveBoards(projectBoardsResponse())
+      await boardsPromise
+    })
+
+    expect(await screen.findByText(/delivery board/i)).toBeInTheDocument()
+  })
+
+  it('/projects/:id shows an empty board state when the project has no boards', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse())
+      .mockResolvedValueOnce(projectBoardsResponse({
+        items: [],
+        totalCount: 0,
+        totalPages: 0,
+      }))
+      .mockResolvedValueOnce(projectMembersResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    expect(await screen.findByRole('heading', { name: /no boards yet/i }))
+      .toBeInTheDocument()
+    expect(screen.queryByRole('list', { name: /project boards/i })).not.toBeInTheDocument()
+  })
+
+  it('/projects/:id shows an error state when boards cannot be loaded', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse())
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { error: 'Board service unavailable.' },
+          { status: 503, statusText: 'Service Unavailable' },
+        ),
+      )
+      .mockResolvedValueOnce(projectMembersResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    expect(await screen.findByRole('heading', { name: /boards unavailable/i }))
+      .toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent(/board service unavailable/i)
+  })
+
   it('/projects/:id displays inactive lifecycle information', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
@@ -2451,6 +2621,7 @@ describe('KanbanCore routing', () => {
         isActive: false,
         deactivatedAt: '2026-05-12T00:00:00Z',
       }))
+      .mockResolvedValueOnce(projectBoardsResponse())
       .mockResolvedValueOnce(projectMembersResponse())
     vi.stubGlobal('fetch', fetcher)
 
@@ -3646,6 +3817,7 @@ describe('KanbanCore routing', () => {
       )
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(projectDetailsResponse())
+      .mockResolvedValueOnce(projectBoardsResponse())
       .mockResolvedValueOnce(projectMembersResponse())
     vi.stubGlobal('fetch', fetcher)
 
@@ -3718,6 +3890,7 @@ describe('KanbanCore routing', () => {
         name: 'Second Project',
         description: 'Second project details.',
       }))
+      .mockResolvedValueOnce(projectBoardsResponse())
       .mockResolvedValueOnce(projectMembersResponse({
         items: [
           {
@@ -3765,6 +3938,7 @@ describe('KanbanCore routing', () => {
       )
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse())
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/projects/11111111-1111-1111-1111-111111111111')
@@ -3785,6 +3959,7 @@ describe('KanbanCore routing', () => {
       )
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true, isActive: false }))
+      .mockResolvedValueOnce(projectBoardsResponse())
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/projects/11111111-1111-1111-1111-111111111111')
@@ -3805,6 +3980,7 @@ describe('KanbanCore routing', () => {
       )
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse())
       .mockResolvedValueOnce(projectMembersResponse({
         items: [
           {
@@ -3836,6 +4012,7 @@ describe('KanbanCore routing', () => {
         deactivatedAt: '2026-05-12T00:00:00Z',
         version: 2,
       }))
+      .mockResolvedValueOnce(projectBoardsResponse())
       .mockResolvedValueOnce(projectMembersResponse({
         items: [
           {
@@ -3905,6 +4082,7 @@ describe('KanbanCore routing', () => {
       )
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse())
       .mockResolvedValueOnce(projectMembersResponse())
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
       .mockResolvedValueOnce(
@@ -3919,6 +4097,7 @@ describe('KanbanCore routing', () => {
         deactivatedAt: '2026-05-12T00:00:00Z',
         version: 2,
       }))
+      .mockResolvedValueOnce(projectBoardsResponse())
       .mockResolvedValueOnce(projectMembersResponse())
     vi.stubGlobal('fetch', fetcher)
 
@@ -3953,6 +4132,7 @@ describe('KanbanCore routing', () => {
         isActive: false,
         deactivatedAt: '2026-05-12T00:00:00Z',
       }))
+      .mockResolvedValueOnce(projectBoardsResponse())
       .mockResolvedValueOnce(projectMembersResponse())
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
       .mockResolvedValueOnce(projectDetailsResponse({
@@ -3960,6 +4140,7 @@ describe('KanbanCore routing', () => {
         isActive: true,
         version: 2,
       }))
+      .mockResolvedValueOnce(projectBoardsResponse())
       .mockResolvedValueOnce(projectMembersResponse())
     vi.stubGlobal('fetch', fetcher)
 
@@ -3989,6 +4170,7 @@ describe('KanbanCore routing', () => {
       )
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(projectDetailsResponse({ isOwner: false }))
+      .mockResolvedValueOnce(projectBoardsResponse())
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/projects/11111111-1111-1111-1111-111111111111')
@@ -4010,6 +4192,7 @@ describe('KanbanCore routing', () => {
       )
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse())
       .mockResolvedValueOnce(projectMembersResponse())
       .mockResolvedValueOnce(ownershipCandidatesResponse({
         items: [
@@ -4087,6 +4270,7 @@ describe('KanbanCore routing', () => {
         isActive: false,
         deactivatedAt: '2026-05-12T00:00:00Z',
       }))
+      .mockResolvedValueOnce(projectBoardsResponse())
       .mockResolvedValueOnce(projectMembersResponse({
         items: [
           {
@@ -4185,6 +4369,7 @@ describe('KanbanCore routing', () => {
       )
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse())
       .mockResolvedValueOnce(projectMembersResponse())
       .mockResolvedValueOnce(ownershipCandidatesResponse({
         items: [
@@ -4248,6 +4433,7 @@ describe('KanbanCore routing', () => {
       )
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse())
       .mockResolvedValueOnce(projectMembersResponse())
       .mockResolvedValueOnce(ownershipCandidatesResponse({
         items: [
@@ -4317,6 +4503,7 @@ describe('KanbanCore routing', () => {
       )
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse())
       .mockResolvedValueOnce(projectMembersResponse())
       .mockResolvedValueOnce(ownershipCandidatesResponse({
         items: [
@@ -4389,6 +4576,7 @@ describe('KanbanCore routing', () => {
       )
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse())
       .mockResolvedValueOnce(projectMembersResponse())
       .mockResolvedValueOnce(ownershipCandidatesResponse({
         items: [],
@@ -4425,6 +4613,7 @@ describe('KanbanCore routing', () => {
       )
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse())
       .mockResolvedValueOnce(projectMembersResponse())
       .mockResolvedValueOnce(
         jsonResponse(
@@ -4478,6 +4667,7 @@ describe('KanbanCore routing', () => {
       )
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse())
       .mockResolvedValueOnce(projectMembersResponse())
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
       .mockReturnValueOnce(lifecycleRefreshPromise)
@@ -4486,6 +4676,7 @@ describe('KanbanCore routing', () => {
         description: 'Second project details.',
         isOwner: true,
       }))
+      .mockResolvedValueOnce(projectBoardsResponse())
       .mockResolvedValueOnce(projectMembersResponse())
     vi.stubGlobal('fetch', fetcher)
 
@@ -4531,6 +4722,7 @@ describe('KanbanCore routing', () => {
       )
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse())
       .mockResolvedValueOnce(projectMembersResponse())
       .mockReturnValueOnce(deactivatePromise)
       .mockResolvedValueOnce(projectDetailsResponse({
@@ -4538,6 +4730,7 @@ describe('KanbanCore routing', () => {
         description: 'Second project details.',
         isOwner: true,
       }))
+      .mockResolvedValueOnce(projectBoardsResponse())
       .mockResolvedValueOnce(projectMembersResponse())
     vi.stubGlobal('fetch', fetcher)
 
@@ -4578,6 +4771,7 @@ describe('KanbanCore routing', () => {
       )
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse())
       .mockResolvedValueOnce(projectMembersResponse())
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
       .mockResolvedValueOnce(
@@ -4592,6 +4786,7 @@ describe('KanbanCore routing', () => {
         description: 'Second project details.',
         isOwner: true,
       }))
+      .mockResolvedValueOnce(projectBoardsResponse())
       .mockResolvedValueOnce(projectMembersResponse())
     vi.stubGlobal('fetch', fetcher)
 
@@ -4633,6 +4828,7 @@ describe('KanbanCore routing', () => {
       )
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse())
       .mockResolvedValueOnce(projectMembersResponse())
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
       .mockResolvedValueOnce(projectDetailsResponse({
@@ -4641,12 +4837,14 @@ describe('KanbanCore routing', () => {
         deactivatedAt: '2026-05-12T00:00:00Z',
         version: 2,
       }))
+      .mockResolvedValueOnce(projectBoardsResponse())
       .mockResolvedValueOnce(projectMembersResponse())
       .mockResolvedValueOnce(projectDetailsResponse({
         name: 'Second Project',
         description: 'Second project details.',
         isOwner: true,
       }))
+      .mockResolvedValueOnce(projectBoardsResponse())
       .mockResolvedValueOnce(projectMembersResponse())
     vi.stubGlobal('fetch', fetcher)
 

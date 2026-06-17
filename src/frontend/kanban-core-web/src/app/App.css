@@ -860,6 +860,10 @@
   word-break: break-word;
 }
 
+.project-details-header-anchor {
+  scroll-margin-top: 96px;
+}
+
 .project-side-actions {
   position: sticky;
   top: 86px;
@@ -937,6 +941,22 @@
   border-color: var(--accent);
   color: var(--heading);
   background: var(--panel-bg);
+}
+
+.project-side-action-page-nav {
+  border-color: color-mix(in srgb, #2f8f83 52%, var(--border));
+  color: #8be4d4;
+  background:
+    linear-gradient(135deg, rgb(47 143 131 / 0.18), rgb(92 124 215 / 0.1)),
+    var(--panel-bg-soft);
+}
+
+.project-side-action-page-nav:hover {
+  border-color: #2f8f83;
+  color: #e8fffb;
+  background:
+    linear-gradient(135deg, rgb(47 143 131 / 0.28), rgb(92 124 215 / 0.16)),
+    var(--panel-bg);
 }
 
 .project-side-action-separator {
@@ -2609,6 +2629,13 @@ h1 {
 .project-members-section {
   display: grid;
   gap: 16px;
+  scroll-margin-top: 96px;
+}
+
+.project-boards-section {
+  display: grid;
+  gap: 16px;
+  scroll-margin-top: 96px;
 }
 
 .admin-project-members-section {
@@ -2633,6 +2660,89 @@ h1 {
 
 .project-details-groups .admin-project-members-section h2 {
   margin-bottom: 0;
+}
+
+.project-board-list {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.project-board-list-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  min-width: 0;
+  gap: 12px;
+  padding: 14px;
+  align-items: start;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background:
+    radial-gradient(circle at 8% 20%, rgb(63 174 143 / 0.12), transparent 32%),
+    linear-gradient(135deg, rgb(19 29 48 / 0.96), rgb(13 20 34 / 0.98));
+  box-shadow: 0 16px 42px rgb(0 0 0 / 0.18);
+}
+
+.board-summary-main {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  min-width: 0;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.board-icon-placeholder {
+  display: inline-flex;
+  width: 46px;
+  height: 46px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgb(63 174 143 / 0.38);
+  border-radius: 8px;
+  color: #9df0ca;
+  background: rgb(63 174 143 / 0.12);
+}
+
+.board-icon-placeholder .project-side-action-icon {
+  width: 23px;
+  height: 23px;
+}
+
+.board-summary-copy {
+  display: grid;
+  min-width: 0;
+  gap: 7px;
+}
+
+.board-name {
+  display: block;
+  min-width: 0;
+  color: var(--heading);
+  font-size: 1.04rem;
+  line-height: 1.15;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.board-meta-line {
+  display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
+  gap: 6px 12px;
+}
+
+.board-card-badges {
+  align-self: start;
+}
+
+.board-active-inactive {
+  color: var(--text-muted);
+  background: rgb(255 255 255 / 0.04);
 }
 
 .project-description {
@@ -3126,6 +3236,14 @@ h1 {
 
   .member-list-item {
     grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .project-board-list-item {
+    grid-template-columns: 1fr;
+  }
+
+  .board-card-badges {
+    justify-content: flex-start;
   }
 
   .member-info-line {

@@ -33,6 +33,17 @@ export type ProjectDetails = {
 
 export type ProjectPage = PageResult<ProjectOverview>
 
+export type ProjectBoard = {
+  id: string
+  name: string
+  startDate: string | null
+  endDate: string | null
+  status: string
+  isActive: boolean
+}
+
+export type ProjectBoardsPage = PageResult<ProjectBoard>
+
 export type CreateProjectRequest = {
   name: string
   description: string
@@ -55,6 +66,7 @@ export type UpdateProjectRequest = {
 }
 
 type PagedProjectResponse = PagedApiResponse<ProjectOverview>
+type PagedProjectBoardsResponse = PagedApiResponse<ProjectBoard>
 
 export async function getMyProjects(page = 1, pageSize = 20) {
   const searchParams = new URLSearchParams({
@@ -68,6 +80,16 @@ export async function getMyProjects(page = 1, pageSize = 20) {
 
 export async function getProjectDetails(projectId: string) {
   return apiClient.get<ProjectDetails>(`/projects/${projectId}`)
+}
+
+export async function getProjectBoards(projectId: string, page = 1, pageSize = 20) {
+  const searchParams = new URLSearchParams({
+    page: String(page),
+    pageSize: String(pageSize),
+  })
+  const response = await apiClient.get<PagedProjectBoardsResponse>(`/projects/${projectId}/boards?${searchParams}`)
+
+  return toPageResult(response)
 }
 
 export async function createProject(request: CreateProjectRequest) {

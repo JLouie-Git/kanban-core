@@ -4,9 +4,12 @@ import { EmptyState, ErrorState, LoadingState } from '../../components/StateComp
 import { ApiError } from '../../lib/api'
 import {
   deactivateProject,
+  getProjectBoards,
   getProjectDetails,
   reactivateProject,
   transferProjectOwner,
+  type ProjectBoard,
+  type ProjectBoardsPage,
   type ProjectDetails,
 } from '../../projects/projectsApi'
 import {
@@ -15,9 +18,11 @@ import {
   type AvailableProjectUsersPage,
 } from '../../projects/projectMembersApi'
 import { ProjectMembersSection, type ProjectMembersSectionHandle } from '../../projects/ProjectMembersSection'
+import { useRequestQuery } from '../../lib/requestState'
 
 type LifecycleAction = 'deactivate' | 'reactivate'
 const OWNERSHIP_CANDIDATE_PAGE_SIZE = 5
+const PROJECT_BOARDS_PAGE_SIZE = 20
 
 function toReadableProjectDetailsError(error: unknown) {
   if (error instanceof ApiError) {
@@ -162,6 +167,55 @@ function AddMemberIcon() {
   )
 }
 
+function ProjectOverviewIcon() {
+  return (
+    <svg
+      className="project-side-action-icon"
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M4 5h16" />
+      <path d="M4 12h16" />
+      <path d="M4 19h10" />
+    </svg>
+  )
+}
+
+function ProjectMembersIcon() {
+  return (
+    <svg
+      className="project-side-action-icon"
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+      <circle cx="9" cy="7" r="4" />
+      <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+      <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+    </svg>
+  )
+}
+
+function ProjectBoardsIcon() {
+  return (
+    <svg
+      className="project-side-action-icon"
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M9 4v16" />
+      <path d="M15 4v16" />
+      <path d="M6 8h1" />
+      <path d="M12 12h1" />
+      <path d="M18 16h1" />
+    </svg>
+  )
+}
+
 function OwnershipProjectTokenIcon() {
   return (
     <svg
@@ -197,6 +251,133 @@ function getMemberTransferLabel(member: AvailableProjectUser) {
     member.displayName?.trim() ||
     member.email.trim() ||
     member.id
+  )
+}
+
+function toReadableBoardsError(error: unknown) {
+  if (error instanceof ApiError) {
+    if (error.status === 403) {
+      return 'You do not have permission to view these boards.'
+    }
+
+    if (error.status === 404) {
+      return 'Boards could not be loaded for this project.'
+    }
+
+    return error.message || 'Unable to load project boards. Please try again.'
+  }
+
+  return 'Unable to reach KanbanCore. Please try again.'
+}
+
+function formatBoardStatus(value: string) {
+  const normalized = typeof value === 'string' ? value.trim() : ''
+
+  if (!normalized) {
+    return 'Unknown'
+  }
+
+  return normalized
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .replace(/[_-]+/g, ' ')
+}
+
+function getBoardStatusClassName(board: ProjectBoard) {
+  const statusClassName = typeof board.status === 'string'
+    ? board.status.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-')
+    : ''
+
+  return `member-badge board-status-${statusClassName || 'unknown'}`
+}
+
+function ProjectBoardsSection({ projectId }: { projectId?: string }) {
+  const loadBoards = useCallback(async () => {
+    if (!projectId) {
+      throw new Error('Project id is missing.')
+    }
+
+    return getProjectBoards(projectId, 1, PROJECT_BOARDS_PAGE_SIZE)
+  }, [projectId])
+  const {
+    data: boardsPage,
+    error,
+    isLoading,
+    reload,
+  } = useRequestQuery<ProjectBoardsPage>({
+    clearDataOnLoad: true,
+    enabled: Boolean(projectId),
+    getErrorMessage: toReadableBoardsError,
+    load: loadBoards,
+  })
+  const boards = boardsPage?.items ?? []
+  const hasBoards = boards.length > 0
+
+  return (
+    <section className="project-boards-section" id="project-boards-section" aria-labelledby="project-boards-title">
+      <div className="projects-header">
+        <div>
+          <h2 id="project-boards-title">Boards</h2>
+        </div>
+      </div>
+
+      {isLoading && !boardsPage ? (
+        <LoadingState title="Loading boards" message="Getting the project board list." />
+      ) : null}
+
+      {!isLoading && error ? (
+        <ErrorState
+          title="Boards unavailable"
+          message={error}
+          onRetry={() => void reload()}
+        />
+      ) : null}
+
+      {!isLoading && !error && boardsPage && !hasBoards ? (
+        <EmptyState
+          title="No boards yet"
+          message="Boards created for this project will appear here."
+        />
+      ) : null}
+
+      {!error && hasBoards ? (
+        <ul className="project-board-list" aria-label="Project boards">
+          {boards.map(board => (
+            <li
+              key={board.id}
+              className={[
+                'project-board-list-item',
+                board.isActive ? 'is-active-board' : 'is-inactive-board',
+              ].filter(Boolean).join(' ')}
+            >
+              <div className="board-summary-main">
+                <span className="board-icon-placeholder" aria-hidden="true">
+                  <ProjectBoardsIcon />
+                </span>
+                <span className="board-summary-copy">
+                  <strong className="board-name">{board.name}</strong>
+                  <span className="board-meta-line">
+                    <span className="member-meta-item">
+                      Start {formatScheduleDate(board.startDate)}
+                    </span>
+                    <span className="member-meta-item">
+                      End {formatScheduleDate(board.endDate)}
+                    </span>
+                  </span>
+                </span>
+              </div>
+              <div className="member-card-badges board-card-badges">
+                <span className={getBoardStatusClassName(board)}>
+                  {formatBoardStatus(board.status)}
+                </span>
+                <span className={`member-badge board-active-${board.isActive ? 'active' : 'inactive'}`}>
+                  {board.isActive ? 'Active' : 'Inactive'}
+                </span>
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </section>
   )
 }
 
@@ -246,6 +427,7 @@ export function ProjectDetailsPage() {
   const ownershipCandidatesRequestVersion = useRef(0)
   const previousProjectId = useRef(projectId)
   const canViewMembers = project?.isOwner || (project?.isActive && project.isActiveMember)
+  const canViewBoards = canViewMembers
 
   const loadProject = useCallback(async () => {
     if (!projectId) {
@@ -621,26 +803,7 @@ export function ProjectDetailsPage() {
       )
     }
 
-    actions.push(
-      <Link
-        key="back-to-projects"
-        className="project-side-action"
-        to="/projects"
-        aria-label="Back to projects"
-        title="Back to projects"
-      >
-        <BackToProjectsIcon />
-      </Link>,
-    )
-
     if (project.isOwner && project.isActive) {
-      actions.push(
-        <span
-          key="project-member-action-separator"
-          className="project-side-action-separator"
-          aria-hidden="true"
-        />,
-      )
       actions.push(
         <button
           key="add-project-member"
@@ -656,6 +819,76 @@ export function ProjectDetailsPage() {
         </button>,
       )
     }
+
+    if (actions.length > 0) {
+      actions.push(
+        <span
+          key="project-page-navigation-separator"
+          className="project-side-action-separator"
+          aria-hidden="true"
+        />,
+      )
+    }
+
+    actions.push(
+      <a
+        key="go-to-project-overview"
+        className="project-side-action project-side-action-page-nav"
+        href="#project-details-top"
+        aria-label="Go to project overview"
+        title="Go to project overview"
+      >
+        <ProjectOverviewIcon />
+      </a>,
+    )
+
+    if (canViewBoards) {
+      actions.push(
+        <a
+          key="go-to-project-boards"
+          className="project-side-action project-side-action-page-nav"
+          href="#project-boards-section"
+          aria-label="Go to board section"
+          title="Go to board section"
+        >
+          <ProjectBoardsIcon />
+        </a>,
+      )
+    }
+
+    if (canViewMembers) {
+      actions.push(
+        <a
+          key="go-to-project-members"
+          className="project-side-action project-side-action-page-nav"
+          href="#project-members-section"
+          aria-label="Go to member section"
+          title="Go to member section"
+        >
+          <ProjectMembersIcon />
+        </a>,
+      )
+    }
+
+    actions.push(
+      <span
+        key="project-back-action-separator"
+        className="project-side-action-separator"
+        aria-hidden="true"
+      />,
+    )
+
+    actions.push(
+      <Link
+        key="back-to-projects"
+        className="project-side-action"
+        to="/projects"
+        aria-label="Back to projects"
+        title="Back to projects"
+      >
+        <BackToProjectsIcon />
+      </Link>,
+    )
 
     return (
       <nav className="project-side-actions" aria-label="Project actions">
@@ -689,7 +922,7 @@ export function ProjectDetailsPage() {
         aria-labelledby={project ? 'project-details-title' : undefined}
       >
         {project ? (
-          <div>
+          <div id="project-details-top" className="project-details-header-anchor">
             <p className="eyebrow">Project details</p>
             <h1 id="project-details-title">{project.name}</h1>
             <p className="intro project-description">
@@ -753,7 +986,7 @@ export function ProjectDetailsPage() {
       {!isLoading && !loadError && project ? (
         <>
           <div className="project-details-groups">
-            <section aria-label="Project status">
+            <section id="project-overview-section" aria-label="Project status">
               <dl className="project-overview-details project-status-details">
                 <div>
                   <dt>Status</dt>
@@ -803,6 +1036,17 @@ export function ProjectDetailsPage() {
                 </div>
               </dl>
             </section>
+
+            {canViewBoards ? (
+              <ProjectBoardsSection
+                key={[
+                  loadedProjectId ?? 'pending-project-boards',
+                  project.isActive ? 'active' : 'inactive',
+                  project.isActiveMember ? 'active-member' : 'inactive-member',
+                ].join('-')}
+                projectId={loadedProjectId ?? undefined}
+              />
+            ) : null}
 
             {canViewMembers ? (
               <ProjectMembersSection
