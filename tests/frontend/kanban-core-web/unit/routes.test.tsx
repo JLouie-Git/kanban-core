@@ -214,6 +214,7 @@ function projectBoardsResponse(overrides: Record<string, unknown> = {}) {
         endDate: '2026-06-01T00:00:00Z',
         status: 'InProgress',
         isActive: true,
+        taskCount: 12,
       },
       {
         id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
@@ -222,6 +223,7 @@ function projectBoardsResponse(overrides: Record<string, unknown> = {}) {
         endDate: null,
         status: 'NotStarted',
         isActive: false,
+        taskCount: 1,
       },
     ],
     page: 1,
@@ -2462,6 +2464,8 @@ describe('KanbanCore routing', () => {
     expect(within(boardList).getByText(/retrospective board/i)).toBeInTheDocument()
     expect(within(boardList).getByText(/in progress/i)).toBeInTheDocument()
     expect(within(boardList).getByText(/not started/i)).toBeInTheDocument()
+    expect(within(boardList).getByText(/^12 tasks$/i)).toBeInTheDocument()
+    expect(within(boardList).getByText(/^1 task$/i)).toBeInTheDocument()
     expect(within(boardList).getAllByText(/^active$/i).length).toBeGreaterThan(0)
     expect(within(boardList).getByText(/^inactive$/i)).toBeInTheDocument()
     const overviewNavLink = screen.getByRole('link', { name: /go to project overview/i })
@@ -2554,6 +2558,10 @@ describe('KanbanCore routing', () => {
     expect(await screen.findByRole('heading', { name: /no boards yet/i }))
       .toBeInTheDocument()
     expect(screen.queryByRole('list', { name: /project boards/i })).not.toBeInTheDocument()
+    const placeholderPreview = screen.getByRole('list', { name: /board layout preview/i })
+    expect(within(placeholderPreview).getByText(/sprint planning board/i)).toBeInTheDocument()
+    expect(within(placeholderPreview).getByText(/in progress/i)).toBeInTheDocument()
+    expect(within(placeholderPreview).getByText(/^12 tasks$/i)).toBeInTheDocument()
   })
 
   it('/projects/:id shows an error state when boards cannot be loaded', async () => {

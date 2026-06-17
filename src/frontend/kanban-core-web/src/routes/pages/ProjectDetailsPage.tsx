@@ -216,6 +216,39 @@ function ProjectBoardsIcon() {
   )
 }
 
+function BoardStartDateIcon() {
+  return (
+    <svg className="board-meta-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <path d="M8 2v4" />
+      <path d="M16 2v4" />
+      <rect x="3" y="5" width="18" height="16" rx="2" />
+      <path d="M3 10h18" />
+      <path d="M8 14h3" />
+    </svg>
+  )
+}
+
+function BoardEndDateIcon() {
+  return (
+    <svg className="board-meta-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <path d="M5 22V4" />
+      <path d="M5 4h12l-2 4 2 4H5" />
+    </svg>
+  )
+}
+
+function BoardTaskCountIcon() {
+  return (
+    <svg className="board-meta-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="m8 10 1.5 1.5L12 8" />
+      <path d="M14 10h4" />
+      <path d="m8 16 1.5 1.5L12 14" />
+      <path d="M14 16h4" />
+    </svg>
+  )
+}
+
 function OwnershipProjectTokenIcon() {
   return (
     <svg
@@ -290,6 +323,14 @@ function getBoardStatusClassName(board: ProjectBoard) {
   return `member-badge board-status-${statusClassName || 'unknown'}`
 }
 
+function formatTaskCount(value: number | null | undefined) {
+  const taskCount = typeof value === 'number' && Number.isFinite(value)
+    ? Math.max(0, value)
+    : 0
+
+  return `${taskCount} task${taskCount === 1 ? '' : 's'}`
+}
+
 function ProjectBoardsSection({ projectId }: { projectId?: string }) {
   const loadBoards = useCallback(async () => {
     if (!projectId) {
@@ -333,10 +374,46 @@ function ProjectBoardsSection({ projectId }: { projectId?: string }) {
       ) : null}
 
       {!isLoading && !error && boardsPage && !hasBoards ? (
-        <EmptyState
-          title="No boards yet"
-          message="Boards created for this project will appear here."
-        />
+        <>
+          <EmptyState
+            title="No boards yet"
+            message="Boards created for this project will appear here."
+          />
+          <ul className="project-board-list project-board-placeholder-list" aria-label="Board layout preview">
+            <li className="project-board-list-item project-board-placeholder-item" aria-disabled="true">
+              <div className="board-summary-main">
+                <span className="board-icon-placeholder" aria-hidden="true">
+                  <ProjectBoardsIcon />
+                </span>
+                <span className="board-summary-copy">
+                  <strong className="board-name">Sprint Planning Board</strong>
+                  <span className="board-meta-line">
+                    <span className="member-meta-item board-meta-item">
+                      <BoardStartDateIcon />
+                      Start Not set
+                    </span>
+                    <span className="member-meta-item board-meta-item">
+                      <BoardEndDateIcon />
+                      End Not set
+                    </span>
+                    <span className="member-meta-item board-meta-item">
+                      <BoardTaskCountIcon />
+                      {formatTaskCount(12)}
+                    </span>
+                  </span>
+                </span>
+              </div>
+              <div className="member-card-badges board-card-badges">
+                <span className="member-badge board-status-in-progress">
+                  In Progress
+                </span>
+                <span className="member-badge board-active-active">
+                  Active
+                </span>
+              </div>
+            </li>
+          </ul>
+        </>
       ) : null}
 
       {!error && hasBoards ? (
@@ -356,11 +433,17 @@ function ProjectBoardsSection({ projectId }: { projectId?: string }) {
                 <span className="board-summary-copy">
                   <strong className="board-name">{board.name}</strong>
                   <span className="board-meta-line">
-                    <span className="member-meta-item">
+                    <span className="member-meta-item board-meta-item">
+                      <BoardStartDateIcon />
                       Start {formatScheduleDate(board.startDate)}
                     </span>
-                    <span className="member-meta-item">
+                    <span className="member-meta-item board-meta-item">
+                      <BoardEndDateIcon />
                       End {formatScheduleDate(board.endDate)}
+                    </span>
+                    <span className="member-meta-item board-meta-item">
+                      <BoardTaskCountIcon />
+                      {formatTaskCount(board.taskCount)}
                     </span>
                   </span>
                 </span>
