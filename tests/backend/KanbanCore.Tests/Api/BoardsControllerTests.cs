@@ -110,13 +110,21 @@ namespace KanbanCore.Tests.Api
             var board = new Board(project.Id, "Board", null, DateTime.UtcNow.Date, null);
 
             var boardRepository = new Mock<IBoardRepository>();
+            var projectRepository = new Mock<IProjectRepository>();
             var currentUser = new Mock<ICurrentUser>();
 
             currentUser.Setup(x => x.UserId).Returns(OwnerId);
+            projectRepository.Setup(x => x.CanAccessProjectAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
+            projectRepository.Setup(x => x.GetProjectStatusAsync(project.Id, It.IsAny<CancellationToken>()))
+                .ReturnsAsync((true, true));
             boardRepository.Setup(x => x.GetBoardDetailsForUserAsync(project.Id, board.Id, OwnerId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(board);
 
-            var handler = new GetBoardDetailsHandler(boardRepository.Object, currentUser.Object);
+            var handler = new GetBoardDetailsHandler(
+                boardRepository.Object,
+                projectRepository.Object,
+                currentUser.Object);
             var controller = new BoardsController();
 
             var result = await controller.GetDetails(project.Id, board.Id, handler, CancellationToken.None);
