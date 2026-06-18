@@ -323,10 +323,8 @@ function getBoardStatusClassName(board: ProjectBoard) {
   return `member-badge board-status-${statusClassName || 'unknown'}`
 }
 
-function formatTaskCount(value: number | null | undefined) {
-  const taskCount = typeof value === 'number' && Number.isFinite(value)
-    ? Math.max(0, value)
-    : 0
+function formatTaskCount(value: number) {
+  const taskCount = Math.max(0, value)
 
   return `${taskCount} task${taskCount === 1 ? '' : 's'}`
 }
@@ -441,10 +439,12 @@ function ProjectBoardsSection({ projectId }: { projectId?: string }) {
                       <BoardEndDateIcon />
                       End {formatScheduleDate(board.endDate)}
                     </span>
-                    <span className="member-meta-item board-meta-item">
-                      <BoardTaskCountIcon />
-                      {formatTaskCount(board.taskCount)}
-                    </span>
+                    {Number.isFinite(board.taskCount) ? (
+                      <span className="member-meta-item board-meta-item">
+                        <BoardTaskCountIcon />
+                        {formatTaskCount(board.taskCount)}
+                      </span>
+                    ) : null}
                   </span>
                 </span>
               </div>

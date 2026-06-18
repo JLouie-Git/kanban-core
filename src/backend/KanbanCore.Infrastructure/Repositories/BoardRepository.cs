@@ -52,7 +52,8 @@ namespace KanbanCore.Infrastructure.Repositories
                     b.Name,
                     b.StartDate,
                     b.EndDate,
-                    b.IsActive))
+                    b.IsActive,
+                    b.TaskItems.Count))
                 .ToListAsync(ct);
 
             return new PagedResponse<BoardListItemReadModel>(

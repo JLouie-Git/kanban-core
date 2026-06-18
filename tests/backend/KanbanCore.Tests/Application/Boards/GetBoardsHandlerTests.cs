@@ -54,7 +54,8 @@ namespace KanbanCore.Tests.Application.Boards
                             board.Name,
                             board.StartDate,
                             board.EndDate,
-                            board.IsActive)
+                            board.IsActive,
+                            3)
                     },
                     1,
                     20,
@@ -72,7 +73,8 @@ namespace KanbanCore.Tests.Application.Boards
                         board.StartDate,
                         board.EndDate,
                         BoardStatus.Ongoing,
-                        board.IsActive)
+                        board.IsActive,
+                        3)
                 },
                 1,
                 20,

@@ -52,7 +52,8 @@ namespace KanbanCore.Application.Features.Boards.GetList
                     board.StartDate,
                     board.EndDate,
                     BoardStatusCalculator.Calculate(board.StartDate, board.EndDate),
-                    board.IsActive))
+                    board.IsActive,
+                    board.TaskCount))
                 .ToList();
 
             return new PagedResponse<GetBoardListItemResponse>(

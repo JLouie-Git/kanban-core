@@ -5,6 +5,7 @@ namespace KanbanCore.Application.Features.Boards.GetList
         string Name,
         DateTime? StartDate,
         DateTime? EndDate,
-        bool IsActive
+        bool IsActive,
+        int TaskCount
     );
 }

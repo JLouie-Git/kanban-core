@@ -76,7 +76,8 @@ namespace KanbanCore.Tests.Api
                             board.Name,
                             board.StartDate,
                             board.EndDate,
-                            board.IsActive)
+                            board.IsActive,
+                            2)
                     },
                     1,
                     20,
@@ -96,6 +97,7 @@ namespace KanbanCore.Tests.Api
             response.Items.Should().ContainSingle();
             response.Items[0].Id.Should().Be(board.Id);
             response.Items[0].Name.Should().Be("Board");
+            response.Items[0].TaskCount.Should().Be(2);
             response.TotalCount.Should().Be(1);
         }
 

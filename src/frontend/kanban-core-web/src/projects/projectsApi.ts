@@ -40,7 +40,7 @@ export type ProjectBoard = {
   endDate: string | null
   status: string
   isActive: boolean
-  taskCount?: number
+  taskCount: number
 }
 
 export type ProjectBoardsPage = PageResult<ProjectBoard>
