@@ -23,6 +23,7 @@ import { useRequestQuery } from '../../lib/requestState'
 type LifecycleAction = 'deactivate' | 'reactivate'
 const OWNERSHIP_CANDIDATE_PAGE_SIZE = 5
 const PROJECT_BOARDS_PAGE_SIZE = 20
+const PROJECT_BOARDS_PAGE_SIZE_OPTIONS = [10, 20, 50, 100] as const
 
 function toReadableProjectDetailsError(error: unknown) {
   if (error instanceof ApiError) {
@@ -329,14 +330,29 @@ function formatTaskCount(value: number) {
   return `${taskCount} task${taskCount === 1 ? '' : 's'}`
 }
 
+function getBoardPaginationLabel(boardsPage: ProjectBoardsPage) {
+  if (boardsPage.totalCount === 0) {
+    return 'No boards'
+  }
+
+  return `Page ${boardsPage.pageNumber} of ${boardsPage.totalPages} - ${boardsPage.totalCount} board${boardsPage.totalCount === 1 ? '' : 's'}`
+}
+
 function ProjectBoardsSection({ projectId }: { projectId?: string }) {
+  const [pageNumber, setPageNumber] = useState(1)
+  const [pageSize, setPageSize] = useState(PROJECT_BOARDS_PAGE_SIZE)
+
+  useEffect(() => {
+    setPageNumber(1)
+  }, [projectId])
+
   const loadBoards = useCallback(async () => {
     if (!projectId) {
       throw new Error('Project id is missing.')
     }
 
-    return getProjectBoards(projectId, 1, PROJECT_BOARDS_PAGE_SIZE)
-  }, [projectId])
+    return getProjectBoards(projectId, pageNumber, pageSize)
+  }, [pageNumber, pageSize, projectId])
   const {
     data: boardsPage,
     error,
@@ -350,6 +366,7 @@ function ProjectBoardsSection({ projectId }: { projectId?: string }) {
   })
   const boards = boardsPage?.items ?? []
   const hasBoards = boards.length > 0
+  const showsPagination = Boolean(!error && boardsPage && boardsPage.totalCount > 0)
 
   return (
     <section className="project-boards-section" id="project-boards-section" aria-labelledby="project-boards-title">
@@ -459,6 +476,45 @@ function ProjectBoardsSection({ projectId }: { projectId?: string }) {
             </li>
           ))}
         </ul>
+      ) : null}
+
+      {showsPagination && boardsPage ? (
+        <nav className="pagination-controls" aria-label="Board pagination">
+          <label className="pagination-page-size">
+            Items per page
+            <select
+              value={pageSize}
+              disabled={isLoading}
+              onChange={(event) => {
+                setPageSize(Number(event.target.value))
+                setPageNumber(1)
+              }}
+            >
+              {PROJECT_BOARDS_PAGE_SIZE_OPTIONS.map(option => (
+                <option key={option} value={option}>
+                  {option}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="pagination-page-controls">
+            <button
+              type="button"
+              disabled={boardsPage.pageNumber <= 1 || isLoading}
+              onClick={() => setPageNumber(currentPage => Math.max(1, currentPage - 1))}
+            >
+              Previous
+            </button>
+            <span>{getBoardPaginationLabel(boardsPage)}</span>
+            <button
+              type="button"
+              disabled={boardsPage.pageNumber >= boardsPage.totalPages || isLoading}
+              onClick={() => setPageNumber(currentPage => currentPage + 1)}
+            >
+              Next
+            </button>
+          </div>
+        </nav>
       ) : null}
     </section>
   )

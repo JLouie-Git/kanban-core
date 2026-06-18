@@ -2505,6 +2505,75 @@ describe('KanbanCore routing', () => {
     )
   })
 
+  it('/projects/:id paginates project boards', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse({
+        totalCount: 21,
+        totalPages: 2,
+      }))
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(projectBoardsResponse({
+        items: [
+          {
+            id: 'cccccccc-cccc-cccc-cccc-cccccccccccc',
+            name: 'Release Board',
+            startDate: null,
+            endDate: null,
+            status: 'NotStarted',
+            isActive: true,
+            taskCount: 3,
+          },
+        ],
+        page: 2,
+        totalCount: 21,
+        totalPages: 2,
+      }))
+      .mockResolvedValueOnce(projectBoardsResponse({
+        pageSize: 50,
+        totalCount: 21,
+        totalPages: 1,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    expect(await screen.findByRole('navigation', { name: /board pagination/i }))
+      .toHaveTextContent(/page 1 of 2 - 21 boards/i)
+
+    fireEvent.click(
+      within(screen.getByRole('navigation', { name: /board pagination/i }))
+        .getByRole('button', { name: /^next$/i }),
+    )
+
+    expect(await screen.findByText(/release board/i)).toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: /board pagination/i }))
+      .toHaveTextContent(/page 2 of 2 - 21 boards/i)
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/boards?page=2&pageSize=20',
+      expect.objectContaining({ method: 'GET' }),
+    )
+
+    fireEvent.change(within(screen.getByRole('navigation', { name: /board pagination/i })).getByLabelText(/items per page/i), {
+      target: { value: '50' },
+    })
+
+    expect(await screen.findByText(/delivery board/i)).toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: /board pagination/i }))
+      .toHaveTextContent(/page 1 of 1 - 21 boards/i)
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/boards?page=1&pageSize=50',
+      expect.objectContaining({ method: 'GET' }),
+    )
+  })
+
   it('/projects/:id shows a board loading state while boards are loading', async () => {
     let resolveBoards!: (response: Response) => void
     const boardsPromise = new Promise<Response>((resolve) => {
@@ -3875,6 +3944,7 @@ describe('KanbanCore routing', () => {
       )
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(projectDetailsResponse())
+      .mockResolvedValueOnce(projectBoardsResponse())
       .mockResolvedValueOnce(projectMembersResponse({
         page: 1,
         totalCount: 21,
@@ -3926,7 +3996,10 @@ describe('KanbanCore routing', () => {
       '/projects/22222222-2222-2222-2222-222222222222',
     )
 
-    fireEvent.click(await screen.findByRole('button', { name: /next/i }))
+    fireEvent.click(
+      within(await screen.findByRole('navigation', { name: /member pagination/i }))
+        .getByRole('button', { name: /next/i }),
+    )
     expect(await screen.findByText(/late member/i)).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: /open missing project/i }))
