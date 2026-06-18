@@ -342,10 +342,6 @@ function ProjectBoardsSection({ projectId }: { projectId?: string }) {
   const [pageNumber, setPageNumber] = useState(1)
   const [pageSize, setPageSize] = useState(PROJECT_BOARDS_PAGE_SIZE)
 
-  useEffect(() => {
-    setPageNumber(1)
-  }, [projectId])
-
   const loadBoards = useCallback(async () => {
     if (!projectId) {
       throw new Error('Project id is missing.')
