@@ -67,6 +67,8 @@ namespace KanbanCore.Tests.Api
             currentUser.Setup(x => x.UserId).Returns(OwnerId);
             projectRepository.Setup(x => x.CanAccessProjectAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(true);
+            projectRepository.Setup(x => x.GetProjectStatusAsync(project.Id, It.IsAny<CancellationToken>()))
+                .ReturnsAsync((true, true));
             boardRepository.Setup(x => x.GetBoardsForUserAsync(project.Id, OwnerId, 1, 20, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new PagedResponse<BoardListItemReadModel>(
                     new List<BoardListItemReadModel>

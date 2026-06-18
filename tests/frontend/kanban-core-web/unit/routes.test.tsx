@@ -2612,7 +2612,10 @@ describe('KanbanCore routing', () => {
     ).toBeInTheDocument()
     expect(screen.getByText(/deactivated at/i)).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: /project owner/i })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: /^boards$/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /go to board section/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: /^members$/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /go to member section/i })).not.toBeInTheDocument()
   })
 
   it('/projects/:id keeps the member list visible for inactive project owners', async () => {
