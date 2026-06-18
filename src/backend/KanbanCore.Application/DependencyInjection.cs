@@ -130,6 +130,7 @@ namespace KanbanCore.Application
             services.AddScoped<ReactivateProjectAsAdminHandler>();
 
             services.AddScoped<IProjectAccessService, ProjectAccessService>();
+            services.AddScoped<IBoardReadAccessService, BoardReadAccessService>();
 
             return services;
         }

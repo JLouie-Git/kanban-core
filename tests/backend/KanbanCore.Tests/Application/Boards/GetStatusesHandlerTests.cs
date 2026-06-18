@@ -10,18 +10,29 @@ namespace KanbanCore.Tests.Application.Boards
     public class GetStatusesHandlerTests
     {
         private const string UserId = "user-123";
+        private readonly Mock<IBoardReadAccessService> _boardReadAccessService;
         private readonly Mock<IStatusRepository> _statusRepository;
         private readonly Mock<ICurrentUser> _currentUser;
         private readonly GetStatusesHandler _handler;
 
         public GetStatusesHandlerTests()
         {
+            _boardReadAccessService = new Mock<IBoardReadAccessService>();
             _statusRepository = new Mock<IStatusRepository>();
             _currentUser = new Mock<ICurrentUser>();
 
             _currentUser.Setup(x => x.UserId).Returns(UserId);
+            _boardReadAccessService.Setup(x => x.EnsureCanReadBoardAsync(
+                    It.IsAny<Guid>(),
+                    UserId,
+                    "Board not found.",
+                    It.IsAny<CancellationToken>()))
+                .Returns(Task.CompletedTask);
 
-            _handler = new GetStatusesHandler(_statusRepository.Object, _currentUser.Object);
+            _handler = new GetStatusesHandler(
+                _boardReadAccessService.Object,
+                _statusRepository.Object,
+                _currentUser.Object);
         }
 
         [Fact]
@@ -70,6 +81,29 @@ namespace KanbanCore.Tests.Application.Boards
 
             await act.Should().ThrowAsync<NotFoundException>()
                 .WithMessage("Board not found.");
+        }
+
+        [Fact]
+        public async Task HandleAsync_ShouldThrowConflict_WhenProjectIsInactive()
+        {
+            var boardId = Guid.NewGuid();
+
+            _boardReadAccessService.Setup(x => x.EnsureCanReadBoardAsync(
+                    boardId,
+                    UserId,
+                    "Board not found.",
+                    It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new ConflictException("Project is inactive."));
+
+            var act = async () => await _handler.HandleAsync(boardId, CancellationToken.None);
+
+            await act.Should().ThrowAsync<ConflictException>()
+                .WithMessage("Project is inactive.");
+
+            _statusRepository.Verify(x => x.GetStatusesForBoardForUserAsync(
+                It.IsAny<Guid>(),
+                It.IsAny<string>(),
+                It.IsAny<CancellationToken>()), Times.Never);
         }
 
         [Fact]

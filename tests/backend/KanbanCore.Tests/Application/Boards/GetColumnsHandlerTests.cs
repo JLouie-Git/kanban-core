@@ -10,18 +10,29 @@ namespace KanbanCore.Tests.Application.Boards
     public class GetColumnsHandlerTests
     {
         private const string UserId = "user-123";
+        private readonly Mock<IBoardReadAccessService> _boardReadAccessService;
         private readonly Mock<IColumnRepository> _columnRepository;
         private readonly Mock<ICurrentUser> _currentUser;
         private readonly GetColumnsHandler _handler;
 
         public GetColumnsHandlerTests()
         {
+            _boardReadAccessService = new Mock<IBoardReadAccessService>();
             _columnRepository = new Mock<IColumnRepository>();
             _currentUser = new Mock<ICurrentUser>();
 
             _currentUser.Setup(x => x.UserId).Returns(UserId);
+            _boardReadAccessService.Setup(x => x.EnsureCanReadBoardAsync(
+                    It.IsAny<Guid>(),
+                    UserId,
+                    "Board not found.",
+                    It.IsAny<CancellationToken>()))
+                .Returns(Task.CompletedTask);
 
-            _handler = new GetColumnsHandler(_columnRepository.Object, _currentUser.Object);
+            _handler = new GetColumnsHandler(
+                _boardReadAccessService.Object,
+                _columnRepository.Object,
+                _currentUser.Object);
         }
 
         [Fact]
@@ -70,6 +81,29 @@ namespace KanbanCore.Tests.Application.Boards
 
             await act.Should().ThrowAsync<NotFoundException>()
                 .WithMessage("Board not found.");
+        }
+
+        [Fact]
+        public async Task HandleAsync_ShouldThrowConflict_WhenProjectIsInactive()
+        {
+            var boardId = Guid.NewGuid();
+
+            _boardReadAccessService.Setup(x => x.EnsureCanReadBoardAsync(
+                    boardId,
+                    UserId,
+                    "Board not found.",
+                    It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new ConflictException("Project is inactive."));
+
+            var act = async () => await _handler.HandleAsync(boardId, CancellationToken.None);
+
+            await act.Should().ThrowAsync<ConflictException>()
+                .WithMessage("Project is inactive.");
+
+            _columnRepository.Verify(x => x.GetColumnsForBoardForUserAsync(
+                It.IsAny<Guid>(),
+                It.IsAny<string>(),
+                It.IsAny<CancellationToken>()), Times.Never);
         }
 
         [Fact]
