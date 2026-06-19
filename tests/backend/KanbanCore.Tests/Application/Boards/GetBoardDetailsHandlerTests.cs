@@ -13,17 +13,22 @@ namespace KanbanCore.Tests.Application.Boards
     {
         private const string UserId = "user-123";
         private readonly Mock<IBoardRepository> _boardRepository;
+        private readonly Mock<IProjectRepository> _projectRepository;
         private readonly Mock<ICurrentUser> _currentUser;
         private readonly GetBoardDetailsHandler _handler;
 
         public GetBoardDetailsHandlerTests()
         {
             _boardRepository = new Mock<IBoardRepository>();
+            _projectRepository = new Mock<IProjectRepository>();
             _currentUser = new Mock<ICurrentUser>();
 
             _currentUser.Setup(x => x.UserId).Returns(UserId);
 
-            _handler = new GetBoardDetailsHandler(_boardRepository.Object, _currentUser.Object);
+            _handler = new GetBoardDetailsHandler(
+                _boardRepository.Object,
+                _projectRepository.Object,
+                _currentUser.Object);
         }
 
         [Fact]
@@ -35,6 +40,10 @@ namespace KanbanCore.Tests.Application.Boards
             var board = new Board(projectId, "Sprint Board", "Delivery work", startDate, endDate);
             board.Deactivate();
 
+            _projectRepository.Setup(x => x.CanAccessProjectAsync(projectId, UserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
+            _projectRepository.Setup(x => x.GetProjectStatusAsync(projectId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync((true, true));
             _boardRepository.Setup(x => x.GetBoardDetailsForUserAsync(projectId, board.Id, UserId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(board);
 
@@ -61,6 +70,10 @@ namespace KanbanCore.Tests.Application.Boards
             var projectId = Guid.NewGuid();
             var boardId = Guid.NewGuid();
 
+            _projectRepository.Setup(x => x.CanAccessProjectAsync(projectId, UserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
+            _projectRepository.Setup(x => x.GetProjectStatusAsync(projectId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync((true, true));
             _boardRepository.Setup(x => x.GetBoardDetailsForUserAsync(projectId, boardId, UserId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync((Board?)null);
 
@@ -68,6 +81,52 @@ namespace KanbanCore.Tests.Application.Boards
 
             await act.Should().ThrowAsync<NotFoundException>()
                 .WithMessage("*not found*");
+        }
+
+        [Fact]
+        public async Task HandleAsync_ShouldReturnDetails_WhenProjectIsInactiveAndRequestorIsOwner()
+        {
+            var projectId = Guid.NewGuid();
+            var board = new Board(projectId, "Sprint Board", "Delivery work", null, null);
+
+            _projectRepository.Setup(x => x.CanAccessProjectAsync(projectId, UserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
+            _projectRepository.Setup(x => x.GetProjectStatusAsync(projectId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync((true, false));
+            _projectRepository.Setup(x => x.IsProjectOwnerAsync(projectId, UserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
+            _boardRepository.Setup(x => x.GetBoardDetailsForUserAsync(projectId, board.Id, UserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(board);
+
+            var result = await _handler.HandleAsync(projectId, board.Id, CancellationToken.None);
+
+            result.Id.Should().Be(board.Id);
+            _boardRepository.Verify(x => x.GetBoardDetailsForUserAsync(projectId, board.Id, UserId, It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Fact]
+        public async Task HandleAsync_ShouldThrowConflict_WhenProjectIsInactiveAndRequestorIsNotOwner()
+        {
+            var projectId = Guid.NewGuid();
+            var boardId = Guid.NewGuid();
+
+            _projectRepository.Setup(x => x.CanAccessProjectAsync(projectId, UserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
+            _projectRepository.Setup(x => x.GetProjectStatusAsync(projectId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync((true, false));
+            _projectRepository.Setup(x => x.IsProjectOwnerAsync(projectId, UserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(false);
+
+            var act = async () => await _handler.HandleAsync(projectId, boardId, CancellationToken.None);
+
+            await act.Should().ThrowAsync<ConflictException>()
+                .WithMessage("Project is inactive.");
+
+            _boardRepository.Verify(x => x.GetBoardDetailsForUserAsync(
+                It.IsAny<Guid>(),
+                It.IsAny<Guid>(),
+                It.IsAny<string>(),
+                It.IsAny<CancellationToken>()), Times.Never);
         }
     }
 }

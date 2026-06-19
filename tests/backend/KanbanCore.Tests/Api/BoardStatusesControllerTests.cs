@@ -21,10 +21,17 @@ namespace KanbanCore.Tests.Api
         public async Task GetList_ShouldReturnOk_WhenHandlerReturnsStatuses()
         {
             var boardId = Guid.NewGuid();
+            var boardReadAccessService = new Mock<IBoardReadAccessService>();
             var statusRepository = new Mock<IStatusRepository>();
             var currentUser = new Mock<ICurrentUser>();
 
             currentUser.Setup(x => x.UserId).Returns(OwnerId);
+            boardReadAccessService.Setup(x => x.EnsureCanReadBoardAsync(
+                    boardId,
+                    OwnerId,
+                    "Board not found.",
+                    It.IsAny<CancellationToken>()))
+                .Returns(Task.CompletedTask);
             statusRepository.Setup(x => x.GetStatusesForBoardForUserAsync(boardId, OwnerId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new List<StatusListItemReadModel>
                 {
@@ -32,7 +39,10 @@ namespace KanbanCore.Tests.Api
                     new(Guid.NewGuid(), boardId, "Open", 12)
                 });
 
-            var handler = new GetStatusesHandler(statusRepository.Object, currentUser.Object);
+            var handler = new GetStatusesHandler(
+                boardReadAccessService.Object,
+                statusRepository.Object,
+                currentUser.Object);
             var controller = new StatusesController();
 
             var result = await controller.GetList(boardId, handler, CancellationToken.None);

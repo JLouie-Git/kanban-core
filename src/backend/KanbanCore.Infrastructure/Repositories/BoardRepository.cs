@@ -1,5 +1,6 @@
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Common.Pagination;
+using KanbanCore.Application.Features.Boards;
 using KanbanCore.Application.Features.Boards.GetList;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
@@ -21,6 +22,23 @@ namespace KanbanCore.Infrastructure.Repositories
 
         public Task AddAsync(Board board, CancellationToken ct)
             => _kanbanDbContext.Boards.AddAsync(board, ct).AsTask();
+
+        public async Task<BoardReadAccessReadModel?> GetBoardReadAccessAsync(
+            Guid boardId,
+            string userId,
+            CancellationToken ct)
+        {
+            return await _kanbanDbContext.Boards
+                .AsNoTracking()
+                .Where(b => b.Id == boardId)
+                .Select(b => new BoardReadAccessReadModel(
+                    b.Id,
+                    b.ProjectId,
+                    b.Project.IsActive,
+                    b.Project.OwnerUserId == userId,
+                    b.Project.Members.Any(m => m.UserId == userId && m.IsActive)))
+                .FirstOrDefaultAsync(ct);
+        }
 
         public async Task<PagedResponse<BoardListItemReadModel>> GetBoardsForUserAsync(
             Guid projectId,
@@ -52,7 +70,8 @@ namespace KanbanCore.Infrastructure.Repositories
                     b.Name,
                     b.StartDate,
                     b.EndDate,
-                    b.IsActive))
+                    b.IsActive,
+                    b.TaskItems.Count))
                 .ToListAsync(ct);
 
             return new PagedResponse<BoardListItemReadModel>(

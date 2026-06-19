@@ -931,7 +931,7 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
   }, [closeMemberDrawer, isMemberDrawerOpen, selectedMemberId])
 
   return (
-    <section className="project-members-section" aria-labelledby="project-members-title">
+    <section className="project-members-section" id="project-members-section" aria-labelledby="project-members-title">
       <div className="projects-header">
         <div>
           <h2 id="project-members-title">Members</h2>

@@ -6,13 +6,16 @@ namespace KanbanCore.Application.Features.Columns.GetList
 {
     public sealed class GetColumnsHandler
     {
+        private readonly IBoardReadAccessService _boardReadAccessService;
         private readonly IColumnRepository _columnRepository;
         private readonly ICurrentUser _currentUser;
 
         public GetColumnsHandler(
+            IBoardReadAccessService boardReadAccessService,
             IColumnRepository columnRepository,
             ICurrentUser currentUser)
         {
+            _boardReadAccessService = boardReadAccessService;
             _columnRepository = columnRepository;
             _currentUser = currentUser;
         }
@@ -23,6 +26,12 @@ namespace KanbanCore.Application.Features.Columns.GetList
         {
             if (boardId == Guid.Empty)
                 throw new ArgumentException("Board ID is required.", nameof(boardId));
+
+            await _boardReadAccessService.EnsureCanReadBoardAsync(
+                boardId,
+                _currentUser.UserId,
+                "Board not found.",
+                ct);
 
             var columns = await _columnRepository.GetColumnsForBoardForUserAsync(
                 boardId,

@@ -38,6 +38,17 @@ namespace KanbanCore.Application.Features.Boards.GetList
             if (!canAccessProject)
                 throw new NotFoundException("Project not found.");
 
+            var projectStatus = await _projectRepository.GetProjectStatusAsync(projectId, ct);
+            if (!projectStatus.Exists)
+                throw new NotFoundException("Project not found.");
+
+            if (!projectStatus.IsActive)
+            {
+                var isOwner = await _projectRepository.IsProjectOwnerAsync(projectId, requestor, ct);
+                if (!isOwner)
+                    throw new ConflictException("Project is inactive.");
+            }
+
             var boards = await _boardRepository.GetBoardsForUserAsync(
                 projectId,
                 requestor,
@@ -52,7 +63,8 @@ namespace KanbanCore.Application.Features.Boards.GetList
                     board.StartDate,
                     board.EndDate,
                     BoardStatusCalculator.Calculate(board.StartDate, board.EndDate),
-                    board.IsActive))
+                    board.IsActive,
+                    board.TaskCount))
                 .ToList();
 
             return new PagedResponse<GetBoardListItemResponse>(
