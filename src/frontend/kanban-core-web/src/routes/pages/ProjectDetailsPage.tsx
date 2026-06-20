@@ -803,16 +803,45 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
     setIsSavingBoardDrawer(true)
 
     const trimmedDescription = boardDrawerForm.description.trim()
+    const updatedBoard = {
+      name: boardDrawerForm.name.trim(),
+      description: trimmedDescription || null,
+      startDate: toUtcIsoDate(boardDrawerForm.startDate),
+      endDate: toUtcIsoDate(boardDrawerForm.endDate),
+      version: selectedBoardDetails.version,
+    }
 
     try {
-      await updateBoard(projectId, selectedBoardDetails.id, {
-        name: boardDrawerForm.name.trim(),
-        description: trimmedDescription || null,
-        startDate: toUtcIsoDate(boardDrawerForm.startDate),
-        endDate: toUtcIsoDate(boardDrawerForm.endDate),
-        version: selectedBoardDetails.version,
+      await updateBoard(projectId, selectedBoardDetails.id, updatedBoard)
+    } catch (error) {
+      setBoardDrawerErrors({
+        form: getReadableBoardMutationError(error, 'Unable to update board. Please try again.'),
       })
+      setIsSavingBoardDrawer(false)
+      return
+    }
 
+    setBoardActionMessage('Board updated.')
+    setIsBoardDrawerEditing(false)
+    setSelectedBoardDetails(currentDetails => currentDetails
+      ? {
+        ...currentDetails,
+        name: updatedBoard.name,
+        description: updatedBoard.description,
+        startDate: updatedBoard.startDate,
+        endDate: updatedBoard.endDate,
+      }
+      : currentDetails)
+    setSelectedBoard(currentBoard => currentBoard
+      ? {
+        ...currentBoard,
+        name: updatedBoard.name,
+        startDate: updatedBoard.startDate,
+        endDate: updatedBoard.endDate,
+      }
+      : currentBoard)
+
+    try {
       const refreshedBoard = await getBoardDetails(projectId, selectedBoardDetails.id)
 
       setSelectedBoardDetails(refreshedBoard)
@@ -827,14 +856,23 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
           isActive: refreshedBoard.isActive,
         }
         : currentBoard)
-      setBoardActionMessage('Board updated.')
-      setIsBoardDrawerEditing(false)
-      void reload()
     } catch (error) {
-      setBoardDrawerErrors({
-        form: getReadableBoardMutationError(error, 'Unable to update board. Please try again.'),
-      })
+      setBoardActionError(
+        `Board updated, but board details could not be refreshed. ${getReadableBoardMutationError(
+          error,
+          'Please reopen the board details before making another change.',
+        )}`,
+      )
     } finally {
+      const didReloadBoards = await reload()
+
+      if (!didReloadBoards) {
+        setBoardActionError(currentError =>
+          currentError ||
+          'Board updated, but the board list could not be refreshed. Please refresh the board list.',
+        )
+      }
+
       setIsSavingBoardDrawer(false)
     }
   }
@@ -926,7 +964,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
         </p>
       ) : null}
 
-      {boardActionError ? (
+      {boardActionError && !selectedBoard ? (
         <p className="form-error board-action-error" role="alert">
           {boardActionError}
         </p>
@@ -1155,6 +1193,12 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
               {boardActionMessage ? (
                 <p className="toast-notification board-action-notification board-drawer-notification" role="status">
                   {boardActionMessage}
+                </p>
+              ) : null}
+
+              {boardActionError ? (
+                <p className="form-error board-action-error" role="alert">
+                  {boardActionError}
                 </p>
               ) : null}
 

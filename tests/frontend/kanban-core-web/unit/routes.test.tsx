@@ -2732,7 +2732,7 @@ describe('KanbanCore routing', () => {
     })
     fireEvent.click(within(boardActions).getByRole('button', { name: /confirm board changes/i }))
 
-    expect(await within(drawer).findByText(/board updated/i)).toBeInTheDocument()
+    expect(await within(drawer).findByRole('status')).toHaveTextContent(/board updated/i)
     expect((await screen.findAllByText(/updated delivery board/i)).length).toBeGreaterThan(0)
 
     expect(fetcher).toHaveBeenCalledWith(
@@ -2751,6 +2751,62 @@ describe('KanbanCore routing', () => {
       endDate: '2026-06-01T00:00:00.000Z',
       version: 7,
     })
+  })
+
+  it('/projects/:id keeps a successful board update distinct from a failed detail refresh', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(boardDetailsResponse())
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Board details refresh unavailable.' },
+        { status: 503, statusText: 'Service Unavailable' },
+      ))
+      .mockResolvedValueOnce(projectBoardsResponse({
+        items: [
+          {
+            id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+            name: 'Updated Delivery Board',
+            startDate: '2026-05-01T00:00:00Z',
+            endDate: '2026-06-01T00:00:00Z',
+            status: 'InProgress',
+            isActive: true,
+            taskCount: 12,
+          },
+        ],
+        totalCount: 1,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    fireEvent.click(await screen.findByRole('button', { name: /delivery board/i }))
+    const drawer = await screen.findByRole('dialog', { name: /delivery board/i })
+    const boardActions = within(drawer).getByRole('navigation', { name: /board actions/i })
+
+    fireEvent.click(within(boardActions).getByRole('button', { name: /edit board/i }))
+    fireEvent.change(within(drawer).getByLabelText(/board name/i), {
+      target: { value: 'Updated Delivery Board' },
+    })
+    fireEvent.click(within(boardActions).getByRole('button', { name: /confirm board changes/i }))
+
+    expect(await within(drawer).findByRole('status')).toHaveTextContent(/board updated/i)
+    expect(within(drawer).getByRole('alert')).toHaveTextContent(
+      /board updated, but board details could not be refreshed/i,
+    )
+    expect(within(drawer).queryByText(/unable to update board/i)).not.toBeInTheDocument()
+    expect(within(drawer).queryByLabelText(/board name/i)).not.toBeInTheDocument()
+    const boardList = screen.getByRole('list', { name: /project boards/i })
+    expect(within(boardList).getByText(/updated delivery board/i)).toBeInTheDocument()
   })
 
   it('/projects/:id lets project owners deactivate boards from the drawer action rail', async () => {
