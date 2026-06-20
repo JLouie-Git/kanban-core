@@ -2592,6 +2592,8 @@ describe('KanbanCore routing', () => {
     fireEvent.click(await screen.findByRole('button', { name: /^create board$/i }))
     const dialog = screen.getByRole('dialog', { name: /create board/i })
 
+    expect(within(dialog).getByRole('button', { name: /^cancel$/i })).toHaveClass('danger-button')
+
     fireEvent.change(within(dialog).getByLabelText(/board name/i), {
       target: { value: 'Release Board' },
     })

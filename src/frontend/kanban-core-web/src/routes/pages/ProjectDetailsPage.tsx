@@ -672,7 +672,7 @@ function BoardFormModal({
             </button>
             <button
               type="button"
-              className="secondary-button"
+              className="danger-button"
               disabled={isSubmitting}
               onClick={onClose}
             >
