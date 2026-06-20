@@ -708,11 +708,21 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
   const [isRefreshingBoardDetails, setIsRefreshingBoardDetails] = useState(false)
   const [isDeactivateBoardConfirmationOpen, setIsDeactivateBoardConfirmationOpen] = useState(false)
   const [isDeactivatingBoard, setIsDeactivatingBoard] = useState(false)
+  const selectedBoardRef = useRef<ProjectBoard | null>(null)
   const selectedBoardDetailsRef = useRef<BoardDetails | null>(null)
+  const loadingBoardIdRef = useRef<string | null>(null)
+
+  useEffect(() => {
+    selectedBoardRef.current = selectedBoard
+  }, [selectedBoard])
 
   useEffect(() => {
     selectedBoardDetailsRef.current = selectedBoardDetails
   }, [selectedBoardDetails])
+
+  useEffect(() => {
+    loadingBoardIdRef.current = loadingBoardId
+  }, [loadingBoardId])
 
   const loadBoards = useCallback(async () => {
     if (!projectId) {
@@ -769,17 +779,25 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
     try {
       const boardDetails = await getBoardDetails(projectId, board.id)
 
+      if (selectedBoardRef.current?.id !== board.id) {
+        return
+      }
+
       setSelectedBoardDetails(boardDetails)
       setBoardDrawerForm(getBoardDrawerFormState(boardDetails))
       setBoardDrawerErrors({})
       setIsBoardDrawerEditing(false)
       setIsBoardDetailsRefreshRequired(false)
     } catch (error) {
-      setBoardActionError(getReadableBoardMutationError(error, 'Unable to load board details. Please try again.'))
-      setSelectedBoard(null)
-      setBoardDrawerForm(null)
+      if (selectedBoardRef.current?.id === board.id) {
+        setBoardActionError(getReadableBoardMutationError(error, 'Unable to load board details. Please try again.'))
+        setSelectedBoard(null)
+        setBoardDrawerForm(null)
+      }
     } finally {
-      setLoadingBoardId(null)
+      if (loadingBoardIdRef.current === board.id) {
+        setLoadingBoardId(null)
+      }
     }
   }
 
@@ -1001,6 +1019,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
     setBoardActionError('')
     setIsBoardDrawerEditing(false)
     setIsBoardDetailsRefreshRequired(false)
+    setLoadingBoardId(null)
     setIsSavingBoardDrawer(false)
     setIsRefreshingBoardDetails(false)
     setIsDeactivatingBoard(false)
