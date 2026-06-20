@@ -758,6 +758,10 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
 
     setBoardActionError('')
     setBoardActionMessage('')
+    setIsSavingBoardDrawer(false)
+    setIsRefreshingBoardDetails(false)
+    setIsBoardDetailsRefreshRequired(false)
+    setIsDeactivateBoardConfirmationOpen(false)
     setSelectedBoard(board)
     setSelectedBoardDetails(null)
     setLoadingBoardId(board.id)
@@ -997,6 +1001,9 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
     setBoardActionError('')
     setIsBoardDrawerEditing(false)
     setIsBoardDetailsRefreshRequired(false)
+    setIsSavingBoardDrawer(false)
+    setIsRefreshingBoardDetails(false)
+    setIsDeactivatingBoard(false)
     setIsDeactivateBoardConfirmationOpen(false)
   }
 
