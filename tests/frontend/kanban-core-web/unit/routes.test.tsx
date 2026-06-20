@@ -3062,7 +3062,7 @@ describe('KanbanCore routing', () => {
             startDate: null,
             endDate: null,
             status: 'NotStarted',
-            isActive: false,
+            isActive: true,
             taskCount: 1,
           },
         ],
@@ -3076,7 +3076,7 @@ describe('KanbanCore routing', () => {
         startDate: null,
         endDate: null,
         status: 'NotStarted',
-        isActive: false,
+        isActive: true,
         version: 3,
       }))
     vi.stubGlobal('fetch', fetcher)
@@ -3117,6 +3117,9 @@ describe('KanbanCore routing', () => {
     })
     expect(screen.queryByRole('dialog', { name: /updated delivery board/i })).not.toBeInTheDocument()
     expect(within(secondDrawer).queryByText(/coordinate delivery tasks/i)).not.toBeInTheDocument()
+    const secondBoardActions = within(secondDrawer).getByRole('navigation', { name: /board actions/i })
+    expect(within(secondBoardActions).getByRole('button', { name: /edit board/i })).not.toBeDisabled()
+    expect(within(secondBoardActions).getByRole('button', { name: /deactivate board/i })).not.toBeDisabled()
   })
 
   it('/projects/:id lets project owners deactivate boards from the drawer action rail', async () => {
