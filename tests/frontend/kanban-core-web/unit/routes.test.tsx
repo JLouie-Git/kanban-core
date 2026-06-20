@@ -2915,6 +2915,10 @@ describe('KanbanCore routing', () => {
     const updatePromise = new Promise<Response>((resolve) => {
       resolveUpdate = resolve
     })
+    let resolveSecondUpdate: (response: Response) => void = () => undefined
+    const secondUpdatePromise = new Promise<Response>((resolve) => {
+      resolveSecondUpdate = resolve
+    })
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
         jsonResponse({
@@ -2960,11 +2964,7 @@ describe('KanbanCore routing', () => {
         isActive: true,
         version: 3,
       }))
-      .mockResolvedValueOnce(boardDetailsResponse({
-        name: 'Updated Delivery Board',
-        description: 'Coordinate delivery tasks.',
-        version: 8,
-      }))
+      .mockReturnValueOnce(secondUpdatePromise)
       .mockResolvedValueOnce(projectBoardsResponse({
         items: [
           {
@@ -2979,6 +2979,39 @@ describe('KanbanCore routing', () => {
           {
             id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
             name: 'Retrospective Board',
+            startDate: null,
+            endDate: null,
+            status: 'NotStarted',
+            isActive: true,
+            taskCount: 1,
+          },
+        ],
+        totalCount: 2,
+      }))
+      .mockResolvedValueOnce(boardDetailsResponse({
+        id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+        name: 'Retrospective Board Updated',
+        description: 'Review the sprint.',
+        startDate: null,
+        endDate: null,
+        status: 'NotStarted',
+        isActive: true,
+        version: 4,
+      }))
+      .mockResolvedValueOnce(projectBoardsResponse({
+        items: [
+          {
+            id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+            name: 'Updated Delivery Board',
+            startDate: '2026-05-01T00:00:00Z',
+            endDate: '2026-06-01T00:00:00Z',
+            status: 'InProgress',
+            isActive: true,
+            taskCount: 12,
+          },
+          {
+            id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+            name: 'Retrospective Board Updated',
             startDate: null,
             endDate: null,
             status: 'NotStarted',
@@ -3007,6 +3040,16 @@ describe('KanbanCore routing', () => {
     const secondDrawer = await screen.findByRole('dialog', { name: /retrospective board/i })
     expect(within(secondDrawer).getByText(/review the sprint/i)).toBeInTheDocument()
 
+    const secondBoardActions = within(secondDrawer).getByRole('navigation', { name: /board actions/i })
+    fireEvent.click(within(secondBoardActions).getByRole('button', { name: /edit board/i }))
+    fireEvent.change(within(secondDrawer).getByLabelText(/board name/i), {
+      target: { value: 'Retrospective Board Updated' },
+    })
+    fireEvent.click(within(secondBoardActions).getByRole('button', { name: /confirm board changes/i }))
+
+    expect(within(secondDrawer).getByLabelText(/board name/i)).toBeDisabled()
+    expect(within(secondBoardActions).getByRole('button', { name: /confirm board changes/i })).toBeDisabled()
+
     await act(async () => {
       resolveUpdate(new Response(null, { status: 204 }))
       await updatePromise
@@ -3016,13 +3059,16 @@ describe('KanbanCore routing', () => {
       expect(screen.getByRole('dialog', { name: /retrospective board/i })).toBeInTheDocument()
     })
     expect(screen.queryByRole('dialog', { name: /updated delivery board/i })).not.toBeInTheDocument()
-    expect(within(secondDrawer).queryByText(/board updated/i)).not.toBeInTheDocument()
+    expect(within(secondDrawer).queryByText(/^board updated\.$/i)).not.toBeInTheDocument()
+    expect(within(secondDrawer).getByLabelText(/board name/i)).toBeDisabled()
+    expect(within(secondBoardActions).getByRole('button', { name: /confirm board changes/i })).toBeDisabled()
 
-    const secondBoardActions = within(secondDrawer).getByRole('navigation', { name: /board actions/i })
-    fireEvent.click(within(secondBoardActions).getByRole('button', { name: /edit board/i }))
+    await act(async () => {
+      resolveSecondUpdate(new Response(null, { status: 204 }))
+      await secondUpdatePromise
+    })
 
-    expect(within(secondDrawer).getByLabelText(/board name/i)).not.toBeDisabled()
-    expect(within(secondBoardActions).getByRole('button', { name: /confirm board changes/i })).not.toBeDisabled()
+    expect(await within(secondDrawer).findByRole('status')).toHaveTextContent(/board updated/i)
   })
 
   it('/projects/:id ignores stale manual board detail refreshes after another board is opened', async () => {

@@ -711,6 +711,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
   const selectedBoardRef = useRef<ProjectBoard | null>(null)
   const selectedBoardDetailsRef = useRef<BoardDetails | null>(null)
   const loadingBoardIdRef = useRef<string | null>(null)
+  const boardSaveRequestRef = useRef<{ boardId: string, requestId: number } | null>(null)
 
   useEffect(() => {
     selectedBoardRef.current = selectedBoard
@@ -769,6 +770,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
     setBoardActionError('')
     setBoardActionMessage('')
     setIsSavingBoardDrawer(false)
+    boardSaveRequestRef.current = null
     setIsRefreshingBoardDetails(false)
     setIsBoardDetailsRefreshRequired(false)
     setIsDeactivateBoardConfirmationOpen(false)
@@ -835,6 +837,11 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
 
     const trimmedDescription = boardDrawerForm.description.trim()
     const savingBoardId = selectedBoardDetails.id
+    const savingRequestId = (boardSaveRequestRef.current?.requestId ?? 0) + 1
+    boardSaveRequestRef.current = { boardId: savingBoardId, requestId: savingRequestId }
+    const isCurrentSaveRequest = () =>
+      boardSaveRequestRef.current?.boardId === savingBoardId &&
+      boardSaveRequestRef.current.requestId === savingRequestId
     const updatedBoard = {
       name: boardDrawerForm.name.trim(),
       description: trimmedDescription || null,
@@ -850,14 +857,20 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
         setBoardDrawerErrors({
           form: getReadableBoardMutationError(error, 'Unable to update board. Please try again.'),
         })
-        setIsSavingBoardDrawer(false)
+        if (isCurrentSaveRequest()) {
+          setIsSavingBoardDrawer(false)
+          boardSaveRequestRef.current = null
+        }
       }
 
       return
     }
 
     if (selectedBoardDetailsRef.current?.id !== savingBoardId) {
-      setIsSavingBoardDrawer(false)
+      if (isCurrentSaveRequest()) {
+        setIsSavingBoardDrawer(false)
+        boardSaveRequestRef.current = null
+      }
       void reload()
       return
     }
@@ -936,7 +949,10 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
       }
 
       if (selectedBoardDetailsRef.current?.id === savingBoardId) {
-        setIsSavingBoardDrawer(false)
+        if (isCurrentSaveRequest()) {
+          setIsSavingBoardDrawer(false)
+          boardSaveRequestRef.current = null
+        }
       }
     }
   }
@@ -1021,6 +1037,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
     setIsBoardDetailsRefreshRequired(false)
     setLoadingBoardId(null)
     setIsSavingBoardDrawer(false)
+    boardSaveRequestRef.current = null
     setIsRefreshingBoardDetails(false)
     setIsDeactivatingBoard(false)
     setIsDeactivateBoardConfirmationOpen(false)
