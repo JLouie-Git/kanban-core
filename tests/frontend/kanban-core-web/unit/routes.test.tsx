@@ -2536,7 +2536,29 @@ describe('KanbanCore routing', () => {
       )
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
-      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectBoardsResponse({
+        items: [
+          {
+            id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+            name: 'Delivery Board',
+            startDate: '2026-05-01T00:00:00Z',
+            endDate: '2026-06-01T00:00:00Z',
+            status: 'InProgress',
+            isActive: true,
+            taskCount: 12,
+          },
+          {
+            id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+            name: 'Retrospective Board',
+            startDate: null,
+            endDate: null,
+            status: 'NotStarted',
+            isActive: true,
+            taskCount: 1,
+          },
+        ],
+        totalCount: 2,
+      }))
       .mockResolvedValueOnce(projectMembersResponse())
       .mockResolvedValueOnce(jsonResponse({
         id: 'cccccccc-cccc-cccc-cccc-cccccccccccc',
@@ -2603,7 +2625,29 @@ describe('KanbanCore routing', () => {
       )
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
-      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectBoardsResponse({
+        items: [
+          {
+            id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+            name: 'Delivery Board',
+            startDate: '2026-05-01T00:00:00Z',
+            endDate: '2026-06-01T00:00:00Z',
+            status: 'InProgress',
+            isActive: true,
+            taskCount: 12,
+          },
+          {
+            id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+            name: 'Retrospective Board',
+            startDate: null,
+            endDate: null,
+            status: 'NotStarted',
+            isActive: true,
+            taskCount: 1,
+          },
+        ],
+        totalCount: 2,
+      }))
       .mockResolvedValueOnce(projectMembersResponse())
     vi.stubGlobal('fetch', fetcher)
 
@@ -2878,7 +2922,29 @@ describe('KanbanCore routing', () => {
       )
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
-      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectBoardsResponse({
+        items: [
+          {
+            id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+            name: 'Delivery Board',
+            startDate: '2026-05-01T00:00:00Z',
+            endDate: '2026-06-01T00:00:00Z',
+            status: 'InProgress',
+            isActive: true,
+            taskCount: 12,
+          },
+          {
+            id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+            name: 'Retrospective Board',
+            startDate: null,
+            endDate: null,
+            status: 'NotStarted',
+            isActive: true,
+            taskCount: 1,
+          },
+        ],
+        totalCount: 2,
+      }))
       .mockResolvedValueOnce(projectMembersResponse())
       .mockResolvedValueOnce(boardDetailsResponse())
       .mockReturnValueOnce(updatePromise)
@@ -2889,7 +2955,7 @@ describe('KanbanCore routing', () => {
         startDate: null,
         endDate: null,
         status: 'NotStarted',
-        isActive: false,
+        isActive: true,
         version: 3,
       }))
       .mockResolvedValueOnce(boardDetailsResponse({
@@ -2914,7 +2980,7 @@ describe('KanbanCore routing', () => {
             startDate: null,
             endDate: null,
             status: 'NotStarted',
-            isActive: false,
+            isActive: true,
             taskCount: 1,
           },
         ],
@@ -2949,6 +3015,12 @@ describe('KanbanCore routing', () => {
     })
     expect(screen.queryByRole('dialog', { name: /updated delivery board/i })).not.toBeInTheDocument()
     expect(within(secondDrawer).queryByText(/board updated/i)).not.toBeInTheDocument()
+
+    const secondBoardActions = within(secondDrawer).getByRole('navigation', { name: /board actions/i })
+    fireEvent.click(within(secondBoardActions).getByRole('button', { name: /edit board/i }))
+
+    expect(within(secondDrawer).getByLabelText(/board name/i)).not.toBeDisabled()
+    expect(within(secondBoardActions).getByRole('button', { name: /confirm board changes/i })).not.toBeDisabled()
   })
 
   it('/projects/:id ignores stale manual board detail refreshes after another board is opened', async () => {
