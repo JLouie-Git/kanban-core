@@ -45,6 +45,45 @@ export type ProjectBoard = {
 
 export type ProjectBoardsPage = PageResult<ProjectBoard>
 
+export type BoardDetails = {
+  id: string
+  projectId: string
+  name: string
+  description: string | null
+  startDate: string | null
+  endDate: string | null
+  isActive: boolean
+  status: string
+  createdAt: string
+  updatedAt: string
+  deactivatedAt: string | null
+  version: number
+}
+
+export type CreateBoardRequest = {
+  name: string
+  description: string | null
+  startDate: string | null
+  endDate: string | null
+}
+
+export type CreateBoardResponse = {
+  id: string
+  projectId: string
+  name: string
+  description: string | null
+  startDate: string | null
+  endDate: string | null
+}
+
+export type UpdateBoardRequest = {
+  name: string
+  description: string | null
+  startDate: string | null
+  endDate: string | null
+  version: number
+}
+
 export type CreateProjectRequest = {
   name: string
   description: string
@@ -91,6 +130,22 @@ export async function getProjectBoards(projectId: string, page = 1, pageSize = 2
   const response = await apiClient.get<PagedProjectBoardsResponse>(`/projects/${projectId}/boards?${searchParams}`)
 
   return toPageResult(response)
+}
+
+export async function getBoardDetails(projectId: string, boardId: string) {
+  return apiClient.get<BoardDetails>(`/projects/${projectId}/boards/${boardId}`)
+}
+
+export async function createBoard(projectId: string, request: CreateBoardRequest) {
+  return apiClient.post<CreateBoardResponse>(`/projects/${projectId}/boards`, request)
+}
+
+export async function updateBoard(projectId: string, boardId: string, request: UpdateBoardRequest) {
+  return apiClient.patch<void>(`/projects/${projectId}/boards/${boardId}`, request)
+}
+
+export async function deactivateBoard(projectId: string, boardId: string, version: number) {
+  return apiClient.delete<void>(`/projects/${projectId}/boards/${boardId}?version=${version}`)
 }
 
 export async function createProject(request: CreateProjectRequest) {

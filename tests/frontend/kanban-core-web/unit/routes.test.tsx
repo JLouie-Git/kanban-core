@@ -234,6 +234,24 @@ function projectBoardsResponse(overrides: Record<string, unknown> = {}) {
   })
 }
 
+function boardDetailsResponse(overrides: Record<string, unknown> = {}) {
+  return jsonResponse({
+    id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+    projectId: '11111111-1111-1111-1111-111111111111',
+    name: 'Delivery Board',
+    description: 'Coordinate delivery tasks.',
+    startDate: '2026-05-01T00:00:00Z',
+    endDate: '2026-06-01T00:00:00Z',
+    status: 'InProgress',
+    isActive: true,
+    createdAt: '2026-04-01T00:00:00Z',
+    updatedAt: '2026-05-10T00:00:00Z',
+    deactivatedAt: null,
+    version: 7,
+    ...overrides,
+  })
+}
+
 function availableProjectUsersResponse(overrides: Record<string, unknown> = {}) {
   return jsonResponse({
     items: [
@@ -2463,7 +2481,7 @@ describe('KanbanCore routing', () => {
     expect(within(boardList).getByText(/delivery board/i)).toBeInTheDocument()
     expect(within(boardList).getByText(/retrospective board/i)).toBeInTheDocument()
     expect(within(boardList).getByText(/in progress/i)).toBeInTheDocument()
-    expect(within(boardList).getByText(/not started/i)).toBeInTheDocument()
+    expect(within(boardList).queryByText(/not started/i)).not.toBeInTheDocument()
     expect(within(boardList).getByText(/^12 tasks$/i)).toBeInTheDocument()
     expect(within(boardList).getByText(/^1 task$/i)).toBeInTheDocument()
     expect(within(boardList).getAllByText(/^active$/i).length).toBeGreaterThan(0)
@@ -2471,6 +2489,7 @@ describe('KanbanCore routing', () => {
     const overviewNavLink = screen.getByRole('link', { name: /go to project overview/i })
     const memberNavLink = screen.getByRole('link', { name: /go to member section/i })
     const boardNavLink = screen.getByRole('link', { name: /go to board section/i })
+    const actionRail = screen.getByRole('navigation', { name: /project actions/i })
 
     expect(overviewNavLink).toHaveAttribute(
       'href',
@@ -2487,6 +2506,8 @@ describe('KanbanCore routing', () => {
     expect(overviewNavLink).toHaveClass('project-side-action-page-nav')
     expect(memberNavLink).toHaveClass('project-side-action-page-nav')
     expect(boardNavLink).toHaveClass('project-side-action-page-nav')
+    expect(within(actionRail).getByRole('button', { name: /create board/i }))
+      .toHaveClass('project-side-action')
     const pageNavLabels = Array.from(
       container.querySelectorAll<HTMLAnchorElement>('.project-side-action-page-nav'),
       link => link.getAttribute('aria-label'),
@@ -2502,6 +2523,286 @@ describe('KanbanCore routing', () => {
     expect(fetcher).toHaveBeenCalledWith(
       'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/boards?page=1&pageSize=20',
       expect.objectContaining({ method: 'GET' }),
+    )
+  })
+
+  it('/projects/:id lets project owners create boards from a modal and refreshes the list', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(jsonResponse({
+        id: 'cccccccc-cccc-cccc-cccc-cccccccccccc',
+        projectId: '11111111-1111-1111-1111-111111111111',
+        name: 'Release Board',
+        description: 'Plan the release.',
+        startDate: null,
+        endDate: null,
+      }))
+      .mockResolvedValueOnce(projectBoardsResponse({
+        items: [
+          {
+            id: 'cccccccc-cccc-cccc-cccc-cccccccccccc',
+            name: 'Release Board',
+            startDate: null,
+            endDate: null,
+            status: 'NotStarted',
+            isActive: true,
+            taskCount: 0,
+          },
+        ],
+        totalCount: 1,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    expect(await screen.findByText(/delivery board/i)).toBeInTheDocument()
+    expect((await screen.findAllByText(/ada owner/i)).length).toBeGreaterThan(0)
+
+    fireEvent.click(await screen.findByRole('button', { name: /^create board$/i }))
+    const dialog = screen.getByRole('dialog', { name: /create board/i })
+
+    fireEvent.change(within(dialog).getByLabelText(/board name/i), {
+      target: { value: 'Release Board' },
+    })
+    fireEvent.change(within(dialog).getByLabelText(/board description/i), {
+      target: { value: 'Plan the release.' },
+    })
+    fireEvent.click(within(dialog).getByRole('button', { name: /^create board$/i }))
+
+    expect(await screen.findByText(/board created/i)).toBeInTheDocument()
+    expect(await screen.findByText(/release board/i)).toBeInTheDocument()
+
+    const createCall = fetcher.mock.calls.find(([url, init]) =>
+      String(url).endsWith('/api/projects/11111111-1111-1111-1111-111111111111/boards') &&
+      init?.method === 'POST')
+    expect(createCall).toBeTruthy()
+    expect(JSON.parse(String(createCall?.[1]?.body))).toEqual({
+      name: 'Release Board',
+      description: 'Plan the release.',
+      startDate: null,
+      endDate: null,
+    })
+  })
+
+  it('/projects/:id validates board form required fields before submitting', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    expect(await screen.findByText(/delivery board/i)).toBeInTheDocument()
+    expect((await screen.findAllByText(/ada owner/i)).length).toBeGreaterThan(0)
+
+    fireEvent.click(await screen.findByRole('button', { name: /^create board$/i }))
+    const dialog = screen.getByRole('dialog', { name: /create board/i })
+
+    fireEvent.click(within(dialog).getByRole('button', { name: /^create board$/i }))
+
+    expect(within(dialog).getByText(/board name is required/i)).toBeInTheDocument()
+    expect(fetcher.mock.calls.some(([url, init]) =>
+      String(url).endsWith('/api/projects/11111111-1111-1111-1111-111111111111/boards') &&
+      init?.method === 'POST')).toBe(false)
+  })
+
+  it('/projects/:id shows board API validation errors clearly in the modal', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(jsonResponse(
+        {
+          title: 'Validation failed',
+          errors: {
+            Name: ['Board name is already in use.'],
+            EndDate: ['End date cannot be earlier than start date.'],
+          },
+        },
+        { status: 400, statusText: 'Bad Request' },
+      ))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    expect(await screen.findByText(/delivery board/i)).toBeInTheDocument()
+    expect((await screen.findAllByText(/ada owner/i)).length).toBeGreaterThan(0)
+
+    fireEvent.click(await screen.findByRole('button', { name: /^create board$/i }))
+    const dialog = screen.getByRole('dialog', { name: /create board/i })
+
+    fireEvent.change(within(dialog).getByLabelText(/board name/i), {
+      target: { value: 'Delivery Board' },
+    })
+    fireEvent.click(within(dialog).getByRole('button', { name: /^create board$/i }))
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(/board name is already in use/i)
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(/end date cannot be earlier/i)
+  })
+
+  it('/projects/:id lets project owners edit boards in the drawer and refreshes the list', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(boardDetailsResponse())
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(boardDetailsResponse({
+        name: 'Updated Delivery Board',
+        description: 'Coordinate delivery tasks.',
+        version: 8,
+      }))
+      .mockResolvedValueOnce(projectBoardsResponse({
+        items: [
+          {
+            id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+            name: 'Updated Delivery Board',
+            startDate: '2026-05-01T00:00:00Z',
+            endDate: '2026-06-01T00:00:00Z',
+            status: 'InProgress',
+            isActive: true,
+            taskCount: 12,
+          },
+        ],
+        totalCount: 1,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    fireEvent.click(await screen.findByRole('button', { name: /delivery board/i }))
+    const drawer = await screen.findByRole('dialog', { name: /delivery board/i })
+    const boardActions = within(drawer).getByRole('navigation', { name: /board actions/i })
+
+    expect(within(drawer).queryByLabelText(/board name/i)).not.toBeInTheDocument()
+    expect(within(drawer).queryByLabelText(/board description/i)).not.toBeInTheDocument()
+    expect(within(drawer).getByText(/coordinate delivery tasks/i)).toBeInTheDocument()
+    expect(within(drawer).getAllByText(/in progress/i).length).toBeGreaterThan(0)
+    expect(within(drawer).getByText(/created at/i)).toBeInTheDocument()
+    expect(within(drawer).getByText(/last updated/i)).toBeInTheDocument()
+
+    fireEvent.click(within(boardActions).getByRole('button', { name: /edit board/i }))
+
+    expect(within(drawer).getByLabelText(/board name/i)).not.toBeDisabled()
+    expect(within(boardActions).getByRole('button', { name: /confirm board changes/i })).toBeInTheDocument()
+    expect(within(boardActions).getByRole('button', { name: /cancel board changes/i })).toBeInTheDocument()
+
+    fireEvent.change(within(drawer).getByLabelText(/board name/i), {
+      target: { value: 'Draft Delivery Board' },
+    })
+    fireEvent.click(within(boardActions).getByRole('button', { name: /cancel board changes/i }))
+
+    expect(within(drawer).queryByLabelText(/board name/i)).not.toBeInTheDocument()
+    expect(within(drawer).getByRole('heading', { name: /delivery board/i })).toBeInTheDocument()
+
+    fireEvent.click(within(boardActions).getByRole('button', { name: /edit board/i }))
+    fireEvent.change(within(drawer).getByLabelText(/board name/i), {
+      target: { value: 'Updated Delivery Board' },
+    })
+    fireEvent.click(within(boardActions).getByRole('button', { name: /confirm board changes/i }))
+
+    expect(await within(drawer).findByText(/board updated/i)).toBeInTheDocument()
+    expect((await screen.findAllByText(/updated delivery board/i)).length).toBeGreaterThan(0)
+
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+      expect.objectContaining({ method: 'GET' }),
+    )
+
+    const updateCall = fetcher.mock.calls.find(([url, init]) =>
+      String(url).endsWith('/api/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa') &&
+      init?.method === 'PATCH')
+    expect(updateCall).toBeTruthy()
+    expect(JSON.parse(String(updateCall?.[1]?.body))).toEqual({
+      name: 'Updated Delivery Board',
+      description: 'Coordinate delivery tasks.',
+      startDate: '2026-05-01T00:00:00.000Z',
+      endDate: '2026-06-01T00:00:00.000Z',
+      version: 7,
+    })
+  })
+
+  it('/projects/:id lets project owners deactivate boards from the drawer action rail', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(boardDetailsResponse())
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(projectBoardsResponse({
+        items: [
+          {
+            id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+            name: 'Delivery Board',
+            startDate: '2026-05-01T00:00:00Z',
+            endDate: '2026-06-01T00:00:00Z',
+            status: 'InProgress',
+            isActive: false,
+            taskCount: 12,
+          },
+        ],
+        totalCount: 1,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    fireEvent.click(await screen.findByRole('button', { name: /delivery board/i }))
+    const drawer = await screen.findByRole('dialog', { name: /delivery board/i })
+    const boardActions = within(drawer).getByRole('navigation', { name: /board actions/i })
+
+    fireEvent.click(within(boardActions).getByRole('button', { name: /deactivate board/i }))
+    const confirmation = await screen.findByRole('alertdialog', { name: /deactivate board/i })
+
+    fireEvent.click(within(confirmation).getByRole('button', { name: /^deactivate$/i }))
+
+    expect(await screen.findByText(/board deactivated/i)).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: /delivery board/i })).not.toBeInTheDocument()
+    const boardList = screen.getByRole('list', { name: /project boards/i })
+    expect(within(boardList).getByText(/^inactive$/i)).toBeInTheDocument()
+    expect(within(boardList).queryByText(/in progress/i)).not.toBeInTheDocument()
+
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa?version=7',
+      expect.objectContaining({ method: 'DELETE' }),
     )
   })
 
@@ -2627,10 +2928,8 @@ describe('KanbanCore routing', () => {
     expect(await screen.findByRole('heading', { name: /no boards yet/i }))
       .toBeInTheDocument()
     expect(screen.queryByRole('list', { name: /project boards/i })).not.toBeInTheDocument()
-    const placeholderPreview = screen.getByRole('list', { name: /board layout preview/i })
-    expect(within(placeholderPreview).getByText(/sprint planning board/i)).toBeInTheDocument()
-    expect(within(placeholderPreview).getByText(/in progress/i)).toBeInTheDocument()
-    expect(within(placeholderPreview).getByText(/^12 tasks$/i)).toBeInTheDocument()
+    expect(screen.queryByRole('list', { name: /board layout preview/i })).not.toBeInTheDocument()
+    expect(screen.queryByText(/sprint planning board/i)).not.toBeInTheDocument()
   })
 
   it('/projects/:id shows an error state when boards cannot be loaded', async () => {
