@@ -2806,6 +2806,48 @@ describe('KanbanCore routing', () => {
     )
   })
 
+  it('/projects/:id uses loaded board details before showing drawer status actions', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse({
+        items: [
+          {
+            id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+            name: 'Delivery Board',
+            startDate: '2026-05-01T00:00:00Z',
+            endDate: '2026-06-01T00:00:00Z',
+            status: 'InProgress',
+            isActive: true,
+            taskCount: 12,
+          },
+        ],
+        totalCount: 1,
+      }))
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(boardDetailsResponse({
+        isActive: false,
+        status: 'InProgress',
+        deactivatedAt: '2026-05-20T00:00:00Z',
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    fireEvent.click(await screen.findByRole('button', { name: /delivery board/i }))
+    const drawer = await screen.findByRole('dialog', { name: /delivery board/i })
+
+    expect(within(drawer).queryByText(/in progress/i)).not.toBeInTheDocument()
+    expect(within(drawer).getByText(/^inactive$/i)).toBeInTheDocument()
+    expect(within(drawer).queryByRole('navigation', { name: /board actions/i })).not.toBeInTheDocument()
+  })
+
   it('/projects/:id paginates project boards', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(

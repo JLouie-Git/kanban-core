@@ -2463,6 +2463,15 @@ h1 {
   border-bottom: 0;
 }
 
+.board-drawer-facts-inactive div:nth-last-child(2) {
+  border-bottom: 1px solid var(--border);
+}
+
+.board-drawer-facts-inactive div:last-child {
+  grid-column: 1 / -1;
+  border-right: 0;
+}
+
 .admin-user-drawer-facts-active div:nth-last-child(2) {
   border-bottom: 1px solid var(--border);
 }

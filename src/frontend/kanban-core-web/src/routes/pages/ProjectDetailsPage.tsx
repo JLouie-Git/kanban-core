@@ -475,7 +475,7 @@ function formatBoardStatus(value: string) {
     .replace(/[_-]+/g, ' ')
 }
 
-function getBoardStatusClassName(board: ProjectBoard) {
+function getBoardStatusClassName(board: Pick<ProjectBoard, 'status'>) {
   const statusClassName = typeof board.status === 'string'
     ? board.status.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-')
     : ''
@@ -728,6 +728,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
   const boards = boardsPage?.items ?? []
   const hasBoards = boards.length > 0
   const showsPagination = Boolean(!error && boardsPage && boardsPage.totalCount > 0)
+  const selectedBoardStatusSource = selectedBoardDetails ?? selectedBoard
 
   const openCreateBoardModal = useCallback(() => {
     if (!projectId || !canManageBoards) {
@@ -1067,9 +1068,9 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
                   <ProjectBoardsIcon />
                 </span>
                 <h2 id="board-drawer-title">{selectedBoardDetails?.name ?? selectedBoard.name}</h2>
-                {selectedBoard.isActive ? (
-                  <span className={getBoardStatusClassName(selectedBoard)}>
-                    {formatBoardStatus(selectedBoard.status)}
+                {selectedBoardStatusSource?.isActive ? (
+                  <span className={getBoardStatusClassName(selectedBoardStatusSource)}>
+                    {formatBoardStatus(selectedBoardStatusSource.status)}
                   </span>
                 ) : null}
                 <button
@@ -1163,20 +1164,27 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
                     <p>{selectedBoardDetails.description?.trim() || 'No description provided.'}</p>
                   </section>
 
-                  <dl className="project-drawer-facts project-drawer-card" aria-label="Board facts">
+                  <dl
+                    className={[
+                      'project-drawer-facts',
+                      'project-drawer-card',
+                      selectedBoardDetails.isActive ? '' : 'board-drawer-facts-inactive',
+                    ].filter(Boolean).join(' ')}
+                    aria-label="Board facts"
+                  >
                     <div>
                       <dt>
                         <BoardStartDateIcon />
                         Start date
                       </dt>
-                      <dd>{formatTimestampDate(selectedBoardDetails.startDate)}</dd>
+                      <dd>{formatScheduleDate(selectedBoardDetails.startDate)}</dd>
                     </div>
                     <div>
                       <dt>
                         <BoardEndDateIcon />
                         End date
                       </dt>
-                      <dd>{formatTimestampDate(selectedBoardDetails.endDate)}</dd>
+                      <dd>{formatScheduleDate(selectedBoardDetails.endDate)}</dd>
                     </div>
                     {selectedBoardDetails.isActive ? (
                       <div>
