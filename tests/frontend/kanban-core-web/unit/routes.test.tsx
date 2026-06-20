@@ -2951,6 +2951,102 @@ describe('KanbanCore routing', () => {
     expect(within(secondDrawer).queryByText(/board updated/i)).not.toBeInTheDocument()
   })
 
+  it('/projects/:id ignores stale manual board detail refreshes after another board is opened', async () => {
+    let resolveManualRefresh: (response: Response) => void = () => undefined
+    const manualRefreshPromise = new Promise<Response>((resolve) => {
+      resolveManualRefresh = resolve
+    })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(boardDetailsResponse())
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Board details refresh unavailable.' },
+        { status: 503, statusText: 'Service Unavailable' },
+      ))
+      .mockResolvedValueOnce(projectBoardsResponse({
+        items: [
+          {
+            id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+            name: 'Updated Delivery Board',
+            startDate: '2026-05-01T00:00:00Z',
+            endDate: '2026-06-01T00:00:00Z',
+            status: 'InProgress',
+            isActive: true,
+            taskCount: 12,
+          },
+          {
+            id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+            name: 'Retrospective Board',
+            startDate: null,
+            endDate: null,
+            status: 'NotStarted',
+            isActive: false,
+            taskCount: 1,
+          },
+        ],
+        totalCount: 2,
+      }))
+      .mockReturnValueOnce(manualRefreshPromise)
+      .mockResolvedValueOnce(boardDetailsResponse({
+        id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+        name: 'Retrospective Board',
+        description: 'Review the sprint.',
+        startDate: null,
+        endDate: null,
+        status: 'NotStarted',
+        isActive: false,
+        version: 3,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    fireEvent.click(await screen.findByRole('button', { name: /delivery board/i }))
+    const firstDrawer = await screen.findByRole('dialog', { name: /delivery board/i })
+    const firstBoardActions = within(firstDrawer).getByRole('navigation', { name: /board actions/i })
+
+    fireEvent.click(within(firstBoardActions).getByRole('button', { name: /edit board/i }))
+    fireEvent.change(within(firstDrawer).getByLabelText(/board name/i), {
+      target: { value: 'Updated Delivery Board' },
+    })
+    fireEvent.click(within(firstBoardActions).getByRole('button', { name: /confirm board changes/i }))
+
+    expect(await within(firstDrawer).findByRole('alert')).toHaveTextContent(
+      /board updated, but board details could not be refreshed/i,
+    )
+    fireEvent.click(within(firstDrawer).getByRole('button', { name: /refresh board details/i }))
+    fireEvent.click(within(firstDrawer).getByRole('button', { name: /close board details/i }))
+    fireEvent.click(screen.getByRole('button', { name: /retrospective board/i }))
+
+    const secondDrawer = await screen.findByRole('dialog', { name: /retrospective board/i })
+    expect(within(secondDrawer).getByText(/review the sprint/i)).toBeInTheDocument()
+
+    await act(async () => {
+      resolveManualRefresh(await boardDetailsResponse({
+        name: 'Updated Delivery Board',
+        description: 'Coordinate delivery tasks.',
+        version: 8,
+      }))
+      await manualRefreshPromise
+    })
+
+    await waitFor(() => {
+      expect(screen.getByRole('dialog', { name: /retrospective board/i })).toBeInTheDocument()
+    })
+    expect(screen.queryByRole('dialog', { name: /updated delivery board/i })).not.toBeInTheDocument()
+    expect(within(secondDrawer).queryByText(/coordinate delivery tasks/i)).not.toBeInTheDocument()
+  })
+
   it('/projects/:id lets project owners deactivate boards from the drawer action rail', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
