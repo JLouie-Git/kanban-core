@@ -2785,6 +2785,31 @@ describe('KanbanCore routing', () => {
         ],
         totalCount: 1,
       }))
+      .mockResolvedValueOnce(boardDetailsResponse({
+        name: 'Updated Delivery Board',
+        description: 'Coordinate delivery tasks.',
+        version: 8,
+      }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(boardDetailsResponse({
+        name: 'Second Delivery Board',
+        description: 'Coordinate delivery tasks.',
+        version: 9,
+      }))
+      .mockResolvedValueOnce(projectBoardsResponse({
+        items: [
+          {
+            id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+            name: 'Second Delivery Board',
+            startDate: '2026-05-01T00:00:00Z',
+            endDate: '2026-06-01T00:00:00Z',
+            status: 'InProgress',
+            isActive: true,
+            taskCount: 12,
+          },
+        ],
+        totalCount: 1,
+      }))
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/projects/11111111-1111-1111-1111-111111111111')
@@ -2805,8 +2830,38 @@ describe('KanbanCore routing', () => {
     )
     expect(within(drawer).queryByText(/unable to update board/i)).not.toBeInTheDocument()
     expect(within(drawer).queryByLabelText(/board name/i)).not.toBeInTheDocument()
+    expect(within(boardActions).getByRole('button', { name: /edit board/i })).toBeDisabled()
+    expect(within(boardActions).getByRole('button', { name: /deactivate board/i })).toBeDisabled()
     const boardList = screen.getByRole('list', { name: /project boards/i })
     expect(within(boardList).getByText(/updated delivery board/i)).toBeInTheDocument()
+
+    fireEvent.click(within(drawer).getByRole('button', { name: /refresh board details/i }))
+
+    await waitFor(() => {
+      expect(within(boardActions).getByRole('button', { name: /edit board/i })).not.toBeDisabled()
+    })
+
+    fireEvent.click(within(boardActions).getByRole('button', { name: /edit board/i }))
+    fireEvent.change(within(drawer).getByLabelText(/board name/i), {
+      target: { value: 'Second Delivery Board' },
+    })
+    fireEvent.click(within(boardActions).getByRole('button', { name: /confirm board changes/i }))
+
+    await waitFor(() => {
+      const secondUpdateCall = fetcher.mock.calls.find(([url, init]) =>
+        String(url).endsWith('/api/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa') &&
+        init?.method === 'PATCH' &&
+        String(init.body).includes('Second Delivery Board'))
+
+      expect(secondUpdateCall).toBeTruthy()
+      expect(JSON.parse(String(secondUpdateCall?.[1]?.body))).toEqual({
+        name: 'Second Delivery Board',
+        description: 'Coordinate delivery tasks.',
+        startDate: '2026-05-01T00:00:00.000Z',
+        endDate: '2026-06-01T00:00:00.000Z',
+        version: 8,
+      })
+    })
   })
 
   it('/projects/:id lets project owners deactivate boards from the drawer action rail', async () => {

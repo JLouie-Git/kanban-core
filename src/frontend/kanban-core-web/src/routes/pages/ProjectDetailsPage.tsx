@@ -704,6 +704,8 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
   const [boardActionMessage, setBoardActionMessage] = useState('')
   const [isSavingBoardDrawer, setIsSavingBoardDrawer] = useState(false)
   const [isBoardDrawerEditing, setIsBoardDrawerEditing] = useState(false)
+  const [isBoardDetailsRefreshRequired, setIsBoardDetailsRefreshRequired] = useState(false)
+  const [isRefreshingBoardDetails, setIsRefreshingBoardDetails] = useState(false)
   const [isDeactivateBoardConfirmationOpen, setIsDeactivateBoardConfirmationOpen] = useState(false)
   const [isDeactivatingBoard, setIsDeactivatingBoard] = useState(false)
 
@@ -762,6 +764,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
       setBoardDrawerForm(getBoardDrawerFormState(boardDetails))
       setBoardDrawerErrors({})
       setIsBoardDrawerEditing(false)
+      setIsBoardDetailsRefreshRequired(false)
     } catch (error) {
       setBoardActionError(getReadableBoardMutationError(error, 'Unable to load board details. Please try again.'))
       setSelectedBoard(null)
@@ -780,6 +783,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
       !isBoardDrawerEditing ||
       !selectedBoardDetails ||
       !boardDrawerForm ||
+      isBoardDetailsRefreshRequired ||
       isSavingBoardDrawer
     ) {
       return
@@ -846,6 +850,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
 
       setSelectedBoardDetails(refreshedBoard)
       setBoardDrawerForm(getBoardDrawerFormState(refreshedBoard))
+      setIsBoardDetailsRefreshRequired(false)
       setSelectedBoard(currentBoard => currentBoard
         ? {
           ...currentBoard,
@@ -857,6 +862,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
         }
         : currentBoard)
     } catch (error) {
+      setIsBoardDetailsRefreshRequired(true)
       setBoardActionError(
         `Board updated, but board details could not be refreshed. ${getReadableBoardMutationError(
           error,
@@ -887,6 +893,42 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
     setIsBoardDrawerEditing(false)
   }
 
+  async function refreshBoardDrawerDetails() {
+    if (!projectId || !selectedBoardDetails || isRefreshingBoardDetails) {
+      return
+    }
+
+    setIsRefreshingBoardDetails(true)
+    setBoardActionError('')
+    setBoardDrawerErrors({})
+
+    try {
+      const refreshedBoard = await getBoardDetails(projectId, selectedBoardDetails.id)
+
+      setSelectedBoardDetails(refreshedBoard)
+      setBoardDrawerForm(getBoardDrawerFormState(refreshedBoard))
+      setSelectedBoard(currentBoard => currentBoard
+        ? {
+          ...currentBoard,
+          name: refreshedBoard.name,
+          startDate: refreshedBoard.startDate,
+          endDate: refreshedBoard.endDate,
+          status: refreshedBoard.status,
+          isActive: refreshedBoard.isActive,
+        }
+        : currentBoard)
+      setIsBoardDrawerEditing(false)
+      setIsBoardDetailsRefreshRequired(false)
+    } catch (error) {
+      setBoardActionError(getReadableBoardMutationError(
+        error,
+        'Unable to refresh board details. Please try again before making another change.',
+      ))
+    } finally {
+      setIsRefreshingBoardDetails(false)
+    }
+  }
+
   function closeBoardFormModal() {
     if (loadingBoardId) {
       return
@@ -906,6 +948,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
     setBoardDrawerErrors({})
     setBoardActionError('')
     setIsBoardDrawerEditing(false)
+    setIsBoardDetailsRefreshRequired(false)
     setIsDeactivateBoardConfirmationOpen(false)
   }
 
@@ -915,6 +958,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
     setSelectedBoardDetails(null)
     setBoardActionError('')
     setBoardActionMessage('Board created.')
+    setIsBoardDetailsRefreshRequired(false)
 
     if (pageNumber !== 1) {
       setPageNumber(1)
@@ -925,7 +969,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
   }
 
   async function handleDeactivateBoardConfirm() {
-    if (!projectId || !selectedBoardDetails || isDeactivatingBoard) {
+    if (!projectId || !selectedBoardDetails || isBoardDetailsRefreshRequired || isDeactivatingBoard) {
       return
     }
 
@@ -1162,6 +1206,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
                       className="project-side-action"
                       aria-label="Edit board"
                       title="Edit board"
+                      disabled={isBoardDetailsRefreshRequired || isRefreshingBoardDetails}
                       onClick={() => {
                         setBoardActionError('')
                         setBoardActionMessage('')
@@ -1176,6 +1221,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
                       className="project-side-action project-side-action-danger"
                       aria-label="Deactivate board"
                       title="Deactivate board"
+                      disabled={isBoardDetailsRefreshRequired || isRefreshingBoardDetails}
                       onClick={() => setIsDeactivateBoardConfirmationOpen(true)}
                     >
                       <DeactivateProjectIcon />
@@ -1197,9 +1243,19 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
               ) : null}
 
               {boardActionError ? (
-                <p className="form-error board-action-error" role="alert">
-                  {boardActionError}
-                </p>
+                <div className="form-error board-action-error" role="alert">
+                  <p>{boardActionError}</p>
+                  {isBoardDetailsRefreshRequired ? (
+                    <button
+                      type="button"
+                      className="secondary-button"
+                      disabled={isRefreshingBoardDetails}
+                      onClick={() => void refreshBoardDrawerDetails()}
+                    >
+                      {isRefreshingBoardDetails ? 'Refreshing board...' : 'Refresh board details'}
+                    </button>
+                  ) : null}
+                </div>
               ) : null}
 
               {selectedBoardDetails && !isBoardDrawerEditing ? (
