@@ -531,10 +531,12 @@ function getBoardPaginationLabel(boardsPage: ProjectBoardsPage) {
 
 function BoardFormModal({
   onClose,
+  onProjectRefresh,
   onSaved,
   projectId,
 }: {
   onClose: () => void
+  onProjectRefresh?: () => Promise<boolean>
   onSaved: () => void
   projectId: string
 }) {
@@ -576,6 +578,9 @@ function BoardFormModal({
       setErrors({
         form: getReadableBoardMutationError(error, 'Unable to create board. Please try again.'),
       })
+      if (isProjectInactiveBoardActionError(error)) {
+        void onProjectRefresh?.()
+      }
     }
   }
 
@@ -1329,6 +1334,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
         <BoardFormModal
           projectId={projectId ?? ''}
           onClose={closeBoardFormModal}
+          onProjectRefresh={onProjectRefresh}
           onSaved={handleBoardSaved}
         />
       ) : null}

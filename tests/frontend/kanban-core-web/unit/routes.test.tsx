@@ -2617,6 +2617,46 @@ describe('KanbanCore routing', () => {
     })
   })
 
+  it('/projects/:id refreshes project state after an inactive project board create conflict', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Project is inactive.' },
+        { status: 409, statusText: 'Conflict' },
+      ))
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true, isActive: false }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    expect(await screen.findByText(/delivery board/i)).toBeInTheDocument()
+
+    fireEvent.click(await screen.findByRole('button', { name: /^create board$/i }))
+    const dialog = screen.getByRole('dialog', { name: /create board/i })
+
+    fireEvent.change(within(dialog).getByLabelText(/board name/i), {
+      target: { value: 'Release Board' },
+    })
+    fireEvent.click(within(dialog).getByRole('button', { name: /^create board$/i }))
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: /create board/i })).not.toBeInTheDocument()
+    })
+    expect(screen.queryByRole('button', { name: /^create board$/i })).not.toBeInTheDocument()
+    expect(screen.getByText(/^inactive$/i)).toBeInTheDocument()
+  })
+
   it('/projects/:id validates board form required fields before submitting', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
