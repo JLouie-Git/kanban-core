@@ -867,14 +867,12 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
     try {
       await updateBoard(projectId, savingBoardId, updatedBoard)
     } catch (error) {
-      if (selectedBoardDetailsRef.current?.id === savingBoardId) {
+      if (isCurrentSaveRequest() && selectedBoardDetailsRef.current?.id === savingBoardId) {
         setBoardDrawerErrors({
           form: getReadableBoardMutationError(error, 'Unable to update board. Please try again.'),
         })
-        if (isCurrentSaveRequest()) {
-          setIsSavingBoardDrawer(false)
-          boardSaveRequestRef.current = null
-        }
+        setIsSavingBoardDrawer(false)
+        boardSaveRequestRef.current = null
       }
 
       return
