@@ -846,6 +846,9 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
     } catch (error) {
       if (isCurrentDetailsLoadRequest()) {
         setBoardActionError(getReadableBoardMutationError(error, 'Unable to load board details. Please try again.'))
+        if (isProjectInactiveBoardActionError(error)) {
+          void onProjectRefresh?.()
+        }
         setSelectedBoard(null)
         setBoardDrawerForm(null)
       }

@@ -2654,7 +2654,43 @@ describe('KanbanCore routing', () => {
       expect(screen.queryByRole('dialog', { name: /create board/i })).not.toBeInTheDocument()
     })
     expect(screen.queryByRole('button', { name: /^create board$/i })).not.toBeInTheDocument()
+    expect(within(screen.getByRole('region', { name: /project status/i })).getByText(/^inactive$/i))
+      .toBeInTheDocument()
+  })
+
+  it('/projects/:id refreshes project state after an inactive project board details load conflict', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: false }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Project is inactive.' },
+        { status: 409, statusText: 'Conflict' },
+      ))
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: false, isActive: false }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(boardDetailsResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    fireEvent.click(await screen.findByRole('button', { name: /delivery board/i }))
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: /delivery board/i })).not.toBeInTheDocument()
+    })
     expect(screen.getByText(/^inactive$/i)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^create board$/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /delivery board/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('list', { name: /project boards/i })).not.toBeInTheDocument()
   })
 
   it('/projects/:id validates board form required fields before submitting', async () => {
