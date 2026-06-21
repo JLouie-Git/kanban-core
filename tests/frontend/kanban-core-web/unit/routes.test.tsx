@@ -3227,6 +3227,69 @@ describe('KanbanCore routing', () => {
     expect(within(secondDrawer).queryByText(/coordinate delivery tasks/i)).not.toBeInTheDocument()
   })
 
+  it('/projects/:id ignores stale same-board details loads after reopening the drawer', async () => {
+    let resolveFirstBoardDetails: (response: Response) => void = () => undefined
+    const firstBoardDetailsPromise = new Promise<Response>((resolve) => {
+      resolveFirstBoardDetails = resolve
+    })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockReturnValueOnce(firstBoardDetailsPromise)
+      .mockResolvedValueOnce(boardDetailsResponse({
+        name: 'Delivery Board',
+        description: 'Fresh delivery details.',
+        version: 8,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    fireEvent.click(await screen.findByRole('button', { name: /delivery board/i }))
+    const firstDrawer = await screen.findByRole('dialog', { name: /delivery board/i })
+
+    expect(within(firstDrawer).getByText(/loading board/i)).toBeInTheDocument()
+
+    fireEvent.click(within(firstDrawer).getByRole('button', { name: /close board details/i }))
+    fireEvent.click(screen.getByRole('button', { name: /delivery board/i }))
+
+    const reopenedDrawer = await screen.findByRole('dialog', { name: /delivery board/i })
+    expect(within(reopenedDrawer).getByText(/fresh delivery details/i)).toBeInTheDocument()
+
+    const reopenedBoardActions = within(reopenedDrawer).getByRole('navigation', { name: /board actions/i })
+    fireEvent.click(within(reopenedBoardActions).getByRole('button', { name: /edit board/i }))
+    fireEvent.change(within(reopenedDrawer).getByLabelText(/board name/i), {
+      target: { value: 'Current Draft Board' },
+    })
+    fireEvent.change(within(reopenedDrawer).getByLabelText(/board description/i), {
+      target: { value: 'Unsaved current draft.' },
+    })
+
+    await act(async () => {
+      resolveFirstBoardDetails(await boardDetailsResponse({
+        name: 'Stale Delivery Board',
+        description: 'Stale delivery details.',
+        version: 3,
+      }))
+      await firstBoardDetailsPromise
+    })
+
+    await waitFor(() => {
+      expect(within(reopenedDrawer).getByLabelText(/board name/i)).toHaveValue('Current Draft Board')
+    })
+    expect(within(reopenedDrawer).getByLabelText(/board description/i)).toHaveValue('Unsaved current draft.')
+    expect(screen.queryByRole('dialog', { name: /stale delivery board/i })).not.toBeInTheDocument()
+    expect(within(reopenedBoardActions).getByRole('button', { name: /confirm board changes/i })).toBeInTheDocument()
+  })
+
   it('/projects/:id lets project owners deactivate boards from the drawer action rail', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(

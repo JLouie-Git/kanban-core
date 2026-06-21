@@ -711,6 +711,8 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
   const selectedBoardRef = useRef<ProjectBoard | null>(null)
   const selectedBoardDetailsRef = useRef<BoardDetails | null>(null)
   const loadingBoardIdRef = useRef<string | null>(null)
+  const boardDetailsLoadRequestIdRef = useRef(0)
+  const boardDetailsLoadRequestRef = useRef<{ boardId: string, requestId: number } | null>(null)
   const boardSaveRequestRef = useRef<{ boardId: string, requestId: number } | null>(null)
 
   useEffect(() => {
@@ -777,11 +779,17 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
     setSelectedBoard(board)
     setSelectedBoardDetails(null)
     setLoadingBoardId(board.id)
+    boardDetailsLoadRequestIdRef.current += 1
+    const loadRequestId = boardDetailsLoadRequestIdRef.current
+    boardDetailsLoadRequestRef.current = { boardId: board.id, requestId: loadRequestId }
+    const isCurrentDetailsLoadRequest = () =>
+      boardDetailsLoadRequestRef.current?.boardId === board.id &&
+      boardDetailsLoadRequestRef.current.requestId === loadRequestId
 
     try {
       const boardDetails = await getBoardDetails(projectId, board.id)
 
-      if (selectedBoardRef.current?.id !== board.id) {
+      if (!isCurrentDetailsLoadRequest()) {
         return
       }
 
@@ -791,14 +799,15 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
       setIsBoardDrawerEditing(false)
       setIsBoardDetailsRefreshRequired(false)
     } catch (error) {
-      if (selectedBoardRef.current?.id === board.id) {
+      if (isCurrentDetailsLoadRequest()) {
         setBoardActionError(getReadableBoardMutationError(error, 'Unable to load board details. Please try again.'))
         setSelectedBoard(null)
         setBoardDrawerForm(null)
       }
     } finally {
-      if (loadingBoardIdRef.current === board.id) {
+      if (isCurrentDetailsLoadRequest() && loadingBoardIdRef.current === board.id) {
         setLoadingBoardId(null)
+        boardDetailsLoadRequestRef.current = null
       }
     }
   }
@@ -1036,6 +1045,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
     setIsBoardDrawerEditing(false)
     setIsBoardDetailsRefreshRequired(false)
     setLoadingBoardId(null)
+    boardDetailsLoadRequestRef.current = null
     setIsSavingBoardDrawer(false)
     boardSaveRequestRef.current = null
     setIsRefreshingBoardDetails(false)
