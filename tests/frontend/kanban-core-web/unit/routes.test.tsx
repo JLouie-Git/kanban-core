@@ -3071,6 +3071,116 @@ describe('KanbanCore routing', () => {
     expect(await within(secondDrawer).findByRole('status')).toHaveTextContent(/board updated/i)
   })
 
+  it('/projects/:id ignores stale same-board saves after reopening the drawer', async () => {
+    let resolveFirstUpdate: (response: Response) => void = () => undefined
+    const firstUpdatePromise = new Promise<Response>((resolve) => {
+      resolveFirstUpdate = resolve
+    })
+    let resolveSecondUpdate: (response: Response) => void = () => undefined
+    const secondUpdatePromise = new Promise<Response>((resolve) => {
+      resolveSecondUpdate = resolve
+    })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(boardDetailsResponse({ version: 3 }))
+      .mockReturnValueOnce(firstUpdatePromise)
+      .mockResolvedValueOnce(boardDetailsResponse({
+        name: 'Delivery Board',
+        description: 'Fresh delivery details.',
+        version: 8,
+      }))
+      .mockReturnValueOnce(secondUpdatePromise)
+      .mockResolvedValueOnce(projectBoardsResponse({
+        items: [
+          {
+            id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+            name: 'First Delivery Board',
+            startDate: '2026-05-01T00:00:00Z',
+            endDate: '2026-06-01T00:00:00Z',
+            status: 'InProgress',
+            isActive: true,
+            taskCount: 12,
+          },
+        ],
+        totalCount: 1,
+      }))
+      .mockResolvedValueOnce(boardDetailsResponse({
+        name: 'Second Delivery Board',
+        description: 'Fresh delivery details.',
+        version: 9,
+      }))
+      .mockResolvedValueOnce(projectBoardsResponse({
+        items: [
+          {
+            id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+            name: 'Second Delivery Board',
+            startDate: '2026-05-01T00:00:00Z',
+            endDate: '2026-06-01T00:00:00Z',
+            status: 'InProgress',
+            isActive: true,
+            taskCount: 12,
+          },
+        ],
+        totalCount: 1,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    fireEvent.click(await screen.findByRole('button', { name: /delivery board/i }))
+    const firstDrawer = await screen.findByRole('dialog', { name: /delivery board/i })
+    const firstBoardActions = within(firstDrawer).getByRole('navigation', { name: /board actions/i })
+
+    fireEvent.click(within(firstBoardActions).getByRole('button', { name: /edit board/i }))
+    fireEvent.change(within(firstDrawer).getByLabelText(/board name/i), {
+      target: { value: 'First Delivery Board' },
+    })
+    fireEvent.click(within(firstBoardActions).getByRole('button', { name: /confirm board changes/i }))
+    fireEvent.click(within(firstDrawer).getByRole('button', { name: /close board details/i }))
+    fireEvent.click(screen.getByRole('button', { name: /delivery board/i }))
+
+    const reopenedDrawer = await screen.findByRole('dialog', { name: /delivery board/i })
+    expect(within(reopenedDrawer).getByText(/fresh delivery details/i)).toBeInTheDocument()
+
+    const reopenedBoardActions = within(reopenedDrawer).getByRole('navigation', { name: /board actions/i })
+    fireEvent.click(within(reopenedBoardActions).getByRole('button', { name: /edit board/i }))
+    fireEvent.change(within(reopenedDrawer).getByLabelText(/board name/i), {
+      target: { value: 'Second Delivery Board' },
+    })
+    fireEvent.click(within(reopenedBoardActions).getByRole('button', { name: /confirm board changes/i }))
+
+    expect(within(reopenedDrawer).getByLabelText(/board name/i)).toBeDisabled()
+    expect(within(reopenedBoardActions).getByRole('button', { name: /confirm board changes/i })).toBeDisabled()
+
+    await act(async () => {
+      resolveFirstUpdate(new Response(null, { status: 204 }))
+      await firstUpdatePromise
+    })
+
+    await waitFor(() => {
+      expect(within(reopenedDrawer).getByLabelText(/board name/i)).toHaveValue('Second Delivery Board')
+    })
+    expect(within(reopenedDrawer).getByLabelText(/board name/i)).toBeDisabled()
+    expect(within(reopenedBoardActions).getByRole('button', { name: /confirm board changes/i })).toBeDisabled()
+    expect(within(reopenedDrawer).queryByText(/^board updated\.$/i)).not.toBeInTheDocument()
+
+    await act(async () => {
+      resolveSecondUpdate(new Response(null, { status: 204 }))
+      await secondUpdatePromise
+    })
+
+    expect(await within(reopenedDrawer).findByRole('status')).toHaveTextContent(/board updated/i)
+  })
+
   it('/projects/:id ignores stale manual board detail refreshes after another board is opened', async () => {
     let resolveManualRefresh: (response: Response) => void = () => undefined
     const manualRefreshPromise = new Promise<Response>((resolve) => {

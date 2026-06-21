@@ -713,6 +713,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
   const loadingBoardIdRef = useRef<string | null>(null)
   const boardDetailsLoadRequestIdRef = useRef(0)
   const boardDetailsLoadRequestRef = useRef<{ boardId: string, requestId: number } | null>(null)
+  const boardSaveRequestIdRef = useRef(0)
   const boardSaveRequestRef = useRef<{ boardId: string, requestId: number } | null>(null)
 
   useEffect(() => {
@@ -846,7 +847,8 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
 
     const trimmedDescription = boardDrawerForm.description.trim()
     const savingBoardId = selectedBoardDetails.id
-    const savingRequestId = (boardSaveRequestRef.current?.requestId ?? 0) + 1
+    boardSaveRequestIdRef.current += 1
+    const savingRequestId = boardSaveRequestIdRef.current
     boardSaveRequestRef.current = { boardId: savingBoardId, requestId: savingRequestId }
     const isCurrentSaveRequest = () =>
       boardSaveRequestRef.current?.boardId === savingBoardId &&
@@ -872,6 +874,11 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
         }
       }
 
+      return
+    }
+
+    if (!isCurrentSaveRequest()) {
+      void reload()
       return
     }
 
