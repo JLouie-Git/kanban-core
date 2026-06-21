@@ -2836,6 +2836,20 @@ describe('KanbanCore routing', () => {
         description: 'Coordinate delivery tasks.',
         version: 8,
       }))
+      .mockResolvedValueOnce(projectBoardsResponse({
+        items: [
+          {
+            id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+            name: 'Updated Delivery Board',
+            startDate: '2026-05-01T00:00:00Z',
+            endDate: '2026-06-01T00:00:00Z',
+            status: 'InProgress',
+            isActive: true,
+            taskCount: 12,
+          },
+        ],
+        totalCount: 1,
+      }))
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
       .mockResolvedValueOnce(boardDetailsResponse({
         name: 'Second Delivery Board',
@@ -2932,6 +2946,7 @@ describe('KanbanCore routing', () => {
         description: 'Coordinate delivery tasks.',
         version: 8,
       }))
+      .mockResolvedValueOnce(projectBoardsResponse())
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
       .mockResolvedValueOnce(boardDetailsResponse({
         name: 'Updated Delivery Board',
@@ -3019,6 +3034,34 @@ describe('KanbanCore routing', () => {
         isActive: false,
         version: 8,
       }))
+      .mockResolvedValueOnce(projectBoardsResponse({
+        items: [
+          {
+            id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+            name: 'Delivery Board',
+            startDate: '2026-05-01T00:00:00Z',
+            endDate: '2026-06-01T00:00:00Z',
+            status: 'InProgress',
+            isActive: false,
+            taskCount: 12,
+          },
+        ],
+        totalCount: 1,
+      }))
+      .mockResolvedValueOnce(projectBoardsResponse({
+        items: [
+          {
+            id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+            name: 'Delivery Board',
+            startDate: '2026-05-01T00:00:00Z',
+            endDate: '2026-06-01T00:00:00Z',
+            status: 'InProgress',
+            isActive: false,
+            taskCount: 12,
+          },
+        ],
+        totalCount: 1,
+      }))
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/projects/11111111-1111-1111-1111-111111111111')
@@ -3046,6 +3089,11 @@ describe('KanbanCore routing', () => {
     })
     expect(within(drawer).queryByRole('navigation', { name: /board actions/i })).not.toBeInTheDocument()
     expect(within(drawer).queryByRole('button', { name: /refresh board details/i })).not.toBeInTheDocument()
+    fireEvent.click(within(drawer).getByRole('button', { name: /close board details/i }))
+
+    const boardList = screen.getByRole('list', { name: /project boards/i })
+    expect(within(boardList).getByText(/^inactive$/i)).toBeInTheDocument()
+    expect(within(boardList).queryByText(/in progress/i)).not.toBeInTheDocument()
   })
 
   it('/projects/:id ignores stale board update refreshes after another board is opened', async () => {
@@ -3923,6 +3971,7 @@ describe('KanbanCore routing', () => {
         description: 'Coordinate delivery tasks.',
         version: 8,
       }))
+      .mockResolvedValueOnce(projectBoardsResponse())
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
       .mockResolvedValueOnce(projectBoardsResponse({
         items: [
@@ -4000,6 +4049,20 @@ describe('KanbanCore routing', () => {
         isActive: false,
         version: 8,
       }))
+      .mockResolvedValueOnce(projectBoardsResponse({
+        items: [
+          {
+            id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+            name: 'Delivery Board',
+            startDate: '2026-05-01T00:00:00Z',
+            endDate: '2026-06-01T00:00:00Z',
+            status: 'InProgress',
+            isActive: false,
+            taskCount: 12,
+          },
+        ],
+        totalCount: 1,
+      }))
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/projects/11111111-1111-1111-1111-111111111111')
@@ -4026,6 +4089,11 @@ describe('KanbanCore routing', () => {
     })
     expect(within(drawer).queryByRole('navigation', { name: /board actions/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('alertdialog', { name: /deactivate board/i })).not.toBeInTheDocument()
+    fireEvent.click(within(drawer).getByRole('button', { name: /close board details/i }))
+
+    const boardList = screen.getByRole('list', { name: /project boards/i })
+    expect(within(boardList).getByText(/^inactive$/i)).toBeInTheDocument()
+    expect(within(boardList).queryByText(/in progress/i)).not.toBeInTheDocument()
   })
 
   it('/projects/:id uses loaded board details before showing drawer status actions', async () => {

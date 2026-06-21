@@ -1054,6 +1054,11 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
         : currentBoard)
       setIsBoardDrawerEditing(false)
       setIsBoardDetailsRefreshRequired(false)
+      const didReloadBoards = await reload()
+
+      if (!didReloadBoards && isCurrentDetailsRefreshRequest()) {
+        setBoardActionError('Board details refreshed, but the board list could not be refreshed. Please refresh the board list.')
+      }
     } catch (error) {
       if (isCurrentDetailsRefreshRequest()) {
         setBoardActionError(getReadableBoardMutationError(
