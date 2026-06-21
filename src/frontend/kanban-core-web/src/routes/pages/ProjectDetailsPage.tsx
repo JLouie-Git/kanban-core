@@ -713,6 +713,8 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
   const loadingBoardIdRef = useRef<string | null>(null)
   const boardDetailsLoadRequestIdRef = useRef(0)
   const boardDetailsLoadRequestRef = useRef<{ boardId: string, requestId: number } | null>(null)
+  const boardDetailsRefreshRequestIdRef = useRef(0)
+  const boardDetailsRefreshRequestRef = useRef<{ boardId: string, requestId: number } | null>(null)
   const boardSaveRequestIdRef = useRef(0)
   const boardSaveRequestRef = useRef<{ boardId: string, requestId: number } | null>(null)
 
@@ -775,6 +777,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
     setIsSavingBoardDrawer(false)
     boardSaveRequestRef.current = null
     setIsRefreshingBoardDetails(false)
+    boardDetailsRefreshRequestRef.current = null
     setIsBoardDetailsRefreshRequired(false)
     setIsDeactivateBoardConfirmationOpen(false)
     setSelectedBoard(board)
@@ -989,6 +992,12 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
     }
 
     const refreshingBoardId = selectedBoardDetails.id
+    boardDetailsRefreshRequestIdRef.current += 1
+    const refreshRequestId = boardDetailsRefreshRequestIdRef.current
+    boardDetailsRefreshRequestRef.current = { boardId: refreshingBoardId, requestId: refreshRequestId }
+    const isCurrentDetailsRefreshRequest = () =>
+      boardDetailsRefreshRequestRef.current?.boardId === refreshingBoardId &&
+      boardDetailsRefreshRequestRef.current.requestId === refreshRequestId
 
     setIsRefreshingBoardDetails(true)
     setBoardActionError('')
@@ -997,7 +1006,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
     try {
       const refreshedBoard = await getBoardDetails(projectId, refreshingBoardId)
 
-      if (selectedBoardDetailsRef.current?.id !== refreshingBoardId) {
+      if (!isCurrentDetailsRefreshRequest()) {
         return
       }
 
@@ -1018,15 +1027,16 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
       setIsBoardDrawerEditing(false)
       setIsBoardDetailsRefreshRequired(false)
     } catch (error) {
-      if (selectedBoardDetailsRef.current?.id === refreshingBoardId) {
+      if (isCurrentDetailsRefreshRequest()) {
         setBoardActionError(getReadableBoardMutationError(
           error,
           'Unable to refresh board details. Please try again before making another change.',
         ))
       }
     } finally {
-      if (selectedBoardDetailsRef.current?.id === refreshingBoardId) {
+      if (isCurrentDetailsRefreshRequest()) {
         setIsRefreshingBoardDetails(false)
+        boardDetailsRefreshRequestRef.current = null
       }
     }
   }
@@ -1056,6 +1066,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
     setIsSavingBoardDrawer(false)
     boardSaveRequestRef.current = null
     setIsRefreshingBoardDetails(false)
+    boardDetailsRefreshRequestRef.current = null
     setIsDeactivatingBoard(false)
     setIsDeactivateBoardConfirmationOpen(false)
   }

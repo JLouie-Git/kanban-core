@@ -3280,6 +3280,99 @@ describe('KanbanCore routing', () => {
     expect(within(secondBoardActions).getByRole('button', { name: /deactivate board/i })).not.toBeDisabled()
   })
 
+  it('/projects/:id ignores stale same-board manual refreshes after reopening the drawer', async () => {
+    let resolveManualRefresh: (response: Response) => void = () => undefined
+    const manualRefreshPromise = new Promise<Response>((resolve) => {
+      resolveManualRefresh = resolve
+    })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(boardDetailsResponse())
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Board details refresh unavailable.' },
+        { status: 503, statusText: 'Service Unavailable' },
+      ))
+      .mockResolvedValueOnce(projectBoardsResponse({
+        items: [
+          {
+            id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+            name: 'Updated Delivery Board',
+            startDate: '2026-05-01T00:00:00Z',
+            endDate: '2026-06-01T00:00:00Z',
+            status: 'InProgress',
+            isActive: true,
+            taskCount: 12,
+          },
+        ],
+        totalCount: 1,
+      }))
+      .mockReturnValueOnce(manualRefreshPromise)
+      .mockResolvedValueOnce(boardDetailsResponse({
+        name: 'Delivery Board',
+        description: 'Fresh delivery details.',
+        version: 8,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    fireEvent.click(await screen.findByRole('button', { name: /delivery board/i }))
+    const firstDrawer = await screen.findByRole('dialog', { name: /delivery board/i })
+    const firstBoardActions = within(firstDrawer).getByRole('navigation', { name: /board actions/i })
+
+    fireEvent.click(within(firstBoardActions).getByRole('button', { name: /edit board/i }))
+    fireEvent.change(within(firstDrawer).getByLabelText(/board name/i), {
+      target: { value: 'Updated Delivery Board' },
+    })
+    fireEvent.click(within(firstBoardActions).getByRole('button', { name: /confirm board changes/i }))
+
+    expect(await within(firstDrawer).findByRole('alert')).toHaveTextContent(
+      /board updated, but board details could not be refreshed/i,
+    )
+
+    fireEvent.click(within(firstDrawer).getByRole('button', { name: /refresh board details/i }))
+    fireEvent.click(within(firstDrawer).getByRole('button', { name: /close board details/i }))
+    fireEvent.click(screen.getByRole('button', { name: /delivery board/i }))
+
+    const reopenedDrawer = await screen.findByRole('dialog', { name: /delivery board/i })
+    expect(within(reopenedDrawer).getByText(/fresh delivery details/i)).toBeInTheDocument()
+
+    const reopenedBoardActions = within(reopenedDrawer).getByRole('navigation', { name: /board actions/i })
+    fireEvent.click(within(reopenedBoardActions).getByRole('button', { name: /edit board/i }))
+    fireEvent.change(within(reopenedDrawer).getByLabelText(/board name/i), {
+      target: { value: 'Current Draft Board' },
+    })
+    fireEvent.change(within(reopenedDrawer).getByLabelText(/board description/i), {
+      target: { value: 'Unsaved current draft.' },
+    })
+
+    await act(async () => {
+      resolveManualRefresh(await boardDetailsResponse({
+        name: 'Stale Manual Refresh Board',
+        description: 'Stale manual refresh details.',
+        version: 7,
+      }))
+      await manualRefreshPromise
+    })
+
+    await waitFor(() => {
+      expect(within(reopenedDrawer).getByLabelText(/board name/i)).toHaveValue('Current Draft Board')
+    })
+    expect(within(reopenedDrawer).getByLabelText(/board description/i)).toHaveValue('Unsaved current draft.')
+    expect(screen.queryByRole('dialog', { name: /stale manual refresh board/i })).not.toBeInTheDocument()
+    expect(within(reopenedBoardActions).getByRole('button', { name: /confirm board changes/i })).toBeInTheDocument()
+  })
+
   it('/projects/:id clears stale board loading state when closing before details load', async () => {
     let resolveFirstBoardDetails: (response: Response) => void = () => undefined
     const firstBoardDetailsPromise = new Promise<Response>((resolve) => {
