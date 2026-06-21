@@ -164,12 +164,20 @@ function getReadableBoardMutationError(error: unknown, fallback: string) {
   return 'Unable to reach KanbanCore. Please try again.'
 }
 
-function isStaleBoardVersionError(error: unknown) {
-  if (!(error instanceof ApiError) || error.status !== 409) {
+function isBoardDetailsRefreshRequiredError(error: unknown) {
+  if (!(error instanceof ApiError)) {
     return false
   }
 
   const message = error.message.trim().toLowerCase()
+
+  if (message.includes('board is inactive')) {
+    return true
+  }
+
+  if (error.status !== 409) {
+    return false
+  }
 
   return (
     message.includes('modified') ||
@@ -889,7 +897,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
         setBoardDrawerErrors({
           form: errorMessage,
         })
-        if (isStaleBoardVersionError(error)) {
+        if (isBoardDetailsRefreshRequiredError(error)) {
           setIsBoardDetailsRefreshRequired(true)
           setBoardActionError(`${errorMessage} Refresh board details before making another change.`)
         }
@@ -1143,7 +1151,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
       if (isCurrentDeactivateRequest() && selectedBoardDetailsRef.current?.id === deactivatingBoardId) {
         const errorMessage = getReadableBoardMutationError(error, 'Unable to deactivate board. Please try again.')
         setBoardActionError(errorMessage)
-        if (isStaleBoardVersionError(error)) {
+        if (isBoardDetailsRefreshRequiredError(error)) {
           setIsDeactivateBoardConfirmationOpen(false)
           setIsBoardDetailsRefreshRequired(true)
           setBoardActionError(`${errorMessage} Refresh board details before trying again.`)
