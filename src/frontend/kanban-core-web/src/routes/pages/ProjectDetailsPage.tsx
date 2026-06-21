@@ -187,6 +187,15 @@ function isBoardDetailsRefreshRequiredError(error: unknown) {
   )
 }
 
+function isProjectInactiveBoardActionError(error: unknown) {
+  return (
+    error instanceof ApiError &&
+    error.status === 409 &&
+    error.message.trim().toLowerCase().includes('project') &&
+    error.message.trim().toLowerCase().includes('inactive')
+  )
+}
+
 function getOwnerLabel(project: ProjectDetails) {
   return (
     project.owner.displayName?.trim() ||
@@ -710,9 +719,11 @@ function BoardFormModal({
 
 const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
   canManageBoards?: boolean
+  onProjectRefresh?: () => Promise<boolean>
   projectId?: string
 }>(function ProjectBoardsSection({
   canManageBoards = false,
+  onProjectRefresh,
   projectId,
 }, ref) {
   const [pageNumber, setPageNumber] = useState(1)
@@ -897,6 +908,11 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
         setBoardDrawerErrors({
           form: errorMessage,
         })
+        if (isProjectInactiveBoardActionError(error)) {
+          setIsBoardDetailsRefreshRequired(true)
+          setBoardActionError(`${errorMessage} Refreshing project details.`)
+          void onProjectRefresh?.()
+        }
         if (isBoardDetailsRefreshRequiredError(error)) {
           setIsBoardDetailsRefreshRequired(true)
           setBoardActionError(`${errorMessage} Refresh board details before making another change.`)
@@ -1156,6 +1172,12 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
       if (isCurrentDeactivateRequest() && selectedBoardDetailsRef.current?.id === deactivatingBoardId) {
         const errorMessage = getReadableBoardMutationError(error, 'Unable to deactivate board. Please try again.')
         setBoardActionError(errorMessage)
+        if (isProjectInactiveBoardActionError(error)) {
+          setIsDeactivateBoardConfirmationOpen(false)
+          setIsBoardDetailsRefreshRequired(true)
+          setBoardActionError(`${errorMessage} Refreshing project details.`)
+          void onProjectRefresh?.()
+        }
         if (isBoardDetailsRefreshRequiredError(error)) {
           setIsDeactivateBoardConfirmationOpen(false)
           setIsBoardDetailsRefreshRequired(true)
@@ -2342,6 +2364,7 @@ export function ProjectDetailsPage() {
             {canViewBoards ? (
               <ProjectBoardsSection
                 canManageBoards={project.isOwner && project.isActive}
+                onProjectRefresh={loadProject}
                 ref={projectBoardsSectionRef}
                 key={[
                   loadedProjectId ?? 'pending-project-boards',
