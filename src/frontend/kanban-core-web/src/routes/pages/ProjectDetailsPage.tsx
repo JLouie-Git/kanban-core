@@ -921,7 +921,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
     try {
       const refreshedBoard = await getBoardDetails(projectId, savingBoardId)
 
-      if (selectedBoardDetailsRef.current?.id !== savingBoardId) {
+      if (!isCurrentSaveRequest() || selectedBoardDetailsRef.current?.id !== savingBoardId) {
         return
       }
 
@@ -948,7 +948,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
           : currentBoard
         : currentBoard)
     } catch (error) {
-      if (selectedBoardDetailsRef.current?.id === savingBoardId) {
+      if (isCurrentSaveRequest() && selectedBoardDetailsRef.current?.id === savingBoardId) {
         setIsBoardDetailsRefreshRequired(true)
         setBoardActionError(
           `Board updated, but board details could not be refreshed. ${getReadableBoardMutationError(
@@ -960,7 +960,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
     } finally {
       const didReloadBoards = await reload()
 
-      if (!didReloadBoards && selectedBoardDetailsRef.current?.id === savingBoardId) {
+      if (!didReloadBoards && isCurrentSaveRequest() && selectedBoardDetailsRef.current?.id === savingBoardId) {
         setBoardActionError(currentError =>
           currentError ||
           'Board updated, but the board list could not be refreshed. Please refresh the board list.',
