@@ -717,6 +717,8 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
   const boardDetailsRefreshRequestRef = useRef<{ boardId: string, requestId: number } | null>(null)
   const boardSaveRequestIdRef = useRef(0)
   const boardSaveRequestRef = useRef<{ boardId: string, requestId: number } | null>(null)
+  const boardDeactivateRequestIdRef = useRef(0)
+  const boardDeactivateRequestRef = useRef<{ boardId: string, requestId: number } | null>(null)
 
   useEffect(() => {
     selectedBoardRef.current = selectedBoard
@@ -1048,7 +1050,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
   }
 
   function closeBoardDrawer() {
-    if (isCreateBoardModalOpen) {
+    if (isCreateBoardModalOpen || isDeactivateBoardConfirmationOpen || isDeactivatingBoard) {
       return
     }
 
@@ -1066,6 +1068,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
     setIsRefreshingBoardDetails(false)
     boardDetailsRefreshRequestRef.current = null
     setIsDeactivatingBoard(false)
+    boardDeactivateRequestRef.current = null
     setIsDeactivateBoardConfirmationOpen(false)
   }
 
@@ -1093,9 +1096,21 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
     setBoardActionError('')
     setBoardDrawerErrors({})
     setIsDeactivatingBoard(true)
+    boardDeactivateRequestIdRef.current += 1
+    const deactivateRequestId = boardDeactivateRequestIdRef.current
+    const deactivatingBoardId = selectedBoardDetails.id
+    boardDeactivateRequestRef.current = { boardId: deactivatingBoardId, requestId: deactivateRequestId }
+    const isCurrentDeactivateRequest = () =>
+      boardDeactivateRequestRef.current?.boardId === deactivatingBoardId &&
+      boardDeactivateRequestRef.current.requestId === deactivateRequestId
 
     try {
       await deactivateBoard(projectId, selectedBoardDetails.id, selectedBoardDetails.version)
+
+      if (!isCurrentDeactivateRequest() || selectedBoardDetailsRef.current?.id !== deactivatingBoardId) {
+        void reload()
+        return
+      }
 
       setIsDeactivateBoardConfirmationOpen(false)
       setSelectedBoard(null)
@@ -1105,9 +1120,14 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
       setIsBoardDrawerEditing(false)
       void reload()
     } catch (error) {
-      setBoardActionError(getReadableBoardMutationError(error, 'Unable to deactivate board. Please try again.'))
+      if (isCurrentDeactivateRequest() && selectedBoardDetailsRef.current?.id === deactivatingBoardId) {
+        setBoardActionError(getReadableBoardMutationError(error, 'Unable to deactivate board. Please try again.'))
+      }
     } finally {
-      setIsDeactivatingBoard(false)
+      if (isCurrentDeactivateRequest()) {
+        setIsDeactivatingBoard(false)
+        boardDeactivateRequestRef.current = null
+      }
     }
   }
 
