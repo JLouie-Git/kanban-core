@@ -171,7 +171,7 @@ function isBoardDetailsRefreshRequiredError(error: unknown) {
 
   const message = error.message.trim().toLowerCase()
 
-  if (message.includes('board is inactive')) {
+  if (message.includes('board') && message.includes('inactive')) {
     return true
   }
 
