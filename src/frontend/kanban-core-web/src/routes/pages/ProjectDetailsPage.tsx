@@ -164,6 +164,21 @@ function getReadableBoardMutationError(error: unknown, fallback: string) {
   return 'Unable to reach KanbanCore. Please try again.'
 }
 
+function isStaleBoardVersionError(error: unknown) {
+  if (!(error instanceof ApiError) || error.status !== 409) {
+    return false
+  }
+
+  const message = error.message.trim().toLowerCase()
+
+  return (
+    message.includes('modified') ||
+    message.includes('stale') ||
+    message.includes('version') ||
+    message.includes('concurrency')
+  )
+}
+
 function getOwnerLabel(project: ProjectDetails) {
   return (
     project.owner.displayName?.trim() ||
@@ -870,9 +885,14 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
       await updateBoard(projectId, savingBoardId, updatedBoard)
     } catch (error) {
       if (isCurrentSaveRequest() && selectedBoardDetailsRef.current?.id === savingBoardId) {
+        const errorMessage = getReadableBoardMutationError(error, 'Unable to update board. Please try again.')
         setBoardDrawerErrors({
-          form: getReadableBoardMutationError(error, 'Unable to update board. Please try again.'),
+          form: errorMessage,
         })
+        if (isStaleBoardVersionError(error)) {
+          setIsBoardDetailsRefreshRequired(true)
+          setBoardActionError(`${errorMessage} Refresh board details before making another change.`)
+        }
         setIsSavingBoardDrawer(false)
         boardSaveRequestRef.current = null
       }
@@ -1321,7 +1341,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
                       className="project-side-action board-rail-confirm-action"
                       aria-label="Confirm board changes"
                       title="Confirm board changes"
-                      disabled={isSavingBoardDrawer}
+                      disabled={isSavingBoardDrawer || isBoardDetailsRefreshRequired || isRefreshingBoardDetails}
                     >
                       <ConfirmActionIcon />
                     </button>

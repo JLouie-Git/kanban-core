@@ -2910,6 +2910,91 @@ describe('KanbanCore routing', () => {
     })
   })
 
+  it('/projects/:id requires refreshing board details after a stale version update conflict', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(boardDetailsResponse({ version: 7 }))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Board was modified by another user.' },
+        { status: 409, statusText: 'Conflict' },
+      ))
+      .mockResolvedValueOnce(boardDetailsResponse({
+        name: 'Delivery Board',
+        description: 'Coordinate delivery tasks.',
+        version: 8,
+      }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(boardDetailsResponse({
+        name: 'Updated Delivery Board',
+        description: 'Coordinate delivery tasks.',
+        version: 9,
+      }))
+      .mockResolvedValueOnce(projectBoardsResponse({
+        items: [
+          {
+            id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+            name: 'Updated Delivery Board',
+            startDate: '2026-05-01T00:00:00Z',
+            endDate: '2026-06-01T00:00:00Z',
+            status: 'InProgress',
+            isActive: true,
+            taskCount: 12,
+          },
+        ],
+        totalCount: 1,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    fireEvent.click(await screen.findByRole('button', { name: /delivery board/i }))
+    const drawer = await screen.findByRole('dialog', { name: /delivery board/i })
+    const boardActions = within(drawer).getByRole('navigation', { name: /board actions/i })
+
+    fireEvent.click(within(boardActions).getByRole('button', { name: /edit board/i }))
+    fireEvent.change(within(drawer).getByLabelText(/board name/i), {
+      target: { value: 'Updated Delivery Board' },
+    })
+    fireEvent.click(within(boardActions).getByRole('button', { name: /confirm board changes/i }))
+
+    await waitFor(() => {
+      expect(within(drawer).getAllByRole('alert')[0]).toHaveTextContent(/board was modified by another user/i)
+    })
+    expect(within(drawer).getByRole('button', { name: /refresh board details/i })).toBeInTheDocument()
+    expect(within(boardActions).getByRole('button', { name: /confirm board changes/i })).toBeDisabled()
+
+    fireEvent.click(within(drawer).getByRole('button', { name: /refresh board details/i }))
+
+    await waitFor(() => {
+      expect(within(boardActions).getByRole('button', { name: /edit board/i })).not.toBeDisabled()
+    })
+
+    fireEvent.click(within(boardActions).getByRole('button', { name: /edit board/i }))
+    fireEvent.change(within(drawer).getByLabelText(/board name/i), {
+      target: { value: 'Updated Delivery Board' },
+    })
+    fireEvent.click(within(boardActions).getByRole('button', { name: /confirm board changes/i }))
+
+    await waitFor(() => {
+      const secondUpdateCall = fetcher.mock.calls.find(([url, init]) =>
+        String(url).endsWith('/api/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa') &&
+        init?.method === 'PATCH' &&
+        String(init.body).includes('Updated Delivery Board') &&
+        String(init.body).includes('"version":8'))
+
+      expect(secondUpdateCall).toBeTruthy()
+    })
+  })
+
   it('/projects/:id ignores stale board update refreshes after another board is opened', async () => {
     let resolveUpdate: (response: Response) => void = () => undefined
     const updatePromise = new Promise<Response>((resolve) => {
