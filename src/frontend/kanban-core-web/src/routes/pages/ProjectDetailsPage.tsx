@@ -196,6 +196,13 @@ function isProjectInactiveBoardActionError(error: unknown) {
   )
 }
 
+function isProjectStateRefreshRequiredBoardActionError(error: unknown) {
+  return (
+    isProjectInactiveBoardActionError(error) ||
+    (error instanceof ApiError && error.status === 404)
+  )
+}
+
 function getOwnerLabel(project: ProjectDetails) {
   return (
     project.owner.displayName?.trim() ||
@@ -578,7 +585,7 @@ function BoardFormModal({
       setErrors({
         form: getReadableBoardMutationError(error, 'Unable to create board. Please try again.'),
       })
-      if (isProjectInactiveBoardActionError(error)) {
+      if (isProjectStateRefreshRequiredBoardActionError(error)) {
         void onProjectRefresh?.()
       }
     }
@@ -771,6 +778,21 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
     loadingBoardIdRef.current = loadingBoardId
   }, [loadingBoardId])
 
+  useEffect(() => {
+    if (canManageBoards) {
+      return
+    }
+
+    setIsCreateBoardModalOpen(false)
+    setIsBoardDrawerEditing(false)
+    setBoardDrawerErrors({})
+    setIsSavingBoardDrawer(false)
+    boardSaveRequestRef.current = null
+    setIsDeactivateBoardConfirmationOpen(false)
+    setIsDeactivatingBoard(false)
+    boardDeactivateRequestRef.current = null
+  }, [canManageBoards])
+
   const loadBoards = useCallback(async () => {
     if (!projectId) {
       throw new Error('Project id is missing.')
@@ -916,7 +938,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
         setBoardDrawerErrors({
           form: errorMessage,
         })
-        if (isProjectInactiveBoardActionError(error)) {
+        if (isProjectStateRefreshRequiredBoardActionError(error)) {
           setIsBoardDetailsRefreshRequired(true)
           setBoardActionError(`${errorMessage} Refreshing project details.`)
           void onProjectRefresh?.()
@@ -1180,7 +1202,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
       if (isCurrentDeactivateRequest() && selectedBoardDetailsRef.current?.id === deactivatingBoardId) {
         const errorMessage = getReadableBoardMutationError(error, 'Unable to deactivate board. Please try again.')
         setBoardActionError(errorMessage)
-        if (isProjectInactiveBoardActionError(error)) {
+        if (isProjectStateRefreshRequiredBoardActionError(error)) {
           setIsDeactivateBoardConfirmationOpen(false)
           setIsBoardDetailsRefreshRequired(true)
           setBoardActionError(`${errorMessage} Refreshing project details.`)
