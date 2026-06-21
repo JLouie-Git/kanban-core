@@ -1141,7 +1141,13 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
       void reload()
     } catch (error) {
       if (isCurrentDeactivateRequest() && selectedBoardDetailsRef.current?.id === deactivatingBoardId) {
-        setBoardActionError(getReadableBoardMutationError(error, 'Unable to deactivate board. Please try again.'))
+        const errorMessage = getReadableBoardMutationError(error, 'Unable to deactivate board. Please try again.')
+        setBoardActionError(errorMessage)
+        if (isStaleBoardVersionError(error)) {
+          setIsDeactivateBoardConfirmationOpen(false)
+          setIsBoardDetailsRefreshRequired(true)
+          setBoardActionError(`${errorMessage} Refresh board details before trying again.`)
+        }
       }
     } finally {
       if (isCurrentDeactivateRequest()) {
