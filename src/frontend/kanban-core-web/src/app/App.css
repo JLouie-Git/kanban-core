@@ -2914,6 +2914,42 @@ h1 {
   margin: 0;
 }
 
+.board-action-error {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.board-action-error p {
+  margin: 0;
+}
+
+.board-details-refresh-button {
+  display: inline-flex;
+  width: 44px;
+  height: 44px;
+  flex: 0 0 auto;
+  padding: 0;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  color: var(--heading);
+  background: var(--panel-bg-soft);
+  cursor: pointer;
+}
+
+.board-details-refresh-button:hover {
+  border-color: var(--accent);
+  background: var(--panel-bg);
+}
+
+.board-details-refresh-button:disabled {
+  cursor: wait;
+  opacity: 0.7;
+}
+
 .board-form-modal textarea {
   min-height: 110px;
 }

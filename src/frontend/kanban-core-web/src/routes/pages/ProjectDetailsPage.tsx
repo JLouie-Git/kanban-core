@@ -319,6 +319,22 @@ function ReactivateProjectIcon() {
   )
 }
 
+function RefreshBoardDetailsIcon() {
+  return (
+    <svg
+      className="project-side-action-icon"
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M20 6v5h-5" />
+      <path d="M4 18v-5h5" />
+      <path d="M18.2 10A7 7 0 0 0 6.5 6.8L4 9" />
+      <path d="M5.8 14A7 7 0 0 0 17.5 17.2L20 15" />
+    </svg>
+  )
+}
+
 function BackToProjectsIcon() {
   return (
     <svg
@@ -939,17 +955,19 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
     } catch (error) {
       if (isCurrentSaveRequest() && selectedBoardDetailsRef.current?.id === savingBoardId) {
         const errorMessage = getReadableBoardMutationError(error, 'Unable to update board. Please try again.')
-        setBoardDrawerErrors({
-          form: errorMessage,
-        })
-        if (isProjectStateRefreshRequiredBoardActionError(error)) {
+        const requiresProjectRefresh = isProjectStateRefreshRequiredBoardActionError(error)
+        const requiresBoardDetailsRefresh = isBoardDetailsRefreshRequiredError(error)
+        setBoardDrawerErrors(requiresProjectRefresh || requiresBoardDetailsRefresh
+          ? {}
+          : { form: errorMessage })
+        if (requiresProjectRefresh) {
           setIsBoardDetailsRefreshRequired(true)
           setBoardActionError(`${errorMessage} Refreshing project details.`)
           void onProjectRefresh?.()
         }
-        if (isBoardDetailsRefreshRequiredError(error)) {
+        if (requiresBoardDetailsRefresh) {
           setIsBoardDetailsRefreshRequired(true)
-          setBoardActionError(`${errorMessage} Refresh board details before making another change.`)
+          setBoardActionError(errorMessage)
         }
         setIsSavingBoardDrawer(false)
         boardSaveRequestRef.current = null
@@ -1223,7 +1241,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
         if (isBoardDetailsRefreshRequiredError(error)) {
           setIsDeactivateBoardConfirmationOpen(false)
           setIsBoardDetailsRefreshRequired(true)
-          setBoardActionError(`${errorMessage} Refresh board details before trying again.`)
+          setBoardActionError(errorMessage)
         }
       }
     } finally {
@@ -1501,11 +1519,13 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
                   {isBoardDetailsRefreshRequired ? (
                     <button
                       type="button"
-                      className="secondary-button"
+                      className="board-details-refresh-button"
+                      aria-label={isRefreshingBoardDetails ? 'Refreshing board details' : 'Refresh board details'}
+                      title={isRefreshingBoardDetails ? 'Refreshing board details' : 'Refresh board details'}
                       disabled={isRefreshingBoardDetails}
                       onClick={() => void refreshBoardDrawerDetails()}
                     >
-                      {isRefreshingBoardDetails ? 'Refreshing board...' : 'Refresh board details'}
+                      <RefreshBoardDetailsIcon />
                     </button>
                   ) : null}
                 </div>
