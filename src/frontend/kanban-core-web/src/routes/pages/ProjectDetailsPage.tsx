@@ -1112,10 +1112,15 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
       }
     } catch (error) {
       if (isCurrentDetailsRefreshRequest()) {
-        setBoardActionError(getReadableBoardMutationError(
+        const errorMessage = getReadableBoardMutationError(
           error,
           'Unable to refresh board details. Please try again before making another change.',
-        ))
+        )
+        setBoardActionError(errorMessage)
+        if (isProjectStateRefreshRequiredBoardActionError(error)) {
+          setBoardActionError(`${errorMessage} Refreshing project details.`)
+          void onProjectRefresh?.()
+        }
       }
     } finally {
       if (isCurrentDetailsRefreshRequest()) {
