@@ -754,6 +754,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
   const [isRefreshingBoardDetails, setIsRefreshingBoardDetails] = useState(false)
   const [isDeactivateBoardConfirmationOpen, setIsDeactivateBoardConfirmationOpen] = useState(false)
   const [isDeactivatingBoard, setIsDeactivatingBoard] = useState(false)
+  const boardListParamsRef = useRef({ pageNumber, pageSize })
   const selectedBoardRef = useRef<ProjectBoard | null>(null)
   const selectedBoardDetailsRef = useRef<BoardDetails | null>(null)
   const loadingBoardIdRef = useRef<string | null>(null)
@@ -783,6 +784,8 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
       throw new Error('Project id is missing.')
     }
 
+    boardListParamsRef.current = { pageNumber, pageSize }
+
     return getProjectBoards(projectId, pageNumber, pageSize)
   }, [pageNumber, pageSize, projectId])
   const {
@@ -800,6 +803,21 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
   const hasBoards = boards.length > 0
   const showsPagination = Boolean(!error && boardsPage && boardsPage.totalCount > 0)
   const selectedBoardStatusSource = selectedBoardDetails ?? selectedBoard
+
+  function areBoardListParamsCurrent(params: { pageNumber: number, pageSize: number }) {
+    return (
+      boardListParamsRef.current.pageNumber === params.pageNumber &&
+      boardListParamsRef.current.pageSize === params.pageSize
+    )
+  }
+
+  async function reloadBoardListForParams(params: { pageNumber: number, pageSize: number }) {
+    if (!areBoardListParamsCurrent(params)) {
+      return null
+    }
+
+    return reload()
+  }
 
   const openCreateBoardModal = useCallback(() => {
     if (!projectId || !canManageBoards) {
@@ -853,7 +871,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
     } catch (error) {
       if (isCurrentDetailsLoadRequest()) {
         setBoardActionError(getReadableBoardMutationError(error, 'Unable to load board details. Please try again.'))
-        if (isProjectInactiveBoardActionError(error) || error instanceof ApiError && error.status === 404) {
+        if (isProjectInactiveBoardActionError(error) || (error instanceof ApiError && error.status === 404)) {
           void onProjectRefresh?.()
         }
         setSelectedBoard(null)
@@ -901,6 +919,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
 
     const trimmedDescription = boardDrawerForm.description.trim()
     const savingBoardId = selectedBoardDetails.id
+    const savingBoardListParams = boardListParamsRef.current
     boardSaveRequestIdRef.current += 1
     const savingRequestId = boardSaveRequestIdRef.current
     boardSaveRequestRef.current = { boardId: savingBoardId, requestId: savingRequestId }
@@ -940,7 +959,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
     }
 
     if (!isCurrentSaveRequest()) {
-      void reload()
+      void reloadBoardListForParams(savingBoardListParams)
       return
     }
 
@@ -949,7 +968,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
         setIsSavingBoardDrawer(false)
         boardSaveRequestRef.current = null
       }
-      void reload()
+      void reloadBoardListForParams(savingBoardListParams)
       return
     }
 
@@ -1017,9 +1036,9 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
         )
       }
     } finally {
-      const didReloadBoards = await reload()
+      const didReloadBoards = await reloadBoardListForParams(savingBoardListParams)
 
-      if (!didReloadBoards && isCurrentSaveRequest() && selectedBoardDetailsRef.current?.id === savingBoardId) {
+      if (didReloadBoards === false && isCurrentSaveRequest() && selectedBoardDetailsRef.current?.id === savingBoardId) {
         setBoardActionError(currentError =>
           currentError ||
           'Board updated, but the board list could not be refreshed. Please refresh the board list.',
@@ -1051,6 +1070,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
     }
 
     const refreshingBoardId = selectedBoardDetails.id
+    const refreshingBoardListParams = boardListParamsRef.current
     boardDetailsRefreshRequestIdRef.current += 1
     const refreshRequestId = boardDetailsRefreshRequestIdRef.current
     boardDetailsRefreshRequestRef.current = { boardId: refreshingBoardId, requestId: refreshRequestId }
@@ -1085,9 +1105,9 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
         : currentBoard)
       setIsBoardDrawerEditing(false)
       setIsBoardDetailsRefreshRequired(false)
-      const didReloadBoards = await reload()
+      const didReloadBoards = await reloadBoardListForParams(refreshingBoardListParams)
 
-      if (!didReloadBoards && isCurrentDetailsRefreshRequest()) {
+      if (didReloadBoards === false && isCurrentDetailsRefreshRequest()) {
         setBoardActionError('Board details refreshed, but the board list could not be refreshed. Please refresh the board list.')
       }
     } catch (error) {
@@ -1145,6 +1165,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
     setIsBoardDetailsRefreshRequired(false)
 
     if (pageNumber !== 1) {
+      boardListParamsRef.current = { pageNumber: 1, pageSize }
       setPageNumber(1)
       return
     }
@@ -1163,6 +1184,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
     boardDeactivateRequestIdRef.current += 1
     const deactivateRequestId = boardDeactivateRequestIdRef.current
     const deactivatingBoardId = selectedBoardDetails.id
+    const deactivatingBoardListParams = boardListParamsRef.current
     boardDeactivateRequestRef.current = { boardId: deactivatingBoardId, requestId: deactivateRequestId }
     const isCurrentDeactivateRequest = () =>
       boardDeactivateRequestRef.current?.boardId === deactivatingBoardId &&
@@ -1172,7 +1194,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
       await deactivateBoard(projectId, selectedBoardDetails.id, selectedBoardDetails.version)
 
       if (!isCurrentDeactivateRequest() || selectedBoardDetailsRef.current?.id !== deactivatingBoardId) {
-        void reload()
+        void reloadBoardListForParams(deactivatingBoardListParams)
         return
       }
 
@@ -1182,7 +1204,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
       setBoardDrawerForm(null)
       setBoardActionMessage('Board deactivated.')
       setIsBoardDrawerEditing(false)
-      void reload()
+      void reloadBoardListForParams(deactivatingBoardListParams)
     } catch (error) {
       if (isCurrentDeactivateRequest() && selectedBoardDetailsRef.current?.id === deactivatingBoardId) {
         const errorMessage = getReadableBoardMutationError(error, 'Unable to deactivate board. Please try again.')
@@ -1309,7 +1331,9 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
               value={pageSize}
               disabled={isLoading}
               onChange={(event) => {
-                setPageSize(Number(event.target.value))
+                const nextPageSize = Number(event.target.value)
+                boardListParamsRef.current = { pageNumber: 1, pageSize: nextPageSize }
+                setPageSize(nextPageSize)
                 setPageNumber(1)
               }}
             >
@@ -1324,7 +1348,12 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
             <button
               type="button"
               disabled={boardsPage.pageNumber <= 1 || isLoading}
-              onClick={() => setPageNumber(currentPage => Math.max(1, currentPage - 1))}
+              onClick={() => setPageNumber(currentPage => {
+                const nextPage = Math.max(1, currentPage - 1)
+                boardListParamsRef.current = { pageNumber: nextPage, pageSize }
+
+                return nextPage
+              })}
             >
               Previous
             </button>
@@ -1332,7 +1361,12 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
             <button
               type="button"
               disabled={boardsPage.pageNumber >= boardsPage.totalPages || isLoading}
-              onClick={() => setPageNumber(currentPage => currentPage + 1)}
+              onClick={() => setPageNumber(currentPage => {
+                const nextPage = currentPage + 1
+                boardListParamsRef.current = { pageNumber: nextPage, pageSize }
+
+                return nextPage
+              })}
             >
               Next
             </button>
