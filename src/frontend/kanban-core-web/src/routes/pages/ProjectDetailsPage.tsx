@@ -853,7 +853,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
     } catch (error) {
       if (isCurrentDetailsLoadRequest()) {
         setBoardActionError(getReadableBoardMutationError(error, 'Unable to load board details. Please try again.'))
-        if (isProjectInactiveBoardActionError(error)) {
+        if (isProjectInactiveBoardActionError(error) || error instanceof ApiError && error.status === 404) {
           void onProjectRefresh?.()
         }
         setSelectedBoard(null)

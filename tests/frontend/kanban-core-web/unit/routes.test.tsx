@@ -2733,6 +2733,37 @@ describe('KanbanCore routing', () => {
     expect(screen.queryByRole('list', { name: /project boards/i })).not.toBeInTheDocument()
   })
 
+  it('/projects/:id refreshes project state after a board details access 404', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: false }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Board not found.' },
+        { status: 404, statusText: 'Not Found' },
+      ))
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: false, isActiveMember: false }))
+      .mockResolvedValueOnce(projectMembersResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    fireEvent.click(await screen.findByRole('button', { name: /delivery board/i }))
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: /delivery board/i })).not.toBeInTheDocument()
+    })
+    expect(screen.queryByRole('button', { name: /delivery board/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('list', { name: /project boards/i })).not.toBeInTheDocument()
+  })
+
   it('/projects/:id validates board form required fields before submitting', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
