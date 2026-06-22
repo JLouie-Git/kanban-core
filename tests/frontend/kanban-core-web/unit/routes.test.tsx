@@ -234,6 +234,24 @@ function projectBoardsResponse(overrides: Record<string, unknown> = {}) {
   })
 }
 
+function boardDetailsResponse(overrides: Record<string, unknown> = {}) {
+  return jsonResponse({
+    id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+    projectId: '11111111-1111-1111-1111-111111111111',
+    name: 'Delivery Board',
+    description: 'Coordinate delivery tasks.',
+    startDate: '2026-05-01T00:00:00Z',
+    endDate: '2026-06-01T00:00:00Z',
+    status: 'InProgress',
+    isActive: true,
+    createdAt: '2026-04-01T00:00:00Z',
+    updatedAt: '2026-05-10T00:00:00Z',
+    deactivatedAt: null,
+    version: 7,
+    ...overrides,
+  })
+}
+
 function availableProjectUsersResponse(overrides: Record<string, unknown> = {}) {
   return jsonResponse({
     items: [
@@ -2463,7 +2481,7 @@ describe('KanbanCore routing', () => {
     expect(within(boardList).getByText(/delivery board/i)).toBeInTheDocument()
     expect(within(boardList).getByText(/retrospective board/i)).toBeInTheDocument()
     expect(within(boardList).getByText(/in progress/i)).toBeInTheDocument()
-    expect(within(boardList).getByText(/not started/i)).toBeInTheDocument()
+    expect(within(boardList).queryByText(/not started/i)).not.toBeInTheDocument()
     expect(within(boardList).getByText(/^12 tasks$/i)).toBeInTheDocument()
     expect(within(boardList).getByText(/^1 task$/i)).toBeInTheDocument()
     expect(within(boardList).getAllByText(/^active$/i).length).toBeGreaterThan(0)
@@ -2471,6 +2489,7 @@ describe('KanbanCore routing', () => {
     const overviewNavLink = screen.getByRole('link', { name: /go to project overview/i })
     const memberNavLink = screen.getByRole('link', { name: /go to member section/i })
     const boardNavLink = screen.getByRole('link', { name: /go to board section/i })
+    const actionRail = screen.getByRole('navigation', { name: /project actions/i })
 
     expect(overviewNavLink).toHaveAttribute(
       'href',
@@ -2487,6 +2506,8 @@ describe('KanbanCore routing', () => {
     expect(overviewNavLink).toHaveClass('project-side-action-page-nav')
     expect(memberNavLink).toHaveClass('project-side-action-page-nav')
     expect(boardNavLink).toHaveClass('project-side-action-page-nav')
+    expect(within(actionRail).getByRole('button', { name: /create board/i }))
+      .toHaveClass('project-side-action')
     const pageNavLabels = Array.from(
       container.querySelectorAll<HTMLAnchorElement>('.project-side-action-page-nav'),
       link => link.getAttribute('aria-label'),
@@ -2503,6 +2524,2084 @@ describe('KanbanCore routing', () => {
       'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/boards?page=1&pageSize=20',
       expect.objectContaining({ method: 'GET' }),
     )
+  })
+
+  it('/projects/:id lets project owners create boards from a modal and refreshes the list', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse({
+        items: [
+          {
+            id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+            name: 'Delivery Board',
+            startDate: '2026-05-01T00:00:00Z',
+            endDate: '2026-06-01T00:00:00Z',
+            status: 'InProgress',
+            isActive: true,
+            taskCount: 12,
+          },
+          {
+            id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+            name: 'Retrospective Board',
+            startDate: null,
+            endDate: null,
+            status: 'NotStarted',
+            isActive: true,
+            taskCount: 1,
+          },
+        ],
+        totalCount: 2,
+      }))
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(jsonResponse({
+        id: 'cccccccc-cccc-cccc-cccc-cccccccccccc',
+        projectId: '11111111-1111-1111-1111-111111111111',
+        name: 'Release Board',
+        description: 'Plan the release.',
+        startDate: null,
+        endDate: null,
+      }))
+      .mockResolvedValueOnce(projectBoardsResponse({
+        items: [
+          {
+            id: 'cccccccc-cccc-cccc-cccc-cccccccccccc',
+            name: 'Release Board',
+            startDate: null,
+            endDate: null,
+            status: 'NotStarted',
+            isActive: true,
+            taskCount: 0,
+          },
+        ],
+        totalCount: 1,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    expect(await screen.findByText(/delivery board/i)).toBeInTheDocument()
+    expect((await screen.findAllByText(/ada owner/i)).length).toBeGreaterThan(0)
+
+    fireEvent.click(await screen.findByRole('button', { name: /^create board$/i }))
+    const dialog = screen.getByRole('dialog', { name: /create board/i })
+
+    expect(within(dialog).getByRole('button', { name: /^cancel$/i })).toHaveClass('danger-button')
+
+    fireEvent.change(within(dialog).getByLabelText(/board name/i), {
+      target: { value: 'Release Board' },
+    })
+    fireEvent.change(within(dialog).getByLabelText(/board description/i), {
+      target: { value: 'Plan the release.' },
+    })
+    fireEvent.click(within(dialog).getByRole('button', { name: /^create board$/i }))
+
+    expect(await screen.findByText(/board created/i)).toBeInTheDocument()
+    expect(await screen.findByText(/release board/i)).toBeInTheDocument()
+
+    const createCall = fetcher.mock.calls.find(([url, init]) =>
+      String(url).endsWith('/api/projects/11111111-1111-1111-1111-111111111111/boards') &&
+      init?.method === 'POST')
+    expect(createCall).toBeTruthy()
+    expect(JSON.parse(String(createCall?.[1]?.body))).toEqual({
+      name: 'Release Board',
+      description: 'Plan the release.',
+      startDate: null,
+      endDate: null,
+    })
+  })
+
+  it('/projects/:id refreshes project state after an inactive project board create conflict', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Project is inactive.' },
+        { status: 409, statusText: 'Conflict' },
+      ))
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true, isActive: false }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    expect(await screen.findByText(/delivery board/i)).toBeInTheDocument()
+
+    fireEvent.click(await screen.findByRole('button', { name: /^create board$/i }))
+    const dialog = screen.getByRole('dialog', { name: /create board/i })
+
+    fireEvent.change(within(dialog).getByLabelText(/board name/i), {
+      target: { value: 'Release Board' },
+    })
+    fireEvent.click(within(dialog).getByRole('button', { name: /^create board$/i }))
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: /create board/i })).not.toBeInTheDocument()
+    })
+    expect(screen.queryByRole('button', { name: /^create board$/i })).not.toBeInTheDocument()
+    expect(within(screen.getByRole('region', { name: /project status/i })).getByText(/^inactive$/i))
+      .toBeInTheDocument()
+  })
+
+  it('/projects/:id refreshes project state after a board create ownership 404', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Project not found.' },
+        { status: 404, statusText: 'Not Found' },
+      ))
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: false }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    expect(await screen.findByText(/delivery board/i)).toBeInTheDocument()
+
+    fireEvent.click(await screen.findByRole('button', { name: /^create board$/i }))
+    const dialog = screen.getByRole('dialog', { name: /create board/i })
+
+    fireEvent.change(within(dialog).getByLabelText(/board name/i), {
+      target: { value: 'Release Board' },
+    })
+    fireEvent.click(within(dialog).getByRole('button', { name: /^create board$/i }))
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: /create board/i })).not.toBeInTheDocument()
+    })
+    expect(screen.queryByRole('button', { name: /^create board$/i })).not.toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: /delivery board/i })).toBeInTheDocument()
+  })
+
+  it('/projects/:id refreshes project state after an inactive project board details load conflict', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: false }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Project is inactive.' },
+        { status: 409, statusText: 'Conflict' },
+      ))
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: false, isActive: false }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(boardDetailsResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    fireEvent.click(await screen.findByRole('button', { name: /delivery board/i }))
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: /delivery board/i })).not.toBeInTheDocument()
+    })
+    expect(screen.getByText(/^inactive$/i)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^create board$/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /delivery board/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('list', { name: /project boards/i })).not.toBeInTheDocument()
+  })
+
+  it('/projects/:id refreshes project state after a board details access 404', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: false }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Board not found.' },
+        { status: 404, statusText: 'Not Found' },
+      ))
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: false, isActiveMember: false }))
+      .mockResolvedValueOnce(projectMembersResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    fireEvent.click(await screen.findByRole('button', { name: /delivery board/i }))
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: /delivery board/i })).not.toBeInTheDocument()
+    })
+    expect(screen.queryByRole('button', { name: /delivery board/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('list', { name: /project boards/i })).not.toBeInTheDocument()
+  })
+
+  it('/projects/:id validates board form required fields before submitting', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse({
+        items: [
+          {
+            id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+            name: 'Delivery Board',
+            startDate: '2026-05-01T00:00:00Z',
+            endDate: '2026-06-01T00:00:00Z',
+            status: 'InProgress',
+            isActive: true,
+            taskCount: 12,
+          },
+          {
+            id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+            name: 'Retrospective Board',
+            startDate: null,
+            endDate: null,
+            status: 'NotStarted',
+            isActive: true,
+            taskCount: 1,
+          },
+        ],
+        totalCount: 2,
+      }))
+      .mockResolvedValueOnce(projectMembersResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    expect(await screen.findByText(/delivery board/i)).toBeInTheDocument()
+    expect((await screen.findAllByText(/ada owner/i)).length).toBeGreaterThan(0)
+
+    fireEvent.click(await screen.findByRole('button', { name: /^create board$/i }))
+    const dialog = screen.getByRole('dialog', { name: /create board/i })
+
+    fireEvent.click(within(dialog).getByRole('button', { name: /^create board$/i }))
+
+    expect(within(dialog).getByText(/board name is required/i)).toBeInTheDocument()
+    expect(fetcher.mock.calls.some(([url, init]) =>
+      String(url).endsWith('/api/projects/11111111-1111-1111-1111-111111111111/boards') &&
+      init?.method === 'POST')).toBe(false)
+  })
+
+  it('/projects/:id shows board API validation errors clearly in the modal', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(jsonResponse(
+        {
+          title: 'Validation failed',
+          errors: {
+            Name: ['Board name is already in use.'],
+            EndDate: ['End date cannot be earlier than start date.'],
+          },
+        },
+        { status: 400, statusText: 'Bad Request' },
+      ))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    expect(await screen.findByText(/delivery board/i)).toBeInTheDocument()
+    expect((await screen.findAllByText(/ada owner/i)).length).toBeGreaterThan(0)
+
+    fireEvent.click(await screen.findByRole('button', { name: /^create board$/i }))
+    const dialog = screen.getByRole('dialog', { name: /create board/i })
+
+    fireEvent.change(within(dialog).getByLabelText(/board name/i), {
+      target: { value: 'Delivery Board' },
+    })
+    fireEvent.click(within(dialog).getByRole('button', { name: /^create board$/i }))
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(/board name is already in use/i)
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(/end date cannot be earlier/i)
+  })
+
+  it('/projects/:id lets project owners edit boards in the drawer and refreshes the list', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(boardDetailsResponse())
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(boardDetailsResponse({
+        name: 'Updated Delivery Board',
+        description: 'Coordinate delivery tasks.',
+        version: 8,
+      }))
+      .mockResolvedValueOnce(projectBoardsResponse({
+        items: [
+          {
+            id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+            name: 'Updated Delivery Board',
+            startDate: '2026-05-01T00:00:00Z',
+            endDate: '2026-06-01T00:00:00Z',
+            status: 'InProgress',
+            isActive: true,
+            taskCount: 12,
+          },
+        ],
+        totalCount: 1,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    fireEvent.click(await screen.findByRole('button', { name: /delivery board/i }))
+    const drawer = await screen.findByRole('dialog', { name: /delivery board/i })
+    const boardActions = within(drawer).getByRole('navigation', { name: /board actions/i })
+
+    expect(within(drawer).queryByLabelText(/board name/i)).not.toBeInTheDocument()
+    expect(within(drawer).queryByLabelText(/board description/i)).not.toBeInTheDocument()
+    expect(within(drawer).getByText(/coordinate delivery tasks/i)).toBeInTheDocument()
+    expect(within(drawer).getAllByText(/in progress/i).length).toBeGreaterThan(0)
+    expect(within(drawer).getByText(/created at/i)).toBeInTheDocument()
+    expect(within(drawer).getByText(/last updated/i)).toBeInTheDocument()
+
+    fireEvent.click(within(boardActions).getByRole('button', { name: /edit board/i }))
+
+    expect(within(drawer).getByLabelText(/board name/i)).not.toBeDisabled()
+    expect(within(boardActions).getByRole('button', { name: /confirm board changes/i })).toBeInTheDocument()
+    expect(within(boardActions).getByRole('button', { name: /cancel board changes/i })).toBeInTheDocument()
+
+    fireEvent.change(within(drawer).getByLabelText(/board name/i), {
+      target: { value: 'Draft Delivery Board' },
+    })
+    fireEvent.click(within(boardActions).getByRole('button', { name: /cancel board changes/i }))
+
+    expect(within(drawer).queryByLabelText(/board name/i)).not.toBeInTheDocument()
+    expect(within(drawer).getByRole('heading', { name: /delivery board/i })).toBeInTheDocument()
+
+    fireEvent.click(within(boardActions).getByRole('button', { name: /edit board/i }))
+    fireEvent.change(within(drawer).getByLabelText(/board name/i), {
+      target: { value: 'Updated Delivery Board' },
+    })
+    fireEvent.click(within(boardActions).getByRole('button', { name: /confirm board changes/i }))
+
+    expect(await within(drawer).findByRole('status')).toHaveTextContent(/board updated/i)
+    expect((await screen.findAllByText(/updated delivery board/i)).length).toBeGreaterThan(0)
+
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+      expect.objectContaining({ method: 'GET' }),
+    )
+
+    const updateCall = fetcher.mock.calls.find(([url, init]) =>
+      String(url).endsWith('/api/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa') &&
+      init?.method === 'PATCH')
+    expect(updateCall).toBeTruthy()
+    expect(JSON.parse(String(updateCall?.[1]?.body))).toEqual({
+      name: 'Updated Delivery Board',
+      description: 'Coordinate delivery tasks.',
+      startDate: '2026-05-01T00:00:00.000Z',
+      endDate: '2026-06-01T00:00:00.000Z',
+      version: 7,
+    })
+  })
+
+  it('/projects/:id keeps a successful board update distinct from a failed detail refresh', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(boardDetailsResponse())
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Board details refresh unavailable.' },
+        { status: 503, statusText: 'Service Unavailable' },
+      ))
+      .mockResolvedValueOnce(projectBoardsResponse({
+        items: [
+          {
+            id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+            name: 'Updated Delivery Board',
+            startDate: '2026-05-01T00:00:00Z',
+            endDate: '2026-06-01T00:00:00Z',
+            status: 'InProgress',
+            isActive: true,
+            taskCount: 12,
+          },
+        ],
+        totalCount: 1,
+      }))
+      .mockResolvedValueOnce(boardDetailsResponse({
+        name: 'Updated Delivery Board',
+        description: 'Coordinate delivery tasks.',
+        version: 8,
+      }))
+      .mockResolvedValueOnce(projectBoardsResponse({
+        items: [
+          {
+            id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+            name: 'Updated Delivery Board',
+            startDate: '2026-05-01T00:00:00Z',
+            endDate: '2026-06-01T00:00:00Z',
+            status: 'InProgress',
+            isActive: true,
+            taskCount: 12,
+          },
+        ],
+        totalCount: 1,
+      }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(boardDetailsResponse({
+        name: 'Second Delivery Board',
+        description: 'Coordinate delivery tasks.',
+        version: 9,
+      }))
+      .mockResolvedValueOnce(projectBoardsResponse({
+        items: [
+          {
+            id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+            name: 'Second Delivery Board',
+            startDate: '2026-05-01T00:00:00Z',
+            endDate: '2026-06-01T00:00:00Z',
+            status: 'InProgress',
+            isActive: true,
+            taskCount: 12,
+          },
+        ],
+        totalCount: 1,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    fireEvent.click(await screen.findByRole('button', { name: /delivery board/i }))
+    const drawer = await screen.findByRole('dialog', { name: /delivery board/i })
+    const boardActions = within(drawer).getByRole('navigation', { name: /board actions/i })
+
+    fireEvent.click(within(boardActions).getByRole('button', { name: /edit board/i }))
+    fireEvent.change(within(drawer).getByLabelText(/board name/i), {
+      target: { value: 'Updated Delivery Board' },
+    })
+    fireEvent.click(within(boardActions).getByRole('button', { name: /confirm board changes/i }))
+
+    expect(await within(drawer).findByRole('status')).toHaveTextContent(/board updated/i)
+    expect(within(drawer).getByRole('alert')).toHaveTextContent(
+      /board updated, but board details could not be refreshed/i,
+    )
+    expect(within(drawer).queryByText(/unable to update board/i)).not.toBeInTheDocument()
+    expect(within(drawer).queryByLabelText(/board name/i)).not.toBeInTheDocument()
+    expect(within(boardActions).getByRole('button', { name: /edit board/i })).toBeDisabled()
+    expect(within(boardActions).getByRole('button', { name: /deactivate board/i })).toBeDisabled()
+    const boardList = screen.getByRole('list', { name: /project boards/i })
+    expect(within(boardList).getByText(/updated delivery board/i)).toBeInTheDocument()
+
+    fireEvent.click(within(drawer).getByRole('button', { name: /refresh board details/i }))
+
+    await waitFor(() => {
+      expect(within(boardActions).getByRole('button', { name: /edit board/i })).not.toBeDisabled()
+    })
+
+    fireEvent.click(within(boardActions).getByRole('button', { name: /edit board/i }))
+    fireEvent.change(within(drawer).getByLabelText(/board name/i), {
+      target: { value: 'Second Delivery Board' },
+    })
+    fireEvent.click(within(boardActions).getByRole('button', { name: /confirm board changes/i }))
+
+    await waitFor(() => {
+      const secondUpdateCall = fetcher.mock.calls.find(([url, init]) =>
+        String(url).endsWith('/api/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa') &&
+        init?.method === 'PATCH' &&
+        String(init.body).includes('Second Delivery Board'))
+
+      expect(secondUpdateCall).toBeTruthy()
+      expect(JSON.parse(String(secondUpdateCall?.[1]?.body))).toEqual({
+        name: 'Second Delivery Board',
+        description: 'Coordinate delivery tasks.',
+        startDate: '2026-05-01T00:00:00.000Z',
+        endDate: '2026-06-01T00:00:00.000Z',
+        version: 8,
+      })
+    })
+  })
+
+  it('/projects/:id requires refreshing board details after a stale version update conflict', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(boardDetailsResponse({ version: 7 }))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Board was modified by another user.' },
+        { status: 409, statusText: 'Conflict' },
+      ))
+      .mockResolvedValueOnce(boardDetailsResponse({
+        name: 'Delivery Board',
+        description: 'Coordinate delivery tasks.',
+        version: 8,
+      }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(boardDetailsResponse({
+        name: 'Updated Delivery Board',
+        description: 'Coordinate delivery tasks.',
+        version: 9,
+      }))
+      .mockResolvedValueOnce(projectBoardsResponse({
+        items: [
+          {
+            id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+            name: 'Updated Delivery Board',
+            startDate: '2026-05-01T00:00:00Z',
+            endDate: '2026-06-01T00:00:00Z',
+            status: 'InProgress',
+            isActive: true,
+            taskCount: 12,
+          },
+        ],
+        totalCount: 1,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    fireEvent.click(await screen.findByRole('button', { name: /delivery board/i }))
+    const drawer = await screen.findByRole('dialog', { name: /delivery board/i })
+    const boardActions = within(drawer).getByRole('navigation', { name: /board actions/i })
+
+    fireEvent.click(within(boardActions).getByRole('button', { name: /edit board/i }))
+    fireEvent.change(within(drawer).getByLabelText(/board name/i), {
+      target: { value: 'Updated Delivery Board' },
+    })
+    fireEvent.click(within(boardActions).getByRole('button', { name: /confirm board changes/i }))
+
+    await waitFor(() => {
+      expect(within(drawer).getAllByRole('alert')[0]).toHaveTextContent(/board was modified by another user/i)
+    })
+    expect(within(drawer).getByRole('button', { name: /refresh board details/i })).toBeInTheDocument()
+    expect(within(boardActions).getByRole('button', { name: /confirm board changes/i })).toBeDisabled()
+
+    fireEvent.click(within(drawer).getByRole('button', { name: /refresh board details/i }))
+
+    await waitFor(() => {
+      expect(within(boardActions).getByRole('button', { name: /edit board/i })).not.toBeDisabled()
+    })
+
+    fireEvent.click(within(boardActions).getByRole('button', { name: /edit board/i }))
+    fireEvent.change(within(drawer).getByLabelText(/board name/i), {
+      target: { value: 'Updated Delivery Board' },
+    })
+    fireEvent.click(within(boardActions).getByRole('button', { name: /confirm board changes/i }))
+
+    await waitFor(() => {
+      const secondUpdateCall = fetcher.mock.calls.find(([url, init]) =>
+        String(url).endsWith('/api/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa') &&
+        init?.method === 'PATCH' &&
+        String(init.body).includes('Updated Delivery Board') &&
+        String(init.body).includes('"version":8'))
+
+      expect(secondUpdateCall).toBeTruthy()
+    })
+  })
+
+  it('/projects/:id requires refreshing board details after an inactive board update failure', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(boardDetailsResponse({ version: 7 }))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Board is inactive' },
+        { status: 400, statusText: 'Bad Request' },
+      ))
+      .mockResolvedValueOnce(boardDetailsResponse({
+        name: 'Delivery Board',
+        description: 'Coordinate delivery tasks.',
+        status: 'InProgress',
+        isActive: false,
+        version: 8,
+      }))
+      .mockResolvedValueOnce(projectBoardsResponse({
+        items: [
+          {
+            id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+            name: 'Delivery Board',
+            startDate: '2026-05-01T00:00:00Z',
+            endDate: '2026-06-01T00:00:00Z',
+            status: 'InProgress',
+            isActive: false,
+            taskCount: 12,
+          },
+        ],
+        totalCount: 1,
+      }))
+      .mockResolvedValueOnce(projectBoardsResponse({
+        items: [
+          {
+            id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+            name: 'Delivery Board',
+            startDate: '2026-05-01T00:00:00Z',
+            endDate: '2026-06-01T00:00:00Z',
+            status: 'InProgress',
+            isActive: false,
+            taskCount: 12,
+          },
+        ],
+        totalCount: 1,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    fireEvent.click(await screen.findByRole('button', { name: /delivery board/i }))
+    const drawer = await screen.findByRole('dialog', { name: /delivery board/i })
+    const boardActions = within(drawer).getByRole('navigation', { name: /board actions/i })
+
+    fireEvent.click(within(boardActions).getByRole('button', { name: /edit board/i }))
+    fireEvent.change(within(drawer).getByLabelText(/board name/i), {
+      target: { value: 'Updated Delivery Board' },
+    })
+    fireEvent.click(within(boardActions).getByRole('button', { name: /confirm board changes/i }))
+
+    await waitFor(() => {
+      expect(within(drawer).getAllByRole('alert')[0]).toHaveTextContent(/board is inactive/i)
+    })
+    expect(within(drawer).getByRole('button', { name: /refresh board details/i })).toBeInTheDocument()
+    expect(within(boardActions).getByRole('button', { name: /confirm board changes/i })).toBeDisabled()
+
+    fireEvent.click(within(drawer).getByRole('button', { name: /refresh board details/i }))
+
+    await waitFor(() => {
+      expect(within(drawer).getByText(/^inactive$/i)).toBeInTheDocument()
+    })
+    expect(within(drawer).queryByRole('navigation', { name: /board actions/i })).not.toBeInTheDocument()
+    expect(within(drawer).queryByRole('button', { name: /refresh board details/i })).not.toBeInTheDocument()
+    fireEvent.click(within(drawer).getByRole('button', { name: /close board details/i }))
+
+    const boardList = screen.getByRole('list', { name: /project boards/i })
+    expect(within(boardList).getByText(/^inactive$/i)).toBeInTheDocument()
+    expect(within(boardList).queryByText(/in progress/i)).not.toBeInTheDocument()
+  })
+
+  it('/projects/:id refreshes project state after an inactive project board update conflict', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(boardDetailsResponse({ version: 7 }))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Project is inactive.' },
+        { status: 409, statusText: 'Conflict' },
+      ))
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true, isActive: false }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(boardDetailsResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    fireEvent.click(await screen.findByRole('button', { name: /delivery board/i }))
+    const drawer = await screen.findByRole('dialog', { name: /delivery board/i })
+    const boardActions = within(drawer).getByRole('navigation', { name: /board actions/i })
+
+    fireEvent.click(within(boardActions).getByRole('button', { name: /edit board/i }))
+    fireEvent.change(within(drawer).getByLabelText(/board name/i), {
+      target: { value: 'Updated Delivery Board' },
+    })
+    fireEvent.click(within(boardActions).getByRole('button', { name: /confirm board changes/i }))
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: /delivery board/i })).not.toBeInTheDocument()
+    })
+
+    fireEvent.click(await screen.findByRole('button', { name: /delivery board/i }))
+    const refreshedDrawer = await screen.findByRole('dialog', { name: /delivery board/i })
+
+    expect(within(refreshedDrawer).queryByRole('navigation', { name: /board actions/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /create board/i })).not.toBeInTheDocument()
+  })
+
+  it('/projects/:id refreshes project state after a board update ownership 404', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(boardDetailsResponse({ version: 7 }))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Board not found.' },
+        { status: 404, statusText: 'Not Found' },
+      ))
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: false }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    fireEvent.click(await screen.findByRole('button', { name: /delivery board/i }))
+    const drawer = await screen.findByRole('dialog', { name: /delivery board/i })
+    const boardActions = within(drawer).getByRole('navigation', { name: /board actions/i })
+
+    fireEvent.click(within(boardActions).getByRole('button', { name: /edit board/i }))
+    fireEvent.change(within(drawer).getByLabelText(/board name/i), {
+      target: { value: 'Updated Delivery Board' },
+    })
+    fireEvent.click(within(boardActions).getByRole('button', { name: /confirm board changes/i }))
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: /delivery board/i })).not.toBeInTheDocument()
+    })
+    expect(screen.queryByRole('button', { name: /^create board$/i })).not.toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: /delivery board/i })).toBeInTheDocument()
+  })
+
+  it('/projects/:id ignores stale board update refreshes after another board is opened', async () => {
+    let resolveUpdate: (response: Response) => void = () => undefined
+    const updatePromise = new Promise<Response>((resolve) => {
+      resolveUpdate = resolve
+    })
+    let resolveSecondUpdate: (response: Response) => void = () => undefined
+    const secondUpdatePromise = new Promise<Response>((resolve) => {
+      resolveSecondUpdate = resolve
+    })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse({
+        items: [
+          {
+            id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+            name: 'Delivery Board',
+            startDate: '2026-05-01T00:00:00Z',
+            endDate: '2026-06-01T00:00:00Z',
+            status: 'InProgress',
+            isActive: true,
+            taskCount: 12,
+          },
+          {
+            id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+            name: 'Retrospective Board',
+            startDate: null,
+            endDate: null,
+            status: 'NotStarted',
+            isActive: true,
+            taskCount: 1,
+          },
+        ],
+        totalCount: 2,
+      }))
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(boardDetailsResponse())
+      .mockReturnValueOnce(updatePromise)
+      .mockResolvedValueOnce(boardDetailsResponse({
+        id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+        name: 'Retrospective Board',
+        description: 'Review the sprint.',
+        startDate: null,
+        endDate: null,
+        status: 'NotStarted',
+        isActive: true,
+        version: 3,
+      }))
+      .mockReturnValueOnce(secondUpdatePromise)
+      .mockResolvedValueOnce(projectBoardsResponse({
+        items: [
+          {
+            id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+            name: 'Updated Delivery Board',
+            startDate: '2026-05-01T00:00:00Z',
+            endDate: '2026-06-01T00:00:00Z',
+            status: 'InProgress',
+            isActive: true,
+            taskCount: 12,
+          },
+          {
+            id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+            name: 'Retrospective Board',
+            startDate: null,
+            endDate: null,
+            status: 'NotStarted',
+            isActive: true,
+            taskCount: 1,
+          },
+        ],
+        totalCount: 2,
+      }))
+      .mockResolvedValueOnce(boardDetailsResponse({
+        id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+        name: 'Retrospective Board Updated',
+        description: 'Review the sprint.',
+        startDate: null,
+        endDate: null,
+        status: 'NotStarted',
+        isActive: true,
+        version: 4,
+      }))
+      .mockResolvedValueOnce(projectBoardsResponse({
+        items: [
+          {
+            id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+            name: 'Updated Delivery Board',
+            startDate: '2026-05-01T00:00:00Z',
+            endDate: '2026-06-01T00:00:00Z',
+            status: 'InProgress',
+            isActive: true,
+            taskCount: 12,
+          },
+          {
+            id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+            name: 'Retrospective Board Updated',
+            startDate: null,
+            endDate: null,
+            status: 'NotStarted',
+            isActive: true,
+            taskCount: 1,
+          },
+        ],
+        totalCount: 2,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    fireEvent.click(await screen.findByRole('button', { name: /delivery board/i }))
+    const firstDrawer = await screen.findByRole('dialog', { name: /delivery board/i })
+    const firstBoardActions = within(firstDrawer).getByRole('navigation', { name: /board actions/i })
+
+    fireEvent.click(within(firstBoardActions).getByRole('button', { name: /edit board/i }))
+    fireEvent.change(within(firstDrawer).getByLabelText(/board name/i), {
+      target: { value: 'Updated Delivery Board' },
+    })
+    fireEvent.click(within(firstBoardActions).getByRole('button', { name: /confirm board changes/i }))
+    fireEvent.click(within(firstDrawer).getByRole('button', { name: /close board details/i }))
+    fireEvent.click(screen.getByRole('button', { name: /retrospective board/i }))
+
+    const secondDrawer = await screen.findByRole('dialog', { name: /retrospective board/i })
+    expect(within(secondDrawer).getByText(/review the sprint/i)).toBeInTheDocument()
+
+    const secondBoardActions = within(secondDrawer).getByRole('navigation', { name: /board actions/i })
+    fireEvent.click(within(secondBoardActions).getByRole('button', { name: /edit board/i }))
+    fireEvent.change(within(secondDrawer).getByLabelText(/board name/i), {
+      target: { value: 'Retrospective Board Updated' },
+    })
+    fireEvent.click(within(secondBoardActions).getByRole('button', { name: /confirm board changes/i }))
+
+    expect(within(secondDrawer).getByLabelText(/board name/i)).toBeDisabled()
+    expect(within(secondBoardActions).getByRole('button', { name: /confirm board changes/i })).toBeDisabled()
+
+    await act(async () => {
+      resolveUpdate(new Response(null, { status: 204 }))
+      await updatePromise
+    })
+
+    await waitFor(() => {
+      expect(screen.getByRole('dialog', { name: /retrospective board/i })).toBeInTheDocument()
+    })
+    expect(screen.queryByRole('dialog', { name: /updated delivery board/i })).not.toBeInTheDocument()
+    expect(within(secondDrawer).queryByText(/^board updated\.$/i)).not.toBeInTheDocument()
+    expect(within(secondDrawer).getByLabelText(/board name/i)).toBeDisabled()
+    expect(within(secondBoardActions).getByRole('button', { name: /confirm board changes/i })).toBeDisabled()
+
+    await act(async () => {
+      resolveSecondUpdate(new Response(null, { status: 204 }))
+      await secondUpdatePromise
+    })
+
+    expect(await within(secondDrawer).findByRole('status')).toHaveTextContent(/board updated/i)
+  })
+
+  it('/projects/:id ignores stale same-board saves after reopening the drawer', async () => {
+    let resolveFirstUpdate: (response: Response) => void = () => undefined
+    const firstUpdatePromise = new Promise<Response>((resolve) => {
+      resolveFirstUpdate = resolve
+    })
+    let resolveSecondUpdate: (response: Response) => void = () => undefined
+    const secondUpdatePromise = new Promise<Response>((resolve) => {
+      resolveSecondUpdate = resolve
+    })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(boardDetailsResponse({ version: 3 }))
+      .mockReturnValueOnce(firstUpdatePromise)
+      .mockResolvedValueOnce(boardDetailsResponse({
+        name: 'Delivery Board',
+        description: 'Fresh delivery details.',
+        version: 8,
+      }))
+      .mockReturnValueOnce(secondUpdatePromise)
+      .mockResolvedValueOnce(projectBoardsResponse({
+        items: [
+          {
+            id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+            name: 'First Delivery Board',
+            startDate: '2026-05-01T00:00:00Z',
+            endDate: '2026-06-01T00:00:00Z',
+            status: 'InProgress',
+            isActive: true,
+            taskCount: 12,
+          },
+        ],
+        totalCount: 1,
+      }))
+      .mockResolvedValueOnce(boardDetailsResponse({
+        name: 'Second Delivery Board',
+        description: 'Fresh delivery details.',
+        version: 9,
+      }))
+      .mockResolvedValueOnce(projectBoardsResponse({
+        items: [
+          {
+            id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+            name: 'Second Delivery Board',
+            startDate: '2026-05-01T00:00:00Z',
+            endDate: '2026-06-01T00:00:00Z',
+            status: 'InProgress',
+            isActive: true,
+            taskCount: 12,
+          },
+        ],
+        totalCount: 1,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    fireEvent.click(await screen.findByRole('button', { name: /delivery board/i }))
+    const firstDrawer = await screen.findByRole('dialog', { name: /delivery board/i })
+    const firstBoardActions = within(firstDrawer).getByRole('navigation', { name: /board actions/i })
+
+    fireEvent.click(within(firstBoardActions).getByRole('button', { name: /edit board/i }))
+    fireEvent.change(within(firstDrawer).getByLabelText(/board name/i), {
+      target: { value: 'First Delivery Board' },
+    })
+    fireEvent.click(within(firstBoardActions).getByRole('button', { name: /confirm board changes/i }))
+    fireEvent.click(within(firstDrawer).getByRole('button', { name: /close board details/i }))
+    fireEvent.click(screen.getByRole('button', { name: /delivery board/i }))
+
+    const reopenedDrawer = await screen.findByRole('dialog', { name: /delivery board/i })
+    expect(within(reopenedDrawer).getByText(/fresh delivery details/i)).toBeInTheDocument()
+
+    const reopenedBoardActions = within(reopenedDrawer).getByRole('navigation', { name: /board actions/i })
+    fireEvent.click(within(reopenedBoardActions).getByRole('button', { name: /edit board/i }))
+    fireEvent.change(within(reopenedDrawer).getByLabelText(/board name/i), {
+      target: { value: 'Second Delivery Board' },
+    })
+    fireEvent.click(within(reopenedBoardActions).getByRole('button', { name: /confirm board changes/i }))
+
+    expect(within(reopenedDrawer).getByLabelText(/board name/i)).toBeDisabled()
+    expect(within(reopenedBoardActions).getByRole('button', { name: /confirm board changes/i })).toBeDisabled()
+
+    await act(async () => {
+      resolveFirstUpdate(new Response(null, { status: 204 }))
+      await firstUpdatePromise
+    })
+
+    await waitFor(() => {
+      expect(within(reopenedDrawer).getByLabelText(/board name/i)).toHaveValue('Second Delivery Board')
+    })
+    expect(within(reopenedDrawer).getByLabelText(/board name/i)).toBeDisabled()
+    expect(within(reopenedBoardActions).getByRole('button', { name: /confirm board changes/i })).toBeDisabled()
+    expect(within(reopenedDrawer).queryByText(/^board updated\.$/i)).not.toBeInTheDocument()
+
+    await act(async () => {
+      resolveSecondUpdate(new Response(null, { status: 204 }))
+      await secondUpdatePromise
+    })
+
+    expect(await within(reopenedDrawer).findByRole('status')).toHaveTextContent(/board updated/i)
+  })
+
+  it('/projects/:id ignores stale same-board save failures after reopening the drawer', async () => {
+    let resolveFirstUpdate: (response: Response) => void = () => undefined
+    const firstUpdatePromise = new Promise<Response>((resolve) => {
+      resolveFirstUpdate = resolve
+    })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(boardDetailsResponse({ version: 3 }))
+      .mockReturnValueOnce(firstUpdatePromise)
+      .mockResolvedValueOnce(boardDetailsResponse({
+        name: 'Delivery Board',
+        description: 'Fresh delivery details.',
+        version: 8,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    fireEvent.click(await screen.findByRole('button', { name: /delivery board/i }))
+    const firstDrawer = await screen.findByRole('dialog', { name: /delivery board/i })
+    const firstBoardActions = within(firstDrawer).getByRole('navigation', { name: /board actions/i })
+
+    fireEvent.click(within(firstBoardActions).getByRole('button', { name: /edit board/i }))
+    fireEvent.change(within(firstDrawer).getByLabelText(/board name/i), {
+      target: { value: 'First Delivery Board' },
+    })
+    fireEvent.click(within(firstBoardActions).getByRole('button', { name: /confirm board changes/i }))
+    fireEvent.click(within(firstDrawer).getByRole('button', { name: /close board details/i }))
+    fireEvent.click(screen.getByRole('button', { name: /delivery board/i }))
+
+    const reopenedDrawer = await screen.findByRole('dialog', { name: /delivery board/i })
+    expect(within(reopenedDrawer).getByText(/fresh delivery details/i)).toBeInTheDocument()
+
+    const reopenedBoardActions = within(reopenedDrawer).getByRole('navigation', { name: /board actions/i })
+    fireEvent.click(within(reopenedBoardActions).getByRole('button', { name: /edit board/i }))
+    fireEvent.change(within(reopenedDrawer).getByLabelText(/board name/i), {
+      target: { value: 'Current Draft Board' },
+    })
+    fireEvent.change(within(reopenedDrawer).getByLabelText(/board description/i), {
+      target: { value: 'Unsaved current draft.' },
+    })
+
+    await act(async () => {
+      resolveFirstUpdate(await jsonResponse(
+        { error: 'Original save failed.' },
+        { status: 409, statusText: 'Conflict' },
+      ))
+      await firstUpdatePromise
+    })
+
+    await waitFor(() => {
+      expect(within(reopenedDrawer).getByLabelText(/board name/i)).toHaveValue('Current Draft Board')
+    })
+    expect(within(reopenedDrawer).getByLabelText(/board description/i)).toHaveValue('Unsaved current draft.')
+    expect(within(reopenedDrawer).queryByText(/original save failed/i)).not.toBeInTheDocument()
+    expect(within(reopenedDrawer).queryByText(/unable to update board/i)).not.toBeInTheDocument()
+    expect(within(reopenedBoardActions).getByRole('button', { name: /confirm board changes/i })).toBeInTheDocument()
+  })
+
+  it('/projects/:id skips stale board save reloads after board pagination changes', async () => {
+    let resolveUpdate: (response: Response) => void = () => undefined
+    const updatePromise = new Promise<Response>((resolve) => {
+      resolveUpdate = resolve
+    })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse({
+        totalCount: 21,
+        totalPages: 2,
+      }))
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(boardDetailsResponse())
+      .mockReturnValueOnce(updatePromise)
+      .mockResolvedValueOnce(projectBoardsResponse({
+        items: [
+          {
+            id: 'cccccccc-cccc-cccc-cccc-cccccccccccc',
+            name: 'Release Board',
+            startDate: null,
+            endDate: null,
+            status: 'NotStarted',
+            isActive: true,
+            taskCount: 3,
+          },
+        ],
+        page: 2,
+        totalCount: 21,
+        totalPages: 2,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    expect(await screen.findByRole('navigation', { name: /board pagination/i }))
+      .toHaveTextContent(/page 1 of 2 - 21 boards/i)
+
+    fireEvent.click(await screen.findByRole('button', { name: /delivery board/i }))
+    const drawer = await screen.findByRole('dialog', { name: /delivery board/i })
+    const boardActions = within(drawer).getByRole('navigation', { name: /board actions/i })
+
+    fireEvent.click(within(boardActions).getByRole('button', { name: /edit board/i }))
+    fireEvent.change(within(drawer).getByLabelText(/board name/i), {
+      target: { value: 'Updated Delivery Board' },
+    })
+    fireEvent.click(within(boardActions).getByRole('button', { name: /confirm board changes/i }))
+    fireEvent.click(within(drawer).getByRole('button', { name: /close board details/i }))
+
+    fireEvent.click(
+      within(screen.getByRole('navigation', { name: /board pagination/i }))
+        .getByRole('button', { name: /^next$/i }),
+    )
+
+    expect(await screen.findByText(/release board/i)).toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: /board pagination/i }))
+      .toHaveTextContent(/page 2 of 2 - 21 boards/i)
+
+    await act(async () => {
+      resolveUpdate(new Response(null, { status: 204 }))
+      await updatePromise
+    })
+
+    expect(screen.getByText(/release board/i)).toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: /board pagination/i }))
+      .toHaveTextContent(/page 2 of 2 - 21 boards/i)
+
+    const pageOneBoardLoads = fetcher.mock.calls.filter(([url, init]) =>
+      String(url).endsWith('/api/projects/11111111-1111-1111-1111-111111111111/boards?page=1&pageSize=20') &&
+      init?.method === 'GET')
+    const pageTwoBoardLoads = fetcher.mock.calls.filter(([url, init]) =>
+      String(url).endsWith('/api/projects/11111111-1111-1111-1111-111111111111/boards?page=2&pageSize=20') &&
+      init?.method === 'GET')
+
+    expect(pageOneBoardLoads).toHaveLength(1)
+    expect(pageTwoBoardLoads).toHaveLength(1)
+  })
+
+  it('/projects/:id ignores stale post-save detail refreshes after reopening the same board', async () => {
+    let resolvePostSaveRefresh: (response: Response) => void = () => undefined
+    const postSaveRefreshPromise = new Promise<Response>((resolve) => {
+      resolvePostSaveRefresh = resolve
+    })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(boardDetailsResponse({ version: 3 }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockReturnValueOnce(postSaveRefreshPromise)
+      .mockResolvedValueOnce(boardDetailsResponse({
+        name: 'Delivery Board',
+        description: 'Fresh delivery details.',
+        version: 8,
+      }))
+      .mockResolvedValueOnce(projectBoardsResponse({
+        items: [
+          {
+            id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+            name: 'Updated Delivery Board',
+            startDate: '2026-05-01T00:00:00Z',
+            endDate: '2026-06-01T00:00:00Z',
+            status: 'InProgress',
+            isActive: true,
+            taskCount: 12,
+          },
+        ],
+        totalCount: 1,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    fireEvent.click(await screen.findByRole('button', { name: /delivery board/i }))
+    const firstDrawer = await screen.findByRole('dialog', { name: /delivery board/i })
+    const firstBoardActions = within(firstDrawer).getByRole('navigation', { name: /board actions/i })
+
+    fireEvent.click(within(firstBoardActions).getByRole('button', { name: /edit board/i }))
+    fireEvent.change(within(firstDrawer).getByLabelText(/board name/i), {
+      target: { value: 'Updated Delivery Board' },
+    })
+    fireEvent.click(within(firstBoardActions).getByRole('button', { name: /confirm board changes/i }))
+
+    expect(await within(firstDrawer).findByRole('status')).toHaveTextContent(/board updated/i)
+
+    fireEvent.click(within(firstDrawer).getByRole('button', { name: /close board details/i }))
+    fireEvent.click(screen.getByRole('button', { name: /delivery board/i }))
+
+    const reopenedDrawer = await screen.findByRole('dialog', { name: /delivery board/i })
+    expect(within(reopenedDrawer).getByText(/fresh delivery details/i)).toBeInTheDocument()
+
+    const reopenedBoardActions = within(reopenedDrawer).getByRole('navigation', { name: /board actions/i })
+    fireEvent.click(within(reopenedBoardActions).getByRole('button', { name: /edit board/i }))
+    fireEvent.change(within(reopenedDrawer).getByLabelText(/board name/i), {
+      target: { value: 'Current Draft Board' },
+    })
+    fireEvent.change(within(reopenedDrawer).getByLabelText(/board description/i), {
+      target: { value: 'Unsaved current draft.' },
+    })
+
+    await act(async () => {
+      resolvePostSaveRefresh(await boardDetailsResponse({
+        name: 'Stale Post Save Board',
+        description: 'Stale post-save details.',
+        version: 4,
+      }))
+      await postSaveRefreshPromise
+    })
+
+    await waitFor(() => {
+      expect(within(reopenedDrawer).getByLabelText(/board name/i)).toHaveValue('Current Draft Board')
+    })
+    expect(within(reopenedDrawer).getByLabelText(/board description/i)).toHaveValue('Unsaved current draft.')
+    expect(screen.queryByRole('dialog', { name: /stale post save board/i })).not.toBeInTheDocument()
+    expect(within(reopenedBoardActions).getByRole('button', { name: /confirm board changes/i })).toBeInTheDocument()
+  })
+
+  it('/projects/:id ignores stale manual board detail refreshes after another board is opened', async () => {
+    let resolveManualRefresh: (response: Response) => void = () => undefined
+    const manualRefreshPromise = new Promise<Response>((resolve) => {
+      resolveManualRefresh = resolve
+    })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(boardDetailsResponse())
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Board details refresh unavailable.' },
+        { status: 503, statusText: 'Service Unavailable' },
+      ))
+      .mockResolvedValueOnce(projectBoardsResponse({
+        items: [
+          {
+            id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+            name: 'Updated Delivery Board',
+            startDate: '2026-05-01T00:00:00Z',
+            endDate: '2026-06-01T00:00:00Z',
+            status: 'InProgress',
+            isActive: true,
+            taskCount: 12,
+          },
+          {
+            id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+            name: 'Retrospective Board',
+            startDate: null,
+            endDate: null,
+            status: 'NotStarted',
+            isActive: true,
+            taskCount: 1,
+          },
+        ],
+        totalCount: 2,
+      }))
+      .mockReturnValueOnce(manualRefreshPromise)
+      .mockResolvedValueOnce(boardDetailsResponse({
+        id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+        name: 'Retrospective Board',
+        description: 'Review the sprint.',
+        startDate: null,
+        endDate: null,
+        status: 'NotStarted',
+        isActive: true,
+        version: 3,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    fireEvent.click(await screen.findByRole('button', { name: /delivery board/i }))
+    const firstDrawer = await screen.findByRole('dialog', { name: /delivery board/i })
+    const firstBoardActions = within(firstDrawer).getByRole('navigation', { name: /board actions/i })
+
+    fireEvent.click(within(firstBoardActions).getByRole('button', { name: /edit board/i }))
+    fireEvent.change(within(firstDrawer).getByLabelText(/board name/i), {
+      target: { value: 'Updated Delivery Board' },
+    })
+    fireEvent.click(within(firstBoardActions).getByRole('button', { name: /confirm board changes/i }))
+
+    expect(await within(firstDrawer).findByRole('alert')).toHaveTextContent(
+      /board updated, but board details could not be refreshed/i,
+    )
+    fireEvent.click(within(firstDrawer).getByRole('button', { name: /refresh board details/i }))
+    fireEvent.click(within(firstDrawer).getByRole('button', { name: /close board details/i }))
+    fireEvent.click(screen.getByRole('button', { name: /retrospective board/i }))
+
+    const secondDrawer = await screen.findByRole('dialog', { name: /retrospective board/i })
+    expect(within(secondDrawer).getByText(/review the sprint/i)).toBeInTheDocument()
+
+    await act(async () => {
+      resolveManualRefresh(await boardDetailsResponse({
+        name: 'Updated Delivery Board',
+        description: 'Coordinate delivery tasks.',
+        version: 8,
+      }))
+      await manualRefreshPromise
+    })
+
+    await waitFor(() => {
+      expect(screen.getByRole('dialog', { name: /retrospective board/i })).toBeInTheDocument()
+    })
+    expect(screen.queryByRole('dialog', { name: /updated delivery board/i })).not.toBeInTheDocument()
+    expect(within(secondDrawer).queryByText(/coordinate delivery tasks/i)).not.toBeInTheDocument()
+    const secondBoardActions = within(secondDrawer).getByRole('navigation', { name: /board actions/i })
+    expect(within(secondBoardActions).getByRole('button', { name: /edit board/i })).not.toBeDisabled()
+    expect(within(secondBoardActions).getByRole('button', { name: /deactivate board/i })).not.toBeDisabled()
+  })
+
+  it('/projects/:id ignores stale same-board manual refreshes after reopening the drawer', async () => {
+    let resolveManualRefresh: (response: Response) => void = () => undefined
+    const manualRefreshPromise = new Promise<Response>((resolve) => {
+      resolveManualRefresh = resolve
+    })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(boardDetailsResponse())
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Board details refresh unavailable.' },
+        { status: 503, statusText: 'Service Unavailable' },
+      ))
+      .mockResolvedValueOnce(projectBoardsResponse({
+        items: [
+          {
+            id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+            name: 'Updated Delivery Board',
+            startDate: '2026-05-01T00:00:00Z',
+            endDate: '2026-06-01T00:00:00Z',
+            status: 'InProgress',
+            isActive: true,
+            taskCount: 12,
+          },
+        ],
+        totalCount: 1,
+      }))
+      .mockReturnValueOnce(manualRefreshPromise)
+      .mockResolvedValueOnce(boardDetailsResponse({
+        name: 'Delivery Board',
+        description: 'Fresh delivery details.',
+        version: 8,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    fireEvent.click(await screen.findByRole('button', { name: /delivery board/i }))
+    const firstDrawer = await screen.findByRole('dialog', { name: /delivery board/i })
+    const firstBoardActions = within(firstDrawer).getByRole('navigation', { name: /board actions/i })
+
+    fireEvent.click(within(firstBoardActions).getByRole('button', { name: /edit board/i }))
+    fireEvent.change(within(firstDrawer).getByLabelText(/board name/i), {
+      target: { value: 'Updated Delivery Board' },
+    })
+    fireEvent.click(within(firstBoardActions).getByRole('button', { name: /confirm board changes/i }))
+
+    expect(await within(firstDrawer).findByRole('alert')).toHaveTextContent(
+      /board updated, but board details could not be refreshed/i,
+    )
+
+    fireEvent.click(within(firstDrawer).getByRole('button', { name: /refresh board details/i }))
+    fireEvent.click(within(firstDrawer).getByRole('button', { name: /close board details/i }))
+    fireEvent.click(screen.getByRole('button', { name: /delivery board/i }))
+
+    const reopenedDrawer = await screen.findByRole('dialog', { name: /delivery board/i })
+    expect(within(reopenedDrawer).getByText(/fresh delivery details/i)).toBeInTheDocument()
+
+    const reopenedBoardActions = within(reopenedDrawer).getByRole('navigation', { name: /board actions/i })
+    fireEvent.click(within(reopenedBoardActions).getByRole('button', { name: /edit board/i }))
+    fireEvent.change(within(reopenedDrawer).getByLabelText(/board name/i), {
+      target: { value: 'Current Draft Board' },
+    })
+    fireEvent.change(within(reopenedDrawer).getByLabelText(/board description/i), {
+      target: { value: 'Unsaved current draft.' },
+    })
+
+    await act(async () => {
+      resolveManualRefresh(await boardDetailsResponse({
+        name: 'Stale Manual Refresh Board',
+        description: 'Stale manual refresh details.',
+        version: 7,
+      }))
+      await manualRefreshPromise
+    })
+
+    await waitFor(() => {
+      expect(within(reopenedDrawer).getByLabelText(/board name/i)).toHaveValue('Current Draft Board')
+    })
+    expect(within(reopenedDrawer).getByLabelText(/board description/i)).toHaveValue('Unsaved current draft.')
+    expect(screen.queryByRole('dialog', { name: /stale manual refresh board/i })).not.toBeInTheDocument()
+    expect(within(reopenedBoardActions).getByRole('button', { name: /confirm board changes/i })).toBeInTheDocument()
+  })
+
+  it('/projects/:id refreshes project state after a manual board refresh access 404', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(boardDetailsResponse())
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Board details refresh unavailable.' },
+        { status: 503, statusText: 'Service Unavailable' },
+      ))
+      .mockResolvedValueOnce(projectBoardsResponse({
+        items: [
+          {
+            id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+            name: 'Updated Delivery Board',
+            startDate: '2026-05-01T00:00:00Z',
+            endDate: '2026-06-01T00:00:00Z',
+            status: 'InProgress',
+            isActive: true,
+            taskCount: 12,
+          },
+        ],
+        totalCount: 1,
+      }))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Board not found.' },
+        { status: 404, statusText: 'Not Found' },
+      ))
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: false, isActiveMember: false }))
+      .mockResolvedValueOnce(projectMembersResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    fireEvent.click(await screen.findByRole('button', { name: /delivery board/i }))
+    const drawer = await screen.findByRole('dialog', { name: /delivery board/i })
+    const boardActions = within(drawer).getByRole('navigation', { name: /board actions/i })
+
+    fireEvent.click(within(boardActions).getByRole('button', { name: /edit board/i }))
+    fireEvent.change(within(drawer).getByLabelText(/board name/i), {
+      target: { value: 'Updated Delivery Board' },
+    })
+    fireEvent.click(within(boardActions).getByRole('button', { name: /confirm board changes/i }))
+
+    expect(await within(drawer).findByRole('alert')).toHaveTextContent(
+      /board updated, but board details could not be refreshed/i,
+    )
+
+    fireEvent.click(within(drawer).getByRole('button', { name: /refresh board details/i }))
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: /delivery board/i })).not.toBeInTheDocument()
+    })
+    expect(screen.queryByRole('button', { name: /delivery board/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('list', { name: /project boards/i })).not.toBeInTheDocument()
+  })
+
+  it('/projects/:id clears stale board loading state when closing before details load', async () => {
+    let resolveFirstBoardDetails: (response: Response) => void = () => undefined
+    const firstBoardDetailsPromise = new Promise<Response>((resolve) => {
+      resolveFirstBoardDetails = resolve
+    })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockReturnValueOnce(firstBoardDetailsPromise)
+      .mockResolvedValueOnce(boardDetailsResponse({
+        id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+        name: 'Retrospective Board',
+        description: 'Review the sprint.',
+        startDate: null,
+        endDate: null,
+        status: 'NotStarted',
+        isActive: false,
+        version: 3,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    fireEvent.click(await screen.findByRole('button', { name: /delivery board/i }))
+    const firstDrawer = await screen.findByRole('dialog', { name: /delivery board/i })
+
+    expect(within(firstDrawer).getByText(/loading board/i)).toBeInTheDocument()
+
+    fireEvent.click(within(firstDrawer).getByRole('button', { name: /close board details/i }))
+    fireEvent.click(screen.getByRole('button', { name: /retrospective board/i }))
+
+    const secondDrawer = await screen.findByRole('dialog', { name: /retrospective board/i })
+    expect(within(secondDrawer).getByText(/review the sprint/i)).toBeInTheDocument()
+
+    await act(async () => {
+      resolveFirstBoardDetails(await boardDetailsResponse({
+        name: 'Delivery Board',
+        description: 'Coordinate delivery tasks.',
+      }))
+      await firstBoardDetailsPromise
+    })
+
+    await waitFor(() => {
+      expect(screen.getByRole('dialog', { name: /retrospective board/i })).toBeInTheDocument()
+    })
+    expect(screen.queryByRole('dialog', { name: /delivery board/i })).not.toBeInTheDocument()
+    expect(within(secondDrawer).queryByText(/coordinate delivery tasks/i)).not.toBeInTheDocument()
+  })
+
+  it('/projects/:id ignores stale same-board details loads after reopening the drawer', async () => {
+    let resolveFirstBoardDetails: (response: Response) => void = () => undefined
+    const firstBoardDetailsPromise = new Promise<Response>((resolve) => {
+      resolveFirstBoardDetails = resolve
+    })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockReturnValueOnce(firstBoardDetailsPromise)
+      .mockResolvedValueOnce(boardDetailsResponse({
+        name: 'Delivery Board',
+        description: 'Fresh delivery details.',
+        version: 8,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    fireEvent.click(await screen.findByRole('button', { name: /delivery board/i }))
+    const firstDrawer = await screen.findByRole('dialog', { name: /delivery board/i })
+
+    expect(within(firstDrawer).getByText(/loading board/i)).toBeInTheDocument()
+
+    fireEvent.click(within(firstDrawer).getByRole('button', { name: /close board details/i }))
+    fireEvent.click(screen.getByRole('button', { name: /delivery board/i }))
+
+    const reopenedDrawer = await screen.findByRole('dialog', { name: /delivery board/i })
+    expect(within(reopenedDrawer).getByText(/fresh delivery details/i)).toBeInTheDocument()
+
+    const reopenedBoardActions = within(reopenedDrawer).getByRole('navigation', { name: /board actions/i })
+    fireEvent.click(within(reopenedBoardActions).getByRole('button', { name: /edit board/i }))
+    fireEvent.change(within(reopenedDrawer).getByLabelText(/board name/i), {
+      target: { value: 'Current Draft Board' },
+    })
+    fireEvent.change(within(reopenedDrawer).getByLabelText(/board description/i), {
+      target: { value: 'Unsaved current draft.' },
+    })
+
+    await act(async () => {
+      resolveFirstBoardDetails(await boardDetailsResponse({
+        name: 'Stale Delivery Board',
+        description: 'Stale delivery details.',
+        version: 3,
+      }))
+      await firstBoardDetailsPromise
+    })
+
+    await waitFor(() => {
+      expect(within(reopenedDrawer).getByLabelText(/board name/i)).toHaveValue('Current Draft Board')
+    })
+    expect(within(reopenedDrawer).getByLabelText(/board description/i)).toHaveValue('Unsaved current draft.')
+    expect(screen.queryByRole('dialog', { name: /stale delivery board/i })).not.toBeInTheDocument()
+    expect(within(reopenedBoardActions).getByRole('button', { name: /confirm board changes/i })).toBeInTheDocument()
+  })
+
+  it('/projects/:id lets project owners deactivate boards from the drawer action rail', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(boardDetailsResponse())
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(projectBoardsResponse({
+        items: [
+          {
+            id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+            name: 'Delivery Board',
+            startDate: '2026-05-01T00:00:00Z',
+            endDate: '2026-06-01T00:00:00Z',
+            status: 'InProgress',
+            isActive: false,
+            taskCount: 12,
+          },
+        ],
+        totalCount: 1,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    fireEvent.click(await screen.findByRole('button', { name: /delivery board/i }))
+    const drawer = await screen.findByRole('dialog', { name: /delivery board/i })
+    const boardActions = within(drawer).getByRole('navigation', { name: /board actions/i })
+
+    fireEvent.click(within(boardActions).getByRole('button', { name: /deactivate board/i }))
+    const confirmation = await screen.findByRole('alertdialog', { name: /deactivate board/i })
+
+    fireEvent.click(within(confirmation).getByRole('button', { name: /^deactivate$/i }))
+
+    expect(await screen.findByText(/board deactivated/i)).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: /delivery board/i })).not.toBeInTheDocument()
+    const boardList = screen.getByRole('list', { name: /project boards/i })
+    expect(within(boardList).getByText(/^inactive$/i)).toBeInTheDocument()
+    expect(within(boardList).queryByText(/in progress/i)).not.toBeInTheDocument()
+
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa?version=7',
+      expect.objectContaining({ method: 'DELETE' }),
+    )
+  })
+
+  it('/projects/:id keeps the board drawer open while deactivate confirmation is active', async () => {
+    let resolveDeactivateBoard: (response: Response) => void = () => undefined
+    const deactivateBoardPromise = new Promise<Response>((resolve) => {
+      resolveDeactivateBoard = resolve
+    })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(boardDetailsResponse())
+      .mockReturnValueOnce(deactivateBoardPromise)
+      .mockResolvedValueOnce(projectBoardsResponse({
+        items: [
+          {
+            id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+            name: 'Delivery Board',
+            startDate: '2026-05-01T00:00:00Z',
+            endDate: '2026-06-01T00:00:00Z',
+            status: 'InProgress',
+            isActive: false,
+            taskCount: 12,
+          },
+        ],
+        totalCount: 1,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    fireEvent.click(await screen.findByRole('button', { name: /delivery board/i }))
+    const drawer = await screen.findByRole('dialog', { name: /delivery board/i })
+    const boardActions = within(drawer).getByRole('navigation', { name: /board actions/i })
+
+    fireEvent.click(within(boardActions).getByRole('button', { name: /deactivate board/i }))
+    const confirmation = await screen.findByRole('alertdialog', { name: /deactivate board/i })
+
+    fireEvent.click(within(drawer).getByRole('button', { name: /close board details/i }))
+
+    expect(screen.getByRole('dialog', { name: /delivery board/i })).toBeInTheDocument()
+    expect(screen.getByRole('alertdialog', { name: /deactivate board/i })).toBeInTheDocument()
+
+    fireEvent.click(within(confirmation).getByRole('button', { name: /^deactivate$/i }))
+    fireEvent.click(within(drawer).getByRole('button', { name: /close board details/i }))
+
+    expect(screen.getByRole('dialog', { name: /delivery board/i })).toBeInTheDocument()
+    expect(screen.getByRole('alertdialog', { name: /deactivate board/i })).toBeInTheDocument()
+
+    await act(async () => {
+      resolveDeactivateBoard(new Response(null, { status: 204 }))
+      await deactivateBoardPromise
+    })
+
+    expect(await screen.findByText(/board deactivated/i)).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: /delivery board/i })).not.toBeInTheDocument()
+  })
+
+  it('/projects/:id requires refreshing board details after a stale version deactivate conflict', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(boardDetailsResponse({ version: 7 }))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Board was modified by another user.' },
+        { status: 409, statusText: 'Conflict' },
+      ))
+      .mockResolvedValueOnce(boardDetailsResponse({
+        name: 'Delivery Board',
+        description: 'Coordinate delivery tasks.',
+        version: 8,
+      }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(projectBoardsResponse({
+        items: [
+          {
+            id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+            name: 'Delivery Board',
+            startDate: '2026-05-01T00:00:00Z',
+            endDate: '2026-06-01T00:00:00Z',
+            status: 'InProgress',
+            isActive: false,
+            taskCount: 12,
+          },
+        ],
+        totalCount: 1,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    fireEvent.click(await screen.findByRole('button', { name: /delivery board/i }))
+    const drawer = await screen.findByRole('dialog', { name: /delivery board/i })
+    const boardActions = within(drawer).getByRole('navigation', { name: /board actions/i })
+
+    fireEvent.click(within(boardActions).getByRole('button', { name: /deactivate board/i }))
+    let confirmation = await screen.findByRole('alertdialog', { name: /deactivate board/i })
+    fireEvent.click(within(confirmation).getByRole('button', { name: /^deactivate$/i }))
+
+    await waitFor(() => {
+      expect(screen.queryByRole('alertdialog', { name: /deactivate board/i })).not.toBeInTheDocument()
+    })
+    expect(within(drawer).getByRole('alert')).toHaveTextContent(/board was modified by another user/i)
+    expect(within(drawer).getByRole('button', { name: /refresh board details/i })).toBeInTheDocument()
+    expect(within(boardActions).getByRole('button', { name: /deactivate board/i })).toBeDisabled()
+
+    fireEvent.click(within(drawer).getByRole('button', { name: /refresh board details/i }))
+
+    await waitFor(() => {
+      expect(within(boardActions).getByRole('button', { name: /deactivate board/i })).not.toBeDisabled()
+    })
+
+    fireEvent.click(within(boardActions).getByRole('button', { name: /deactivate board/i }))
+    confirmation = await screen.findByRole('alertdialog', { name: /deactivate board/i })
+    fireEvent.click(within(confirmation).getByRole('button', { name: /^deactivate$/i }))
+
+    await waitFor(() => {
+      const secondDeactivateCall = fetcher.mock.calls.find(([url, init]) =>
+        String(url).endsWith('/api/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa?version=8') &&
+        init?.method === 'DELETE')
+
+      expect(secondDeactivateCall).toBeTruthy()
+    })
+  })
+
+  it('/projects/:id requires refreshing board details after an inactive board deactivate conflict', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(boardDetailsResponse({ version: 7 }))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Board is inactive.' },
+        { status: 409, statusText: 'Conflict' },
+      ))
+      .mockResolvedValueOnce(boardDetailsResponse({
+        name: 'Delivery Board',
+        description: 'Coordinate delivery tasks.',
+        status: 'InProgress',
+        isActive: false,
+        version: 8,
+      }))
+      .mockResolvedValueOnce(projectBoardsResponse({
+        items: [
+          {
+            id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+            name: 'Delivery Board',
+            startDate: '2026-05-01T00:00:00Z',
+            endDate: '2026-06-01T00:00:00Z',
+            status: 'InProgress',
+            isActive: false,
+            taskCount: 12,
+          },
+        ],
+        totalCount: 1,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    fireEvent.click(await screen.findByRole('button', { name: /delivery board/i }))
+    const drawer = await screen.findByRole('dialog', { name: /delivery board/i })
+    const boardActions = within(drawer).getByRole('navigation', { name: /board actions/i })
+
+    fireEvent.click(within(boardActions).getByRole('button', { name: /deactivate board/i }))
+    const confirmation = await screen.findByRole('alertdialog', { name: /deactivate board/i })
+    fireEvent.click(within(confirmation).getByRole('button', { name: /^deactivate$/i }))
+
+    await waitFor(() => {
+      expect(screen.queryByRole('alertdialog', { name: /deactivate board/i })).not.toBeInTheDocument()
+    })
+    expect(within(drawer).getByRole('alert')).toHaveTextContent(/board is inactive/i)
+    expect(within(drawer).getByRole('button', { name: /refresh board details/i })).toBeInTheDocument()
+    expect(within(boardActions).getByRole('button', { name: /deactivate board/i })).toBeDisabled()
+
+    fireEvent.click(within(drawer).getByRole('button', { name: /refresh board details/i }))
+
+    await waitFor(() => {
+      expect(within(drawer).getByText(/^inactive$/i)).toBeInTheDocument()
+    })
+    expect(within(drawer).queryByRole('navigation', { name: /board actions/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('alertdialog', { name: /deactivate board/i })).not.toBeInTheDocument()
+    fireEvent.click(within(drawer).getByRole('button', { name: /close board details/i }))
+
+    const boardList = screen.getByRole('list', { name: /project boards/i })
+    expect(within(boardList).getByText(/^inactive$/i)).toBeInTheDocument()
+    expect(within(boardList).queryByText(/in progress/i)).not.toBeInTheDocument()
+  })
+
+  it('/projects/:id refreshes project state after an inactive project board deactivate conflict', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(boardDetailsResponse({ version: 7 }))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Project is inactive.' },
+        { status: 409, statusText: 'Conflict' },
+      ))
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true, isActive: false }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(boardDetailsResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    fireEvent.click(await screen.findByRole('button', { name: /delivery board/i }))
+    const drawer = await screen.findByRole('dialog', { name: /delivery board/i })
+    const boardActions = within(drawer).getByRole('navigation', { name: /board actions/i })
+
+    fireEvent.click(within(boardActions).getByRole('button', { name: /deactivate board/i }))
+    const confirmation = await screen.findByRole('alertdialog', { name: /deactivate board/i })
+    fireEvent.click(within(confirmation).getByRole('button', { name: /^deactivate$/i }))
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: /delivery board/i })).not.toBeInTheDocument()
+    })
+
+    fireEvent.click(await screen.findByRole('button', { name: /delivery board/i }))
+    const refreshedDrawer = await screen.findByRole('dialog', { name: /delivery board/i })
+
+    expect(within(refreshedDrawer).queryByRole('navigation', { name: /board actions/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /create board/i })).not.toBeInTheDocument()
+  })
+
+  it('/projects/:id refreshes project state after a board deactivate ownership 404', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(boardDetailsResponse({ version: 7 }))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Board not found.' },
+        { status: 404, statusText: 'Not Found' },
+      ))
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: false }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    fireEvent.click(await screen.findByRole('button', { name: /delivery board/i }))
+    const drawer = await screen.findByRole('dialog', { name: /delivery board/i })
+    const boardActions = within(drawer).getByRole('navigation', { name: /board actions/i })
+
+    fireEvent.click(within(boardActions).getByRole('button', { name: /deactivate board/i }))
+    const confirmation = await screen.findByRole('alertdialog', { name: /deactivate board/i })
+    fireEvent.click(within(confirmation).getByRole('button', { name: /^deactivate$/i }))
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: /delivery board/i })).not.toBeInTheDocument()
+    })
+    expect(screen.queryByRole('button', { name: /^create board$/i })).not.toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: /delivery board/i })).toBeInTheDocument()
+  })
+
+  it('/projects/:id uses loaded board details before showing drawer status actions', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse({
+        items: [
+          {
+            id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+            name: 'Delivery Board',
+            startDate: '2026-05-01T00:00:00Z',
+            endDate: '2026-06-01T00:00:00Z',
+            status: 'InProgress',
+            isActive: true,
+            taskCount: 12,
+          },
+        ],
+        totalCount: 1,
+      }))
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(boardDetailsResponse({
+        isActive: false,
+        status: 'InProgress',
+        deactivatedAt: '2026-05-20T00:00:00Z',
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    fireEvent.click(await screen.findByRole('button', { name: /delivery board/i }))
+    const drawer = await screen.findByRole('dialog', { name: /delivery board/i })
+
+    expect(within(drawer).queryByText(/in progress/i)).not.toBeInTheDocument()
+    expect(within(drawer).getByText(/^inactive$/i)).toBeInTheDocument()
+    expect(within(drawer).queryByRole('navigation', { name: /board actions/i })).not.toBeInTheDocument()
   })
 
   it('/projects/:id paginates project boards', async () => {
@@ -2627,10 +4726,8 @@ describe('KanbanCore routing', () => {
     expect(await screen.findByRole('heading', { name: /no boards yet/i }))
       .toBeInTheDocument()
     expect(screen.queryByRole('list', { name: /project boards/i })).not.toBeInTheDocument()
-    const placeholderPreview = screen.getByRole('list', { name: /board layout preview/i })
-    expect(within(placeholderPreview).getByText(/sprint planning board/i)).toBeInTheDocument()
-    expect(within(placeholderPreview).getByText(/in progress/i)).toBeInTheDocument()
-    expect(within(placeholderPreview).getByText(/^12 tasks$/i)).toBeInTheDocument()
+    expect(screen.queryByRole('list', { name: /board layout preview/i })).not.toBeInTheDocument()
+    expect(screen.queryByText(/sprint planning board/i)).not.toBeInTheDocument()
   })
 
   it('/projects/:id shows an error state when boards cannot be loaded', async () => {

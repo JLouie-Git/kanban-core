@@ -1,13 +1,27 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
 import { EmptyState, ErrorState, LoadingState } from '../../components/StateComponents'
 import { ApiError } from '../../lib/api'
 import {
   deactivateProject,
+  createBoard,
+  deactivateBoard,
+  getBoardDetails,
   getProjectBoards,
   getProjectDetails,
   reactivateProject,
   transferProjectOwner,
+  updateBoard,
+  type BoardDetails,
+  type CreateBoardRequest,
   type ProjectBoard,
   type ProjectBoardsPage,
   type ProjectDetails,
@@ -18,12 +32,33 @@ import {
   type AvailableProjectUsersPage,
 } from '../../projects/projectMembersApi'
 import { ProjectMembersSection, type ProjectMembersSectionHandle } from '../../projects/ProjectMembersSection'
-import { useRequestQuery } from '../../lib/requestState'
+import { getApiValidationMessages, useRequestMutation, useRequestQuery } from '../../lib/requestState'
 
 type LifecycleAction = 'deactivate' | 'reactivate'
 const OWNERSHIP_CANDIDATE_PAGE_SIZE = 5
 const PROJECT_BOARDS_PAGE_SIZE = 20
 const PROJECT_BOARDS_PAGE_SIZE_OPTIONS = [10, 20, 50, 100] as const
+const BOARD_NAME_MAX_LENGTH = 100
+const BOARD_DESCRIPTION_MAX_LENGTH = 2048
+
+type BoardFormErrors = {
+  name?: string
+  description?: string
+  startDate?: string
+  endDate?: string
+  form?: string
+}
+
+type BoardDrawerFormState = {
+  name: string
+  description: string
+  startDate: string
+  endDate: string
+}
+
+export type ProjectBoardsSectionHandle = {
+  openCreateBoardModal: () => void
+}
 
 function toReadableProjectDetailsError(error: unknown) {
   if (error instanceof ApiError) {
@@ -47,6 +82,125 @@ function formatScheduleDate(value: string | null | undefined) {
 
 function formatTimestampDate(value: string | null | undefined) {
   return value ? new Date(value).toLocaleDateString() : 'Not set'
+}
+
+function formatDateInputValue(value: string | null | undefined) {
+  return value ? value.slice(0, 10) : ''
+}
+
+function toUtcIsoDate(value: string) {
+  if (!value) {
+    return null
+  }
+
+  const [year, month, day] = value.split('-').map(Number)
+
+  return new Date(Date.UTC(year, month - 1, day)).toISOString()
+}
+
+function getBoardFormValidationErrors(
+  name: string,
+  description: string,
+  startDate: string,
+  endDate: string,
+): BoardFormErrors {
+  const errors: BoardFormErrors = {}
+
+  if (!name.trim()) {
+    errors.name = 'Board name is required.'
+  }
+
+  if (name.trim().length > BOARD_NAME_MAX_LENGTH) {
+    errors.name = `Board name must be at most ${BOARD_NAME_MAX_LENGTH} characters.`
+  }
+
+  if (description.length > BOARD_DESCRIPTION_MAX_LENGTH) {
+    errors.description = `Board description must be at most ${BOARD_DESCRIPTION_MAX_LENGTH} characters.`
+  }
+
+  if (!startDate && endDate) {
+    errors.startDate = 'Start date is required when an end date is set.'
+  }
+
+  if (startDate && endDate && endDate < startDate) {
+    errors.endDate = 'End date cannot be earlier than start date.'
+  }
+
+  return errors
+}
+
+function getBoardDrawerFormState(board: BoardDetails): BoardDrawerFormState {
+  return {
+    name: board.name,
+    description: board.description ?? '',
+    startDate: formatDateInputValue(board.startDate),
+    endDate: formatDateInputValue(board.endDate),
+  }
+}
+
+function getReadableBoardMutationError(error: unknown, fallback: string) {
+  if (error instanceof ApiError) {
+    const validationMessages = getApiValidationMessages(error.details)
+
+    if (validationMessages.length > 0) {
+      return validationMessages.join(' ')
+    }
+
+    if (error.status === 403) {
+      return 'You do not have permission to manage boards for this project.'
+    }
+
+    if (error.status === 404) {
+      return 'This board or project could not be found.'
+    }
+
+    if (error.status === 409) {
+      return error.message || 'This board change conflicts with the current project state.'
+    }
+
+    return error.message || fallback
+  }
+
+  return 'Unable to reach KanbanCore. Please try again.'
+}
+
+function isBoardDetailsRefreshRequiredError(error: unknown) {
+  if (!(error instanceof ApiError)) {
+    return false
+  }
+
+  const message = error.message.trim().toLowerCase()
+
+  if (message.includes('board') && message.includes('inactive')) {
+    return true
+  }
+
+  if (error.status !== 409) {
+    return false
+  }
+
+  return (
+    message.includes('modified') ||
+    message.includes('stale') ||
+    message.includes('version') ||
+    message.includes('concurrency')
+  )
+}
+
+function isProjectInactiveBoardActionError(error: unknown) {
+  return (
+    error instanceof ApiError &&
+    error.status === 409 &&
+    error.message.trim().toLowerCase().includes('project') &&
+    error.message.trim().toLowerCase().includes('inactive')
+  )
+}
+
+function isProjectStateRefreshRequiredBoardActionError(error: unknown) {
+  return (
+    isProjectInactiveBoardActionError(error) ||
+    (error instanceof ApiError && error.status === 404)
+  )
 }
 
 function getOwnerLabel(project: ProjectDetails) {
@@ -122,7 +276,50 @@ function DeactivateProjectIcon() {
   )
 }
 
+function ConfirmActionIcon() {
+  return (
+    <svg
+      className="project-side-action-icon"
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="m20 6-11 11-5-5" />
+    </svg>
+  )
+}
+
+function CancelActionIcon() {
+  return (
+    <svg
+      className="project-side-action-icon"
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M18 6 6 18" />
+      <path d="m6 6 12 12" />
+    </svg>
+  )
+}
+
 function ReactivateProjectIcon() {
+  return (
+    <svg
+      className="project-side-action-icon"
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M20 6v5h-5" />
+      <path d="M4 18v-5h5" />
+      <path d="M18.2 10A7 7 0 0 0 6.5 6.8L4 9" />
+      <path d="M5.8 14A7 7 0 0 0 17.5 17.2L20 15" />
+    </svg>
+  )
+}
+
+function RefreshBoardDetailsIcon() {
   return (
     <svg
       className="project-side-action-icon"
@@ -213,6 +410,23 @@ function ProjectBoardsIcon() {
       <path d="M6 8h1" />
       <path d="M12 12h1" />
       <path d="M18 16h1" />
+    </svg>
+  )
+}
+
+function CreateBoardIcon() {
+  return (
+    <svg
+      className="project-side-action-icon"
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M9 4v16" />
+      <path d="M15 4v16" />
+      <path d="M12 9v6" />
+      <path d="M9 12h6" />
     </svg>
   )
 }
@@ -316,7 +530,7 @@ function formatBoardStatus(value: string) {
     .replace(/[_-]+/g, ' ')
 }
 
-function getBoardStatusClassName(board: ProjectBoard) {
+function getBoardStatusClassName(board: Pick<ProjectBoard, 'status'>) {
   const statusClassName = typeof board.status === 'string'
     ? board.status.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-')
     : ''
@@ -338,14 +552,255 @@ function getBoardPaginationLabel(boardsPage: ProjectBoardsPage) {
   return `Page ${boardsPage.pageNumber} of ${boardsPage.totalPages} - ${boardsPage.totalCount} board${boardsPage.totalCount === 1 ? '' : 's'}`
 }
 
-function ProjectBoardsSection({ projectId }: { projectId?: string }) {
+function BoardFormModal({
+  onClose,
+  onProjectRefresh,
+  onSaved,
+  projectId,
+}: {
+  onClose: () => void
+  onProjectRefresh?: () => Promise<boolean>
+  onSaved: () => void
+  projectId: string
+}) {
+  const [name, setName] = useState('')
+  const [description, setDescription] = useState('')
+  const [startDate, setStartDate] = useState('')
+  const [endDate, setEndDate] = useState('')
+  const [errors, setErrors] = useState<BoardFormErrors>({})
+  const boardMutation = useRequestMutation<CreateBoardRequest, unknown>({
+    getErrorMessage: (error) => getReadableBoardMutationError(error, 'Unable to create board. Please try again.'),
+    mutate: async (request) => createBoard(projectId, request),
+  })
+  const isSubmitting = boardMutation.isPending
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+
+    const validationErrors = getBoardFormValidationErrors(name, description, startDate, endDate)
+
+    if (Object.keys(validationErrors).length > 0) {
+      setErrors(validationErrors)
+      return
+    }
+
+    setErrors({})
+
+    const trimmedDescription = description.trim()
+    const request = {
+      name: name.trim(),
+      description: trimmedDescription || null,
+      startDate: toUtcIsoDate(startDate),
+      endDate: toUtcIsoDate(endDate),
+    }
+
+    try {
+      await boardMutation.run(request)
+      onSaved()
+    } catch (error) {
+      setErrors({
+        form: getReadableBoardMutationError(error, 'Unable to create board. Please try again.'),
+      })
+      if (isProjectStateRefreshRequiredBoardActionError(error)) {
+        void onProjectRefresh?.()
+      }
+    }
+  }
+
+  return (
+    <div className="modal-backdrop" role="presentation">
+      <section
+        className="create-project-modal board-form-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="board-form-title"
+      >
+        <div className="modal-header">
+          <div>
+            <p className="eyebrow">Project boards</p>
+            <h2 id="board-form-title">Create board</h2>
+          </div>
+        </div>
+
+        <form className="login-form project-form" noValidate onSubmit={handleSubmit}>
+          {errors.form ? (
+            <p className="form-error" role="alert">
+              {errors.form}
+            </p>
+          ) : null}
+
+          <div className="form-field">
+            <label htmlFor="board-name">Board name</label>
+            <input
+              id="board-name"
+              type="text"
+              name="name"
+              value={name}
+              maxLength={BOARD_NAME_MAX_LENGTH}
+              disabled={isSubmitting}
+              aria-invalid={Boolean(errors.name)}
+              aria-describedby={errors.name ? 'board-name-error' : undefined}
+              onChange={(event) => {
+                setName(event.target.value)
+                setErrors(currentErrors => ({ ...currentErrors, name: undefined, form: undefined }))
+              }}
+            />
+            {errors.name ? (
+              <p id="board-name-error" className="field-error">
+                {errors.name}
+              </p>
+            ) : null}
+          </div>
+
+          <div className="form-field">
+            <label htmlFor="board-description">Board description</label>
+            <textarea
+              id="board-description"
+              name="description"
+              value={description}
+              maxLength={BOARD_DESCRIPTION_MAX_LENGTH}
+              disabled={isSubmitting}
+              aria-invalid={Boolean(errors.description)}
+              aria-describedby={errors.description ? 'board-description-error' : undefined}
+              onChange={(event) => {
+                setDescription(event.target.value)
+                setErrors(currentErrors => ({ ...currentErrors, description: undefined, form: undefined }))
+              }}
+            />
+            {errors.description ? (
+              <p id="board-description-error" className="field-error">
+                {errors.description}
+              </p>
+            ) : null}
+          </div>
+
+          <div className="project-date-fields">
+            <div className="form-field project-date-field">
+              <label htmlFor="board-start-date">Start date</label>
+              <input
+                id="board-start-date"
+                type="date"
+                name="startDate"
+                value={startDate}
+                disabled={isSubmitting}
+                aria-invalid={Boolean(errors.startDate)}
+                aria-describedby={errors.startDate ? 'board-start-date-error' : undefined}
+                onChange={(event) => {
+                  setStartDate(event.target.value)
+                  setErrors(currentErrors => ({
+                    ...currentErrors,
+                    startDate: undefined,
+                    endDate: undefined,
+                    form: undefined,
+                  }))
+                }}
+              />
+              <p id="board-start-date-error" className="field-error project-date-error">
+                {errors.startDate}
+              </p>
+            </div>
+
+            <div className="form-field project-date-field">
+              <label htmlFor="board-end-date">End date</label>
+              <input
+                id="board-end-date"
+                type="date"
+                name="endDate"
+                value={endDate}
+                disabled={isSubmitting}
+                aria-invalid={Boolean(errors.endDate)}
+                aria-describedby={errors.endDate ? 'board-end-date-error' : undefined}
+                onChange={(event) => {
+                  setEndDate(event.target.value)
+                  setErrors(currentErrors => ({
+                    ...currentErrors,
+                    startDate: undefined,
+                    endDate: undefined,
+                    form: undefined,
+                  }))
+                }}
+              />
+              <p id="board-end-date-error" className="field-error project-date-error">
+                {errors.endDate}
+              </p>
+            </div>
+          </div>
+
+          <div className="form-actions">
+            <button type="submit" disabled={isSubmitting}>
+              {isSubmitting ? 'Creating board...' : 'Create board'}
+            </button>
+            <button
+              type="button"
+              className="danger-button"
+              disabled={isSubmitting}
+              onClick={onClose}
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
+      </section>
+    </div>
+  )
+}
+
+const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
+  canManageBoards?: boolean
+  onProjectRefresh?: () => Promise<boolean>
+  projectId?: string
+}>(function ProjectBoardsSection({
+  canManageBoards = false,
+  onProjectRefresh,
+  projectId,
+}, ref) {
   const [pageNumber, setPageNumber] = useState(1)
   const [pageSize, setPageSize] = useState(PROJECT_BOARDS_PAGE_SIZE)
+  const [isCreateBoardModalOpen, setIsCreateBoardModalOpen] = useState(false)
+  const [selectedBoard, setSelectedBoard] = useState<ProjectBoard | null>(null)
+  const [selectedBoardDetails, setSelectedBoardDetails] = useState<BoardDetails | null>(null)
+  const [boardDrawerForm, setBoardDrawerForm] = useState<BoardDrawerFormState | null>(null)
+  const [boardDrawerErrors, setBoardDrawerErrors] = useState<BoardFormErrors>({})
+  const [loadingBoardId, setLoadingBoardId] = useState<string | null>(null)
+  const [boardActionError, setBoardActionError] = useState('')
+  const [boardActionMessage, setBoardActionMessage] = useState('')
+  const [isSavingBoardDrawer, setIsSavingBoardDrawer] = useState(false)
+  const [isBoardDrawerEditing, setIsBoardDrawerEditing] = useState(false)
+  const [isBoardDetailsRefreshRequired, setIsBoardDetailsRefreshRequired] = useState(false)
+  const [isRefreshingBoardDetails, setIsRefreshingBoardDetails] = useState(false)
+  const [isDeactivateBoardConfirmationOpen, setIsDeactivateBoardConfirmationOpen] = useState(false)
+  const [isDeactivatingBoard, setIsDeactivatingBoard] = useState(false)
+  const boardListParamsRef = useRef({ pageNumber, pageSize })
+  const selectedBoardRef = useRef<ProjectBoard | null>(null)
+  const selectedBoardDetailsRef = useRef<BoardDetails | null>(null)
+  const loadingBoardIdRef = useRef<string | null>(null)
+  const boardDetailsLoadRequestIdRef = useRef(0)
+  const boardDetailsLoadRequestRef = useRef<{ boardId: string, requestId: number } | null>(null)
+  const boardDetailsRefreshRequestIdRef = useRef(0)
+  const boardDetailsRefreshRequestRef = useRef<{ boardId: string, requestId: number } | null>(null)
+  const boardSaveRequestIdRef = useRef(0)
+  const boardSaveRequestRef = useRef<{ boardId: string, requestId: number } | null>(null)
+  const boardDeactivateRequestIdRef = useRef(0)
+  const boardDeactivateRequestRef = useRef<{ boardId: string, requestId: number } | null>(null)
+
+  useEffect(() => {
+    selectedBoardRef.current = selectedBoard
+  }, [selectedBoard])
+
+  useEffect(() => {
+    selectedBoardDetailsRef.current = selectedBoardDetails
+  }, [selectedBoardDetails])
+
+  useEffect(() => {
+    loadingBoardIdRef.current = loadingBoardId
+  }, [loadingBoardId])
 
   const loadBoards = useCallback(async () => {
     if (!projectId) {
       throw new Error('Project id is missing.')
     }
+
+    boardListParamsRef.current = { pageNumber, pageSize }
 
     return getProjectBoards(projectId, pageNumber, pageSize)
   }, [pageNumber, pageSize, projectId])
@@ -363,6 +818,439 @@ function ProjectBoardsSection({ projectId }: { projectId?: string }) {
   const boards = boardsPage?.items ?? []
   const hasBoards = boards.length > 0
   const showsPagination = Boolean(!error && boardsPage && boardsPage.totalCount > 0)
+  const selectedBoardStatusSource = selectedBoardDetails ?? selectedBoard
+
+  function areBoardListParamsCurrent(params: { pageNumber: number, pageSize: number }) {
+    return (
+      boardListParamsRef.current.pageNumber === params.pageNumber &&
+      boardListParamsRef.current.pageSize === params.pageSize
+    )
+  }
+
+  async function reloadBoardListForParams(params: { pageNumber: number, pageSize: number }) {
+    if (!areBoardListParamsCurrent(params)) {
+      return null
+    }
+
+    return reload()
+  }
+
+  const openCreateBoardModal = useCallback(() => {
+    if (!projectId || !canManageBoards) {
+      return
+    }
+
+    setBoardActionError('')
+    setBoardActionMessage('')
+    setIsCreateBoardModalOpen(true)
+  }, [canManageBoards, projectId])
+
+  useImperativeHandle(ref, () => ({
+    openCreateBoardModal,
+  }), [openCreateBoardModal])
+
+  async function openBoardDrawer(board: ProjectBoard) {
+    if (!projectId || loadingBoardId) {
+      return
+    }
+
+    setBoardActionError('')
+    setBoardActionMessage('')
+    setIsSavingBoardDrawer(false)
+    boardSaveRequestRef.current = null
+    setIsRefreshingBoardDetails(false)
+    boardDetailsRefreshRequestRef.current = null
+    setIsBoardDetailsRefreshRequired(false)
+    setIsDeactivateBoardConfirmationOpen(false)
+    setSelectedBoard(board)
+    setSelectedBoardDetails(null)
+    setLoadingBoardId(board.id)
+    boardDetailsLoadRequestIdRef.current += 1
+    const loadRequestId = boardDetailsLoadRequestIdRef.current
+    boardDetailsLoadRequestRef.current = { boardId: board.id, requestId: loadRequestId }
+    const isCurrentDetailsLoadRequest = () =>
+      boardDetailsLoadRequestRef.current?.boardId === board.id &&
+      boardDetailsLoadRequestRef.current.requestId === loadRequestId
+
+    try {
+      const boardDetails = await getBoardDetails(projectId, board.id)
+
+      if (!isCurrentDetailsLoadRequest()) {
+        return
+      }
+
+      setSelectedBoardDetails(boardDetails)
+      setBoardDrawerForm(getBoardDrawerFormState(boardDetails))
+      setBoardDrawerErrors({})
+      setIsBoardDrawerEditing(false)
+      setIsBoardDetailsRefreshRequired(false)
+    } catch (error) {
+      if (isCurrentDetailsLoadRequest()) {
+        setBoardActionError(getReadableBoardMutationError(error, 'Unable to load board details. Please try again.'))
+        if (isProjectInactiveBoardActionError(error) || (error instanceof ApiError && error.status === 404)) {
+          void onProjectRefresh?.()
+        }
+        setSelectedBoard(null)
+        setBoardDrawerForm(null)
+      }
+    } finally {
+      if (isCurrentDetailsLoadRequest() && loadingBoardIdRef.current === board.id) {
+        setLoadingBoardId(null)
+        boardDetailsLoadRequestRef.current = null
+      }
+    }
+  }
+
+  async function handleBoardDrawerSave(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+
+    if (
+      !projectId ||
+      !canManageBoards ||
+      !isBoardDrawerEditing ||
+      !selectedBoardDetails ||
+      !boardDrawerForm ||
+      isBoardDetailsRefreshRequired ||
+      isSavingBoardDrawer
+    ) {
+      return
+    }
+
+    const validationErrors = getBoardFormValidationErrors(
+      boardDrawerForm.name,
+      boardDrawerForm.description,
+      boardDrawerForm.startDate,
+      boardDrawerForm.endDate,
+    )
+
+    if (Object.keys(validationErrors).length > 0) {
+      setBoardDrawerErrors(validationErrors)
+      return
+    }
+
+    setBoardActionError('')
+    setBoardActionMessage('')
+    setBoardDrawerErrors({})
+    setIsSavingBoardDrawer(true)
+
+    const trimmedDescription = boardDrawerForm.description.trim()
+    const savingBoardId = selectedBoardDetails.id
+    const savingBoardListParams = boardListParamsRef.current
+    boardSaveRequestIdRef.current += 1
+    const savingRequestId = boardSaveRequestIdRef.current
+    boardSaveRequestRef.current = { boardId: savingBoardId, requestId: savingRequestId }
+    const isCurrentSaveRequest = () =>
+      boardSaveRequestRef.current?.boardId === savingBoardId &&
+      boardSaveRequestRef.current.requestId === savingRequestId
+    const updatedBoard = {
+      name: boardDrawerForm.name.trim(),
+      description: trimmedDescription || null,
+      startDate: toUtcIsoDate(boardDrawerForm.startDate),
+      endDate: toUtcIsoDate(boardDrawerForm.endDate),
+      version: selectedBoardDetails.version,
+    }
+
+    try {
+      await updateBoard(projectId, savingBoardId, updatedBoard)
+    } catch (error) {
+      if (isCurrentSaveRequest() && selectedBoardDetailsRef.current?.id === savingBoardId) {
+        const errorMessage = getReadableBoardMutationError(error, 'Unable to update board. Please try again.')
+        const requiresProjectRefresh = isProjectStateRefreshRequiredBoardActionError(error)
+        const requiresBoardDetailsRefresh = isBoardDetailsRefreshRequiredError(error)
+        setBoardDrawerErrors(requiresProjectRefresh || requiresBoardDetailsRefresh
+          ? {}
+          : { form: errorMessage })
+        if (requiresProjectRefresh) {
+          setIsBoardDetailsRefreshRequired(true)
+          setBoardActionError(`${errorMessage} Refreshing project details.`)
+          void onProjectRefresh?.()
+        }
+        if (requiresBoardDetailsRefresh) {
+          setIsBoardDetailsRefreshRequired(true)
+          setBoardActionError(errorMessage)
+        }
+        setIsSavingBoardDrawer(false)
+        boardSaveRequestRef.current = null
+      }
+
+      return
+    }
+
+    if (!isCurrentSaveRequest()) {
+      void reloadBoardListForParams(savingBoardListParams)
+      return
+    }
+
+    if (selectedBoardDetailsRef.current?.id !== savingBoardId) {
+      if (isCurrentSaveRequest()) {
+        setIsSavingBoardDrawer(false)
+        boardSaveRequestRef.current = null
+      }
+      void reloadBoardListForParams(savingBoardListParams)
+      return
+    }
+
+    setSelectedBoardDetails(currentDetails => currentDetails
+      ? currentDetails.id === savingBoardId
+        ? {
+        ...currentDetails,
+        name: updatedBoard.name,
+        description: updatedBoard.description,
+        startDate: updatedBoard.startDate,
+        endDate: updatedBoard.endDate,
+      }
+        : currentDetails
+      : currentDetails)
+    setSelectedBoard(currentBoard => currentBoard
+      ? currentBoard.id === savingBoardId
+        ? {
+          ...currentBoard,
+          name: updatedBoard.name,
+          startDate: updatedBoard.startDate,
+          endDate: updatedBoard.endDate,
+        }
+        : currentBoard
+      : currentBoard)
+    setBoardActionMessage('Board updated.')
+    setIsBoardDrawerEditing(false)
+
+    try {
+      const refreshedBoard = await getBoardDetails(projectId, savingBoardId)
+
+      if (!isCurrentSaveRequest() || selectedBoardDetailsRef.current?.id !== savingBoardId) {
+        return
+      }
+
+      setSelectedBoardDetails(currentDetails => {
+        if (currentDetails?.id === savingBoardId) {
+          setBoardDrawerForm(getBoardDrawerFormState(refreshedBoard))
+          setIsBoardDetailsRefreshRequired(false)
+
+          return refreshedBoard
+        }
+
+        return currentDetails
+      })
+      setSelectedBoard(currentBoard => currentBoard
+        ? currentBoard.id === savingBoardId
+          ? {
+          ...currentBoard,
+          name: refreshedBoard.name,
+          startDate: refreshedBoard.startDate,
+          endDate: refreshedBoard.endDate,
+          status: refreshedBoard.status,
+          isActive: refreshedBoard.isActive,
+        }
+          : currentBoard
+        : currentBoard)
+    } catch (error) {
+      if (isCurrentSaveRequest() && selectedBoardDetailsRef.current?.id === savingBoardId) {
+        setIsBoardDetailsRefreshRequired(true)
+        setBoardActionError(
+          `Board updated, but board details could not be refreshed. ${getReadableBoardMutationError(
+            error,
+            'Please reopen the board details before making another change.',
+          )}`,
+        )
+      }
+    } finally {
+      const didReloadBoards = await reloadBoardListForParams(savingBoardListParams)
+
+      if (didReloadBoards === false && isCurrentSaveRequest() && selectedBoardDetailsRef.current?.id === savingBoardId) {
+        setBoardActionError(currentError =>
+          currentError ||
+          'Board updated, but the board list could not be refreshed. Please refresh the board list.',
+        )
+      }
+
+      if (selectedBoardDetailsRef.current?.id === savingBoardId) {
+        if (isCurrentSaveRequest()) {
+          setIsSavingBoardDrawer(false)
+          boardSaveRequestRef.current = null
+        }
+      }
+    }
+  }
+
+  function resetBoardDrawerForm() {
+    if (!selectedBoardDetails) {
+      return
+    }
+
+    setBoardDrawerForm(getBoardDrawerFormState(selectedBoardDetails))
+    setBoardDrawerErrors({})
+    setIsBoardDrawerEditing(false)
+  }
+
+  async function refreshBoardDrawerDetails() {
+    if (!projectId || !selectedBoardDetails || isRefreshingBoardDetails) {
+      return
+    }
+
+    const refreshingBoardId = selectedBoardDetails.id
+    const refreshingBoardListParams = boardListParamsRef.current
+    boardDetailsRefreshRequestIdRef.current += 1
+    const refreshRequestId = boardDetailsRefreshRequestIdRef.current
+    boardDetailsRefreshRequestRef.current = { boardId: refreshingBoardId, requestId: refreshRequestId }
+    const isCurrentDetailsRefreshRequest = () =>
+      boardDetailsRefreshRequestRef.current?.boardId === refreshingBoardId &&
+      boardDetailsRefreshRequestRef.current.requestId === refreshRequestId
+
+    setIsRefreshingBoardDetails(true)
+    setBoardActionError('')
+    setBoardDrawerErrors({})
+
+    try {
+      const refreshedBoard = await getBoardDetails(projectId, refreshingBoardId)
+
+      if (!isCurrentDetailsRefreshRequest()) {
+        return
+      }
+
+      setSelectedBoardDetails(refreshedBoard)
+      setBoardDrawerForm(getBoardDrawerFormState(refreshedBoard))
+      setSelectedBoard(currentBoard => currentBoard
+        ? currentBoard.id === refreshingBoardId
+          ? {
+          ...currentBoard,
+          name: refreshedBoard.name,
+          startDate: refreshedBoard.startDate,
+          endDate: refreshedBoard.endDate,
+          status: refreshedBoard.status,
+          isActive: refreshedBoard.isActive,
+        }
+          : currentBoard
+        : currentBoard)
+      setIsBoardDrawerEditing(false)
+      setIsBoardDetailsRefreshRequired(false)
+      const didReloadBoards = await reloadBoardListForParams(refreshingBoardListParams)
+
+      if (didReloadBoards === false && isCurrentDetailsRefreshRequest()) {
+        setBoardActionError('Board details refreshed, but the board list could not be refreshed. Please refresh the board list.')
+      }
+    } catch (error) {
+      if (isCurrentDetailsRefreshRequest()) {
+        const errorMessage = getReadableBoardMutationError(
+          error,
+          'Unable to refresh board details. Please try again before making another change.',
+        )
+        setBoardActionError(errorMessage)
+        if (isProjectStateRefreshRequiredBoardActionError(error)) {
+          setBoardActionError(`${errorMessage} Refreshing project details.`)
+          void onProjectRefresh?.()
+        }
+      }
+    } finally {
+      if (isCurrentDetailsRefreshRequest()) {
+        setIsRefreshingBoardDetails(false)
+        boardDetailsRefreshRequestRef.current = null
+      }
+    }
+  }
+
+  function closeBoardFormModal() {
+    if (loadingBoardId) {
+      return
+    }
+
+    setIsCreateBoardModalOpen(false)
+  }
+
+  function closeBoardDrawer() {
+    if (isCreateBoardModalOpen || isDeactivateBoardConfirmationOpen || isDeactivatingBoard) {
+      return
+    }
+
+    setSelectedBoard(null)
+    setSelectedBoardDetails(null)
+    setBoardDrawerForm(null)
+    setBoardDrawerErrors({})
+    setBoardActionError('')
+    setIsBoardDrawerEditing(false)
+    setIsBoardDetailsRefreshRequired(false)
+    setLoadingBoardId(null)
+    boardDetailsLoadRequestRef.current = null
+    setIsSavingBoardDrawer(false)
+    boardSaveRequestRef.current = null
+    setIsRefreshingBoardDetails(false)
+    boardDetailsRefreshRequestRef.current = null
+    setIsDeactivatingBoard(false)
+    boardDeactivateRequestRef.current = null
+    setIsDeactivateBoardConfirmationOpen(false)
+  }
+
+  function handleBoardSaved() {
+    setIsCreateBoardModalOpen(false)
+    setSelectedBoard(null)
+    setSelectedBoardDetails(null)
+    setBoardActionError('')
+    setBoardActionMessage('Board created.')
+    setIsBoardDetailsRefreshRequired(false)
+
+    if (pageNumber !== 1) {
+      boardListParamsRef.current = { pageNumber: 1, pageSize }
+      setPageNumber(1)
+      return
+    }
+
+    void reload()
+  }
+
+  async function handleDeactivateBoardConfirm() {
+    if (!projectId || !selectedBoardDetails || isBoardDetailsRefreshRequired || isDeactivatingBoard) {
+      return
+    }
+
+    setBoardActionError('')
+    setBoardDrawerErrors({})
+    setIsDeactivatingBoard(true)
+    boardDeactivateRequestIdRef.current += 1
+    const deactivateRequestId = boardDeactivateRequestIdRef.current
+    const deactivatingBoardId = selectedBoardDetails.id
+    const deactivatingBoardListParams = boardListParamsRef.current
+    boardDeactivateRequestRef.current = { boardId: deactivatingBoardId, requestId: deactivateRequestId }
+    const isCurrentDeactivateRequest = () =>
+      boardDeactivateRequestRef.current?.boardId === deactivatingBoardId &&
+      boardDeactivateRequestRef.current.requestId === deactivateRequestId
+
+    try {
+      await deactivateBoard(projectId, selectedBoardDetails.id, selectedBoardDetails.version)
+
+      if (!isCurrentDeactivateRequest() || selectedBoardDetailsRef.current?.id !== deactivatingBoardId) {
+        void reloadBoardListForParams(deactivatingBoardListParams)
+        return
+      }
+
+      setIsDeactivateBoardConfirmationOpen(false)
+      setSelectedBoard(null)
+      setSelectedBoardDetails(null)
+      setBoardDrawerForm(null)
+      setBoardActionMessage('Board deactivated.')
+      setIsBoardDrawerEditing(false)
+      void reloadBoardListForParams(deactivatingBoardListParams)
+    } catch (error) {
+      if (isCurrentDeactivateRequest() && selectedBoardDetailsRef.current?.id === deactivatingBoardId) {
+        const errorMessage = getReadableBoardMutationError(error, 'Unable to deactivate board. Please try again.')
+        setBoardActionError(errorMessage)
+        if (isProjectStateRefreshRequiredBoardActionError(error)) {
+          setIsDeactivateBoardConfirmationOpen(false)
+          setIsBoardDetailsRefreshRequired(true)
+          setBoardActionError(`${errorMessage} Refreshing project details.`)
+          void onProjectRefresh?.()
+        }
+        if (isBoardDetailsRefreshRequiredError(error)) {
+          setIsDeactivateBoardConfirmationOpen(false)
+          setIsBoardDetailsRefreshRequired(true)
+          setBoardActionError(errorMessage)
+        }
+      }
+    } finally {
+      if (isCurrentDeactivateRequest()) {
+        setIsDeactivatingBoard(false)
+        boardDeactivateRequestRef.current = null
+      }
+    }
+  }
 
   return (
     <section className="project-boards-section" id="project-boards-section" aria-labelledby="project-boards-title">
@@ -371,6 +1259,18 @@ function ProjectBoardsSection({ projectId }: { projectId?: string }) {
           <h2 id="project-boards-title">Boards</h2>
         </div>
       </div>
+
+      {boardActionMessage && !selectedBoard ? (
+        <p className="toast-notification board-action-notification" role="status">
+          {boardActionMessage}
+        </p>
+      ) : null}
+
+      {boardActionError && !selectedBoard ? (
+        <p className="form-error board-action-error" role="alert">
+          {boardActionError}
+        </p>
+      ) : null}
 
       {isLoading && !boardsPage ? (
         <LoadingState title="Loading boards" message="Getting the project board list." />
@@ -385,46 +1285,10 @@ function ProjectBoardsSection({ projectId }: { projectId?: string }) {
       ) : null}
 
       {!isLoading && !error && boardsPage && !hasBoards ? (
-        <>
-          <EmptyState
-            title="No boards yet"
-            message="Boards created for this project will appear here."
-          />
-          <ul className="project-board-list project-board-placeholder-list" aria-label="Board layout preview">
-            <li className="project-board-list-item project-board-placeholder-item" aria-disabled="true">
-              <div className="board-summary-main">
-                <span className="board-icon-placeholder" aria-hidden="true">
-                  <ProjectBoardsIcon />
-                </span>
-                <span className="board-summary-copy">
-                  <strong className="board-name">Sprint Planning Board</strong>
-                  <span className="board-meta-line">
-                    <span className="member-meta-item board-meta-item">
-                      <BoardStartDateIcon />
-                      Start Not set
-                    </span>
-                    <span className="member-meta-item board-meta-item">
-                      <BoardEndDateIcon />
-                      End Not set
-                    </span>
-                    <span className="member-meta-item board-meta-item">
-                      <BoardTaskCountIcon />
-                      {formatTaskCount(12)}
-                    </span>
-                  </span>
-                </span>
-              </div>
-              <div className="member-card-badges board-card-badges">
-                <span className="member-badge board-status-in-progress">
-                  In Progress
-                </span>
-                <span className="member-badge board-active-active">
-                  Active
-                </span>
-              </div>
-            </li>
-          </ul>
-        </>
+        <EmptyState
+          title="No boards yet"
+          message="Boards created for this project will appear here."
+        />
       ) : null}
 
       {!error && hasBoards ? (
@@ -437,7 +1301,13 @@ function ProjectBoardsSection({ projectId }: { projectId?: string }) {
                 board.isActive ? 'is-active-board' : 'is-inactive-board',
               ].filter(Boolean).join(' ')}
             >
-              <div className="board-summary-main">
+              <button
+                type="button"
+                className="board-summary-button"
+                aria-pressed={selectedBoard?.id === board.id}
+                disabled={loadingBoardId === board.id}
+                onClick={() => void openBoardDrawer(board)}
+              >
                 <span className="board-icon-placeholder" aria-hidden="true">
                   <ProjectBoardsIcon />
                 </span>
@@ -446,11 +1316,11 @@ function ProjectBoardsSection({ projectId }: { projectId?: string }) {
                   <span className="board-meta-line">
                     <span className="member-meta-item board-meta-item">
                       <BoardStartDateIcon />
-                      Start {formatScheduleDate(board.startDate)}
+                      {formatScheduleDate(board.startDate)}
                     </span>
                     <span className="member-meta-item board-meta-item">
                       <BoardEndDateIcon />
-                      End {formatScheduleDate(board.endDate)}
+                      {formatScheduleDate(board.endDate)}
                     </span>
                     {Number.isFinite(board.taskCount) ? (
                       <span className="member-meta-item board-meta-item">
@@ -460,11 +1330,13 @@ function ProjectBoardsSection({ projectId }: { projectId?: string }) {
                     ) : null}
                   </span>
                 </span>
-              </div>
+              </button>
               <div className="member-card-badges board-card-badges">
-                <span className={getBoardStatusClassName(board)}>
-                  {formatBoardStatus(board.status)}
-                </span>
+                {board.isActive ? (
+                  <span className={getBoardStatusClassName(board)}>
+                    {formatBoardStatus(board.status)}
+                  </span>
+                ) : null}
                 <span className={`member-badge board-active-${board.isActive ? 'active' : 'inactive'}`}>
                   {board.isActive ? 'Active' : 'Inactive'}
                 </span>
@@ -482,7 +1354,9 @@ function ProjectBoardsSection({ projectId }: { projectId?: string }) {
               value={pageSize}
               disabled={isLoading}
               onChange={(event) => {
-                setPageSize(Number(event.target.value))
+                const nextPageSize = Number(event.target.value)
+                boardListParamsRef.current = { pageNumber: 1, pageSize: nextPageSize }
+                setPageSize(nextPageSize)
                 setPageNumber(1)
               }}
             >
@@ -497,7 +1371,12 @@ function ProjectBoardsSection({ projectId }: { projectId?: string }) {
             <button
               type="button"
               disabled={boardsPage.pageNumber <= 1 || isLoading}
-              onClick={() => setPageNumber(currentPage => Math.max(1, currentPage - 1))}
+              onClick={() => setPageNumber(currentPage => {
+                const nextPage = Math.max(1, currentPage - 1)
+                boardListParamsRef.current = { pageNumber: nextPage, pageSize }
+
+                return nextPage
+              })}
             >
               Previous
             </button>
@@ -505,16 +1384,386 @@ function ProjectBoardsSection({ projectId }: { projectId?: string }) {
             <button
               type="button"
               disabled={boardsPage.pageNumber >= boardsPage.totalPages || isLoading}
-              onClick={() => setPageNumber(currentPage => currentPage + 1)}
+              onClick={() => setPageNumber(currentPage => {
+                const nextPage = currentPage + 1
+                boardListParamsRef.current = { pageNumber: nextPage, pageSize }
+
+                return nextPage
+              })}
             >
               Next
             </button>
           </div>
         </nav>
       ) : null}
+
+      {isCreateBoardModalOpen ? (
+        <BoardFormModal
+          projectId={projectId ?? ''}
+          onClose={closeBoardFormModal}
+          onProjectRefresh={onProjectRefresh}
+          onSaved={handleBoardSaved}
+        />
+      ) : null}
+
+      {selectedBoard ? (
+        <div className="project-drawer-backdrop" role="presentation">
+          <aside
+            className="project-details-drawer board-details-drawer"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="board-drawer-title"
+            tabIndex={-1}
+          >
+            <div className="project-drawer-header">
+              <div className="project-drawer-title-row">
+                <span className="board-icon-placeholder project-drawer-icon" aria-hidden="true">
+                  <ProjectBoardsIcon />
+                </span>
+                <h2 id="board-drawer-title">{selectedBoardDetails?.name ?? selectedBoard.name}</h2>
+                {selectedBoardStatusSource?.isActive ? (
+                  <span className={getBoardStatusClassName(selectedBoardStatusSource)}>
+                    {formatBoardStatus(selectedBoardStatusSource.status)}
+                  </span>
+                ) : null}
+                <button
+                  type="button"
+                  className="project-drawer-close"
+                  aria-label="Close board details"
+                  onClick={closeBoardDrawer}
+                >
+                  <svg
+                    className="project-drawer-close-icon"
+                    aria-hidden="true"
+                    focusable="false"
+                    viewBox="0 0 24 24"
+                  >
+                    <path d="M18 6 6 18" />
+                    <path d="m6 6 12 12" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+
+            {canManageBoards && selectedBoardDetails?.isActive ? (
+              <nav className="board-drawer-action-rail" aria-label="Board actions">
+                {isBoardDrawerEditing ? (
+                  <>
+                    <button
+                      type="submit"
+                      form="board-drawer-edit-form"
+                      className="project-side-action board-rail-confirm-action"
+                      aria-label="Confirm board changes"
+                      title="Confirm board changes"
+                      disabled={isSavingBoardDrawer || isBoardDetailsRefreshRequired || isRefreshingBoardDetails}
+                    >
+                      <ConfirmActionIcon />
+                    </button>
+                    <button
+                      type="button"
+                      className="project-side-action board-rail-cancel-action"
+                      aria-label="Cancel board changes"
+                      title="Cancel board changes"
+                      disabled={isSavingBoardDrawer}
+                      onClick={resetBoardDrawerForm}
+                    >
+                      <CancelActionIcon />
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      className="project-side-action"
+                      aria-label="Edit board"
+                      title="Edit board"
+                      disabled={isBoardDetailsRefreshRequired || isRefreshingBoardDetails}
+                      onClick={() => {
+                        setBoardActionError('')
+                        setBoardActionMessage('')
+                        setBoardDrawerErrors({})
+                        setIsBoardDrawerEditing(true)
+                      }}
+                    >
+                      <EditProjectIcon />
+                    </button>
+                    <button
+                      type="button"
+                      className="project-side-action project-side-action-danger"
+                      aria-label="Deactivate board"
+                      title="Deactivate board"
+                      disabled={isBoardDetailsRefreshRequired || isRefreshingBoardDetails}
+                      onClick={() => setIsDeactivateBoardConfirmationOpen(true)}
+                    >
+                      <DeactivateProjectIcon />
+                    </button>
+                  </>
+                )}
+              </nav>
+            ) : null}
+
+            <div className="project-drawer-content">
+              {loadingBoardId === selectedBoard.id && !selectedBoardDetails ? (
+                <LoadingState title="Loading board" message="Getting board details." />
+              ) : null}
+
+              {boardActionMessage ? (
+                <p className="toast-notification board-action-notification board-drawer-notification" role="status">
+                  {boardActionMessage}
+                </p>
+              ) : null}
+
+              {boardActionError ? (
+                <div className="form-error board-action-error" role="alert">
+                  <p>{boardActionError}</p>
+                  {isBoardDetailsRefreshRequired ? (
+                    <button
+                      type="button"
+                      className="board-details-refresh-button"
+                      aria-label={isRefreshingBoardDetails ? 'Refreshing board details' : 'Refresh board details'}
+                      title={isRefreshingBoardDetails ? 'Refreshing board details' : 'Refresh board details'}
+                      disabled={isRefreshingBoardDetails}
+                      onClick={() => void refreshBoardDrawerDetails()}
+                    >
+                      <RefreshBoardDetailsIcon />
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {selectedBoardDetails && !isBoardDrawerEditing ? (
+                <>
+                  <section className="project-drawer-card project-drawer-description-card">
+                    <p>{selectedBoardDetails.description?.trim() || 'No description provided.'}</p>
+                  </section>
+
+                  <dl
+                    className={[
+                      'project-drawer-facts',
+                      'project-drawer-card',
+                      selectedBoardDetails.isActive ? '' : 'board-drawer-facts-inactive',
+                    ].filter(Boolean).join(' ')}
+                    aria-label="Board facts"
+                  >
+                    <div>
+                      <dt>
+                        <BoardStartDateIcon />
+                        Start date
+                      </dt>
+                      <dd>{formatScheduleDate(selectedBoardDetails.startDate)}</dd>
+                    </div>
+                    <div>
+                      <dt>
+                        <BoardEndDateIcon />
+                        End date
+                      </dt>
+                      <dd>{formatScheduleDate(selectedBoardDetails.endDate)}</dd>
+                    </div>
+                    {selectedBoardDetails.isActive ? (
+                      <div>
+                        <dt>Status</dt>
+                        <dd>{formatBoardStatus(selectedBoardDetails.status)}</dd>
+                      </div>
+                    ) : null}
+                    <div>
+                      <dt>Active state</dt>
+                      <dd>{selectedBoardDetails.isActive ? 'Active' : 'Inactive'}</dd>
+                    </div>
+                    <div>
+                      <dt>Created at</dt>
+                      <dd>{formatTimestampDate(selectedBoardDetails.createdAt)}</dd>
+                    </div>
+                    <div>
+                      <dt>Last updated</dt>
+                      <dd>{formatTimestampDate(selectedBoardDetails.updatedAt)}</dd>
+                    </div>
+                  </dl>
+                </>
+              ) : null}
+
+              {selectedBoardDetails && boardDrawerForm && isBoardDrawerEditing ? (
+                <form
+                  id="board-drawer-edit-form"
+                  className="board-drawer-form"
+                  noValidate
+                  onSubmit={handleBoardDrawerSave}
+                >
+                  {boardDrawerErrors.form ? (
+                    <p className="form-error" role="alert">
+                      {boardDrawerErrors.form}
+                    </p>
+                  ) : null}
+
+                  <section className="project-drawer-card project-drawer-description-card board-drawer-edit-card" aria-label="Board editable details">
+                    <label className="form-field">
+                      Board name
+                      <input
+                        type="text"
+                        value={boardDrawerForm.name}
+                        maxLength={BOARD_NAME_MAX_LENGTH}
+                        disabled={!canManageBoards || !selectedBoardDetails.isActive || !isBoardDrawerEditing || isSavingBoardDrawer}
+                        aria-invalid={Boolean(boardDrawerErrors.name)}
+                        onChange={(event) => {
+                          setBoardDrawerForm(currentForm => currentForm
+                            ? { ...currentForm, name: event.target.value }
+                            : currentForm)
+                          setBoardDrawerErrors(currentErrors => ({ ...currentErrors, name: undefined, form: undefined }))
+                        }}
+                      />
+                    </label>
+                    {boardDrawerErrors.name ? (
+                      <p className="field-error">{boardDrawerErrors.name}</p>
+                    ) : null}
+
+                    <label className="form-field">
+                      Board description
+                      <textarea
+                        value={boardDrawerForm.description}
+                        maxLength={BOARD_DESCRIPTION_MAX_LENGTH}
+                        disabled={!canManageBoards || !selectedBoardDetails.isActive || !isBoardDrawerEditing || isSavingBoardDrawer}
+                        aria-invalid={Boolean(boardDrawerErrors.description)}
+                        onChange={(event) => {
+                          setBoardDrawerForm(currentForm => currentForm
+                            ? { ...currentForm, description: event.target.value }
+                            : currentForm)
+                          setBoardDrawerErrors(currentErrors => ({ ...currentErrors, description: undefined, form: undefined }))
+                        }}
+                      />
+                    </label>
+                    {boardDrawerErrors.description ? (
+                      <p className="field-error">{boardDrawerErrors.description}</p>
+                    ) : null}
+                  </section>
+
+                  <dl className="project-drawer-facts project-drawer-card board-drawer-edit-grid" aria-label="Board facts">
+                    <div>
+                      <label className="form-field">
+                        <span>
+                          <BoardStartDateIcon />
+                          Start date
+                        </span>
+                        <input
+                          type="date"
+                          value={boardDrawerForm.startDate}
+                          disabled={!canManageBoards || !selectedBoardDetails.isActive || !isBoardDrawerEditing || isSavingBoardDrawer}
+                          aria-invalid={Boolean(boardDrawerErrors.startDate)}
+                          onChange={(event) => {
+                            setBoardDrawerForm(currentForm => currentForm
+                              ? { ...currentForm, startDate: event.target.value }
+                              : currentForm)
+                            setBoardDrawerErrors(currentErrors => ({
+                              ...currentErrors,
+                              startDate: undefined,
+                              endDate: undefined,
+                              form: undefined,
+                            }))
+                          }}
+                        />
+                      </label>
+                      {boardDrawerErrors.startDate ? (
+                        <p className="field-error">{boardDrawerErrors.startDate}</p>
+                      ) : null}
+                    </div>
+                    <div>
+                      <label className="form-field">
+                        <span>
+                          <BoardEndDateIcon />
+                          End date
+                        </span>
+                        <input
+                          type="date"
+                          value={boardDrawerForm.endDate}
+                          disabled={!canManageBoards || !selectedBoardDetails.isActive || !isBoardDrawerEditing || isSavingBoardDrawer}
+                          aria-invalid={Boolean(boardDrawerErrors.endDate)}
+                          onChange={(event) => {
+                            setBoardDrawerForm(currentForm => currentForm
+                              ? { ...currentForm, endDate: event.target.value }
+                              : currentForm)
+                            setBoardDrawerErrors(currentErrors => ({
+                              ...currentErrors,
+                              startDate: undefined,
+                              endDate: undefined,
+                              form: undefined,
+                            }))
+                          }}
+                        />
+                      </label>
+                      {boardDrawerErrors.endDate ? (
+                        <p className="field-error">{boardDrawerErrors.endDate}</p>
+                      ) : null}
+                    </div>
+                    {selectedBoardDetails.isActive ? (
+                      <div>
+                        <dt>Status</dt>
+                        <dd>{formatBoardStatus(selectedBoardDetails.status)}</dd>
+                      </div>
+                    ) : null}
+                    <div>
+                      <dt>Active state</dt>
+                      <dd>{selectedBoardDetails.isActive ? 'Active' : 'Inactive'}</dd>
+                    </div>
+                    <div>
+                      <dt>Created at</dt>
+                      <dd>{formatTimestampDate(selectedBoardDetails.createdAt)}</dd>
+                    </div>
+                    <div>
+                      <dt>Last updated</dt>
+                      <dd>{formatTimestampDate(selectedBoardDetails.updatedAt)}</dd>
+                    </div>
+                  </dl>
+
+                </form>
+              ) : null}
+            </div>
+          </aside>
+        </div>
+      ) : null}
+
+      {isDeactivateBoardConfirmationOpen && selectedBoardDetails ? (
+        <div className="modal-backdrop" role="presentation">
+          <div
+            className="profile-conflict-modal"
+            role="alertdialog"
+            aria-labelledby="board-deactivate-confirmation-title"
+            aria-describedby="board-deactivate-confirmation-message"
+          >
+            <p className="eyebrow">Confirm action</p>
+            <h2 id="board-deactivate-confirmation-title">Deactivate board</h2>
+            <p id="board-deactivate-confirmation-message">
+              Deactivate {selectedBoardDetails.name}?
+            </p>
+            {boardActionError ? (
+              <p className="profile-conflict-error" role="alert">
+                {boardActionError}
+              </p>
+            ) : null}
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="secondary-button"
+                disabled={isDeactivatingBoard}
+                onClick={() => {
+                  setIsDeactivateBoardConfirmationOpen(false)
+                  setBoardActionError('')
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="danger-button"
+                disabled={isDeactivatingBoard}
+                onClick={() => void handleDeactivateBoardConfirm()}
+              >
+                {isDeactivatingBoard ? 'Deactivating...' : 'Deactivate'}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </section>
   )
-}
+})
 
 function TransferOwnerIcon({ className = 'project-side-action-icon' }: { className?: string }) {
   return (
@@ -535,6 +1784,7 @@ export function ProjectDetailsPage() {
   const { projectId } = useParams()
   const location = useLocation()
   const projectMembersSectionRef = useRef<ProjectMembersSectionHandle | null>(null)
+  const projectBoardsSectionRef = useRef<ProjectBoardsSectionHandle | null>(null)
   const [project, setProject] = useState<ProjectDetails | null>(null)
   const [loadedProjectId, setLoadedProjectId] = useState<string | null>(null)
   const [loadError, setLoadError] = useState('')
@@ -902,6 +2152,20 @@ export function ProjectDetailsPage() {
           <DeactivateProjectIcon />
         </button>,
       )
+      actions.push(
+        <button
+          key="create-project-board"
+          type="button"
+          className="project-side-action"
+          aria-label="Create board"
+          title="Create board"
+          onClick={() => {
+            projectBoardsSectionRef.current?.openCreateBoardModal()
+          }}
+        >
+          <CreateBoardIcon />
+        </button>,
+      )
     }
 
     if (project.isOwner && !project.isActive) {
@@ -1174,8 +2438,12 @@ export function ProjectDetailsPage() {
 
             {canViewBoards ? (
               <ProjectBoardsSection
+                canManageBoards={project.isOwner && project.isActive}
+                onProjectRefresh={loadProject}
+                ref={projectBoardsSectionRef}
                 key={[
                   loadedProjectId ?? 'pending-project-boards',
+                  project.isOwner ? 'owner' : 'member',
                   project.isActive ? 'active' : 'inactive',
                   project.isActiveMember ? 'active-member' : 'inactive-member',
                 ].join('-')}
