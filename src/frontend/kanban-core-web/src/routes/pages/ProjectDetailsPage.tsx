@@ -778,21 +778,6 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
     loadingBoardIdRef.current = loadingBoardId
   }, [loadingBoardId])
 
-  useEffect(() => {
-    if (canManageBoards) {
-      return
-    }
-
-    setIsCreateBoardModalOpen(false)
-    setIsBoardDrawerEditing(false)
-    setBoardDrawerErrors({})
-    setIsSavingBoardDrawer(false)
-    boardSaveRequestRef.current = null
-    setIsDeactivateBoardConfirmationOpen(false)
-    setIsDeactivatingBoard(false)
-    boardDeactivateRequestRef.current = null
-  }, [canManageBoards])
-
   const loadBoards = useCallback(async () => {
     if (!projectId) {
       throw new Error('Project id is missing.')
@@ -2399,6 +2384,7 @@ export function ProjectDetailsPage() {
                 ref={projectBoardsSectionRef}
                 key={[
                   loadedProjectId ?? 'pending-project-boards',
+                  project.isOwner ? 'owner' : 'member',
                   project.isActive ? 'active' : 'inactive',
                   project.isActiveMember ? 'active-member' : 'inactive-member',
                 ].join('-')}

@@ -3293,10 +3293,10 @@ describe('KanbanCore routing', () => {
     fireEvent.click(within(boardActions).getByRole('button', { name: /confirm board changes/i }))
 
     await waitFor(() => {
-      expect(screen.queryByRole('button', { name: /^create board$/i })).not.toBeInTheDocument()
+      expect(screen.queryByRole('dialog', { name: /delivery board/i })).not.toBeInTheDocument()
     })
-    expect(within(drawer).queryByRole('navigation', { name: /board actions/i })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /delivery board/i })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^create board$/i })).not.toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: /delivery board/i })).toBeInTheDocument()
   })
 
   it('/projects/:id ignores stale board update refreshes after another board is opened', async () => {
@@ -4376,10 +4376,10 @@ describe('KanbanCore routing', () => {
     fireEvent.click(within(confirmation).getByRole('button', { name: /^deactivate$/i }))
 
     await waitFor(() => {
-      expect(screen.queryByRole('button', { name: /^create board$/i })).not.toBeInTheDocument()
+      expect(screen.queryByRole('dialog', { name: /delivery board/i })).not.toBeInTheDocument()
     })
-    expect(within(drawer).queryByRole('navigation', { name: /board actions/i })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /delivery board/i })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^create board$/i })).not.toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: /delivery board/i })).toBeInTheDocument()
   })
 
   it('/projects/:id uses loaded board details before showing drawer status actions', async () => {
