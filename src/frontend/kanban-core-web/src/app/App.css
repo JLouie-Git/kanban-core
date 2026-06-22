@@ -3578,6 +3578,18 @@ h1 {
     box-shadow: none;
   }
 
+  .board-details-drawer .project-drawer-content {
+    padding-left: calc(24px + var(--board-drawer-action-rail-size));
+  }
+
+  .board-drawer-action-rail {
+    left: 0;
+    border-right: 1px solid var(--border);
+    border-left: 0;
+    border-radius: 0 8px 8px 0;
+    box-shadow: 10px 10px 28px rgb(0 0 0 / 0.16);
+  }
+
   .project-drawer-facts {
     grid-template-columns: 1fr;
   }
