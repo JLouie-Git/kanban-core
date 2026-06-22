@@ -1,0 +1,85 @@
+import { apiClient } from '../lib/api'
+
+export type BoardWorkspaceSummary = {
+  id: string
+  projectId: string
+  name: string
+  isActive: boolean
+  status: string
+}
+
+export type BoardColumn = {
+  id: string
+  boardId: string
+  name: string
+  order: number
+  version: number
+}
+
+export type BoardStatus = {
+  id: string
+  boardId: string
+  name: string
+  version: number
+}
+
+export type BoardTask = {
+  id: string
+  boardId: string
+  columnId: string
+  statusId: string
+  title: string
+  assigneeUserId: string | null
+  order: number
+  dueDate: string
+}
+
+export type BoardColumnWithTasks = BoardColumn & {
+  tasks: BoardTask[]
+}
+
+export type BoardWorkspace = {
+  board: BoardWorkspaceSummary
+  columns: BoardColumnWithTasks[]
+  statuses: BoardStatus[]
+}
+
+export async function getBoardWorkspaceSummary(projectId: string, boardId: string) {
+  return apiClient.get<BoardWorkspaceSummary>(`/projects/${projectId}/boards/${boardId}/workspace-summary`)
+}
+
+export async function getBoardColumns(boardId: string) {
+  return apiClient.get<BoardColumn[]>(`/boards/${boardId}/columns`)
+}
+
+export async function getBoardStatuses(boardId: string) {
+  return apiClient.get<BoardStatus[]>(`/boards/${boardId}/statuses`)
+}
+
+export async function getBoardTasks(boardId: string, columnId: string) {
+  const searchParams = new URLSearchParams({
+    columnId,
+  })
+
+  return apiClient.get<BoardTask[]>(`/boards/${boardId}/tasks?${searchParams}`)
+}
+
+export async function getBoardWorkspace(projectId: string, boardId: string): Promise<BoardWorkspace> {
+  const [board, columns, statuses] = await Promise.all([
+    getBoardWorkspaceSummary(projectId, boardId),
+    getBoardColumns(boardId),
+    getBoardStatuses(boardId),
+  ])
+  const taskGroups = await Promise.all(
+    columns.map(column => getBoardTasks(boardId, column.id)),
+  )
+
+  return {
+    board,
+    columns: columns.map((column, index) => ({
+      ...column,
+      tasks: taskGroups[index] ?? [],
+    })),
+    statuses,
+  }
+}

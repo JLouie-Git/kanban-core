@@ -6,6 +6,7 @@ using KanbanCore.Application.Features.Boards.Create;
 using KanbanCore.Application.Features.Boards.Deactivate;
 using KanbanCore.Application.Features.Boards.GetDetails;
 using KanbanCore.Application.Features.Boards.GetList;
+using KanbanCore.Application.Features.Boards.GetWorkspaceSummary;
 using KanbanCore.Application.Features.Boards.Reactivate;
 using KanbanCore.Application.Features.Boards.Update;
 using KanbanCore.Application.Persistence;
@@ -131,6 +132,45 @@ namespace KanbanCore.Tests.Api
 
             var okResult = result.Result.Should().BeOfType<OkObjectResult>().Subject;
             var response = okResult.Value.Should().BeOfType<GetBoardDetailsResponse>().Subject;
+            response.Id.Should().Be(board.Id);
+            response.ProjectId.Should().Be(project.Id);
+            response.Name.Should().Be("Board");
+        }
+
+        [Fact]
+        public async Task GetWorkspaceSummary_ShouldReturnOk_WhenHandlerReturnsBoardSummary()
+        {
+            var project = new Project("Project", "Description", OwnerId);
+            var board = new Board(project.Id, "Board", null, DateTime.UtcNow.Date, null);
+
+            var boardRepository = new Mock<IBoardRepository>();
+            var projectRepository = new Mock<IProjectRepository>();
+            var currentUser = new Mock<ICurrentUser>();
+
+            currentUser.Setup(x => x.UserId).Returns(OwnerId);
+            projectRepository.Setup(x => x.CanAccessProjectAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
+            projectRepository.Setup(x => x.GetProjectStatusAsync(project.Id, It.IsAny<CancellationToken>()))
+                .ReturnsAsync((true, true));
+            boardRepository.Setup(x => x.GetBoardWorkspaceSummaryForUserAsync(project.Id, board.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new BoardWorkspaceSummaryReadModel(
+                    board.Id,
+                    project.Id,
+                    board.Name,
+                    board.StartDate,
+                    board.EndDate,
+                    board.IsActive));
+
+            var handler = new GetBoardWorkspaceSummaryHandler(
+                boardRepository.Object,
+                projectRepository.Object,
+                currentUser.Object);
+            var controller = new BoardsController();
+
+            var result = await controller.GetWorkspaceSummary(project.Id, board.Id, handler, CancellationToken.None);
+
+            var okResult = result.Result.Should().BeOfType<OkObjectResult>().Subject;
+            var response = okResult.Value.Should().BeOfType<GetBoardWorkspaceSummaryResponse>().Subject;
             response.Id.Should().Be(board.Id);
             response.ProjectId.Should().Be(project.Id);
             response.Name.Should().Be("Board");

@@ -3,6 +3,7 @@ using KanbanCore.Application.Features.Boards.Create;
 using KanbanCore.Application.Features.Boards.Deactivate;
 using KanbanCore.Application.Features.Boards.GetDetails;
 using KanbanCore.Application.Features.Boards.GetList;
+using KanbanCore.Application.Features.Boards.GetWorkspaceSummary;
 using KanbanCore.Application.Features.Boards.Reactivate;
 using KanbanCore.Application.Features.Boards.Update;
 using Microsoft.AspNetCore.Authorization;
@@ -42,6 +43,17 @@ namespace KanbanCore.Api.Controllers
             [FromRoute] Guid projectId,
             [FromRoute] Guid boardId,
             [FromServices] GetBoardDetailsHandler handler,
+            CancellationToken ct)
+        {
+            var result = await handler.HandleAsync(projectId, boardId, ct);
+            return Ok(result);
+        }
+
+        [HttpGet("{boardId:guid}/workspace-summary")]
+        public async Task<ActionResult<GetBoardWorkspaceSummaryResponse>> GetWorkspaceSummary(
+            [FromRoute] Guid projectId,
+            [FromRoute] Guid boardId,
+            [FromServices] GetBoardWorkspaceSummaryHandler handler,
             CancellationToken ct)
         {
             var result = await handler.HandleAsync(projectId, boardId, ct);

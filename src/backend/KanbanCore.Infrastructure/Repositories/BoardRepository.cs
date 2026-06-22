@@ -2,6 +2,7 @@ using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Boards;
 using KanbanCore.Application.Features.Boards.GetList;
+using KanbanCore.Application.Features.Boards.GetWorkspaceSummary;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
 using KanbanCore.Domain.Services;
@@ -95,6 +96,29 @@ namespace KanbanCore.Infrastructure.Repositories
                     b.ProjectId == projectId &&
                     (b.Project.OwnerUserId == userId ||
                         b.Project.Members.Any(m => m.UserId == userId && m.IsActive)))
+                .FirstOrDefaultAsync(ct);
+        }
+
+        public async Task<BoardWorkspaceSummaryReadModel?> GetBoardWorkspaceSummaryForUserAsync(
+            Guid projectId,
+            Guid boardId,
+            string userId,
+            CancellationToken ct)
+        {
+            return await _kanbanDbContext.Boards
+                .AsNoTracking()
+                .Where(b =>
+                    b.Id == boardId &&
+                    b.ProjectId == projectId &&
+                    (b.Project.OwnerUserId == userId ||
+                        b.Project.Members.Any(m => m.UserId == userId && m.IsActive)))
+                .Select(b => new BoardWorkspaceSummaryReadModel(
+                    b.Id,
+                    b.ProjectId,
+                    b.Name,
+                    b.StartDate,
+                    b.EndDate,
+                    b.IsActive))
                 .FirstOrDefaultAsync(ct);
         }
 

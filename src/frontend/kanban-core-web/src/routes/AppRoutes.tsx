@@ -8,6 +8,7 @@ import {
   AdminProjectsPage,
   AdminUsersPage,
 } from './pages/AdminPages'
+import { BoardPage } from './pages/BoardPage'
 import { LoginPage } from './pages/LoginPage'
 import { NotFoundPage } from './pages/NotFoundPage'
 import { ProjectDetailsPage } from './pages/ProjectDetailsPage'
@@ -31,6 +32,7 @@ export function AppRoutes() {
         <Route path="/projects" element={<ProjectsPage />} />
         <Route path="/projects/:projectId/edit" element={<ProjectEditPage />} />
         <Route path="/projects/:projectId/members" element={<ProjectMembersPage />} />
+        <Route path="/projects/:projectId/boards/:boardId" element={<BoardPage />} />
         <Route path="/projects/:projectId" element={<ProjectDetailsPage />} />
         <Route path="/administration" element={<AdminLayout />}>
           <Route index element={<AdminHomePage />} />

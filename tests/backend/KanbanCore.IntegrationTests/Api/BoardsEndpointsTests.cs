@@ -5,6 +5,7 @@ using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Boards.Create;
 using KanbanCore.Application.Features.Boards.GetDetails;
 using KanbanCore.Application.Features.Boards.GetList;
+using KanbanCore.Application.Features.Boards.GetWorkspaceSummary;
 using KanbanCore.Application.Features.Boards.Update;
 using KanbanCore.Application.Features.Projects.Create;
 using KanbanCore.Domain.Enums;
@@ -66,6 +67,15 @@ namespace KanbanCore.IntegrationTests.Api
             details.Should().NotBeNull();
             details!.Status.Should().Be(BoardStatus.Ongoing);
             details.IsActive.Should().BeTrue();
+
+            var workspaceSummary = await GetJsonAsync<GetBoardWorkspaceSummaryResponse>(
+                client,
+                $"/api/projects/{project.Id}/boards/{firstBoard.Id}/workspace-summary");
+
+            workspaceSummary.Should().NotBeNull();
+            workspaceSummary!.Name.Should().Be("Sprint Board");
+            workspaceSummary.Status.Should().Be(BoardStatus.Ongoing);
+            workspaceSummary.IsActive.Should().BeTrue();
 
             var updateResponse = await client.PatchAsJsonAsync(
                 $"/api/projects/{project.Id}/boards/{firstBoard.Id}",
