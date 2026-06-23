@@ -14,13 +14,13 @@ import {
   deactivateProject,
   createBoard,
   deactivateBoard,
-  getBoardDetails,
-  getProjectBoards,
+  getBoardDrawerDetails,
+  getProjectBoardList,
   getProjectDetails,
   reactivateProject,
   transferProjectOwner,
   updateBoard,
-  type BoardDetails,
+  type BoardDrawerDetails,
   type CreateBoardRequest,
   type ProjectBoard,
   type ProjectBoardsPage,
@@ -129,7 +129,7 @@ function getBoardFormValidationErrors(
   return errors
 }
 
-function getBoardDrawerFormState(board: BoardDetails): BoardDrawerFormState {
+function getBoardDrawerFormState(board: BoardDrawerDetails): BoardDrawerFormState {
   return {
     name: board.name,
     description: board.description ?? '',
@@ -758,7 +758,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
   const [pageSize, setPageSize] = useState(PROJECT_BOARDS_PAGE_SIZE)
   const [isCreateBoardModalOpen, setIsCreateBoardModalOpen] = useState(false)
   const [selectedBoard, setSelectedBoard] = useState<ProjectBoard | null>(null)
-  const [selectedBoardDetails, setSelectedBoardDetails] = useState<BoardDetails | null>(null)
+  const [selectedBoardDetails, setSelectedBoardDetails] = useState<BoardDrawerDetails | null>(null)
   const [boardDrawerForm, setBoardDrawerForm] = useState<BoardDrawerFormState | null>(null)
   const [boardDrawerErrors, setBoardDrawerErrors] = useState<BoardFormErrors>({})
   const [loadingBoardId, setLoadingBoardId] = useState<string | null>(null)
@@ -772,7 +772,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
   const [isDeactivatingBoard, setIsDeactivatingBoard] = useState(false)
   const boardListParamsRef = useRef({ pageNumber, pageSize })
   const selectedBoardRef = useRef<ProjectBoard | null>(null)
-  const selectedBoardDetailsRef = useRef<BoardDetails | null>(null)
+  const selectedBoardDetailsRef = useRef<BoardDrawerDetails | null>(null)
   const loadingBoardIdRef = useRef<string | null>(null)
   const boardDetailsLoadRequestIdRef = useRef(0)
   const boardDetailsLoadRequestRef = useRef<{ boardId: string, requestId: number } | null>(null)
@@ -802,7 +802,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
 
     boardListParamsRef.current = { pageNumber, pageSize }
 
-    return getProjectBoards(projectId, pageNumber, pageSize)
+    return getProjectBoardList(projectId, pageNumber, pageSize)
   }, [pageNumber, pageSize, projectId])
   const {
     data: boardsPage,
@@ -873,7 +873,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
       boardDetailsLoadRequestRef.current.requestId === loadRequestId
 
     try {
-      const boardDetails = await getBoardDetails(projectId, board.id)
+      const boardDetails = await getBoardDrawerDetails(projectId, board.id)
 
       if (!isCurrentDetailsLoadRequest()) {
         return
@@ -1015,7 +1015,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
     setIsBoardDrawerEditing(false)
 
     try {
-      const refreshedBoard = await getBoardDetails(projectId, savingBoardId)
+      const refreshedBoard = await getBoardDrawerDetails(projectId, savingBoardId)
 
       if (!isCurrentSaveRequest() || selectedBoardDetailsRef.current?.id !== savingBoardId) {
         return
@@ -1101,7 +1101,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
     setBoardDrawerErrors({})
 
     try {
-      const refreshedBoard = await getBoardDetails(projectId, refreshingBoardId)
+      const refreshedBoard = await getBoardDrawerDetails(projectId, refreshingBoardId)
 
       if (!isCurrentDetailsRefreshRequest()) {
         return

@@ -237,7 +237,6 @@ function projectBoardsResponse(overrides: Record<string, unknown> = {}) {
 function boardDetailsResponse(overrides: Record<string, unknown> = {}) {
   return jsonResponse({
     id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
-    projectId: '11111111-1111-1111-1111-111111111111',
     name: 'Delivery Board',
     description: 'Coordinate delivery tasks.',
     startDate: '2026-05-01T00:00:00Z',
@@ -246,7 +245,6 @@ function boardDetailsResponse(overrides: Record<string, unknown> = {}) {
     isActive: true,
     createdAt: '2026-04-01T00:00:00Z',
     updatedAt: '2026-05-10T00:00:00Z',
-    deactivatedAt: null,
     version: 7,
     ...overrides,
   })
@@ -2583,7 +2581,7 @@ describe('KanbanCore routing', () => {
       container.querySelectorAll('.project-side-actions .project-side-action-separator'),
     ).toHaveLength(2)
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/boards?page=1&pageSize=20',
+      'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/boards/project-list?page=1&pageSize=20',
       expect.objectContaining({ method: 'GET' }),
     )
   })
@@ -3117,7 +3115,7 @@ describe('KanbanCore routing', () => {
     expect((await screen.findAllByText(/updated delivery board/i)).length).toBeGreaterThan(0)
 
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+      'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/drawer',
       expect.objectContaining({ method: 'GET' }),
     )
 
@@ -3937,10 +3935,10 @@ describe('KanbanCore routing', () => {
       .toHaveTextContent(/page 2 of 2 - 21 boards/i)
 
     const pageOneBoardLoads = fetcher.mock.calls.filter(([url, init]) =>
-      String(url).endsWith('/api/projects/11111111-1111-1111-1111-111111111111/boards?page=1&pageSize=20') &&
+      String(url).endsWith('/api/projects/11111111-1111-1111-1111-111111111111/boards/project-list?page=1&pageSize=20') &&
       init?.method === 'GET')
     const pageTwoBoardLoads = fetcher.mock.calls.filter(([url, init]) =>
-      String(url).endsWith('/api/projects/11111111-1111-1111-1111-111111111111/boards?page=2&pageSize=20') &&
+      String(url).endsWith('/api/projects/11111111-1111-1111-1111-111111111111/boards/project-list?page=2&pageSize=20') &&
       init?.method === 'GET')
 
     expect(pageOneBoardLoads).toHaveLength(1)
@@ -4859,7 +4857,7 @@ describe('KanbanCore routing', () => {
     expect(screen.getByRole('navigation', { name: /board pagination/i }))
       .toHaveTextContent(/page 2 of 2 - 21 boards/i)
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/boards?page=2&pageSize=20',
+      'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/boards/project-list?page=2&pageSize=20',
       expect.objectContaining({ method: 'GET' }),
     )
 
@@ -4871,7 +4869,7 @@ describe('KanbanCore routing', () => {
     expect(screen.getByRole('navigation', { name: /board pagination/i }))
       .toHaveTextContent(/page 1 of 1 - 21 boards/i)
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/boards?page=1&pageSize=50',
+      'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/boards/project-list?page=1&pageSize=50',
       expect.objectContaining({ method: 'GET' }),
     )
   })
@@ -9056,3 +9054,4 @@ describe('KanbanCore routing', () => {
     expect(profile.container.querySelector('.public-layout')).not.toBeInTheDocument()
   })
 })
+

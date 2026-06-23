@@ -4,7 +4,9 @@ using KanbanCore.Application.Common.Services;
 using KanbanCore.Application.Features.Boards.Create;
 using KanbanCore.Application.Features.Boards.Deactivate;
 using KanbanCore.Application.Features.Boards.GetDetails;
+using KanbanCore.Application.Features.Boards.GetDrawerDetails;
 using KanbanCore.Application.Features.Boards.GetList;
+using KanbanCore.Application.Features.Boards.GetProjectList;
 using KanbanCore.Application.Features.Boards.GetWorkspaceSummary;
 using KanbanCore.Application.Features.Boards.Reactivate;
 using KanbanCore.Application.Features.Boards.Update;
@@ -72,8 +74,10 @@ namespace KanbanCore.Application
             // Board
             services.AddScoped<CreateBoardHandler>();
             services.AddScoped<GetBoardDetailsHandler>();
+            services.AddScoped<GetBoardDrawerDetailsHandler>();
             services.AddScoped<GetBoardWorkspaceSummaryHandler>();
             services.AddScoped<GetBoardsHandler>();
+            services.AddScoped<GetProjectBoardsHandler>();
             services.AddScoped<UpdateBoardHandler>();
             services.AddScoped<DeactivateBoardHandler>();
             services.AddScoped<ReactivateBoardHandler>();
