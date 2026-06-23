@@ -237,7 +237,6 @@ function projectBoardsResponse(overrides: Record<string, unknown> = {}) {
 function boardDetailsResponse(overrides: Record<string, unknown> = {}) {
   return jsonResponse({
     id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
-    projectId: '11111111-1111-1111-1111-111111111111',
     name: 'Delivery Board',
     description: 'Coordinate delivery tasks.',
     startDate: '2026-05-01T00:00:00Z',
@@ -246,10 +245,71 @@ function boardDetailsResponse(overrides: Record<string, unknown> = {}) {
     isActive: true,
     createdAt: '2026-04-01T00:00:00Z',
     updatedAt: '2026-05-10T00:00:00Z',
-    deactivatedAt: null,
     version: 7,
     ...overrides,
   })
+}
+
+function boardWorkspaceSummaryResponse(overrides: Record<string, unknown> = {}) {
+  return jsonResponse({
+    id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+    projectId: '11111111-1111-1111-1111-111111111111',
+    name: 'Delivery Board',
+    status: 'InProgress',
+    isActive: true,
+    ...overrides,
+  })
+}
+
+function boardColumnsResponse(overrides: unknown[] = [
+  {
+    id: 'column-todo',
+    boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+    name: 'Todo',
+    order: 1,
+    version: 1,
+  },
+  {
+    id: 'column-doing',
+    boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+    name: 'Doing',
+    order: 2,
+    version: 1,
+  },
+]) {
+  return jsonResponse(overrides)
+}
+
+function boardStatusesResponse(overrides: unknown[] = [
+  {
+    id: 'status-open',
+    boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+    name: 'Open',
+    version: 1,
+  },
+  {
+    id: 'status-progress',
+    boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+    name: 'In Progress',
+    version: 1,
+  },
+]) {
+  return jsonResponse(overrides)
+}
+
+function boardTasksResponse(overrides: unknown[] = [
+  {
+    id: 'task-one',
+    boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+    columnId: 'column-todo',
+    statusId: 'status-open',
+    title: 'Draft launch plan',
+    assigneeUserId: 'owner-user',
+    order: 1,
+    dueDate: '2026-05-15T00:00:00Z',
+  },
+]) {
+  return jsonResponse(overrides)
 }
 
 function availableProjectUsersResponse(overrides: Record<string, unknown> = {}) {
@@ -2521,9 +2581,135 @@ describe('KanbanCore routing', () => {
       container.querySelectorAll('.project-side-actions .project-side-action-separator'),
     ).toHaveLength(2)
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/boards?page=1&pageSize=20',
+      'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/boards/project-list?page=1&pageSize=20',
       expect.objectContaining({ method: 'GET' }),
     )
+  })
+
+  it('/projects/:id links project boards to the board workspace page', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(boardDetailsResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse())
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse())
+      .mockResolvedValueOnce(boardTasksResponse([
+        {
+          id: 'task-two',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          columnId: 'column-doing',
+          statusId: 'status-progress',
+          title: 'Review launch checklist',
+          assigneeUserId: null,
+          order: 1,
+          dueDate: '2026-05-20T00:00:00Z',
+        },
+      ]))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRouteWithPathProbe('/projects/11111111-1111-1111-1111-111111111111')
+
+    const boardList = await screen.findByRole('list', { name: /project boards/i })
+    expect(within(boardList).queryByRole('link', { name: /open board/i })).not.toBeInTheDocument()
+    fireEvent.click(within(boardList).getByRole('button', { name: /delivery board/i }))
+    const drawer = await screen.findByRole('dialog', { name: /delivery board/i })
+    const boardActions = within(drawer).getByRole('navigation', { name: /board actions/i })
+    fireEvent.click(within(boardActions).getByRole('link', { name: /open board/i }))
+
+    expect(await screen.findByRole('heading', { name: /delivery board/i })).toBeInTheDocument()
+    expect(screen.getByLabelText(/current path/i)).toHaveTextContent(
+      '/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+    )
+    expect(await screen.findByRole('heading', { name: /^todo$/i })).toBeInTheDocument()
+  })
+
+  it('/projects/:projectId/boards/:boardId shows columns and tasks in a full board workspace', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse())
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse())
+      .mockResolvedValueOnce(boardTasksResponse([
+        {
+          id: 'task-two',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          columnId: 'column-doing',
+          statusId: 'status-progress',
+          title: 'Review launch checklist',
+          assigneeUserId: null,
+          order: 1,
+          dueDate: '2026-05-20T00:00:00Z',
+        },
+      ]))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    expect(await screen.findByRole('heading', { name: /delivery board/i })).toBeInTheDocument()
+    expect(screen.queryByText(/coordinate delivery tasks/i)).not.toBeInTheDocument()
+    const board = screen.getByRole('region', { name: /board columns/i })
+    expect(within(board).getByRole('heading', { name: /^todo$/i })).toBeInTheDocument()
+    expect(within(board).getByRole('heading', { name: /^doing$/i })).toBeInTheDocument()
+    expect(within(board).getByRole('article', { name: /draft launch plan/i })).toHaveTextContent(/open/i)
+    expect(within(board).getByRole('article', { name: /review launch checklist/i })).toHaveTextContent(/in progress/i)
+    expect(screen.getByRole('link', { name: /back to project/i })).toHaveAttribute(
+      'href',
+      '/projects/11111111-1111-1111-1111-111111111111',
+    )
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/workspace-summary',
+      expect.objectContaining({ method: 'GET' }),
+    )
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/api/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/columns',
+      expect.objectContaining({ method: 'GET' }),
+    )
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/api/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/tasks?columnId=column-todo',
+      expect.objectContaining({ method: 'GET' }),
+    )
+  })
+
+  it('/projects/:projectId/boards/:boardId shows an empty board workspace when no columns exist', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse())
+      .mockResolvedValueOnce(boardColumnsResponse([]))
+      .mockResolvedValueOnce(boardStatusesResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    expect(await screen.findByRole('heading', { name: /no columns yet/i })).toBeInTheDocument()
+    expect(screen.getByText(/task lanes/i)).toBeInTheDocument()
+    const preview = screen.getByRole('region', { name: /board layout preview/i })
+    expect(within(preview).getByRole('heading', { name: /^todo$/i })).toBeInTheDocument()
+    expect(within(preview).getByRole('heading', { name: /^in progress$/i })).toBeInTheDocument()
+    expect(within(preview).getByRole('heading', { name: /^done$/i })).toBeInTheDocument()
+    expect(within(preview).getAllByRole('article', { name: /placeholder/i }).length).toBeGreaterThan(0)
   })
 
   it('/projects/:id lets project owners create boards from a modal and refreshes the list', async () => {
@@ -2929,7 +3115,7 @@ describe('KanbanCore routing', () => {
     expect((await screen.findAllByText(/updated delivery board/i)).length).toBeGreaterThan(0)
 
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+      'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/drawer',
       expect.objectContaining({ method: 'GET' }),
     )
 
@@ -3234,7 +3420,10 @@ describe('KanbanCore routing', () => {
     await waitFor(() => {
       expect(within(drawer).getByText(/^inactive$/i)).toBeInTheDocument()
     })
-    expect(within(drawer).queryByRole('navigation', { name: /board actions/i })).not.toBeInTheDocument()
+    const inactiveBoardActions = within(drawer).getByRole('navigation', { name: /board actions/i })
+    expect(within(inactiveBoardActions).getByRole('link', { name: /open board/i })).toBeInTheDocument()
+    expect(within(inactiveBoardActions).queryByRole('button', { name: /edit board/i })).not.toBeInTheDocument()
+    expect(within(inactiveBoardActions).queryByRole('button', { name: /deactivate board/i })).not.toBeInTheDocument()
     expect(within(drawer).queryByRole('button', { name: /refresh board details/i })).not.toBeInTheDocument()
     fireEvent.click(within(drawer).getByRole('button', { name: /close board details/i }))
 
@@ -3285,7 +3474,10 @@ describe('KanbanCore routing', () => {
     fireEvent.click(await screen.findByRole('button', { name: /delivery board/i }))
     const refreshedDrawer = await screen.findByRole('dialog', { name: /delivery board/i })
 
-    expect(within(refreshedDrawer).queryByRole('navigation', { name: /board actions/i })).not.toBeInTheDocument()
+    const refreshedBoardActions = within(refreshedDrawer).getByRole('navigation', { name: /board actions/i })
+    expect(within(refreshedBoardActions).getByRole('link', { name: /open board/i })).toBeInTheDocument()
+    expect(within(refreshedBoardActions).queryByRole('button', { name: /edit board/i })).not.toBeInTheDocument()
+    expect(within(refreshedBoardActions).queryByRole('button', { name: /deactivate board/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /create board/i })).not.toBeInTheDocument()
   })
 
@@ -3743,10 +3935,10 @@ describe('KanbanCore routing', () => {
       .toHaveTextContent(/page 2 of 2 - 21 boards/i)
 
     const pageOneBoardLoads = fetcher.mock.calls.filter(([url, init]) =>
-      String(url).endsWith('/api/projects/11111111-1111-1111-1111-111111111111/boards?page=1&pageSize=20') &&
+      String(url).endsWith('/api/projects/11111111-1111-1111-1111-111111111111/boards/project-list?page=1&pageSize=20') &&
       init?.method === 'GET')
     const pageTwoBoardLoads = fetcher.mock.calls.filter(([url, init]) =>
-      String(url).endsWith('/api/projects/11111111-1111-1111-1111-111111111111/boards?page=2&pageSize=20') &&
+      String(url).endsWith('/api/projects/11111111-1111-1111-1111-111111111111/boards/project-list?page=2&pageSize=20') &&
       init?.method === 'GET')
 
     expect(pageOneBoardLoads).toHaveLength(1)
@@ -4470,7 +4662,10 @@ describe('KanbanCore routing', () => {
     await waitFor(() => {
       expect(within(drawer).getByText(/^inactive$/i)).toBeInTheDocument()
     })
-    expect(within(drawer).queryByRole('navigation', { name: /board actions/i })).not.toBeInTheDocument()
+    const inactiveBoardActions = within(drawer).getByRole('navigation', { name: /board actions/i })
+    expect(within(inactiveBoardActions).getByRole('link', { name: /open board/i })).toBeInTheDocument()
+    expect(within(inactiveBoardActions).queryByRole('button', { name: /edit board/i })).not.toBeInTheDocument()
+    expect(within(inactiveBoardActions).queryByRole('button', { name: /deactivate board/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('alertdialog', { name: /deactivate board/i })).not.toBeInTheDocument()
     fireEvent.click(within(drawer).getByRole('button', { name: /close board details/i }))
 
@@ -4519,7 +4714,10 @@ describe('KanbanCore routing', () => {
     fireEvent.click(await screen.findByRole('button', { name: /delivery board/i }))
     const refreshedDrawer = await screen.findByRole('dialog', { name: /delivery board/i })
 
-    expect(within(refreshedDrawer).queryByRole('navigation', { name: /board actions/i })).not.toBeInTheDocument()
+    const refreshedBoardActions = within(refreshedDrawer).getByRole('navigation', { name: /board actions/i })
+    expect(within(refreshedBoardActions).getByRole('link', { name: /open board/i })).toBeInTheDocument()
+    expect(within(refreshedBoardActions).queryByRole('button', { name: /edit board/i })).not.toBeInTheDocument()
+    expect(within(refreshedBoardActions).queryByRole('button', { name: /deactivate board/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /create board/i })).not.toBeInTheDocument()
   })
 
@@ -4601,7 +4799,10 @@ describe('KanbanCore routing', () => {
 
     expect(within(drawer).queryByText(/in progress/i)).not.toBeInTheDocument()
     expect(within(drawer).getByText(/^inactive$/i)).toBeInTheDocument()
-    expect(within(drawer).queryByRole('navigation', { name: /board actions/i })).not.toBeInTheDocument()
+    const inactiveBoardActions = within(drawer).getByRole('navigation', { name: /board actions/i })
+    expect(within(inactiveBoardActions).getByRole('link', { name: /open board/i })).toBeInTheDocument()
+    expect(within(inactiveBoardActions).queryByRole('button', { name: /edit board/i })).not.toBeInTheDocument()
+    expect(within(inactiveBoardActions).queryByRole('button', { name: /deactivate board/i })).not.toBeInTheDocument()
   })
 
   it('/projects/:id paginates project boards', async () => {
@@ -4656,7 +4857,7 @@ describe('KanbanCore routing', () => {
     expect(screen.getByRole('navigation', { name: /board pagination/i }))
       .toHaveTextContent(/page 2 of 2 - 21 boards/i)
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/boards?page=2&pageSize=20',
+      'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/boards/project-list?page=2&pageSize=20',
       expect.objectContaining({ method: 'GET' }),
     )
 
@@ -4668,7 +4869,7 @@ describe('KanbanCore routing', () => {
     expect(screen.getByRole('navigation', { name: /board pagination/i }))
       .toHaveTextContent(/page 1 of 1 - 21 boards/i)
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/boards?page=1&pageSize=50',
+      'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/boards/project-list?page=1&pageSize=50',
       expect.objectContaining({ method: 'GET' }),
     )
   })
@@ -8853,3 +9054,4 @@ describe('KanbanCore routing', () => {
     expect(profile.container.querySelector('.public-layout')).not.toBeInTheDocument()
   })
 })
+

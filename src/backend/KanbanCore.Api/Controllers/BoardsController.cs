@@ -2,7 +2,10 @@ using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Boards.Create;
 using KanbanCore.Application.Features.Boards.Deactivate;
 using KanbanCore.Application.Features.Boards.GetDetails;
+using KanbanCore.Application.Features.Boards.GetDrawerDetails;
 using KanbanCore.Application.Features.Boards.GetList;
+using KanbanCore.Application.Features.Boards.GetProjectList;
+using KanbanCore.Application.Features.Boards.GetWorkspaceSummary;
 using KanbanCore.Application.Features.Boards.Reactivate;
 using KanbanCore.Application.Features.Boards.Update;
 using Microsoft.AspNetCore.Authorization;
@@ -37,11 +40,44 @@ namespace KanbanCore.Api.Controllers
             return Ok(result);
         }
 
+        [HttpGet("project-list")]
+        public async Task<ActionResult<PagedResponse<GetProjectBoardListItemResponse>>> GetProjectList(
+            [FromRoute] Guid projectId,
+            [FromQuery] PaginationRequest pagination,
+            [FromServices] GetProjectBoardsHandler handler,
+            CancellationToken ct)
+        {
+            var result = await handler.HandleAsync(projectId, pagination, ct);
+            return Ok(result);
+        }
+
         [HttpGet("{boardId:guid}")]
         public async Task<ActionResult<GetBoardDetailsResponse>> GetDetails(
             [FromRoute] Guid projectId,
             [FromRoute] Guid boardId,
             [FromServices] GetBoardDetailsHandler handler,
+            CancellationToken ct)
+        {
+            var result = await handler.HandleAsync(projectId, boardId, ct);
+            return Ok(result);
+        }
+
+        [HttpGet("{boardId:guid}/drawer")]
+        public async Task<ActionResult<GetBoardDrawerDetailsResponse>> GetDrawerDetails(
+            [FromRoute] Guid projectId,
+            [FromRoute] Guid boardId,
+            [FromServices] GetBoardDrawerDetailsHandler handler,
+            CancellationToken ct)
+        {
+            var result = await handler.HandleAsync(projectId, boardId, ct);
+            return Ok(result);
+        }
+
+        [HttpGet("{boardId:guid}/workspace-summary")]
+        public async Task<ActionResult<GetBoardWorkspaceSummaryResponse>> GetWorkspaceSummary(
+            [FromRoute] Guid projectId,
+            [FromRoute] Guid boardId,
+            [FromServices] GetBoardWorkspaceSummaryHandler handler,
             CancellationToken ct)
         {
             var result = await handler.HandleAsync(projectId, boardId, ct);

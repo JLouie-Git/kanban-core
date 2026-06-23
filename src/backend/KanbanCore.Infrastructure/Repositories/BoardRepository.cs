@@ -1,7 +1,10 @@
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Boards;
+using KanbanCore.Application.Features.Boards.GetDrawerDetails;
 using KanbanCore.Application.Features.Boards.GetList;
+using KanbanCore.Application.Features.Boards.GetProjectList;
+using KanbanCore.Application.Features.Boards.GetWorkspaceSummary;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
 using KanbanCore.Domain.Services;
@@ -82,6 +85,48 @@ namespace KanbanCore.Infrastructure.Repositories
                 totalPages);
         }
 
+        public async Task<PagedResponse<ProjectBoardListItemReadModel>> GetProjectBoardListForUserAsync(
+            Guid projectId,
+            string userId,
+            int page,
+            int pageSize,
+            CancellationToken ct)
+        {
+            var baseQuery = _kanbanDbContext.Boards
+                .AsNoTracking()
+                .Where(b =>
+                    b.ProjectId == projectId &&
+                    (b.Project.OwnerUserId == userId ||
+                        b.Project.Members.Any(m => m.UserId == userId && m.IsActive)));
+
+            var totalCount = await baseQuery.CountAsync(ct);
+            var totalPages = (int)Math.Ceiling((double)totalCount / pageSize);
+
+            var items = await baseQuery
+                .OrderByDescending(b => b.IsActive)
+                .ThenBy(b => b.StartDate.HasValue ? 0 : 1)
+                .ThenBy(b => b.StartDate)
+                .ThenByDescending(b => b.UpdatedAt)
+                .ThenBy(b => b.Id)
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
+                .Select(b => new ProjectBoardListItemReadModel(
+                    b.Id,
+                    b.Name,
+                    b.StartDate,
+                    b.EndDate,
+                    b.IsActive,
+                    b.TaskItems.Count))
+                .ToListAsync(ct);
+
+            return new PagedResponse<ProjectBoardListItemReadModel>(
+                items,
+                page,
+                pageSize,
+                totalCount,
+                totalPages);
+        }
+
         public async Task<Board?> GetBoardDetailsForUserAsync(
             Guid projectId,
             Guid boardId,
@@ -95,6 +140,55 @@ namespace KanbanCore.Infrastructure.Repositories
                     b.ProjectId == projectId &&
                     (b.Project.OwnerUserId == userId ||
                         b.Project.Members.Any(m => m.UserId == userId && m.IsActive)))
+                .FirstOrDefaultAsync(ct);
+        }
+
+        public async Task<BoardDrawerDetailsReadModel?> GetBoardDrawerDetailsForUserAsync(
+            Guid projectId,
+            Guid boardId,
+            string userId,
+            CancellationToken ct)
+        {
+            return await _kanbanDbContext.Boards
+                .AsNoTracking()
+                .Where(b =>
+                    b.Id == boardId &&
+                    b.ProjectId == projectId &&
+                    (b.Project.OwnerUserId == userId ||
+                        b.Project.Members.Any(m => m.UserId == userId && m.IsActive)))
+                .Select(b => new BoardDrawerDetailsReadModel(
+                    b.Id,
+                    b.Name,
+                    b.Description,
+                    b.StartDate,
+                    b.EndDate,
+                    b.IsActive,
+                    b.CreatedAt,
+                    b.UpdatedAt,
+                    b.Version))
+                .FirstOrDefaultAsync(ct);
+        }
+
+        public async Task<BoardWorkspaceSummaryReadModel?> GetBoardWorkspaceSummaryForUserAsync(
+            Guid projectId,
+            Guid boardId,
+            string userId,
+            CancellationToken ct)
+        {
+            return await _kanbanDbContext.Boards
+                .AsNoTracking()
+                .Where(b =>
+                    b.Id == boardId &&
+                    b.ProjectId == projectId &&
+                    (b.Project.OwnerUserId == userId ||
+                        b.Project.Members.Any(m => m.UserId == userId && m.IsActive)))
+                .Select(b => new BoardWorkspaceSummaryReadModel(
+                    b.Id,
+                    b.ProjectId,
+                    b.Name,
+                    b.StartDate,
+                    b.EndDate,
+                    b.IsActive))
                 .FirstOrDefaultAsync(ct);
         }
 

@@ -14,13 +14,13 @@ import {
   deactivateProject,
   createBoard,
   deactivateBoard,
-  getBoardDetails,
-  getProjectBoards,
+  getBoardDrawerDetails,
+  getProjectBoardList,
   getProjectDetails,
   reactivateProject,
   transferProjectOwner,
   updateBoard,
-  type BoardDetails,
+  type BoardDrawerDetails,
   type CreateBoardRequest,
   type ProjectBoard,
   type ProjectBoardsPage,
@@ -129,7 +129,7 @@ function getBoardFormValidationErrors(
   return errors
 }
 
-function getBoardDrawerFormState(board: BoardDetails): BoardDrawerFormState {
+function getBoardDrawerFormState(board: BoardDrawerDetails): BoardDrawerFormState {
   return {
     name: board.name,
     description: board.description ?? '',
@@ -758,7 +758,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
   const [pageSize, setPageSize] = useState(PROJECT_BOARDS_PAGE_SIZE)
   const [isCreateBoardModalOpen, setIsCreateBoardModalOpen] = useState(false)
   const [selectedBoard, setSelectedBoard] = useState<ProjectBoard | null>(null)
-  const [selectedBoardDetails, setSelectedBoardDetails] = useState<BoardDetails | null>(null)
+  const [selectedBoardDetails, setSelectedBoardDetails] = useState<BoardDrawerDetails | null>(null)
   const [boardDrawerForm, setBoardDrawerForm] = useState<BoardDrawerFormState | null>(null)
   const [boardDrawerErrors, setBoardDrawerErrors] = useState<BoardFormErrors>({})
   const [loadingBoardId, setLoadingBoardId] = useState<string | null>(null)
@@ -772,7 +772,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
   const [isDeactivatingBoard, setIsDeactivatingBoard] = useState(false)
   const boardListParamsRef = useRef({ pageNumber, pageSize })
   const selectedBoardRef = useRef<ProjectBoard | null>(null)
-  const selectedBoardDetailsRef = useRef<BoardDetails | null>(null)
+  const selectedBoardDetailsRef = useRef<BoardDrawerDetails | null>(null)
   const loadingBoardIdRef = useRef<string | null>(null)
   const boardDetailsLoadRequestIdRef = useRef(0)
   const boardDetailsLoadRequestRef = useRef<{ boardId: string, requestId: number } | null>(null)
@@ -802,7 +802,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
 
     boardListParamsRef.current = { pageNumber, pageSize }
 
-    return getProjectBoards(projectId, pageNumber, pageSize)
+    return getProjectBoardList(projectId, pageNumber, pageSize)
   }, [pageNumber, pageSize, projectId])
   const {
     data: boardsPage,
@@ -873,7 +873,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
       boardDetailsLoadRequestRef.current.requestId === loadRequestId
 
     try {
-      const boardDetails = await getBoardDetails(projectId, board.id)
+      const boardDetails = await getBoardDrawerDetails(projectId, board.id)
 
       if (!isCurrentDetailsLoadRequest()) {
         return
@@ -1015,7 +1015,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
     setIsBoardDrawerEditing(false)
 
     try {
-      const refreshedBoard = await getBoardDetails(projectId, savingBoardId)
+      const refreshedBoard = await getBoardDrawerDetails(projectId, savingBoardId)
 
       if (!isCurrentSaveRequest() || selectedBoardDetailsRef.current?.id !== savingBoardId) {
         return
@@ -1101,7 +1101,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
     setBoardDrawerErrors({})
 
     try {
-      const refreshedBoard = await getBoardDetails(projectId, refreshingBoardId)
+      const refreshedBoard = await getBoardDrawerDetails(projectId, refreshingBoardId)
 
       if (!isCurrentDetailsRefreshRequest()) {
         return
@@ -1445,64 +1445,77 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
               </div>
             </div>
 
-            {canManageBoards && selectedBoardDetails?.isActive ? (
-              <nav className="board-drawer-action-rail" aria-label="Board actions">
-                {isBoardDrawerEditing ? (
-                  <>
-                    <button
-                      type="submit"
-                      form="board-drawer-edit-form"
-                      className="project-side-action board-rail-confirm-action"
-                      aria-label="Confirm board changes"
-                      title="Confirm board changes"
-                      disabled={isSavingBoardDrawer || isBoardDetailsRefreshRequired || isRefreshingBoardDetails}
-                    >
-                      <ConfirmActionIcon />
-                    </button>
-                    <button
-                      type="button"
-                      className="project-side-action board-rail-cancel-action"
-                      aria-label="Cancel board changes"
-                      title="Cancel board changes"
-                      disabled={isSavingBoardDrawer}
-                      onClick={resetBoardDrawerForm}
-                    >
-                      <CancelActionIcon />
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      className="project-side-action"
-                      aria-label="Edit board"
-                      title="Edit board"
-                      disabled={isBoardDetailsRefreshRequired || isRefreshingBoardDetails}
-                      onClick={() => {
-                        setBoardActionError('')
-                        setBoardActionMessage('')
-                        setBoardDrawerErrors({})
-                        setIsBoardDrawerEditing(true)
-                      }}
-                    >
-                      <EditProjectIcon />
-                    </button>
-                    <button
-                      type="button"
-                      className="project-side-action project-side-action-danger"
-                      aria-label="Deactivate board"
-                      title="Deactivate board"
-                      disabled={isBoardDetailsRefreshRequired || isRefreshingBoardDetails}
-                      onClick={() => setIsDeactivateBoardConfirmationOpen(true)}
-                    >
-                      <DeactivateProjectIcon />
-                    </button>
-                  </>
-                )}
-              </nav>
-            ) : null}
+            <div className="board-drawer-body">
+              {selectedBoardDetails ? (
+                <nav className="board-drawer-action-rail" aria-label="Board actions">
+                  {isBoardDrawerEditing ? (
+                    <>
+                      <button
+                        type="submit"
+                        form="board-drawer-edit-form"
+                        className="project-side-action board-rail-confirm-action"
+                        aria-label="Confirm board changes"
+                        title="Confirm board changes"
+                        disabled={isSavingBoardDrawer || isBoardDetailsRefreshRequired || isRefreshingBoardDetails}
+                      >
+                        <ConfirmActionIcon />
+                      </button>
+                      <button
+                        type="button"
+                        className="project-side-action board-rail-cancel-action"
+                        aria-label="Cancel board changes"
+                        title="Cancel board changes"
+                        disabled={isSavingBoardDrawer}
+                        onClick={resetBoardDrawerForm}
+                      >
+                        <CancelActionIcon />
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <Link
+                        className="project-side-action board-rail-open-action"
+                        aria-label="Open board"
+                        title="Open board"
+                        to={`/projects/${projectId}/boards/${selectedBoard.id}`}
+                      >
+                        <ProjectBoardsIcon />
+                      </Link>
+                      {canManageBoards && selectedBoardDetails.isActive ? (
+                        <>
+                          <button
+                            type="button"
+                            className="project-side-action"
+                            aria-label="Edit board"
+                            title="Edit board"
+                            disabled={isBoardDetailsRefreshRequired || isRefreshingBoardDetails}
+                            onClick={() => {
+                              setBoardActionError('')
+                              setBoardActionMessage('')
+                              setBoardDrawerErrors({})
+                              setIsBoardDrawerEditing(true)
+                            }}
+                          >
+                            <EditProjectIcon />
+                          </button>
+                          <button
+                            type="button"
+                            className="project-side-action project-side-action-danger"
+                            aria-label="Deactivate board"
+                            title="Deactivate board"
+                            disabled={isBoardDetailsRefreshRequired || isRefreshingBoardDetails}
+                            onClick={() => setIsDeactivateBoardConfirmationOpen(true)}
+                          >
+                            <DeactivateProjectIcon />
+                          </button>
+                        </>
+                      ) : null}
+                    </>
+                  )}
+                </nav>
+              ) : null}
 
-            <div className="project-drawer-content">
+              <div className="project-drawer-content">
               {loadingBoardId === selectedBoard.id && !selectedBoardDetails ? (
                 <LoadingState title="Loading board" message="Getting board details." />
               ) : null}
@@ -1714,6 +1727,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
 
                 </form>
               ) : null}
+              </div>
             </div>
           </aside>
         </div>

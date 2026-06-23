@@ -4,7 +4,10 @@ using FluentAssertions;
 using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Boards.Create;
 using KanbanCore.Application.Features.Boards.GetDetails;
+using KanbanCore.Application.Features.Boards.GetDrawerDetails;
 using KanbanCore.Application.Features.Boards.GetList;
+using KanbanCore.Application.Features.Boards.GetProjectList;
+using KanbanCore.Application.Features.Boards.GetWorkspaceSummary;
 using KanbanCore.Application.Features.Boards.Update;
 using KanbanCore.Application.Features.Projects.Create;
 using KanbanCore.Domain.Enums;
@@ -67,6 +70,25 @@ namespace KanbanCore.IntegrationTests.Api
             details!.Status.Should().Be(BoardStatus.Ongoing);
             details.IsActive.Should().BeTrue();
 
+            var drawerDetails = await GetJsonAsync<GetBoardDrawerDetailsResponse>(
+                client,
+                $"/api/projects/{project.Id}/boards/{firstBoard.Id}/drawer");
+
+            drawerDetails.Should().NotBeNull();
+            drawerDetails!.Name.Should().Be("Sprint Board");
+            drawerDetails.Description.Should().Be("Initial work");
+            drawerDetails.Status.Should().Be(BoardStatus.Ongoing);
+            drawerDetails.Version.Should().Be(details.Version);
+
+            var workspaceSummary = await GetJsonAsync<GetBoardWorkspaceSummaryResponse>(
+                client,
+                $"/api/projects/{project.Id}/boards/{firstBoard.Id}/workspace-summary");
+
+            workspaceSummary.Should().NotBeNull();
+            workspaceSummary!.Name.Should().Be("Sprint Board");
+            workspaceSummary.Status.Should().Be(BoardStatus.Ongoing);
+            workspaceSummary.IsActive.Should().BeTrue();
+
             var updateResponse = await client.PatchAsJsonAsync(
                 $"/api/projects/{project.Id}/boards/{firstBoard.Id}",
                 new UpdateBoardRequest(
@@ -107,6 +129,15 @@ namespace KanbanCore.IntegrationTests.Api
             list!.Items.Select(x => x.Id).Should().ContainInOrder(secondBoard.Id, firstBoard.Id);
             list.Items.Single(x => x.Id == secondBoard.Id).Status.Should().Be(BoardStatus.Pending);
             list.Items.Single(x => x.Id == firstBoard.Id).IsActive.Should().BeFalse();
+
+            var projectList = await GetJsonAsync<PagedResponse<GetProjectBoardListItemResponse>>(
+                client,
+                $"/api/projects/{project.Id}/boards/project-list?page=1&pageSize=20");
+
+            projectList.Should().NotBeNull();
+            projectList!.Items.Select(x => x.Id).Should().ContainInOrder(secondBoard.Id, firstBoard.Id);
+            projectList.Items.Single(x => x.Id == secondBoard.Id).Status.Should().Be(BoardStatus.Pending);
+            projectList.Items.Single(x => x.Id == firstBoard.Id).IsActive.Should().BeFalse();
 
             var reactivateResponse = await client.PatchAsync(
                 $"/api/projects/{project.Id}/boards/{firstBoard.Id}/reactivate?version={details.Version}",

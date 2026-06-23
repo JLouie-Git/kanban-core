@@ -45,9 +45,8 @@ export type ProjectBoard = {
 
 export type ProjectBoardsPage = PageResult<ProjectBoard>
 
-export type BoardDetails = {
+export type BoardDrawerDetails = {
   id: string
-  projectId: string
   name: string
   description: string | null
   startDate: string | null
@@ -56,7 +55,6 @@ export type BoardDetails = {
   status: string
   createdAt: string
   updatedAt: string
-  deactivatedAt: string | null
   version: number
 }
 
@@ -122,18 +120,18 @@ export async function getProjectDetails(projectId: string) {
   return apiClient.get<ProjectDetails>(`/projects/${projectId}`)
 }
 
-export async function getProjectBoards(projectId: string, page = 1, pageSize = 20) {
+export async function getProjectBoardList(projectId: string, page = 1, pageSize = 20) {
   const searchParams = new URLSearchParams({
     page: String(page),
     pageSize: String(pageSize),
   })
-  const response = await apiClient.get<PagedProjectBoardsResponse>(`/projects/${projectId}/boards?${searchParams}`)
+  const response = await apiClient.get<PagedProjectBoardsResponse>(`/projects/${projectId}/boards/project-list?${searchParams}`)
 
   return toPageResult(response)
 }
 
-export async function getBoardDetails(projectId: string, boardId: string) {
-  return apiClient.get<BoardDetails>(`/projects/${projectId}/boards/${boardId}`)
+export async function getBoardDrawerDetails(projectId: string, boardId: string) {
+  return apiClient.get<BoardDrawerDetails>(`/projects/${projectId}/boards/${boardId}/drawer`)
 }
 
 export async function createBoard(projectId: string, request: CreateBoardRequest) {
