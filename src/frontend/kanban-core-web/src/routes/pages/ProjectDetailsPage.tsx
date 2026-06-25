@@ -1375,12 +1375,12 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
       if (isCurrentLifecycleRequest()) {
         const errorMessage = getReadableBoardMutationError(error, `Unable to ${action} board. Please try again.`)
         setBoardActionError(errorMessage)
+        const hasOpenLifecycleBoardDrawer = selectedBoardDetailsRef.current?.id === lifecycleBoardId
         if (isProjectStateRefreshRequiredBoardActionError(error)) {
-          const hasOpenLifecycleBoardDrawer = selectedBoardDetailsRef.current?.id === lifecycleBoardId
           if (hasOpenLifecycleBoardDrawer) {
             preserveBoardDrawerOnPermissionLossRef.current = true
+            setIsBoardDetailsRefreshRequired(true)
           }
-          setIsBoardDetailsRefreshRequired(true)
           setBoardActionError(hasOpenLifecycleBoardDrawer
             ? errorMessage
             : `${errorMessage} Refreshing project details.`)
@@ -1389,8 +1389,18 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
             : onProjectRefresh?.())
         }
         if (isBoardDetailsRefreshRequiredError(error)) {
-          setIsBoardDetailsRefreshRequired(true)
-          setBoardActionError(errorMessage)
+          if (hasOpenLifecycleBoardDrawer) {
+            setIsBoardDetailsRefreshRequired(true)
+            setBoardActionError(errorMessage)
+          } else {
+            setIsBoardDetailsRefreshRequired(false)
+            setBoardActionError(`${errorMessage} Refreshing board list.`)
+            const didReloadBoards = await reloadBoardListForParams(lifecycleBoardListParams)
+
+            if (didReloadBoards === false && isCurrentLifecycleRequest()) {
+              setBoardActionError(`${errorMessage} Please refresh the board list.`)
+            }
+          }
         }
         setBoardLifecycleAction(null)
         setBoardLifecycleTarget(null)
