@@ -2767,17 +2767,94 @@ h1 {
   gap: 18px;
 }
 
+.board-column-scroll-frame {
+  position: relative;
+  --board-column-gap: 16px;
+  --board-column-width: 345px;
+  min-width: 0;
+}
+
 .board-column-board {
   display: grid;
-  grid-auto-columns: minmax(280px, 340px);
+  grid-auto-columns: var(--board-column-width);
   grid-auto-flow: column;
-  gap: 16px;
+  gap: var(--board-column-gap);
   min-height: 0;
   min-width: 0;
+  width: 100%;
+  max-width: 100%;
+  justify-content: start;
   overflow-x: auto;
   overflow-y: hidden;
-  padding-bottom: 12px;
-  scroll-snap-type: x proximity;
+  overscroll-behavior-inline: contain;
+  padding-top: 4px;
+  padding-bottom: 14px;
+  scroll-padding-inline: 0;
+  scroll-snap-type: x mandatory;
+  scrollbar-color: rgb(47 143 131 / 0.65) rgb(148 163 184 / 0.16);
+  scrollbar-width: thin;
+  -webkit-overflow-scrolling: touch;
+}
+
+.board-column-edge-indicator {
+  position: absolute;
+  top: 4px;
+  bottom: 14px;
+  z-index: 2;
+  width: 86px;
+  cursor: ew-resize;
+  pointer-events: auto;
+  opacity: 0;
+  transition:
+    opacity 160ms ease,
+    background 160ms ease;
+}
+
+.board-column-scroll-frame.is-scrolling-left .board-column-board,
+.board-column-scroll-frame.is-scrolling-right .board-column-board {
+  scroll-snap-type: none;
+}
+
+.board-column-edge-indicator-left {
+  left: 0;
+}
+
+.board-column-edge-indicator-right {
+  right: 0;
+}
+
+.board-column-scroll-frame.is-scrolling-left .board-column-edge-indicator-left,
+.board-column-scroll-frame.is-scrolling-right .board-column-edge-indicator-right {
+  opacity: 1;
+}
+
+.board-column-scroll-frame.is-scrolling-left .board-column-edge-indicator-left {
+  background: linear-gradient(90deg, rgb(47 143 131 / 0.22) 0%, rgb(11 18 32 / 0.56) 44%, transparent 100%);
+}
+
+.board-column-scroll-frame.is-scrolling-right .board-column-edge-indicator-right {
+  background: linear-gradient(270deg, rgb(47 143 131 / 0.22) 0%, rgb(11 18 32 / 0.56) 44%, transparent 100%);
+}
+
+.board-column-board::-webkit-scrollbar {
+  height: 10px;
+}
+
+.board-column-board::-webkit-scrollbar-track {
+  border-radius: 999px;
+  background: rgb(148 163 184 / 0.16);
+}
+
+.board-column-board::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: rgb(47 143 131 / 0.72);
+  background-clip: padding-box;
+}
+
+.board-column-board::-webkit-scrollbar-thumb:hover {
+  background: rgb(47 143 131 / 0.9);
+  background-clip: padding-box;
 }
 
 .board-column-lane {
@@ -2790,6 +2867,30 @@ h1 {
   border-radius: 8px;
   background: var(--panel-bg-soft);
   scroll-snap-align: start;
+}
+
+.board-column-lane-draggable {
+  cursor: grab;
+  transition:
+    border-color 160ms ease,
+    box-shadow 160ms ease,
+    opacity 160ms ease,
+    transform 160ms ease;
+}
+
+.board-column-lane-draggable:active {
+  cursor: grabbing;
+}
+
+.board-column-lane.is-dragging,
+.board-column-lane.is-reordering {
+  opacity: 0.58;
+}
+
+.board-column-lane.is-drop-target {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgb(47 143 131 / 0.22);
+  transform: translateY(-2px);
 }
 
 .board-column-header {
@@ -2821,6 +2922,43 @@ h1 {
   align-items: center;
   justify-content: flex-end;
   min-width: 0;
+}
+
+.board-column-icon-action {
+  display: inline-grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  background: var(--panel-bg);
+  transition:
+    border-color 160ms ease,
+    color 160ms ease,
+    background 160ms ease;
+}
+
+.board-column-icon-action:hover:not(:disabled),
+.board-column-icon-action:focus-visible {
+  border-color: var(--accent);
+  color: var(--heading);
+  background: var(--panel-bg-soft);
+}
+
+.board-column-icon-action:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.board-column-icon-action-danger {
+  color: var(--danger);
+}
+
+.board-column-icon-action-danger:hover:not(:disabled),
+.board-column-icon-action-danger:focus-visible {
+  border-color: var(--danger);
 }
 
 .board-expanding-action {

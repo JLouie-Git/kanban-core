@@ -1,8 +1,9 @@
-import { type FormEvent, type ReactNode, useCallback, useState } from 'react'
+import { type DragEvent, type FormEvent, type PointerEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import {
   createBoardColumn,
   deleteBoardColumn,
+  getBoardColumnsWithTasks,
   getBoardWorkspace,
   reorderBoardColumn,
   updateBoardColumn,
@@ -17,6 +18,9 @@ import { getApiValidationMessages, useRequestQuery } from '../../lib/requestStat
 
 const BOARD_COLUMN_PLACEHOLDERS = ['Todo', 'In Progress', 'Done'] as const
 const COLUMN_NAME_MAX_LENGTH = 25
+const COLUMN_EDGE_SCROLL_ZONE_PX = 80
+const COLUMN_EDGE_SCROLL_MAX_SPEED = 4
+const COLUMN_EDGE_SCROLL_DELAY_MS = 280
 
 function toReadableBoardWorkspaceError(error: unknown) {
   if (error instanceof ApiError) {
@@ -100,6 +104,18 @@ function sortByOrder<T extends { order: number }>(items: T[]) {
   return [...items].sort((first, second) => first.order - second.order)
 }
 
+function canConsumeVerticalWheel(element: HTMLElement, deltaY: number) {
+  if (element.scrollHeight <= element.clientHeight) {
+    return false
+  }
+
+  if (deltaY < 0) {
+    return element.scrollTop > 0
+  }
+
+  return element.scrollTop + element.clientHeight < element.scrollHeight
+}
+
 function CreateColumnIcon() {
   return (
     <svg className="board-action-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
@@ -137,22 +153,6 @@ function BackToProjectIcon() {
     <svg className="board-action-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
       <path d="m12 19-7-7 7-7" />
       <path d="M19 12H5" />
-    </svg>
-  )
-}
-
-function MoveLeftIcon() {
-  return (
-    <svg className="board-action-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
-      <path d="m15 18-6-6 6-6" />
-    </svg>
-  )
-}
-
-function MoveRightIcon() {
-  return (
-    <svg className="board-action-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
-      <path d="m9 18 6-6-6-6" />
     </svg>
   )
 }
@@ -204,6 +204,33 @@ function ExpandingActionButton({
     >
       {children}
       <span className="board-action-label">{displayLabel ?? label}</span>
+    </button>
+  )
+}
+
+function ColumnIconButton({
+  children,
+  className = '',
+  disabled = false,
+  label,
+  onClick,
+}: {
+  children: ReactNode
+  className?: string
+  disabled?: boolean
+  label: string
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      className={['board-column-icon-action', className].filter(Boolean).join(' ')}
+      aria-label={label}
+      title={label}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      {children}
     </button>
   )
 }
@@ -361,7 +388,25 @@ export function BoardPage() {
   const [columnActionMessage, setColumnActionMessage] = useState('')
   const [isSavingColumn, setIsSavingColumn] = useState(false)
   const [isDeletingColumn, setIsDeletingColumn] = useState(false)
-  const [movingColumnId, setMovingColumnId] = useState<string | null>(null)
+  const [draggingColumnId, setDraggingColumnId] = useState<string | null>(null)
+  const [dragOverColumnId, setDragOverColumnId] = useState<string | null>(null)
+  const [reorderingColumnId, setReorderingColumnId] = useState<string | null>(null)
+  const [columnEdgeScrollDirection, setColumnEdgeScrollDirection] = useState<'left' | 'right' | null>(null)
+  const [workspaceColumns, setWorkspaceColumns] = useState<{
+    routeKey: string
+    columns: BoardColumnWithTasks[]
+  }>({ routeKey: '', columns: [] })
+  const columnBoardRef = useRef<HTMLElement | null>(null)
+  const edgeScrollFrameRef = useRef<number | null>(null)
+  const edgeScrollDelayRef = useRef<number | null>(null)
+  const edgeScrollSpeedRef = useRef(0)
+  const workspaceRouteKey = `${projectId ?? ''}:${boardId ?? ''}`
+  const handleWorkspaceLoaded = useCallback((nextWorkspace: BoardWorkspace) => {
+    setWorkspaceColumns({
+      routeKey: workspaceRouteKey,
+      columns: nextWorkspace.columns,
+    })
+  }, [workspaceRouteKey])
   const loadBoardWorkspace = useCallback(async () => {
     if (!projectId || !boardId) {
       throw new Error('Board route parameters are missing.')
@@ -379,10 +424,24 @@ export function BoardPage() {
     enabled: Boolean(projectId && boardId),
     getErrorMessage: toReadableBoardWorkspaceError,
     load: loadBoardWorkspace,
+    onSuccess: handleWorkspaceLoaded,
   })
   const board = workspace?.board
-  const columns = workspace ? sortByOrder(workspace.columns) : []
+  const columns = sortByOrder(workspaceColumns.routeKey === workspaceRouteKey ? workspaceColumns.columns : [])
   const canManageColumns = Boolean(board?.isOwner && board.isProjectActive && board.isActive)
+
+  const reloadColumns = useCallback(async () => {
+    if (!boardId) {
+      return false
+    }
+
+    const nextColumns = await getBoardColumnsWithTasks(boardId)
+    setWorkspaceColumns({
+      routeKey: workspaceRouteKey,
+      columns: nextColumns,
+    })
+    return true
+  }, [boardId, workspaceRouteKey])
 
   function openCreateColumnModal() {
     if (!canManageColumns) {
@@ -440,7 +499,7 @@ export function BoardPage() {
       setColumnFormMode(null)
       setEditingColumn(null)
       setColumnActionError('')
-      await reload()
+      await reloadColumns()
     } finally {
       setIsSavingColumn(false)
     }
@@ -475,7 +534,7 @@ export function BoardPage() {
       await deleteBoardColumn(boardId, deletingColumn.id, deletingColumn.version)
       setDeletingColumn(null)
       setColumnActionMessage('Column deleted.')
-      await reload()
+      await reloadColumns()
     } catch (error) {
       setColumnActionError(toReadableColumnMutationError(error, 'Unable to delete column. Please try again.'))
     } finally {
@@ -483,26 +542,70 @@ export function BoardPage() {
     }
   }
 
-  async function handleMoveColumn(column: BoardColumnWithTasks, nextOrder: number) {
-    if (!boardId || !canManageColumns || movingColumnId) {
+  function handleColumnDragStart(event: DragEvent<HTMLElement>, column: BoardColumnWithTasks) {
+    if (!canManageColumns || reorderingColumnId) {
+      event.preventDefault()
       return
     }
 
-    setMovingColumnId(column.id)
+    event.dataTransfer.effectAllowed = 'move'
+    event.dataTransfer.setData('text/plain', column.id)
+    setDraggingColumnId(column.id)
+    setDragOverColumnId(null)
+    setColumnActionError('')
+    setColumnActionMessage('')
+  }
+
+  function handleColumnDragOver(event: DragEvent<HTMLElement>, column: BoardColumnWithTasks) {
+    if (!canManageColumns || !draggingColumnId || draggingColumnId === column.id || reorderingColumnId) {
+      return
+    }
+
+    event.preventDefault()
+    event.dataTransfer.dropEffect = 'move'
+    setDragOverColumnId(column.id)
+  }
+
+  function handleColumnDragEnd() {
+    setDraggingColumnId(null)
+    setDragOverColumnId(null)
+  }
+
+  async function handleColumnDrop(event: DragEvent<HTMLElement>, targetColumn: BoardColumnWithTasks) {
+    if (!boardId || !canManageColumns || reorderingColumnId) {
+      return
+    }
+
+    event.preventDefault()
+
+    const draggedColumnId = draggingColumnId ?? event.dataTransfer.getData('text/plain')
+    if (!draggedColumnId || draggedColumnId === targetColumn.id) {
+      handleColumnDragEnd()
+      return
+    }
+
+    const draggedColumn = columns.find(column => column.id === draggedColumnId)
+    if (!draggedColumn) {
+      handleColumnDragEnd()
+      return
+    }
+
+    setReorderingColumnId(draggedColumn.id)
     setColumnActionError('')
     setColumnActionMessage('')
 
     try {
-      await reorderBoardColumn(boardId, column.id, {
-        order: nextOrder,
-        version: column.version,
+      await reorderBoardColumn(boardId, draggedColumn.id, {
+        order: targetColumn.order,
+        version: draggedColumn.version,
       })
       setColumnActionMessage('Column order updated.')
-      await reload()
+      await reloadColumns()
     } catch (error) {
       setColumnActionError(toReadableColumnMutationError(error, 'Unable to reorder column. Please try again.'))
     } finally {
-      setMovingColumnId(null)
+      setReorderingColumnId(null)
+      handleColumnDragEnd()
     }
   }
 
@@ -510,6 +613,140 @@ export function BoardPage() {
     setColumnActionMessage('')
     setColumnActionError(`${actionName} management is not available yet.`)
   }
+
+  const stopColumnEdgeScroll = useCallback(() => {
+    edgeScrollSpeedRef.current = 0
+    setColumnEdgeScrollDirection(null)
+
+    if (edgeScrollDelayRef.current !== null) {
+      window.clearTimeout(edgeScrollDelayRef.current)
+      edgeScrollDelayRef.current = null
+    }
+
+    if (edgeScrollFrameRef.current !== null) {
+      window.cancelAnimationFrame(edgeScrollFrameRef.current)
+      edgeScrollFrameRef.current = null
+    }
+  }, [])
+
+  const startColumnEdgeScroll = useCallback((nextSpeed: number, direction: 'left' | 'right') => {
+    edgeScrollSpeedRef.current = nextSpeed
+    setColumnEdgeScrollDirection(direction)
+
+    if (edgeScrollFrameRef.current !== null) {
+      return
+    }
+
+    function scrollNextFrame() {
+      const boardElement = columnBoardRef.current
+      const speed = edgeScrollSpeedRef.current
+
+      if (!boardElement || speed === 0) {
+        edgeScrollFrameRef.current = null
+        return
+      }
+
+      const maxScrollLeft = boardElement.scrollWidth - boardElement.clientWidth
+      if ((speed < 0 && boardElement.scrollLeft <= 0) || (speed > 0 && boardElement.scrollLeft >= maxScrollLeft)) {
+        stopColumnEdgeScroll()
+        return
+      }
+
+      boardElement.scrollLeft += speed
+      edgeScrollFrameRef.current = window.requestAnimationFrame(scrollNextFrame)
+    }
+
+    edgeScrollFrameRef.current = window.requestAnimationFrame(scrollNextFrame)
+  }, [stopColumnEdgeScroll])
+
+  function handleColumnEdgePointerEnter(direction: 'left' | 'right') {
+    const boardElement = columnBoardRef.current
+    if (!boardElement || boardElement.scrollWidth <= boardElement.clientWidth) {
+      return
+    }
+
+    const maxScrollLeft = boardElement.scrollWidth - boardElement.clientWidth
+    if (
+      (direction === 'left' && boardElement.scrollLeft > 0)
+      || (direction === 'right' && boardElement.scrollLeft < maxScrollLeft)
+    ) {
+      edgeScrollDelayRef.current = window.setTimeout(() => {
+        edgeScrollDelayRef.current = null
+        startColumnEdgeScroll(
+          direction === 'left' ? -COLUMN_EDGE_SCROLL_MAX_SPEED : COLUMN_EDGE_SCROLL_MAX_SPEED,
+          direction,
+        )
+      }, COLUMN_EDGE_SCROLL_DELAY_MS)
+    }
+  }
+
+  function handleColumnBoardPointerMove(event: PointerEvent<HTMLElement>) {
+    const boardElement = event.currentTarget
+    if (boardElement.scrollWidth <= boardElement.clientWidth) {
+      stopColumnEdgeScroll()
+      return
+    }
+
+    const bounds = boardElement.getBoundingClientRect()
+    const distanceFromLeft = event.clientX - bounds.left
+    const distanceFromRight = bounds.right - event.clientX
+
+    if (distanceFromLeft < COLUMN_EDGE_SCROLL_ZONE_PX && boardElement.scrollLeft > 0) {
+      const intensity = 1 - Math.max(distanceFromLeft, 0) / COLUMN_EDGE_SCROLL_ZONE_PX
+      startColumnEdgeScroll(-Math.max(4, Math.ceil(intensity * COLUMN_EDGE_SCROLL_MAX_SPEED)), 'left')
+      return
+    }
+
+    const maxScrollLeft = boardElement.scrollWidth - boardElement.clientWidth
+    if (distanceFromRight < COLUMN_EDGE_SCROLL_ZONE_PX && boardElement.scrollLeft < maxScrollLeft) {
+      const intensity = 1 - Math.max(distanceFromRight, 0) / COLUMN_EDGE_SCROLL_ZONE_PX
+      startColumnEdgeScroll(Math.max(4, Math.ceil(intensity * COLUMN_EDGE_SCROLL_MAX_SPEED)), 'right')
+      return
+    }
+
+    stopColumnEdgeScroll()
+  }
+
+  useEffect(() => {
+    const boardElement = columnBoardRef.current
+    if (!boardElement) {
+      return undefined
+    }
+    const scrollContainer = boardElement
+
+    function handleColumnBoardWheel(event: globalThis.WheelEvent) {
+      const targetElement = event.target instanceof HTMLElement ? event.target : null
+
+      if (!targetElement || scrollContainer.scrollWidth <= scrollContainer.clientWidth) {
+        return
+      }
+
+      const scrollableTaskList = targetElement.closest('.board-task-list')
+      if (
+        scrollableTaskList instanceof HTMLElement
+        && scrollContainer.contains(scrollableTaskList)
+        && canConsumeVerticalWheel(scrollableTaskList, event.deltaY)
+      ) {
+        return
+      }
+
+      const horizontalDelta = event.deltaX || event.deltaY
+      if (horizontalDelta === 0) {
+        return
+      }
+
+      event.preventDefault()
+      scrollContainer.scrollLeft += horizontalDelta
+    }
+
+    scrollContainer.addEventListener('wheel', handleColumnBoardWheel, { passive: false })
+
+    return () => {
+      scrollContainer.removeEventListener('wheel', handleColumnBoardWheel)
+    }
+  }, [columns.length])
+
+  useEffect(() => stopColumnEdgeScroll, [stopColumnEdgeScroll])
 
   return (
     <main className="board-workspace-page" aria-labelledby="board-workspace-title">
@@ -615,60 +852,93 @@ export function BoardPage() {
       ) : null}
 
       {!error && workspace && columns.length > 0 ? (
-        <section className="board-column-board" aria-label="Board columns">
-          {columns.map((column, index) => {
-            const tasks = sortByOrder(column.tasks)
+        <div
+          className={[
+            'board-column-scroll-frame',
+            columnEdgeScrollDirection === 'left' ? 'is-scrolling-left' : '',
+            columnEdgeScrollDirection === 'right' ? 'is-scrolling-right' : '',
+          ].filter(Boolean).join(' ')}
+        >
+          <div
+            className="board-column-edge-indicator board-column-edge-indicator-left"
+            aria-hidden="true"
+            onPointerEnter={() => handleColumnEdgePointerEnter('left')}
+            onPointerLeave={stopColumnEdgeScroll}
+          />
+          <section
+            ref={columnBoardRef}
+            className="board-column-board"
+            aria-label="Board columns"
+            onPointerMove={handleColumnBoardPointerMove}
+            onPointerLeave={stopColumnEdgeScroll}
+          >
+            {columns.map(column => {
+              const tasks = sortByOrder(column.tasks)
+              const laneClassName = [
+                'board-column-lane',
+                canManageColumns ? 'board-column-lane-draggable' : '',
+                draggingColumnId === column.id ? 'is-dragging' : '',
+                dragOverColumnId === column.id ? 'is-drop-target' : '',
+                reorderingColumnId === column.id ? 'is-reordering' : '',
+              ].filter(Boolean).join(' ')
 
-            return (
-              <section className="board-column-lane" key={column.id} aria-labelledby={`board-column-${column.id}`}>
-                <header className="board-column-header">
-                  <h2 id={`board-column-${column.id}`}>{column.name}</h2>
-                  <span>{tasks.length} task{tasks.length === 1 ? '' : 's'}</span>
-                  {canManageColumns ? (
-                    <div className="board-column-actions" aria-label={`${column.name} column actions`}>
-                      <ExpandingActionButton
-                        label="Move left"
-                        disabled={index === 0 || movingColumnId !== null}
-                        onClick={() => void handleMoveColumn(column, columns[index - 1]?.order ?? column.order)}
-                      >
-                        <MoveLeftIcon />
-                      </ExpandingActionButton>
-                      <ExpandingActionButton
-                        label="Move right"
-                        disabled={index === columns.length - 1 || movingColumnId !== null}
-                        onClick={() => void handleMoveColumn(column, columns[index + 1]?.order ?? column.order)}
-                      >
-                        <MoveRightIcon />
-                      </ExpandingActionButton>
-                      <ExpandingActionButton label="Edit" onClick={() => openEditColumnModal(column)}>
-                        <EditColumnIcon />
-                      </ExpandingActionButton>
-                      <ExpandingActionButton
-                        className="board-expanding-action-danger"
-                        label="Delete"
-                        onClick={() => openDeleteColumnConfirmation(column)}
-                      >
-                        <DeleteColumnIcon />
-                      </ExpandingActionButton>
-                    </div>
-                  ) : null}
-                </header>
-                <div className="board-task-list" aria-label={`${column.name} tasks`}>
-                  {tasks.length > 0 ? (
-                    tasks.map(task => (
-                      <BoardTaskCard key={task.id} statuses={workspace.statuses} task={task} />
-                    ))
-                  ) : (
-                    <div className="board-task-placeholder-stack">
-                      <BoardTaskPlaceholder label="Task placeholder" />
-                      <BoardTaskPlaceholder label="Drop tasks here" />
-                    </div>
-                  )}
-                </div>
-              </section>
-            )
-          })}
-        </section>
+              return (
+                <section
+                  className={laneClassName}
+                  key={column.id}
+                  aria-labelledby={`board-column-${column.id}`}
+                  draggable={canManageColumns && !reorderingColumnId}
+                  onDragStart={(event) => handleColumnDragStart(event, column)}
+                  onDragOver={(event) => handleColumnDragOver(event, column)}
+                  onDragLeave={() => {
+                    if (dragOverColumnId === column.id) {
+                      setDragOverColumnId(null)
+                    }
+                  }}
+                  onDrop={(event) => void handleColumnDrop(event, column)}
+                  onDragEnd={handleColumnDragEnd}
+                >
+                  <header className="board-column-header">
+                    <h2 id={`board-column-${column.id}`}>{column.name}</h2>
+                    <span>{tasks.length} task{tasks.length === 1 ? '' : 's'}</span>
+                    {canManageColumns ? (
+                      <div className="board-column-actions" aria-label={`${column.name} column actions`}>
+                        <ColumnIconButton label="Edit" onClick={() => openEditColumnModal(column)}>
+                          <EditColumnIcon />
+                        </ColumnIconButton>
+                        <ColumnIconButton
+                          className="board-column-icon-action-danger"
+                          label="Delete"
+                          onClick={() => openDeleteColumnConfirmation(column)}
+                        >
+                          <DeleteColumnIcon />
+                        </ColumnIconButton>
+                      </div>
+                    ) : null}
+                  </header>
+                  <div className="board-task-list" aria-label={`${column.name} tasks`}>
+                    {tasks.length > 0 ? (
+                      tasks.map(task => (
+                        <BoardTaskCard key={task.id} statuses={workspace.statuses} task={task} />
+                      ))
+                    ) : (
+                      <div className="board-task-placeholder-stack">
+                        <BoardTaskPlaceholder label="Task placeholder" />
+                        <BoardTaskPlaceholder label="Drop tasks here" />
+                      </div>
+                    )}
+                  </div>
+                </section>
+              )
+            })}
+          </section>
+          <div
+            className="board-column-edge-indicator board-column-edge-indicator-right"
+            aria-hidden="true"
+            onPointerEnter={() => handleColumnEdgePointerEnter('right')}
+            onPointerLeave={stopColumnEdgeScroll}
+          />
+        </div>
       ) : null}
 
       {columnFormMode ? (

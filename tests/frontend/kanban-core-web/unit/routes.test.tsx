@@ -2736,6 +2736,11 @@ describe('KanbanCore routing', () => {
     expect(await screen.findByRole('heading', { name: /delivery board/i })).toBeInTheDocument()
     expect(screen.queryByText(/coordinate delivery tasks/i)).not.toBeInTheDocument()
     const board = screen.getByRole('region', { name: /board columns/i })
+    Object.defineProperty(board, 'scrollWidth', { configurable: true, value: 1800 })
+    Object.defineProperty(board, 'clientWidth', { configurable: true, value: 1000 })
+    board.scrollLeft = 0
+    fireEvent.wheel(board, { deltaY: 120 })
+    expect(board.scrollLeft).toBe(120)
     expect(within(board).getByRole('heading', { name: /^todo$/i })).toBeInTheDocument()
     expect(within(board).getByRole('heading', { name: /^doing$/i })).toBeInTheDocument()
     expect(within(board).getByRole('article', { name: /draft launch plan/i })).toHaveTextContent(/open/i)
@@ -2783,7 +2788,7 @@ describe('KanbanCore routing', () => {
     expect(within(preview).getAllByRole('article', { name: /placeholder/i }).length).toBeGreaterThan(0)
   })
 
-  it('/projects/:projectId/boards/:boardId lets owners create a column and refreshes the workspace', async () => {
+  it('/projects/:projectId/boards/:boardId lets owners create a column and refreshes columns only', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
         jsonResponse({
@@ -2802,7 +2807,6 @@ describe('KanbanCore routing', () => {
         order: 1,
         version: 1,
       }))
-      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
       .mockResolvedValueOnce(boardColumnsResponse([
         {
           id: 'column-ready',
@@ -2812,7 +2816,6 @@ describe('KanbanCore routing', () => {
           version: 1,
         },
       ]))
-      .mockResolvedValueOnce(boardStatusesResponse())
       .mockResolvedValueOnce(boardTasksResponse([]))
     vi.stubGlobal('fetch', fetcher)
 
@@ -2834,6 +2837,8 @@ describe('KanbanCore routing', () => {
         body: JSON.stringify({ name: 'Ready' }),
       }),
     )
+    expect(fetcher.mock.calls.filter(([url]) => String(url).includes('/workspace-summary'))).toHaveLength(1)
+    expect(fetcher.mock.calls.filter(([url]) => String(url).includes('/statuses'))).toHaveLength(1)
   })
 
   it('/projects/:projectId/boards/:boardId shows column validation errors when creation fails', async () => {
@@ -2882,7 +2887,6 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
-      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
       .mockResolvedValueOnce(boardColumnsResponse([
         {
           id: 'column-todo',
@@ -2899,11 +2903,9 @@ describe('KanbanCore routing', () => {
           version: 1,
         },
       ]))
-      .mockResolvedValueOnce(boardStatusesResponse())
       .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
-      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
       .mockResolvedValueOnce(boardColumnsResponse([
         {
           id: 'column-doing',
@@ -2920,11 +2922,9 @@ describe('KanbanCore routing', () => {
           version: 3,
         },
       ]))
-      .mockResolvedValueOnce(boardStatusesResponse())
       .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
-      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
       .mockResolvedValueOnce(boardColumnsResponse([
         {
           id: 'column-todo',
@@ -2934,7 +2934,6 @@ describe('KanbanCore routing', () => {
           version: 4,
         },
       ]))
-      .mockResolvedValueOnce(boardStatusesResponse())
       .mockResolvedValueOnce(boardTasksResponse([]))
     vi.stubGlobal('fetch', fetcher)
 
@@ -2955,7 +2954,18 @@ describe('KanbanCore routing', () => {
 
     const readyColumn = screen.getByRole('heading', { name: /^ready$/i }).closest('section')
     expect(readyColumn).not.toBeNull()
-    fireEvent.click(within(readyColumn as HTMLElement).getByRole('button', { name: /move right/i }))
+    expect(within(readyColumn as HTMLElement).queryByRole('button', { name: /move right/i })).not.toBeInTheDocument()
+    const doingColumnBeforeReorder = screen.getByRole('heading', { name: /^doing$/i }).closest('section')
+    expect(doingColumnBeforeReorder).not.toBeNull()
+    const dataTransfer = {
+      dropEffect: '',
+      effectAllowed: '',
+      getData: vi.fn(() => 'column-todo'),
+      setData: vi.fn(),
+    }
+    fireEvent.dragStart(readyColumn as HTMLElement, { dataTransfer })
+    fireEvent.dragOver(doingColumnBeforeReorder as HTMLElement, { dataTransfer })
+    fireEvent.drop(doingColumnBeforeReorder as HTMLElement, { dataTransfer })
 
     expect(await screen.findByText(/column order updated/i)).toBeInTheDocument()
 
@@ -2985,6 +2995,8 @@ describe('KanbanCore routing', () => {
       'https://localhost:7195/api/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/columns/column-doing?version=2',
       expect.objectContaining({ method: 'DELETE' }),
     )
+    expect(fetcher.mock.calls.filter(([url]) => String(url).includes('/workspace-summary'))).toHaveLength(1)
+    expect(fetcher.mock.calls.filter(([url]) => String(url).includes('/statuses'))).toHaveLength(1)
   })
 
   it('/projects/:projectId/boards/:boardId blocks deleting columns that contain tasks', async () => {
