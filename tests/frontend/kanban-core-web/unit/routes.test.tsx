@@ -4906,7 +4906,11 @@ describe('KanbanCore routing', () => {
 
     expect(screen.getByRole('dialog', { name: /delivery board/i })).toBeInTheDocument()
     expect(within(drawer).getByRole('alert')).toHaveTextContent(/project is inactive/i)
-    expect(within(boardActions).getByRole('button', { name: /deactivate board/i })).toBeDisabled()
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: /^create board$/i })).not.toBeInTheDocument()
+    })
+    expect(within(boardActions).queryByRole('button', { name: /deactivate board/i })).not.toBeInTheDocument()
+    expect(within(boardActions).queryByRole('button', { name: /reactivate board/i })).not.toBeInTheDocument()
   })
 
   it('/projects/:id refreshes project state after a board deactivate ownership 404', async () => {
@@ -4947,7 +4951,11 @@ describe('KanbanCore routing', () => {
 
     expect(screen.getByRole('dialog', { name: /delivery board/i })).toBeInTheDocument()
     expect(within(drawer).getByRole('alert')).toHaveTextContent(/could not be found/i)
-    expect(within(boardActions).getByRole('button', { name: /deactivate board/i })).toBeDisabled()
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: /^create board$/i })).not.toBeInTheDocument()
+    })
+    expect(within(boardActions).queryByRole('button', { name: /deactivate board/i })).not.toBeInTheDocument()
+    expect(within(boardActions).queryByRole('button', { name: /reactivate board/i })).not.toBeInTheDocument()
   })
 
   it('/projects/:id uses loaded board details before showing drawer status actions', async () => {

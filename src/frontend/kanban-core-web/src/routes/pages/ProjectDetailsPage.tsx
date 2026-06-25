@@ -51,6 +51,10 @@ type BoardFormErrors = {
   form?: string
 }
 
+type LoadProjectOptions = {
+  preserveCurrentProject?: boolean
+}
+
 type BoardDrawerFormState = {
   name: string
   description: string
@@ -757,10 +761,12 @@ function BoardFormModal({
 
 const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
   canManageBoards?: boolean
+  onProjectBackgroundRefresh?: () => Promise<boolean>
   onProjectRefresh?: () => Promise<boolean>
   projectId?: string
 }>(function ProjectBoardsSection({
   canManageBoards = false,
+  onProjectBackgroundRefresh,
   onProjectRefresh,
   projectId,
 }, ref) {
@@ -793,6 +799,8 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
   const boardSaveRequestRef = useRef<{ boardId: string, requestId: number } | null>(null)
   const boardLifecycleRequestIdRef = useRef(0)
   const boardLifecycleRequestRef = useRef<{ boardId: string, requestId: number } | null>(null)
+  const previousCanManageBoardsRef = useRef(canManageBoards)
+  const preserveBoardDrawerOnPermissionLossRef = useRef(false)
 
   useEffect(() => {
     selectedBoardRef.current = selectedBoard
@@ -831,20 +839,30 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
   const showsPagination = Boolean(!error && boardsPage && boardsPage.totalCount > 0)
   const selectedBoardStatusSource = selectedBoardDetails ?? selectedBoard
 
-  function areBoardListParamsCurrent(params: { pageNumber: number, pageSize: number }) {
-    return (
-      boardListParamsRef.current.pageNumber === params.pageNumber &&
-      boardListParamsRef.current.pageSize === params.pageSize
-    )
-  }
-
-  async function reloadBoardListForParams(params: { pageNumber: number, pageSize: number }) {
-    if (!areBoardListParamsCurrent(params)) {
+  const reloadBoardListForParams = useCallback(async (params: { pageNumber: number, pageSize: number }) => {
+    if (
+      boardListParamsRef.current.pageNumber !== params.pageNumber ||
+      boardListParamsRef.current.pageSize !== params.pageSize
+    ) {
       return null
     }
 
     return reload()
-  }
+  }, [reload])
+
+  useEffect(() => {
+    if (previousCanManageBoardsRef.current === canManageBoards) {
+      return
+    }
+
+    previousCanManageBoardsRef.current = canManageBoards
+
+    if (!projectId) {
+      return
+    }
+
+    void reloadBoardListForParams(boardListParamsRef.current)
+  }, [canManageBoards, projectId, reloadBoardListForParams])
 
   const openCreateBoardModal = useCallback(() => {
     if (!projectId || !canManageBoards) {
@@ -1193,6 +1211,29 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
   }, [boardLifecycleAction, isCreateBoardModalOpen, isUpdatingBoardLifecycle])
 
   useEffect(() => {
+    if (canManageBoards) {
+      preserveBoardDrawerOnPermissionLossRef.current = false
+      return
+    }
+
+    const shouldCloseBoardDrawer =
+      Boolean(selectedBoardRef.current) &&
+      !preserveBoardDrawerOnPermissionLossRef.current
+
+    const cleanupTimer = window.setTimeout(() => {
+      setIsCreateBoardModalOpen(false)
+
+      if (shouldCloseBoardDrawer) {
+        closeBoardDrawer()
+      }
+
+      preserveBoardDrawerOnPermissionLossRef.current = false
+    }, 0)
+
+    return () => window.clearTimeout(cleanupTimer)
+  }, [canManageBoards, closeBoardDrawer])
+
+  useEffect(() => {
     if (!selectedBoard) {
       return undefined
     }
@@ -1336,13 +1377,16 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
         setBoardActionError(errorMessage)
         if (isProjectStateRefreshRequiredBoardActionError(error)) {
           const hasOpenLifecycleBoardDrawer = selectedBoardDetailsRef.current?.id === lifecycleBoardId
+          if (hasOpenLifecycleBoardDrawer) {
+            preserveBoardDrawerOnPermissionLossRef.current = true
+          }
           setIsBoardDetailsRefreshRequired(true)
           setBoardActionError(hasOpenLifecycleBoardDrawer
             ? errorMessage
             : `${errorMessage} Refreshing project details.`)
-          if (!hasOpenLifecycleBoardDrawer) {
-            void onProjectRefresh?.()
-          }
+          void (hasOpenLifecycleBoardDrawer
+            ? onProjectBackgroundRefresh?.()
+            : onProjectRefresh?.())
         }
         if (isBoardDetailsRefreshRequiredError(error)) {
           setIsBoardDetailsRefreshRequired(true)
@@ -1970,7 +2014,9 @@ export function ProjectDetailsPage() {
   const canViewMembers = project?.isOwner || (project?.isActive && project.isActiveMember)
   const canViewBoards = canViewMembers
 
-  const loadProject = useCallback(async () => {
+  const loadProject = useCallback(async (options: LoadProjectOptions = {}) => {
+    const preserveCurrentProject = options.preserveCurrentProject === true
+
     if (!projectId) {
       setProject(null)
       setLoadedProjectId(null)
@@ -1981,9 +2027,11 @@ export function ProjectDetailsPage() {
 
     const currentRequestVersion = requestVersion.current + 1
     requestVersion.current = currentRequestVersion
-    setProject(null)
-    setLoadedProjectId(null)
-    setIsLoading(true)
+    if (!preserveCurrentProject) {
+      setProject(null)
+      setLoadedProjectId(null)
+      setIsLoading(true)
+    }
     setLoadError('')
 
     try {
@@ -1997,18 +2045,25 @@ export function ProjectDetailsPage() {
       return requestVersion.current === currentRequestVersion
     } catch (error) {
       if (requestVersion.current === currentRequestVersion) {
-        setProject(null)
-        setLoadedProjectId(null)
-        setLoadError(toReadableProjectDetailsError(error))
+        if (!preserveCurrentProject) {
+          setProject(null)
+          setLoadedProjectId(null)
+          setLoadError(toReadableProjectDetailsError(error))
+        }
       }
 
       return false
     } finally {
-      if (requestVersion.current === currentRequestVersion) {
+      if (!preserveCurrentProject && requestVersion.current === currentRequestVersion) {
         setIsLoading(false)
       }
     }
   }, [projectId])
+
+  const refreshProjectState = useCallback(
+    () => loadProject({ preserveCurrentProject: true }),
+    [loadProject],
+  )
 
   useEffect(() => {
     let isCurrent = true
@@ -2595,14 +2650,10 @@ export function ProjectDetailsPage() {
             {canViewBoards ? (
               <ProjectBoardsSection
                 canManageBoards={project.isOwner && project.isActive}
+                onProjectBackgroundRefresh={refreshProjectState}
                 onProjectRefresh={loadProject}
                 ref={projectBoardsSectionRef}
-                key={[
-                  loadedProjectId ?? 'pending-project-boards',
-                  project.isOwner ? 'owner' : 'member',
-                  project.isActive ? 'active' : 'inactive',
-                  project.isActiveMember ? 'active-member' : 'inactive-member',
-                ].join('-')}
+                key={loadedProjectId ?? 'pending-project-boards'}
                 projectId={loadedProjectId ?? undefined}
               />
             ) : null}
