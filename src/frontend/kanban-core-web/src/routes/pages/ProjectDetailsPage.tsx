@@ -17,6 +17,7 @@ import {
   getBoardDrawerDetails,
   getProjectBoardList,
   getProjectDetails,
+  reactivateBoard,
   reactivateProject,
   transferProjectOwner,
   updateBoard,
@@ -35,6 +36,7 @@ import { ProjectMembersSection, type ProjectMembersSectionHandle } from '../../p
 import { getApiValidationMessages, useRequestMutation, useRequestQuery } from '../../lib/requestState'
 
 type LifecycleAction = 'deactivate' | 'reactivate'
+type BoardLifecycleAction = 'deactivate' | 'reactivate'
 const OWNERSHIP_CANDIDATE_PAGE_SIZE = 5
 const PROJECT_BOARDS_PAGE_SIZE = 20
 const PROJECT_BOARDS_PAGE_SIZE_OPTIONS = [10, 20, 50, 100] as const
@@ -317,6 +319,14 @@ function ReactivateProjectIcon() {
       <path d="M5.8 14A7 7 0 0 0 17.5 17.2L20 15" />
     </svg>
   )
+}
+
+function getBoardLifecycleActionLabel(action: BoardLifecycleAction) {
+  return action === 'deactivate' ? 'Deactivate' : 'Reactivate'
+}
+
+function getBoardLifecycleActionPastTense(action: BoardLifecycleAction) {
+  return action === 'deactivate' ? 'deactivated' : 'reactivated'
 }
 
 function RefreshBoardDetailsIcon() {
@@ -768,8 +778,9 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
   const [isBoardDrawerEditing, setIsBoardDrawerEditing] = useState(false)
   const [isBoardDetailsRefreshRequired, setIsBoardDetailsRefreshRequired] = useState(false)
   const [isRefreshingBoardDetails, setIsRefreshingBoardDetails] = useState(false)
-  const [isDeactivateBoardConfirmationOpen, setIsDeactivateBoardConfirmationOpen] = useState(false)
-  const [isDeactivatingBoard, setIsDeactivatingBoard] = useState(false)
+  const [boardLifecycleAction, setBoardLifecycleAction] = useState<BoardLifecycleAction | null>(null)
+  const [boardLifecycleTarget, setBoardLifecycleTarget] = useState<ProjectBoard | BoardDrawerDetails | null>(null)
+  const [isUpdatingBoardLifecycle, setIsUpdatingBoardLifecycle] = useState(false)
   const boardListParamsRef = useRef({ pageNumber, pageSize })
   const selectedBoardRef = useRef<ProjectBoard | null>(null)
   const selectedBoardDetailsRef = useRef<BoardDrawerDetails | null>(null)
@@ -780,8 +791,8 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
   const boardDetailsRefreshRequestRef = useRef<{ boardId: string, requestId: number } | null>(null)
   const boardSaveRequestIdRef = useRef(0)
   const boardSaveRequestRef = useRef<{ boardId: string, requestId: number } | null>(null)
-  const boardDeactivateRequestIdRef = useRef(0)
-  const boardDeactivateRequestRef = useRef<{ boardId: string, requestId: number } | null>(null)
+  const boardLifecycleRequestIdRef = useRef(0)
+  const boardLifecycleRequestRef = useRef<{ boardId: string, requestId: number } | null>(null)
 
   useEffect(() => {
     selectedBoardRef.current = selectedBoard
@@ -861,7 +872,8 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
     setIsRefreshingBoardDetails(false)
     boardDetailsRefreshRequestRef.current = null
     setIsBoardDetailsRefreshRequired(false)
-    setIsDeactivateBoardConfirmationOpen(false)
+    setBoardLifecycleAction(null)
+    setBoardLifecycleTarget(null)
     setSelectedBoard(board)
     setSelectedBoardDetails(null)
     setLoadingBoardId(board.id)
@@ -1157,7 +1169,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
   }
 
   function closeBoardDrawer() {
-    if (isCreateBoardModalOpen || isDeactivateBoardConfirmationOpen || isDeactivatingBoard) {
+    if (isCreateBoardModalOpen || boardLifecycleAction || isUpdatingBoardLifecycle) {
       return
     }
 
@@ -1174,9 +1186,10 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
     boardSaveRequestRef.current = null
     setIsRefreshingBoardDetails(false)
     boardDetailsRefreshRequestRef.current = null
-    setIsDeactivatingBoard(false)
-    boardDeactivateRequestRef.current = null
-    setIsDeactivateBoardConfirmationOpen(false)
+    setIsUpdatingBoardLifecycle(false)
+    boardLifecycleRequestRef.current = null
+    setBoardLifecycleAction(null)
+    setBoardLifecycleTarget(null)
   }
 
   function handleBoardSaved() {
@@ -1196,58 +1209,131 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
     void reload()
   }
 
-  async function handleDeactivateBoardConfirm() {
-    if (!projectId || !selectedBoardDetails || isBoardDetailsRefreshRequired || isDeactivatingBoard) {
+  function openBoardLifecycleConfirmation(action: BoardLifecycleAction, board: ProjectBoard | BoardDrawerDetails) {
+    if (!canManageBoards || isBoardDetailsRefreshRequired || isRefreshingBoardDetails || isUpdatingBoardLifecycle) {
       return
     }
 
     setBoardActionError('')
+    setBoardActionMessage('')
     setBoardDrawerErrors({})
-    setIsDeactivatingBoard(true)
-    boardDeactivateRequestIdRef.current += 1
-    const deactivateRequestId = boardDeactivateRequestIdRef.current
-    const deactivatingBoardId = selectedBoardDetails.id
-    const deactivatingBoardListParams = boardListParamsRef.current
-    boardDeactivateRequestRef.current = { boardId: deactivatingBoardId, requestId: deactivateRequestId }
-    const isCurrentDeactivateRequest = () =>
-      boardDeactivateRequestRef.current?.boardId === deactivatingBoardId &&
-      boardDeactivateRequestRef.current.requestId === deactivateRequestId
+    setBoardLifecycleAction(action)
+    setBoardLifecycleTarget(board)
+  }
+
+  async function handleBoardLifecycleConfirm() {
+    if (!projectId || !boardLifecycleAction || !boardLifecycleTarget || isBoardDetailsRefreshRequired || isUpdatingBoardLifecycle) {
+      return
+    }
+
+    const action = boardLifecycleAction
+    const targetBoard = boardLifecycleTarget
+    const actionPastTense = getBoardLifecycleActionPastTense(action)
+    setBoardActionError('')
+    setBoardDrawerErrors({})
+    setIsUpdatingBoardLifecycle(true)
+    boardLifecycleRequestIdRef.current += 1
+    const lifecycleRequestId = boardLifecycleRequestIdRef.current
+    const lifecycleBoardId = targetBoard.id
+    const lifecycleBoardListParams = boardListParamsRef.current
+    boardLifecycleRequestRef.current = { boardId: lifecycleBoardId, requestId: lifecycleRequestId }
+    const isCurrentLifecycleRequest = () =>
+      boardLifecycleRequestRef.current?.boardId === lifecycleBoardId &&
+      boardLifecycleRequestRef.current.requestId === lifecycleRequestId
 
     try {
-      await deactivateBoard(projectId, selectedBoardDetails.id, selectedBoardDetails.version)
+      const targetBoardDetails = 'version' in targetBoard
+        ? targetBoard
+        : await getBoardDrawerDetails(projectId, lifecycleBoardId)
 
-      if (!isCurrentDeactivateRequest() || selectedBoardDetailsRef.current?.id !== deactivatingBoardId) {
-        void reloadBoardListForParams(deactivatingBoardListParams)
+      if (!isCurrentLifecycleRequest()) {
+        void reloadBoardListForParams(lifecycleBoardListParams)
         return
       }
 
-      setIsDeactivateBoardConfirmationOpen(false)
-      setSelectedBoard(null)
-      setSelectedBoardDetails(null)
-      setBoardDrawerForm(null)
-      setBoardActionMessage('Board deactivated.')
+      if (action === 'deactivate') {
+        await deactivateBoard(projectId, lifecycleBoardId, targetBoardDetails.version)
+      } else {
+        await reactivateBoard(projectId, lifecycleBoardId, targetBoardDetails.version)
+      }
+
+      if (!isCurrentLifecycleRequest()) {
+        void reloadBoardListForParams(lifecycleBoardListParams)
+        return
+      }
+
+      setBoardLifecycleAction(null)
+      setBoardLifecycleTarget(null)
+      setBoardActionMessage(`Board ${actionPastTense}.`)
       setIsBoardDrawerEditing(false)
-      void reloadBoardListForParams(deactivatingBoardListParams)
+
+      if (selectedBoardDetailsRef.current?.id === lifecycleBoardId) {
+        try {
+          const refreshedBoard = await getBoardDrawerDetails(projectId, lifecycleBoardId)
+
+          if (isCurrentLifecycleRequest() && selectedBoardDetailsRef.current?.id === lifecycleBoardId) {
+            setSelectedBoardDetails(refreshedBoard)
+            setBoardDrawerForm(getBoardDrawerFormState(refreshedBoard))
+            setSelectedBoard(currentBoard => currentBoard
+              ? currentBoard.id === lifecycleBoardId
+                ? {
+                ...currentBoard,
+                name: refreshedBoard.name,
+                startDate: refreshedBoard.startDate,
+                endDate: refreshedBoard.endDate,
+                status: refreshedBoard.status,
+                isActive: refreshedBoard.isActive,
+              }
+                : currentBoard
+              : currentBoard)
+            setIsBoardDetailsRefreshRequired(false)
+          }
+        } catch (error) {
+          if (isCurrentLifecycleRequest() && selectedBoardDetailsRef.current?.id === lifecycleBoardId) {
+            setIsBoardDetailsRefreshRequired(true)
+            setBoardActionError(
+              `Board ${actionPastTense}, but board details could not be refreshed. ${getReadableBoardMutationError(
+                error,
+                'Please refresh board details before making another change.',
+              )}`,
+            )
+          }
+        }
+      }
+
+      const didReloadBoards = await reloadBoardListForParams(lifecycleBoardListParams)
+
+      if (didReloadBoards === false && isCurrentLifecycleRequest()) {
+        setBoardActionError(currentError =>
+          currentError ||
+          `Board ${actionPastTense}, but the board list could not be refreshed. Please refresh the board list.`,
+        )
+      }
     } catch (error) {
-      if (isCurrentDeactivateRequest() && selectedBoardDetailsRef.current?.id === deactivatingBoardId) {
-        const errorMessage = getReadableBoardMutationError(error, 'Unable to deactivate board. Please try again.')
+      if (isCurrentLifecycleRequest()) {
+        const errorMessage = getReadableBoardMutationError(error, `Unable to ${action} board. Please try again.`)
         setBoardActionError(errorMessage)
         if (isProjectStateRefreshRequiredBoardActionError(error)) {
-          setIsDeactivateBoardConfirmationOpen(false)
+          const hasOpenLifecycleBoardDrawer = selectedBoardDetailsRef.current?.id === lifecycleBoardId
           setIsBoardDetailsRefreshRequired(true)
-          setBoardActionError(`${errorMessage} Refreshing project details.`)
-          void onProjectRefresh?.()
+          setBoardActionError(hasOpenLifecycleBoardDrawer
+            ? errorMessage
+            : `${errorMessage} Refreshing project details.`)
+          if (!hasOpenLifecycleBoardDrawer) {
+            void onProjectRefresh?.()
+          }
         }
         if (isBoardDetailsRefreshRequiredError(error)) {
-          setIsDeactivateBoardConfirmationOpen(false)
           setIsBoardDetailsRefreshRequired(true)
           setBoardActionError(errorMessage)
         }
+        setBoardLifecycleAction(null)
+        setBoardLifecycleTarget(null)
       }
     } finally {
-      if (isCurrentDeactivateRequest()) {
-        setIsDeactivatingBoard(false)
-        boardDeactivateRequestRef.current = null
+      if (isCurrentLifecycleRequest()) {
+        setIsUpdatingBoardLifecycle(false)
+        boardLifecycleRequestRef.current = null
       }
     }
   }
@@ -1340,6 +1426,24 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
                 <span className={`member-badge board-active-${board.isActive ? 'active' : 'inactive'}`}>
                   {board.isActive ? 'Active' : 'Inactive'}
                 </span>
+                {canManageBoards ? (
+                  <span className="board-card-actions" aria-label={`${board.name} board status actions`}>
+                    <button
+                      type="button"
+                      className={[
+                        'project-side-action',
+                        'board-card-status-action',
+                        board.isActive ? 'project-side-action-danger' : 'project-side-action-success',
+                      ].filter(Boolean).join(' ')}
+                      disabled={loadingBoardId === board.id || isUpdatingBoardLifecycle}
+                      aria-label={board.isActive ? 'Deactivate board' : 'Reactivate board'}
+                      title={board.isActive ? 'Deactivate board' : 'Reactivate board'}
+                      onClick={() => openBoardLifecycleConfirmation(board.isActive ? 'deactivate' : 'reactivate', board)}
+                    >
+                      {board.isActive ? <DeactivateProjectIcon /> : <ReactivateProjectIcon />}
+                    </button>
+                  </span>
+                ) : null}
               </div>
             </li>
           ))}
@@ -1503,12 +1607,24 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
                             className="project-side-action project-side-action-danger"
                             aria-label="Deactivate board"
                             title="Deactivate board"
-                            disabled={isBoardDetailsRefreshRequired || isRefreshingBoardDetails}
-                            onClick={() => setIsDeactivateBoardConfirmationOpen(true)}
+                            disabled={isBoardDetailsRefreshRequired || isRefreshingBoardDetails || isUpdatingBoardLifecycle}
+                            onClick={() => openBoardLifecycleConfirmation('deactivate', selectedBoardDetails)}
                           >
                             <DeactivateProjectIcon />
                           </button>
                         </>
+                      ) : null}
+                      {canManageBoards && !selectedBoardDetails.isActive ? (
+                        <button
+                          type="button"
+                          className="project-side-action project-side-action-success"
+                          aria-label="Reactivate board"
+                          title="Reactivate board"
+                          disabled={isBoardDetailsRefreshRequired || isRefreshingBoardDetails || isUpdatingBoardLifecycle}
+                          onClick={() => openBoardLifecycleConfirmation('reactivate', selectedBoardDetails)}
+                        >
+                          <ReactivateProjectIcon />
+                        </button>
                       ) : null}
                     </>
                   )}
@@ -1733,18 +1849,20 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
         </div>
       ) : null}
 
-      {isDeactivateBoardConfirmationOpen && selectedBoardDetails ? (
+      {boardLifecycleAction && boardLifecycleTarget ? (
         <div className="modal-backdrop" role="presentation">
           <div
             className="profile-conflict-modal"
             role="alertdialog"
-            aria-labelledby="board-deactivate-confirmation-title"
-            aria-describedby="board-deactivate-confirmation-message"
+            aria-labelledby="board-lifecycle-confirmation-title"
+            aria-describedby="board-lifecycle-confirmation-message"
           >
             <p className="eyebrow">Confirm action</p>
-            <h2 id="board-deactivate-confirmation-title">Deactivate board</h2>
-            <p id="board-deactivate-confirmation-message">
-              Deactivate {selectedBoardDetails.name}?
+            <h2 id="board-lifecycle-confirmation-title">
+              {getBoardLifecycleActionLabel(boardLifecycleAction)} board
+            </h2>
+            <p id="board-lifecycle-confirmation-message">
+              {getBoardLifecycleActionLabel(boardLifecycleAction)} {boardLifecycleTarget.name}?
             </p>
             {boardActionError ? (
               <p className="profile-conflict-error" role="alert">
@@ -1755,9 +1873,10 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
               <button
                 type="button"
                 className="secondary-button"
-                disabled={isDeactivatingBoard}
+                disabled={isUpdatingBoardLifecycle}
                 onClick={() => {
-                  setIsDeactivateBoardConfirmationOpen(false)
+                  setBoardLifecycleAction(null)
+                  setBoardLifecycleTarget(null)
                   setBoardActionError('')
                 }}
               >
@@ -1765,11 +1884,13 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
               </button>
               <button
                 type="button"
-                className="danger-button"
-                disabled={isDeactivatingBoard}
-                onClick={() => void handleDeactivateBoardConfirm()}
+                className={boardLifecycleAction === 'deactivate' ? 'danger-button' : undefined}
+                disabled={isUpdatingBoardLifecycle}
+                onClick={() => void handleBoardLifecycleConfirm()}
               >
-                {isDeactivatingBoard ? 'Deactivating...' : 'Deactivate'}
+                {isUpdatingBoardLifecycle
+                  ? `${getBoardLifecycleActionLabel(boardLifecycleAction)}...`
+                  : getBoardLifecycleActionLabel(boardLifecycleAction)}
               </button>
             </div>
           </div>

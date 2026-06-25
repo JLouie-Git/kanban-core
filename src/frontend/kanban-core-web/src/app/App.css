@@ -978,6 +978,18 @@
   background: #b84855;
 }
 
+.project-side-action-success {
+  border-color: #42bf8f;
+  color: #62dfac;
+  background: rgb(66 191 143 / 0.1);
+}
+
+.project-side-action-success:hover {
+  border-color: #62dfac;
+  color: #ffffff;
+  background: rgb(66 191 143 / 0.22);
+}
+
 .project-side-action-icon {
   width: 21px;
   height: 21px;
@@ -1681,7 +1693,7 @@ h1 {
 
 .member-card-side {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   min-width: 0;
   gap: 8px;
   align-items: center;
@@ -1691,7 +1703,7 @@ h1 {
 
 .member-card-badges {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 6px;
   justify-content: flex-end;
   min-height: 36px;
@@ -3161,9 +3173,21 @@ h1 {
 
 .board-card-badges {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 8px;
   align-self: start;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.board-card-actions {
+  display: inline-flex;
+  flex: 0 0 auto;
+}
+
+.board-card-status-action {
+  width: 40px;
+  height: 40px;
 }
 
 .board-action-notification,
