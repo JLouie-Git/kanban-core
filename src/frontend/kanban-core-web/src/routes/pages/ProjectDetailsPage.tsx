@@ -2055,11 +2055,9 @@ export function ProjectDetailsPage() {
       return requestVersion.current === currentRequestVersion
     } catch (error) {
       if (requestVersion.current === currentRequestVersion) {
-        if (!preserveCurrentProject) {
-          setProject(null)
-          setLoadedProjectId(null)
-          setLoadError(toReadableProjectDetailsError(error))
-        }
+        setProject(null)
+        setLoadedProjectId(null)
+        setLoadError(toReadableProjectDetailsError(error))
       }
 
       return false

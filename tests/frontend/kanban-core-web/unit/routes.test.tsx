@@ -5030,6 +5030,45 @@ describe('KanbanCore routing', () => {
     expect(within(boardActions).queryByRole('button', { name: /reactivate board/i })).not.toBeInTheDocument()
   })
 
+  it('/projects/:id clears stale project controls when preserved board refresh loses project access', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(boardDetailsResponse({ version: 7 }))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Board not found.' },
+        { status: 404, statusText: 'Not Found' },
+      ))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Project not found.' },
+        { status: 404, statusText: 'Not Found' },
+      ))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    fireEvent.click(await screen.findByRole('button', { name: /delivery board/i }))
+    const drawer = await screen.findByRole('dialog', { name: /delivery board/i })
+    const boardActions = within(drawer).getByRole('navigation', { name: /board actions/i })
+
+    fireEvent.click(within(boardActions).getByRole('button', { name: /deactivate board/i }))
+    const confirmation = await screen.findByRole('alertdialog', { name: /deactivate board/i })
+    fireEvent.click(within(confirmation).getByRole('button', { name: /^deactivate$/i }))
+
+    expect(await screen.findByText(/project unavailable/i)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^create board$/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: /delivery board/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /deactivate project/i })).not.toBeInTheDocument()
+  })
+
   it('/projects/:id uses loaded board details before showing drawer status actions', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
