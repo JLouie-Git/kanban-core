@@ -146,6 +146,10 @@ export async function deactivateBoard(projectId: string, boardId: string, versio
   return apiClient.delete<void>(`/projects/${projectId}/boards/${boardId}?version=${version}`)
 }
 
+export async function reactivateBoard(projectId: string, boardId: string, version: number) {
+  return apiClient.patch<void>(`/projects/${projectId}/boards/${boardId}/reactivate?version=${version}`)
+}
+
 export async function createProject(request: CreateProjectRequest) {
   return apiClient.post<CreateProjectResponse>('/projects', request)
 }

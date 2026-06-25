@@ -970,6 +970,46 @@ describe('KanbanCore routing', () => {
     )
   })
 
+  it('/administration/users closes the user drawer with Escape', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: jwtWithClaims({ role: 'Admin' }),
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(adminUsersResponse())
+      .mockResolvedValueOnce(jsonResponse({
+        userId: 'alan-user',
+        email: 'alan@example.com',
+        userName: 'alan',
+        displayName: 'Alan Turing',
+        createdAt: '2026-01-02T00:00:00Z',
+        updatedAt: '2026-05-02T00:00:00Z',
+        deactivatedAt: null,
+        isActive: true,
+        ownedProjectCount: 0,
+        activeOwnedProjectCount: 0,
+        inactiveOwnedProjectCount: 0,
+        activeMembershipCount: 0,
+        inactiveMembershipCount: 0,
+        deactivatedProjectsCount: 0,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/administration/users')
+
+    expect(await screen.findByText(/alan turing/i)).toBeInTheDocument()
+    const usersList = screen.getByRole('list', { name: /^users$/i })
+    fireEvent.click(within(usersList).getAllByRole('button', { name: /alan turing/i })[0])
+
+    expect(await screen.findByRole('dialog', { name: /alan turing/i })).toBeInTheDocument()
+    fireEvent.keyDown(document, { key: 'Escape' })
+
+    expect(screen.queryByRole('dialog', { name: /alan turing/i })).not.toBeInTheDocument()
+  })
+
   it('/administration/users hides owned-project navigation when the selected user owns no projects', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
@@ -1347,6 +1387,9 @@ describe('KanbanCore routing', () => {
       'https://localhost:7195/admin/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=20&status=all',
       expect.objectContaining({ method: 'GET' }),
     )
+
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('dialog', { name: /launch roadmap/i })).not.toBeInTheDocument()
 
     fireEvent.change(screen.getByRole('searchbox', { name: /search projects/i }), {
       target: { value: 'archive' },
@@ -2633,6 +2676,32 @@ describe('KanbanCore routing', () => {
     expect(await screen.findByRole('heading', { name: /^todo$/i })).toBeInTheDocument()
   })
 
+  it('/projects/:id closes the board drawer with Escape', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(boardDetailsResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    const boardList = await screen.findByRole('list', { name: /project boards/i })
+    fireEvent.click(within(boardList).getByRole('button', { name: /delivery board/i }))
+
+    expect(await screen.findByRole('dialog', { name: /delivery board/i })).toBeInTheDocument()
+    fireEvent.keyDown(document, { key: 'Escape' })
+
+    expect(screen.queryByRole('dialog', { name: /delivery board/i })).not.toBeInTheDocument()
+  })
+
   it('/projects/:projectId/boards/:boardId shows columns and tasks in a full board workspace', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
@@ -3424,6 +3493,7 @@ describe('KanbanCore routing', () => {
     expect(within(inactiveBoardActions).getByRole('link', { name: /open board/i })).toBeInTheDocument()
     expect(within(inactiveBoardActions).queryByRole('button', { name: /edit board/i })).not.toBeInTheDocument()
     expect(within(inactiveBoardActions).queryByRole('button', { name: /deactivate board/i })).not.toBeInTheDocument()
+    expect(within(inactiveBoardActions).getByRole('button', { name: /reactivate board/i })).toBeInTheDocument()
     expect(within(drawer).queryByRole('button', { name: /refresh board details/i })).not.toBeInTheDocument()
     fireEvent.click(within(drawer).getByRole('button', { name: /close board details/i }))
 
@@ -4422,6 +4492,11 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(projectMembersResponse())
       .mockResolvedValueOnce(boardDetailsResponse())
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(boardDetailsResponse({
+        isActive: false,
+        status: 'InProgress',
+        version: 8,
+      }))
       .mockResolvedValueOnce(projectBoardsResponse({
         items: [
           {
@@ -4450,7 +4525,7 @@ describe('KanbanCore routing', () => {
     fireEvent.click(within(confirmation).getByRole('button', { name: /^deactivate$/i }))
 
     expect(await screen.findByText(/board deactivated/i)).toBeInTheDocument()
-    expect(screen.queryByRole('dialog', { name: /delivery board/i })).not.toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: /delivery board/i })).toBeInTheDocument()
     const boardList = screen.getByRole('list', { name: /project boards/i })
     expect(within(boardList).getByText(/^inactive$/i)).toBeInTheDocument()
     expect(within(boardList).queryByText(/in progress/i)).not.toBeInTheDocument()
@@ -4479,6 +4554,11 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(projectMembersResponse())
       .mockResolvedValueOnce(boardDetailsResponse())
       .mockReturnValueOnce(deactivateBoardPromise)
+      .mockResolvedValueOnce(boardDetailsResponse({
+        isActive: false,
+        status: 'InProgress',
+        version: 8,
+      }))
       .mockResolvedValueOnce(projectBoardsResponse({
         items: [
           {
@@ -4521,7 +4601,351 @@ describe('KanbanCore routing', () => {
     })
 
     expect(await screen.findByText(/board deactivated/i)).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: /delivery board/i })).toBeInTheDocument()
+  })
+
+  it('/projects/:id lets project owners deactivate boards from the board list', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(boardDetailsResponse({ version: 7 }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(projectBoardsResponse({
+        items: [
+          {
+            id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+            name: 'Delivery Board',
+            startDate: '2026-05-01T00:00:00Z',
+            endDate: '2026-06-01T00:00:00Z',
+            status: 'InProgress',
+            isActive: false,
+            taskCount: 12,
+          },
+        ],
+        totalCount: 1,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    const boardList = await screen.findByRole('list', { name: /project boards/i })
+    const deliveryBoardCard = within(boardList).getByText(/delivery board/i).closest('li')
+    expect(deliveryBoardCard).not.toBeNull()
+    fireEvent.click(within(deliveryBoardCard as HTMLElement).getByRole('button', { name: /deactivate board/i }))
+    const confirmation = await screen.findByRole('alertdialog', { name: /deactivate board/i })
+
+    fireEvent.click(within(confirmation).getByRole('button', { name: /^deactivate$/i }))
+
+    expect(await screen.findByText(/board deactivated/i)).toBeInTheDocument()
     expect(screen.queryByRole('dialog', { name: /delivery board/i })).not.toBeInTheDocument()
+    expect(within(boardList).getByText(/^inactive$/i)).toBeInTheDocument()
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/drawer',
+      expect.objectContaining({ method: 'GET' }),
+    )
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa?version=7',
+      expect.objectContaining({ method: 'DELETE' }),
+    )
+  })
+
+  it('/projects/:id reloads board list state after a stale list deactivate conflict', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(boardDetailsResponse({
+        isActive: false,
+        status: 'InProgress',
+        version: 7,
+      }))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Board is inactive.' },
+        { status: 409, statusText: 'Conflict' },
+      ))
+      .mockResolvedValueOnce(projectBoardsResponse({
+        items: [
+          {
+            id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+            name: 'Delivery Board',
+            startDate: '2026-05-01T00:00:00Z',
+            endDate: '2026-06-01T00:00:00Z',
+            status: 'InProgress',
+            isActive: false,
+            taskCount: 12,
+          },
+        ],
+        totalCount: 1,
+      }))
+      .mockResolvedValueOnce(boardDetailsResponse({
+        isActive: false,
+        status: 'InProgress',
+        version: 8,
+      }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    const boardList = await screen.findByRole('list', { name: /project boards/i })
+    const deliveryBoardCard = within(boardList).getByText(/delivery board/i).closest('li')
+    expect(deliveryBoardCard).not.toBeNull()
+    fireEvent.click(within(deliveryBoardCard as HTMLElement).getByRole('button', { name: /deactivate board/i }))
+    let confirmation = await screen.findByRole('alertdialog', { name: /deactivate board/i })
+
+    fireEvent.click(within(confirmation).getByRole('button', { name: /^deactivate$/i }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/board is inactive/i)
+    expect(screen.queryByRole('dialog', { name: /delivery board/i })).not.toBeInTheDocument()
+    await waitFor(() => {
+      expect(within(boardList).getByText(/^inactive$/i)).toBeInTheDocument()
+    })
+    expect(screen.queryByRole('button', { name: /refresh board details/i })).not.toBeInTheDocument()
+
+    fireEvent.click(within(deliveryBoardCard as HTMLElement).getByRole('button', { name: /reactivate board/i }))
+    confirmation = await screen.findByRole('alertdialog', { name: /reactivate board/i })
+    fireEvent.click(within(confirmation).getByRole('button', { name: /^reactivate$/i }))
+
+    expect(await screen.findByText(/board reactivated/i)).toBeInTheDocument()
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/reactivate?version=8',
+      expect.objectContaining({ method: 'PATCH' }),
+    )
+  })
+
+  it('/projects/:id reloads board list state after a stale list reactivate conflict', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse({
+        items: [
+          {
+            id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+            name: 'Delivery Board',
+            startDate: '2026-05-01T00:00:00Z',
+            endDate: '2026-06-01T00:00:00Z',
+            status: 'InProgress',
+            isActive: false,
+            taskCount: 12,
+          },
+        ],
+        totalCount: 1,
+      }))
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(boardDetailsResponse({
+        isActive: true,
+        status: 'InProgress',
+        version: 7,
+      }))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Board is active.' },
+        { status: 409, statusText: 'Conflict' },
+      ))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(boardDetailsResponse({
+        isActive: true,
+        status: 'InProgress',
+        version: 8,
+      }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(projectBoardsResponse({
+        items: [
+          {
+            id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+            name: 'Delivery Board',
+            startDate: '2026-05-01T00:00:00Z',
+            endDate: '2026-06-01T00:00:00Z',
+            status: 'InProgress',
+            isActive: false,
+            taskCount: 12,
+          },
+        ],
+        totalCount: 1,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    const boardList = await screen.findByRole('list', { name: /project boards/i })
+    let deliveryBoardCard = within(boardList).getByText(/delivery board/i).closest('li')
+    expect(deliveryBoardCard).not.toBeNull()
+    fireEvent.click(within(deliveryBoardCard as HTMLElement).getByRole('button', { name: /reactivate board/i }))
+    let confirmation = await screen.findByRole('alertdialog', { name: /reactivate board/i })
+
+    fireEvent.click(within(confirmation).getByRole('button', { name: /^reactivate$/i }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/board is active/i)
+    expect(screen.queryByRole('dialog', { name: /delivery board/i })).not.toBeInTheDocument()
+    await waitFor(() => {
+      expect(within(boardList).getByText(/^active$/i)).toBeInTheDocument()
+    })
+    expect(screen.queryByRole('button', { name: /refresh board details/i })).not.toBeInTheDocument()
+
+    deliveryBoardCard = within(boardList).getByText(/delivery board/i).closest('li')
+    expect(deliveryBoardCard).not.toBeNull()
+    fireEvent.click(within(deliveryBoardCard as HTMLElement).getByRole('button', { name: /deactivate board/i }))
+    confirmation = await screen.findByRole('alertdialog', { name: /deactivate board/i })
+    fireEvent.click(within(confirmation).getByRole('button', { name: /^deactivate$/i }))
+
+    expect(await screen.findByText(/board deactivated/i)).toBeInTheDocument()
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa?version=8',
+      expect.objectContaining({ method: 'DELETE' }),
+    )
+  })
+
+  it('/projects/:id lets project owners reactivate boards from the drawer action rail', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse({
+        items: [
+          {
+            id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+            name: 'Delivery Board',
+            startDate: '2026-05-01T00:00:00Z',
+            endDate: '2026-06-01T00:00:00Z',
+            status: 'InProgress',
+            isActive: false,
+            taskCount: 12,
+          },
+        ],
+        totalCount: 1,
+      }))
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(boardDetailsResponse({
+        isActive: false,
+        status: 'InProgress',
+        version: 7,
+      }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(boardDetailsResponse({
+        isActive: true,
+        status: 'InProgress',
+        version: 8,
+      }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    fireEvent.click(await screen.findByRole('button', { name: /delivery board/i }))
+    const drawer = await screen.findByRole('dialog', { name: /delivery board/i })
+    const boardActions = within(drawer).getByRole('navigation', { name: /board actions/i })
+
+    fireEvent.click(within(boardActions).getByRole('button', { name: /reactivate board/i }))
+    const confirmation = await screen.findByRole('alertdialog', { name: /reactivate board/i })
+    fireEvent.click(within(confirmation).getByRole('button', { name: /^reactivate$/i }))
+
+    expect(await screen.findByText(/board reactivated/i)).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: /delivery board/i })).toBeInTheDocument()
+    expect(within(drawer).getByText(/^active$/i)).toBeInTheDocument()
+    expect(within(boardActions).getByRole('button', { name: /deactivate board/i })).toBeInTheDocument()
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/reactivate?version=7',
+      expect.objectContaining({ method: 'PATCH' }),
+    )
+  })
+
+  it('/projects/:id requires refreshing board details after an active board reactivate conflict', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse({
+        items: [
+          {
+            id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+            name: 'Delivery Board',
+            startDate: '2026-05-01T00:00:00Z',
+            endDate: '2026-06-01T00:00:00Z',
+            status: 'InProgress',
+            isActive: false,
+            taskCount: 12,
+          },
+        ],
+        totalCount: 1,
+      }))
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(boardDetailsResponse({
+        isActive: false,
+        status: 'InProgress',
+        version: 7,
+      }))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Board is active.' },
+        { status: 409, statusText: 'Conflict' },
+      ))
+      .mockResolvedValueOnce(boardDetailsResponse({
+        name: 'Delivery Board',
+        description: 'Coordinate delivery tasks.',
+        status: 'InProgress',
+        isActive: true,
+        version: 8,
+      }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    fireEvent.click(await screen.findByRole('button', { name: /delivery board/i }))
+    const drawer = await screen.findByRole('dialog', { name: /delivery board/i })
+    const boardActions = within(drawer).getByRole('navigation', { name: /board actions/i })
+
+    fireEvent.click(within(boardActions).getByRole('button', { name: /reactivate board/i }))
+    const confirmation = await screen.findByRole('alertdialog', { name: /reactivate board/i })
+    fireEvent.click(within(confirmation).getByRole('button', { name: /^reactivate$/i }))
+
+    await waitFor(() => {
+      expect(screen.queryByRole('alertdialog', { name: /reactivate board/i })).not.toBeInTheDocument()
+    })
+    expect(within(drawer).getByRole('alert')).toHaveTextContent(/board is active/i)
+    expect(within(drawer).getByRole('button', { name: /refresh board details/i })).toBeInTheDocument()
+    expect(within(boardActions).getByRole('button', { name: /reactivate board/i })).toBeDisabled()
+
+    fireEvent.click(within(drawer).getByRole('button', { name: /refresh board details/i }))
+
+    await waitFor(() => {
+      expect(within(drawer).getByText(/^active$/i)).toBeInTheDocument()
+    })
+    const activeBoardActions = within(drawer).getByRole('navigation', { name: /board actions/i })
+    expect(within(activeBoardActions).getByRole('link', { name: /open board/i })).toBeInTheDocument()
+    expect(within(activeBoardActions).getByRole('button', { name: /edit board/i })).toBeInTheDocument()
+    expect(within(activeBoardActions).getByRole('button', { name: /deactivate board/i })).toBeInTheDocument()
+    expect(within(activeBoardActions).queryByRole('button', { name: /reactivate board/i })).not.toBeInTheDocument()
   })
 
   it('/projects/:id requires refreshing board details after a stale version deactivate conflict', async () => {
@@ -4666,6 +5090,7 @@ describe('KanbanCore routing', () => {
     expect(within(inactiveBoardActions).getByRole('link', { name: /open board/i })).toBeInTheDocument()
     expect(within(inactiveBoardActions).queryByRole('button', { name: /edit board/i })).not.toBeInTheDocument()
     expect(within(inactiveBoardActions).queryByRole('button', { name: /deactivate board/i })).not.toBeInTheDocument()
+    expect(within(inactiveBoardActions).getByRole('button', { name: /reactivate board/i })).toBeInTheDocument()
     expect(screen.queryByRole('alertdialog', { name: /deactivate board/i })).not.toBeInTheDocument()
     fireEvent.click(within(drawer).getByRole('button', { name: /close board details/i }))
 
@@ -4708,17 +5133,16 @@ describe('KanbanCore routing', () => {
     fireEvent.click(within(confirmation).getByRole('button', { name: /^deactivate$/i }))
 
     await waitFor(() => {
-      expect(screen.queryByRole('dialog', { name: /delivery board/i })).not.toBeInTheDocument()
+      expect(screen.queryByRole('alertdialog', { name: /deactivate board/i })).not.toBeInTheDocument()
     })
 
-    fireEvent.click(await screen.findByRole('button', { name: /delivery board/i }))
-    const refreshedDrawer = await screen.findByRole('dialog', { name: /delivery board/i })
-
-    const refreshedBoardActions = within(refreshedDrawer).getByRole('navigation', { name: /board actions/i })
-    expect(within(refreshedBoardActions).getByRole('link', { name: /open board/i })).toBeInTheDocument()
-    expect(within(refreshedBoardActions).queryByRole('button', { name: /edit board/i })).not.toBeInTheDocument()
-    expect(within(refreshedBoardActions).queryByRole('button', { name: /deactivate board/i })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /create board/i })).not.toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: /delivery board/i })).toBeInTheDocument()
+    expect(within(drawer).getByRole('alert')).toHaveTextContent(/project is inactive/i)
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: /^create board$/i })).not.toBeInTheDocument()
+    })
+    expect(within(boardActions).queryByRole('button', { name: /deactivate board/i })).not.toBeInTheDocument()
+    expect(within(boardActions).queryByRole('button', { name: /reactivate board/i })).not.toBeInTheDocument()
   })
 
   it('/projects/:id refreshes project state after a board deactivate ownership 404', async () => {
@@ -4754,10 +5178,55 @@ describe('KanbanCore routing', () => {
     fireEvent.click(within(confirmation).getByRole('button', { name: /^deactivate$/i }))
 
     await waitFor(() => {
-      expect(screen.queryByRole('dialog', { name: /delivery board/i })).not.toBeInTheDocument()
+      expect(screen.queryByRole('alertdialog', { name: /deactivate board/i })).not.toBeInTheDocument()
     })
+
+    expect(screen.getByRole('dialog', { name: /delivery board/i })).toBeInTheDocument()
+    expect(within(drawer).getByRole('alert')).toHaveTextContent(/could not be found/i)
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: /^create board$/i })).not.toBeInTheDocument()
+    })
+    expect(within(boardActions).queryByRole('button', { name: /deactivate board/i })).not.toBeInTheDocument()
+    expect(within(boardActions).queryByRole('button', { name: /reactivate board/i })).not.toBeInTheDocument()
+  })
+
+  it('/projects/:id clears stale project controls when preserved board refresh loses project access', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(boardDetailsResponse({ version: 7 }))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Board not found.' },
+        { status: 404, statusText: 'Not Found' },
+      ))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Project not found.' },
+        { status: 404, statusText: 'Not Found' },
+      ))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    fireEvent.click(await screen.findByRole('button', { name: /delivery board/i }))
+    const drawer = await screen.findByRole('dialog', { name: /delivery board/i })
+    const boardActions = within(drawer).getByRole('navigation', { name: /board actions/i })
+
+    fireEvent.click(within(boardActions).getByRole('button', { name: /deactivate board/i }))
+    const confirmation = await screen.findByRole('alertdialog', { name: /deactivate board/i })
+    fireEvent.click(within(confirmation).getByRole('button', { name: /^deactivate$/i }))
+
+    expect(await screen.findByText(/project unavailable/i)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /^create board$/i })).not.toBeInTheDocument()
-    expect(await screen.findByRole('button', { name: /delivery board/i })).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: /delivery board/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /deactivate project/i })).not.toBeInTheDocument()
   })
 
   it('/projects/:id uses loaded board details before showing drawer status actions', async () => {
@@ -4803,6 +5272,7 @@ describe('KanbanCore routing', () => {
     expect(within(inactiveBoardActions).getByRole('link', { name: /open board/i })).toBeInTheDocument()
     expect(within(inactiveBoardActions).queryByRole('button', { name: /edit board/i })).not.toBeInTheDocument()
     expect(within(inactiveBoardActions).queryByRole('button', { name: /deactivate board/i })).not.toBeInTheDocument()
+    expect(within(inactiveBoardActions).getByRole('button', { name: /reactivate board/i })).toBeInTheDocument()
   })
 
   it('/projects/:id paginates project boards', async () => {
