@@ -47,6 +47,8 @@ namespace KanbanCore.Tests.Application.Boards
                 .ReturnsAsync(true);
             _projectRepository.Setup(x => x.GetProjectStatusAsync(projectId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync((true, true));
+            _projectRepository.Setup(x => x.IsProjectOwnerAsync(projectId, UserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
             _boardRepository.Setup(x => x.GetBoardWorkspaceSummaryForUserAsync(projectId, boardId, UserId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(summary);
 
@@ -56,6 +58,8 @@ namespace KanbanCore.Tests.Application.Boards
                 boardId,
                 projectId,
                 "Sprint Board",
+                true,
+                true,
                 true,
                 BoardStatus.Ongoing));
         }
@@ -70,6 +74,8 @@ namespace KanbanCore.Tests.Application.Boards
                 .ReturnsAsync(true);
             _projectRepository.Setup(x => x.GetProjectStatusAsync(projectId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync((true, true));
+            _projectRepository.Setup(x => x.IsProjectOwnerAsync(projectId, UserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(false);
             _boardRepository.Setup(x => x.GetBoardWorkspaceSummaryForUserAsync(projectId, boardId, UserId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync((BoardWorkspaceSummaryReadModel?)null);
 

@@ -41,9 +41,10 @@ namespace KanbanCore.Application.Features.Boards.GetWorkspaceSummary
             if (!projectStatus.Exists)
                 throw new NotFoundException("Board not found.");
 
+            var isOwner = await _projectRepository.IsProjectOwnerAsync(projectId, userId, ct);
+
             if (!projectStatus.IsActive)
             {
-                var isOwner = await _projectRepository.IsProjectOwnerAsync(projectId, userId, ct);
                 if (!isOwner)
                     throw new ConflictException("Project is inactive.");
             }
@@ -57,6 +58,8 @@ namespace KanbanCore.Application.Features.Boards.GetWorkspaceSummary
                 board.ProjectId,
                 board.Name,
                 board.IsActive,
+                isOwner,
+                projectStatus.IsActive,
                 BoardStatusCalculator.Calculate(board.StartDate, board.EndDate));
         }
     }

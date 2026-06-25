@@ -245,6 +245,8 @@ namespace KanbanCore.Tests.Api
                 .ReturnsAsync(true);
             projectRepository.Setup(x => x.GetProjectStatusAsync(project.Id, It.IsAny<CancellationToken>()))
                 .ReturnsAsync((true, true));
+            projectRepository.Setup(x => x.IsProjectOwnerAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
             boardRepository.Setup(x => x.GetBoardWorkspaceSummaryForUserAsync(project.Id, board.Id, OwnerId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new BoardWorkspaceSummaryReadModel(
                     board.Id,
@@ -267,6 +269,8 @@ namespace KanbanCore.Tests.Api
             response.Id.Should().Be(board.Id);
             response.ProjectId.Should().Be(project.Id);
             response.Name.Should().Be("Board");
+            response.IsOwner.Should().BeTrue();
+            response.IsProjectActive.Should().BeTrue();
         }
 
         [Fact]

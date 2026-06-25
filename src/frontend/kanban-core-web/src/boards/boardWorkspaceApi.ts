@@ -5,6 +5,8 @@ export type BoardWorkspaceSummary = {
   projectId: string
   name: string
   isActive: boolean
+  isOwner: boolean
+  isProjectActive: boolean
   status: string
 }
 
@@ -44,12 +46,44 @@ export type BoardWorkspace = {
   statuses: BoardStatus[]
 }
 
+export type CreateColumnRequest = {
+  name: string
+}
+
+export type CreateColumnResponse = BoardColumn
+
+export type UpdateColumnRequest = {
+  name: string
+  version: number
+}
+
+export type ReorderColumnRequest = {
+  order: number
+  version: number
+}
+
 export async function getBoardWorkspaceSummary(projectId: string, boardId: string) {
   return apiClient.get<BoardWorkspaceSummary>(`/projects/${projectId}/boards/${boardId}/workspace-summary`)
 }
 
 export async function getBoardColumns(boardId: string) {
   return apiClient.get<BoardColumn[]>(`/boards/${boardId}/columns`)
+}
+
+export async function createBoardColumn(boardId: string, request: CreateColumnRequest) {
+  return apiClient.post<CreateColumnResponse>(`/boards/${boardId}/columns`, request)
+}
+
+export async function updateBoardColumn(boardId: string, columnId: string, request: UpdateColumnRequest) {
+  return apiClient.put<void>(`/boards/${boardId}/columns/${columnId}`, request)
+}
+
+export async function reorderBoardColumn(boardId: string, columnId: string, request: ReorderColumnRequest) {
+  return apiClient.patch<void>(`/boards/${boardId}/columns/${columnId}/order`, request)
+}
+
+export async function deleteBoardColumn(boardId: string, columnId: string, version: number) {
+  return apiClient.delete<void>(`/boards/${boardId}/columns/${columnId}?version=${version}`)
 }
 
 export async function getBoardStatuses(boardId: string) {

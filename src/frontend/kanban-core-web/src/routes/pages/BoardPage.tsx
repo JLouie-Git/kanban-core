@@ -1,16 +1,22 @@
-import { useCallback } from 'react'
+import { type FormEvent, type ReactNode, useCallback, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import {
+  createBoardColumn,
+  deleteBoardColumn,
   getBoardWorkspace,
+  reorderBoardColumn,
+  updateBoardColumn,
+  type BoardColumnWithTasks,
   type BoardStatus,
   type BoardTask,
   type BoardWorkspace,
 } from '../../boards/boardWorkspaceApi'
 import { EmptyState, ErrorState, LoadingState } from '../../components/StateComponents'
 import { ApiError } from '../../lib/api'
-import { useRequestQuery } from '../../lib/requestState'
+import { getApiValidationMessages, useRequestQuery } from '../../lib/requestState'
 
 const BOARD_COLUMN_PLACEHOLDERS = ['Todo', 'In Progress', 'Done'] as const
+const COLUMN_NAME_MAX_LENGTH = 25
 
 function toReadableBoardWorkspaceError(error: unknown) {
   if (error instanceof ApiError) {
@@ -30,6 +36,46 @@ function toReadableBoardWorkspaceError(error: unknown) {
   }
 
   return 'Unable to reach KanbanCore. Please try again.'
+}
+
+function toReadableColumnMutationError(error: unknown, fallback: string) {
+  if (error instanceof ApiError) {
+    const validationMessages = getApiValidationMessages(error.details)
+
+    if (validationMessages.length > 0) {
+      return validationMessages.join(' ')
+    }
+
+    if (error.status === 403) {
+      return 'You do not have permission to manage columns for this board.'
+    }
+
+    if (error.status === 404) {
+      return 'This board or column could not be found.'
+    }
+
+    if (error.status === 409) {
+      return error.message || 'This column change conflicts with the current board state.'
+    }
+
+    return error.message || fallback
+  }
+
+  return 'Unable to reach KanbanCore. Please try again.'
+}
+
+function getColumnNameError(name: string) {
+  const trimmedName = name.trim()
+
+  if (!trimmedName) {
+    return 'Column name is required.'
+  }
+
+  if (trimmedName.length > COLUMN_NAME_MAX_LENGTH) {
+    return `Column name must be at most ${COLUMN_NAME_MAX_LENGTH} characters.`
+  }
+
+  return ''
 }
 
 function formatBoardStatus(value: string | null | undefined) {
@@ -52,6 +98,209 @@ function getTaskStatusName(task: BoardTask, statuses: BoardStatus[]) {
 
 function sortByOrder<T extends { order: number }>(items: T[]) {
   return [...items].sort((first, second) => first.order - second.order)
+}
+
+function CreateColumnIcon() {
+  return (
+    <svg className="board-action-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+      <rect x="4" y="5" width="5" height="14" rx="1.5" />
+      <rect x="15" y="5" width="5" height="14" rx="1.5" />
+      <path d="M12 9v6" />
+      <path d="M9 12h6" />
+    </svg>
+  )
+}
+
+function CreateStatusIcon() {
+  return (
+    <svg className="board-action-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+      <path d="M7 7h10" />
+      <path d="M7 17h10" />
+      <circle cx="12" cy="12" r="3" />
+      <path d="M17 12h3" />
+    </svg>
+  )
+}
+
+function CreateTaskIcon() {
+  return (
+    <svg className="board-action-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+      <rect x="4" y="4" width="16" height="16" rx="2" />
+      <path d="m8 12 2 2 4-5" />
+      <path d="M15 15h2" />
+    </svg>
+  )
+}
+
+function BackToProjectIcon() {
+  return (
+    <svg className="board-action-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+      <path d="m12 19-7-7 7-7" />
+      <path d="M19 12H5" />
+    </svg>
+  )
+}
+
+function MoveLeftIcon() {
+  return (
+    <svg className="board-action-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+      <path d="m15 18-6-6 6-6" />
+    </svg>
+  )
+}
+
+function MoveRightIcon() {
+  return (
+    <svg className="board-action-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+      <path d="m9 18 6-6-6-6" />
+    </svg>
+  )
+}
+
+function EditColumnIcon() {
+  return (
+    <svg className="board-action-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+      <path d="M12 20h9" />
+      <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+    </svg>
+  )
+}
+
+function DeleteColumnIcon() {
+  return (
+    <svg className="board-action-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+      <path d="M3 6h18" />
+      <path d="M8 6V4h8v2" />
+      <path d="M6 6l1 15h10l1-15" />
+      <path d="M10 11v5" />
+      <path d="M14 11v5" />
+    </svg>
+  )
+}
+
+function ExpandingActionButton({
+  children,
+  className = '',
+  disabled = false,
+  displayLabel,
+  label,
+  onClick,
+}: {
+  children: ReactNode
+  className?: string
+  disabled?: boolean
+  displayLabel?: string
+  label: string
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      className={['board-expanding-action', className].filter(Boolean).join(' ')}
+      aria-label={label}
+      title={label}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      {children}
+      <span className="board-action-label">{displayLabel ?? label}</span>
+    </button>
+  )
+}
+
+function ColumnFormModal({
+  column,
+  isSaving,
+  onClose,
+  onSubmit,
+}: {
+  column?: BoardColumnWithTasks | null
+  isSaving: boolean
+  onClose: () => void
+  onSubmit: (name: string) => Promise<void>
+}) {
+  const [name, setName] = useState(column?.name ?? '')
+  const [nameError, setNameError] = useState('')
+  const [formError, setFormError] = useState('')
+  const title = column ? 'Edit column' : 'Create column'
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+
+    const nextNameError = getColumnNameError(name)
+    if (nextNameError) {
+      setNameError(nextNameError)
+      return
+    }
+
+    setNameError('')
+    setFormError('')
+
+    try {
+      await onSubmit(name.trim())
+    } catch (error) {
+      setFormError(toReadableColumnMutationError(error, `Unable to ${column ? 'update' : 'create'} column. Please try again.`))
+    }
+  }
+
+  return (
+    <div className="modal-backdrop" role="presentation">
+      <section
+        className="create-project-modal column-form-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="column-form-title"
+      >
+        <div className="modal-header">
+          <div>
+            <p className="eyebrow">Board columns</p>
+            <h2 id="column-form-title">{title}</h2>
+          </div>
+        </div>
+
+        <form className="login-form project-form" noValidate onSubmit={handleSubmit}>
+          {formError ? (
+            <p className="form-error" role="alert">
+              {formError}
+            </p>
+          ) : null}
+
+          <div className="form-field">
+            <label htmlFor="column-name">Column name</label>
+            <input
+              id="column-name"
+              type="text"
+              name="name"
+              value={name}
+              maxLength={COLUMN_NAME_MAX_LENGTH}
+              disabled={isSaving}
+              aria-invalid={Boolean(nameError)}
+              aria-describedby={nameError ? 'column-name-error' : undefined}
+              onChange={(event) => {
+                setName(event.target.value)
+                setNameError('')
+                setFormError('')
+              }}
+            />
+            {nameError ? (
+              <p id="column-name-error" className="field-error">
+                {nameError}
+              </p>
+            ) : null}
+          </div>
+
+          <div className="form-actions">
+            <button type="submit" disabled={isSaving}>
+              {isSaving ? 'Saving...' : title}
+            </button>
+            <button type="button" className="danger-button" disabled={isSaving} onClick={onClose}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      </section>
+    </div>
+  )
 }
 
 function BoardTaskCard({ statuses, task }: { statuses: BoardStatus[], task: BoardTask }) {
@@ -105,6 +354,14 @@ function BoardColumnPreview() {
 
 export function BoardPage() {
   const { projectId, boardId } = useParams()
+  const [columnFormMode, setColumnFormMode] = useState<'create' | 'edit' | null>(null)
+  const [editingColumn, setEditingColumn] = useState<BoardColumnWithTasks | null>(null)
+  const [deletingColumn, setDeletingColumn] = useState<BoardColumnWithTasks | null>(null)
+  const [columnActionError, setColumnActionError] = useState('')
+  const [columnActionMessage, setColumnActionMessage] = useState('')
+  const [isSavingColumn, setIsSavingColumn] = useState(false)
+  const [isDeletingColumn, setIsDeletingColumn] = useState(false)
+  const [movingColumnId, setMovingColumnId] = useState<string | null>(null)
   const loadBoardWorkspace = useCallback(async () => {
     if (!projectId || !boardId) {
       throw new Error('Board route parameters are missing.')
@@ -125,30 +382,204 @@ export function BoardPage() {
   })
   const board = workspace?.board
   const columns = workspace ? sortByOrder(workspace.columns) : []
+  const canManageColumns = Boolean(board?.isOwner && board.isProjectActive && board.isActive)
+
+  function openCreateColumnModal() {
+    if (!canManageColumns) {
+      setColumnActionError('Columns cannot be modified for this board.')
+      return
+    }
+
+    setColumnActionError('')
+    setColumnActionMessage('')
+    setEditingColumn(null)
+    setColumnFormMode('create')
+  }
+
+  function openEditColumnModal(column: BoardColumnWithTasks) {
+    if (!canManageColumns) {
+      setColumnActionError('Columns cannot be modified for this board.')
+      return
+    }
+
+    setColumnActionError('')
+    setColumnActionMessage('')
+    setEditingColumn(column)
+    setColumnFormMode('edit')
+  }
+
+  function closeColumnFormModal() {
+    if (isSavingColumn) {
+      return
+    }
+
+    setColumnFormMode(null)
+    setEditingColumn(null)
+  }
+
+  async function handleColumnFormSubmit(name: string) {
+    if (!boardId || !canManageColumns || !columnFormMode) {
+      setColumnActionError('Columns cannot be modified for this board.')
+      return
+    }
+
+    setIsSavingColumn(true)
+
+    try {
+      if (columnFormMode === 'create') {
+        await createBoardColumn(boardId, { name })
+        setColumnActionMessage('Column created.')
+      } else if (editingColumn) {
+        await updateBoardColumn(boardId, editingColumn.id, {
+          name,
+          version: editingColumn.version,
+        })
+        setColumnActionMessage('Column updated.')
+      }
+
+      setColumnFormMode(null)
+      setEditingColumn(null)
+      setColumnActionError('')
+      await reload()
+    } finally {
+      setIsSavingColumn(false)
+    }
+  }
+
+  function openDeleteColumnConfirmation(column: BoardColumnWithTasks) {
+    if (!canManageColumns) {
+      setColumnActionError('Columns cannot be modified for this board.')
+      return
+    }
+
+    if (column.tasks.length > 0) {
+      setColumnActionMessage('')
+      setColumnActionError('Column contains tasks.')
+      return
+    }
+
+    setColumnActionError('')
+    setColumnActionMessage('')
+    setDeletingColumn(column)
+  }
+
+  async function handleDeleteColumnConfirm() {
+    if (!boardId || !deletingColumn || !canManageColumns || isDeletingColumn) {
+      return
+    }
+
+    setIsDeletingColumn(true)
+    setColumnActionError('')
+
+    try {
+      await deleteBoardColumn(boardId, deletingColumn.id, deletingColumn.version)
+      setDeletingColumn(null)
+      setColumnActionMessage('Column deleted.')
+      await reload()
+    } catch (error) {
+      setColumnActionError(toReadableColumnMutationError(error, 'Unable to delete column. Please try again.'))
+    } finally {
+      setIsDeletingColumn(false)
+    }
+  }
+
+  async function handleMoveColumn(column: BoardColumnWithTasks, nextOrder: number) {
+    if (!boardId || !canManageColumns || movingColumnId) {
+      return
+    }
+
+    setMovingColumnId(column.id)
+    setColumnActionError('')
+    setColumnActionMessage('')
+
+    try {
+      await reorderBoardColumn(boardId, column.id, {
+        order: nextOrder,
+        version: column.version,
+      })
+      setColumnActionMessage('Column order updated.')
+      await reload()
+    } catch (error) {
+      setColumnActionError(toReadableColumnMutationError(error, 'Unable to reorder column. Please try again.'))
+    } finally {
+      setMovingColumnId(null)
+    }
+  }
+
+  function showUnavailableBoardAction(actionName: string) {
+    setColumnActionMessage('')
+    setColumnActionError(`${actionName} management is not available yet.`)
+  }
 
   return (
     <main className="board-workspace-page" aria-labelledby="board-workspace-title">
       <header className="board-workspace-header">
         <div className="board-workspace-title-group">
-          <Link className="board-workspace-back-link" to={projectId ? `/projects/${projectId}` : '/projects'}>
-            <span aria-hidden="true">←</span>
-            Back to project
-          </Link>
+          <div className="board-workspace-primary-actions" aria-label="Board actions">
+            <Link className="board-workspace-back-link" to={projectId ? `/projects/${projectId}` : '/projects'}>
+              <BackToProjectIcon />
+              Back to projects
+            </Link>
+            {canManageColumns ? (
+              <>
+                <ExpandingActionButton
+                  className="board-column-add-action board-primary-action"
+                  displayLabel="Add Column"
+                  label="Add column"
+                  onClick={openCreateColumnModal}
+                >
+                  <CreateColumnIcon />
+                </ExpandingActionButton>
+                <ExpandingActionButton
+                  className="board-column-add-action board-primary-action"
+                  displayLabel="Add Status"
+                  disabled
+                  label="Add status"
+                  onClick={() => showUnavailableBoardAction('Status')}
+                >
+                  <CreateStatusIcon />
+                </ExpandingActionButton>
+                <ExpandingActionButton
+                  className="board-column-add-action board-primary-action"
+                  displayLabel="Add Task"
+                  disabled
+                  label="Add task"
+                  onClick={() => showUnavailableBoardAction('Task')}
+                >
+                  <CreateTaskIcon />
+                </ExpandingActionButton>
+              </>
+            ) : null}
+          </div>
           <h1 id="board-workspace-title">{board?.name ?? 'Board'}</h1>
         </div>
         {board ? (
-          <div className="board-workspace-status-stack" aria-label="Board state">
-            {board.isActive ? (
-              <span className="member-badge board-workspace-status">
-                {formatBoardStatus(board.status)}
+          <div className="board-workspace-toolbar">
+            <div className="board-workspace-status-stack" aria-label="Board state">
+              {board.isActive ? (
+                <span className="member-badge board-workspace-status">
+                  {formatBoardStatus(board.status)}
+                </span>
+              ) : null}
+              <span className={`member-badge board-active-${board.isActive ? 'active' : 'inactive'}`}>
+                {board.isActive ? 'Active' : 'Inactive'}
               </span>
-            ) : null}
-            <span className={`member-badge board-active-${board.isActive ? 'active' : 'inactive'}`}>
-              {board.isActive ? 'Active' : 'Inactive'}
-            </span>
+            </div>
           </div>
         ) : null}
       </header>
+
+      {columnActionMessage ? (
+        <p className="toast-notification board-column-notification" role="status">
+          {columnActionMessage}
+        </p>
+      ) : null}
+
+      {columnActionError ? (
+        <p className="form-error board-column-error" role="alert">
+          {columnActionError}
+        </p>
+      ) : null}
 
       {isLoading && !workspace ? (
         <LoadingState
@@ -173,6 +604,11 @@ export function BoardPage() {
             className="board-workspace-state"
             title="No columns yet"
             message="Columns created for this board will appear here as task lanes."
+            action={canManageColumns ? (
+              <button type="button" onClick={openCreateColumnModal}>
+                Add column
+              </button>
+            ) : undefined}
           />
           <BoardColumnPreview />
         </section>
@@ -180,7 +616,7 @@ export function BoardPage() {
 
       {!error && workspace && columns.length > 0 ? (
         <section className="board-column-board" aria-label="Board columns">
-          {columns.map(column => {
+          {columns.map((column, index) => {
             const tasks = sortByOrder(column.tasks)
 
             return (
@@ -188,6 +624,34 @@ export function BoardPage() {
                 <header className="board-column-header">
                   <h2 id={`board-column-${column.id}`}>{column.name}</h2>
                   <span>{tasks.length} task{tasks.length === 1 ? '' : 's'}</span>
+                  {canManageColumns ? (
+                    <div className="board-column-actions" aria-label={`${column.name} column actions`}>
+                      <ExpandingActionButton
+                        label="Move left"
+                        disabled={index === 0 || movingColumnId !== null}
+                        onClick={() => void handleMoveColumn(column, columns[index - 1]?.order ?? column.order)}
+                      >
+                        <MoveLeftIcon />
+                      </ExpandingActionButton>
+                      <ExpandingActionButton
+                        label="Move right"
+                        disabled={index === columns.length - 1 || movingColumnId !== null}
+                        onClick={() => void handleMoveColumn(column, columns[index + 1]?.order ?? column.order)}
+                      >
+                        <MoveRightIcon />
+                      </ExpandingActionButton>
+                      <ExpandingActionButton label="Edit" onClick={() => openEditColumnModal(column)}>
+                        <EditColumnIcon />
+                      </ExpandingActionButton>
+                      <ExpandingActionButton
+                        className="board-expanding-action-danger"
+                        label="Delete"
+                        onClick={() => openDeleteColumnConfirmation(column)}
+                      >
+                        <DeleteColumnIcon />
+                      </ExpandingActionButton>
+                    </div>
+                  ) : null}
                 </header>
                 <div className="board-task-list" aria-label={`${column.name} tasks`}>
                   {tasks.length > 0 ? (
@@ -205,6 +669,44 @@ export function BoardPage() {
             )
           })}
         </section>
+      ) : null}
+
+      {columnFormMode ? (
+        <ColumnFormModal
+          column={columnFormMode === 'edit' ? editingColumn : null}
+          isSaving={isSavingColumn}
+          onClose={closeColumnFormModal}
+          onSubmit={handleColumnFormSubmit}
+        />
+      ) : null}
+
+      {deletingColumn ? (
+        <div className="modal-backdrop" role="presentation">
+          <section
+            className="create-project-modal column-delete-modal"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="column-delete-title"
+          >
+            <div className="modal-header">
+              <div>
+                <p className="eyebrow">Board columns</p>
+                <h2 id="column-delete-title">Delete column</h2>
+              </div>
+            </div>
+            <p>
+              Delete <strong>{deletingColumn.name}</strong>? This is only allowed when the column contains no tasks.
+            </p>
+            <div className="form-actions">
+              <button type="button" className="danger-button" disabled={isDeletingColumn} onClick={() => void handleDeleteColumnConfirm()}>
+                {isDeletingColumn ? 'Deleting...' : 'Delete'}
+              </button>
+              <button type="button" disabled={isDeletingColumn} onClick={() => setDeletingColumn(null)}>
+                Cancel
+              </button>
+            </div>
+          </section>
+        </div>
       ) : null}
     </main>
   )
