@@ -970,6 +970,46 @@ describe('KanbanCore routing', () => {
     )
   })
 
+  it('/administration/users closes the user drawer with Escape', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: jwtWithClaims({ role: 'Admin' }),
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(adminUsersResponse())
+      .mockResolvedValueOnce(jsonResponse({
+        userId: 'alan-user',
+        email: 'alan@example.com',
+        userName: 'alan',
+        displayName: 'Alan Turing',
+        createdAt: '2026-01-02T00:00:00Z',
+        updatedAt: '2026-05-02T00:00:00Z',
+        deactivatedAt: null,
+        isActive: true,
+        ownedProjectCount: 0,
+        activeOwnedProjectCount: 0,
+        inactiveOwnedProjectCount: 0,
+        activeMembershipCount: 0,
+        inactiveMembershipCount: 0,
+        deactivatedProjectsCount: 0,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/administration/users')
+
+    expect(await screen.findByText(/alan turing/i)).toBeInTheDocument()
+    const usersList = screen.getByRole('list', { name: /^users$/i })
+    fireEvent.click(within(usersList).getAllByRole('button', { name: /alan turing/i })[0])
+
+    expect(await screen.findByRole('dialog', { name: /alan turing/i })).toBeInTheDocument()
+    fireEvent.keyDown(document, { key: 'Escape' })
+
+    expect(screen.queryByRole('dialog', { name: /alan turing/i })).not.toBeInTheDocument()
+  })
+
   it('/administration/users hides owned-project navigation when the selected user owns no projects', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
@@ -1347,6 +1387,9 @@ describe('KanbanCore routing', () => {
       'https://localhost:7195/admin/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=20&status=all',
       expect.objectContaining({ method: 'GET' }),
     )
+
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('dialog', { name: /launch roadmap/i })).not.toBeInTheDocument()
 
     fireEvent.change(screen.getByRole('searchbox', { name: /search projects/i }), {
       target: { value: 'archive' },
@@ -2631,6 +2674,32 @@ describe('KanbanCore routing', () => {
       '/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
     )
     expect(await screen.findByRole('heading', { name: /^todo$/i })).toBeInTheDocument()
+  })
+
+  it('/projects/:id closes the board drawer with Escape', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(boardDetailsResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+
+    const boardList = await screen.findByRole('list', { name: /project boards/i })
+    fireEvent.click(within(boardList).getByRole('button', { name: /delivery board/i }))
+
+    expect(await screen.findByRole('dialog', { name: /delivery board/i })).toBeInTheDocument()
+    fireEvent.keyDown(document, { key: 'Escape' })
+
+    expect(screen.queryByRole('dialog', { name: /delivery board/i })).not.toBeInTheDocument()
   })
 
   it('/projects/:projectId/boards/:boardId shows columns and tasks in a full board workspace', async () => {

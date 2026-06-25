@@ -625,13 +625,13 @@ export function AdminUsersPage() {
   const debouncedSearch = useDebouncedValue(search)
   const currentUserId = getSessionUserId(session)
 
-  function updateUserFilters(nextFilters: {
+  const updateUserFilters = useCallback((nextFilters: {
     pageNumber?: number
     pageSize?: number
     search?: string
     selectedUserId?: string | null
     statusFilter?: AdminUserStatusFilter
-  }) {
+  }) => {
     const nextPageNumber = nextFilters.pageNumber ?? pageNumber
     const nextPageSize = nextFilters.pageSize ?? pageSize
     const nextSearch = nextFilters.search ?? search
@@ -663,7 +663,7 @@ export function AdminUsersPage() {
     }
 
     setSearchParams(nextParams, { replace: true })
-  }
+  }, [pageNumber, pageSize, search, selectedUserId, setSearchParams, statusFilter])
 
   const loadUsers = useCallback(() => (
     getAdminUsers({
@@ -753,15 +753,36 @@ export function AdminUsersPage() {
     setSelectedUserPreview(user)
   }
 
-  function resetUserDrawerState() {
+  const resetUserDrawerState = useCallback(() => {
     setSelectedUserPreview(null)
     resetSelectedUser(null)
-  }
+  }, [resetSelectedUser])
 
-  function closeUserDrawer() {
+  const closeUserDrawer = useCallback(() => {
     updateUserFilters({ selectedUserId: null })
     resetUserDrawerState()
-  }
+  }, [resetUserDrawerState, updateUserFilters])
+
+  useEffect(() => {
+    if (!selectedUserId || pendingAction) {
+      return undefined
+    }
+
+    function handleUserDrawerKeyDown(event: KeyboardEvent) {
+      if (event.key !== 'Escape') {
+        return
+      }
+
+      event.preventDefault()
+      closeUserDrawer()
+    }
+
+    document.addEventListener('keydown', handleUserDrawerKeyDown)
+
+    return () => {
+      document.removeEventListener('keydown', handleUserDrawerKeyDown)
+    }
+  }, [closeUserDrawer, pendingAction, selectedUserId])
 
   function viewOwnedProjects(user: AdminUser) {
     if (user.ownedProjectCount <= 0) {
@@ -1338,6 +1359,27 @@ export function AdminProjectsPage() {
   function closeProjectDrawer() {
     setSelectedProject(null)
   }
+
+  useEffect(() => {
+    if (!selectedProject) {
+      return undefined
+    }
+
+    function handleProjectDrawerKeyDown(event: KeyboardEvent) {
+      if (event.key !== 'Escape') {
+        return
+      }
+
+      event.preventDefault()
+      closeProjectDrawer()
+    }
+
+    document.addEventListener('keydown', handleProjectDrawerKeyDown)
+
+    return () => {
+      document.removeEventListener('keydown', handleProjectDrawerKeyDown)
+    }
+  }, [selectedProject])
 
   function clearOwnerFilter() {
     updateProjectFilters({ ownerId: '', pageNumber: 1 })

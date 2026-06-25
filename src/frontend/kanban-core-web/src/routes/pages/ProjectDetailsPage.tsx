@@ -1168,7 +1168,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
     setIsCreateBoardModalOpen(false)
   }
 
-  function closeBoardDrawer() {
+  const closeBoardDrawer = useCallback(() => {
     if (isCreateBoardModalOpen || boardLifecycleAction || isUpdatingBoardLifecycle) {
       return
     }
@@ -1190,7 +1190,28 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
     boardLifecycleRequestRef.current = null
     setBoardLifecycleAction(null)
     setBoardLifecycleTarget(null)
-  }
+  }, [boardLifecycleAction, isCreateBoardModalOpen, isUpdatingBoardLifecycle])
+
+  useEffect(() => {
+    if (!selectedBoard) {
+      return undefined
+    }
+
+    function handleBoardDrawerKeyDown(event: KeyboardEvent) {
+      if (event.key !== 'Escape') {
+        return
+      }
+
+      event.preventDefault()
+      closeBoardDrawer()
+    }
+
+    document.addEventListener('keydown', handleBoardDrawerKeyDown)
+
+    return () => {
+      document.removeEventListener('keydown', handleBoardDrawerKeyDown)
+    }
+  }, [boardLifecycleAction, closeBoardDrawer, isCreateBoardModalOpen, isUpdatingBoardLifecycle, selectedBoard])
 
   function handleBoardSaved() {
     setIsCreateBoardModalOpen(false)
