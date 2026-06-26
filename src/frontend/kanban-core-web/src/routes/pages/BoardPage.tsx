@@ -410,6 +410,8 @@ export function BoardPage() {
   const columnBoardRef = useRef<HTMLElement | null>(null)
   const edgeScrollFrameRef = useRef<number | null>(null)
   const edgeScrollDelayRef = useRef<number | null>(null)
+  const edgeScrollDelayDirectionRef = useRef<'left' | 'right' | null>(null)
+  const edgeScrollDirectionRef = useRef<'left' | 'right' | null>(null)
   const edgeScrollSpeedRef = useRef(0)
   const workspaceRouteKey = `${projectId ?? ''}:${boardId ?? ''}`
   const handleWorkspaceLoaded = useCallback((nextWorkspace: BoardWorkspace) => {
@@ -693,6 +695,8 @@ export function BoardPage() {
 
   const stopColumnEdgeScroll = useCallback(() => {
     edgeScrollSpeedRef.current = 0
+    edgeScrollDelayDirectionRef.current = null
+    edgeScrollDirectionRef.current = null
     setColumnEdgeScrollDirection(null)
 
     if (edgeScrollDelayRef.current !== null) {
@@ -708,6 +712,7 @@ export function BoardPage() {
 
   const startColumnEdgeScroll = useCallback((nextSpeed: number, direction: 'left' | 'right') => {
     edgeScrollSpeedRef.current = nextSpeed
+    edgeScrollDirectionRef.current = direction
     setColumnEdgeScrollDirection(direction)
 
     if (edgeScrollFrameRef.current !== null) {
@@ -736,25 +741,25 @@ export function BoardPage() {
     edgeScrollFrameRef.current = window.requestAnimationFrame(scrollNextFrame)
   }, [stopColumnEdgeScroll])
 
-  function handleColumnEdgePointerEnter(direction: 'left' | 'right') {
-    const boardElement = columnBoardRef.current
-    if (!boardElement || boardElement.scrollWidth <= boardElement.clientWidth) {
+  function scheduleColumnEdgeScroll(nextSpeed: number, direction: 'left' | 'right') {
+    if (edgeScrollDirectionRef.current === direction && edgeScrollFrameRef.current !== null) {
+      edgeScrollSpeedRef.current = nextSpeed
       return
     }
 
-    const maxScrollLeft = boardElement.scrollWidth - boardElement.clientWidth
-    if (
-      (direction === 'left' && boardElement.scrollLeft > 0)
-      || (direction === 'right' && boardElement.scrollLeft < maxScrollLeft)
-    ) {
-      edgeScrollDelayRef.current = window.setTimeout(() => {
-        edgeScrollDelayRef.current = null
-        startColumnEdgeScroll(
-          direction === 'left' ? -COLUMN_EDGE_SCROLL_MAX_SPEED : COLUMN_EDGE_SCROLL_MAX_SPEED,
-          direction,
-        )
-      }, COLUMN_EDGE_SCROLL_DELAY_MS)
+    if (edgeScrollDelayRef.current !== null && edgeScrollDelayDirectionRef.current === direction) {
+      edgeScrollSpeedRef.current = nextSpeed
+      return
     }
+
+    stopColumnEdgeScroll()
+    edgeScrollSpeedRef.current = nextSpeed
+    edgeScrollDelayDirectionRef.current = direction
+    edgeScrollDelayRef.current = window.setTimeout(() => {
+      edgeScrollDelayRef.current = null
+      edgeScrollDelayDirectionRef.current = null
+      startColumnEdgeScroll(edgeScrollSpeedRef.current, direction)
+    }, COLUMN_EDGE_SCROLL_DELAY_MS)
   }
 
   function handleColumnBoardPointerMove(event: PointerEvent<HTMLElement>) {
@@ -770,14 +775,14 @@ export function BoardPage() {
 
     if (distanceFromLeft < COLUMN_EDGE_SCROLL_ZONE_PX && boardElement.scrollLeft > 0) {
       const intensity = 1 - Math.max(distanceFromLeft, 0) / COLUMN_EDGE_SCROLL_ZONE_PX
-      startColumnEdgeScroll(-Math.max(4, Math.ceil(intensity * COLUMN_EDGE_SCROLL_MAX_SPEED)), 'left')
+      scheduleColumnEdgeScroll(-Math.max(1, Math.ceil(intensity * COLUMN_EDGE_SCROLL_MAX_SPEED)), 'left')
       return
     }
 
     const maxScrollLeft = boardElement.scrollWidth - boardElement.clientWidth
     if (distanceFromRight < COLUMN_EDGE_SCROLL_ZONE_PX && boardElement.scrollLeft < maxScrollLeft) {
       const intensity = 1 - Math.max(distanceFromRight, 0) / COLUMN_EDGE_SCROLL_ZONE_PX
-      startColumnEdgeScroll(Math.max(4, Math.ceil(intensity * COLUMN_EDGE_SCROLL_MAX_SPEED)), 'right')
+      scheduleColumnEdgeScroll(Math.max(1, Math.ceil(intensity * COLUMN_EDGE_SCROLL_MAX_SPEED)), 'right')
       return
     }
 
@@ -935,12 +940,6 @@ export function BoardPage() {
             columnEdgeScrollDirection === 'right' ? 'is-scrolling-right' : '',
           ].filter(Boolean).join(' ')}
         >
-          <div
-            className="board-column-edge-indicator board-column-edge-indicator-left"
-            aria-hidden="true"
-            onPointerEnter={() => handleColumnEdgePointerEnter('left')}
-            onPointerLeave={stopColumnEdgeScroll}
-          />
           <section
             ref={columnBoardRef}
             className="board-column-board"
@@ -1008,12 +1007,6 @@ export function BoardPage() {
               )
             })}
           </section>
-          <div
-            className="board-column-edge-indicator board-column-edge-indicator-right"
-            aria-hidden="true"
-            onPointerEnter={() => handleColumnEdgePointerEnter('right')}
-            onPointerLeave={stopColumnEdgeScroll}
-          />
         </div>
       ) : null}
 

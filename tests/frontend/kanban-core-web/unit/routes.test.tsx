@@ -2745,6 +2745,7 @@ describe('KanbanCore routing', () => {
     expect(within(board).getByRole('heading', { name: /^doing$/i })).toBeInTheDocument()
     expect(within(board).getByRole('article', { name: /draft launch plan/i })).toHaveTextContent(/open/i)
     expect(within(board).getByRole('article', { name: /review launch checklist/i })).toHaveTextContent(/in progress/i)
+    expect(document.querySelector('.board-column-edge-indicator')).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: /back to project/i })).toHaveAttribute(
       'href',
       '/projects/11111111-1111-1111-1111-111111111111',

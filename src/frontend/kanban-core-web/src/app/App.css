@@ -2876,14 +2876,15 @@ h1 {
   -webkit-overflow-scrolling: touch;
 }
 
-.board-column-edge-indicator {
+.board-column-scroll-frame::before,
+.board-column-scroll-frame::after {
+  content: "";
   position: absolute;
   top: 4px;
   bottom: 14px;
   z-index: 2;
   width: 86px;
-  cursor: ew-resize;
-  pointer-events: auto;
+  pointer-events: none;
   opacity: 0;
   transition:
     opacity 160ms ease,
@@ -2895,24 +2896,24 @@ h1 {
   scroll-snap-type: none;
 }
 
-.board-column-edge-indicator-left {
+.board-column-scroll-frame::before {
   left: 0;
 }
 
-.board-column-edge-indicator-right {
+.board-column-scroll-frame::after {
   right: 0;
 }
 
-.board-column-scroll-frame.is-scrolling-left .board-column-edge-indicator-left,
-.board-column-scroll-frame.is-scrolling-right .board-column-edge-indicator-right {
+.board-column-scroll-frame.is-scrolling-left::before,
+.board-column-scroll-frame.is-scrolling-right::after {
   opacity: 1;
 }
 
-.board-column-scroll-frame.is-scrolling-left .board-column-edge-indicator-left {
+.board-column-scroll-frame.is-scrolling-left::before {
   background: linear-gradient(90deg, rgb(47 143 131 / 0.22) 0%, rgb(11 18 32 / 0.56) 44%, transparent 100%);
 }
 
-.board-column-scroll-frame.is-scrolling-right .board-column-edge-indicator-right {
+.board-column-scroll-frame.is-scrolling-right::after {
   background: linear-gradient(270deg, rgb(47 143 131 / 0.22) 0%, rgb(11 18 32 / 0.56) 44%, transparent 100%);
 }
 
