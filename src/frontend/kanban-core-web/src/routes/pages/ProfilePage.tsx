@@ -734,16 +734,16 @@ export function ProfilePage() {
               </div>
 
               <div className="modal-actions">
+                <button type="submit" disabled={isFormLocked}>
+                  {isSaving ? 'Saving...' : 'Save profile'}
+                </button>
                 <button
                   type="button"
-                  className="danger-button"
+                  className="cancel-button"
                   disabled={isSaving}
                   onClick={closeEditModal}
                 >
                   Cancel
-                </button>
-                <button type="submit" disabled={isFormLocked}>
-                  {isSaving ? 'Saving...' : 'Save profile'}
                 </button>
               </div>
             </form>
@@ -845,16 +845,16 @@ export function ProfilePage() {
               </div>
 
               <div className="modal-actions">
+                <button type="submit" disabled={isPasswordSaving}>
+                  {isPasswordSaving ? 'Updating...' : 'Update password'}
+                </button>
                 <button
                   type="button"
-                  className="danger-button"
+                  className="cancel-button"
                   disabled={isPasswordSaving}
                   onClick={closePasswordModal}
                 >
                   Cancel
-                </button>
-                <button type="submit" disabled={isPasswordSaving}>
-                  {isPasswordSaving ? 'Updating...' : 'Update password'}
                 </button>
               </div>
             </form>

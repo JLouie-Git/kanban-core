@@ -671,13 +671,13 @@
 
 .admin-row-actions .danger-button,
 .admin-user-overview + .form-actions .danger-button {
-  border-color: #d96c75;
-  background: #b84855;
+  border-color: var(--danger);
+  background: var(--danger);
 }
 
 .admin-row-actions .danger-button:hover,
 .admin-user-overview + .form-actions .danger-button:hover {
-  background: #983845;
+  background: var(--danger-hover);
 }
 
 .admin-user-overview {
@@ -968,26 +968,38 @@
 }
 
 .project-side-action-danger {
-  border-color: #d96c75;
-  color: #ffbec5;
+  border-color: var(--danger);
+  color: color-mix(in srgb, var(--danger) 68%, #ffffff);
 }
 
 .project-side-action-danger:hover {
-  border-color: #ff8a96;
+  border-color: var(--danger);
   color: var(--button-text);
-  background: #b84855;
+  background: var(--danger);
+}
+
+.project-side-action-warning {
+  border-color: var(--warning);
+  color: color-mix(in srgb, var(--warning) 72%, #ffffff);
+  background: var(--warning-soft);
+}
+
+.project-side-action-warning:hover {
+  border-color: var(--warning);
+  color: var(--warning-text);
+  background: var(--warning);
 }
 
 .project-side-action-success {
-  border-color: #42bf8f;
-  color: #62dfac;
-  background: rgb(66 191 143 / 0.1);
+  border-color: var(--success);
+  color: color-mix(in srgb, var(--success) 78%, #ffffff);
+  background: var(--success-soft);
 }
 
 .project-side-action-success:hover {
-  border-color: #62dfac;
+  border-color: var(--success);
   color: #ffffff;
-  background: rgb(66 191 143 / 0.22);
+  background: color-mix(in srgb, var(--success) 26%, transparent);
 }
 
 .project-side-action-icon {
@@ -1151,7 +1163,9 @@ h1 {
 .login-form button,
 .primary-action-button,
 .secondary-button,
+.cancel-button,
 .danger-button,
+.warning-button,
 .button-link {
   display: inline-flex;
   min-height: 44px;
@@ -1177,7 +1191,9 @@ h1 {
 .login-form button:hover,
 .primary-action-button:hover,
 .secondary-button:hover,
+.cancel-button:hover,
 .danger-button:hover,
+.warning-button:hover,
 .button-link:hover {
   background: var(--button-bg-hover);
 }
@@ -1421,38 +1437,67 @@ h1 {
 }
 
 .secondary-button-link,
-.secondary-button {
+.secondary-button,
+.cancel-button {
   border-color: var(--border-strong);
   color: var(--text);
   background: var(--panel-bg-soft);
 }
 
 .secondary-button-link:hover,
-.secondary-button:hover {
+.secondary-button:hover,
+.cancel-button:hover {
+  color: var(--heading);
+  background: var(--panel-bg);
+}
+
+.form-actions .cancel-button,
+.modal-actions .cancel-button,
+.login-form .cancel-button,
+.create-project-modal .cancel-button {
+  border-color: var(--border-strong);
+  color: var(--text);
+  background: var(--panel-bg-soft);
+}
+
+.form-actions .cancel-button:hover,
+.modal-actions .cancel-button:hover,
+.login-form .cancel-button:hover,
+.create-project-modal .cancel-button:hover {
   color: var(--heading);
   background: var(--panel-bg);
 }
 
 .danger-button,
 .login-form .danger-button {
-  border-color: #d96c75;
+  border-color: var(--danger);
   color: var(--button-text);
-  background: #b84855;
+  background: var(--danger);
 }
 
 .danger-button:hover,
 .login-form .danger-button:hover {
-  background: #983845;
+  background: var(--danger-hover);
+}
+
+.warning-button {
+  border-color: var(--warning);
+  color: var(--warning-text);
+  background: var(--warning);
+}
+
+.warning-button:hover {
+  background: var(--warning-hover);
 }
 
 .success-button {
-  border-color: #42bf8f;
+  border-color: var(--success);
   color: #ffffff;
-  background: #42bf8f;
+  background: var(--success);
 }
 
 .success-button:hover {
-  background: #35a97d;
+  background: var(--success-hover);
 }
 
 .projects-pagination-summary {
@@ -1718,15 +1763,15 @@ h1 {
   padding: 0;
   align-items: center;
   justify-content: center;
-  border: 1px solid #42bf8f;
+  border: 1px solid var(--success);
   border-radius: 8px;
-  color: #62dfac;
-  background: rgb(66 191 143 / 0.1);
+  color: color-mix(in srgb, var(--success) 78%, #ffffff);
+  background: var(--success-soft);
   cursor: pointer;
 }
 
 .member-action-icon-button:hover {
-  background: rgb(66 191 143 / 0.18);
+  background: color-mix(in srgb, var(--success) 20%, transparent);
 }
 
 .member-action-icon-button:disabled {
@@ -1735,13 +1780,23 @@ h1 {
 }
 
 .member-action-icon-danger {
-  border-color: #d96c75;
-  color: #ff9aa6;
-  background: transparent;
+  border-color: var(--danger);
+  color: color-mix(in srgb, var(--danger) 68%, #ffffff);
+  background: var(--danger-soft);
 }
 
 .member-action-icon-danger:hover {
-  background: rgb(217 108 117 / 0.12);
+  background: color-mix(in srgb, var(--danger) 18%, transparent);
+}
+
+.member-action-icon-warning {
+  border-color: var(--warning);
+  color: color-mix(in srgb, var(--warning) 72%, #ffffff);
+  background: var(--warning-soft);
+}
+
+.member-action-icon-warning:hover {
+  background: color-mix(in srgb, var(--warning) 20%, transparent);
 }
 
 .member-action-icon {
@@ -2047,16 +2102,16 @@ h1 {
   padding: 0 12px;
   align-items: center;
   justify-content: center;
-  border: 1px solid #42bf8f;
+  border: 1px solid var(--success);
   border-radius: 6px;
-  color: #62dfac;
-  background: rgb(66 191 143 / 0.1);
+  color: color-mix(in srgb, var(--success) 78%, #ffffff);
+  background: var(--success-soft);
   font-weight: 900;
   cursor: pointer;
 }
 
 .member-staged-reactivate-button:hover {
-  background: rgb(66 191 143 / 0.18);
+  background: color-mix(in srgb, var(--success) 20%, transparent);
 }
 
 .member-staged-reactivate-button:disabled {
@@ -2123,7 +2178,9 @@ h1 {
   background: #287a70;
 }
 
-.add-member-modal .modal-actions .secondary-button {
+.add-member-modal .modal-actions .primary-action-button,
+.add-member-modal .modal-actions .secondary-button,
+.add-member-modal .modal-actions .cancel-button {
   display: inline-flex;
   min-height: 42px;
   min-width: 84px;
@@ -2138,7 +2195,25 @@ h1 {
   cursor: pointer;
 }
 
-.add-member-modal .modal-actions .secondary-button:hover {
+.add-member-modal .modal-actions .primary-action-button {
+  border-color: var(--accent);
+  color: var(--button-text);
+  background: var(--button-bg);
+}
+
+.add-member-modal .modal-actions .primary-action-button:hover {
+  background: var(--button-bg-hover);
+}
+
+.add-member-modal .modal-actions .secondary-button,
+.add-member-modal .modal-actions .cancel-button {
+  border-color: var(--border-strong);
+  color: var(--text);
+  background: var(--panel-bg-soft);
+}
+
+.add-member-modal .modal-actions .secondary-button:hover,
+.add-member-modal .modal-actions .cancel-button:hover {
   color: var(--heading);
   background: var(--panel-bg);
 }
@@ -2579,8 +2654,8 @@ h1 {
 
 .board-drawer-action-rail .board-rail-cancel-action,
 .board-drawer-action-rail .board-rail-cancel-action:hover {
-  border-color: rgb(229 111 131 / 0.58);
-  color: #e56f83;
+  border-color: var(--border-strong);
+  color: var(--text);
 }
 
 .board-drawer-form {
@@ -3817,6 +3892,7 @@ h1 {
 }
 
 .danger-button:disabled,
+.warning-button:disabled,
 .primary-action-button:disabled {
   cursor: wait;
   opacity: 0.72;
@@ -3945,25 +4021,47 @@ h1 {
   background: var(--button-bg-hover);
 }
 
-.profile-conflict-modal .secondary-button {
+.profile-conflict-modal .secondary-button,
+.profile-conflict-modal .cancel-button {
   border-color: var(--border-strong);
   color: var(--text);
   background: var(--panel-bg-soft);
 }
 
-.profile-conflict-modal .secondary-button:hover {
+.profile-conflict-modal .secondary-button:hover,
+.profile-conflict-modal .cancel-button:hover {
   color: var(--heading);
   background: var(--panel-bg);
 }
 
+.profile-conflict-modal .danger-button {
+  border-color: var(--danger);
+  color: var(--button-text);
+  background: var(--danger);
+}
+
+.profile-conflict-modal .danger-button:hover {
+  background: var(--danger-hover);
+}
+
+.profile-conflict-modal .warning-button {
+  border-color: var(--warning);
+  color: var(--warning-text);
+  background: var(--warning);
+}
+
+.profile-conflict-modal .warning-button:hover {
+  background: var(--warning-hover);
+}
+
 .profile-conflict-modal .success-button {
-  border-color: #42bf8f;
+  border-color: var(--success);
   color: #ffffff;
-  background: #42bf8f;
+  background: var(--success);
 }
 
 .profile-conflict-modal .success-button:hover {
-  background: #35a97d;
+  background: var(--success-hover);
 }
 
 .profile-conflict-modal button:disabled {

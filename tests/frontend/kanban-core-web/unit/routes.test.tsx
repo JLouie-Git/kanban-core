@@ -2822,7 +2822,7 @@ describe('KanbanCore routing', () => {
     fireEvent.change(within(dialog).getByLabelText(/column name/i), {
       target: { value: 'Ready' },
     })
-    fireEvent.click(within(dialog).getByRole('button', { name: /^create column$/i }))
+    fireEvent.click(within(dialog).getByRole('button', { name: /^create$/i }))
 
     expect(await screen.findByText(/column created/i)).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: /^ready$/i })).toBeInTheDocument()
@@ -2862,7 +2862,7 @@ describe('KanbanCore routing', () => {
     fireEvent.change(within(dialog).getByLabelText(/column name/i), {
       target: { value: 'Todo' },
     })
-    fireEvent.click(within(dialog).getByRole('button', { name: /^create column$/i }))
+    fireEvent.click(within(dialog).getByRole('button', { name: /^create$/i }))
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(/column name already exists/i)
     expect(screen.getByRole('dialog', { name: /create column/i })).toBeInTheDocument()
@@ -2943,7 +2943,7 @@ describe('KanbanCore routing', () => {
     fireEvent.change(within(dialog).getByLabelText(/column name/i), {
       target: { value: 'Ready' },
     })
-    fireEvent.click(within(dialog).getByRole('button', { name: /^edit column$/i }))
+    fireEvent.click(within(dialog).getByRole('button', { name: /^update$/i }))
 
     expect(await screen.findByText(/column updated/i)).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: /^ready$/i })).toBeInTheDocument()
@@ -3113,7 +3113,7 @@ describe('KanbanCore routing', () => {
     fireEvent.click(await screen.findByRole('button', { name: /^create board$/i }))
     const dialog = screen.getByRole('dialog', { name: /create board/i })
 
-    expect(within(dialog).getByRole('button', { name: /^cancel$/i })).toHaveClass('danger-button')
+    expect(within(dialog).getByRole('button', { name: /^cancel$/i })).toHaveClass('cancel-button')
 
     fireEvent.change(within(dialog).getByLabelText(/board name/i), {
       target: { value: 'Release Board' },
@@ -5867,14 +5867,14 @@ describe('KanbanCore routing', () => {
     const cancelButton = within(confirmation).getByRole('button', { name: /^cancel$/i })
     const confirmButton = within(confirmation).getByRole('button', { name: /^reactivate$/i })
     await waitFor(() => {
-      expect(cancelButton).toHaveFocus()
+      expect(confirmButton).toHaveFocus()
     })
 
-    fireEvent.keyDown(cancelButton, { key: 'Tab', shiftKey: true })
-    expect(confirmButton).toHaveFocus()
-
-    fireEvent.keyDown(confirmButton, { key: 'Tab' })
+    fireEvent.keyDown(confirmButton, { key: 'Tab', shiftKey: true })
     expect(cancelButton).toHaveFocus()
+
+    fireEvent.keyDown(cancelButton, { key: 'Tab' })
+    expect(confirmButton).toHaveFocus()
 
     fireEvent.keyDown(cancelButton, { key: 'Escape' })
     expect(screen.queryByRole('alertdialog', { name: /reactivate member/i })).not.toBeInTheDocument()
@@ -8250,7 +8250,7 @@ describe('KanbanCore routing', () => {
     expect(within(editDialog).getByLabelText(/username/i)).toHaveValue('kanban-user')
     expect(within(editDialog).getByLabelText(/phone number/i)).toHaveValue('+15551234567')
     expect(within(editDialog).getByRole('button', { name: /^cancel$/i }))
-      .toHaveClass('danger-button')
+      .toHaveClass('cancel-button')
     expect(fetcher).toHaveBeenCalledTimes(2)
   })
 
@@ -8864,7 +8864,7 @@ describe('KanbanCore routing', () => {
     expect(screen.getByRole('dialog', { name: /^change password$/i }))
       .toBeInTheDocument()
     expect(screen.getByRole('button', { name: /^cancel$/i }))
-      .toHaveClass('danger-button')
+      .toHaveClass('cancel-button')
     expect(screen.queryByText(/manage the credentials/i)).not.toBeInTheDocument()
   })
 

@@ -746,7 +746,7 @@ function BoardFormModal({
             </button>
             <button
               type="button"
-              className="danger-button"
+              className="cancel-button"
               disabled={isSubmitting}
               onClick={onClose}
             >
@@ -1508,7 +1508,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
                       className={[
                         'project-side-action',
                         'board-card-status-action',
-                        board.isActive ? 'project-side-action-danger' : 'project-side-action-success',
+                        board.isActive ? 'project-side-action-warning' : 'project-side-action-success',
                       ].filter(Boolean).join(' ')}
                       disabled={loadingBoardId === board.id || isUpdatingBoardLifecycle}
                       aria-label={board.isActive ? 'Deactivate board' : 'Reactivate board'}
@@ -1679,7 +1679,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
                           </button>
                           <button
                             type="button"
-                            className="project-side-action project-side-action-danger"
+                            className="project-side-action project-side-action-warning"
                             aria-label="Deactivate board"
                             title="Deactivate board"
                             disabled={isBoardDetailsRefreshRequired || isRefreshingBoardDetails || isUpdatingBoardLifecycle}
@@ -1947,7 +1947,17 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
             <div className="modal-actions">
               <button
                 type="button"
-                className="secondary-button"
+                className={boardLifecycleAction === 'deactivate' ? 'warning-button' : 'success-button'}
+                disabled={isUpdatingBoardLifecycle}
+                onClick={() => void handleBoardLifecycleConfirm()}
+              >
+                {isUpdatingBoardLifecycle
+                  ? `${getBoardLifecycleActionLabel(boardLifecycleAction)}...`
+                  : getBoardLifecycleActionLabel(boardLifecycleAction)}
+              </button>
+              <button
+                type="button"
+                className="cancel-button"
                 disabled={isUpdatingBoardLifecycle}
                 onClick={() => {
                   setBoardLifecycleAction(null)
@@ -1956,16 +1966,6 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
                 }}
               >
                 Cancel
-              </button>
-              <button
-                type="button"
-                className={boardLifecycleAction === 'deactivate' ? 'danger-button' : undefined}
-                disabled={isUpdatingBoardLifecycle}
-                onClick={() => void handleBoardLifecycleConfirm()}
-              >
-                {isUpdatingBoardLifecycle
-                  ? `${getBoardLifecycleActionLabel(boardLifecycleAction)}...`
-                  : getBoardLifecycleActionLabel(boardLifecycleAction)}
               </button>
             </div>
           </div>
@@ -2349,7 +2349,7 @@ export function ProjectDetailsPage() {
       actions.push(
         <Link
           key="edit-project"
-          className="project-side-action"
+          className="project-side-action project-side-action-success"
           to={`/projects/${projectId}/edit`}
           aria-label="Edit project"
           title="Edit project"
@@ -2361,7 +2361,7 @@ export function ProjectDetailsPage() {
         <button
           key="deactivate-project"
           type="button"
-          className="project-side-action project-side-action-danger"
+          className="project-side-action project-side-action-warning"
           aria-label="Deactivate project"
           title="Deactivate project"
           onClick={() => {
@@ -2375,7 +2375,7 @@ export function ProjectDetailsPage() {
         <button
           key="create-project-board"
           type="button"
-          className="project-side-action"
+          className="project-side-action project-side-action-success"
           aria-label="Create board"
           title="Create board"
           onClick={() => {
@@ -2713,18 +2713,6 @@ export function ProjectDetailsPage() {
               </p>
             ) : null}
             <div className="modal-actions">
-              <button
-                type="button"
-                className="secondary-button"
-                disabled={isUpdatingLifecycle}
-                onClick={() => {
-                  setLifecycleAction(null)
-                  setLifecycleError('')
-                  setLifecycleConflictMessage('')
-                }}
-              >
-                Cancel
-              </button>
               {lifecycleConflictMessage ? (
                 <button
                   type="button"
@@ -2736,7 +2724,7 @@ export function ProjectDetailsPage() {
               ) : (
                 <button
                   type="button"
-                  className={lifecycleAction === 'deactivate' ? 'danger-button' : undefined}
+                  className={lifecycleAction === 'deactivate' ? 'warning-button' : 'success-button'}
                   disabled={isUpdatingLifecycle}
                   onClick={() => void handleLifecycleConfirm()}
                 >
@@ -2747,6 +2735,18 @@ export function ProjectDetailsPage() {
                       : 'Reactivate'}
                 </button>
               )}
+              <button
+                type="button"
+                className="cancel-button"
+                disabled={isUpdatingLifecycle}
+                onClick={() => {
+                  setLifecycleAction(null)
+                  setLifecycleError('')
+                  setLifecycleConflictMessage('')
+                }}
+              >
+                Cancel
+              </button>
             </div>
           </div>
         </div>
@@ -2883,7 +2883,7 @@ export function ProjectDetailsPage() {
             <div className="modal-actions add-member-modal-actions">
               <button
                 type="button"
-                className="secondary-button"
+                className="cancel-button"
                 disabled={isTransferringOwnership}
                 onClick={closeOwnershipTransferModal}
               >
@@ -2918,7 +2918,14 @@ export function ProjectDetailsPage() {
             <div className="modal-actions">
               <button
                 type="button"
-                className="secondary-button"
+                disabled={isTransferringOwnership}
+                onClick={() => void handleOwnershipTransferConfirm(pendingOwner.id)}
+              >
+                {isTransferringOwnership ? 'Transferring...' : 'Transfer'}
+              </button>
+              <button
+                type="button"
+                className="cancel-button"
                 disabled={isTransferringOwnership}
                 onClick={() => {
                   setPendingOwner(null)
@@ -2926,13 +2933,6 @@ export function ProjectDetailsPage() {
                 }}
               >
                 Cancel
-              </button>
-              <button
-                type="button"
-                disabled={isTransferringOwnership}
-                onClick={() => void handleOwnershipTransferConfirm(pendingOwner.id)}
-              >
-                {isTransferringOwnership ? 'Transferring...' : 'Transfer'}
               </button>
             </div>
           </div>

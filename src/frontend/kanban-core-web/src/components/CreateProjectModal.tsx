@@ -251,7 +251,7 @@ export function CreateProjectModal({ onClose }: CreateProjectModalProps) {
             </button>
             <button
               type="button"
-              className="danger-button"
+              className="cancel-button"
               disabled={isSubmitting}
               onClick={handleCloseRequested}
             >

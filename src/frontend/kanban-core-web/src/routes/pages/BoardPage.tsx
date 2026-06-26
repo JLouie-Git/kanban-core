@@ -249,6 +249,7 @@ function ColumnFormModal({
   const [nameError, setNameError] = useState('')
   const [formError, setFormError] = useState('')
   const title = column ? 'Edit column' : 'Create column'
+  const submitLabel = column ? 'Update' : 'Create'
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -317,9 +318,9 @@ function ColumnFormModal({
 
           <div className="form-actions">
             <button type="submit" disabled={isSaving}>
-              {isSaving ? 'Saving...' : title}
+              {isSaving ? 'Saving...' : submitLabel}
             </button>
-            <button type="button" className="danger-button" disabled={isSaving} onClick={onClose}>
+            <button type="button" className="cancel-button" disabled={isSaving} onClick={onClose}>
               Cancel
             </button>
           </div>
@@ -963,7 +964,7 @@ export function BoardPage() {
               <button type="button" className="danger-button" disabled={isDeletingColumn} onClick={() => void handleDeleteColumnConfirm()}>
                 {isDeletingColumn ? 'Deleting...' : 'Delete'}
               </button>
-              <button type="button" disabled={isDeletingColumn} onClick={() => setDeletingColumn(null)}>
+              <button type="button" className="cancel-button" disabled={isDeletingColumn} onClick={() => setDeletingColumn(null)}>
                 Cancel
               </button>
             </div>
