@@ -67,6 +67,35 @@ function toReadableColumnMutationError(error: unknown, fallback: string) {
   return 'Unable to reach KanbanCore. Please try again.'
 }
 
+type ColumnMutationRecovery = 'workspace' | 'columns' | 'none'
+
+function getColumnMutationRecovery(error: unknown): ColumnMutationRecovery {
+  if (!(error instanceof ApiError)) {
+    return 'none'
+  }
+
+  const message = error.message.trim().replace(/\.$/, '').toLowerCase()
+
+  if (
+    message === 'project is inactive'
+    || message === 'board is inactive'
+    || message === 'board not found'
+  ) {
+    return 'workspace'
+  }
+
+  if (
+    message === 'column not found'
+    || message === 'column contains tasks'
+    || message === 'column was modified by another user'
+    || message === 'column order was modified by another user'
+  ) {
+    return 'columns'
+  }
+
+  return 'none'
+}
+
 function getColumnNameError(name: string) {
   const trimmedName = name.trim()
 
@@ -365,6 +394,7 @@ export function BoardPage() {
   const [columnFormMode, setColumnFormMode] = useState<'create' | 'edit' | null>(null)
   const [editingColumn, setEditingColumn] = useState<BoardColumnWithTasks | null>(null)
   const [deletingColumn, setDeletingColumn] = useState<BoardColumnWithTasks | null>(null)
+  const [deleteColumnError, setDeleteColumnError] = useState('')
   const [columnActionError, setColumnActionError] = useState('')
   const [columnActionMessage, setColumnActionMessage] = useState('')
   const [isSavingColumn, setIsSavingColumn] = useState(false)
@@ -433,6 +463,23 @@ export function BoardPage() {
     return true
   }, [boardId, workspaceRouteKey])
 
+  const recoverFromColumnMutationError = useCallback(async (error: unknown, preserveScrollLeft?: number) => {
+    const recovery = getColumnMutationRecovery(error)
+
+    if (recovery === 'workspace') {
+      await reload()
+      return
+    }
+
+    if (recovery === 'columns') {
+      try {
+        await reloadColumns(preserveScrollLeft)
+      } catch {
+        await reload()
+      }
+    }
+  }, [reload, reloadColumns])
+
   function openCreateColumnModal() {
     if (!canManageColumns) {
       setColumnActionError('Columns cannot be modified for this board.')
@@ -490,6 +537,18 @@ export function BoardPage() {
       setEditingColumn(null)
       setColumnActionError('')
       await reloadColumns()
+    } catch (error) {
+      const errorMessage = toReadableColumnMutationError(error, `Unable to ${columnFormMode === 'create' ? 'create' : 'update'} column. Please try again.`)
+      await recoverFromColumnMutationError(error)
+
+      if (getColumnMutationRecovery(error) === 'workspace') {
+        setColumnFormMode(null)
+        setEditingColumn(null)
+        setColumnActionError(errorMessage)
+        return
+      }
+
+      throw error
     } finally {
       setIsSavingColumn(false)
     }
@@ -509,6 +568,7 @@ export function BoardPage() {
 
     setColumnActionError('')
     setColumnActionMessage('')
+    setDeleteColumnError('')
     setDeletingColumn(column)
   }
 
@@ -519,17 +579,39 @@ export function BoardPage() {
 
     setIsDeletingColumn(true)
     setColumnActionError('')
+    setDeleteColumnError('')
 
     try {
       await deleteBoardColumn(boardId, deletingColumn.id, deletingColumn.version)
       setDeletingColumn(null)
+      setDeleteColumnError('')
       setColumnActionMessage('Column deleted.')
       await reloadColumns()
     } catch (error) {
-      setColumnActionError(toReadableColumnMutationError(error, 'Unable to delete column. Please try again.'))
+      const errorMessage = toReadableColumnMutationError(error, 'Unable to delete column. Please try again.')
+      const recovery = getColumnMutationRecovery(error)
+      await recoverFromColumnMutationError(error)
+
+      if (recovery === 'workspace') {
+        setDeletingColumn(null)
+        setDeleteColumnError('')
+        setColumnActionError(errorMessage)
+        return
+      }
+
+      setDeleteColumnError(errorMessage)
     } finally {
       setIsDeletingColumn(false)
     }
+  }
+
+  function closeDeleteColumnConfirmation() {
+    if (isDeletingColumn) {
+      return
+    }
+
+    setDeletingColumn(null)
+    setDeleteColumnError('')
   }
 
   function handleColumnDragStart(event: DragEvent<HTMLElement>, column: BoardColumnWithTasks) {
@@ -597,6 +679,7 @@ export function BoardPage() {
       await reloadColumns(preservedScrollLeft)
     } catch (error) {
       setColumnActionError(toReadableColumnMutationError(error, 'Unable to reorder column. Please try again.'))
+      await recoverFromColumnMutationError(error, preservedScrollLeft)
     } finally {
       setReorderingColumnId(null)
       handleColumnDragEnd()
@@ -960,11 +1043,16 @@ export function BoardPage() {
             <p>
               Delete <strong>{deletingColumn.name}</strong>? This is only allowed when the column contains no tasks.
             </p>
+            {deleteColumnError ? (
+              <p className="form-error" role="alert">
+                {deleteColumnError}
+              </p>
+            ) : null}
             <div className="form-actions">
               <button type="button" className="danger-button" disabled={isDeletingColumn} onClick={() => void handleDeleteColumnConfirm()}>
                 {isDeletingColumn ? 'Deleting...' : 'Delete'}
               </button>
-              <button type="button" className="cancel-button" disabled={isDeletingColumn} onClick={() => setDeletingColumn(null)}>
+              <button type="button" className="cancel-button" disabled={isDeletingColumn} onClick={closeDeleteColumnConfirmation}>
                 Cancel
               </button>
             </div>
