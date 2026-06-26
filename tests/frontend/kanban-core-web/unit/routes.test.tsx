@@ -2838,6 +2838,63 @@ describe('KanbanCore routing', () => {
     expect(fetcher.mock.calls.filter(([url]) => String(url).includes('/statuses'))).toHaveLength(1)
   })
 
+  it('/projects/:projectId/boards/:boardId surfaces a create refresh failure without showing stale success', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
+      .mockResolvedValueOnce(boardColumnsResponse([]))
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(jsonResponse({
+        id: 'column-ready',
+        boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+        name: 'Ready',
+        order: 1,
+        version: 1,
+      }))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Columns could not be loaded.' },
+        { status: 500, statusText: 'Internal Server Error' },
+      ))
+      .mockResolvedValueOnce(boardColumnsResponse([
+        {
+          id: 'column-ready',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: 'Ready',
+          order: 1,
+          version: 1,
+        },
+      ]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    fireEvent.click((await screen.findAllByRole('button', { name: /add column/i }))[0])
+    const dialog = screen.getByRole('dialog', { name: /create column/i })
+    fireEvent.change(within(dialog).getByLabelText(/column name/i), {
+      target: { value: 'Ready' },
+    })
+    fireEvent.click(within(dialog).getByRole('button', { name: /^create$/i }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/column created/i)
+    expect(screen.getByRole('alert')).toHaveTextContent(/refresh columns/i)
+    expect(screen.queryByText(/^column created\.$/i)).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: /^ready$/i })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /^refresh columns$/i }))
+
+    expect(await screen.findByRole('heading', { name: /^ready$/i })).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(fetcher.mock.calls.filter(([url]) => String(url).includes('/workspace-summary'))).toHaveLength(1)
+    expect(fetcher.mock.calls.filter(([url]) => String(url).includes('/statuses'))).toHaveLength(1)
+  })
+
   it('/projects/:projectId/boards/:boardId shows column validation errors when creation fails', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(

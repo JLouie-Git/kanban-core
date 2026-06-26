@@ -397,6 +397,8 @@ export function BoardPage() {
   const [deleteColumnError, setDeleteColumnError] = useState('')
   const [columnActionError, setColumnActionError] = useState('')
   const [columnActionMessage, setColumnActionMessage] = useState('')
+  const [isColumnRefreshRequired, setIsColumnRefreshRequired] = useState(false)
+  const [isRefreshingColumns, setIsRefreshingColumns] = useState(false)
   const [isSavingColumn, setIsSavingColumn] = useState(false)
   const [isDeletingColumn, setIsDeletingColumn] = useState(false)
   const [draggingColumnId, setDraggingColumnId] = useState<string | null>(null)
@@ -490,6 +492,7 @@ export function BoardPage() {
 
     setColumnActionError('')
     setColumnActionMessage('')
+    setIsColumnRefreshRequired(false)
     setEditingColumn(null)
     setColumnFormMode('create')
   }
@@ -502,6 +505,7 @@ export function BoardPage() {
 
     setColumnActionError('')
     setColumnActionMessage('')
+    setIsColumnRefreshRequired(false)
     setEditingColumn(column)
     setColumnFormMode('edit')
   }
@@ -524,21 +528,33 @@ export function BoardPage() {
     setIsSavingColumn(true)
 
     try {
+      const successMessage = columnFormMode === 'create' ? 'Column created.' : 'Column updated.'
+
       if (columnFormMode === 'create') {
         await createBoardColumn(boardId, { name })
-        setColumnActionMessage('Column created.')
       } else if (editingColumn) {
         await updateBoardColumn(boardId, editingColumn.id, {
           name,
           version: editingColumn.version,
         })
-        setColumnActionMessage('Column updated.')
+      }
+
+      try {
+        await reloadColumns()
+      } catch {
+        setColumnActionMessage('')
+        setColumnActionError(`${successMessage} Refresh columns to see the latest board state.`)
+        setIsColumnRefreshRequired(true)
+        setColumnFormMode(null)
+        setEditingColumn(null)
+        return
       }
 
       setColumnFormMode(null)
       setEditingColumn(null)
       setColumnActionError('')
-      await reloadColumns()
+      setIsColumnRefreshRequired(false)
+      setColumnActionMessage(successMessage)
     } catch (error) {
       const errorMessage = toReadableColumnMutationError(error, `Unable to ${columnFormMode === 'create' ? 'create' : 'update'} column. Please try again.`)
       await recoverFromColumnMutationError(error)
@@ -565,11 +581,13 @@ export function BoardPage() {
     if (column.tasks.length > 0) {
       setColumnActionMessage('')
       setColumnActionError('Column contains tasks.')
+      setIsColumnRefreshRequired(false)
       return
     }
 
     setColumnActionError('')
     setColumnActionMessage('')
+    setIsColumnRefreshRequired(false)
     setDeleteColumnError('')
     setDeletingColumn(column)
   }
@@ -588,6 +606,7 @@ export function BoardPage() {
       setDeletingColumn(null)
       setDeleteColumnError('')
       setColumnActionMessage('Column deleted.')
+      setIsColumnRefreshRequired(false)
       await reloadColumns()
     } catch (error) {
       const errorMessage = toReadableColumnMutationError(error, 'Unable to delete column. Please try again.')
@@ -604,6 +623,25 @@ export function BoardPage() {
       setDeleteColumnError(errorMessage)
     } finally {
       setIsDeletingColumn(false)
+    }
+  }
+
+  async function handleRefreshColumnsRequest() {
+    if (isRefreshingColumns) {
+      return
+    }
+
+    setIsRefreshingColumns(true)
+
+    try {
+      await reloadColumns()
+      setColumnActionError('')
+      setIsColumnRefreshRequired(false)
+    } catch {
+      setColumnActionError('Unable to refresh columns. Please try again.')
+      setIsColumnRefreshRequired(true)
+    } finally {
+      setIsRefreshingColumns(false)
     }
   }
 
@@ -629,6 +667,7 @@ export function BoardPage() {
     setDragOverColumnId(null)
     setColumnActionError('')
     setColumnActionMessage('')
+    setIsColumnRefreshRequired(false)
   }
 
   function handleColumnDragOver(event: DragEvent<HTMLElement>, column: BoardColumnWithTasks) {
@@ -691,6 +730,7 @@ export function BoardPage() {
   function showUnavailableBoardAction(actionName: string) {
     setColumnActionMessage('')
     setColumnActionError(`${actionName} management is not available yet.`)
+    setIsColumnRefreshRequired(false)
   }
 
   const stopColumnEdgeScroll = useCallback(() => {
@@ -895,9 +935,14 @@ export function BoardPage() {
       ) : null}
 
       {columnActionError ? (
-        <p className="form-error board-column-error" role="alert">
+        <div className="form-error board-column-error" role="alert">
           {columnActionError}
-        </p>
+          {isColumnRefreshRequired ? (
+            <button type="button" className="secondary-button" disabled={isRefreshingColumns} onClick={() => void handleRefreshColumnsRequest()}>
+              {isRefreshingColumns ? 'Refreshing...' : 'Refresh columns'}
+            </button>
+          ) : null}
+        </div>
       ) : null}
 
       {isLoading && !workspace ? (
