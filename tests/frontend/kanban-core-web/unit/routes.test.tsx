@@ -2781,11 +2781,7 @@ describe('KanbanCore routing', () => {
 
     expect(await screen.findByRole('heading', { name: /no columns yet/i })).toBeInTheDocument()
     expect(screen.getByText(/task lanes/i)).toBeInTheDocument()
-    const preview = screen.getByRole('region', { name: /board layout preview/i })
-    expect(within(preview).getByRole('heading', { name: /^todo$/i })).toBeInTheDocument()
-    expect(within(preview).getByRole('heading', { name: /^in progress$/i })).toBeInTheDocument()
-    expect(within(preview).getByRole('heading', { name: /^done$/i })).toBeInTheDocument()
-    expect(within(preview).getAllByRole('article', { name: /placeholder/i }).length).toBeGreaterThan(0)
+    expect(screen.queryByRole('region', { name: /board layout preview/i })).not.toBeInTheDocument()
   })
 
   it('/projects/:projectId/boards/:boardId lets owners create a column and refreshes columns only', async () => {

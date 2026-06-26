@@ -16,7 +16,6 @@ import { EmptyState, ErrorState, LoadingState } from '../../components/StateComp
 import { ApiError } from '../../lib/api'
 import { getApiValidationMessages, useRequestQuery } from '../../lib/requestState'
 
-const BOARD_COLUMN_PLACEHOLDERS = ['Todo', 'In Progress', 'Done'] as const
 const COLUMN_NAME_MAX_LENGTH = 25
 const COLUMN_EDGE_SCROLL_ZONE_PX = 80
 const COLUMN_EDGE_SCROLL_MAX_SPEED = 4
@@ -360,25 +359,6 @@ function BoardTaskPlaceholder({ label }: { label: string }) {
   )
 }
 
-function BoardColumnPreview() {
-  return (
-    <section className="board-column-board board-column-preview" aria-label="Board layout preview">
-      {BOARD_COLUMN_PLACEHOLDERS.map((columnName, index) => (
-        <section className="board-column-lane" key={columnName} aria-labelledby={`board-preview-column-${index}`}>
-          <header className="board-column-header">
-            <h2 id={`board-preview-column-${index}`}>{columnName}</h2>
-            <span>0 tasks</span>
-          </header>
-          <div className="board-task-list" aria-label={`${columnName} preview tasks`}>
-            <BoardTaskPlaceholder label="Task placeholder" />
-            <BoardTaskPlaceholder label="Plan item placeholder" />
-          </div>
-        </section>
-      ))}
-    </section>
-  )
-}
-
 export function BoardPage() {
   const { projectId, boardId } = useParams()
   const [columnFormMode, setColumnFormMode] = useState<'create' | 'edit' | null>(null)
@@ -430,7 +410,7 @@ export function BoardPage() {
   const columns = sortByOrder(workspaceColumns.routeKey === workspaceRouteKey ? workspaceColumns.columns : [])
   const canManageColumns = Boolean(board?.isOwner && board.isProjectActive && board.isActive)
 
-  const reloadColumns = useCallback(async () => {
+  const reloadColumns = useCallback(async (preserveScrollLeft?: number) => {
     if (!boardId) {
       return false
     }
@@ -440,6 +420,15 @@ export function BoardPage() {
       routeKey: workspaceRouteKey,
       columns: nextColumns,
     })
+
+    if (preserveScrollLeft !== undefined) {
+      window.requestAnimationFrame(() => {
+        if (columnBoardRef.current) {
+          columnBoardRef.current.scrollLeft = preserveScrollLeft
+        }
+      })
+    }
+
     return true
   }, [boardId, workspaceRouteKey])
 
@@ -548,6 +537,7 @@ export function BoardPage() {
       return
     }
 
+    stopColumnEdgeScroll()
     event.dataTransfer.effectAllowed = 'move'
     event.dataTransfer.setData('text/plain', column.id)
     setDraggingColumnId(column.id)
@@ -567,6 +557,7 @@ export function BoardPage() {
   }
 
   function handleColumnDragEnd() {
+    stopColumnEdgeScroll()
     setDraggingColumnId(null)
     setDragOverColumnId(null)
   }
@@ -577,6 +568,7 @@ export function BoardPage() {
     }
 
     event.preventDefault()
+    stopColumnEdgeScroll()
 
     const draggedColumnId = draggingColumnId ?? event.dataTransfer.getData('text/plain')
     if (!draggedColumnId || draggedColumnId === targetColumn.id) {
@@ -593,6 +585,7 @@ export function BoardPage() {
     setReorderingColumnId(draggedColumn.id)
     setColumnActionError('')
     setColumnActionMessage('')
+    const preservedScrollLeft = columnBoardRef.current?.scrollLeft ?? 0
 
     try {
       await reorderBoardColumn(boardId, draggedColumn.id, {
@@ -600,7 +593,7 @@ export function BoardPage() {
         version: draggedColumn.version,
       })
       setColumnActionMessage('Column order updated.')
-      await reloadColumns()
+      await reloadColumns(preservedScrollLeft)
     } catch (error) {
       setColumnActionError(toReadableColumnMutationError(error, 'Unable to reorder column. Please try again.'))
     } finally {
@@ -847,7 +840,6 @@ export function BoardPage() {
               </button>
             ) : undefined}
           />
-          <BoardColumnPreview />
         </section>
       ) : null}
 
