@@ -3285,6 +3285,89 @@ describe('KanbanCore routing', () => {
     expect(fetcher.mock.calls.filter(([url]) => String(url).includes('/workspace-summary'))).toHaveLength(2)
   })
 
+  it('/projects/:projectId/boards/:boardId shows a read-only workspace when an owner refreshes an inactive project conflict', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Project is inactive.' },
+        { status: 409, statusText: 'Conflict' },
+      ))
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true, isProjectActive: false }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    const board = await screen.findByRole('region', { name: /board columns/i })
+    const todoColumn = within(board).getByRole('heading', { name: /^todo$/i }).closest('section')
+    expect(todoColumn).not.toBeNull()
+    fireEvent.click(within(todoColumn as HTMLElement).getByRole('button', { name: /^delete$/i }))
+    const confirmation = screen.getByRole('alertdialog', { name: /delete column/i })
+    fireEvent.click(within(confirmation).getByRole('button', { name: /^delete$/i }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/project is inactive/i)
+    expect(screen.queryByRole('alertdialog', { name: /delete column/i })).not.toBeInTheDocument()
+    expect(screen.getByRole('region', { name: /board columns/i })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /^todo$/i })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /add column/i })).not.toBeInTheDocument()
+    expect(within(screen.getByRole('region', { name: /board columns/i })).queryByRole('button', { name: /^delete$/i }))
+      .not.toBeInTheDocument()
+    expect(fetcher.mock.calls.filter(([url]) => String(url).includes('/workspace-summary'))).toHaveLength(2)
+    expect(fetcher.mock.calls.filter(([url]) => String(url).includes('/statuses'))).toHaveLength(1)
+  })
+
+  it('/projects/:projectId/boards/:boardId shows workspace unavailable when a member refreshes an inactive project conflict', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Project is inactive.' },
+        { status: 409, statusText: 'Conflict' },
+      ))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Project is inactive.' },
+        { status: 409, statusText: 'Conflict' },
+      ))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    const board = await screen.findByRole('region', { name: /board columns/i })
+    const todoColumn = within(board).getByRole('heading', { name: /^todo$/i }).closest('section')
+    expect(todoColumn).not.toBeNull()
+    fireEvent.click(within(todoColumn as HTMLElement).getByRole('button', { name: /^delete$/i }))
+    const confirmation = screen.getByRole('alertdialog', { name: /delete column/i })
+    fireEvent.click(within(confirmation).getByRole('button', { name: /^delete$/i }))
+
+    expect(await screen.findByText(/board unavailable/i)).toBeInTheDocument()
+    expect(screen.getByText(/project is inactive/i)).toBeInTheDocument()
+    expect(screen.queryByRole('alertdialog', { name: /delete column/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: /board columns/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /add column/i })).not.toBeInTheDocument()
+    expect(fetcher.mock.calls.filter(([url]) => String(url).includes('/workspace-summary'))).toHaveLength(2)
+    expect(fetcher.mock.calls.filter(([url]) => String(url).includes('/statuses'))).toHaveLength(1)
+  })
+
   it('/projects/:projectId/boards/:boardId hides column management for read-only boards', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(

@@ -5,6 +5,7 @@ import {
   deleteBoardColumn,
   getBoardColumnsWithTasks,
   getBoardWorkspace,
+  getBoardWorkspaceSummary,
   reorderBoardColumn,
   updateBoardColumn,
   type BoardColumnWithTasks,
@@ -434,6 +435,8 @@ export function BoardPage() {
     error,
     isLoading,
     reload,
+    setData: setWorkspace,
+    setError: setWorkspaceError,
   } = useRequestQuery<BoardWorkspace>({
     clearDataOnLoad: true,
     enabled: Boolean(projectId && boardId),
@@ -444,6 +447,37 @@ export function BoardPage() {
   const board = workspace?.board
   const columns = sortByOrder(workspaceColumns.routeKey === workspaceRouteKey ? workspaceColumns.columns : [])
   const canManageColumns = Boolean(board?.isOwner && board.isProjectActive && board.isActive)
+
+  const reloadWorkspaceSummary = useCallback(async () => {
+    if (!projectId || !boardId) {
+      setWorkspace(null)
+      setWorkspaceColumns({
+        routeKey: workspaceRouteKey,
+        columns: [],
+      })
+      setWorkspaceError('Board route parameters are missing.')
+      return false
+    }
+
+    try {
+      const nextBoard = await getBoardWorkspaceSummary(projectId, boardId)
+      setWorkspace(currentWorkspace => ({
+        board: nextBoard,
+        columns: currentWorkspace?.columns ?? [],
+        statuses: currentWorkspace?.statuses ?? [],
+      }))
+      setWorkspaceError('')
+      return true
+    } catch (refreshError) {
+      setWorkspace(null)
+      setWorkspaceColumns({
+        routeKey: workspaceRouteKey,
+        columns: [],
+      })
+      setWorkspaceError(toReadableBoardWorkspaceError(refreshError))
+      return false
+    }
+  }, [boardId, projectId, setWorkspace, setWorkspaceError, workspaceRouteKey])
 
   const reloadColumns = useCallback(async (preserveScrollLeft?: number) => {
     if (!boardId) {
@@ -471,18 +505,20 @@ export function BoardPage() {
     const recovery = getColumnMutationRecovery(error)
 
     if (recovery === 'workspace') {
-      await reload()
-      return
+      return reloadWorkspaceSummary()
     }
 
     if (recovery === 'columns') {
       try {
         await reloadColumns(preserveScrollLeft)
+        return true
       } catch {
-        await reload()
+        return reloadWorkspaceSummary()
       }
     }
-  }, [reload, reloadColumns])
+
+    return true
+  }, [reloadColumns, reloadWorkspaceSummary])
 
   function openCreateColumnModal() {
     if (!canManageColumns) {
@@ -557,12 +593,12 @@ export function BoardPage() {
       setColumnActionMessage(successMessage)
     } catch (error) {
       const errorMessage = toReadableColumnMutationError(error, `Unable to ${columnFormMode === 'create' ? 'create' : 'update'} column. Please try again.`)
-      await recoverFromColumnMutationError(error)
+      const didRecover = await recoverFromColumnMutationError(error)
 
       if (getColumnMutationRecovery(error) === 'workspace') {
         setColumnFormMode(null)
         setEditingColumn(null)
-        setColumnActionError(errorMessage)
+        setColumnActionError(didRecover ? errorMessage : '')
         return
       }
 
@@ -615,12 +651,12 @@ export function BoardPage() {
     } catch (error) {
       const errorMessage = toReadableColumnMutationError(error, 'Unable to delete column. Please try again.')
       const recovery = getColumnMutationRecovery(error)
-      await recoverFromColumnMutationError(error)
+      const didRecover = await recoverFromColumnMutationError(error)
 
       if (recovery === 'workspace') {
         setDeletingColumn(null)
         setDeleteColumnError('')
-        setColumnActionError(errorMessage)
+        setColumnActionError(didRecover ? errorMessage : '')
         return
       }
 
@@ -736,14 +772,14 @@ export function BoardPage() {
       setIsColumnRefreshRequired(false)
     } catch (error) {
       setColumnActionMessage('')
-      await recoverFromColumnMutationError(error, preservedScrollLeft)
+      const didRecover = await recoverFromColumnMutationError(error, preservedScrollLeft)
       if (didReorderColumn) {
         setColumnActionError('Column order updated. Refresh columns to see the latest board state.')
         setIsColumnRefreshRequired(true)
         return
       }
 
-      setColumnActionError(toReadableColumnMutationError(error, 'Unable to reorder column. Please try again.'))
+      setColumnActionError(didRecover ? toReadableColumnMutationError(error, 'Unable to reorder column. Please try again.') : '')
     } finally {
       setReorderingColumnId(null)
       handleColumnDragEnd()
