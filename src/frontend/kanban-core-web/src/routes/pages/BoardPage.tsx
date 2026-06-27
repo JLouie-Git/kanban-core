@@ -599,15 +599,19 @@ export function BoardPage() {
 
     setIsDeletingColumn(true)
     setColumnActionError('')
+    setColumnActionMessage('')
     setDeleteColumnError('')
+    let didDeleteColumn = false
 
     try {
       await deleteBoardColumn(boardId, deletingColumn.id, deletingColumn.version)
+      didDeleteColumn = true
+      await reloadColumns()
       setDeletingColumn(null)
       setDeleteColumnError('')
+      setColumnActionError('')
       setColumnActionMessage('Column deleted.')
       setIsColumnRefreshRequired(false)
-      await reloadColumns()
     } catch (error) {
       const errorMessage = toReadableColumnMutationError(error, 'Unable to delete column. Please try again.')
       const recovery = getColumnMutationRecovery(error)
@@ -617,6 +621,14 @@ export function BoardPage() {
         setDeletingColumn(null)
         setDeleteColumnError('')
         setColumnActionError(errorMessage)
+        return
+      }
+
+      if (didDeleteColumn) {
+        setDeletingColumn(null)
+        setDeleteColumnError('')
+        setColumnActionError('Column deleted. Refresh columns to see the latest board state.')
+        setIsColumnRefreshRequired(true)
         return
       }
 
@@ -710,17 +722,28 @@ export function BoardPage() {
     setColumnActionError('')
     setColumnActionMessage('')
     const preservedScrollLeft = columnBoardRef.current?.scrollLeft ?? 0
+    let didReorderColumn = false
 
     try {
       await reorderBoardColumn(boardId, draggedColumn.id, {
         order: targetColumn.order,
         version: draggedColumn.version,
       })
-      setColumnActionMessage('Column order updated.')
+      didReorderColumn = true
       await reloadColumns(preservedScrollLeft)
+      setColumnActionError('')
+      setColumnActionMessage('Column order updated.')
+      setIsColumnRefreshRequired(false)
     } catch (error) {
-      setColumnActionError(toReadableColumnMutationError(error, 'Unable to reorder column. Please try again.'))
+      setColumnActionMessage('')
       await recoverFromColumnMutationError(error, preservedScrollLeft)
+      if (didReorderColumn) {
+        setColumnActionError('Column order updated. Refresh columns to see the latest board state.')
+        setIsColumnRefreshRequired(true)
+        return
+      }
+
+      setColumnActionError(toReadableColumnMutationError(error, 'Unable to reorder column. Please try again.'))
     } finally {
       setReorderingColumnId(null)
       handleColumnDragEnd()

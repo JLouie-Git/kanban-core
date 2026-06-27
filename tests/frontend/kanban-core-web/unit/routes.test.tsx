@@ -3053,6 +3053,131 @@ describe('KanbanCore routing', () => {
     expect(fetcher.mock.calls.filter(([url]) => String(url).includes('/statuses'))).toHaveLength(1)
   })
 
+  it('/projects/:projectId/boards/:boardId surfaces a delete refresh failure without hidden modal errors', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Columns could not be loaded.' },
+        { status: 500, statusText: 'Internal Server Error' },
+      ))
+      .mockResolvedValueOnce(boardColumnsResponse([
+        {
+          id: 'column-todo',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: 'Todo',
+          order: 1,
+          version: 1,
+        },
+      ]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    const board = await screen.findByRole('region', { name: /board columns/i })
+    const doingColumn = within(board).getByRole('heading', { name: /^doing$/i }).closest('section')
+    expect(doingColumn).not.toBeNull()
+    fireEvent.click(within(doingColumn as HTMLElement).getByRole('button', { name: /^delete$/i }))
+    const confirmation = screen.getByRole('alertdialog', { name: /delete column/i })
+    fireEvent.click(within(confirmation).getByRole('button', { name: /^delete$/i }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/column deleted/i)
+    expect(screen.getByRole('alert')).toHaveTextContent(/refresh columns/i)
+    expect(screen.queryByRole('alertdialog', { name: /delete column/i })).not.toBeInTheDocument()
+    expect(screen.queryByText(/^column deleted\.$/i)).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /^doing$/i })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /^refresh columns$/i }))
+
+    expect(await waitFor(() => screen.queryByRole('heading', { name: /^doing$/i }))).not.toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('/projects/:projectId/boards/:boardId surfaces a reorder refresh failure without stale success', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Columns could not be loaded.' },
+        { status: 500, statusText: 'Internal Server Error' },
+      ))
+      .mockResolvedValueOnce(boardColumnsResponse([
+        {
+          id: 'column-doing',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: 'Doing',
+          order: 1,
+          version: 2,
+        },
+        {
+          id: 'column-todo',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: 'Todo',
+          order: 2,
+          version: 2,
+        },
+      ]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    const board = await screen.findByRole('region', { name: /board columns/i })
+    const todoColumn = within(board).getByRole('heading', { name: /^todo$/i }).closest('section')
+    const doingColumn = within(board).getByRole('heading', { name: /^doing$/i }).closest('section')
+    expect(todoColumn).not.toBeNull()
+    expect(doingColumn).not.toBeNull()
+    const dataTransfer = {
+      dropEffect: '',
+      effectAllowed: '',
+      getData: vi.fn(() => 'column-todo'),
+      setData: vi.fn(),
+    }
+    fireEvent.dragStart(todoColumn as HTMLElement, { dataTransfer })
+    fireEvent.dragOver(doingColumn as HTMLElement, { dataTransfer })
+    fireEvent.drop(doingColumn as HTMLElement, { dataTransfer })
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/column order updated/i)
+    expect(screen.getByRole('alert')).toHaveTextContent(/refresh columns/i)
+    expect(screen.queryByText(/^column order updated\.$/i)).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /^refresh columns$/i }))
+
+    await waitFor(() => {
+      const headings = within(screen.getByRole('region', { name: /board columns/i }))
+        .getAllByRole('heading')
+        .filter(heading => heading.textContent === 'Doing' || heading.textContent === 'Todo')
+        .map(heading => heading.textContent)
+
+      expect(headings).toEqual(['Doing', 'Todo'])
+    })
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
   it('/projects/:projectId/boards/:boardId blocks deleting columns that contain tasks', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
