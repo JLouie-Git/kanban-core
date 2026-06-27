@@ -577,7 +577,18 @@ export function BoardPage() {
 
       try {
         await reloadColumns()
-      } catch {
+      } catch (refreshError) {
+        const recovery = getColumnMutationRecovery(refreshError)
+        if (recovery === 'workspace') {
+          const didRecover = await recoverFromColumnMutationError(refreshError)
+          setColumnActionMessage('')
+          setColumnActionError(didRecover ? toReadableColumnMutationError(refreshError, 'Unable to refresh board state. Please try again.') : '')
+          setIsColumnRefreshRequired(false)
+          setColumnFormMode(null)
+          setEditingColumn(null)
+          return
+        }
+
         setColumnActionMessage('')
         setColumnActionError(`${successMessage} Refresh columns to see the latest board state.`)
         setIsColumnRefreshRequired(true)
