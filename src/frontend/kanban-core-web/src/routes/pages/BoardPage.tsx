@@ -783,7 +783,14 @@ export function BoardPage() {
       setIsColumnRefreshRequired(false)
     } catch (error) {
       setColumnActionMessage('')
+      const recovery = getColumnMutationRecovery(error)
       const didRecover = await recoverFromColumnMutationError(error, preservedScrollLeft)
+      if (recovery === 'workspace') {
+        setColumnActionError(didRecover ? toReadableColumnMutationError(error, 'Unable to refresh board state. Please try again.') : '')
+        setIsColumnRefreshRequired(false)
+        return
+      }
+
       if (didReorderColumn) {
         setColumnActionError('Column order updated. Refresh columns to see the latest board state.')
         setIsColumnRefreshRequired(true)
