@@ -888,6 +888,11 @@ export function BoardPage() {
   }
 
   function handleColumnBoardPointerMove(event: PointerEvent<HTMLElement>) {
+    if (!draggingColumnId) {
+      stopColumnEdgeScroll()
+      return
+    }
+
     const boardElement = event.currentTarget
     if (boardElement.scrollWidth <= boardElement.clientWidth) {
       stopColumnEdgeScroll()
