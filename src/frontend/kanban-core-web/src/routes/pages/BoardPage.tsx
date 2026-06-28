@@ -411,6 +411,7 @@ export function BoardPage() {
     columns: BoardColumnWithTasks[]
   }>({ routeKey: '', columns: [] })
   const columnBoardRef = useRef<HTMLElement | null>(null)
+  const draggingColumnIdRef = useRef<string | null>(null)
   const edgeScrollFrameRef = useRef<number | null>(null)
   const edgeScrollDelayRef = useRef<number | null>(null)
   const edgeScrollDelayDirectionRef = useRef<'left' | 'right' | null>(null)
@@ -730,6 +731,7 @@ export function BoardPage() {
     stopColumnEdgeScroll()
     event.dataTransfer.effectAllowed = 'move'
     event.dataTransfer.setData('text/plain', column.id)
+    draggingColumnIdRef.current = column.id
     setDraggingColumnId(column.id)
     setDragOverColumnId(null)
     setColumnActionError('')
@@ -738,17 +740,25 @@ export function BoardPage() {
   }
 
   function handleColumnDragOver(event: DragEvent<HTMLElement>, column: BoardColumnWithTasks) {
-    if (!canManageColumns || !draggingColumnId || draggingColumnId === column.id || reorderingColumnId) {
+    const activeDraggingColumnId = draggingColumnIdRef.current ?? draggingColumnId
+    if (!canManageColumns || !activeDraggingColumnId || reorderingColumnId) {
       return
     }
 
     event.preventDefault()
     event.dataTransfer.dropEffect = 'move'
+    updateColumnEdgeScroll(event.clientX)
+
+    if (activeDraggingColumnId === column.id) {
+      return
+    }
+
     setDragOverColumnId(column.id)
   }
 
   function handleColumnDragEnd() {
     stopColumnEdgeScroll()
+    draggingColumnIdRef.current = null
     setDraggingColumnId(null)
     setDragOverColumnId(null)
   }
@@ -761,7 +771,7 @@ export function BoardPage() {
     event.preventDefault()
     stopColumnEdgeScroll()
 
-    const draggedColumnId = draggingColumnId ?? event.dataTransfer.getData('text/plain')
+    const draggedColumnId = draggingColumnIdRef.current ?? draggingColumnId ?? event.dataTransfer.getData('text/plain')
     if (!draggedColumnId || draggedColumnId === targetColumn.id) {
       handleColumnDragEnd()
       return
@@ -887,21 +897,21 @@ export function BoardPage() {
     }, COLUMN_EDGE_SCROLL_DELAY_MS)
   }
 
-  function handleColumnBoardPointerMove(event: PointerEvent<HTMLElement>) {
-    if (!draggingColumnId) {
+  function updateColumnEdgeScroll(clientX: number) {
+    const boardElement = columnBoardRef.current
+    if (!boardElement) {
       stopColumnEdgeScroll()
       return
     }
 
-    const boardElement = event.currentTarget
     if (boardElement.scrollWidth <= boardElement.clientWidth) {
       stopColumnEdgeScroll()
       return
     }
 
     const bounds = boardElement.getBoundingClientRect()
-    const distanceFromLeft = event.clientX - bounds.left
-    const distanceFromRight = bounds.right - event.clientX
+    const distanceFromLeft = clientX - bounds.left
+    const distanceFromRight = bounds.right - clientX
 
     if (distanceFromLeft < COLUMN_EDGE_SCROLL_ZONE_PX && boardElement.scrollLeft > 0) {
       const intensity = 1 - Math.max(distanceFromLeft, 0) / COLUMN_EDGE_SCROLL_ZONE_PX
@@ -917,6 +927,25 @@ export function BoardPage() {
     }
 
     stopColumnEdgeScroll()
+  }
+
+  function handleColumnBoardPointerMove(event: PointerEvent<HTMLElement>) {
+    if (!(draggingColumnIdRef.current ?? draggingColumnId)) {
+      stopColumnEdgeScroll()
+      return
+    }
+
+    updateColumnEdgeScroll(event.clientX)
+  }
+
+  function handleColumnBoardDragOver(event: DragEvent<HTMLElement>) {
+    if (!canManageColumns || !(draggingColumnIdRef.current ?? draggingColumnId) || reorderingColumnId) {
+      return
+    }
+
+    event.preventDefault()
+    event.dataTransfer.dropEffect = 'move'
+    updateColumnEdgeScroll(event.clientX)
   }
 
   useEffect(() => {
@@ -1079,6 +1108,7 @@ export function BoardPage() {
             ref={columnBoardRef}
             className="board-column-board"
             aria-label="Board columns"
+            onDragOver={handleColumnBoardDragOver}
             onPointerMove={handleColumnBoardPointerMove}
             onPointerLeave={stopColumnEdgeScroll}
           >

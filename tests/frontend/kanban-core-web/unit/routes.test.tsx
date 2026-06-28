@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthProvider } from '@app/auth/AuthContext'
@@ -2805,6 +2805,68 @@ describe('KanbanCore routing', () => {
 
     expect(board.closest('.board-column-scroll-frame')).not.toHaveClass('is-scrolling-left')
     expect(board.scrollLeft).toBe(200)
+  })
+
+  it('/projects/:projectId/boards/:boardId edge-scrolls columns from dragover during a drag', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    const board = await screen.findByRole('region', { name: /board columns/i })
+    vi.useFakeTimers()
+    Object.defineProperty(board, 'scrollWidth', { configurable: true, value: 1800 })
+    Object.defineProperty(board, 'clientWidth', { configurable: true, value: 1000 })
+    Object.defineProperty(board, 'getBoundingClientRect', {
+      configurable: true,
+      value: () => ({
+        bottom: 400,
+        height: 300,
+        left: 0,
+        right: 1000,
+        top: 100,
+        width: 1000,
+        x: 0,
+        y: 100,
+        toJSON: () => undefined,
+      }),
+    })
+    board.scrollLeft = 200
+    const todoColumn = within(board).getByRole('heading', { name: /^todo$/i }).closest('section')
+    const doingColumn = within(board).getByRole('heading', { name: /^doing$/i }).closest('section')
+    expect(todoColumn).not.toBeNull()
+    expect(doingColumn).not.toBeNull()
+    const dataTransfer = {
+      dropEffect: '',
+      effectAllowed: '',
+      getData: vi.fn(() => 'column-todo'),
+      setData: vi.fn(),
+    }
+
+    fireEvent.dragStart(todoColumn as HTMLElement, { dataTransfer })
+    expect(dataTransfer.setData).toHaveBeenCalledWith('text/plain', 'column-todo')
+    await act(async () => undefined)
+    const dragOverEvent = createEvent.dragOver(doingColumn as HTMLElement, { dataTransfer })
+    Object.defineProperty(dragOverEvent, 'clientX', { value: 995 })
+    fireEvent(doingColumn as HTMLElement, dragOverEvent)
+    expect(dataTransfer.dropEffect).toBe('move')
+
+    expect(vi.getTimerCount()).toBeGreaterThan(0)
+
+    fireEvent.dragEnd(todoColumn as HTMLElement)
+    expect(vi.getTimerCount()).toBe(0)
   })
 
   it('/projects/:projectId/boards/:boardId shows an empty board workspace when no columns exist', async () => {
