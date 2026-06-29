@@ -1292,7 +1292,7 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
                   ) : (
                     <button
                       type="button"
-                      className="primary-action-button"
+                      className="success-button"
                       disabled={Boolean(updatingUserId)}
                       onClick={() => {
                         setActionError('')
@@ -1490,7 +1490,7 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
               </button>
               <button
                 type="button"
-                className="secondary-button"
+                className="cancel-button"
                 disabled={Boolean(updatingUserId)}
                 onClick={() => {
                   setIsAddMemberModalOpen(false)
@@ -1537,19 +1537,19 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
             <div className="modal-actions">
               <button
                 type="button"
-                className="secondary-button"
-                disabled={Boolean(updatingUserId)}
-                onClick={() => setPendingReactivation(null)}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
                 className="primary-action-button"
                 disabled={Boolean(updatingUserId)}
                 onClick={() => void handleReactivateMember(pendingReactivation)}
               >
                 {updatingUserId === pendingReactivation.userId ? 'Reactivating...' : 'Reactivate'}
+              </button>
+              <button
+                type="button"
+                className="cancel-button"
+                disabled={Boolean(updatingUserId)}
+                onClick={() => setPendingReactivation(null)}
+              >
+                Cancel
               </button>
             </div>
           </div>
@@ -1584,19 +1584,19 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
             <div className="modal-actions">
               <button
                 type="button"
-                className="secondary-button"
-                disabled={Boolean(updatingUserId)}
-                onClick={() => setPendingRemoval(null)}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
                 className="danger-button"
                 disabled={Boolean(updatingUserId)}
                 onClick={() => void handleRemoveMember(pendingRemoval)}
               >
                 {updatingUserId === pendingRemoval.userId ? 'Removing...' : 'Remove'}
+              </button>
+              <button
+                type="button"
+                className="cancel-button"
+                disabled={Boolean(updatingUserId)}
+                onClick={() => setPendingRemoval(null)}
+              >
+                Cancel
               </button>
             </div>
           </div>

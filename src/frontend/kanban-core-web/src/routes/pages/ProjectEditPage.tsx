@@ -446,7 +446,7 @@ export function ProjectEditPage() {
             <button type="submit" disabled={isFormLocked}>
               {isSaving ? 'Saving project...' : 'Save project'}
             </button>
-            <Link className="button-link secondary-button-link" to={`/projects/${projectId}`}>
+            <Link className="button-link cancel-button" to={`/projects/${projectId}`}>
               Cancel
             </Link>
           </div>

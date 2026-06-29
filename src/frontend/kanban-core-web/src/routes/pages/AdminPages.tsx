@@ -987,7 +987,7 @@ export function AdminUsersPage() {
                     {user.isActive && !isSelf ? (
                       <button
                         type="button"
-                        className="member-action-icon-button member-action-icon-danger"
+                        className="member-action-icon-button member-action-icon-warning"
                         aria-label={`Deactivate ${getUserLabel(user)}`}
                         title="Deactivate user"
                         onClick={() => {
@@ -1182,7 +1182,7 @@ export function AdminUsersPage() {
                   {canDeactivateSelectedUser ? (
                     <button
                       type="button"
-                      className="danger-button"
+                      className="warning-button"
                       aria-label="Deactivate user"
                       disabled={isUpdatingUser}
                       onClick={() => {
@@ -1249,18 +1249,7 @@ export function AdminUsersPage() {
             <div className="modal-actions">
               <button
                 type="button"
-                className="secondary-button"
-                disabled={isUpdatingUser}
-                onClick={() => {
-                  setPendingAction(null)
-                  setActionError('')
-                }}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                className={pendingAction.action === 'deactivate' ? 'danger-button' : 'success-button'}
+                className={pendingAction.action === 'deactivate' ? 'warning-button' : 'success-button'}
                 disabled={isUpdatingUser}
                 onClick={() => void handleConfirmAction()}
               >
@@ -1269,6 +1258,17 @@ export function AdminUsersPage() {
                   : pendingAction.action === 'deactivate'
                     ? 'Deactivate'
                     : 'Reactivate'}
+              </button>
+              <button
+                type="button"
+                className="cancel-button"
+                disabled={isUpdatingUser}
+                onClick={() => {
+                  setPendingAction(null)
+                  setActionError('')
+                }}
+              >
+                Cancel
               </button>
             </div>
           </div>
@@ -2230,7 +2230,7 @@ export function AdminProjectDetailsPage() {
             <div className="modal-actions add-member-modal-actions">
               <button
                 type="button"
-                className="secondary-button"
+                className="cancel-button"
                 onClick={closeOwnerTransferModal}
               >
                 Cancel
@@ -2261,7 +2261,14 @@ export function AdminProjectDetailsPage() {
             <div className="modal-actions">
               <button
                 type="button"
-                className="secondary-button"
+                disabled={isTransferringOwnership}
+                onClick={() => void confirmOwnershipTransfer()}
+              >
+                {isTransferringOwnership ? 'Updating...' : 'Transfer'}
+              </button>
+              <button
+                type="button"
+                className="cancel-button"
                 disabled={isTransferringOwnership}
                 onClick={() => {
                   setPendingOwner(null)
@@ -2269,13 +2276,6 @@ export function AdminProjectDetailsPage() {
                 }}
               >
                 Cancel
-              </button>
-              <button
-                type="button"
-                disabled={isTransferringOwnership}
-                onClick={() => void confirmOwnershipTransfer()}
-              >
-                {isTransferringOwnership ? 'Updating...' : 'Transfer'}
               </button>
             </div>
           </div>

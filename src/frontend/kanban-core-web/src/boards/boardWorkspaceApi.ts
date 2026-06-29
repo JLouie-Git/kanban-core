@@ -5,6 +5,8 @@ export type BoardWorkspaceSummary = {
   projectId: string
   name: string
   isActive: boolean
+  isOwner: boolean
+  isProjectActive: boolean
   status: string
 }
 
@@ -44,12 +46,56 @@ export type BoardWorkspace = {
   statuses: BoardStatus[]
 }
 
+export type CreateColumnRequest = {
+  name: string
+}
+
+export type CreateColumnResponse = BoardColumn
+
+export type UpdateColumnRequest = {
+  name: string
+  version: number
+}
+
+export type ReorderColumnRequest = {
+  order: number
+  version: number
+}
+
 export async function getBoardWorkspaceSummary(projectId: string, boardId: string) {
   return apiClient.get<BoardWorkspaceSummary>(`/projects/${projectId}/boards/${boardId}/workspace-summary`)
 }
 
 export async function getBoardColumns(boardId: string) {
   return apiClient.get<BoardColumn[]>(`/boards/${boardId}/columns`)
+}
+
+export async function getBoardColumnsWithTasks(boardId: string): Promise<BoardColumnWithTasks[]> {
+  const columns = await getBoardColumns(boardId)
+  const taskGroups = await Promise.all(
+    columns.map(column => getBoardTasks(boardId, column.id)),
+  )
+
+  return columns.map((column, index) => ({
+    ...column,
+    tasks: taskGroups[index] ?? [],
+  }))
+}
+
+export async function createBoardColumn(boardId: string, request: CreateColumnRequest) {
+  return apiClient.post<CreateColumnResponse>(`/boards/${boardId}/columns`, request)
+}
+
+export async function updateBoardColumn(boardId: string, columnId: string, request: UpdateColumnRequest) {
+  return apiClient.put<void>(`/boards/${boardId}/columns/${columnId}`, request)
+}
+
+export async function reorderBoardColumn(boardId: string, columnId: string, request: ReorderColumnRequest) {
+  return apiClient.patch<void>(`/boards/${boardId}/columns/${columnId}/order`, request)
+}
+
+export async function deleteBoardColumn(boardId: string, columnId: string, version: number) {
+  return apiClient.delete<void>(`/boards/${boardId}/columns/${columnId}?version=${version}`)
 }
 
 export async function getBoardStatuses(boardId: string) {
@@ -67,19 +113,13 @@ export async function getBoardTasks(boardId: string, columnId: string) {
 export async function getBoardWorkspace(projectId: string, boardId: string): Promise<BoardWorkspace> {
   const [board, columns, statuses] = await Promise.all([
     getBoardWorkspaceSummary(projectId, boardId),
-    getBoardColumns(boardId),
+    getBoardColumnsWithTasks(boardId),
     getBoardStatuses(boardId),
   ])
-  const taskGroups = await Promise.all(
-    columns.map(column => getBoardTasks(boardId, column.id)),
-  )
 
   return {
     board,
-    columns: columns.map((column, index) => ({
-      ...column,
-      tasks: taskGroups[index] ?? [],
-    })),
+    columns,
     statuses,
   }
 }

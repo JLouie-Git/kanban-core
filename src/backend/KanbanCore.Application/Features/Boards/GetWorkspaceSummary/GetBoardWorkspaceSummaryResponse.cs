@@ -7,5 +7,7 @@ namespace KanbanCore.Application.Features.Boards.GetWorkspaceSummary
         Guid ProjectId,
         string Name,
         bool IsActive,
+        bool IsOwner,
+        bool IsProjectActive,
         BoardStatus Status);
 }
