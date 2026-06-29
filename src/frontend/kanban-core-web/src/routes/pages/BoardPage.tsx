@@ -536,8 +536,9 @@ function StatusManagementModal({
       >
         <div className="modal-header">
           <div>
-            <p className="eyebrow">Board statuses</p>
-            <h2 id="status-management-title">Manage statuses</h2>
+            <p id="status-management-title" className="eyebrow status-management-title">
+              Board statuses
+            </p>
           </div>
           <button
             type="button"
@@ -691,7 +692,14 @@ function StatusManagementModal({
                       className="board-column-icon-action-danger"
                       disabled={!canManageStatuses || isSaving || isDeleting}
                       label="Delete"
-                      onClick={() => onDelete(status)}
+                      onClick={() => {
+                        setName('')
+                        setNameError('')
+                        setFormError('')
+                        setIsCreatingStatus(false)
+                        onCancelEdit()
+                        onDelete(status)
+                      }}
                     >
                       <DeleteColumnIcon />
                     </ColumnIconButton>

@@ -3137,6 +3137,10 @@ h1 {
   overflow: auto;
 }
 
+.status-management-title {
+  margin: 0;
+}
+
 .status-management-notification,
 .status-management-error {
   margin: 0;

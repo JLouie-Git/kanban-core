@@ -2973,7 +2973,7 @@ describe('KanbanCore routing', () => {
     expect(await screen.findByRole('heading', { name: /delivery board/i })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /manage statuses/i }))
 
-    let dialog = screen.getByRole('dialog', { name: /manage statuses/i })
+    let dialog = screen.getByRole('dialog', { name: /board statuses/i })
     expect(within(dialog).queryByRole('heading', { name: /add status/i })).not.toBeInTheDocument()
     expect(within(dialog).getByRole('heading', { name: /status list/i })).toBeInTheDocument()
     expect(within(dialog).getByText(/^open$/i)).toBeInTheDocument()
@@ -3001,12 +3001,19 @@ describe('KanbanCore routing', () => {
     expect(within(dialog).queryByLabelText(/status name/i)).not.toBeInTheDocument()
     fireEvent.click(within(reviewItem as HTMLElement).getByRole('button', { name: /^edit$/i }))
     expect(within(dialog).getByRole('heading', { name: /edit status/i })).toBeInTheDocument()
+    fireEvent.click(within(reviewItem as HTMLElement).getByRole('button', { name: /^delete$/i }))
+    const editDeleteConfirmation = within(dialog).getByRole('alertdialog', { name: /delete status/i })
+    expect(within(dialog).queryByLabelText(/status name/i)).not.toBeInTheDocument()
+    fireEvent.click(within(editDeleteConfirmation).getByRole('button', { name: /^cancel$/i }))
+    expect(within(dialog).queryByRole('alertdialog', { name: /delete status/i })).not.toBeInTheDocument()
+    fireEvent.click(within(reviewItem as HTMLElement).getByRole('button', { name: /^edit$/i }))
+    expect(within(dialog).getByRole('heading', { name: /edit status/i })).toBeInTheDocument()
     fireEvent.change(within(dialog).getByLabelText(/status name/i), {
       target: { value: 'Ready for Review' },
     })
     fireEvent.click(within(dialog).getByRole('button', { name: /update status/i }))
     expect(await screen.findByText(/status updated/i)).toBeInTheDocument()
-    dialog = screen.getByRole('dialog', { name: /manage statuses/i })
+    dialog = screen.getByRole('dialog', { name: /board statuses/i })
     expect(within(dialog).getByText(/^ready for review$/i)).toBeInTheDocument()
     expect(within(dialog).queryByLabelText(/status name/i)).not.toBeInTheDocument()
 
@@ -3020,7 +3027,7 @@ describe('KanbanCore routing', () => {
     expect(within(dialog).queryByText(/^in progress$/i)).not.toBeInTheDocument()
 
     fireEvent.click(within(dialog).getByRole('button', { name: /close status management/i }))
-    expect(screen.queryByRole('dialog', { name: /manage statuses/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: /board statuses/i })).not.toBeInTheDocument()
     expect(screen.getByRole('region', { name: /board columns/i })).toBeInTheDocument()
     expect(fetcher).toHaveBeenCalledWith(
       'https://localhost:7195/api/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/statuses',
@@ -3057,7 +3064,7 @@ describe('KanbanCore routing', () => {
     expect(await screen.findByRole('heading', { name: /delivery board/i })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /manage statuses/i }))
 
-    const dialog = screen.getByRole('dialog', { name: /manage statuses/i })
+    const dialog = screen.getByRole('dialog', { name: /board statuses/i })
     fireEvent.click(within(dialog).getByRole('button', { name: /add status/i }))
     fireEvent.change(within(dialog).getByLabelText(/status name/i), {
       target: { value: ' open ' },
@@ -3816,7 +3823,7 @@ describe('KanbanCore routing', () => {
     const board = await screen.findByRole('region', { name: /board columns/i })
     expect(screen.queryByRole('button', { name: /add column/i })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /manage statuses/i }))
-    const dialog = screen.getByRole('dialog', { name: /manage statuses/i })
+    const dialog = screen.getByRole('dialog', { name: /board statuses/i })
     expect(within(dialog).getByText(/^open$/i)).toBeInTheDocument()
     expect(within(dialog).getByText(/^in progress$/i)).toBeInTheDocument()
     within(dialog).getAllByRole('button', { name: /^edit$/i }).forEach(button => {
@@ -3827,7 +3834,7 @@ describe('KanbanCore routing', () => {
     })
     expect(within(dialog).queryByRole('button', { name: /create status/i })).not.toBeInTheDocument()
     fireEvent.click(within(dialog).getByRole('button', { name: /close status management/i }))
-    expect(screen.queryByRole('dialog', { name: /manage statuses/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: /board statuses/i })).not.toBeInTheDocument()
     expect(within(board).queryByRole('button', { name: /^edit$/i })).not.toBeInTheDocument()
     expect(within(board).queryByRole('button', { name: /^delete$/i })).not.toBeInTheDocument()
     expect(within(board).queryByRole('button', { name: /move left/i })).not.toBeInTheDocument()
