@@ -636,6 +636,7 @@ function StatusManagementModal({
                       setName('')
                       setNameError('')
                       setFormError('')
+                      setIsCreatingStatus(false)
                       onCancelEdit()
                     }}
                   >

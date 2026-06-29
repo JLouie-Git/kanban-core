@@ -2997,6 +2997,10 @@ describe('KanbanCore routing', () => {
     expect(reviewItem).not.toBeNull()
     fireEvent.click(within(reviewItem as HTMLElement).getByRole('button', { name: /^edit$/i }))
     expect(within(dialog).getByRole('heading', { name: /edit status/i })).toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole('button', { name: /cancel edit/i }))
+    expect(within(dialog).queryByLabelText(/status name/i)).not.toBeInTheDocument()
+    fireEvent.click(within(reviewItem as HTMLElement).getByRole('button', { name: /^edit$/i }))
+    expect(within(dialog).getByRole('heading', { name: /edit status/i })).toBeInTheDocument()
     fireEvent.change(within(dialog).getByLabelText(/status name/i), {
       target: { value: 'Ready for Review' },
     })
