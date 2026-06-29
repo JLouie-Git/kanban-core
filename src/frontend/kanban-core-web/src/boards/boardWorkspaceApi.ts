@@ -52,7 +52,18 @@ export type CreateColumnRequest = {
 
 export type CreateColumnResponse = BoardColumn
 
+export type CreateStatusRequest = {
+  name: string
+}
+
+export type CreateStatusResponse = BoardStatus
+
 export type UpdateColumnRequest = {
+  name: string
+  version: number
+}
+
+export type UpdateStatusRequest = {
   name: string
   version: number
 }
@@ -100,6 +111,18 @@ export async function deleteBoardColumn(boardId: string, columnId: string, versi
 
 export async function getBoardStatuses(boardId: string) {
   return apiClient.get<BoardStatus[]>(`/boards/${boardId}/statuses`)
+}
+
+export async function createBoardStatus(boardId: string, request: CreateStatusRequest) {
+  return apiClient.post<CreateStatusResponse>(`/boards/${boardId}/statuses`, request)
+}
+
+export async function updateBoardStatus(boardId: string, statusId: string, request: UpdateStatusRequest) {
+  return apiClient.put<void>(`/boards/${boardId}/statuses/${statusId}`, request)
+}
+
+export async function deleteBoardStatus(boardId: string, statusId: string, version: number) {
+  return apiClient.delete<void>(`/boards/${boardId}/statuses/${statusId}?version=${version}`)
 }
 
 export async function getBoardTasks(boardId: string, columnId: string) {

@@ -2,12 +2,16 @@ import { type DragEvent, type FormEvent, type PointerEvent, type ReactNode, useC
 import { Link, useParams } from 'react-router-dom'
 import {
   createBoardColumn,
+  createBoardStatus,
   deleteBoardColumn,
+  deleteBoardStatus,
   getBoardColumnsWithTasks,
+  getBoardStatuses,
   getBoardWorkspace,
   getBoardWorkspaceSummary,
   reorderBoardColumn,
   updateBoardColumn,
+  updateBoardStatus,
   type BoardColumnWithTasks,
   type BoardStatus,
   type BoardTask,
@@ -18,6 +22,7 @@ import { ApiError } from '../../lib/api'
 import { getApiValidationMessages, useRequestQuery } from '../../lib/requestState'
 
 const COLUMN_NAME_MAX_LENGTH = 25
+const STATUS_NAME_MAX_LENGTH = 25
 const COLUMN_EDGE_SCROLL_ZONE_PX = 80
 const COLUMN_EDGE_SCROLL_MAX_SPEED = 4
 const COLUMN_EDGE_SCROLL_DELAY_MS = 280
@@ -68,7 +73,34 @@ function toReadableColumnMutationError(error: unknown, fallback: string) {
   return 'Unable to reach KanbanCore. Please try again.'
 }
 
+function toReadableStatusMutationError(error: unknown, fallback: string) {
+  if (error instanceof ApiError) {
+    const validationMessages = getApiValidationMessages(error.details)
+
+    if (validationMessages.length > 0) {
+      return validationMessages.join(' ')
+    }
+
+    if (error.status === 403) {
+      return 'You do not have permission to manage statuses for this board.'
+    }
+
+    if (error.status === 404) {
+      return 'This board or status could not be found.'
+    }
+
+    if (error.status === 409) {
+      return error.message || 'This status change conflicts with the current board state.'
+    }
+
+    return error.message || fallback
+  }
+
+  return 'Unable to reach KanbanCore. Please try again.'
+}
+
 type ColumnMutationRecovery = 'workspace' | 'columns' | 'none'
+type StatusMutationRecovery = 'workspace' | 'statuses' | 'none'
 
 function getColumnMutationRecovery(error: unknown): ColumnMutationRecovery {
   if (!(error instanceof ApiError)) {
@@ -97,6 +129,32 @@ function getColumnMutationRecovery(error: unknown): ColumnMutationRecovery {
   return 'none'
 }
 
+function getStatusMutationRecovery(error: unknown): StatusMutationRecovery {
+  if (!(error instanceof ApiError)) {
+    return 'none'
+  }
+
+  const message = error.message.trim().replace(/\.$/, '').toLowerCase()
+
+  if (
+    message === 'project is inactive'
+    || message === 'board is inactive'
+    || message === 'board not found'
+  ) {
+    return 'workspace'
+  }
+
+  if (
+    message === 'status not found'
+    || message === 'status contains tasks'
+    || message === 'status was modified by another user'
+  ) {
+    return 'statuses'
+  }
+
+  return 'none'
+}
+
 function getColumnNameError(name: string) {
   const trimmedName = name.trim()
 
@@ -106,6 +164,33 @@ function getColumnNameError(name: string) {
 
   if (trimmedName.length > COLUMN_NAME_MAX_LENGTH) {
     return `Column name must be at most ${COLUMN_NAME_MAX_LENGTH} characters.`
+  }
+
+  return ''
+}
+
+function normalizeStatusName(name: string) {
+  return name.trim().toLocaleLowerCase()
+}
+
+function getStatusNameError(name: string, statuses: BoardStatus[], editingStatusId?: string | null) {
+  const trimmedName = name.trim()
+
+  if (!trimmedName) {
+    return 'Status name is required.'
+  }
+
+  if (trimmedName.length > STATUS_NAME_MAX_LENGTH) {
+    return `Status name must be at most ${STATUS_NAME_MAX_LENGTH} characters.`
+  }
+
+  const normalizedName = normalizeStatusName(trimmedName)
+  const nameExists = statuses.some(status =>
+    status.id !== editingStatusId && normalizeStatusName(status.name) === normalizedName,
+  )
+
+  if (nameExists) {
+    return 'Status name already exists for this board.'
   }
 
   return ''
@@ -203,6 +288,15 @@ function DeleteColumnIcon() {
       <path d="M6 6l1 15h10l1-15" />
       <path d="M10 11v5" />
       <path d="M14 11v5" />
+    </svg>
+  )
+}
+
+function CloseModalIcon() {
+  return (
+    <svg className="project-drawer-close-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+      <path d="M18 6 6 18" />
+      <path d="m6 6 12 12" />
     </svg>
   )
 }
@@ -360,6 +454,282 @@ function ColumnFormModal({
   )
 }
 
+function StatusManagementModal({
+  actionError,
+  actionMessage,
+  canManageStatuses,
+  deletingStatus,
+  deleteStatusError,
+  editingStatus,
+  isDeleting,
+  isRefreshing,
+  isSaving,
+  onCancelDelete,
+  onCancelEdit,
+  onClose,
+  onConfirmDelete,
+  onDelete,
+  onEdit,
+  onRefresh,
+  onSubmit,
+  statuses,
+}: {
+  actionError: string
+  actionMessage: string
+  canManageStatuses: boolean
+  deletingStatus: BoardStatus | null
+  deleteStatusError: string
+  editingStatus: BoardStatus | null
+  isDeleting: boolean
+  isRefreshing: boolean
+  isSaving: boolean
+  onCancelDelete: () => void
+  onCancelEdit: () => void
+  onClose: () => void
+  onConfirmDelete: () => Promise<void>
+  onDelete: (status: BoardStatus) => void
+  onEdit: (status: BoardStatus) => void
+  onRefresh: () => Promise<void>
+  onSubmit: (name: string) => Promise<void>
+  statuses: BoardStatus[]
+}) {
+  const [name, setName] = useState(editingStatus?.name ?? '')
+  const [nameError, setNameError] = useState('')
+  const [formError, setFormError] = useState('')
+  const isEditing = Boolean(editingStatus)
+  const [isCreatingStatus, setIsCreatingStatus] = useState(statuses.length === 0 || isEditing)
+  const shouldShowStatusForm = canManageStatuses && (isCreatingStatus || isEditing)
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+
+    if (!canManageStatuses) {
+      setFormError('Statuses cannot be modified for this board.')
+      return
+    }
+
+    const nextNameError = getStatusNameError(name, statuses, editingStatus?.id)
+    if (nextNameError) {
+      setNameError(nextNameError)
+      return
+    }
+
+    setNameError('')
+    setFormError('')
+
+    try {
+      await onSubmit(name.trim())
+      setName('')
+      setIsCreatingStatus(false)
+    } catch (error) {
+      setFormError(toReadableStatusMutationError(error, `Unable to ${isEditing ? 'update' : 'create'} status. Please try again.`))
+    }
+  }
+
+  return (
+    <div className="modal-backdrop" role="presentation">
+      <section
+        className="create-project-modal status-management-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="status-management-title"
+      >
+        <div className="modal-header">
+          <div>
+            <p className="eyebrow">Board statuses</p>
+            <h2 id="status-management-title">Manage statuses</h2>
+          </div>
+          <button
+            type="button"
+            className="project-drawer-close"
+            aria-label="Close status management"
+            title="Close status management"
+            disabled={isSaving || isDeleting}
+            onClick={onClose}
+          >
+            <CloseModalIcon />
+          </button>
+        </div>
+
+        {actionMessage ? (
+          <p className="toast-notification status-management-notification" role="status">
+            {actionMessage}
+          </p>
+        ) : null}
+
+        {actionError ? (
+          <div className="form-error status-management-error" role="alert">
+            {actionError}
+            <button type="button" className="secondary-button" disabled={isRefreshing} onClick={() => void onRefresh()}>
+              {isRefreshing ? 'Refreshing...' : 'Refresh statuses'}
+            </button>
+          </div>
+        ) : null}
+
+        <section
+          className={shouldShowStatusForm ? 'status-management-section' : 'status-management-compact-section'}
+          aria-labelledby={shouldShowStatusForm ? 'status-add-section-title' : undefined}
+        >
+          {shouldShowStatusForm ? (
+            <h3 id="status-add-section-title">{isEditing ? 'Edit status' : 'Add status'}</h3>
+          ) : null}
+          {canManageStatuses && !shouldShowStatusForm ? (
+            <div className="status-management-compact-create">
+              <button
+                type="button"
+                className="secondary-button"
+                disabled={isSaving || isDeleting}
+                onClick={() => {
+                  setName('')
+                  setNameError('')
+                  setFormError('')
+                  setIsCreatingStatus(true)
+                }}
+              >
+                Add status
+              </button>
+            </div>
+          ) : null}
+
+          {shouldShowStatusForm ? (
+            <form className="login-form project-form status-management-form" noValidate onSubmit={handleSubmit}>
+              {formError ? (
+                <p className="form-error" role="alert">
+                  {formError}
+                </p>
+              ) : null}
+
+              <div className="form-field">
+                <label htmlFor="status-name">Status name</label>
+                <input
+                  id="status-name"
+                  type="text"
+                  name="name"
+                  value={name}
+                  maxLength={STATUS_NAME_MAX_LENGTH}
+                  disabled={isSaving || isDeleting}
+                  aria-invalid={Boolean(nameError)}
+                  aria-describedby={nameError ? 'status-name-error' : undefined}
+                  onChange={(event) => {
+                    setName(event.target.value)
+                    setNameError('')
+                    setFormError('')
+                  }}
+                />
+                {nameError ? (
+                  <p id="status-name-error" className="field-error">
+                    {nameError}
+                  </p>
+                ) : null}
+              </div>
+
+              <div className="form-actions">
+                <button type="submit" disabled={isSaving || isDeleting}>
+                  {isSaving ? 'Saving...' : isEditing ? 'Update status' : 'Create status'}
+                </button>
+                {isEditing ? (
+                  <button
+                    type="button"
+                    className="cancel-button"
+                    disabled={isSaving || isDeleting}
+                    onClick={() => {
+                      setName('')
+                      setNameError('')
+                      setFormError('')
+                      onCancelEdit()
+                    }}
+                  >
+                    Cancel edit
+                  </button>
+                ) : statuses.length > 0 ? (
+                  <button
+                    type="button"
+                    className="cancel-button"
+                    disabled={isSaving || isDeleting}
+                    onClick={() => {
+                      setName('')
+                      setNameError('')
+                      setFormError('')
+                      setIsCreatingStatus(false)
+                    }}
+                  >
+                    Cancel
+                  </button>
+                ) : null}
+              </div>
+            </form>
+          ) : !canManageStatuses ? (
+            <p className="member-action-hint">This board is read-only for your account.</p>
+          ) : null}
+        </section>
+
+        <section className="status-management-section" aria-labelledby="status-list-section-title">
+          <h3 id="status-list-section-title">Status list</h3>
+          <div className="status-management-list" role="list" aria-label="Task statuses">
+            {statuses.length > 0 ? (
+              statuses.map(status => (
+                <article className="status-management-item" role="listitem" key={status.id}>
+                  <div className="status-management-summary">
+                    <strong>{status.name}</strong>
+                  </div>
+                  <div className="status-management-actions" aria-label={`${status.name} status actions`}>
+                    <ColumnIconButton
+                      disabled={!canManageStatuses || isSaving || isDeleting}
+                      label="Edit"
+                      onClick={() => {
+                        setName(status.name)
+                        setNameError('')
+                        setFormError('')
+                        setIsCreatingStatus(true)
+                        onEdit(status)
+                      }}
+                    >
+                      <EditColumnIcon />
+                    </ColumnIconButton>
+                    <ColumnIconButton
+                      className="board-column-icon-action-danger"
+                      disabled={!canManageStatuses || isSaving || isDeleting}
+                      label="Delete"
+                      onClick={() => onDelete(status)}
+                    >
+                      <DeleteColumnIcon />
+                    </ColumnIconButton>
+                  </div>
+                </article>
+              ))
+            ) : (
+              <p className="status-management-empty">No statuses configured for this board.</p>
+            )}
+          </div>
+        </section>
+
+        {deletingStatus ? (
+          <section className="status-delete-panel" role="alertdialog" aria-modal="false" aria-labelledby="status-delete-title">
+            <h3 id="status-delete-title">Delete status</h3>
+            <p>
+              Delete <strong>{deletingStatus.name}</strong>? This is only allowed when no tasks use the status.
+            </p>
+            {deleteStatusError ? (
+              <p className="form-error" role="alert">
+                {deleteStatusError}
+              </p>
+            ) : null}
+            <div className="form-actions">
+              <button type="button" className="danger-button" disabled={isDeleting} onClick={() => void onConfirmDelete()}>
+                {isDeleting ? 'Deleting...' : 'Delete status'}
+              </button>
+              <button type="button" className="cancel-button" disabled={isDeleting} onClick={onCancelDelete}>
+                Cancel
+              </button>
+            </div>
+          </section>
+        ) : null}
+
+      </section>
+    </div>
+  )
+}
+
 function BoardTaskCard({ statuses, task }: { statuses: BoardStatus[], task: BoardTask }) {
   return (
     <article className="board-task-card" aria-label={task.title}>
@@ -402,6 +772,15 @@ export function BoardPage() {
   const [isRefreshingColumns, setIsRefreshingColumns] = useState(false)
   const [isSavingColumn, setIsSavingColumn] = useState(false)
   const [isDeletingColumn, setIsDeletingColumn] = useState(false)
+  const [isStatusManagementOpen, setIsStatusManagementOpen] = useState(false)
+  const [editingStatus, setEditingStatus] = useState<BoardStatus | null>(null)
+  const [deletingStatus, setDeletingStatus] = useState<BoardStatus | null>(null)
+  const [statusActionError, setStatusActionError] = useState('')
+  const [statusActionMessage, setStatusActionMessage] = useState('')
+  const [deleteStatusError, setDeleteStatusError] = useState('')
+  const [isRefreshingStatuses, setIsRefreshingStatuses] = useState(false)
+  const [isSavingStatus, setIsSavingStatus] = useState(false)
+  const [isDeletingStatus, setIsDeletingStatus] = useState(false)
   const [draggingColumnId, setDraggingColumnId] = useState<string | null>(null)
   const [dragOverColumnId, setDragOverColumnId] = useState<string | null>(null)
   const [reorderingColumnId, setReorderingColumnId] = useState<string | null>(null)
@@ -446,8 +825,10 @@ export function BoardPage() {
     onSuccess: handleWorkspaceLoaded,
   })
   const board = workspace?.board
+  const statuses = workspace?.statuses ?? []
   const columns = sortByOrder(workspaceColumns.routeKey === workspaceRouteKey ? workspaceColumns.columns : [])
   const canManageColumns = Boolean(board?.isOwner && board.isProjectActive && board.isActive)
+  const canManageStatuses = canManageColumns
 
   const reloadWorkspaceSummary = useCallback(async () => {
     if (!projectId || !boardId) {
@@ -502,6 +883,21 @@ export function BoardPage() {
     return true
   }, [boardId, workspaceRouteKey])
 
+  const reloadStatuses = useCallback(async () => {
+    if (!boardId) {
+      return false
+    }
+
+    const nextStatuses = await getBoardStatuses(boardId)
+    setWorkspace(currentWorkspace => currentWorkspace
+      ? {
+          ...currentWorkspace,
+          statuses: nextStatuses,
+        }
+      : currentWorkspace)
+    return true
+  }, [boardId, setWorkspace])
+
   const recoverFromColumnMutationError = useCallback(async (error: unknown, preserveScrollLeft?: number) => {
     const recovery = getColumnMutationRecovery(error)
 
@@ -520,6 +916,25 @@ export function BoardPage() {
 
     return true
   }, [reloadColumns, reloadWorkspaceSummary])
+
+  const recoverFromStatusMutationError = useCallback(async (error: unknown) => {
+    const recovery = getStatusMutationRecovery(error)
+
+    if (recovery === 'workspace') {
+      return reloadWorkspaceSummary()
+    }
+
+    if (recovery === 'statuses') {
+      try {
+        await reloadStatuses()
+        return true
+      } catch {
+        return reloadWorkspaceSummary()
+      }
+    }
+
+    return true
+  }, [reloadStatuses, reloadWorkspaceSummary])
 
   function openCreateColumnModal() {
     if (!canManageColumns) {
@@ -720,6 +1135,188 @@ export function BoardPage() {
 
     setDeletingColumn(null)
     setDeleteColumnError('')
+  }
+
+  function openStatusManagementModal() {
+    setStatusActionError('')
+    setStatusActionMessage('')
+    setDeleteStatusError('')
+    setEditingStatus(null)
+    setDeletingStatus(null)
+    setIsStatusManagementOpen(true)
+  }
+
+  function closeStatusManagementModal() {
+    if (isSavingStatus || isDeletingStatus) {
+      return
+    }
+
+    setIsStatusManagementOpen(false)
+    setEditingStatus(null)
+    setDeletingStatus(null)
+    setDeleteStatusError('')
+  }
+
+  function startEditStatus(status: BoardStatus) {
+    if (!canManageStatuses) {
+      setStatusActionMessage('')
+      setStatusActionError('Statuses cannot be modified for this board.')
+      return
+    }
+
+    setEditingStatus(status)
+    setDeletingStatus(null)
+    setDeleteStatusError('')
+    setStatusActionError('')
+    setStatusActionMessage('')
+  }
+
+  function openDeleteStatusConfirmation(status: BoardStatus) {
+    if (!canManageStatuses) {
+      setStatusActionMessage('')
+      setStatusActionError('Statuses cannot be modified for this board.')
+      return
+    }
+
+    setDeletingStatus(status)
+    setDeleteStatusError('')
+    setStatusActionError('')
+    setStatusActionMessage('')
+  }
+
+  function closeDeleteStatusConfirmation() {
+    if (isDeletingStatus) {
+      return
+    }
+
+    setDeletingStatus(null)
+    setDeleteStatusError('')
+  }
+
+  async function handleStatusFormSubmit(name: string) {
+    if (!boardId || !canManageStatuses) {
+      setStatusActionError('Statuses cannot be modified for this board.')
+      return
+    }
+
+    setIsSavingStatus(true)
+    setStatusActionError('')
+    setStatusActionMessage('')
+
+    try {
+      const successMessage = editingStatus ? 'Status updated.' : 'Status created.'
+
+      if (editingStatus) {
+        await updateBoardStatus(boardId, editingStatus.id, {
+          name,
+          version: editingStatus.version,
+        })
+      } else {
+        await createBoardStatus(boardId, { name })
+      }
+
+      await reloadStatuses()
+      setEditingStatus(null)
+      setDeletingStatus(null)
+      setDeleteStatusError('')
+      setStatusActionError('')
+      setStatusActionMessage(successMessage)
+    } catch (error) {
+      const errorMessage = toReadableStatusMutationError(error, `Unable to ${editingStatus ? 'update' : 'create'} status. Please try again.`)
+      const recovery = getStatusMutationRecovery(error)
+      const didRecover = await recoverFromStatusMutationError(error)
+
+      if (recovery === 'workspace') {
+        setIsStatusManagementOpen(false)
+        setEditingStatus(null)
+        setDeletingStatus(null)
+        setStatusActionError('')
+        setStatusActionMessage('')
+        setColumnActionError(didRecover ? errorMessage : '')
+        return
+      }
+
+      if (recovery === 'statuses') {
+        setStatusActionError(didRecover ? errorMessage : '')
+        throw error
+      }
+
+      throw error
+    } finally {
+      setIsSavingStatus(false)
+    }
+  }
+
+  async function handleDeleteStatusConfirm() {
+    if (!boardId || !deletingStatus || !canManageStatuses || isDeletingStatus) {
+      return
+    }
+
+    setIsDeletingStatus(true)
+    setStatusActionError('')
+    setStatusActionMessage('')
+    setDeleteStatusError('')
+    let didDeleteStatus = false
+
+    try {
+      await deleteBoardStatus(boardId, deletingStatus.id, deletingStatus.version)
+      didDeleteStatus = true
+      await reloadStatuses()
+      setDeletingStatus(null)
+      setEditingStatus(currentStatus => currentStatus?.id === deletingStatus.id ? null : currentStatus)
+      setDeleteStatusError('')
+      setStatusActionError('')
+      setStatusActionMessage('Status deleted.')
+    } catch (error) {
+      const errorMessage = toReadableStatusMutationError(error, 'Unable to delete status. Please try again.')
+      const recovery = getStatusMutationRecovery(error)
+      const didRecover = await recoverFromStatusMutationError(error)
+
+      if (recovery === 'workspace') {
+        setIsStatusManagementOpen(false)
+        setDeletingStatus(null)
+        setDeleteStatusError('')
+        setColumnActionError(didRecover ? errorMessage : '')
+        return
+      }
+
+      if (didDeleteStatus) {
+        setDeletingStatus(null)
+        setDeleteStatusError('')
+        setStatusActionError('Status deleted. Refresh statuses to see the latest board state.')
+        return
+      }
+
+      setDeleteStatusError(didRecover ? errorMessage : '')
+    } finally {
+      setIsDeletingStatus(false)
+    }
+  }
+
+  async function handleRefreshStatusesRequest() {
+    if (isRefreshingStatuses) {
+      return
+    }
+
+    setIsRefreshingStatuses(true)
+
+    try {
+      await reloadStatuses()
+      setStatusActionError('')
+    } catch (refreshError) {
+      const recovery = getStatusMutationRecovery(refreshError)
+      if (recovery === 'workspace') {
+        const didRecover = await recoverFromStatusMutationError(refreshError)
+        setIsStatusManagementOpen(false)
+        setStatusActionError('')
+        setColumnActionError(didRecover ? toReadableStatusMutationError(refreshError, 'Unable to refresh board state. Please try again.') : '')
+        return
+      }
+
+      setStatusActionError('Unable to refresh statuses. Please try again.')
+    } finally {
+      setIsRefreshingStatuses(false)
+    }
   }
 
   function handleColumnDragStart(event: DragEvent<HTMLElement>, column: BoardColumnWithTasks) {
@@ -998,34 +1595,37 @@ export function BoardPage() {
               <BackToProjectIcon />
               Back to projects
             </Link>
-            {canManageColumns ? (
+            {board ? (
               <>
+                {canManageColumns ? (
+                  <ExpandingActionButton
+                    className="board-column-add-action board-primary-action"
+                    displayLabel="Add Column"
+                    label="Add column"
+                    onClick={openCreateColumnModal}
+                  >
+                    <CreateColumnIcon />
+                  </ExpandingActionButton>
+                ) : null}
                 <ExpandingActionButton
                   className="board-column-add-action board-primary-action"
-                  displayLabel="Add Column"
-                  label="Add column"
-                  onClick={openCreateColumnModal}
-                >
-                  <CreateColumnIcon />
-                </ExpandingActionButton>
-                <ExpandingActionButton
-                  className="board-column-add-action board-primary-action"
-                  displayLabel="Add Status"
-                  disabled
-                  label="Add status"
-                  onClick={() => showUnavailableBoardAction('Status')}
+                  displayLabel="Manage Statuses"
+                  label="Manage statuses"
+                  onClick={openStatusManagementModal}
                 >
                   <CreateStatusIcon />
                 </ExpandingActionButton>
-                <ExpandingActionButton
-                  className="board-column-add-action board-primary-action"
-                  displayLabel="Add Task"
-                  disabled
-                  label="Add task"
-                  onClick={() => showUnavailableBoardAction('Task')}
-                >
-                  <CreateTaskIcon />
-                </ExpandingActionButton>
+                {canManageColumns ? (
+                  <ExpandingActionButton
+                    className="board-column-add-action board-primary-action"
+                    displayLabel="Add Task"
+                    disabled
+                    label="Add task"
+                    onClick={() => showUnavailableBoardAction('Task')}
+                  >
+                    <CreateTaskIcon />
+                  </ExpandingActionButton>
+                ) : null}
               </>
             ) : null}
           </div>
@@ -1216,6 +1816,29 @@ export function BoardPage() {
             </div>
           </section>
         </div>
+      ) : null}
+
+      {isStatusManagementOpen ? (
+        <StatusManagementModal
+          actionError={statusActionError}
+          actionMessage={statusActionMessage}
+          canManageStatuses={canManageStatuses}
+          deletingStatus={deletingStatus}
+          deleteStatusError={deleteStatusError}
+          editingStatus={editingStatus}
+          isDeleting={isDeletingStatus}
+          isRefreshing={isRefreshingStatuses}
+          isSaving={isSavingStatus}
+          onCancelDelete={closeDeleteStatusConfirmation}
+          onCancelEdit={() => setEditingStatus(null)}
+          onClose={closeStatusManagementModal}
+          onConfirmDelete={handleDeleteStatusConfirm}
+          onDelete={openDeleteStatusConfirmation}
+          onEdit={startEditStatus}
+          onRefresh={handleRefreshStatusesRequest}
+          onSubmit={handleStatusFormSubmit}
+          statuses={statuses}
+        />
       ) : null}
     </main>
   )
