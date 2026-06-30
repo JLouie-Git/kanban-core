@@ -2982,6 +2982,15 @@ describe('KanbanCore routing', () => {
 
     fireEvent.click(within(dialog).getByRole('button', { name: /add status/i }))
     expect(within(dialog).getByRole('heading', { name: /add status/i })).toBeInTheDocument()
+    vi.useFakeTimers()
+    fireEvent.click(within(dialog).getByRole('button', { name: /^cancel$/i }))
+    fireEvent.click(within(dialog).getByRole('button', { name: /add status/i }))
+    act(() => {
+      vi.advanceTimersByTime(500)
+    })
+    expect(within(dialog).getByLabelText(/status name/i)).toBeInTheDocument()
+    vi.useRealTimers()
+
     const statusNameInput = within(dialog).getByLabelText(/status name/i)
     const statusList = within(dialog).getByRole('list', { name: /task statuses/i })
     expect(Boolean(statusNameInput.compareDocumentPosition(statusList) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true)

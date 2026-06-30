@@ -517,19 +517,19 @@ function StatusManagementModal({
   const shouldShowStatusForm = canManageStatuses && isStatusFormVisible
   const isCompactCreateAvailable = canManageStatuses && (!shouldShowStatusForm || isClosingStatusForm)
 
-  useEffect(() => {
-    return () => {
-      if (closeStatusFormTimeoutRef.current !== null) {
-        window.clearTimeout(closeStatusFormTimeoutRef.current)
-      }
+  const clearCloseStatusFormTimeout = useCallback(() => {
+    if (closeStatusFormTimeoutRef.current !== null) {
+      window.clearTimeout(closeStatusFormTimeoutRef.current)
+      closeStatusFormTimeoutRef.current = null
     }
   }, [])
 
-  function closeCreateStatusForm() {
-    if (closeStatusFormTimeoutRef.current !== null) {
-      window.clearTimeout(closeStatusFormTimeoutRef.current)
-    }
+  useEffect(() => {
+    return clearCloseStatusFormTimeout
+  }, [clearCloseStatusFormTimeout])
 
+  function closeCreateStatusForm() {
+    clearCloseStatusFormTimeout()
     setIsClosingStatusForm(true)
     closeStatusFormTimeoutRef.current = window.setTimeout(() => {
       setIsCreatingStatus(false)
@@ -635,6 +635,7 @@ function StatusManagementModal({
                   setName('')
                   setNameError('')
                   setFormError('')
+                  clearCloseStatusFormTimeout()
                   setIsClosingStatusForm(false)
                   setIsCreatingStatus(true)
                 }}
