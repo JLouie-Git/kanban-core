@@ -3250,8 +3250,6 @@ h1 {
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 12px;
   align-items: center;
-  max-height: 260px;
-  overflow: hidden;
   padding: 12px;
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -3269,10 +3267,13 @@ h1 {
 }
 
 .status-management-item.is-removing {
+  max-height: 260px;
+  overflow: hidden;
   animation: status-management-item-exit 420ms var(--motion-ease) forwards;
 }
 
 .status-management-item.is-adding {
+  overflow: hidden;
   animation: status-management-item-enter 420ms var(--motion-ease);
 }
 
