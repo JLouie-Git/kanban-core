@@ -1237,7 +1237,6 @@ export function BoardPage() {
   }
 
   function openStatusManagementModal() {
-    setStatusActionError('')
     setStatusActionMessage('')
     setDeleteStatusError('')
     setEditingStatus(null)

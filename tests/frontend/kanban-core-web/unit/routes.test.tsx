@@ -3263,10 +3263,17 @@ describe('KanbanCore routing', () => {
     await waitFor(() => expect(within(dialog).queryByLabelText(/status name/i)).not.toBeInTheDocument())
     expect(within(dialog).queryByText(/^review$/i)).not.toBeInTheDocument()
 
-    fireEvent.click(within(dialog).getByRole('button', { name: /^refresh statuses$/i }))
+    fireEvent.click(within(dialog).getByRole('button', { name: /close status management/i }))
+    expect(screen.queryByRole('dialog', { name: /board statuses/i })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /manage statuses/i }))
+    const reopenedDialog = screen.getByRole('dialog', { name: /board statuses/i })
+    expect(within(reopenedDialog).getByRole('alert')).toHaveTextContent(/status created/i)
+    expect(within(reopenedDialog).getByRole('button', { name: /^refresh statuses$/i })).toBeInTheDocument()
 
-    expect(await within(dialog).findByText(/^review$/i)).toBeInTheDocument()
-    await waitFor(() => expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument())
+    fireEvent.click(within(reopenedDialog).getByRole('button', { name: /^refresh statuses$/i }))
+
+    expect(await within(reopenedDialog).findByText(/^review$/i)).toBeInTheDocument()
+    await waitFor(() => expect(within(reopenedDialog).queryByRole('alert')).not.toBeInTheDocument())
   })
 
   it('/projects/:projectId/boards/:boardId surfaces a status edit refresh failure without showing stale save failure', async () => {
