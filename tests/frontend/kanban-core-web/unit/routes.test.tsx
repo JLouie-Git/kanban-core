@@ -2890,6 +2890,454 @@ describe('KanbanCore routing', () => {
     expect(screen.queryByRole('region', { name: /board layout preview/i })).not.toBeInTheDocument()
   })
 
+  it('/projects/:projectId/boards/:boardId lets owners manage statuses in a modal', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(jsonResponse({
+        id: 'status-review',
+        boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+        name: 'Review',
+        version: 1,
+      }))
+      .mockResolvedValueOnce(boardStatusesResponse([
+        {
+          id: 'status-open',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: 'Open',
+          version: 1,
+        },
+        {
+          id: 'status-progress',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: 'In Progress',
+          version: 1,
+        },
+        {
+          id: 'status-review',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: 'Review',
+          version: 1,
+        },
+      ]))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(boardStatusesResponse([
+        {
+          id: 'status-open',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: 'Open',
+          version: 1,
+        },
+        {
+          id: 'status-progress',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: 'In Progress',
+          version: 1,
+        },
+        {
+          id: 'status-review',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: 'Ready for Review',
+          version: 2,
+        },
+      ]))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(boardStatusesResponse([
+        {
+          id: 'status-open',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: 'Open',
+          version: 1,
+        },
+        {
+          id: 'status-review',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: 'Ready for Review',
+          version: 2,
+        },
+      ]))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    expect(await screen.findByRole('heading', { name: /delivery board/i })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /manage statuses/i }))
+
+    let dialog = screen.getByRole('dialog', { name: /board statuses/i })
+    expect(within(dialog).queryByRole('heading', { name: /add status/i })).not.toBeInTheDocument()
+    expect(within(dialog).getByRole('heading', { name: /status list/i })).toBeInTheDocument()
+    expect(within(dialog).getByText(/^open$/i)).toBeInTheDocument()
+    expect(within(dialog).getByText(/^in progress$/i)).toBeInTheDocument()
+    expect(within(dialog).queryByLabelText(/status name/i)).not.toBeInTheDocument()
+
+    fireEvent.click(within(dialog).getByRole('button', { name: /add status/i }))
+    expect(within(dialog).getByRole('heading', { name: /add status/i })).toBeInTheDocument()
+    vi.useFakeTimers()
+    fireEvent.click(within(dialog).getByRole('button', { name: /^cancel$/i }))
+    fireEvent.click(within(dialog).getByRole('button', { name: /add status/i }))
+    act(() => {
+      vi.advanceTimersByTime(500)
+    })
+    expect(within(dialog).getByLabelText(/status name/i)).toBeInTheDocument()
+    vi.useRealTimers()
+
+    vi.useFakeTimers()
+    fireEvent.click(within(dialog).getByRole('button', { name: /^cancel$/i }))
+    const openItem = within(dialog).getByText(/^open$/i).closest('article')
+    expect(openItem).not.toBeNull()
+    fireEvent.click(within(openItem as HTMLElement).getByRole('button', { name: /^edit$/i }))
+    act(() => {
+      vi.advanceTimersByTime(500)
+    })
+    expect(within(dialog).getByRole('heading', { name: /edit status/i })).toBeInTheDocument()
+    expect(within(dialog).getByLabelText(/status name/i)).toHaveValue('Open')
+    fireEvent.click(within(dialog).getByRole('button', { name: /cancel edit/i }))
+    vi.useRealTimers()
+
+    vi.useFakeTimers()
+    fireEvent.click(within(dialog).getByRole('button', { name: /add status/i }))
+    fireEvent.click(within(dialog).getByRole('button', { name: /^cancel$/i }))
+    fireEvent.click(within(openItem as HTMLElement).getByRole('button', { name: /^delete$/i }))
+    act(() => {
+      vi.advanceTimersByTime(500)
+    })
+    expect(within(openItem as HTMLElement).getByRole('alertdialog', { name: /are you sure/i })).toBeInTheDocument()
+    expect(within(dialog).queryByLabelText(/status name/i)).not.toBeInTheDocument()
+    fireEvent.click(within(openItem as HTMLElement).getByRole('button', { name: /^cancel$/i }))
+    vi.useRealTimers()
+
+    fireEvent.click(within(dialog).getByRole('button', { name: /add status/i }))
+    const statusNameInput = within(dialog).getByLabelText(/status name/i)
+    const statusList = within(dialog).getByRole('list', { name: /task statuses/i })
+    expect(Boolean(statusNameInput.compareDocumentPosition(statusList) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true)
+    fireEvent.change(statusNameInput, {
+      target: { value: 'Review' },
+    })
+    fireEvent.click(within(dialog).getByRole('button', { name: /create status/i }))
+    expect(await within(dialog).findByText(/status created/i)).toBeInTheDocument()
+    expect(within(dialog).getByText(/^review$/i)).toBeInTheDocument()
+    await waitFor(() => expect(within(dialog).queryByLabelText(/status name/i)).not.toBeInTheDocument())
+
+    const reviewItem = within(dialog).getByText(/^review$/i).closest('article')
+    expect(reviewItem).not.toBeNull()
+    fireEvent.click(within(reviewItem as HTMLElement).getByRole('button', { name: /^edit$/i }))
+    expect(within(dialog).getByRole('heading', { name: /edit status/i })).toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole('button', { name: /cancel edit/i }))
+    expect(within(dialog).queryByLabelText(/status name/i)).not.toBeInTheDocument()
+    fireEvent.click(within(reviewItem as HTMLElement).getByRole('button', { name: /^edit$/i }))
+    expect(within(dialog).getByRole('heading', { name: /edit status/i })).toBeInTheDocument()
+    fireEvent.click(within(reviewItem as HTMLElement).getByRole('button', { name: /^delete$/i }))
+    const editDeleteConfirmation = within(reviewItem as HTMLElement).getByRole('alertdialog', { name: /are you sure/i })
+    expect(reviewItem).toHaveClass('is-pending-delete')
+    expect(within(dialog).queryByLabelText(/status name/i)).not.toBeInTheDocument()
+    fireEvent.click(within(editDeleteConfirmation).getByRole('button', { name: /^cancel$/i }))
+    expect(within(dialog).queryByRole('alertdialog', { name: /are you sure/i })).not.toBeInTheDocument()
+    fireEvent.click(within(reviewItem as HTMLElement).getByRole('button', { name: /^edit$/i }))
+    expect(within(dialog).getByRole('heading', { name: /edit status/i })).toBeInTheDocument()
+    fireEvent.change(within(dialog).getByLabelText(/status name/i), {
+      target: { value: 'Ready for Review' },
+    })
+    fireEvent.click(within(dialog).getByRole('button', { name: /update status/i }))
+    expect(await screen.findByText(/status updated/i)).toBeInTheDocument()
+    dialog = screen.getByRole('dialog', { name: /board statuses/i })
+    expect(within(dialog).getByText(/^ready for review$/i)).toBeInTheDocument()
+    expect(within(dialog).queryByLabelText(/status name/i)).not.toBeInTheDocument()
+
+    const progressItem = within(dialog).getByText(/^in progress$/i).closest('article')
+    expect(progressItem).not.toBeNull()
+    fireEvent.click(within(progressItem as HTMLElement).getByRole('button', { name: /^delete$/i }))
+    const confirmation = within(progressItem as HTMLElement).getByRole('alertdialog', { name: /are you sure/i })
+    expect(progressItem).toHaveClass('is-pending-delete')
+    fireEvent.click(within(confirmation).getByRole('button', { name: /delete status/i }))
+
+    expect(await within(dialog).findByText(/status deleted/i)).toBeInTheDocument()
+    expect(within(dialog).queryByText(/^in progress$/i)).not.toBeInTheDocument()
+
+    fireEvent.click(within(dialog).getByRole('button', { name: /close status management/i }))
+    expect(screen.queryByRole('dialog', { name: /board statuses/i })).not.toBeInTheDocument()
+    expect(screen.getByRole('region', { name: /board columns/i })).toBeInTheDocument()
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/api/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/statuses',
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ name: 'Review' }) }),
+    )
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/api/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/statuses/status-review',
+      expect.objectContaining({ method: 'PUT', body: JSON.stringify({ name: 'Ready for Review', version: 1 }) }),
+    )
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/api/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/statuses/status-progress?version=1',
+      expect.objectContaining({ method: 'DELETE' }),
+    )
+  })
+
+  it('/projects/:projectId/boards/:boardId opens create status when the last status is deleted', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse([
+        {
+          id: 'status-only',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: 'Only Status',
+          version: 1,
+        },
+      ]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(boardStatusesResponse([]))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    expect(await screen.findByRole('heading', { name: /delivery board/i })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /manage statuses/i }))
+
+    const dialog = screen.getByRole('dialog', { name: /board statuses/i })
+    expect(within(dialog).queryByLabelText(/status name/i)).not.toBeInTheDocument()
+
+    const onlyItem = within(dialog).getByText(/^only status$/i).closest('article')
+    expect(onlyItem).not.toBeNull()
+    fireEvent.click(within(onlyItem as HTMLElement).getByRole('button', { name: /^delete$/i }))
+    const confirmation = within(onlyItem as HTMLElement).getByRole('alertdialog', { name: /are you sure/i })
+    fireEvent.click(within(confirmation).getByRole('button', { name: /delete status/i }))
+
+    expect(await within(dialog).findByText(/status deleted/i)).toBeInTheDocument()
+    expect(within(dialog).getByText(/no statuses configured/i)).toBeInTheDocument()
+    expect(within(dialog).getByRole('heading', { name: /add status/i })).toBeInTheDocument()
+    expect(within(dialog).getByLabelText(/status name/i)).toBeInTheDocument()
+  })
+
+  it('/projects/:projectId/boards/:boardId shows duplicate status name validation inside the modal', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    expect(await screen.findByRole('heading', { name: /delivery board/i })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /manage statuses/i }))
+
+    const dialog = screen.getByRole('dialog', { name: /board statuses/i })
+    fireEvent.click(within(dialog).getByRole('button', { name: /add status/i }))
+    fireEvent.change(within(dialog).getByLabelText(/status name/i), {
+      target: { value: ' open ' },
+    })
+    fireEvent.click(within(dialog).getByRole('button', { name: /create status/i }))
+
+    expect(within(dialog).getByText(/status name already exists/i)).toBeInTheDocument()
+    expect(fetcher.mock.calls.filter(([url, options]) =>
+      String(url).endsWith('/statuses') && options?.method === 'POST',
+    )).toHaveLength(0)
+  })
+
+  it('/projects/:projectId/boards/:boardId keeps status delete failures inline on the selected status', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Status contains tasks.' },
+        { status: 409, statusText: 'Conflict' },
+      ))
+      .mockResolvedValueOnce(boardStatusesResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    expect(await screen.findByRole('heading', { name: /delivery board/i })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /manage statuses/i }))
+
+    const dialog = screen.getByRole('dialog', { name: /board statuses/i })
+    const progressItem = within(dialog).getByText(/^in progress$/i).closest('article')
+    expect(progressItem).not.toBeNull()
+
+    fireEvent.click(within(progressItem as HTMLElement).getByRole('button', { name: /^delete$/i }))
+    const confirmation = within(progressItem as HTMLElement).getByRole('alertdialog', { name: /are you sure/i })
+    fireEvent.click(within(confirmation).getByRole('button', { name: /delete status/i }))
+
+    expect(await within(confirmation).findByRole('alert')).toHaveTextContent(/status contains tasks/i)
+    expect(progressItem).toHaveClass('is-pending-delete')
+    expect(within(progressItem as HTMLElement).getByRole('alertdialog', { name: /are you sure/i })).toBeInTheDocument()
+    expect(within(dialog).getAllByText(/^in progress$/i).length).toBeGreaterThan(0)
+  })
+
+  it('/projects/:projectId/boards/:boardId surfaces a status create refresh failure without showing stale save failure', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(jsonResponse({
+        id: 'status-review',
+        boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+        name: 'Review',
+        version: 1,
+      }))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Statuses could not be loaded.' },
+        { status: 500, statusText: 'Internal Server Error' },
+      ))
+      .mockResolvedValueOnce(boardStatusesResponse([
+        {
+          id: 'status-open',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: 'Open',
+          version: 1,
+        },
+        {
+          id: 'status-progress',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: 'In Progress',
+          version: 1,
+        },
+        {
+          id: 'status-review',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: 'Review',
+          version: 1,
+        },
+      ]))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    expect(await screen.findByRole('heading', { name: /delivery board/i })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /manage statuses/i }))
+
+    const dialog = screen.getByRole('dialog', { name: /board statuses/i })
+    fireEvent.click(within(dialog).getByRole('button', { name: /add status/i }))
+    fireEvent.change(within(dialog).getByLabelText(/status name/i), {
+      target: { value: 'Review' },
+    })
+    fireEvent.click(within(dialog).getByRole('button', { name: /create status/i }))
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(/status created/i)
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(/refresh statuses/i)
+    expect(within(dialog).queryByText(/unable to create status/i)).not.toBeInTheDocument()
+    await waitFor(() => expect(within(dialog).queryByLabelText(/status name/i)).not.toBeInTheDocument())
+    expect(within(dialog).queryByText(/^review$/i)).not.toBeInTheDocument()
+
+    fireEvent.click(within(dialog).getByRole('button', { name: /close status management/i }))
+    expect(screen.queryByRole('dialog', { name: /board statuses/i })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /manage statuses/i }))
+    const reopenedDialog = screen.getByRole('dialog', { name: /board statuses/i })
+    expect(within(reopenedDialog).getByRole('alert')).toHaveTextContent(/status created/i)
+    expect(within(reopenedDialog).getByRole('button', { name: /^refresh statuses$/i })).toBeInTheDocument()
+
+    fireEvent.click(within(reopenedDialog).getByRole('button', { name: /^refresh statuses$/i }))
+
+    expect(await within(reopenedDialog).findByText(/^review$/i)).toBeInTheDocument()
+    await waitFor(() => expect(within(reopenedDialog).queryByRole('alert')).not.toBeInTheDocument())
+  })
+
+  it('/projects/:projectId/boards/:boardId surfaces a status edit refresh failure without showing stale save failure', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Statuses could not be loaded.' },
+        { status: 500, statusText: 'Internal Server Error' },
+      ))
+      .mockResolvedValueOnce(boardStatusesResponse([
+        {
+          id: 'status-open',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: 'Ready',
+          version: 2,
+        },
+        {
+          id: 'status-progress',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: 'In Progress',
+          version: 1,
+        },
+      ]))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    expect(await screen.findByRole('heading', { name: /delivery board/i })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /manage statuses/i }))
+
+    const dialog = screen.getByRole('dialog', { name: /board statuses/i })
+    const openItem = within(dialog).getByText(/^open$/i).closest('article')
+    expect(openItem).not.toBeNull()
+    fireEvent.click(within(openItem as HTMLElement).getByRole('button', { name: /^edit$/i }))
+    fireEvent.change(within(dialog).getByLabelText(/status name/i), {
+      target: { value: 'Ready' },
+    })
+    fireEvent.click(within(dialog).getByRole('button', { name: /update status/i }))
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(/status updated/i)
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(/refresh statuses/i)
+    expect(within(dialog).queryByText(/unable to update status/i)).not.toBeInTheDocument()
+    expect(within(dialog).queryByLabelText(/status name/i)).not.toBeInTheDocument()
+    expect(within(dialog).getByText(/^open$/i)).toBeInTheDocument()
+
+    fireEvent.click(within(dialog).getByRole('button', { name: /^refresh statuses$/i }))
+
+    expect(await within(dialog).findByText(/^ready$/i)).toBeInTheDocument()
+    expect(within(dialog).queryByText(/^open$/i)).not.toBeInTheDocument()
+    await waitFor(() => expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument())
+  })
+
   it('/projects/:projectId/boards/:boardId lets owners create a column and refreshes columns only', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
@@ -3635,6 +4083,19 @@ describe('KanbanCore routing', () => {
 
     const board = await screen.findByRole('region', { name: /board columns/i })
     expect(screen.queryByRole('button', { name: /add column/i })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /manage statuses/i }))
+    const dialog = screen.getByRole('dialog', { name: /board statuses/i })
+    expect(within(dialog).getByText(/^open$/i)).toBeInTheDocument()
+    expect(within(dialog).getByText(/^in progress$/i)).toBeInTheDocument()
+    within(dialog).getAllByRole('button', { name: /^edit$/i }).forEach(button => {
+      expect(button).toBeDisabled()
+    })
+    within(dialog).getAllByRole('button', { name: /^delete$/i }).forEach(button => {
+      expect(button).toBeDisabled()
+    })
+    expect(within(dialog).queryByRole('button', { name: /create status/i })).not.toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole('button', { name: /close status management/i }))
+    expect(screen.queryByRole('dialog', { name: /board statuses/i })).not.toBeInTheDocument()
     expect(within(board).queryByRole('button', { name: /^edit$/i })).not.toBeInTheDocument()
     expect(within(board).queryByRole('button', { name: /^delete$/i })).not.toBeInTheDocument()
     expect(within(board).queryByRole('button', { name: /move left/i })).not.toBeInTheDocument()
