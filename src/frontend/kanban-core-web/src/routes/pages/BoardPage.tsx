@@ -514,7 +514,7 @@ function StatusManagementModal({
   const [isClosingStatusForm, setIsClosingStatusForm] = useState(false)
   const closeStatusFormTimeoutRef = useRef<number | null>(null)
   const isStatusFormVisible = isCreatingStatus || isEditing || isClosingStatusForm
-  const shouldShowStatusForm = canManageStatuses && isStatusFormVisible
+  const shouldShowStatusForm = canManageStatuses && (isStatusFormVisible || statuses.length === 0)
   const isCompactCreateAvailable = canManageStatuses && (!shouldShowStatusForm || isClosingStatusForm)
 
   const clearCloseStatusFormTimeout = useCallback(() => {
@@ -772,6 +772,8 @@ function StatusManagementModal({
                           setName('')
                           setNameError('')
                           setFormError('')
+                          clearCloseStatusFormTimeout()
+                          setIsClosingStatusForm(false)
                           setIsCreatingStatus(false)
                           onCancelEdit()
                           onDelete(status)

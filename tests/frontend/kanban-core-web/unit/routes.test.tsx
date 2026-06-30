@@ -3004,6 +3004,18 @@ describe('KanbanCore routing', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: /cancel edit/i }))
     vi.useRealTimers()
 
+    vi.useFakeTimers()
+    fireEvent.click(within(dialog).getByRole('button', { name: /add status/i }))
+    fireEvent.click(within(dialog).getByRole('button', { name: /^cancel$/i }))
+    fireEvent.click(within(openItem as HTMLElement).getByRole('button', { name: /^delete$/i }))
+    act(() => {
+      vi.advanceTimersByTime(500)
+    })
+    expect(within(openItem as HTMLElement).getByRole('alertdialog', { name: /are you sure/i })).toBeInTheDocument()
+    expect(within(dialog).queryByLabelText(/status name/i)).not.toBeInTheDocument()
+    fireEvent.click(within(openItem as HTMLElement).getByRole('button', { name: /^cancel$/i }))
+    vi.useRealTimers()
+
     fireEvent.click(within(dialog).getByRole('button', { name: /add status/i }))
     const statusNameInput = within(dialog).getByLabelText(/status name/i)
     const statusList = within(dialog).getByRole('list', { name: /task statuses/i })
@@ -3066,6 +3078,51 @@ describe('KanbanCore routing', () => {
       'https://localhost:7195/api/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/statuses/status-progress?version=1',
       expect.objectContaining({ method: 'DELETE' }),
     )
+  })
+
+  it('/projects/:projectId/boards/:boardId opens create status when the last status is deleted', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse([
+        {
+          id: 'status-only',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: 'Only Status',
+          version: 1,
+        },
+      ]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(boardStatusesResponse([]))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    expect(await screen.findByRole('heading', { name: /delivery board/i })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /manage statuses/i }))
+
+    const dialog = screen.getByRole('dialog', { name: /board statuses/i })
+    expect(within(dialog).queryByLabelText(/status name/i)).not.toBeInTheDocument()
+
+    const onlyItem = within(dialog).getByText(/^only status$/i).closest('article')
+    expect(onlyItem).not.toBeNull()
+    fireEvent.click(within(onlyItem as HTMLElement).getByRole('button', { name: /^delete$/i }))
+    const confirmation = within(onlyItem as HTMLElement).getByRole('alertdialog', { name: /are you sure/i })
+    fireEvent.click(within(confirmation).getByRole('button', { name: /delete status/i }))
+
+    expect(await within(dialog).findByText(/status deleted/i)).toBeInTheDocument()
+    expect(within(dialog).getByText(/no statuses configured/i)).toBeInTheDocument()
+    expect(within(dialog).getByRole('heading', { name: /add status/i })).toBeInTheDocument()
+    expect(within(dialog).getByLabelText(/status name/i)).toBeInTheDocument()
   })
 
   it('/projects/:projectId/boards/:boardId shows duplicate status name validation inside the modal', async () => {
