@@ -3209,6 +3209,10 @@ h1 {
   animation-fill-mode: forwards;
 }
 
+.status-management-form input:focus-visible {
+  outline: none;
+}
+
 .status-management-compact-section {
   display: grid;
   gap: 12px;
