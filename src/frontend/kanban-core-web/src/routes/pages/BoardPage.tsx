@@ -23,6 +23,7 @@ import { getApiValidationMessages, useRequestQuery } from '../../lib/requestStat
 
 const COLUMN_NAME_MAX_LENGTH = 25
 const STATUS_NAME_MAX_LENGTH = 25
+const STATUS_ROW_ANIMATION_MS = 420
 const COLUMN_EDGE_SCROLL_ZONE_PX = 80
 const COLUMN_EDGE_SCROLL_MAX_SPEED = 4
 const COLUMN_EDGE_SCROLL_DELAY_MS = 280
@@ -171,6 +172,12 @@ function getColumnNameError(name: string) {
 
 function normalizeStatusName(name: string) {
   return name.trim().toLocaleLowerCase()
+}
+
+function waitForStatusDeleteAnimation() {
+  return new Promise(resolve => {
+    window.setTimeout(resolve, STATUS_ROW_ANIMATION_MS)
+  })
 }
 
 function getStatusNameError(name: string, statuses: BoardStatus[], editingStatusId?: string | null) {
@@ -457,13 +464,16 @@ function ColumnFormModal({
 function StatusManagementModal({
   actionError,
   actionMessage,
+  addedStatusId,
   canManageStatuses,
+  closingDeletedStatusId,
   deletingStatus,
   deleteStatusError,
   editingStatus,
   isDeleting,
   isRefreshing,
   isSaving,
+  removingDeletedStatusId,
   onCancelDelete,
   onCancelEdit,
   onClose,
@@ -476,13 +486,16 @@ function StatusManagementModal({
 }: {
   actionError: string
   actionMessage: string
+  addedStatusId: string | null
   canManageStatuses: boolean
+  closingDeletedStatusId: string | null
   deletingStatus: BoardStatus | null
   deleteStatusError: string
   editingStatus: BoardStatus | null
   isDeleting: boolean
   isRefreshing: boolean
   isSaving: boolean
+  removingDeletedStatusId: string | null
   onCancelDelete: () => void
   onCancelEdit: () => void
   onClose: () => void
@@ -498,7 +511,18 @@ function StatusManagementModal({
   const [formError, setFormError] = useState('')
   const isEditing = Boolean(editingStatus)
   const [isCreatingStatus, setIsCreatingStatus] = useState(statuses.length === 0 || isEditing)
-  const shouldShowStatusForm = canManageStatuses && (isCreatingStatus || isEditing)
+  const [isClosingStatusForm, setIsClosingStatusForm] = useState(false)
+  const isStatusFormVisible = isCreatingStatus || isEditing || isClosingStatusForm
+  const shouldShowStatusForm = canManageStatuses && isStatusFormVisible
+  const isCompactCreateAvailable = canManageStatuses && (!shouldShowStatusForm || isClosingStatusForm)
+
+  function closeCreateStatusForm() {
+    setIsClosingStatusForm(true)
+    window.setTimeout(() => {
+      setIsCreatingStatus(false)
+      setIsClosingStatusForm(false)
+    }, STATUS_ROW_ANIMATION_MS)
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -520,7 +544,12 @@ function StatusManagementModal({
     try {
       await onSubmit(name.trim())
       setName('')
-      setIsCreatingStatus(false)
+      if (isEditing) {
+        setIsCreatingStatus(false)
+        setIsClosingStatusForm(false)
+      } else {
+        closeCreateStatusForm()
+      }
     } catch (error) {
       setFormError(toReadableStatusMutationError(error, `Unable to ${isEditing ? 'update' : 'create'} status. Please try again.`))
     }
@@ -568,22 +597,31 @@ function StatusManagementModal({
         ) : null}
 
         <section
-          className={shouldShowStatusForm ? 'status-management-section' : 'status-management-compact-section'}
+          className={[
+            'status-management-add-section',
+            shouldShowStatusForm ? 'is-expanded' : 'is-compact',
+            isClosingStatusForm ? 'is-closing' : '',
+          ].filter(Boolean).join(' ')}
           aria-labelledby={shouldShowStatusForm ? 'status-add-section-title' : undefined}
         >
-          {shouldShowStatusForm ? (
-            <h3 id="status-add-section-title">{isEditing ? 'Edit status' : 'Add status'}</h3>
-          ) : null}
-          {canManageStatuses && !shouldShowStatusForm ? (
-            <div className="status-management-compact-create">
+          {canManageStatuses ? (
+            <div
+              className={[
+                'status-management-compact-create',
+                isCompactCreateAvailable ? '' : 'is-hidden',
+                isClosingStatusForm ? 'is-returning' : '',
+              ].filter(Boolean).join(' ')}
+              aria-hidden={!isCompactCreateAvailable}
+            >
               <button
                 type="button"
                 className="secondary-button"
-                disabled={isSaving || isDeleting}
+                disabled={isSaving || isDeleting || !isCompactCreateAvailable}
                 onClick={() => {
                   setName('')
                   setNameError('')
                   setFormError('')
+                  setIsClosingStatusForm(false)
                   setIsCreatingStatus(true)
                 }}
               >
@@ -593,73 +631,79 @@ function StatusManagementModal({
           ) : null}
 
           {shouldShowStatusForm ? (
-            <form className="login-form project-form status-management-form" noValidate onSubmit={handleSubmit}>
-              {formError ? (
-                <p className="form-error" role="alert">
-                  {formError}
-                </p>
-              ) : null}
+            <div className={`status-management-form-panel${isClosingStatusForm ? ' is-closing' : ''}`}>
+              <div className="status-management-form-panel-content">
+                <h3 id="status-add-section-title">{isEditing ? 'Edit status' : 'Add status'}</h3>
+                <form className="login-form project-form status-management-form" noValidate onSubmit={handleSubmit}>
+                  {formError ? (
+                    <p className="form-error" role="alert">
+                      {formError}
+                    </p>
+                  ) : null}
 
-              <div className="form-field">
-                <label htmlFor="status-name">Status name</label>
-                <input
-                  id="status-name"
-                  type="text"
-                  name="name"
-                  value={name}
-                  maxLength={STATUS_NAME_MAX_LENGTH}
-                  disabled={isSaving || isDeleting}
-                  aria-invalid={Boolean(nameError)}
-                  aria-describedby={nameError ? 'status-name-error' : undefined}
-                  onChange={(event) => {
-                    setName(event.target.value)
-                    setNameError('')
-                    setFormError('')
-                  }}
-                />
-                {nameError ? (
-                  <p id="status-name-error" className="field-error">
-                    {nameError}
-                  </p>
-                ) : null}
-              </div>
+                  <div className="form-field">
+                    <label htmlFor="status-name">Status name</label>
+                    <input
+                      id="status-name"
+                      type="text"
+                      name="name"
+                      value={name}
+                      maxLength={STATUS_NAME_MAX_LENGTH}
+                      disabled={isSaving || isDeleting}
+                      aria-invalid={Boolean(nameError)}
+                      aria-describedby={nameError ? 'status-name-error' : undefined}
+                      onChange={(event) => {
+                        setName(event.target.value)
+                        setNameError('')
+                        setFormError('')
+                      }}
+                    />
+                    {nameError ? (
+                      <p id="status-name-error" className="field-error">
+                        {nameError}
+                      </p>
+                    ) : null}
+                  </div>
 
-              <div className="form-actions">
-                <button type="submit" disabled={isSaving || isDeleting}>
-                  {isSaving ? 'Saving...' : isEditing ? 'Update status' : 'Create status'}
-                </button>
-                {isEditing ? (
-                  <button
-                    type="button"
-                    className="cancel-button"
-                    disabled={isSaving || isDeleting}
-                    onClick={() => {
-                      setName('')
-                      setNameError('')
-                      setFormError('')
-                      setIsCreatingStatus(false)
-                      onCancelEdit()
-                    }}
-                  >
-                    Cancel edit
-                  </button>
-                ) : statuses.length > 0 ? (
-                  <button
-                    type="button"
-                    className="cancel-button"
-                    disabled={isSaving || isDeleting}
-                    onClick={() => {
-                      setName('')
-                      setNameError('')
-                      setFormError('')
-                      setIsCreatingStatus(false)
-                    }}
-                  >
-                    Cancel
-                  </button>
-                ) : null}
+                  <div className="form-actions">
+                    <button type="submit" disabled={isSaving || isDeleting}>
+                      {isSaving ? 'Saving...' : isEditing ? 'Update status' : 'Create status'}
+                    </button>
+                    {isEditing ? (
+                      <button
+                        type="button"
+                        className="cancel-button"
+                        disabled={isSaving || isDeleting}
+                        onClick={() => {
+                          setName('')
+                          setNameError('')
+                          setFormError('')
+                          setIsCreatingStatus(false)
+                          setIsClosingStatusForm(false)
+                          onCancelEdit()
+                        }}
+                      >
+                        Cancel edit
+                      </button>
+                    ) : statuses.length > 0 ? (
+                      <button
+                        type="button"
+                        className="cancel-button"
+                        disabled={isSaving || isDeleting}
+                        onClick={() => {
+                          setName('')
+                          setNameError('')
+                          setFormError('')
+                          closeCreateStatusForm()
+                        }}
+                      >
+                        Cancel
+                      </button>
+                    ) : null}
+                  </div>
+                </form>
               </div>
-            </form>
+            </div>
           ) : !canManageStatuses ? (
             <p className="member-action-hint">This board is read-only for your account.</p>
           ) : null}
@@ -669,70 +713,92 @@ function StatusManagementModal({
           <h3 id="status-list-section-title">Status list</h3>
           <div className="status-management-list" role="list" aria-label="Task statuses">
             {statuses.length > 0 ? (
-              statuses.map(status => (
-                <article className="status-management-item" role="listitem" key={status.id}>
-                  <div className="status-management-summary">
-                    <strong>{status.name}</strong>
-                  </div>
-                  <div className="status-management-actions" aria-label={`${status.name} status actions`}>
-                    <ColumnIconButton
-                      disabled={!canManageStatuses || isSaving || isDeleting}
-                      label="Edit"
-                      onClick={() => {
-                        setName(status.name)
-                        setNameError('')
-                        setFormError('')
-                        setIsCreatingStatus(true)
-                        onEdit(status)
-                      }}
-                    >
-                      <EditColumnIcon />
-                    </ColumnIconButton>
-                    <ColumnIconButton
-                      className="board-column-icon-action-danger"
-                      disabled={!canManageStatuses || isSaving || isDeleting}
-                      label="Delete"
-                      onClick={() => {
-                        setName('')
-                        setNameError('')
-                        setFormError('')
-                        setIsCreatingStatus(false)
-                        onCancelEdit()
-                        onDelete(status)
-                      }}
-                    >
-                      <DeleteColumnIcon />
-                    </ColumnIconButton>
-                  </div>
-                </article>
-              ))
+              statuses.map(status => {
+                const isAddedStatus = addedStatusId === status.id
+                const isClosingDeletedStatus = closingDeletedStatusId === status.id
+                const isRemovingDeletedStatus = removingDeletedStatusId === status.id
+                const isDeletingThisStatus = deletingStatus?.id === status.id || isClosingDeletedStatus
+
+                return (
+                  <article
+                    className={[
+                      'status-management-item',
+                      isAddedStatus ? 'is-adding' : '',
+                      isDeletingThisStatus ? 'is-pending-delete' : '',
+                      isRemovingDeletedStatus ? 'is-removing' : '',
+                    ].filter(Boolean).join(' ')}
+                    role="listitem"
+                    key={status.id}
+                  >
+                    <div className="status-management-summary">
+                      <strong>{status.name}</strong>
+                    </div>
+                    <div className="status-management-actions" aria-label={`${status.name} status actions`}>
+                      <ColumnIconButton
+                        disabled={!canManageStatuses || isSaving || isDeleting}
+                        label="Edit"
+                        onClick={() => {
+                          setName(status.name)
+                          setNameError('')
+                          setFormError('')
+                          setIsCreatingStatus(true)
+                          onEdit(status)
+                        }}
+                      >
+                        <EditColumnIcon />
+                      </ColumnIconButton>
+                      <ColumnIconButton
+                        className="board-column-icon-action-danger"
+                        disabled={!canManageStatuses || isSaving || isDeleting}
+                        label="Delete"
+                        onClick={() => {
+                          setName('')
+                          setNameError('')
+                          setFormError('')
+                          setIsCreatingStatus(false)
+                          onCancelEdit()
+                          onDelete(status)
+                        }}
+                      >
+                        <DeleteColumnIcon />
+                      </ColumnIconButton>
+                    </div>
+                    {isDeletingThisStatus ? (
+                      <section
+                        className={`status-delete-panel${isClosingDeletedStatus ? ' is-closing' : ''}`}
+                        role="alertdialog"
+                        aria-modal="false"
+                        aria-labelledby={`status-delete-title-${status.id}`}
+                      >
+                        <div>
+                          <h3 id={`status-delete-title-${status.id}`}>Are you sure?</h3>
+                          <p>
+                            Delete <strong>{status.name}</strong>? This is only allowed when no tasks use the status.
+                          </p>
+                        </div>
+                        {deleteStatusError ? (
+                          <p className="form-error" role="alert">
+                            {deleteStatusError}
+                          </p>
+                        ) : null}
+                        <div className="form-actions">
+                          <button type="button" className="danger-button" disabled={isDeleting} onClick={() => void onConfirmDelete()}>
+                            {isDeleting ? 'Deleting...' : 'Delete status'}
+                          </button>
+                          <button type="button" className="cancel-button" disabled={isDeleting} onClick={onCancelDelete}>
+                            Cancel
+                          </button>
+                        </div>
+                      </section>
+                    ) : null}
+                  </article>
+                )
+              })
             ) : (
               <p className="status-management-empty">No statuses configured for this board.</p>
             )}
           </div>
         </section>
-
-        {deletingStatus ? (
-          <section className="status-delete-panel" role="alertdialog" aria-modal="false" aria-labelledby="status-delete-title">
-            <h3 id="status-delete-title">Delete status</h3>
-            <p>
-              Delete <strong>{deletingStatus.name}</strong>? This is only allowed when no tasks use the status.
-            </p>
-            {deleteStatusError ? (
-              <p className="form-error" role="alert">
-                {deleteStatusError}
-              </p>
-            ) : null}
-            <div className="form-actions">
-              <button type="button" className="danger-button" disabled={isDeleting} onClick={() => void onConfirmDelete()}>
-                {isDeleting ? 'Deleting...' : 'Delete status'}
-              </button>
-              <button type="button" className="cancel-button" disabled={isDeleting} onClick={onCancelDelete}>
-                Cancel
-              </button>
-            </div>
-          </section>
-        ) : null}
 
       </section>
     </div>
@@ -783,7 +849,10 @@ export function BoardPage() {
   const [isDeletingColumn, setIsDeletingColumn] = useState(false)
   const [isStatusManagementOpen, setIsStatusManagementOpen] = useState(false)
   const [editingStatus, setEditingStatus] = useState<BoardStatus | null>(null)
+  const [addedStatusId, setAddedStatusId] = useState<string | null>(null)
   const [deletingStatus, setDeletingStatus] = useState<BoardStatus | null>(null)
+  const [closingDeletedStatusId, setClosingDeletedStatusId] = useState<string | null>(null)
+  const [removingDeletedStatusId, setRemovingDeletedStatusId] = useState<string | null>(null)
   const [statusActionError, setStatusActionError] = useState('')
   const [statusActionMessage, setStatusActionMessage] = useState('')
   const [deleteStatusError, setDeleteStatusError] = useState('')
@@ -1151,7 +1220,10 @@ export function BoardPage() {
     setStatusActionMessage('')
     setDeleteStatusError('')
     setEditingStatus(null)
+    setAddedStatusId(null)
     setDeletingStatus(null)
+    setClosingDeletedStatusId(null)
+    setRemovingDeletedStatusId(null)
     setIsStatusManagementOpen(true)
   }
 
@@ -1162,7 +1234,10 @@ export function BoardPage() {
 
     setIsStatusManagementOpen(false)
     setEditingStatus(null)
+    setAddedStatusId(null)
     setDeletingStatus(null)
+    setClosingDeletedStatusId(null)
+    setRemovingDeletedStatusId(null)
     setDeleteStatusError('')
   }
 
@@ -1174,7 +1249,10 @@ export function BoardPage() {
     }
 
     setEditingStatus(status)
+    setAddedStatusId(null)
     setDeletingStatus(null)
+    setClosingDeletedStatusId(null)
+    setRemovingDeletedStatusId(null)
     setDeleteStatusError('')
     setStatusActionError('')
     setStatusActionMessage('')
@@ -1188,6 +1266,9 @@ export function BoardPage() {
     }
 
     setDeletingStatus(status)
+    setAddedStatusId(null)
+    setClosingDeletedStatusId(null)
+    setRemovingDeletedStatusId(null)
     setDeleteStatusError('')
     setStatusActionError('')
     setStatusActionMessage('')
@@ -1199,6 +1280,9 @@ export function BoardPage() {
     }
 
     setDeletingStatus(null)
+    setAddedStatusId(null)
+    setClosingDeletedStatusId(null)
+    setRemovingDeletedStatusId(null)
     setDeleteStatusError('')
   }
 
@@ -1211,9 +1295,11 @@ export function BoardPage() {
     setIsSavingStatus(true)
     setStatusActionError('')
     setStatusActionMessage('')
+    setAddedStatusId(null)
 
     try {
       const successMessage = editingStatus ? 'Status updated.' : 'Status created.'
+      let createdStatusId: string | null = null
 
       if (editingStatus) {
         await updateBoardStatus(boardId, editingStatus.id, {
@@ -1221,7 +1307,8 @@ export function BoardPage() {
           version: editingStatus.version,
         })
       } else {
-        await createBoardStatus(boardId, { name })
+        const createdStatus = await createBoardStatus(boardId, { name })
+        createdStatusId = createdStatus.id
       }
 
       try {
@@ -1254,6 +1341,12 @@ export function BoardPage() {
       setDeleteStatusError('')
       setStatusActionError('')
       setStatusActionMessage(successMessage)
+      setAddedStatusId(createdStatusId)
+      if (createdStatusId) {
+        window.setTimeout(() => {
+          setAddedStatusId(currentStatusId => currentStatusId === createdStatusId ? null : currentStatusId)
+        }, STATUS_ROW_ANIMATION_MS)
+      }
     } catch (error) {
       const errorMessage = toReadableStatusMutationError(error, `Unable to ${editingStatus ? 'update' : 'create'} status. Please try again.`)
       const recovery = getStatusMutationRecovery(error)
@@ -1294,8 +1387,14 @@ export function BoardPage() {
     try {
       await deleteBoardStatus(boardId, deletingStatus.id, deletingStatus.version)
       didDeleteStatus = true
-      await reloadStatuses()
+      setClosingDeletedStatusId(deletingStatus.id)
+      await waitForStatusDeleteAnimation()
       setDeletingStatus(null)
+      setClosingDeletedStatusId(null)
+      setRemovingDeletedStatusId(deletingStatus.id)
+      await waitForStatusDeleteAnimation()
+      await reloadStatuses()
+      setRemovingDeletedStatusId(null)
       setEditingStatus(currentStatus => currentStatus?.id === deletingStatus.id ? null : currentStatus)
       setDeleteStatusError('')
       setStatusActionError('')
@@ -1308,6 +1407,8 @@ export function BoardPage() {
       if (recovery === 'workspace') {
         setIsStatusManagementOpen(false)
         setDeletingStatus(null)
+        setClosingDeletedStatusId(null)
+        setRemovingDeletedStatusId(null)
         setDeleteStatusError('')
         setColumnActionError(didRecover ? errorMessage : '')
         return
@@ -1315,6 +1416,8 @@ export function BoardPage() {
 
       if (didDeleteStatus) {
         setDeletingStatus(null)
+        setClosingDeletedStatusId(null)
+        setRemovingDeletedStatusId(null)
         setDeleteStatusError('')
         setStatusActionError('Status deleted. Refresh statuses to see the latest board state.')
         return
@@ -1855,13 +1958,16 @@ export function BoardPage() {
         <StatusManagementModal
           actionError={statusActionError}
           actionMessage={statusActionMessage}
+          addedStatusId={addedStatusId}
           canManageStatuses={canManageStatuses}
+          closingDeletedStatusId={closingDeletedStatusId}
           deletingStatus={deletingStatus}
           deleteStatusError={deleteStatusError}
           editingStatus={editingStatus}
           isDeleting={isDeletingStatus}
           isRefreshing={isRefreshingStatuses}
           isSaving={isSavingStatus}
+          removingDeletedStatusId={removingDeletedStatusId}
           onCancelDelete={closeDeleteStatusConfirmation}
           onCancelEdit={() => setEditingStatus(null)}
           onClose={closeStatusManagementModal}

@@ -2991,7 +2991,7 @@ describe('KanbanCore routing', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: /create status/i }))
     expect(await within(dialog).findByText(/status created/i)).toBeInTheDocument()
     expect(within(dialog).getByText(/^review$/i)).toBeInTheDocument()
-    expect(within(dialog).queryByLabelText(/status name/i)).not.toBeInTheDocument()
+    await waitFor(() => expect(within(dialog).queryByLabelText(/status name/i)).not.toBeInTheDocument())
 
     const reviewItem = within(dialog).getByText(/^review$/i).closest('article')
     expect(reviewItem).not.toBeNull()
@@ -3002,10 +3002,11 @@ describe('KanbanCore routing', () => {
     fireEvent.click(within(reviewItem as HTMLElement).getByRole('button', { name: /^edit$/i }))
     expect(within(dialog).getByRole('heading', { name: /edit status/i })).toBeInTheDocument()
     fireEvent.click(within(reviewItem as HTMLElement).getByRole('button', { name: /^delete$/i }))
-    const editDeleteConfirmation = within(dialog).getByRole('alertdialog', { name: /delete status/i })
+    const editDeleteConfirmation = within(reviewItem as HTMLElement).getByRole('alertdialog', { name: /are you sure/i })
+    expect(reviewItem).toHaveClass('is-pending-delete')
     expect(within(dialog).queryByLabelText(/status name/i)).not.toBeInTheDocument()
     fireEvent.click(within(editDeleteConfirmation).getByRole('button', { name: /^cancel$/i }))
-    expect(within(dialog).queryByRole('alertdialog', { name: /delete status/i })).not.toBeInTheDocument()
+    expect(within(dialog).queryByRole('alertdialog', { name: /are you sure/i })).not.toBeInTheDocument()
     fireEvent.click(within(reviewItem as HTMLElement).getByRole('button', { name: /^edit$/i }))
     expect(within(dialog).getByRole('heading', { name: /edit status/i })).toBeInTheDocument()
     fireEvent.change(within(dialog).getByLabelText(/status name/i), {
@@ -3020,7 +3021,8 @@ describe('KanbanCore routing', () => {
     const progressItem = within(dialog).getByText(/^in progress$/i).closest('article')
     expect(progressItem).not.toBeNull()
     fireEvent.click(within(progressItem as HTMLElement).getByRole('button', { name: /^delete$/i }))
-    const confirmation = within(dialog).getByRole('alertdialog', { name: /delete status/i })
+    const confirmation = within(progressItem as HTMLElement).getByRole('alertdialog', { name: /are you sure/i })
+    expect(progressItem).toHaveClass('is-pending-delete')
     fireEvent.click(within(confirmation).getByRole('button', { name: /delete status/i }))
 
     expect(await within(dialog).findByText(/status deleted/i)).toBeInTheDocument()
@@ -3138,7 +3140,7 @@ describe('KanbanCore routing', () => {
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(/status created/i)
     expect(within(dialog).getByRole('alert')).toHaveTextContent(/refresh statuses/i)
     expect(within(dialog).queryByText(/unable to create status/i)).not.toBeInTheDocument()
-    expect(within(dialog).queryByLabelText(/status name/i)).not.toBeInTheDocument()
+    await waitFor(() => expect(within(dialog).queryByLabelText(/status name/i)).not.toBeInTheDocument())
     expect(within(dialog).queryByText(/^review$/i)).not.toBeInTheDocument()
 
     fireEvent.click(within(dialog).getByRole('button', { name: /^refresh statuses$/i }))
