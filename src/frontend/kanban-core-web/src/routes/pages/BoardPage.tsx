@@ -1224,7 +1224,31 @@ export function BoardPage() {
         await createBoardStatus(boardId, { name })
       }
 
-      await reloadStatuses()
+      try {
+        await reloadStatuses()
+      } catch (refreshError) {
+        const recovery = getStatusMutationRecovery(refreshError)
+
+        if (recovery === 'workspace') {
+          const didRecover = await recoverFromStatusMutationError(refreshError)
+          setIsStatusManagementOpen(false)
+          setEditingStatus(null)
+          setDeletingStatus(null)
+          setDeleteStatusError('')
+          setStatusActionError('')
+          setStatusActionMessage('')
+          setColumnActionError(didRecover ? toReadableStatusMutationError(refreshError, 'Unable to refresh board state. Please try again.') : '')
+          return
+        }
+
+        setEditingStatus(null)
+        setDeletingStatus(null)
+        setDeleteStatusError('')
+        setStatusActionMessage('')
+        setStatusActionError(`${successMessage} Refresh statuses to see the latest board state.`)
+        return
+      }
+
       setEditingStatus(null)
       setDeletingStatus(null)
       setDeleteStatusError('')

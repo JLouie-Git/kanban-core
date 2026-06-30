@@ -3077,6 +3077,138 @@ describe('KanbanCore routing', () => {
     )).toHaveLength(0)
   })
 
+  it('/projects/:projectId/boards/:boardId surfaces a status create refresh failure without showing stale save failure', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(jsonResponse({
+        id: 'status-review',
+        boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+        name: 'Review',
+        version: 1,
+      }))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Statuses could not be loaded.' },
+        { status: 500, statusText: 'Internal Server Error' },
+      ))
+      .mockResolvedValueOnce(boardStatusesResponse([
+        {
+          id: 'status-open',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: 'Open',
+          version: 1,
+        },
+        {
+          id: 'status-progress',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: 'In Progress',
+          version: 1,
+        },
+        {
+          id: 'status-review',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: 'Review',
+          version: 1,
+        },
+      ]))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    expect(await screen.findByRole('heading', { name: /delivery board/i })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /manage statuses/i }))
+
+    const dialog = screen.getByRole('dialog', { name: /board statuses/i })
+    fireEvent.click(within(dialog).getByRole('button', { name: /add status/i }))
+    fireEvent.change(within(dialog).getByLabelText(/status name/i), {
+      target: { value: 'Review' },
+    })
+    fireEvent.click(within(dialog).getByRole('button', { name: /create status/i }))
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(/status created/i)
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(/refresh statuses/i)
+    expect(within(dialog).queryByText(/unable to create status/i)).not.toBeInTheDocument()
+    expect(within(dialog).queryByLabelText(/status name/i)).not.toBeInTheDocument()
+    expect(within(dialog).queryByText(/^review$/i)).not.toBeInTheDocument()
+
+    fireEvent.click(within(dialog).getByRole('button', { name: /^refresh statuses$/i }))
+
+    expect(await within(dialog).findByText(/^review$/i)).toBeInTheDocument()
+    await waitFor(() => expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument())
+  })
+
+  it('/projects/:projectId/boards/:boardId surfaces a status edit refresh failure without showing stale save failure', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Statuses could not be loaded.' },
+        { status: 500, statusText: 'Internal Server Error' },
+      ))
+      .mockResolvedValueOnce(boardStatusesResponse([
+        {
+          id: 'status-open',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: 'Ready',
+          version: 2,
+        },
+        {
+          id: 'status-progress',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: 'In Progress',
+          version: 1,
+        },
+      ]))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    expect(await screen.findByRole('heading', { name: /delivery board/i })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /manage statuses/i }))
+
+    const dialog = screen.getByRole('dialog', { name: /board statuses/i })
+    const openItem = within(dialog).getByText(/^open$/i).closest('article')
+    expect(openItem).not.toBeNull()
+    fireEvent.click(within(openItem as HTMLElement).getByRole('button', { name: /^edit$/i }))
+    fireEvent.change(within(dialog).getByLabelText(/status name/i), {
+      target: { value: 'Ready' },
+    })
+    fireEvent.click(within(dialog).getByRole('button', { name: /update status/i }))
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(/status updated/i)
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(/refresh statuses/i)
+    expect(within(dialog).queryByText(/unable to update status/i)).not.toBeInTheDocument()
+    expect(within(dialog).queryByLabelText(/status name/i)).not.toBeInTheDocument()
+    expect(within(dialog).getByText(/^open$/i)).toBeInTheDocument()
+
+    fireEvent.click(within(dialog).getByRole('button', { name: /^refresh statuses$/i }))
+
+    expect(await within(dialog).findByText(/^ready$/i)).toBeInTheDocument()
+    expect(within(dialog).queryByText(/^open$/i)).not.toBeInTheDocument()
+    await waitFor(() => expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument())
+  })
+
   it('/projects/:projectId/boards/:boardId lets owners create a column and refreshes columns only', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
