@@ -756,6 +756,8 @@ function StatusManagementModal({
                           setName(status.name)
                           setNameError('')
                           setFormError('')
+                          clearCloseStatusFormTimeout()
+                          setIsClosingStatusForm(false)
                           setIsCreatingStatus(true)
                           onEdit(status)
                         }}
