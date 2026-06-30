@@ -3304,13 +3304,19 @@ h1 {
 .status-delete-panel {
   grid-column: 1 / -1;
   display: grid;
-  gap: 12px;
-  max-height: 180px;
+  grid-template-rows: 1fr;
   overflow: hidden;
   padding-top: 16px;
   border-top: 1px solid var(--border);
   animation: status-delete-panel-enter 420ms var(--motion-ease);
   transform-origin: top;
+}
+
+.status-delete-panel-content {
+  display: grid;
+  gap: 12px;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .status-delete-panel.is-closing {
@@ -3325,7 +3331,7 @@ h1 {
 
 @keyframes status-delete-panel-enter {
   from {
-    max-height: 0;
+    grid-template-rows: 0fr;
     padding-top: 0;
     border-top-width: 0;
     opacity: 0;
@@ -3333,7 +3339,7 @@ h1 {
   }
 
   to {
-    max-height: 180px;
+    grid-template-rows: 1fr;
     padding-top: 16px;
     border-top-width: 1px;
     opacity: 1;
@@ -3384,7 +3390,7 @@ h1 {
 
 @keyframes status-delete-panel-exit {
   from {
-    max-height: 180px;
+    grid-template-rows: 1fr;
     padding-top: 16px;
     border-top-width: 1px;
     opacity: 1;
@@ -3392,7 +3398,7 @@ h1 {
   }
 
   to {
-    max-height: 0;
+    grid-template-rows: 0fr;
     padding-top: 0;
     border-top-width: 0;
     opacity: 0;

@@ -512,15 +512,29 @@ function StatusManagementModal({
   const isEditing = Boolean(editingStatus)
   const [isCreatingStatus, setIsCreatingStatus] = useState(statuses.length === 0 || isEditing)
   const [isClosingStatusForm, setIsClosingStatusForm] = useState(false)
+  const closeStatusFormTimeoutRef = useRef<number | null>(null)
   const isStatusFormVisible = isCreatingStatus || isEditing || isClosingStatusForm
   const shouldShowStatusForm = canManageStatuses && isStatusFormVisible
   const isCompactCreateAvailable = canManageStatuses && (!shouldShowStatusForm || isClosingStatusForm)
 
+  useEffect(() => {
+    return () => {
+      if (closeStatusFormTimeoutRef.current !== null) {
+        window.clearTimeout(closeStatusFormTimeoutRef.current)
+      }
+    }
+  }, [])
+
   function closeCreateStatusForm() {
+    if (closeStatusFormTimeoutRef.current !== null) {
+      window.clearTimeout(closeStatusFormTimeoutRef.current)
+    }
+
     setIsClosingStatusForm(true)
-    window.setTimeout(() => {
+    closeStatusFormTimeoutRef.current = window.setTimeout(() => {
       setIsCreatingStatus(false)
       setIsClosingStatusForm(false)
+      closeStatusFormTimeoutRef.current = null
     }, STATUS_ROW_ANIMATION_MS)
   }
 
@@ -770,24 +784,26 @@ function StatusManagementModal({
                         aria-modal="false"
                         aria-labelledby={`status-delete-title-${status.id}`}
                       >
-                        <div>
-                          <h3 id={`status-delete-title-${status.id}`}>Are you sure?</h3>
-                          <p>
-                            Delete <strong>{status.name}</strong>? This is only allowed when no tasks use the status.
-                          </p>
-                        </div>
-                        {deleteStatusError ? (
-                          <p className="form-error" role="alert">
-                            {deleteStatusError}
-                          </p>
-                        ) : null}
-                        <div className="form-actions">
-                          <button type="button" className="danger-button" disabled={isDeleting} onClick={() => void onConfirmDelete()}>
-                            {isDeleting ? 'Deleting...' : 'Delete status'}
-                          </button>
-                          <button type="button" className="cancel-button" disabled={isDeleting} onClick={onCancelDelete}>
-                            Cancel
-                          </button>
+                        <div className="status-delete-panel-content">
+                          <div>
+                            <h3 id={`status-delete-title-${status.id}`}>Are you sure?</h3>
+                            <p>
+                              Delete <strong>{status.name}</strong>? This is only allowed when no tasks use the status.
+                            </p>
+                          </div>
+                          {deleteStatusError ? (
+                            <p className="form-error" role="alert">
+                              {deleteStatusError}
+                            </p>
+                          ) : null}
+                          <div className="form-actions">
+                            <button type="button" className="danger-button" disabled={isDeleting} onClick={() => void onConfirmDelete()}>
+                              {isDeleting ? 'Deleting...' : 'Delete status'}
+                            </button>
+                            <button type="button" className="cancel-button" disabled={isDeleting} onClick={onCancelDelete}>
+                              Cancel
+                            </button>
+                          </div>
                         </div>
                       </section>
                     ) : null}

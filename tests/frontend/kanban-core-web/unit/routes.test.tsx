@@ -3079,6 +3079,46 @@ describe('KanbanCore routing', () => {
     )).toHaveLength(0)
   })
 
+  it('/projects/:projectId/boards/:boardId keeps status delete failures inline on the selected status', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Status contains tasks.' },
+        { status: 409, statusText: 'Conflict' },
+      ))
+      .mockResolvedValueOnce(boardStatusesResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    expect(await screen.findByRole('heading', { name: /delivery board/i })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /manage statuses/i }))
+
+    const dialog = screen.getByRole('dialog', { name: /board statuses/i })
+    const progressItem = within(dialog).getByText(/^in progress$/i).closest('article')
+    expect(progressItem).not.toBeNull()
+
+    fireEvent.click(within(progressItem as HTMLElement).getByRole('button', { name: /^delete$/i }))
+    const confirmation = within(progressItem as HTMLElement).getByRole('alertdialog', { name: /are you sure/i })
+    fireEvent.click(within(confirmation).getByRole('button', { name: /delete status/i }))
+
+    expect(await within(confirmation).findByRole('alert')).toHaveTextContent(/status contains tasks/i)
+    expect(progressItem).toHaveClass('is-pending-delete')
+    expect(within(progressItem as HTMLElement).getByRole('alertdialog', { name: /are you sure/i })).toBeInTheDocument()
+    expect(within(dialog).getAllByText(/^in progress$/i).length).toBeGreaterThan(0)
+  })
+
   it('/projects/:projectId/boards/:boardId surfaces a status create refresh failure without showing stale save failure', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
