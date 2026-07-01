@@ -16,13 +16,18 @@ import {
   type BoardStatus,
   type BoardTask,
   type BoardWorkspace,
-} from '../../boards/boardWorkspaceApi'
+} from '../../boards/boardApi'
+import {
+  BOARD_COLUMN_NAME_MAX_LENGTH,
+  BOARD_STATUS_NAME_MAX_LENGTH,
+  canManageBoardResources,
+  getBoardResourceNameError,
+  toReadableBoardResourceMutationError,
+} from '../../boards/boardForms'
 import { EmptyState, ErrorState, LoadingState } from '../../components/StateComponents'
 import { ApiError } from '../../lib/api'
-import { getApiValidationMessages, useRequestQuery } from '../../lib/requestState'
+import { useRequestQuery } from '../../lib/requestState'
 
-const COLUMN_NAME_MAX_LENGTH = 25
-const STATUS_NAME_MAX_LENGTH = 25
 const STATUS_ROW_ANIMATION_MS = 420
 const COLUMN_EDGE_SCROLL_ZONE_PX = 80
 const COLUMN_EDGE_SCROLL_MAX_SPEED = 4
@@ -49,55 +54,11 @@ function toReadableBoardWorkspaceError(error: unknown) {
 }
 
 function toReadableColumnMutationError(error: unknown, fallback: string) {
-  if (error instanceof ApiError) {
-    const validationMessages = getApiValidationMessages(error.details)
-
-    if (validationMessages.length > 0) {
-      return validationMessages.join(' ')
-    }
-
-    if (error.status === 403) {
-      return 'You do not have permission to manage columns for this board.'
-    }
-
-    if (error.status === 404) {
-      return 'This board or column could not be found.'
-    }
-
-    if (error.status === 409) {
-      return error.message || 'This column change conflicts with the current board state.'
-    }
-
-    return error.message || fallback
-  }
-
-  return 'Unable to reach KanbanCore. Please try again.'
+  return toReadableBoardResourceMutationError(error, 'column', fallback)
 }
 
 function toReadableStatusMutationError(error: unknown, fallback: string) {
-  if (error instanceof ApiError) {
-    const validationMessages = getApiValidationMessages(error.details)
-
-    if (validationMessages.length > 0) {
-      return validationMessages.join(' ')
-    }
-
-    if (error.status === 403) {
-      return 'You do not have permission to manage statuses for this board.'
-    }
-
-    if (error.status === 404) {
-      return 'This board or status could not be found.'
-    }
-
-    if (error.status === 409) {
-      return error.message || 'This status change conflicts with the current board state.'
-    }
-
-    return error.message || fallback
-  }
-
-  return 'Unable to reach KanbanCore. Please try again.'
+  return toReadableBoardResourceMutationError(error, 'status', fallback)
 }
 
 type ColumnMutationRecovery = 'workspace' | 'columns' | 'none'
@@ -157,21 +118,11 @@ function getStatusMutationRecovery(error: unknown): StatusMutationRecovery {
 }
 
 function getColumnNameError(name: string) {
-  const trimmedName = name.trim()
-
-  if (!trimmedName) {
-    return 'Column name is required.'
-  }
-
-  if (trimmedName.length > COLUMN_NAME_MAX_LENGTH) {
-    return `Column name must be at most ${COLUMN_NAME_MAX_LENGTH} characters.`
-  }
-
-  return ''
-}
-
-function normalizeStatusName(name: string) {
-  return name.trim().toLocaleLowerCase()
+  return getBoardResourceNameError({
+    maxLength: BOARD_COLUMN_NAME_MAX_LENGTH,
+    name,
+    resourceLabel: 'Column',
+  })
 }
 
 function waitForStatusDeleteAnimation() {
@@ -181,26 +132,13 @@ function waitForStatusDeleteAnimation() {
 }
 
 function getStatusNameError(name: string, statuses: BoardStatus[], editingStatusId?: string | null) {
-  const trimmedName = name.trim()
-
-  if (!trimmedName) {
-    return 'Status name is required.'
-  }
-
-  if (trimmedName.length > STATUS_NAME_MAX_LENGTH) {
-    return `Status name must be at most ${STATUS_NAME_MAX_LENGTH} characters.`
-  }
-
-  const normalizedName = normalizeStatusName(trimmedName)
-  const nameExists = statuses.some(status =>
-    status.id !== editingStatusId && normalizeStatusName(status.name) === normalizedName,
-  )
-
-  if (nameExists) {
-    return 'Status name already exists for this board.'
-  }
-
-  return ''
+  return getBoardResourceNameError({
+    editingId: editingStatusId,
+    existingItems: statuses,
+    maxLength: BOARD_STATUS_NAME_MAX_LENGTH,
+    name,
+    resourceLabel: 'Status',
+  })
 }
 
 function formatBoardStatus(value: string | null | undefined) {
@@ -430,7 +368,7 @@ function ColumnFormModal({
               type="text"
               name="name"
               value={name}
-              maxLength={COLUMN_NAME_MAX_LENGTH}
+              maxLength={BOARD_COLUMN_NAME_MAX_LENGTH}
               disabled={isSaving}
               aria-invalid={Boolean(nameError)}
               aria-describedby={nameError ? 'column-name-error' : undefined}
@@ -663,7 +601,7 @@ function StatusManagementModal({
                       type="text"
                       name="name"
                       value={name}
-                      maxLength={STATUS_NAME_MAX_LENGTH}
+                      maxLength={BOARD_STATUS_NAME_MAX_LENGTH}
                       disabled={isSaving || isDeleting}
                       aria-invalid={Boolean(nameError)}
                       aria-describedby={nameError ? 'status-name-error' : undefined}
@@ -926,7 +864,7 @@ export function BoardPage() {
   const board = workspace?.board
   const statuses = workspace?.statuses ?? []
   const columns = sortByOrder(workspaceColumns.routeKey === workspaceRouteKey ? workspaceColumns.columns : [])
-  const canManageColumns = Boolean(board?.isOwner && board.isProjectActive && board.isActive)
+  const canManageColumns = canManageBoardResources(board)
   const canManageStatuses = canManageColumns
 
   const reloadWorkspaceSummary = useCallback(async () => {

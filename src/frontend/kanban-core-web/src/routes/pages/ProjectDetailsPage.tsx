@@ -11,20 +11,32 @@ import { Link, useLocation, useParams } from 'react-router-dom'
 import { EmptyState, ErrorState, LoadingState } from '../../components/StateComponents'
 import { ApiError } from '../../lib/api'
 import {
-  deactivateProject,
   createBoard,
   deactivateBoard,
   getBoardDrawerDetails,
   getProjectBoardList,
-  getProjectDetails,
   reactivateBoard,
-  reactivateProject,
-  transferProjectOwner,
   updateBoard,
   type BoardDrawerDetails,
   type CreateBoardRequest,
   type ProjectBoard,
   type ProjectBoardsPage,
+} from '../../boards/boardApi'
+import {
+  BOARD_DESCRIPTION_MAX_LENGTH,
+  BOARD_NAME_MAX_LENGTH,
+  formatDateInputValue,
+  getBoardFormValidationErrors,
+  getBoardScheduleFormPayload,
+  toReadableBoardResourceMutationError,
+  type BoardFormErrors,
+  type BoardScheduleFormState,
+} from '../../boards/boardForms'
+import {
+  deactivateProject,
+  getProjectDetails,
+  reactivateProject,
+  transferProjectOwner,
   type ProjectDetails,
 } from '../../projects/projectsApi'
 import {
@@ -33,33 +45,16 @@ import {
   type AvailableProjectUsersPage,
 } from '../../projects/projectMembersApi'
 import { ProjectMembersSection, type ProjectMembersSectionHandle } from '../../projects/ProjectMembersSection'
-import { getApiValidationMessages, useRequestMutation, useRequestQuery } from '../../lib/requestState'
+import { useRequestMutation, useRequestQuery } from '../../lib/requestState'
 
 type LifecycleAction = 'deactivate' | 'reactivate'
 type BoardLifecycleAction = 'deactivate' | 'reactivate'
 const OWNERSHIP_CANDIDATE_PAGE_SIZE = 5
 const PROJECT_BOARDS_PAGE_SIZE = 20
 const PROJECT_BOARDS_PAGE_SIZE_OPTIONS = [10, 20, 50, 100] as const
-const BOARD_NAME_MAX_LENGTH = 100
-const BOARD_DESCRIPTION_MAX_LENGTH = 2048
-
-type BoardFormErrors = {
-  name?: string
-  description?: string
-  startDate?: string
-  endDate?: string
-  form?: string
-}
 
 type LoadProjectOptions = {
   preserveCurrentProject?: boolean
-}
-
-type BoardDrawerFormState = {
-  name: string
-  description: string
-  startDate: string
-  endDate: string
 }
 
 export type ProjectBoardsSectionHandle = {
@@ -90,52 +85,7 @@ function formatTimestampDate(value: string | null | undefined) {
   return value ? new Date(value).toLocaleDateString() : 'Not set'
 }
 
-function formatDateInputValue(value: string | null | undefined) {
-  return value ? value.slice(0, 10) : ''
-}
-
-function toUtcIsoDate(value: string) {
-  if (!value) {
-    return null
-  }
-
-  const [year, month, day] = value.split('-').map(Number)
-
-  return new Date(Date.UTC(year, month - 1, day)).toISOString()
-}
-
-function getBoardFormValidationErrors(
-  name: string,
-  description: string,
-  startDate: string,
-  endDate: string,
-): BoardFormErrors {
-  const errors: BoardFormErrors = {}
-
-  if (!name.trim()) {
-    errors.name = 'Board name is required.'
-  }
-
-  if (name.trim().length > BOARD_NAME_MAX_LENGTH) {
-    errors.name = `Board name must be at most ${BOARD_NAME_MAX_LENGTH} characters.`
-  }
-
-  if (description.length > BOARD_DESCRIPTION_MAX_LENGTH) {
-    errors.description = `Board description must be at most ${BOARD_DESCRIPTION_MAX_LENGTH} characters.`
-  }
-
-  if (!startDate && endDate) {
-    errors.startDate = 'Start date is required when an end date is set.'
-  }
-
-  if (startDate && endDate && endDate < startDate) {
-    errors.endDate = 'End date cannot be earlier than start date.'
-  }
-
-  return errors
-}
-
-function getBoardDrawerFormState(board: BoardDrawerDetails): BoardDrawerFormState {
+function getBoardDrawerFormState(board: BoardDrawerDetails): BoardScheduleFormState {
   return {
     name: board.name,
     description: board.description ?? '',
@@ -145,29 +95,7 @@ function getBoardDrawerFormState(board: BoardDrawerDetails): BoardDrawerFormStat
 }
 
 function getReadableBoardMutationError(error: unknown, fallback: string) {
-  if (error instanceof ApiError) {
-    const validationMessages = getApiValidationMessages(error.details)
-
-    if (validationMessages.length > 0) {
-      return validationMessages.join(' ')
-    }
-
-    if (error.status === 403) {
-      return 'You do not have permission to manage boards for this project.'
-    }
-
-    if (error.status === 404) {
-      return 'This board or project could not be found.'
-    }
-
-    if (error.status === 409) {
-      return error.message || 'This board change conflicts with the current project state.'
-    }
-
-    return error.message || fallback
-  }
-
-  return 'Unable to reach KanbanCore. Please try again.'
+  return toReadableBoardResourceMutationError(error, 'board', fallback)
 }
 
 function isBoardDetailsRefreshRequiredError(error: unknown) {
@@ -600,13 +528,12 @@ function BoardFormModal({
 
     setErrors({})
 
-    const trimmedDescription = description.trim()
-    const request = {
-      name: name.trim(),
-      description: trimmedDescription || null,
-      startDate: toUtcIsoDate(startDate),
-      endDate: toUtcIsoDate(endDate),
-    }
+    const request = getBoardScheduleFormPayload({
+      name,
+      description,
+      startDate,
+      endDate,
+    })
 
     try {
       await boardMutation.run(request)
@@ -775,7 +702,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
   const [isCreateBoardModalOpen, setIsCreateBoardModalOpen] = useState(false)
   const [selectedBoard, setSelectedBoard] = useState<ProjectBoard | null>(null)
   const [selectedBoardDetails, setSelectedBoardDetails] = useState<BoardDrawerDetails | null>(null)
-  const [boardDrawerForm, setBoardDrawerForm] = useState<BoardDrawerFormState | null>(null)
+  const [boardDrawerForm, setBoardDrawerForm] = useState<BoardScheduleFormState | null>(null)
   const [boardDrawerErrors, setBoardDrawerErrors] = useState<BoardFormErrors>({})
   const [loadingBoardId, setLoadingBoardId] = useState<string | null>(null)
   const [boardActionError, setBoardActionError] = useState('')
@@ -963,7 +890,6 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
     setBoardDrawerErrors({})
     setIsSavingBoardDrawer(true)
 
-    const trimmedDescription = boardDrawerForm.description.trim()
     const savingBoardId = selectedBoardDetails.id
     const savingBoardListParams = boardListParamsRef.current
     boardSaveRequestIdRef.current += 1
@@ -973,10 +899,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
       boardSaveRequestRef.current?.boardId === savingBoardId &&
       boardSaveRequestRef.current.requestId === savingRequestId
     const updatedBoard = {
-      name: boardDrawerForm.name.trim(),
-      description: trimmedDescription || null,
-      startDate: toUtcIsoDate(boardDrawerForm.startDate),
-      endDate: toUtcIsoDate(boardDrawerForm.endDate),
+      ...getBoardScheduleFormPayload(boardDrawerForm),
       version: selectedBoardDetails.version,
     }
 
