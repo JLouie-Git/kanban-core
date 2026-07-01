@@ -2948,15 +2948,16 @@ h1 {
   border-radius: 8px;
   background: var(--panel-bg-soft);
   scroll-snap-align: start;
-}
-
-.board-column-lane-draggable {
-  cursor: grab;
+  transform-origin: center top;
   transition:
     border-color 160ms ease,
     box-shadow 160ms ease,
     opacity 160ms ease,
     transform 160ms ease;
+}
+
+.board-column-lane-draggable {
+  cursor: grab;
 }
 
 .board-column-lane-draggable:active {
@@ -2972,6 +2973,39 @@ h1 {
   border-color: var(--accent);
   box-shadow: 0 0 0 2px rgb(47 143 131 / 0.22);
   transform: translateY(-2px);
+}
+
+.board-column-lane.is-adding {
+  animation: board-column-lane-enter 280ms var(--motion-ease);
+}
+
+.board-column-lane.is-removing {
+  pointer-events: none;
+  animation: board-column-lane-exit 280ms var(--motion-ease) forwards;
+}
+
+@keyframes board-column-lane-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes board-column-lane-exit {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+
+  to {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
 }
 
 .board-column-header {
