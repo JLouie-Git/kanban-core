@@ -16,14 +16,20 @@ import {
   type BoardStatus,
   type BoardTask,
   type BoardWorkspace,
-} from '../../boards/boardWorkspaceApi'
+} from '../../boards/boardApi'
+import {
+  BOARD_COLUMN_NAME_MAX_LENGTH,
+  BOARD_STATUS_NAME_MAX_LENGTH,
+  canManageBoardResources,
+  getBoardResourceNameError,
+  toReadableBoardResourceMutationError,
+} from '../../boards/boardForms'
 import { EmptyState, ErrorState, LoadingState } from '../../components/StateComponents'
 import { ApiError } from '../../lib/api'
-import { getApiValidationMessages, useRequestQuery } from '../../lib/requestState'
+import { useRequestQuery } from '../../lib/requestState'
 
-const COLUMN_NAME_MAX_LENGTH = 25
-const STATUS_NAME_MAX_LENGTH = 25
 const STATUS_ROW_ANIMATION_MS = 420
+const COLUMN_LANE_ANIMATION_MS = 280
 const COLUMN_EDGE_SCROLL_ZONE_PX = 80
 const COLUMN_EDGE_SCROLL_MAX_SPEED = 4
 const COLUMN_EDGE_SCROLL_DELAY_MS = 280
@@ -49,55 +55,11 @@ function toReadableBoardWorkspaceError(error: unknown) {
 }
 
 function toReadableColumnMutationError(error: unknown, fallback: string) {
-  if (error instanceof ApiError) {
-    const validationMessages = getApiValidationMessages(error.details)
-
-    if (validationMessages.length > 0) {
-      return validationMessages.join(' ')
-    }
-
-    if (error.status === 403) {
-      return 'You do not have permission to manage columns for this board.'
-    }
-
-    if (error.status === 404) {
-      return 'This board or column could not be found.'
-    }
-
-    if (error.status === 409) {
-      return error.message || 'This column change conflicts with the current board state.'
-    }
-
-    return error.message || fallback
-  }
-
-  return 'Unable to reach KanbanCore. Please try again.'
+  return toReadableBoardResourceMutationError(error, 'column', fallback)
 }
 
 function toReadableStatusMutationError(error: unknown, fallback: string) {
-  if (error instanceof ApiError) {
-    const validationMessages = getApiValidationMessages(error.details)
-
-    if (validationMessages.length > 0) {
-      return validationMessages.join(' ')
-    }
-
-    if (error.status === 403) {
-      return 'You do not have permission to manage statuses for this board.'
-    }
-
-    if (error.status === 404) {
-      return 'This board or status could not be found.'
-    }
-
-    if (error.status === 409) {
-      return error.message || 'This status change conflicts with the current board state.'
-    }
-
-    return error.message || fallback
-  }
-
-  return 'Unable to reach KanbanCore. Please try again.'
+  return toReadableBoardResourceMutationError(error, 'status', fallback)
 }
 
 type ColumnMutationRecovery = 'workspace' | 'columns' | 'none'
@@ -157,21 +119,11 @@ function getStatusMutationRecovery(error: unknown): StatusMutationRecovery {
 }
 
 function getColumnNameError(name: string) {
-  const trimmedName = name.trim()
-
-  if (!trimmedName) {
-    return 'Column name is required.'
-  }
-
-  if (trimmedName.length > COLUMN_NAME_MAX_LENGTH) {
-    return `Column name must be at most ${COLUMN_NAME_MAX_LENGTH} characters.`
-  }
-
-  return ''
-}
-
-function normalizeStatusName(name: string) {
-  return name.trim().toLocaleLowerCase()
+  return getBoardResourceNameError({
+    maxLength: BOARD_COLUMN_NAME_MAX_LENGTH,
+    name,
+    resourceLabel: 'Column',
+  })
 }
 
 function waitForStatusDeleteAnimation() {
@@ -180,27 +132,20 @@ function waitForStatusDeleteAnimation() {
   })
 }
 
+function waitForColumnLaneAnimation() {
+  return new Promise(resolve => {
+    window.setTimeout(resolve, COLUMN_LANE_ANIMATION_MS)
+  })
+}
+
 function getStatusNameError(name: string, statuses: BoardStatus[], editingStatusId?: string | null) {
-  const trimmedName = name.trim()
-
-  if (!trimmedName) {
-    return 'Status name is required.'
-  }
-
-  if (trimmedName.length > STATUS_NAME_MAX_LENGTH) {
-    return `Status name must be at most ${STATUS_NAME_MAX_LENGTH} characters.`
-  }
-
-  const normalizedName = normalizeStatusName(trimmedName)
-  const nameExists = statuses.some(status =>
-    status.id !== editingStatusId && normalizeStatusName(status.name) === normalizedName,
-  )
-
-  if (nameExists) {
-    return 'Status name already exists for this board.'
-  }
-
-  return ''
+  return getBoardResourceNameError({
+    editingId: editingStatusId,
+    existingItems: statuses,
+    maxLength: BOARD_STATUS_NAME_MAX_LENGTH,
+    name,
+    resourceLabel: 'Status',
+  })
 }
 
 function formatBoardStatus(value: string | null | undefined) {
@@ -430,7 +375,7 @@ function ColumnFormModal({
               type="text"
               name="name"
               value={name}
-              maxLength={COLUMN_NAME_MAX_LENGTH}
+              maxLength={BOARD_COLUMN_NAME_MAX_LENGTH}
               disabled={isSaving}
               aria-invalid={Boolean(nameError)}
               aria-describedby={nameError ? 'column-name-error' : undefined}
@@ -663,7 +608,7 @@ function StatusManagementModal({
                       type="text"
                       name="name"
                       value={name}
-                      maxLength={STATUS_NAME_MAX_LENGTH}
+                      maxLength={BOARD_STATUS_NAME_MAX_LENGTH}
                       disabled={isSaving || isDeleting}
                       aria-invalid={Boolean(nameError)}
                       aria-describedby={nameError ? 'status-name-error' : undefined}
@@ -862,6 +807,8 @@ export function BoardPage() {
   const [editingColumn, setEditingColumn] = useState<BoardColumnWithTasks | null>(null)
   const [deletingColumn, setDeletingColumn] = useState<BoardColumnWithTasks | null>(null)
   const [deleteColumnError, setDeleteColumnError] = useState('')
+  const [addedColumnId, setAddedColumnId] = useState<string | null>(null)
+  const [removingDeletedColumnId, setRemovingDeletedColumnId] = useState<string | null>(null)
   const [columnActionError, setColumnActionError] = useState('')
   const [columnActionMessage, setColumnActionMessage] = useState('')
   const [isColumnRefreshRequired, setIsColumnRefreshRequired] = useState(false)
@@ -889,6 +836,7 @@ export function BoardPage() {
     columns: BoardColumnWithTasks[]
   }>({ routeKey: '', columns: [] })
   const columnBoardRef = useRef<HTMLElement | null>(null)
+  const addedColumnTimeoutRef = useRef<number | null>(null)
   const draggingColumnIdRef = useRef<string | null>(null)
   const edgeScrollFrameRef = useRef<number | null>(null)
   const edgeScrollDelayRef = useRef<number | null>(null)
@@ -926,8 +874,33 @@ export function BoardPage() {
   const board = workspace?.board
   const statuses = workspace?.statuses ?? []
   const columns = sortByOrder(workspaceColumns.routeKey === workspaceRouteKey ? workspaceColumns.columns : [])
-  const canManageColumns = Boolean(board?.isOwner && board.isProjectActive && board.isActive)
+  const canManageColumns = canManageBoardResources(board)
   const canManageStatuses = canManageColumns
+
+  const clearAddedColumnTimeout = useCallback(() => {
+    if (addedColumnTimeoutRef.current !== null) {
+      window.clearTimeout(addedColumnTimeoutRef.current)
+      addedColumnTimeoutRef.current = null
+    }
+  }, [])
+
+  useEffect(() => {
+    return clearAddedColumnTimeout
+  }, [clearAddedColumnTimeout])
+
+  const showAddedColumnTransition = useCallback((columnId: string | null) => {
+    clearAddedColumnTimeout()
+    setAddedColumnId(columnId)
+
+    if (!columnId) {
+      return
+    }
+
+    addedColumnTimeoutRef.current = window.setTimeout(() => {
+      setAddedColumnId(currentColumnId => currentColumnId === columnId ? null : currentColumnId)
+      addedColumnTimeoutRef.current = null
+    }, COLUMN_LANE_ANIMATION_MS)
+  }, [clearAddedColumnTimeout])
 
   const reloadWorkspaceSummary = useCallback(async () => {
     if (!projectId || !boardId) {
@@ -970,6 +943,7 @@ export function BoardPage() {
       routeKey: workspaceRouteKey,
       columns: nextColumns,
     })
+    setRemovingDeletedColumnId(null)
 
     if (preserveScrollLeft !== undefined) {
       window.requestAnimationFrame(() => {
@@ -1077,12 +1051,16 @@ export function BoardPage() {
     }
 
     setIsSavingColumn(true)
+    showAddedColumnTransition(null)
+    setRemovingDeletedColumnId(null)
 
     try {
       const successMessage = columnFormMode === 'create' ? 'Column created.' : 'Column updated.'
+      let createdColumnId: string | null = null
 
       if (columnFormMode === 'create') {
-        await createBoardColumn(boardId, { name })
+        const createdColumn = await createBoardColumn(boardId, { name })
+        createdColumnId = createdColumn.id
       } else if (editingColumn) {
         await updateBoardColumn(boardId, editingColumn.id, {
           name,
@@ -1117,6 +1095,7 @@ export function BoardPage() {
       setColumnActionError('')
       setIsColumnRefreshRequired(false)
       setColumnActionMessage(successMessage)
+      showAddedColumnTransition(createdColumnId)
     } catch (error) {
       const errorMessage = toReadableColumnMutationError(error, `Unable to ${columnFormMode === 'create' ? 'create' : 'update'} column. Please try again.`)
       const didRecover = await recoverFromColumnMutationError(error)
@@ -1159,18 +1138,24 @@ export function BoardPage() {
       return
     }
 
+    const deletingColumnId = deletingColumn.id
+    const deletingColumnVersion = deletingColumn.version
+
     setIsDeletingColumn(true)
     setColumnActionError('')
     setColumnActionMessage('')
     setDeleteColumnError('')
+    showAddedColumnTransition(null)
     let didDeleteColumn = false
 
     try {
-      await deleteBoardColumn(boardId, deletingColumn.id, deletingColumn.version)
+      await deleteBoardColumn(boardId, deletingColumnId, deletingColumnVersion)
       didDeleteColumn = true
-      await reloadColumns()
       setDeletingColumn(null)
       setDeleteColumnError('')
+      setRemovingDeletedColumnId(deletingColumnId)
+      await waitForColumnLaneAnimation()
+      await reloadColumns()
       setColumnActionError('')
       setColumnActionMessage('Column deleted.')
       setIsColumnRefreshRequired(false)
@@ -1182,6 +1167,7 @@ export function BoardPage() {
       if (recovery === 'workspace') {
         setDeletingColumn(null)
         setDeleteColumnError('')
+        setRemovingDeletedColumnId(null)
         setColumnActionError(didRecover ? errorMessage : '')
         return
       }
@@ -1189,6 +1175,7 @@ export function BoardPage() {
       if (didDeleteColumn) {
         setDeletingColumn(null)
         setDeleteColumnError('')
+        setRemovingDeletedColumnId(null)
         setColumnActionError('Column deleted. Refresh columns to see the latest board state.')
         setIsColumnRefreshRequired(true)
         return
@@ -1873,6 +1860,8 @@ export function BoardPage() {
               const laneClassName = [
                 'board-column-lane',
                 canManageColumns ? 'board-column-lane-draggable' : '',
+                addedColumnId === column.id ? 'is-adding' : '',
+                removingDeletedColumnId === column.id ? 'is-removing' : '',
                 draggingColumnId === column.id ? 'is-dragging' : '',
                 dragOverColumnId === column.id ? 'is-drop-target' : '',
                 reorderingColumnId === column.id ? 'is-reordering' : '',
