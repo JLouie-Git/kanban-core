@@ -943,6 +943,7 @@ export function BoardPage() {
       routeKey: workspaceRouteKey,
       columns: nextColumns,
     })
+    setRemovingDeletedColumnId(null)
 
     if (preserveScrollLeft !== undefined) {
       window.requestAnimationFrame(() => {
@@ -1137,6 +1138,9 @@ export function BoardPage() {
       return
     }
 
+    const deletingColumnId = deletingColumn.id
+    const deletingColumnVersion = deletingColumn.version
+
     setIsDeletingColumn(true)
     setColumnActionError('')
     setColumnActionMessage('')
@@ -1145,14 +1149,13 @@ export function BoardPage() {
     let didDeleteColumn = false
 
     try {
-      await deleteBoardColumn(boardId, deletingColumn.id, deletingColumn.version)
+      await deleteBoardColumn(boardId, deletingColumnId, deletingColumnVersion)
       didDeleteColumn = true
       setDeletingColumn(null)
       setDeleteColumnError('')
-      setRemovingDeletedColumnId(deletingColumn.id)
+      setRemovingDeletedColumnId(deletingColumnId)
       await waitForColumnLaneAnimation()
       await reloadColumns()
-      setRemovingDeletedColumnId(null)
       setColumnActionError('')
       setColumnActionMessage('Column deleted.')
       setIsColumnRefreshRequired(false)
