@@ -789,15 +789,27 @@ function BoardTaskCard({ statuses, task }: { statuses: BoardStatus[], task: Boar
   )
 }
 
-function BoardTaskPlaceholder({ label }: { label: string }) {
+function BoardTaskPlaceholder({ title }: { title: string }) {
   return (
-    <article className="board-task-card board-task-placeholder" aria-label={label}>
-      <h3>{label}</h3>
+    <article className="board-task-card board-task-placeholder" aria-hidden="true">
+      <h3>{title}</h3>
       <div className="board-placeholder-lines" aria-hidden="true">
         <span />
         <span />
       </div>
     </article>
+  )
+}
+
+function EmptyColumnTasks() {
+  return (
+    <div className="board-task-empty-state" role="status">
+      <p>No tasks in this column yet.</p>
+      <div className="board-task-placeholder-stack" aria-hidden="true">
+        <BoardTaskPlaceholder title="Task title" />
+        <BoardTaskPlaceholder title="Task title" />
+      </div>
+    </div>
   )
 }
 
@@ -1907,10 +1919,7 @@ export function BoardPage() {
                         <BoardTaskCard key={task.id} statuses={workspace.statuses} task={task} />
                       ))
                     ) : (
-                      <div className="board-task-placeholder-stack">
-                        <BoardTaskPlaceholder label="Task placeholder" />
-                        <BoardTaskPlaceholder label="Drop tasks here" />
-                      </div>
+                      <EmptyColumnTasks />
                     )}
                   </div>
                 </section>
