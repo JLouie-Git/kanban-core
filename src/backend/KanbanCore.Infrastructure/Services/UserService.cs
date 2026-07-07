@@ -377,6 +377,7 @@ namespace KanbanCore.Infrastructure.Services
                         try
                         {
                             await DeactivateUserCoreAsync(userId, ct);
+                            await RevokeActiveRefreshTokensAsync(userId, ct);
                             await RevokeActiveProjectMembershipsAsync(userId, ct);
 
                             await transaction.CommitAsync(ct);
@@ -394,6 +395,7 @@ namespace KanbanCore.Infrastructure.Services
                 }
 
                 await DeactivateUserCoreAsync(userId, ct);
+                await RevokeActiveRefreshTokensAsync(userId, ct);
                 await RevokeActiveProjectMembershipsAsync(userId, ct);
             }
             catch (DbUpdateException ex) when (IsSerializationFailure(ex.InnerException))
@@ -444,6 +446,26 @@ namespace KanbanCore.Infrastructure.Services
             }
 
             user.Deactivate();
+
+            await _appDbContext.SaveChangesAsync(ct);
+        }
+
+        private async Task RevokeActiveRefreshTokensAsync(string userId, CancellationToken ct)
+        {
+            var now = DateTime.UtcNow;
+            var refreshTokens = await _appDbContext.RefreshTokens
+                .Where(token =>
+                    token.UserId == userId &&
+                    token.RevokedAt == null &&
+                    token.ExpiresAt > now)
+                .ToListAsync(ct);
+
+            if (refreshTokens.Count == 0)
+                return;
+
+            foreach (var refreshToken in refreshTokens) {
+                refreshToken.RevokedAt = now;
+            }
 
             await _appDbContext.SaveChangesAsync(ct);
         }
