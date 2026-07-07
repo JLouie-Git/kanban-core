@@ -53,6 +53,7 @@ namespace KanbanCore.Infrastructure
             services.AddScoped<IAuthService, AuthService>();
             services.AddScoped<IAuthTransaction, AuthTransaction>();
             services.AddScoped<IRefreshTokenService, RefreshTokenService>();
+            services.AddScoped<RefreshTokenCleanupService>();
             services.AddScoped<IUserService, UserService>();
 
             // Repository registration

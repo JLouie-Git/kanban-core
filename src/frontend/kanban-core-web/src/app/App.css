@@ -3513,6 +3513,22 @@ h1 {
   overflow-wrap: anywhere;
 }
 
+.board-task-empty-state {
+  display: grid;
+  gap: 10px;
+  color: var(--text-muted);
+}
+
+.board-task-empty-state p {
+  margin: 0;
+  padding: 12px;
+  border: 1px dashed var(--border);
+  border-radius: 6px;
+  background: rgb(255 255 255 / 0.03);
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+
 .board-task-placeholder-stack {
   display: grid;
   gap: 10px;

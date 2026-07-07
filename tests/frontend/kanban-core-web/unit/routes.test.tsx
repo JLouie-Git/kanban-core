@@ -2714,7 +2714,29 @@ describe('KanbanCore routing', () => {
       )
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(boardWorkspaceSummaryResponse())
-      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardColumnsResponse([
+        {
+          id: 'column-todo',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: 'Todo',
+          order: 1,
+          version: 1,
+        },
+        {
+          id: 'column-doing',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: 'Doing',
+          order: 2,
+          version: 1,
+        },
+        {
+          id: 'column-done',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: 'Done',
+          order: 3,
+          version: 1,
+        },
+      ]))
       .mockResolvedValueOnce(boardStatusesResponse())
       .mockResolvedValueOnce(boardTasksResponse())
       .mockResolvedValueOnce(boardTasksResponse([
@@ -2729,6 +2751,7 @@ describe('KanbanCore routing', () => {
           dueDate: '2026-05-20T00:00:00Z',
         },
       ]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
@@ -2741,10 +2764,18 @@ describe('KanbanCore routing', () => {
     board.scrollLeft = 0
     fireEvent.wheel(board, { deltaY: 120 })
     expect(board.scrollLeft).toBe(120)
-    expect(within(board).getByRole('heading', { name: /^todo$/i })).toBeInTheDocument()
-    expect(within(board).getByRole('heading', { name: /^doing$/i })).toBeInTheDocument()
-    expect(within(board).getByRole('article', { name: /draft launch plan/i })).toHaveTextContent(/open/i)
-    expect(within(board).getByRole('article', { name: /review launch checklist/i })).toHaveTextContent(/in progress/i)
+    const todoColumn = within(board).getByRole('region', { name: /todo/i })
+    const doingColumn = within(board).getByRole('region', { name: /doing/i })
+    const doneColumn = within(board).getByRole('region', { name: /done/i })
+    expect(within(todoColumn).getByRole('heading', { name: /^todo$/i })).toBeInTheDocument()
+    expect(within(doingColumn).getByRole('heading', { name: /^doing$/i })).toBeInTheDocument()
+    expect(within(doneColumn).getByRole('heading', { name: /^done$/i })).toBeInTheDocument()
+    expect(within(todoColumn).getByRole('article', { name: /draft launch plan/i })).toHaveTextContent(/open/i)
+    expect(within(todoColumn).queryByRole('article', { name: /review launch checklist/i })).not.toBeInTheDocument()
+    expect(within(doingColumn).getByRole('article', { name: /review launch checklist/i })).toHaveTextContent(/in progress/i)
+    expect(within(doingColumn).queryByRole('article', { name: /draft launch plan/i })).not.toBeInTheDocument()
+    expect(within(doneColumn).getByText(/no tasks in this column yet/i)).toBeInTheDocument()
+    expect(within(doneColumn).queryByRole('article')).not.toBeInTheDocument()
     expect(document.querySelector('.board-column-edge-indicator')).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: /back to project/i })).toHaveAttribute(
       'href',
@@ -2760,6 +2791,10 @@ describe('KanbanCore routing', () => {
     )
     expect(fetcher).toHaveBeenCalledWith(
       'https://localhost:7195/api/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/tasks?columnId=column-todo',
+      expect.objectContaining({ method: 'GET' }),
+    )
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/api/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/tasks?columnId=column-done',
       expect.objectContaining({ method: 'GET' }),
     )
   })

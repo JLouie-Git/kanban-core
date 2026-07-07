@@ -120,6 +120,8 @@ public partial class Program
         builder.Services.AddScoped<CookieAuthOriginValidator>();
         builder.Services.AddScoped<ActiveUserTokenValidator>();
         builder.Services.AddScoped<ActiveUserJwtBearerEvents>();
+        builder.Services.AddSingleton(TimeProvider.System);
+        builder.Services.AddHostedService<RefreshTokenCleanupHostedService>();
 
         // Layer registrations
         builder.Services.AddInfrastructure(builder.Configuration);

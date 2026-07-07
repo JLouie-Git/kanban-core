@@ -340,6 +340,70 @@ namespace KanbanCore.Tests.Infrastructure
         }
 
         [Fact]
+        public async Task DeactivateUserAsync_ShouldRevokeActiveRefreshTokens()
+        {
+            var appOptions = NewAppOptions();
+            var kanbanOptions = NewKanbanOptions();
+
+            await using var appDb = new AppDbContext(appOptions);
+            await using var kanbanDb = new KanbanDbContext(kanbanOptions);
+
+            var now = DateTime.UtcNow;
+            var user = CreateUser("target-user", "target@test.com", "target", "Target User");
+            appDb.Users.AddRange(
+                user,
+                CreateUser("other-user", "other@test.com", "other", "Other User"));
+            appDb.RefreshTokens.AddRange(
+                new RefreshToken
+                {
+                    Id = Guid.NewGuid(),
+                    UserId = "target-user",
+                    TokenHash = "active-token",
+                    CreatedAt = now.AddDays(-1),
+                    ExpiresAt = now.AddDays(1)
+                },
+                new RefreshToken
+                {
+                    Id = Guid.NewGuid(),
+                    UserId = "target-user",
+                    TokenHash = "expired-token",
+                    CreatedAt = now.AddDays(-16),
+                    ExpiresAt = now.AddDays(-1)
+                },
+                new RefreshToken
+                {
+                    Id = Guid.NewGuid(),
+                    UserId = "target-user",
+                    TokenHash = "already-revoked-token",
+                    CreatedAt = now.AddDays(-1),
+                    ExpiresAt = now.AddDays(1),
+                    RevokedAt = now.AddHours(-1)
+                },
+                new RefreshToken
+                {
+                    Id = Guid.NewGuid(),
+                    UserId = "other-user",
+                    TokenHash = "other-active-token",
+                    CreatedAt = now.AddDays(-1),
+                    ExpiresAt = now.AddDays(1)
+                });
+            await appDb.SaveChangesAsync();
+
+            var service = new UserService(kanbanDb, appDb);
+
+            await service.DeactivateUserAsync("target-user", CancellationToken.None);
+
+            var tokens = await appDb.RefreshTokens
+                .AsNoTracking()
+                .ToDictionaryAsync(token => token.TokenHash);
+
+            tokens["active-token"].RevokedAt.Should().NotBeNull();
+            tokens["expired-token"].RevokedAt.Should().BeNull();
+            tokens["already-revoked-token"].RevokedAt.Should().Be(now.AddHours(-1));
+            tokens["other-active-token"].RevokedAt.Should().BeNull();
+        }
+
+        [Fact]
         public async Task DeactivateUserAsync_ShouldRevokeActiveNonOwnedProjectMemberships()
         {
             var appOptions = NewAppOptions();
