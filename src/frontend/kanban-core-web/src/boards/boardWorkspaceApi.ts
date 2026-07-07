@@ -36,6 +36,13 @@ export type BoardTask = {
   dueDate: string
 }
 
+export type BoardTaskDetails = BoardTask & {
+  description: string | null
+  createdAt: string
+  updatedAt: string
+  version: number
+}
+
 export type BoardColumnWithTasks = BoardColumn & {
   tasks: BoardTask[]
 }
@@ -69,6 +76,33 @@ export type UpdateStatusRequest = {
 }
 
 export type ReorderColumnRequest = {
+  order: number
+  version: number
+}
+
+export type CreateTaskRequest = {
+  columnId: string
+  title: string | null
+  description: string | null
+  assigneeUserId: string | null
+  order: number
+  statusId: string
+  dueDate: string | null
+}
+
+export type CreateTaskResponse = BoardTaskDetails
+
+export type UpdateTaskRequest = {
+  title: string | null
+  description: string | null
+  assigneeUserId: string | null
+  statusId: string
+  dueDate: string | null
+  version: number
+}
+
+export type MoveTaskRequest = {
+  targetColumnId: string
   order: number
   version: number
 }
@@ -131,6 +165,22 @@ export async function getBoardTasks(boardId: string, columnId: string) {
   })
 
   return apiClient.get<BoardTask[]>(`/boards/${boardId}/tasks?${searchParams}`)
+}
+
+export async function getBoardTask(boardId: string, taskId: string) {
+  return apiClient.get<BoardTaskDetails>(`/boards/${boardId}/tasks/${taskId}`)
+}
+
+export async function createBoardTask(boardId: string, request: CreateTaskRequest) {
+  return apiClient.post<CreateTaskResponse>(`/boards/${boardId}/tasks`, request)
+}
+
+export async function updateBoardTask(boardId: string, taskId: string, request: UpdateTaskRequest) {
+  return apiClient.put<void>(`/boards/${boardId}/tasks/${taskId}`, request)
+}
+
+export async function moveBoardTask(boardId: string, taskId: string, request: MoveTaskRequest) {
+  return apiClient.patch<void>(`/boards/${boardId}/tasks/${taskId}/position`, request)
 }
 
 export async function getBoardWorkspace(projectId: string, boardId: string): Promise<BoardWorkspace> {
