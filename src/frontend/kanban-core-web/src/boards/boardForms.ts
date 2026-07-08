@@ -5,6 +5,8 @@ export const BOARD_NAME_MAX_LENGTH = 100
 export const BOARD_DESCRIPTION_MAX_LENGTH = 2048
 export const BOARD_COLUMN_NAME_MAX_LENGTH = 25
 export const BOARD_STATUS_NAME_MAX_LENGTH = 25
+export const BOARD_TASK_TITLE_MAX_LENGTH = 50
+export const BOARD_TASK_DESCRIPTION_MAX_LENGTH = 5000
 
 export type BoardFormErrors = {
   name?: string

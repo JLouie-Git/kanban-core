@@ -3171,6 +3171,45 @@ h1 {
   overflow: auto;
 }
 
+.task-form-modal {
+  width: min(100%, 720px);
+  max-height: calc(100vh - 40px);
+  overflow: auto;
+}
+
+.task-form textarea {
+  min-height: 120px;
+  resize: vertical;
+}
+
+.task-form select {
+  width: 100%;
+  min-height: 44px;
+  padding: 0.8rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  background: var(--panel-bg);
+  font: inherit;
+}
+
+.task-form select:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(47, 143, 131, 0.16);
+}
+
+.task-form select:disabled {
+  cursor: not-allowed;
+  opacity: 0.72;
+}
+
+.task-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
 .status-management-title {
   margin: 0;
 }
@@ -4651,6 +4690,10 @@ h1 {
 
 
   .project-date-fields {
+    grid-template-columns: 1fr;
+  }
+
+  .task-form-grid {
     grid-template-columns: 1fr;
   }
 
