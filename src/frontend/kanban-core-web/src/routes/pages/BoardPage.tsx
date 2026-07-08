@@ -245,6 +245,15 @@ function getTaskStatusName(task: BoardTask, statuses: BoardStatus[]) {
   return statuses.find(status => status.id === task.statusId)?.name ?? 'Status not set'
 }
 
+function getDueDateState(value: string) {
+  const dueDate = new Date(value)
+  const today = new Date()
+  const dueDateUtc = Date.UTC(dueDate.getUTCFullYear(), dueDate.getUTCMonth(), dueDate.getUTCDate())
+  const todayUtc = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())
+
+  return dueDateUtc < todayUtc ? 'Overdue' : 'On track'
+}
+
 function sortByOrder<T extends { order: number }>(items: T[]) {
   return [...items].sort((first, second) => first.order - second.order)
 }
@@ -289,6 +298,44 @@ function CreateTaskIcon() {
       <rect x="4" y="4" width="16" height="16" rx="2" />
       <path d="m8 12 2 2 4-5" />
       <path d="M15 15h2" />
+    </svg>
+  )
+}
+
+function AddTaskIcon() {
+  return (
+    <svg className="board-action-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+      <path d="M12 5v14" />
+      <path d="M5 12h14" />
+    </svg>
+  )
+}
+
+function TaskStatusIcon() {
+  return (
+    <svg className="board-task-card-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="8" />
+      <path d="M8 12h8" />
+    </svg>
+  )
+}
+
+function DueDateIcon() {
+  return (
+    <svg className="board-task-card-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+      <rect x="4" y="5" width="16" height="15" rx="2" />
+      <path d="M8 3v4" />
+      <path d="M16 3v4" />
+      <path d="M4 10h16" />
+    </svg>
+  )
+}
+
+function AssigneeIcon() {
+  return (
+    <svg className="board-task-card-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+      <circle cx="12" cy="8" r="4" />
+      <path d="M5 21a7 7 0 0 1 14 0" />
     </svg>
   )
 }
@@ -1120,30 +1167,34 @@ function StatusManagementModal({
 }
 
 function BoardTaskCard({ statuses, task }: { statuses: BoardStatus[], task: BoardTask }) {
+  const dueDateState = getDueDateState(task.dueDate)
+  const dueDateStateClass = dueDateState === 'Overdue' ? 'is-overdue' : 'is-on-track'
+
   return (
     <article className="board-task-card" aria-label={task.title}>
-      <h3>{task.title}</h3>
-      <dl className="board-task-meta">
-        <div>
-          <dt>Status</dt>
-          <dd>{getTaskStatusName(task, statuses)}</dd>
-        </div>
-        <div>
-          <dt>Due</dt>
-          <dd>{formatScheduleDate(task.dueDate)}</dd>
-        </div>
-      </dl>
-    </article>
-  )
-}
+      <div className="board-task-card-header">
+        <h3>{task.title}</h3>
+        <span className={`board-task-due-state ${dueDateStateClass}`}>{dueDateState}</span>
+      </div>
 
-function BoardTaskPlaceholder({ title }: { title: string }) {
-  return (
-    <article className="board-task-card board-task-placeholder" aria-hidden="true">
-      <h3>{title}</h3>
-      <div className="board-placeholder-lines" aria-hidden="true">
-        <span />
-        <span />
+      <div className="board-task-card-details" aria-label={`${task.title} task details`}>
+        <div className="board-task-card-detail-row">
+          <span className="board-task-card-detail">
+            <TaskStatusIcon />
+            <span>{getTaskStatusName(task, statuses)}</span>
+          </span>
+          <span className="board-task-card-detail board-task-card-detail-right">
+            <DueDateIcon />
+            <span>{formatScheduleDate(task.dueDate)}</span>
+          </span>
+        </div>
+
+        <div className="board-task-card-detail-row">
+          <span className="board-task-card-detail">
+            <AssigneeIcon />
+            <span>{task.assigneeUserId?.trim() || 'Unassigned'}</span>
+          </span>
+        </div>
       </div>
     </article>
   )
@@ -1153,10 +1204,6 @@ function EmptyColumnTasks() {
   return (
     <div className="board-task-empty-state" role="status">
       <p>No tasks in this column yet.</p>
-      <div className="board-task-placeholder-stack" aria-hidden="true">
-        <BoardTaskPlaceholder title="Task title" />
-        <BoardTaskPlaceholder title="Task title" />
-      </div>
     </div>
   )
 }
@@ -2367,9 +2414,6 @@ export function BoardPage() {
                     <span>{tasks.length} task{tasks.length === 1 ? '' : 's'}</span>
                     {canManageColumns ? (
                       <div className="board-column-actions" aria-label={`${column.name} column actions`}>
-                        <ColumnIconButton label={`Add task to ${column.name}`} onClick={() => openCreateTaskModal(column.id)}>
-                          <CreateTaskIcon />
-                        </ColumnIconButton>
                         <ColumnIconButton label="Edit" onClick={() => openEditColumnModal(column)}>
                           <EditColumnIcon />
                         </ColumnIconButton>
@@ -2391,6 +2435,18 @@ export function BoardPage() {
                     ) : (
                       <EmptyColumnTasks />
                     )}
+                    {canManageColumns ? (
+                      <button
+                        type="button"
+                        className="board-task-add-button"
+                        aria-label={`Add task to ${column.name}`}
+                        title={`Add task to ${column.name}`}
+                        onClick={() => openCreateTaskModal(column.id)}
+                      >
+                        <AddTaskIcon />
+                        <span>Add task</span>
+                      </button>
+                    ) : null}
                   </div>
                 </section>
               )
