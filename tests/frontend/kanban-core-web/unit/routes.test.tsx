@@ -9535,6 +9535,35 @@ describe('KanbanCore routing', () => {
     )
   })
 
+  it('/projects/:id/edit validates date formats before submitting', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/edit')
+
+    const startDateInput = await screen.findByLabelText(/start date/i)
+    Object.defineProperty(startDateInput, 'value', {
+      configurable: true,
+      get: () => '2026-02-31',
+    })
+    fireEvent.change(startDateInput)
+    fireEvent.click(screen.getByRole('button', { name: /save project/i }))
+
+    expect(screen.getByText(/start date must be a valid date/i)).toBeInTheDocument()
+    expect(fetcher).not.toHaveBeenCalledWith(
+      'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111',
+      expect.objectContaining({ method: 'PUT' }),
+    )
+  })
+
   it('/projects/:id/edit saves updates and redirects to refreshed project details', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(

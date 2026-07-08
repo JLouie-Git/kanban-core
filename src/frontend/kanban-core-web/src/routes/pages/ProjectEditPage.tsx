@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
+import { formatDateInputValue, getDateInputFormatError, toUtcIsoDate } from '../../boards/boardForms'
 import { ErrorState, LoadingState } from '../../components/StateComponents'
 import { ApiError } from '../../lib/api'
 import {
@@ -24,16 +25,12 @@ type ProjectFormErrors = {
   form?: string
 }
 
-function toDateInputValue(value: string | null) {
-  return value ? value.slice(0, 10) : ''
-}
-
 function toFormState(project: ProjectDetails): ProjectFormState {
   return {
     name: project.name,
     description: project.description ?? '',
-    startDate: toDateInputValue(project.startDate),
-    endDate: toDateInputValue(project.endDate),
+    startDate: formatDateInputValue(project.startDate),
+    endDate: formatDateInputValue(project.endDate),
     version: project.version,
   }
 }
@@ -49,25 +46,26 @@ function getValidationErrors(form: ProjectFormState): ProjectFormErrors {
     errors.description = 'Project description is required.'
   }
 
-  if (!form.startDate && form.endDate) {
+  const startDateFormatError = getDateInputFormatError('Start date', form.startDate)
+  const endDateFormatError = getDateInputFormatError('End date', form.endDate)
+
+  if (startDateFormatError) {
+    errors.startDate = startDateFormatError
+  }
+
+  if (endDateFormatError) {
+    errors.endDate = endDateFormatError
+  }
+
+  if (!errors.startDate && !errors.endDate && !form.startDate && form.endDate) {
     errors.startDate = 'Start date is required when an end date is set.'
   }
 
-  if (form.startDate && form.endDate && form.endDate < form.startDate) {
+  if (!errors.startDate && !errors.endDate && form.startDate && form.endDate && form.endDate < form.startDate) {
     errors.endDate = 'End date cannot be earlier than start date.'
   }
 
   return errors
-}
-
-function toUtcIsoDate(value: string) {
-  if (!value) {
-    return null
-  }
-
-  const [year, month, day] = value.split('-').map(Number)
-
-  return new Date(Date.UTC(year, month - 1, day)).toISOString()
 }
 
 function hasProjectChanges(form: ProjectFormState, project: ProjectDetails) {
