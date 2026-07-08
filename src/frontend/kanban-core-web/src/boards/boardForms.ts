@@ -50,6 +50,27 @@ export function formatDateInputValue(value: string | null | undefined) {
   return value ? value.slice(0, 10) : ''
 }
 
+export function isValidDateInputValue(value: string) {
+  if (!value) {
+    return true
+  }
+
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return false
+  }
+
+  const [year, month, day] = value.split('-').map(Number)
+  const date = new Date(Date.UTC(year, month - 1, day))
+
+  return date.getUTCFullYear() === year &&
+    date.getUTCMonth() === month - 1 &&
+    date.getUTCDate() === day
+}
+
+export function getDateInputFormatError(label: string, value: string) {
+  return isValidDateInputValue(value) ? '' : `${label} must be a valid date.`
+}
+
 export function toUtcIsoDate(value: string) {
   if (!value) {
     return null
@@ -81,11 +102,22 @@ export function getBoardFormValidationErrors(
     errors.description = `Board description must be at most ${BOARD_DESCRIPTION_MAX_LENGTH} characters.`
   }
 
-  if (!startDate && endDate) {
+  const startDateFormatError = getDateInputFormatError('Start date', startDate)
+  const endDateFormatError = getDateInputFormatError('End date', endDate)
+
+  if (startDateFormatError) {
+    errors.startDate = startDateFormatError
+  }
+
+  if (endDateFormatError) {
+    errors.endDate = endDateFormatError
+  }
+
+  if (!errors.startDate && !errors.endDate && !startDate && endDate) {
     errors.startDate = 'Start date is required when an end date is set.'
   }
 
-  if (startDate && endDate && endDate < startDate) {
+  if (!errors.startDate && !errors.endDate && startDate && endDate && endDate < startDate) {
     errors.endDate = 'End date cannot be earlier than start date.'
   }
 

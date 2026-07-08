@@ -2861,6 +2861,12 @@ describe('KanbanCore routing', () => {
     expect(within(dialog).getByLabelText(/status/i)).toHaveTextContent(/open/i)
     expect(within(dialog).getByLabelText(/due date/i)).toBeInTheDocument()
     expect(within(dialog).getByRole('combobox', { name: /assignee/i })).toHaveAttribute('placeholder', 'Search active members')
+    const columnDropdown = within(dialog).getByLabelText(/column/i)
+    fireEvent.keyDown(columnDropdown, { key: 'ArrowDown' })
+    const todoOption = await within(dialog).findByRole('option', { name: /^todo$/i })
+    fireEvent.keyDown(todoOption, { key: 'ArrowDown' })
+    fireEvent.keyDown(await within(dialog).findByRole('option', { name: /^doing$/i }), { key: 'Enter' })
+    expect(columnDropdown).toHaveTextContent(/doing/i)
     await waitFor(() => {
       expect(fetcher).toHaveBeenCalledWith(
         'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=8&status=active',
@@ -2942,7 +2948,7 @@ describe('KanbanCore routing', () => {
           id: 'task-created',
           boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
           columnId: 'column-doing',
-          statusId: 'status-open',
+          statusId: 'status-progress',
           title: 'Write release notes',
           description: 'Capture board task creation behavior.',
           assigneeUserId: 'grace-user',
@@ -2967,7 +2973,7 @@ describe('KanbanCore routing', () => {
                 id: 'task-created',
                 boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
                 columnId: 'column-doing',
-                statusId: 'status-open',
+                statusId: 'status-progress',
                 title: 'Write release notes',
                 assigneeUserId: 'grace-user',
                 assigneeDisplayName: 'Grace Hopper',
@@ -2985,11 +2991,13 @@ describe('KanbanCore routing', () => {
 
     renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
 
-    const board = await screen.findByRole('region', { name: /board columns/i })
-    const doingColumn = within(board).getByRole('heading', { name: /^doing$/i }).closest('section')
-    expect(doingColumn).not.toBeNull()
-    fireEvent.click(within(doingColumn as HTMLElement).getByRole('button', { name: /add task to doing/i }))
+    await screen.findByRole('region', { name: /board columns/i })
+    fireEvent.click(screen.getByRole('button', { name: /^add task$/i }))
     const dialog = screen.getByRole('dialog', { name: /create task/i })
+    fireEvent.click(within(dialog).getByLabelText(/column/i))
+    fireEvent.click(await within(dialog).findByRole('option', { name: /^doing$/i }))
+    fireEvent.click(within(dialog).getByLabelText(/status/i))
+    fireEvent.click(await within(dialog).findByRole('option', { name: /^in progress$/i }))
     fireEvent.change(within(dialog).getByLabelText(/task title/i), {
       target: { value: 'Write release notes' },
     })
@@ -3015,7 +3023,7 @@ describe('KanbanCore routing', () => {
     const refreshedDoingColumn = screen.getByRole('heading', { name: /^doing$/i }).closest('section')
     expect(refreshedDoingColumn).not.toBeNull()
     const createdTaskCard = within(refreshedDoingColumn as HTMLElement).getByRole('article', { name: /write release notes/i })
-    expect(createdTaskCard).toHaveTextContent(/open/i)
+    expect(createdTaskCard).toHaveTextContent(/in progress/i)
     expect(createdTaskCard).toHaveTextContent(/grace hopper/i)
     expect(createdTaskCard).not.toHaveTextContent(/grace-user/i)
     expect(fetcher).toHaveBeenCalledWith(
@@ -3028,7 +3036,7 @@ describe('KanbanCore routing', () => {
           description: 'Capture board task creation behavior.',
           dueDate: '2026-07-12T00:00:00.000Z',
           order: 1,
-          statusId: 'status-open',
+          statusId: 'status-progress',
           title: 'Write release notes',
         }),
       }),

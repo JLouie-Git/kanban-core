@@ -3182,28 +3182,6 @@ h1 {
   resize: vertical;
 }
 
-.task-form select {
-  width: 100%;
-  min-height: 44px;
-  padding: 0.8rem 0.9rem;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  color: var(--text);
-  background: var(--panel-bg);
-  font: inherit;
-}
-
-.task-form select:focus {
-  outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(47, 143, 131, 0.16);
-}
-
-.task-form select:disabled {
-  cursor: not-allowed;
-  opacity: 0.72;
-}
-
 .task-select-picker {
   position: relative;
   display: grid;
@@ -3213,6 +3191,7 @@ h1 {
   display: flex;
   width: 100%;
   min-height: 44px;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
   padding: 0.8rem 0.9rem;
@@ -3278,6 +3257,7 @@ h1 {
   font: inherit;
   font-weight: 700;
   text-align: left;
+  cursor: pointer;
 }
 
 .task-form .task-select-option:last-child {

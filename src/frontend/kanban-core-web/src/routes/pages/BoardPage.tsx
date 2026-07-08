@@ -1,4 +1,4 @@
-import { type DragEvent, type FormEvent, type PointerEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
+import { type DragEvent, type FormEvent, type KeyboardEvent, type PointerEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import {
   createBoardColumn,
@@ -24,6 +24,7 @@ import {
   BOARD_TASK_DESCRIPTION_MAX_LENGTH,
   BOARD_TASK_TITLE_MAX_LENGTH,
   canManageBoardResources,
+  getDateInputFormatError,
   getBoardResourceNameError,
   toUtcIsoDate,
   toReadableBoardResourceMutationError,
@@ -589,6 +590,206 @@ type TaskFormValues = {
 
 type TaskFormErrors = Partial<Record<keyof TaskFormValues | 'form', string>>
 
+type TaskSelectOption = {
+  id: string
+  name: string
+}
+
+function getNextTaskSelectIndex(index: number, optionCount: number, direction: 1 | -1) {
+  if (optionCount === 0) {
+    return -1
+  }
+
+  if (index < 0) {
+    return direction === 1 ? 0 : optionCount - 1
+  }
+
+  return (index + direction + optionCount) % optionCount
+}
+
+function TaskSelectDropdown({
+  describedBy,
+  disabled,
+  emptyLabel,
+  hasError,
+  id,
+  listLabel,
+  onChange,
+  options,
+  value,
+}: {
+  describedBy?: string
+  disabled?: boolean
+  emptyLabel: string
+  hasError?: boolean
+  id: string
+  listLabel: string
+  onChange: (value: string) => void
+  options: TaskSelectOption[]
+  value: string
+}) {
+  const [isOpen, setIsOpen] = useState(false)
+  const [activeIndex, setActiveIndex] = useState(-1)
+  const triggerRef = useRef<HTMLButtonElement | null>(null)
+  const wrapperRef = useRef<HTMLDivElement | null>(null)
+  const optionRefs = useRef<Array<HTMLButtonElement | null>>([])
+  const selectedIndex = options.findIndex(option => option.id === value)
+  const selectedOption = selectedIndex >= 0 ? options[selectedIndex] : null
+  const isDisabled = disabled || options.length === 0
+
+  function focusOption(index: number) {
+    window.requestAnimationFrame(() => {
+      optionRefs.current[index]?.focus()
+    })
+  }
+
+  function openList(index = selectedIndex >= 0 ? selectedIndex : 0) {
+    if (isDisabled) {
+      return
+    }
+
+    const nextIndex = Math.min(Math.max(index, 0), options.length - 1)
+    setIsOpen(true)
+    setActiveIndex(nextIndex)
+    focusOption(nextIndex)
+  }
+
+  function closeList({ restoreFocus = false } = {}) {
+    setIsOpen(false)
+    setActiveIndex(-1)
+
+    if (restoreFocus) {
+      window.requestAnimationFrame(() => {
+        triggerRef.current?.focus()
+      })
+    }
+  }
+
+  function selectOption(option: TaskSelectOption) {
+    onChange(option.id)
+    closeList({ restoreFocus: true })
+  }
+
+  function handleTriggerKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault()
+      openList(selectedIndex >= 0 ? selectedIndex : 0)
+      return
+    }
+
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault()
+      if (isOpen) {
+        closeList()
+      } else {
+        openList()
+      }
+      return
+    }
+
+    if (event.key === 'Escape') {
+      closeList()
+    }
+  }
+
+  function handleOptionKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault()
+      const nextIndex = getNextTaskSelectIndex(index, options.length, event.key === 'ArrowDown' ? 1 : -1)
+      setActiveIndex(nextIndex)
+      focusOption(nextIndex)
+      return
+    }
+
+    if (event.key === 'Home') {
+      event.preventDefault()
+      setActiveIndex(0)
+      focusOption(0)
+      return
+    }
+
+    if (event.key === 'End') {
+      event.preventDefault()
+      const lastIndex = options.length - 1
+      setActiveIndex(lastIndex)
+      focusOption(lastIndex)
+      return
+    }
+
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault()
+      selectOption(options[index])
+      return
+    }
+
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      closeList({ restoreFocus: true })
+    }
+  }
+
+  return (
+    <div
+      className="task-select-picker"
+      ref={wrapperRef}
+      onBlur={(event) => {
+        const nextFocusedElement = event.relatedTarget
+        if (nextFocusedElement instanceof Node && wrapperRef.current?.contains(nextFocusedElement)) {
+          return
+        }
+
+        closeList()
+      }}
+    >
+      <button
+        id={id}
+        type="button"
+        ref={triggerRef}
+        className="task-select-trigger"
+        disabled={isDisabled}
+        aria-haspopup="listbox"
+        aria-expanded={isOpen}
+        aria-controls={`${id}-options`}
+        aria-invalid={hasError}
+        aria-describedby={describedBy}
+        onClick={() => {
+          if (isOpen) {
+            closeList()
+          } else {
+            openList()
+          }
+        }}
+        onKeyDown={handleTriggerKeyDown}
+      >
+        <span>{selectedOption?.name ?? emptyLabel}</span>
+        <span className="task-select-chevron" aria-hidden="true" />
+      </button>
+      {isOpen ? (
+        <div id={`${id}-options`} className="task-select-options" role="listbox" aria-label={listLabel}>
+          {options.map((option, index) => (
+            <button
+              key={option.id}
+              type="button"
+              ref={(element) => {
+                optionRefs.current[index] = element
+              }}
+              className="task-select-option"
+              role="option"
+              aria-selected={option.id === value}
+              onClick={() => selectOption(option)}
+              onKeyDown={(event) => handleOptionKeyDown(event, index)}
+              onMouseEnter={() => setActiveIndex(index)}
+              tabIndex={activeIndex === index ? 0 : -1}
+            >
+              {option.name}
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
 function TaskFormModal({
   columns,
   initialColumnId,
@@ -617,8 +818,6 @@ function TaskFormModal({
   const [errors, setErrors] = useState<TaskFormErrors>({})
   const [assigneeSearch, setAssigneeSearch] = useState('')
   const [isAssigneeListOpen, setIsAssigneeListOpen] = useState(false)
-  const [isColumnListOpen, setIsColumnListOpen] = useState(false)
-  const [isStatusListOpen, setIsStatusListOpen] = useState(false)
   const [selectedAssigneeLabel, setSelectedAssigneeLabel] = useState('')
   const debouncedAssigneeSearch = useDebouncedValue(assigneeSearch, 250)
   const selectedColumnId = columns.some(column => column.id === values.columnId)
@@ -646,6 +845,14 @@ function TaskFormModal({
     load: loadAssigneeOptions,
   })
   const assigneeOptions = assigneesPage?.items ?? []
+  const columnOptions = columns.map(column => ({
+    id: column.id,
+    name: column.name,
+  }))
+  const statusOptions = statuses.map(status => ({
+    id: status.id,
+    name: status.name,
+  }))
 
   function validateForm() {
     const nextErrors: TaskFormErrors = {}
@@ -668,8 +875,12 @@ function TaskFormModal({
       nextErrors.statusId = 'Status is required.'
     }
 
+    const dueDateFormatError = getDateInputFormatError('Due date', resolvedValues.dueDate)
+
     if (!resolvedValues.dueDate) {
       nextErrors.dueDate = 'Due date is required.'
+    } else if (dueDateFormatError) {
+      nextErrors.dueDate = dueDateFormatError
     }
 
     return nextErrors
@@ -700,16 +911,6 @@ function TaskFormModal({
       ...currentErrors,
       form: undefined,
     }))
-  }
-
-  function selectColumn(columnId: string) {
-    updateValue('columnId', columnId)
-    setIsColumnListOpen(false)
-  }
-
-  function selectStatus(statusId: string) {
-    updateValue('statusId', statusId)
-    setIsStatusListOpen(false)
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -796,43 +997,17 @@ function TaskFormModal({
           <div className="task-form-grid">
             <div className="form-field">
               <label htmlFor="task-column">Column</label>
-              <div className="task-select-picker">
-                <button
-                  id="task-column"
-                  type="button"
-                  className="task-select-trigger"
-                  disabled={isSaving || columns.length === 0}
-                  aria-haspopup="listbox"
-                  aria-expanded={isColumnListOpen}
-                  aria-controls="task-column-options"
-                  aria-invalid={Boolean(errors.columnId)}
-                  aria-describedby={errors.columnId ? 'task-column-error' : undefined}
-                  onBlur={() => {
-                    window.setTimeout(() => setIsColumnListOpen(false), 120)
-                  }}
-                  onClick={() => setIsColumnListOpen(isOpen => !isOpen)}
-                >
-                  <span>{columns.find(column => column.id === selectedColumnId)?.name ?? 'No columns available'}</span>
-                  <span className="task-select-chevron" aria-hidden="true" />
-                </button>
-                {isColumnListOpen ? (
-                  <div id="task-column-options" className="task-select-options" role="listbox" aria-label="Task columns">
-                    {columns.map(column => (
-                      <button
-                        key={column.id}
-                        type="button"
-                        className="task-select-option"
-                        role="option"
-                        aria-selected={column.id === selectedColumnId}
-                        onMouseDown={(event) => event.preventDefault()}
-                        onClick={() => selectColumn(column.id)}
-                      >
-                        {column.name}
-                      </button>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
+              <TaskSelectDropdown
+                id="task-column"
+                value={selectedColumnId}
+                options={columnOptions}
+                emptyLabel="No columns available"
+                listLabel="Task columns"
+                disabled={isSaving}
+                hasError={Boolean(errors.columnId)}
+                describedBy={errors.columnId ? 'task-column-error' : undefined}
+                onChange={(columnId) => updateValue('columnId', columnId)}
+              />
               {errors.columnId ? (
                 <p id="task-column-error" className="field-error">
                   {errors.columnId}
@@ -842,43 +1017,17 @@ function TaskFormModal({
 
             <div className="form-field">
               <label htmlFor="task-status">Status</label>
-              <div className="task-select-picker">
-                <button
-                  id="task-status"
-                  type="button"
-                  className="task-select-trigger"
-                  disabled={isSaving || statuses.length === 0}
-                  aria-haspopup="listbox"
-                  aria-expanded={isStatusListOpen}
-                  aria-controls="task-status-options"
-                  aria-invalid={Boolean(errors.statusId)}
-                  aria-describedby={errors.statusId ? 'task-status-error' : undefined}
-                  onBlur={() => {
-                    window.setTimeout(() => setIsStatusListOpen(false), 120)
-                  }}
-                  onClick={() => setIsStatusListOpen(isOpen => !isOpen)}
-                >
-                  <span>{statuses.find(status => status.id === selectedStatusId)?.name ?? 'No statuses available'}</span>
-                  <span className="task-select-chevron" aria-hidden="true" />
-                </button>
-                {isStatusListOpen ? (
-                  <div id="task-status-options" className="task-select-options" role="listbox" aria-label="Task statuses">
-                    {statuses.map(status => (
-                      <button
-                        key={status.id}
-                        type="button"
-                        className="task-select-option"
-                        role="option"
-                        aria-selected={status.id === selectedStatusId}
-                        onMouseDown={(event) => event.preventDefault()}
-                        onClick={() => selectStatus(status.id)}
-                      >
-                        {status.name}
-                      </button>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
+              <TaskSelectDropdown
+                id="task-status"
+                value={selectedStatusId}
+                options={statusOptions}
+                emptyLabel="No statuses available"
+                listLabel="Task statuses"
+                disabled={isSaving}
+                hasError={Boolean(errors.statusId)}
+                describedBy={errors.statusId ? 'task-status-error' : undefined}
+                onChange={(statusId) => updateValue('statusId', statusId)}
+              />
               {errors.statusId ? (
                 <p id="task-status-error" className="field-error">
                   {errors.statusId}

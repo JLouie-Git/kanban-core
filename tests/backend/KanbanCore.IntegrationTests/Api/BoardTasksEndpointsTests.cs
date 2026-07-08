@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
 using FluentAssertions;
 using KanbanCore.Application.Features.Boards.Create;
 using KanbanCore.Application.Features.Columns.Create;
@@ -11,6 +12,7 @@ using KanbanCore.Application.Features.Tasks.GetDetails;
 using KanbanCore.Application.Features.Tasks.GetList;
 using KanbanCore.Application.Features.Tasks.Update;
 using KanbanCore.IntegrationTests.Fixtures;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
 namespace KanbanCore.IntegrationTests.Api
@@ -115,6 +117,31 @@ namespace KanbanCore.IntegrationTests.Api
                 $"/api/boards/{board.Id}/tasks",
                 new CreateTaskRequest(backlog.Id, "Missing Due", null, null, 2, open.Id, null));
             missingDueDateResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+            var invalidDueDateFormatResponse = await ownerClient.PostAsync(
+                $"/api/boards/{board.Id}/tasks",
+                new StringContent(
+                    $$"""
+                    {
+                      "columnId": "{{backlog.Id}}",
+                      "title": "Invalid Due Format",
+                      "description": null,
+                      "assigneeUserId": null,
+                      "order": 2,
+                      "statusId": "{{open.Id}}",
+                      "dueDate": "not-a-date"
+                    }
+                    """,
+                    Encoding.UTF8,
+                    "application/json"));
+            invalidDueDateFormatResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            var invalidDueDateFormatProblem = await invalidDueDateFormatResponse.Content
+                .ReadFromJsonAsync<ValidationProblemDetails>(JsonOptions);
+            invalidDueDateFormatProblem.Should().NotBeNull();
+            invalidDueDateFormatProblem!.Errors.Should()
+                .ContainKey("dueDate")
+                .WhoseValue.Should().Contain("Invalid data format.");
+            invalidDueDateFormatProblem.Errors.Should().NotContainKey("request");
 
             var outsiderResponse = await outsiderClient.PostAsJsonAsync(
                 $"/api/boards/{board.Id}/tasks",
@@ -513,6 +540,30 @@ namespace KanbanCore.IntegrationTests.Api
                 $"/api/boards/{board.Id}/tasks/{created.Id}",
                 new UpdateTaskRequest("Invalid Due", null, null, ready.Id, DateTime.SpecifyKind(updateDueDate, DateTimeKind.Unspecified), updatedDetails.Version));
             invalidDueDateResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+            var invalidDueDateFormatResponse = await ownerClient.PutAsync(
+                $"/api/boards/{board.Id}/tasks/{created.Id}",
+                new StringContent(
+                    $$"""
+                    {
+                      "title": "Invalid Due Format",
+                      "description": null,
+                      "assigneeUserId": null,
+                      "statusId": "{{ready.Id}}",
+                      "dueDate": "not-a-date",
+                      "version": {{updatedDetails.Version}}
+                    }
+                    """,
+                    Encoding.UTF8,
+                    "application/json"));
+            invalidDueDateFormatResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            var invalidDueDateFormatProblem = await invalidDueDateFormatResponse.Content
+                .ReadFromJsonAsync<ValidationProblemDetails>(JsonOptions);
+            invalidDueDateFormatProblem.Should().NotBeNull();
+            invalidDueDateFormatProblem!.Errors.Should()
+                .ContainKey("dueDate")
+                .WhoseValue.Should().Contain("Invalid data format.");
+            invalidDueDateFormatProblem.Errors.Should().NotContainKey("request");
 
             var invalidAssigneeResponse = await ownerClient.PutAsJsonAsync(
                 $"/api/boards/{board.Id}/tasks/{created.Id}",
