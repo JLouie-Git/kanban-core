@@ -2857,8 +2857,8 @@ describe('KanbanCore routing', () => {
 
     const dialog = screen.getByRole('dialog', { name: /create task/i })
     expect(within(dialog).getByLabelText(/task title/i)).toBeInTheDocument()
-    expect(within(dialog).getByLabelText(/column/i)).toHaveValue('column-todo')
-    expect(within(dialog).getByLabelText(/status/i)).toHaveValue('status-open')
+    expect(within(dialog).getByLabelText(/column/i)).toHaveTextContent(/todo/i)
+    expect(within(dialog).getByLabelText(/status/i)).toHaveTextContent(/open/i)
     expect(within(dialog).getByLabelText(/due date/i)).toBeInTheDocument()
     expect(within(dialog).getByRole('combobox', { name: /assignee/i })).toHaveAttribute('placeholder', 'Search active members')
     await waitFor(() => {
@@ -2894,7 +2894,7 @@ describe('KanbanCore routing', () => {
     fireEvent.click(within(doingColumn as HTMLElement).getByRole('button', { name: /add task to doing/i }))
 
     const dialog = screen.getByRole('dialog', { name: /create task/i })
-    expect(within(dialog).getByLabelText(/column/i)).toHaveValue('column-doing')
+    expect(within(dialog).getByLabelText(/column/i)).toHaveTextContent(/doing/i)
     await waitFor(() => {
       expect(fetcher).toHaveBeenCalledWith(
         'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=8&status=active',
@@ -3154,7 +3154,7 @@ describe('KanbanCore routing', () => {
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(/status not found/i)
     await waitFor(() => {
-      expect(within(dialog).getByLabelText(/status/i)).toHaveValue('status-review')
+      expect(within(dialog).getByLabelText(/status/i)).toHaveTextContent(/review/i)
     })
   })
 
