@@ -54,6 +54,8 @@ namespace KanbanCore.Application.Features.Tasks.GetList
                     task.StatusId,
                     task.Title,
                     task.AssigneeUserId,
+                    task.AssigneeDisplayName,
+                    task.AssigneeUserName,
                     task.Order,
                     task.DueDate))
                 .ToList();

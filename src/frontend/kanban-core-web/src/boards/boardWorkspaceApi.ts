@@ -32,6 +32,8 @@ export type BoardTask = {
   statusId: string
   title: string
   assigneeUserId: string | null
+  assigneeDisplayName: string | null
+  assigneeUserName: string | null
   order: number
   dueDate: string
 }

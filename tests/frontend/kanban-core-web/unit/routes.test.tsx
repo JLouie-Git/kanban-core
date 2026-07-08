@@ -204,6 +204,38 @@ function projectMembersResponse(overrides: Record<string, unknown> = {}) {
   })
 }
 
+function activeProjectMembersResponse(overrides: Record<string, unknown> = {}) {
+  return projectMembersResponse({
+    items: [
+      {
+        userId: 'owner-user',
+        displayName: 'Ada Owner',
+        userName: 'ada-owner',
+        email: 'ada@example.com',
+        projectRole: 'Owner',
+        joinedAt: '2026-04-01T00:00:00Z',
+        leftAt: null,
+        isActive: true,
+      },
+      {
+        userId: 'grace-user',
+        displayName: 'Grace Hopper',
+        userName: 'grace',
+        email: 'grace@example.com',
+        projectRole: 'Member',
+        joinedAt: '2026-04-02T00:00:00Z',
+        leftAt: null,
+        isActive: true,
+      },
+    ],
+    page: 1,
+    pageSize: 8,
+    totalCount: 2,
+    totalPages: 1,
+    ...overrides,
+  })
+}
+
 function projectBoardsResponse(overrides: Record<string, unknown> = {}) {
   return jsonResponse({
     items: [
@@ -307,6 +339,8 @@ function boardTasksResponse(overrides: unknown[] = [
     statusId: 'status-open',
     title: 'Draft launch plan',
     assigneeUserId: 'owner-user',
+    assigneeDisplayName: 'Ada Owner',
+    assigneeUserName: 'ada-owner',
     order: 1,
     dueDate: '2026-05-15T00:00:00Z',
   },
@@ -2813,6 +2847,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(boardStatusesResponse())
       .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(activeProjectMembersResponse())
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
@@ -2825,6 +2860,13 @@ describe('KanbanCore routing', () => {
     expect(within(dialog).getByLabelText(/column/i)).toHaveValue('column-todo')
     expect(within(dialog).getByLabelText(/status/i)).toHaveValue('status-open')
     expect(within(dialog).getByLabelText(/due date/i)).toBeInTheDocument()
+    expect(within(dialog).getByRole('combobox', { name: /assignee/i })).toHaveAttribute('placeholder', 'Search active members')
+    await waitFor(() => {
+      expect(fetcher).toHaveBeenCalledWith(
+        'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=8&status=active',
+        expect.objectContaining({ method: 'GET' }),
+      )
+    })
   })
 
   it('/projects/:projectId/boards/:boardId preselects the column when creating a task from a lane', async () => {
@@ -2841,6 +2883,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(boardStatusesResponse())
       .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(activeProjectMembersResponse())
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
@@ -2852,50 +2895,92 @@ describe('KanbanCore routing', () => {
 
     const dialog = screen.getByRole('dialog', { name: /create task/i })
     expect(within(dialog).getByLabelText(/column/i)).toHaveValue('column-doing')
+    await waitFor(() => {
+      expect(fetcher).toHaveBeenCalledWith(
+        'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=8&status=active',
+        expect.objectContaining({ method: 'GET' }),
+      )
+    })
   })
 
   it('/projects/:projectId/boards/:boardId creates a task and refreshes the task list', async () => {
-    const fetcher = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(
-        jsonResponse({
+    let didCreateTask = false
+    const fetcher = vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input)
+      const method = init?.method ?? 'GET'
+
+      if (url.includes('/auth/refresh')) {
+        return jsonResponse({
           token: 'refreshed-token',
           expiresAt: '2099-01-01T00:00:00.000Z',
-        }),
-      )
-      .mockResolvedValueOnce(profileResponse())
-      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
-      .mockResolvedValueOnce(boardColumnsResponse())
-      .mockResolvedValueOnce(boardStatusesResponse())
-      .mockResolvedValueOnce(boardTasksResponse([]))
-      .mockResolvedValueOnce(boardTasksResponse([]))
-      .mockResolvedValueOnce(jsonResponse({
-        id: 'task-created',
-        boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
-        columnId: 'column-doing',
-        statusId: 'status-open',
-        title: 'Write release notes',
-        description: 'Capture board task creation behavior.',
-        assigneeUserId: null,
-        order: 1,
-        dueDate: '2026-07-12T00:00:00.000Z',
-        createdAt: '2026-07-08T00:00:00Z',
-        updatedAt: '2026-07-08T00:00:00Z',
-        version: 1,
-      }))
-      .mockResolvedValueOnce(boardColumnsResponse())
-      .mockResolvedValueOnce(boardTasksResponse([]))
-      .mockResolvedValueOnce(boardTasksResponse([
-        {
+        })
+      }
+
+      if (url.endsWith('/me')) {
+        return profileResponse()
+      }
+
+      if (url.includes('/workspace-summary')) {
+        return boardWorkspaceSummaryResponse({ isOwner: true })
+      }
+
+      if (url.endsWith('/columns')) {
+        return boardColumnsResponse()
+      }
+
+      if (url.endsWith('/statuses')) {
+        return boardStatusesResponse()
+      }
+
+      if (url.includes('/members?')) {
+        return activeProjectMembersResponse()
+      }
+
+      if (url.endsWith('/tasks') && method === 'POST') {
+        didCreateTask = true
+        return jsonResponse({
           id: 'task-created',
           boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
           columnId: 'column-doing',
           statusId: 'status-open',
           title: 'Write release notes',
-          assigneeUserId: null,
+          description: 'Capture board task creation behavior.',
+          assigneeUserId: 'grace-user',
+          assigneeDisplayName: 'Grace Hopper',
+          assigneeUserName: 'grace',
           order: 1,
           dueDate: '2026-07-12T00:00:00.000Z',
-        },
-      ]))
+          createdAt: '2026-07-08T00:00:00Z',
+          updatedAt: '2026-07-08T00:00:00Z',
+          version: 1,
+        })
+      }
+
+      if (url.includes('/tasks?columnId=column-todo')) {
+        return boardTasksResponse([])
+      }
+
+      if (url.includes('/tasks?columnId=column-doing')) {
+        return boardTasksResponse(didCreateTask
+          ? [
+              {
+                id: 'task-created',
+                boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+                columnId: 'column-doing',
+                statusId: 'status-open',
+                title: 'Write release notes',
+                assigneeUserId: 'grace-user',
+                assigneeDisplayName: 'Grace Hopper',
+                assigneeUserName: 'grace',
+                order: 1,
+                dueDate: '2026-07-12T00:00:00.000Z',
+              },
+            ]
+          : [])
+      }
+
+      return jsonResponse({ error: `Unhandled request: ${url}` }, { status: 500, statusText: 'Internal Server Error' })
+    })
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
@@ -2914,19 +2999,31 @@ describe('KanbanCore routing', () => {
     fireEvent.change(within(dialog).getByLabelText(/due date/i), {
       target: { value: '2026-07-12' },
     })
+    const assigneeSearch = within(dialog).getByRole('combobox', { name: /assignee/i })
+    fireEvent.focus(assigneeSearch)
+    fireEvent.change(assigneeSearch, { target: { value: 'Grace' } })
+    await waitFor(() => {
+      expect(fetcher).toHaveBeenCalledWith(
+        'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=8&status=active&search=Grace',
+        expect.objectContaining({ method: 'GET' }),
+      )
+    })
+    fireEvent.click(await within(dialog).findByRole('option', { name: /grace hopper/i }))
     fireEvent.click(within(dialog).getByRole('button', { name: /^create task$/i }))
 
     expect(await screen.findByText(/task created/i)).toBeInTheDocument()
     const refreshedDoingColumn = screen.getByRole('heading', { name: /^doing$/i }).closest('section')
     expect(refreshedDoingColumn).not.toBeNull()
-    expect(within(refreshedDoingColumn as HTMLElement).getByRole('article', { name: /write release notes/i }))
-      .toHaveTextContent(/open/i)
+    const createdTaskCard = within(refreshedDoingColumn as HTMLElement).getByRole('article', { name: /write release notes/i })
+    expect(createdTaskCard).toHaveTextContent(/open/i)
+    expect(createdTaskCard).toHaveTextContent(/grace hopper/i)
+    expect(createdTaskCard).not.toHaveTextContent(/grace-user/i)
     expect(fetcher).toHaveBeenCalledWith(
       'https://localhost:7195/api/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/tasks',
       expect.objectContaining({
         method: 'POST',
         body: JSON.stringify({
-          assigneeUserId: null,
+          assigneeUserId: 'grace-user',
           columnId: 'column-doing',
           description: 'Capture board task creation behavior.',
           dueDate: '2026-07-12T00:00:00.000Z',
@@ -2952,6 +3049,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(boardStatusesResponse())
       .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(activeProjectMembersResponse())
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
@@ -2959,6 +3057,12 @@ describe('KanbanCore routing', () => {
     await screen.findByRole('region', { name: /board columns/i })
     fireEvent.click(screen.getByRole('button', { name: /^add task$/i }))
     const dialog = screen.getByRole('dialog', { name: /create task/i })
+    await waitFor(() => {
+      expect(fetcher).toHaveBeenCalledWith(
+        'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=8&status=active',
+        expect.objectContaining({ method: 'GET' }),
+      )
+    })
     fireEvent.click(within(dialog).getByRole('button', { name: /^create task$/i }))
 
     expect(within(dialog).getByText(/task title is required/i)).toBeInTheDocument()
@@ -2972,31 +3076,61 @@ describe('KanbanCore routing', () => {
   })
 
   it('/projects/:projectId/boards/:boardId refreshes stale task status options after create validation fails', async () => {
-    const fetcher = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(
-        jsonResponse({
+    let shouldReturnRefreshedStatuses = false
+    const fetcher = vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input)
+      const method = init?.method ?? 'GET'
+
+      if (url.includes('/auth/refresh')) {
+        return jsonResponse({
           token: 'refreshed-token',
           expiresAt: '2099-01-01T00:00:00.000Z',
-        }),
-      )
-      .mockResolvedValueOnce(profileResponse())
-      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
-      .mockResolvedValueOnce(boardColumnsResponse())
-      .mockResolvedValueOnce(boardStatusesResponse())
-      .mockResolvedValueOnce(boardTasksResponse([]))
-      .mockResolvedValueOnce(boardTasksResponse([]))
-      .mockResolvedValueOnce(jsonResponse(
-        { error: 'Status not found.' },
-        { status: 404, statusText: 'Not Found' },
-      ))
-      .mockResolvedValueOnce(boardStatusesResponse([
-        {
-          id: 'status-review',
-          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
-          name: 'Review',
-          version: 1,
-        },
-      ]))
+        })
+      }
+
+      if (url.endsWith('/me')) {
+        return profileResponse()
+      }
+
+      if (url.includes('/workspace-summary')) {
+        return boardWorkspaceSummaryResponse({ isOwner: true })
+      }
+
+      if (url.endsWith('/columns')) {
+        return boardColumnsResponse()
+      }
+
+      if (url.endsWith('/statuses')) {
+        return shouldReturnRefreshedStatuses
+          ? boardStatusesResponse([
+              {
+                id: 'status-review',
+                boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+                name: 'Review',
+                version: 1,
+              },
+            ])
+          : boardStatusesResponse()
+      }
+
+      if (url.includes('/tasks?columnId=')) {
+        return boardTasksResponse([])
+      }
+
+      if (url.includes('/members?')) {
+        return activeProjectMembersResponse()
+      }
+
+      if (url.endsWith('/tasks') && method === 'POST') {
+        shouldReturnRefreshedStatuses = true
+        return jsonResponse(
+          { error: 'Status not found.' },
+          { status: 404, statusText: 'Not Found' },
+        )
+      }
+
+      return jsonResponse({ error: `Unhandled request: ${url}` }, { status: 500, statusText: 'Internal Server Error' })
+    })
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
@@ -3004,6 +3138,12 @@ describe('KanbanCore routing', () => {
     await screen.findByRole('region', { name: /board columns/i })
     fireEvent.click(screen.getByRole('button', { name: /^add task$/i }))
     const dialog = screen.getByRole('dialog', { name: /create task/i })
+    await waitFor(() => {
+      expect(fetcher).toHaveBeenCalledWith(
+        'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=8&status=active',
+        expect.objectContaining({ method: 'GET' }),
+      )
+    })
     fireEvent.change(within(dialog).getByLabelText(/task title/i), {
       target: { value: 'Write release notes' },
     })

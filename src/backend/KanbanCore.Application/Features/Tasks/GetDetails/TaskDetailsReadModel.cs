@@ -8,6 +8,8 @@ namespace KanbanCore.Application.Features.Tasks.GetDetails
         string Title,
         string? Description,
         string? AssigneeUserId,
+        string? AssigneeDisplayName,
+        string? AssigneeUserName,
         int Order,
         DateTime DueDate,
         DateTime CreatedAt,

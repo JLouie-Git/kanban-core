@@ -31,6 +31,8 @@ import {
 import { EmptyState, ErrorState, LoadingState } from '../../components/StateComponents'
 import { ApiError } from '../../lib/api'
 import { getApiValidationMessages, useRequestQuery } from '../../lib/requestState'
+import { useDebouncedValue } from '../../lib/useDebouncedValue'
+import { getProjectMembers, type ProjectMember } from '../../projects/projectMembersApi'
 
 const STATUS_ROW_ANIMATION_MS = 420
 const COLUMN_LANE_ANIMATION_MS = 280
@@ -245,6 +247,18 @@ function getTaskStatusName(task: BoardTask, statuses: BoardStatus[]) {
   return statuses.find(status => status.id === task.statusId)?.name ?? 'Status not set'
 }
 
+function getTaskAssigneeLabel(task: BoardTask) {
+  if (!task.assigneeUserId) {
+    return 'Unassigned'
+  }
+
+  return (
+    task.assigneeDisplayName?.trim() ||
+    task.assigneeUserName?.trim() ||
+    'Assigned user'
+  )
+}
+
 function getDueDateState(value: string) {
   const dueDate = new Date(value)
   const today = new Date()
@@ -252,6 +266,38 @@ function getDueDateState(value: string) {
   const todayUtc = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())
 
   return dueDateUtc < todayUtc ? 'Overdue' : 'On track'
+}
+
+function getProjectMemberLabel(member: ProjectMember) {
+  return (
+    member.displayName?.trim() ||
+    member.userName.trim() ||
+    member.email.trim() ||
+    member.userId
+  )
+}
+
+function getProjectMemberOptionTitle(member: ProjectMember) {
+  const displayName = member.displayName?.trim()
+  const userName = member.userName.trim()
+
+  if (displayName && displayName !== userName) {
+    return `${displayName} / ${userName}`
+  }
+
+  return displayName || userName || member.email.trim() || member.userId
+}
+
+function toReadableTaskAssigneeLoadError(error: unknown) {
+  if (error instanceof ApiError) {
+    if (error.status === 403) {
+      return 'You do not have permission to view project members.'
+    }
+
+    return error.message || 'Unable to load active members.'
+  }
+
+  return 'Unable to reach KanbanCore. Please try again.'
 }
 
 function sortByOrder<T extends { order: number }>(items: T[]) {
@@ -549,6 +595,7 @@ function TaskFormModal({
   isSaving,
   onClose,
   onSubmit,
+  projectId,
   statuses,
 }: {
   columns: BoardColumnWithTasks[]
@@ -556,6 +603,7 @@ function TaskFormModal({
   isSaving: boolean
   onClose: () => void
   onSubmit: (values: TaskFormValues) => Promise<void>
+  projectId: string
   statuses: BoardStatus[]
 }) {
   const [values, setValues] = useState<TaskFormValues>({
@@ -567,6 +615,10 @@ function TaskFormModal({
     title: '',
   })
   const [errors, setErrors] = useState<TaskFormErrors>({})
+  const [assigneeSearch, setAssigneeSearch] = useState('')
+  const [isAssigneeListOpen, setIsAssigneeListOpen] = useState(false)
+  const [selectedAssigneeLabel, setSelectedAssigneeLabel] = useState('')
+  const debouncedAssigneeSearch = useDebouncedValue(assigneeSearch, 250)
   const selectedColumnId = columns.some(column => column.id === values.columnId)
     ? values.columnId
     : columns[0]?.id || ''
@@ -578,6 +630,20 @@ function TaskFormModal({
     columnId: selectedColumnId,
     statusId: selectedStatusId,
   }
+  const loadAssigneeOptions = useCallback(
+    () => getProjectMembers(projectId, 1, 8, debouncedAssigneeSearch, 'active'),
+    [debouncedAssigneeSearch, projectId],
+  )
+  const {
+    data: assigneesPage,
+    error: assigneeLoadError,
+    isLoading: isLoadingAssignees,
+  } = useRequestQuery({
+    enabled: Boolean(projectId),
+    getErrorMessage: toReadableTaskAssigneeLoadError,
+    load: loadAssigneeOptions,
+  })
+  const assigneeOptions = assigneesPage?.items ?? []
 
   function validateForm() {
     const nextErrors: TaskFormErrors = {}
@@ -615,6 +681,21 @@ function TaskFormModal({
     setErrors(currentErrors => ({
       ...currentErrors,
       [field]: undefined,
+      form: undefined,
+    }))
+  }
+
+  function selectAssignee(member: ProjectMember) {
+    const nextLabel = getProjectMemberLabel(member)
+    setValues(currentValues => ({
+      ...currentValues,
+      assigneeUserId: member.userId,
+    }))
+    setSelectedAssigneeLabel(nextLabel)
+    setAssigneeSearch('')
+    setIsAssigneeListOpen(false)
+    setErrors(currentErrors => ({
+      ...currentErrors,
       form: undefined,
     }))
   }
@@ -775,15 +856,63 @@ function TaskFormModal({
             </div>
 
             <div className="form-field">
-              <label htmlFor="task-assignee">Assignee user ID</label>
-              <input
-                id="task-assignee"
-                type="text"
-                name="assigneeUserId"
-                value={values.assigneeUserId}
-                disabled={isSaving}
-                onChange={(event) => updateValue('assigneeUserId', event.target.value)}
-              />
+              <label htmlFor="task-assignee-search">Assignee</label>
+              <div className="task-assignee-picker">
+                <input
+                  id="task-assignee-search"
+                  type="search"
+                  role="combobox"
+                  name="assigneeSearch"
+                  value={assigneeSearch || selectedAssigneeLabel}
+                  disabled={isSaving}
+                  autoComplete="off"
+                  aria-autocomplete="list"
+                  aria-expanded={isAssigneeListOpen}
+                  aria-controls="task-assignee-options"
+                  aria-describedby={assigneeLoadError ? 'task-assignee-error' : undefined}
+                  placeholder="Search active members"
+                  onBlur={() => {
+                    window.setTimeout(() => setIsAssigneeListOpen(false), 120)
+                  }}
+                  onChange={(event) => {
+                    setAssigneeSearch(event.target.value)
+                    setSelectedAssigneeLabel('')
+                    setValues(currentValues => ({
+                      ...currentValues,
+                      assigneeUserId: '',
+                    }))
+                    setIsAssigneeListOpen(true)
+                  }}
+                  onFocus={() => setIsAssigneeListOpen(true)}
+                />
+                {isAssigneeListOpen ? (
+                  <div id="task-assignee-options" className="task-assignee-options" role="listbox" aria-label="Active project members">
+                    {isLoadingAssignees ? (
+                      <p className="task-assignee-option-note">Loading members...</p>
+                    ) : assigneeLoadError ? (
+                      <p id="task-assignee-error" className="task-assignee-option-note task-assignee-option-error">
+                        {assigneeLoadError}
+                      </p>
+                    ) : assigneeOptions.length > 0 ? (
+                      assigneeOptions.map(member => (
+                        <button
+                          key={member.userId}
+                          type="button"
+                          className="task-assignee-option"
+                          role="option"
+                          onMouseDown={(event) => event.preventDefault()}
+                          onClick={() => selectAssignee(member)}
+                        >
+                          <span>{getProjectMemberOptionTitle(member)}</span>
+                          <small>{member.email}</small>
+                        </button>
+                      ))
+                    ) : (
+                      <p className="task-assignee-option-note">No active members match that search.</p>
+                    )}
+                  </div>
+                ) : null}
+              </div>
             </div>
           </div>
 
@@ -1169,6 +1298,7 @@ function StatusManagementModal({
 function BoardTaskCard({ statuses, task }: { statuses: BoardStatus[], task: BoardTask }) {
   const dueDateState = getDueDateState(task.dueDate)
   const dueDateStateClass = dueDateState === 'Overdue' ? 'is-overdue' : 'is-on-track'
+  const assigneeText = getTaskAssigneeLabel(task)
 
   return (
     <article className="board-task-card" aria-label={task.title}>
@@ -1192,7 +1322,7 @@ function BoardTaskCard({ statuses, task }: { statuses: BoardStatus[], task: Boar
         <div className="board-task-card-detail-row">
           <span className="board-task-card-detail">
             <AssigneeIcon />
-            <span>{task.assigneeUserId?.trim() || 'Unassigned'}</span>
+            <span>{assigneeText}</span>
           </span>
         </div>
       </div>
@@ -2430,7 +2560,11 @@ export function BoardPage() {
                   <div className="board-task-list" aria-label={`${column.name} tasks`}>
                     {tasks.length > 0 ? (
                       tasks.map(task => (
-                        <BoardTaskCard key={task.id} statuses={workspace.statuses} task={task} />
+                        <BoardTaskCard
+                          key={task.id}
+                          statuses={workspace.statuses}
+                          task={task}
+                        />
                       ))
                     ) : (
                       <EmptyColumnTasks />
@@ -2505,6 +2639,7 @@ export function BoardPage() {
           isSaving={isSavingTask}
           onClose={closeTaskFormModal}
           onSubmit={handleTaskFormSubmit}
+          projectId={projectId ?? ''}
           statuses={statuses}
         />
       ) : null}

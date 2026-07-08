@@ -7,6 +7,8 @@ namespace KanbanCore.Application.Features.Tasks.GetList
         Guid StatusId,
         string Title,
         string? AssigneeUserId,
+        string? AssigneeDisplayName,
+        string? AssigneeUserName,
         int Order,
         DateTime DueDate);
 }

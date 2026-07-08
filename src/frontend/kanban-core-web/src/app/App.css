@@ -3211,6 +3211,84 @@ h1 {
   align-items: start;
 }
 
+.task-assignee-picker {
+  position: relative;
+  display: grid;
+}
+
+.task-assignee-options {
+  position: absolute;
+  z-index: 45;
+  top: calc(100% + 6px);
+  right: 0;
+  left: 0;
+  display: grid;
+  max-height: 220px;
+  overflow-y: auto;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--panel-bg);
+  box-shadow: 0 18px 42px var(--shadow);
+}
+
+.task-form .task-assignee-option {
+  display: grid;
+  min-height: 0;
+  justify-content: stretch;
+  gap: 4px;
+  padding: 14px 16px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  color: var(--text);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.task-form .task-assignee-option:first-of-type {
+  border-top: 1px solid var(--border);
+}
+
+.task-form .task-assignee-option:last-of-type {
+  border-bottom: 0;
+}
+
+.task-form .task-assignee-option:hover {
+  color: var(--text);
+  background: transparent;
+}
+
+.task-form .task-assignee-option:focus-visible {
+  color: var(--heading);
+  background: transparent;
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.task-form .task-assignee-option span,
+.task-form .task-assignee-option small {
+  display: block;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.task-form .task-assignee-option small,
+.task-assignee-option-note {
+  color: var(--text-muted);
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+
+.task-assignee-option-note {
+  margin: 0;
+  padding: 12px;
+}
+
+.task-assignee-option-error {
+  color: #ffb2b8;
+}
+
 .status-management-title {
   margin: 0;
 }

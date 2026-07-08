@@ -55,6 +55,8 @@ namespace KanbanCore.Tests.Application.Tasks
                     "Plan launch",
                     "Prepare release plan.",
                     "member-1",
+                    "Member Display",
+                    "member-user",
                     1,
                     dueDate,
                     createdAt,
@@ -64,6 +66,8 @@ namespace KanbanCore.Tests.Application.Tasks
             var result = await _handler.HandleAsync(boardId, taskId, CancellationToken.None);
 
             result.Id.Should().Be(taskId);
+            result.AssigneeDisplayName.Should().Be("Member Display");
+            result.AssigneeUserName.Should().Be("member-user");
             result.Version.Should().Be(7);
         }
 

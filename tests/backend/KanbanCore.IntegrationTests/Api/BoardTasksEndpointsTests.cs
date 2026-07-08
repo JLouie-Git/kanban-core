@@ -286,6 +286,8 @@ namespace KanbanCore.IntegrationTests.Api
             });
             ownerTasks[0].Title.Should().Be("First");
             ownerTasks[0].AssigneeUserId.Should().Be(member.UserId);
+            ownerTasks[0].AssigneeDisplayName.Should().BeNull();
+            ownerTasks[0].AssigneeUserName.Should().Be(member.Username);
             ownerTasks[0].DueDate.Should().Be(dueDate);
 
             var memberTasks = await GetJsonAsync<List<GetTaskListItemResponse>>(
@@ -374,6 +376,8 @@ namespace KanbanCore.IntegrationTests.Api
             ownerDetails.Title.Should().Be("First Task");
             ownerDetails.Description.Should().Be("Description");
             ownerDetails.AssigneeUserId.Should().Be(member.UserId);
+            ownerDetails.AssigneeDisplayName.Should().BeNull();
+            ownerDetails.AssigneeUserName.Should().Be(member.Username);
             ownerDetails.Order.Should().Be(1);
             ownerDetails.DueDate.Should().Be(dueDate);
             ownerDetails.CreatedAt.Kind.Should().Be(DateTimeKind.Utc);
