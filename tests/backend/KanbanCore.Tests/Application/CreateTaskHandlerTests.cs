@@ -93,7 +93,7 @@ namespace KanbanCore.Tests.Application
             var columnId = Guid.NewGuid();
             var statusId = Guid.NewGuid();
             var assigneeUserId = "assignee-id";
-            var dueDate = new DateTime(2026, 05, 01, 1, 30, 0, DateTimeKind.Utc);
+            var dueDate = DateTime.UtcNow.Date.AddDays(1).AddHours(1).AddMinutes(30);
             var board = CreateBoardContext(columnId, statusId, assigneeUserId);
 
             var userService = new Mock<IUserService>();
@@ -146,6 +146,20 @@ namespace KanbanCore.Tests.Application
             response.DueDate.Should().Be(dueDate);
             userService.VerifyAll();
             repository.VerifyAll();
+        }
+
+        [Fact]
+        public async Task HandleAsync_ShouldRejectPastDueDate()
+        {
+            var handler = new CreateTaskHandler(new TestCurrentUser(), Mock.Of<IUserService>(), Mock.Of<ITaskRepository>());
+            var dueDate = DateTime.UtcNow.Date.AddDays(-1);
+            var request = new CreateTaskRequest(Guid.NewGuid(), "Task", null, null, 1, Guid.NewGuid(), dueDate);
+
+            var act = async () => await handler.HandleAsync(Guid.NewGuid(), request, CancellationToken.None);
+
+            await act.Should()
+                .ThrowAsync<ArgumentException>()
+                .WithMessage("DueDate cannot be earlier than today.*");
         }
 
         [Fact]

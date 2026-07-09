@@ -7,6 +7,8 @@ import {
   getBoardResourceNameError,
   getBoardScheduleFormPayload,
   getDateInputFormatError,
+  getDateInputMinError,
+  getTodayDateInputValue,
   isValidDateInputValue,
   toReadableBoardResourceMutationError,
 } from '@app/boards/boardForms'
@@ -43,6 +45,10 @@ describe('board form utilities', () => {
     expect(isValidDateInputValue('07/01/2026')).toBe(false)
     expect(isValidDateInputValue('2026-02-31')).toBe(false)
     expect(getDateInputFormatError('Due date', '2026-02-31')).toBe('Due date must be a valid date.')
+    expect(getTodayDateInputValue(new Date(2026, 6, 10))).toBe('2026-07-10')
+    expect(getDateInputMinError('Due date', '2026-07-09', '2026-07-10', 'today')).toBe('Due date cannot be earlier than today.')
+    expect(getDateInputMinError('Due date', '2026-07-10', '2026-07-10', 'today')).toBe('')
+    expect(getDateInputMinError('Due date', '2026-02-31', '2026-07-10', 'today')).toBe('')
   })
 
   it('normalizes shared board schedule form payloads', () => {

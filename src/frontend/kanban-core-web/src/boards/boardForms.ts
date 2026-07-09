@@ -71,6 +71,22 @@ export function getDateInputFormatError(label: string, value: string) {
   return isValidDateInputValue(value) ? '' : `${label} must be a valid date.`
 }
 
+export function getTodayDateInputValue(date = new Date()) {
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+
+  return `${year}-${month}-${day}`
+}
+
+export function getDateInputMinError(label: string, value: string, minValue: string, minLabel: string) {
+  if (!value || !isValidDateInputValue(value) || !isValidDateInputValue(minValue)) {
+    return ''
+  }
+
+  return value < minValue ? `${label} cannot be earlier than ${minLabel}.` : ''
+}
+
 export function toUtcIsoDate(value: string) {
   if (!value) {
     return null

@@ -71,7 +71,7 @@ namespace KanbanCore.IntegrationTests.Api
                 $"/api/boards/{board.Id}/statuses",
                 new CreateStatusRequest("Open"));
 
-            var dueDate = new DateTime(2026, 05, 01, 9, 30, 0, DateTimeKind.Utc);
+            var dueDate = DateTime.UtcNow.Date.AddDays(1).AddHours(9).AddMinutes(30);
             var created = await PostJsonAsync<CreateTaskResponse>(
                 memberClient,
                 $"/api/boards/{board.Id}/tasks",
@@ -120,6 +120,11 @@ namespace KanbanCore.IntegrationTests.Api
                 $"/api/boards/{board.Id}/tasks",
                 new CreateTaskRequest(backlog.Id, "Missing Due", null, null, 2, open.Id, null));
             missingDueDateResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+            var pastDueDateResponse = await ownerClient.PostAsJsonAsync(
+                $"/api/boards/{board.Id}/tasks",
+                new CreateTaskRequest(backlog.Id, "Past Due", null, null, 2, open.Id, DateTime.UtcNow.Date.AddDays(-1)));
+            pastDueDateResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
 
             var invalidDueDateFormatResponse = await ownerClient.PostAsync(
                 $"/api/boards/{board.Id}/tasks",
@@ -199,7 +204,7 @@ namespace KanbanCore.IntegrationTests.Api
                 $"/api/boards/{board.Id}/statuses",
                 new CreateStatusRequest("Open"));
 
-            var dueDate = new DateTime(2026, 05, 01, 0, 0, 0, DateTimeKind.Utc);
+            var dueDate = DateTime.UtcNow.Date.AddDays(1);
 
             await PostJsonAsync<CreateTaskResponse>(
                 ownerClient,
@@ -278,7 +283,7 @@ namespace KanbanCore.IntegrationTests.Api
                 $"/api/boards/{board.Id}/statuses",
                 new CreateStatusRequest("Open"));
 
-            var dueDate = new DateTime(2026, 05, 01, 9, 30, 0, DateTimeKind.Utc);
+            var dueDate = DateTime.UtcNow.Date.AddDays(1).AddHours(9).AddMinutes(30);
             var first = await PostJsonAsync<CreateTaskResponse>(
                 ownerClient,
                 $"/api/boards/{board.Id}/tasks",
@@ -386,7 +391,7 @@ namespace KanbanCore.IntegrationTests.Api
                 $"/api/boards/{board.Id}/statuses",
                 new CreateStatusRequest("Open"));
 
-            var dueDate = new DateTime(2026, 05, 01, 9, 30, 0, DateTimeKind.Utc);
+            var dueDate = DateTime.UtcNow.Date.AddDays(1).AddHours(9).AddMinutes(30);
             var created = await PostJsonAsync<CreateTaskResponse>(
                 ownerClient,
                 $"/api/boards/{board.Id}/tasks",
@@ -487,7 +492,7 @@ namespace KanbanCore.IntegrationTests.Api
                 $"/api/boards/{board.Id}/statuses",
                 new CreateStatusRequest("Ready"));
 
-            var dueDate = new DateTime(2026, 05, 01, 9, 30, 0, DateTimeKind.Utc);
+            var dueDate = DateTime.UtcNow.Date.AddDays(1).AddHours(9).AddMinutes(30);
             var created = await PostJsonAsync<CreateTaskResponse>(
                 ownerClient,
                 $"/api/boards/{board.Id}/tasks",
@@ -495,7 +500,7 @@ namespace KanbanCore.IntegrationTests.Api
 
             await Task.Delay(5);
 
-            var updateDueDate = new DateTime(2026, 05, 02, 10, 45, 0, DateTimeKind.Utc);
+            var updateDueDate = DateTime.UtcNow.Date.AddDays(2).AddHours(10).AddMinutes(45);
             var updateResponse = await memberClient.PutAsJsonAsync(
                 $"/api/boards/{board.Id}/tasks/{created.Id}",
                 new UpdateTaskRequest("  Updated Task  ", "  Updated description  ", member.UserId, ready.Id, updateDueDate, created.Version));
@@ -538,6 +543,11 @@ namespace KanbanCore.IntegrationTests.Api
                 $"/api/boards/{board.Id}/tasks/{created.Id}",
                 new UpdateTaskRequest("Missing Due", null, null, ready.Id, null, updatedDetails.Version));
             missingDueDateResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+            var pastDueDateResponse = await ownerClient.PutAsJsonAsync(
+                $"/api/boards/{board.Id}/tasks/{created.Id}",
+                new UpdateTaskRequest("Past Due", null, null, ready.Id, DateTime.UtcNow.Date.AddDays(-1), updatedDetails.Version));
+            pastDueDateResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
 
             var invalidDueDateResponse = await ownerClient.PutAsJsonAsync(
                 $"/api/boards/{board.Id}/tasks/{created.Id}",
@@ -652,7 +662,7 @@ namespace KanbanCore.IntegrationTests.Api
                 $"/api/boards/{board.Id}/statuses",
                 new CreateStatusRequest("Open"));
 
-            var dueDate = new DateTime(2026, 05, 01, 9, 30, 0, DateTimeKind.Utc);
+            var dueDate = DateTime.UtcNow.Date.AddDays(1).AddHours(9).AddMinutes(30);
             var first = await PostJsonAsync<CreateTaskResponse>(
                 ownerClient,
                 $"/api/boards/{board.Id}/tasks",

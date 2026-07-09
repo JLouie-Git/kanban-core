@@ -2911,6 +2911,9 @@ describe('KanbanCore routing', () => {
   })
 
   it('/projects/:projectId/boards/:boardId creates a task and refreshes the task list', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.setSystemTime(new Date(2026, 6, 10, 9))
+
     let didCreateTask = false
     const fetcher = vi.fn<typeof fetch>(async (input, init) => {
       const url = String(input)
@@ -2995,6 +2998,7 @@ describe('KanbanCore routing', () => {
     await screen.findByRole('region', { name: /board columns/i })
     fireEvent.click(screen.getByRole('button', { name: /^add task$/i }))
     const dialog = screen.getByRole('dialog', { name: /create task/i })
+    expect(within(dialog).getByLabelText(/due date/i)).toHaveAttribute('min', '2026-07-10')
     fireEvent.click(within(dialog).getByLabelText(/column/i))
     fireEvent.click(await within(dialog).findByRole('option', { name: /^doing$/i }))
     fireEvent.click(within(dialog).getByLabelText(/status/i))
@@ -3045,6 +3049,9 @@ describe('KanbanCore routing', () => {
   })
 
   it('/projects/:projectId/boards/:boardId displays create task validation errors clearly', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.setSystemTime(new Date(2026, 6, 10, 9))
+
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
         jsonResponse({
@@ -3078,6 +3085,24 @@ describe('KanbanCore routing', () => {
     expect(within(dialog).getByText(/due date is required/i)).toBeInTheDocument()
     expect(within(dialog).getByLabelText(/task title/i)).toHaveAccessibleDescription(/task title is required/i)
     expect(within(dialog).getByLabelText(/due date/i)).toHaveAccessibleDescription(/due date is required/i)
+    expect(fetcher).not.toHaveBeenCalledWith(
+      'https://localhost:7195/api/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/tasks',
+      expect.anything(),
+    )
+
+    fireEvent.change(within(dialog).getByLabelText(/task title/i), {
+      target: { value: 'Write release notes' },
+    })
+    fireEvent.click(within(dialog).getByLabelText(/column/i))
+    fireEvent.click(await within(dialog).findByRole('option', { name: /^todo$/i }))
+    fireEvent.click(within(dialog).getByLabelText(/status/i))
+    fireEvent.click(await within(dialog).findByRole('option', { name: /^open$/i }))
+    fireEvent.change(within(dialog).getByLabelText(/due date/i), {
+      target: { value: '2026-07-09' },
+    })
+    fireEvent.click(within(dialog).getByRole('button', { name: /^create task$/i }))
+
+    expect(within(dialog).getByText(/due date cannot be earlier than today/i)).toBeInTheDocument()
     expect(fetcher).not.toHaveBeenCalledWith(
       'https://localhost:7195/api/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/tasks',
       expect.anything(),

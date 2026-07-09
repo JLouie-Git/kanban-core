@@ -115,7 +115,11 @@ namespace KanbanCore.Application.Features.Tasks.Create
             if (request.DueDate.Value.Kind != DateTimeKind.Utc)
                 throw new ArgumentException("DueDate must be UTC.", nameof(request.DueDate));
 
-            return request.DueDate.Value;
+            var dueDate = request.DueDate.Value;
+            if (dueDate.Date < DateTime.UtcNow.Date)
+                throw new ArgumentException("DueDate cannot be earlier than today.", nameof(request.DueDate));
+
+            return dueDate;
         }
 
         private static void EnsureBoardCanAcceptTask(Board? board, Guid statusId, string title)

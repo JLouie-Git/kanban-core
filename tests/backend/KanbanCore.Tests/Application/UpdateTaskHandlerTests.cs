@@ -80,7 +80,7 @@ namespace KanbanCore.Tests.Application
             var openStatusId = Guid.NewGuid();
             var readyStatusId = Guid.NewGuid();
             var assigneeUserId = "assignee-id";
-            var dueDate = new DateTime(2026, 05, 01, 1, 30, 0, DateTimeKind.Utc);
+            var dueDate = DateTime.UtcNow.Date.AddDays(1).AddHours(1).AddMinutes(30);
             var task = CreateTaskContext(columnId, openStatusId, readyStatusId, assigneeUserId);
             var originalUpdatedAt = task.UpdatedAt;
 
@@ -126,6 +126,20 @@ namespace KanbanCore.Tests.Application
             task.UpdatedAt.Should().BeAfter(originalUpdatedAt);
             repository.Verify(repo => repo.SetOriginalXmin(task, 7), Times.Once);
             repository.Verify(repo => repo.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Fact]
+        public async Task HandleAsync_ShouldRejectPastDueDate()
+        {
+            var handler = new UpdateTaskHandler(new TestCurrentUser(), Mock.Of<IUserService>(), Mock.Of<ITaskRepository>());
+            var dueDate = DateTime.UtcNow.Date.AddDays(-1);
+            var request = new UpdateTaskRequest("Task", null, null, Guid.NewGuid(), dueDate, 1);
+
+            var act = async () => await handler.HandleAsync(Guid.NewGuid(), Guid.NewGuid(), request, CancellationToken.None);
+
+            await act.Should()
+                .ThrowAsync<ArgumentException>()
+                .WithMessage("DueDate cannot be earlier than today.*");
         }
 
         [Fact]

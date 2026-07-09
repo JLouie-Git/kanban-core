@@ -25,6 +25,8 @@ import {
   BOARD_TASK_TITLE_MAX_LENGTH,
   canManageBoardResources,
   getDateInputFormatError,
+  getDateInputMinError,
+  getTodayDateInputValue,
   getBoardResourceNameError,
   toUtcIsoDate,
   toReadableBoardResourceMutationError,
@@ -853,6 +855,7 @@ function TaskFormModal({
     id: status.id,
     name: status.name,
   }))
+  const todayDateInputValue = getTodayDateInputValue()
 
   function validateForm() {
     const nextErrors: TaskFormErrors = {}
@@ -881,6 +884,12 @@ function TaskFormModal({
       nextErrors.dueDate = 'Due date is required.'
     } else if (dueDateFormatError) {
       nextErrors.dueDate = dueDateFormatError
+    } else {
+      const dueDateMinError = getDateInputMinError('Due date', resolvedValues.dueDate, todayDateInputValue, 'today')
+
+      if (dueDateMinError) {
+        nextErrors.dueDate = dueDateMinError
+      }
     }
 
     return nextErrors
@@ -1044,6 +1053,7 @@ function TaskFormModal({
                 type="date"
                 name="dueDate"
                 value={values.dueDate}
+                min={todayDateInputValue}
                 disabled={isSaving}
                 aria-invalid={Boolean(errors.dueDate)}
                 aria-describedby={errors.dueDate ? 'task-due-date-error' : undefined}
