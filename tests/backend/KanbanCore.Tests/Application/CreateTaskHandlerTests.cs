@@ -1,6 +1,7 @@
 using FluentAssertions;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
+using KanbanCore.Application.Features.Admin.Users.GetAll;
 using KanbanCore.Application.Features.ProjectMembers.Common;
 using KanbanCore.Application.Features.Tasks.Create;
 using KanbanCore.Application.Persistence;
@@ -99,6 +100,17 @@ namespace KanbanCore.Tests.Application
             userService
                 .Setup(service => service.GetUserStatusAsync(assigneeUserId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new ExistingUserStatusDto(assigneeUserId, true, true));
+            userService
+                .Setup(service => service.GetUserDetailsAsync(assigneeUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new UserDetailsDto(
+                    assigneeUserId,
+                    "assignee@example.test",
+                    "assignee-user",
+                    "Assignee Display",
+                    DateTime.UtcNow,
+                    DateTime.UtcNow,
+                    null,
+                    true));
             var repository = new Mock<ITaskRepository>();
             repository
                 .Setup(repo => repo.GetBoardForTaskCreateAsync(
@@ -129,6 +141,8 @@ namespace KanbanCore.Tests.Application
             response.Title.Should().Be("Task");
             response.Description.Should().Be("Description");
             response.AssigneeUserId.Should().Be(assigneeUserId);
+            response.AssigneeDisplayName.Should().Be("Assignee Display");
+            response.AssigneeUserName.Should().Be("assignee-user");
             response.DueDate.Should().Be(dueDate);
             userService.VerifyAll();
             repository.VerifyAll();

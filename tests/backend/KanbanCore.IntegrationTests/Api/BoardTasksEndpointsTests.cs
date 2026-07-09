@@ -82,6 +82,9 @@ namespace KanbanCore.IntegrationTests.Api
             created.StatusId.Should().Be(open.Id);
             created.Title.Should().Be("First Task");
             created.Description.Should().Be("Description");
+            created.AssigneeUserId.Should().Be(owner.UserId);
+            created.AssigneeDisplayName.Should().BeNull();
+            created.AssigneeUserName.Should().Be(owner.Username);
             created.Order.Should().Be(1);
             created.DueDate.Kind.Should().Be(DateTimeKind.Utc);
             created.DueDate.Should().Be(dueDate);
