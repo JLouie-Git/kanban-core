@@ -59,6 +59,7 @@ namespace KanbanCore.Application.Features.Boards.GetWorkspaceSummary
                 board.Name,
                 board.IsActive,
                 isOwner,
+                board.IsActiveMember,
                 projectStatus.IsActive,
                 BoardStatusCalculator.Calculate(board.StartDate, board.EndDate));
         }

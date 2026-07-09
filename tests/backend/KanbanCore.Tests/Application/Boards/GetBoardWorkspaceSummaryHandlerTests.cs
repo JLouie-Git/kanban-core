@@ -41,6 +41,7 @@ namespace KanbanCore.Tests.Application.Boards
                 "Sprint Board",
                 DateTime.UtcNow.Date.AddDays(-1),
                 DateTime.UtcNow.Date.AddDays(1),
+                true,
                 true);
 
             _projectRepository.Setup(x => x.CanAccessProjectAsync(projectId, UserId, It.IsAny<CancellationToken>()))
@@ -58,6 +59,7 @@ namespace KanbanCore.Tests.Application.Boards
                 boardId,
                 projectId,
                 "Sprint Board",
+                true,
                 true,
                 true,
                 true,

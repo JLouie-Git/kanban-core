@@ -188,6 +188,7 @@ namespace KanbanCore.Infrastructure.Repositories
                     b.Name,
                     b.StartDate,
                     b.EndDate,
+                    b.Project.Members.Any(m => m.UserId == userId && m.IsActive),
                     b.IsActive))
                 .FirstOrDefaultAsync(ct);
         }

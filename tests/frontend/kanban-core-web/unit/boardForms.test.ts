@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { ApiError } from '@app/lib/api'
 import {
   BOARD_COLUMN_NAME_MAX_LENGTH,
+  canCreateBoardTasks,
   canManageBoardResources,
   getBoardFormValidationErrors,
   getBoardResourceNameError,
@@ -86,6 +87,20 @@ describe('board form utilities', () => {
 
     expect(canManageBoardResources({
       isActive: true,
+      isOwner: false,
+      isProjectActive: true,
+    })).toBe(false)
+
+    expect(canCreateBoardTasks({
+      isActive: true,
+      isActiveMember: true,
+      isOwner: false,
+      isProjectActive: true,
+    })).toBe(true)
+
+    expect(canCreateBoardTasks({
+      isActive: true,
+      isActiveMember: false,
       isOwner: false,
       isProjectActive: true,
     })).toBe(false)

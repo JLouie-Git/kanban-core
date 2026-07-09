@@ -6,6 +6,7 @@ export type BoardWorkspaceSummary = {
   name: string
   isActive: boolean
   isOwner: boolean
+  isActiveMember: boolean
   isProjectActive: boolean
   status: string
 }

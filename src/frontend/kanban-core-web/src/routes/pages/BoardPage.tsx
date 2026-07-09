@@ -23,6 +23,7 @@ import {
   BOARD_STATUS_NAME_MAX_LENGTH,
   BOARD_TASK_DESCRIPTION_MAX_LENGTH,
   BOARD_TASK_TITLE_MAX_LENGTH,
+  canCreateBoardTasks,
   canManageBoardResources,
   getDateInputFormatError,
   getBoardResourceNameError,
@@ -1616,6 +1617,7 @@ export function BoardPage() {
   const columns = sortByOrder(workspaceColumns.routeKey === workspaceRouteKey ? workspaceColumns.columns : [])
   const canManageColumns = canManageBoardResources(board)
   const canManageStatuses = canManageColumns
+  const canCreateTasks = canCreateBoardTasks(board)
 
   const clearAddedColumnTimeout = useCallback(() => {
     if (addedColumnTimeoutRef.current !== null) {
@@ -1992,7 +1994,7 @@ export function BoardPage() {
   }
 
   function openCreateTaskModal(columnId?: string) {
-    if (!canManageColumns) {
+    if (!canCreateTasks) {
       setColumnActionError('Tasks cannot be modified for this board.')
       return
     }
@@ -2020,7 +2022,7 @@ export function BoardPage() {
   }
 
   async function handleTaskFormSubmit(values: TaskFormValues) {
-    if (!boardId || !canManageColumns) {
+    if (!boardId || !canCreateTasks) {
       setColumnActionError('Tasks cannot be modified for this board.')
       return
     }
@@ -2616,7 +2618,7 @@ export function BoardPage() {
                 >
                   <CreateStatusIcon />
                 </ExpandingActionButton>
-                {canManageColumns ? (
+                {canCreateTasks ? (
                   <ExpandingActionButton
                     className="board-column-add-action board-primary-action"
                     displayLabel="Add Task"
@@ -2770,7 +2772,7 @@ export function BoardPage() {
                     ) : (
                       <EmptyColumnTasks />
                     )}
-                    {canManageColumns ? (
+                    {canCreateTasks ? (
                       <button
                         type="button"
                         className="board-task-add-button"
