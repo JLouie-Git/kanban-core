@@ -23,7 +23,6 @@ import {
   BOARD_STATUS_NAME_MAX_LENGTH,
   BOARD_TASK_DESCRIPTION_MAX_LENGTH,
   BOARD_TASK_TITLE_MAX_LENGTH,
-  canCreateBoardTasks,
   canManageBoardResources,
   getDateInputFormatError,
   getBoardResourceNameError,
@@ -1617,7 +1616,7 @@ export function BoardPage() {
   const columns = sortByOrder(workspaceColumns.routeKey === workspaceRouteKey ? workspaceColumns.columns : [])
   const canManageColumns = canManageBoardResources(board)
   const canManageStatuses = canManageColumns
-  const canCreateTasks = canCreateBoardTasks(board)
+  const canCreateTasks = canManageColumns
 
   const clearAddedColumnTimeout = useCallback(() => {
     if (addedColumnTimeoutRef.current !== null) {
@@ -2610,14 +2609,16 @@ export function BoardPage() {
                     <CreateColumnIcon />
                   </ExpandingActionButton>
                 ) : null}
-                <ExpandingActionButton
-                  className="board-column-add-action board-primary-action"
-                  displayLabel="Manage Statuses"
-                  label="Manage statuses"
-                  onClick={openStatusManagementModal}
-                >
-                  <CreateStatusIcon />
-                </ExpandingActionButton>
+                {canManageStatuses ? (
+                  <ExpandingActionButton
+                    className="board-column-add-action board-primary-action"
+                    displayLabel="Manage Statuses"
+                    label="Manage statuses"
+                    onClick={openStatusManagementModal}
+                  >
+                    <CreateStatusIcon />
+                  </ExpandingActionButton>
+                ) : null}
                 {canCreateTasks ? (
                   <ExpandingActionButton
                     className="board-column-add-action board-primary-action"

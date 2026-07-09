@@ -4487,26 +4487,14 @@ describe('KanbanCore routing', () => {
     const board = await screen.findByRole('region', { name: /board columns/i })
     expect(screen.queryByRole('button', { name: /add column/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /^add task$/i })).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: /manage statuses/i }))
-    const dialog = screen.getByRole('dialog', { name: /board statuses/i })
-    expect(within(dialog).getByText(/^open$/i)).toBeInTheDocument()
-    expect(within(dialog).getByText(/^in progress$/i)).toBeInTheDocument()
-    within(dialog).getAllByRole('button', { name: /^edit$/i }).forEach(button => {
-      expect(button).toBeDisabled()
-    })
-    within(dialog).getAllByRole('button', { name: /^delete$/i }).forEach(button => {
-      expect(button).toBeDisabled()
-    })
-    expect(within(dialog).queryByRole('button', { name: /create status/i })).not.toBeInTheDocument()
-    fireEvent.click(within(dialog).getByRole('button', { name: /close status management/i }))
-    expect(screen.queryByRole('dialog', { name: /board statuses/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /manage statuses/i })).not.toBeInTheDocument()
     expect(within(board).queryByRole('button', { name: /^edit$/i })).not.toBeInTheDocument()
     expect(within(board).queryByRole('button', { name: /^delete$/i })).not.toBeInTheDocument()
     expect(within(board).queryByRole('button', { name: /add task to/i })).not.toBeInTheDocument()
     expect(within(board).queryByRole('button', { name: /move left/i })).not.toBeInTheDocument()
   })
 
-  it('/projects/:projectId/boards/:boardId allows active members to create tasks without column management', async () => {
+  it('/projects/:projectId/boards/:boardId hides owner actions for active members', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
         jsonResponse({
@@ -4520,20 +4508,17 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(boardStatusesResponse())
       .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(boardTasksResponse([]))
-      .mockResolvedValueOnce(activeProjectMembersResponse())
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
 
     const board = await screen.findByRole('region', { name: /board columns/i })
     expect(screen.queryByRole('button', { name: /add column/i })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /^add task$/i })).toBeInTheDocument()
-    expect(within(board).getByRole('button', { name: /add task to todo/i })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /manage statuses/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^add task$/i })).not.toBeInTheDocument()
+    expect(within(board).queryByRole('button', { name: /add task to todo/i })).not.toBeInTheDocument()
     expect(within(board).queryByRole('button', { name: /^edit$/i })).not.toBeInTheDocument()
     expect(within(board).queryByRole('button', { name: /^delete$/i })).not.toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole('button', { name: /^add task$/i }))
-    expect(screen.getByRole('dialog', { name: /create task/i })).toBeInTheDocument()
   })
 
   it('/projects/:id lets project owners create boards from a modal and refreshes the list', async () => {

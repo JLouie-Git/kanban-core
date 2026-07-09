@@ -3163,6 +3163,9 @@ h1 {
   flex-wrap: wrap;
   gap: 10px;
   align-items: center;
+  align-self: flex-start;
+  width: fit-content;
+  max-width: 100%;
 }
 
 .status-management-modal {
