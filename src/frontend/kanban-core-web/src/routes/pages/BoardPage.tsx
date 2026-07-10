@@ -23,6 +23,7 @@ import {
   BOARD_STATUS_NAME_MAX_LENGTH,
   BOARD_TASK_DESCRIPTION_MAX_LENGTH,
   BOARD_TASK_TITLE_MAX_LENGTH,
+  canCreateBoardTasks,
   canManageBoardResources,
   getDateInputFormatError,
   getDateInputMinError,
@@ -1626,7 +1627,7 @@ export function BoardPage() {
   const columns = sortByOrder(workspaceColumns.routeKey === workspaceRouteKey ? workspaceColumns.columns : [])
   const canManageColumns = canManageBoardResources(board)
   const canManageStatuses = canManageColumns
-  const canCreateTasks = canManageColumns
+  const canCreateTasks = canCreateBoardTasks(board)
 
   const clearAddedColumnTimeout = useCallback(() => {
     if (addedColumnTimeoutRef.current !== null) {

@@ -32,6 +32,7 @@ type BoardScheduleValidationOptions = {
 
 type BoardManagementState = {
   isActive: boolean
+  isActiveMember?: boolean
   isOwner: boolean
   isProjectActive: boolean
 }
@@ -51,6 +52,10 @@ type BoardResourceNameValidationOptions = {
 
 export function canManageBoardResources(board: BoardManagementState | null | undefined) {
   return Boolean(board?.isOwner && board.isProjectActive && board.isActive)
+}
+
+export function canCreateBoardTasks(board: BoardManagementState | null | undefined) {
+  return Boolean((board?.isOwner || board?.isActiveMember) && board?.isProjectActive && board?.isActive)
 }
 
 export function formatDateInputValue(value: string | null | undefined) {
