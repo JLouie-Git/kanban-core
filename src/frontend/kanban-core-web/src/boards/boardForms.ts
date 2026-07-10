@@ -23,6 +23,13 @@ export type BoardScheduleFormState = {
   endDate: string
 }
 
+type BoardScheduleValidationOptions = {
+  currentEndDate?: string
+  currentStartDate?: string
+  minEndDate?: string
+  minStartDate?: string
+}
+
 type BoardManagementState = {
   isActive: boolean
   isOwner: boolean
@@ -72,9 +79,29 @@ export function getDateInputFormatError(label: string, value: string) {
 }
 
 export function getTodayDateInputValue(date = new Date()) {
-  const year = date.getFullYear()
-  const month = String(date.getMonth() + 1).padStart(2, '0')
-  const day = String(date.getDate()).padStart(2, '0')
+  return getUtcDateInputValue(date)
+}
+
+export function getBoardStartDateMinimumValue(date = new Date()) {
+  const year = date.getUTCFullYear()
+  const month = date.getUTCMonth()
+  const day = date.getUTCDate()
+  const targetMonthDate = new Date(Date.UTC(year, month - 1, 1))
+  const daysInTargetMonth = new Date(Date.UTC(
+    targetMonthDate.getUTCFullYear(),
+    targetMonthDate.getUTCMonth() + 1,
+    0,
+  )).getUTCDate()
+
+  targetMonthDate.setUTCDate(Math.min(day, daysInTargetMonth))
+
+  return getUtcDateInputValue(targetMonthDate)
+}
+
+function getUtcDateInputValue(date: Date) {
+  const year = date.getUTCFullYear()
+  const month = String(date.getUTCMonth() + 1).padStart(2, '0')
+  const day = String(date.getUTCDate()).padStart(2, '0')
 
   return `${year}-${month}-${day}`
 }
@@ -102,6 +129,7 @@ export function getBoardFormValidationErrors(
   description: string,
   startDate: string,
   endDate: string,
+  options: BoardScheduleValidationOptions = {},
 ): BoardFormErrors {
   const errors: BoardFormErrors = {}
   const trimmedName = name.trim()
@@ -131,6 +159,28 @@ export function getBoardFormValidationErrors(
 
   if (!errors.startDate && !errors.endDate && !startDate && endDate) {
     errors.startDate = 'Start date is required when an end date is set.'
+  }
+
+  if (
+    options.minStartDate &&
+    !errors.startDate &&
+    startDate !== options.currentStartDate
+  ) {
+    const startDateMinError = getDateInputMinError('Start date', startDate, options.minStartDate, 'one month ago')
+    if (startDateMinError) {
+      errors.startDate = startDateMinError
+    }
+  }
+
+  if (
+    options.minEndDate &&
+    !errors.endDate &&
+    endDate !== options.currentEndDate
+  ) {
+    const endDateMinError = getDateInputMinError('End date', endDate, options.minEndDate, 'start date')
+    if (endDateMinError) {
+      errors.endDate = endDateMinError
+    }
   }
 
   if (!errors.startDate && !errors.endDate && startDate && endDate && endDate < startDate) {

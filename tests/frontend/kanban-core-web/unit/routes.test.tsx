@@ -4785,6 +4785,9 @@ describe('KanbanCore routing', () => {
   })
 
   it('/projects/:id validates board form required fields before submitting', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.setSystemTime(new Date(Date.UTC(2026, 6, 10, 9)))
+
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
         jsonResponse({
@@ -4827,10 +4830,22 @@ describe('KanbanCore routing', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: /^create board$/i }))
     const dialog = screen.getByRole('dialog', { name: /create board/i })
+    expect(within(dialog).getByLabelText(/start date/i)).toHaveAttribute('min', '2026-06-10')
+    expect(within(dialog).getByLabelText(/end date/i)).toHaveAttribute('min', '2026-06-10')
 
     fireEvent.click(within(dialog).getByRole('button', { name: /^create board$/i }))
 
     expect(within(dialog).getByText(/board name is required/i)).toBeInTheDocument()
+
+    fireEvent.change(within(dialog).getByLabelText(/board name/i), {
+      target: { value: 'Launch board' },
+    })
+    fireEvent.change(within(dialog).getByLabelText(/start date/i), {
+      target: { value: '2026-06-09' },
+    })
+    fireEvent.click(within(dialog).getByRole('button', { name: /^create board$/i }))
+
+    expect(within(dialog).getByText(/start date cannot be earlier than one month ago/i)).toBeInTheDocument()
     expect(fetcher.mock.calls.some(([url, init]) =>
       String(url).endsWith('/api/projects/11111111-1111-1111-1111-111111111111/boards') &&
       init?.method === 'POST')).toBe(false)

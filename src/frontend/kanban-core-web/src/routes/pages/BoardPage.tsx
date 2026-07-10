@@ -266,7 +266,7 @@ function getDueDateState(value: string) {
   const dueDate = new Date(value)
   const today = new Date()
   const dueDateUtc = Date.UTC(dueDate.getUTCFullYear(), dueDate.getUTCMonth(), dueDate.getUTCDate())
-  const todayUtc = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())
+  const todayUtc = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate())
 
   return dueDateUtc < todayUtc ? 'Overdue' : 'On track'
 }

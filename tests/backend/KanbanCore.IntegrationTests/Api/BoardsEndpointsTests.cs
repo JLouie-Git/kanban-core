@@ -47,7 +47,7 @@ namespace KanbanCore.IntegrationTests.Api
                 new CreateBoardRequest(
                     "Sprint Board",
                     "Initial work",
-                    DateTime.UtcNow.Date.AddDays(-1),
+                    DateTime.UtcNow.Date.AddMonths(-1),
                     DateTime.UtcNow.Date.AddDays(1)));
 
             var secondBoard = await PostJsonAsync<CreateBoardResponse>(

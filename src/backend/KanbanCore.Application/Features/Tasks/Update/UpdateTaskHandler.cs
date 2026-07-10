@@ -33,7 +33,7 @@ namespace KanbanCore.Application.Features.Tasks.Update
             var title = NormalizeTitle(request.Title);
             var description = NormalizeOptionalText(request.Description);
             var assigneeUserId = NormalizeOptionalText(request.AssigneeUserId);
-            var dueDateUtc = NormalizeAndValidateRequest(request);
+            var dueDateUtc = NormalizeRequest(request);
 
             var task = await _taskRepository.GetTaskForUpdateAsync(
                 boardId,
@@ -42,6 +42,7 @@ namespace KanbanCore.Application.Features.Tasks.Update
                 ct);
 
             await EnsureTaskCanBeUpdatedAsync(task, request.StatusId, title, ct);
+            EnsureDueDateIsNotNewlyPast(task!, dueDateUtc);
             await EnsureAssigneeCanBeAssignedAsync(task!, assigneeUserId, ct);
 
             if (NoChangesDetected(task!, title, description, assigneeUserId, request.StatusId, dueDateUtc))
@@ -81,7 +82,7 @@ namespace KanbanCore.Application.Features.Tasks.Update
             return string.IsNullOrWhiteSpace(normalizedValue) ? null : normalizedValue;
         }
 
-        private static DateTime NormalizeAndValidateRequest(UpdateTaskRequest request)
+        private static DateTime NormalizeRequest(UpdateTaskRequest request)
         {
             if (request.StatusId == Guid.Empty)
                 throw new ArgumentException("Status ID is required.", nameof(request.StatusId));
@@ -92,11 +93,7 @@ namespace KanbanCore.Application.Features.Tasks.Update
             if (request.DueDate.Value.Kind != DateTimeKind.Utc)
                 throw new ArgumentException("DueDate must be UTC.", nameof(request.DueDate));
 
-            var dueDate = request.DueDate.Value;
-            if (dueDate.Date < DateTime.UtcNow.Date)
-                throw new ArgumentException("DueDate cannot be earlier than today.", nameof(request.DueDate));
-
-            return dueDate;
+            return request.DueDate.Value;
         }
 
         private async Task EnsureTaskCanBeUpdatedAsync(
@@ -121,6 +118,12 @@ namespace KanbanCore.Application.Features.Tasks.Update
             var titleExists = await _taskRepository.TaskTitleExistsAsync(task.BoardId, title, task.Id, ct);
             if (titleExists)
                 throw new ConflictException("Task title already exists.");
+        }
+
+        private static void EnsureDueDateIsNotNewlyPast(TaskItem task, DateTime dueDate)
+        {
+            if (dueDate.Date < DateTime.UtcNow.Date && dueDate.Date != task.DueDate.Date)
+                throw new ArgumentException("DueDate cannot be earlier than today.", nameof(UpdateTaskRequest.DueDate));
         }
 
         private async Task EnsureAssigneeCanBeAssignedAsync(TaskItem task, string? assigneeUserId, CancellationToken ct)

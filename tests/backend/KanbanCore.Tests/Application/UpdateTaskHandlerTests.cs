@@ -131,15 +131,63 @@ namespace KanbanCore.Tests.Application
         [Fact]
         public async Task HandleAsync_ShouldRejectPastDueDate()
         {
-            var handler = new UpdateTaskHandler(new TestCurrentUser(), Mock.Of<IUserService>(), Mock.Of<ITaskRepository>());
+            var columnId = Guid.NewGuid();
+            var statusId = Guid.NewGuid();
+            var task = CreateTaskContext(columnId, statusId, Guid.NewGuid());
             var dueDate = DateTime.UtcNow.Date.AddDays(-1);
-            var request = new UpdateTaskRequest("Task", null, null, Guid.NewGuid(), dueDate, 1);
+            var repository = new Mock<ITaskRepository>();
+            repository
+                .Setup(repo => repo.GetTaskForUpdateAsync(task.BoardId, task.Id, "user-id", It.IsAny<CancellationToken>()))
+                .ReturnsAsync(task);
+            repository
+                .Setup(repo => repo.StatusExistsForBoardAsync(task.BoardId, statusId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
+            repository
+                .Setup(repo => repo.TaskTitleExistsAsync(task.BoardId, "Task", task.Id, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(false);
 
-            var act = async () => await handler.HandleAsync(Guid.NewGuid(), Guid.NewGuid(), request, CancellationToken.None);
+            var handler = new UpdateTaskHandler(new TestCurrentUser(), Mock.Of<IUserService>(), repository.Object);
+            var request = new UpdateTaskRequest("Task", null, null, statusId, dueDate, 1);
+
+            var act = async () => await handler.HandleAsync(task.BoardId, task.Id, request, CancellationToken.None);
 
             await act.Should()
                 .ThrowAsync<ArgumentException>()
                 .WithMessage("DueDate cannot be earlier than today.*");
+        }
+
+        [Fact]
+        public async Task HandleAsync_ShouldAllowUnchangedPastDueDate()
+        {
+            var columnId = Guid.NewGuid();
+            var statusId = Guid.NewGuid();
+            var alternateStatusId = Guid.NewGuid();
+            var task = CreateTaskContext(columnId, statusId, alternateStatusId);
+            var pastDueDate = DateTime.UtcNow.Date.AddDays(-1);
+            SetPrivateProperty(task, nameof(TaskItem.DueDate), pastDueDate);
+
+            var repository = new Mock<ITaskRepository>();
+            repository
+                .Setup(repo => repo.GetTaskForUpdateAsync(task.BoardId, task.Id, "user-id", It.IsAny<CancellationToken>()))
+                .ReturnsAsync(task);
+            repository
+                .Setup(repo => repo.StatusExistsForBoardAsync(task.BoardId, alternateStatusId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
+            repository
+                .Setup(repo => repo.TaskTitleExistsAsync(task.BoardId, "Updated", task.Id, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(false);
+            repository
+                .Setup(repo => repo.SaveChangesAsync(It.IsAny<CancellationToken>()))
+                .Returns(Task.CompletedTask);
+
+            var handler = new UpdateTaskHandler(new TestCurrentUser(), Mock.Of<IUserService>(), repository.Object);
+            var request = new UpdateTaskRequest("Updated", null, null, alternateStatusId, pastDueDate, 1);
+
+            await handler.HandleAsync(task.BoardId, task.Id, request, CancellationToken.None);
+
+            task.Title.Should().Be("Updated");
+            task.DueDate.Should().Be(pastDueDate);
+            repository.Verify(repo => repo.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Fact]
