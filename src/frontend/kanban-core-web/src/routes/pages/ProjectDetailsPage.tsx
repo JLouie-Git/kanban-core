@@ -26,6 +26,7 @@ import {
   BOARD_DESCRIPTION_MAX_LENGTH,
   BOARD_NAME_MAX_LENGTH,
   formatDateInputValue,
+  getBoardStartDateMinimumValue,
   getBoardFormValidationErrors,
   getBoardScheduleFormPayload,
   toReadableBoardResourceMutationError,
@@ -515,11 +516,16 @@ function BoardFormModal({
     mutate: async (request) => createBoard(projectId, request),
   })
   const isSubmitting = boardMutation.isPending
+  const boardStartDateMinimumValue = getBoardStartDateMinimumValue()
+  const boardEndDateMinimumValue = startDate || boardStartDateMinimumValue
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
 
-    const validationErrors = getBoardFormValidationErrors(name, description, startDate, endDate)
+    const validationErrors = getBoardFormValidationErrors(name, description, startDate, endDate, {
+      minEndDate: startDate || undefined,
+      minStartDate: boardStartDateMinimumValue,
+    })
 
     if (Object.keys(validationErrors).length > 0) {
       setErrors(validationErrors)
@@ -623,6 +629,7 @@ function BoardFormModal({
                 type="date"
                 name="startDate"
                 value={startDate}
+                min={boardStartDateMinimumValue}
                 disabled={isSubmitting}
                 aria-invalid={Boolean(errors.startDate)}
                 aria-describedby={errors.startDate ? 'board-start-date-error' : undefined}
@@ -648,6 +655,7 @@ function BoardFormModal({
                 type="date"
                 name="endDate"
                 value={endDate}
+                min={boardEndDateMinimumValue}
                 disabled={isSubmitting}
                 aria-invalid={Boolean(errors.endDate)}
                 aria-describedby={errors.endDate ? 'board-end-date-error' : undefined}
@@ -723,6 +731,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
   const boardDetailsRefreshRequestIdRef = useRef(0)
   const boardDetailsRefreshRequestRef = useRef<{ boardId: string, requestId: number } | null>(null)
   const boardSaveRequestIdRef = useRef(0)
+  const boardStartDateMinimumValue = getBoardStartDateMinimumValue()
   const boardSaveRequestRef = useRef<{ boardId: string, requestId: number } | null>(null)
   const boardLifecycleRequestIdRef = useRef(0)
   const boardLifecycleRequestRef = useRef<{ boardId: string, requestId: number } | null>(null)
@@ -765,6 +774,19 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
   const hasBoards = boards.length > 0
   const showsPagination = Boolean(!error && boardsPage && boardsPage.totalCount > 0)
   const selectedBoardStatusSource = selectedBoardDetails ?? selectedBoard
+  const selectedBoardStartDateValue = selectedBoardDetails
+    ? formatDateInputValue(selectedBoardDetails.startDate)
+    : ''
+  const selectedBoardEndDateValue = selectedBoardDetails
+    ? formatDateInputValue(selectedBoardDetails.endDate)
+    : ''
+  const boardDrawerStartDateMinimumValue = selectedBoardStartDateValue && selectedBoardStartDateValue < boardStartDateMinimumValue
+    ? selectedBoardStartDateValue
+    : boardStartDateMinimumValue
+  const boardDrawerEndDateMinimumTarget = boardDrawerForm?.startDate || boardStartDateMinimumValue
+  const boardDrawerEndDateMinimumValue = selectedBoardEndDateValue && selectedBoardEndDateValue < boardDrawerEndDateMinimumTarget
+    ? selectedBoardEndDateValue
+    : boardDrawerEndDateMinimumTarget
 
   const reloadBoardListForParams = useCallback(async (params: { pageNumber: number, pageSize: number }) => {
     if (
@@ -878,6 +900,12 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
       boardDrawerForm.description,
       boardDrawerForm.startDate,
       boardDrawerForm.endDate,
+      {
+        currentEndDate: formatDateInputValue(selectedBoardDetails.endDate),
+        currentStartDate: formatDateInputValue(selectedBoardDetails.startDate),
+        minEndDate: boardDrawerForm.startDate || undefined,
+        minStartDate: boardStartDateMinimumValue,
+      },
     )
 
     if (Object.keys(validationErrors).length > 0) {
@@ -1772,6 +1800,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
                         <input
                           type="date"
                           value={boardDrawerForm.startDate}
+                          min={boardDrawerStartDateMinimumValue}
                           disabled={!canManageBoards || !selectedBoardDetails.isActive || !isBoardDrawerEditing || isSavingBoardDrawer}
                           aria-invalid={Boolean(boardDrawerErrors.startDate)}
                           onChange={(event) => {
@@ -1800,6 +1829,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
                         <input
                           type="date"
                           value={boardDrawerForm.endDate}
+                          min={boardDrawerEndDateMinimumValue}
                           disabled={!canManageBoards || !selectedBoardDetails.isActive || !isBoardDrawerEditing || isSavingBoardDrawer}
                           aria-invalid={Boolean(boardDrawerErrors.endDate)}
                           onChange={(event) => {

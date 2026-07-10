@@ -43,6 +43,7 @@ namespace KanbanCore.Application.Features.Tasks.Create
 
             EnsureBoardCanAcceptTask(board, request.StatusId, title);
             await EnsureAssigneeCanBeAssignedAsync(board, assigneeUserId, ct);
+            var assigneeIdentity = await GetAssigneeIdentityAsync(assigneeUserId, ct);
 
             var task = new TaskItem(
                 board!.Id,
@@ -64,6 +65,8 @@ namespace KanbanCore.Application.Features.Tasks.Create
                 task.Title,
                 task.Description,
                 task.AssigneeUserId,
+                assigneeIdentity.DisplayName,
+                assigneeIdentity.UserName,
                 task.Order,
                 task.DueDate,
                 task.CreatedAt,
@@ -112,7 +115,11 @@ namespace KanbanCore.Application.Features.Tasks.Create
             if (request.DueDate.Value.Kind != DateTimeKind.Utc)
                 throw new ArgumentException("DueDate must be UTC.", nameof(request.DueDate));
 
-            return request.DueDate.Value;
+            var dueDate = request.DueDate.Value;
+            if (dueDate.Date < DateTime.UtcNow.Date)
+                throw new ArgumentException("DueDate cannot be earlier than today.", nameof(request.DueDate));
+
+            return dueDate;
         }
 
         private static void EnsureBoardCanAcceptTask(Board? board, Guid statusId, string title)
@@ -151,6 +158,17 @@ namespace KanbanCore.Application.Features.Tasks.Create
 
             if (!isActiveProjectMember)
                 throw new ConflictException("Assignee must be an active project member.");
+        }
+
+        private async Task<(string? DisplayName, string? UserName)> GetAssigneeIdentityAsync(
+            string? assigneeUserId,
+            CancellationToken ct)
+        {
+            if (assigneeUserId is null)
+                return (null, null);
+
+            var assignee = await _userService.GetUserDetailsAsync(assigneeUserId, ct);
+            return (assignee.DisplayName, assignee.UserName);
         }
     }
 }

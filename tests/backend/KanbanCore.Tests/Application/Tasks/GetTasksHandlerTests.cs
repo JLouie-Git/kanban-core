@@ -47,13 +47,15 @@ namespace KanbanCore.Tests.Application.Tasks
             _taskRepository.Setup(x => x.GetTasksForColumnForUserAsync(boardId, columnId, UserId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new List<TaskListItemReadModel>
                 {
-                    new(firstTaskId, boardId, columnId, statusId, "Plan launch", null, 1, DateTime.UtcNow.Date.AddDays(1)),
-                    new(secondTaskId, boardId, columnId, statusId, "Ship launch", "member-1", 2, DateTime.UtcNow.Date)
+                    new(firstTaskId, boardId, columnId, statusId, "Plan launch", null, null, null, 1, DateTime.UtcNow.Date.AddDays(1)),
+                    new(secondTaskId, boardId, columnId, statusId, "Ship launch", "member-1", "Member Display", "member-user", 2, DateTime.UtcNow.Date)
                 });
 
             var result = await _handler.HandleAsync(boardId, columnId, CancellationToken.None);
 
             result.Select(task => task.Id).Should().Equal(firstTaskId, secondTaskId);
+            result[1].AssigneeDisplayName.Should().Be("Member Display");
+            result[1].AssigneeUserName.Should().Be("member-user");
         }
 
         [Fact]

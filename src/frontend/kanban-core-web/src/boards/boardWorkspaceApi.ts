@@ -6,6 +6,7 @@ export type BoardWorkspaceSummary = {
   name: string
   isActive: boolean
   isOwner: boolean
+  isActiveMember: boolean
   isProjectActive: boolean
   status: string
 }
@@ -32,6 +33,8 @@ export type BoardTask = {
   statusId: string
   title: string
   assigneeUserId: string | null
+  assigneeDisplayName: string | null
+  assigneeUserName: string | null
   order: number
   dueDate: string
 }

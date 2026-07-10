@@ -204,6 +204,38 @@ function projectMembersResponse(overrides: Record<string, unknown> = {}) {
   })
 }
 
+function activeProjectMembersResponse(overrides: Record<string, unknown> = {}) {
+  return projectMembersResponse({
+    items: [
+      {
+        userId: 'owner-user',
+        displayName: 'Ada Owner',
+        userName: 'ada-owner',
+        email: 'ada@example.com',
+        projectRole: 'Owner',
+        joinedAt: '2026-04-01T00:00:00Z',
+        leftAt: null,
+        isActive: true,
+      },
+      {
+        userId: 'grace-user',
+        displayName: 'Grace Hopper',
+        userName: 'grace',
+        email: 'grace@example.com',
+        projectRole: 'Member',
+        joinedAt: '2026-04-02T00:00:00Z',
+        leftAt: null,
+        isActive: true,
+      },
+    ],
+    page: 1,
+    pageSize: 8,
+    totalCount: 2,
+    totalPages: 1,
+    ...overrides,
+  })
+}
+
 function projectBoardsResponse(overrides: Record<string, unknown> = {}) {
   return jsonResponse({
     items: [
@@ -258,6 +290,7 @@ function boardWorkspaceSummaryResponse(overrides: Record<string, unknown> = {}) 
     status: 'InProgress',
     isActive: true,
     isOwner: false,
+    isActiveMember: false,
     isProjectActive: true,
     ...overrides,
   })
@@ -307,6 +340,8 @@ function boardTasksResponse(overrides: unknown[] = [
     statusId: 'status-open',
     title: 'Draft launch plan',
     assigneeUserId: 'owner-user',
+    assigneeDisplayName: 'Ada Owner',
+    assigneeUserName: 'ada-owner',
     order: 1,
     dueDate: '2026-05-15T00:00:00Z',
   },
@@ -2799,6 +2834,364 @@ describe('KanbanCore routing', () => {
     )
   })
 
+  it('/projects/:projectId/boards/:boardId opens the create task modal for authorized users', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(activeProjectMembersResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    await screen.findByRole('region', { name: /board columns/i })
+    fireEvent.click(screen.getByRole('button', { name: /^add task$/i }))
+
+    const dialog = screen.getByRole('dialog', { name: /create task/i })
+    expect(within(dialog).getByLabelText(/task title/i)).toBeInTheDocument()
+    expect(within(dialog).getByLabelText(/column/i)).toHaveTextContent(/todo/i)
+    expect(within(dialog).getByLabelText(/status/i)).toHaveTextContent(/open/i)
+    expect(within(dialog).getByLabelText(/due date/i)).toBeInTheDocument()
+    expect(within(dialog).getByRole('combobox', { name: /assignee/i })).toHaveAttribute('placeholder', 'Search active members')
+    const columnDropdown = within(dialog).getByLabelText(/column/i)
+    fireEvent.keyDown(columnDropdown, { key: 'ArrowDown' })
+    const todoOption = await within(dialog).findByRole('option', { name: /^todo$/i })
+    fireEvent.keyDown(todoOption, { key: 'ArrowDown' })
+    fireEvent.keyDown(await within(dialog).findByRole('option', { name: /^doing$/i }), { key: 'Enter' })
+    expect(columnDropdown).toHaveTextContent(/doing/i)
+    await waitFor(() => {
+      expect(fetcher).toHaveBeenCalledWith(
+        'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=8&status=active',
+        expect.objectContaining({ method: 'GET' }),
+      )
+    })
+  })
+
+  it('/projects/:projectId/boards/:boardId preselects the column when creating a task from a lane', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(activeProjectMembersResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    const board = await screen.findByRole('region', { name: /board columns/i })
+    const doingColumn = within(board).getByRole('heading', { name: /^doing$/i }).closest('section')
+    expect(doingColumn).not.toBeNull()
+    fireEvent.click(within(doingColumn as HTMLElement).getByRole('button', { name: /add task to doing/i }))
+
+    const dialog = screen.getByRole('dialog', { name: /create task/i })
+    expect(within(dialog).getByLabelText(/column/i)).toHaveTextContent(/doing/i)
+    await waitFor(() => {
+      expect(fetcher).toHaveBeenCalledWith(
+        'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=8&status=active',
+        expect.objectContaining({ method: 'GET' }),
+      )
+    })
+  })
+
+  it('/projects/:projectId/boards/:boardId creates a task and refreshes the task list', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.setSystemTime(new Date(2026, 6, 10, 9))
+
+    let didCreateTask = false
+    const fetcher = vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input)
+      const method = init?.method ?? 'GET'
+
+      if (url.includes('/auth/refresh')) {
+        return jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        })
+      }
+
+      if (url.endsWith('/me')) {
+        return profileResponse()
+      }
+
+      if (url.includes('/workspace-summary')) {
+        return boardWorkspaceSummaryResponse({ isOwner: true })
+      }
+
+      if (url.endsWith('/columns')) {
+        return boardColumnsResponse()
+      }
+
+      if (url.endsWith('/statuses')) {
+        return boardStatusesResponse()
+      }
+
+      if (url.includes('/members?')) {
+        return activeProjectMembersResponse()
+      }
+
+      if (url.endsWith('/tasks') && method === 'POST') {
+        didCreateTask = true
+        return jsonResponse({
+          id: 'task-created',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          columnId: 'column-doing',
+          statusId: 'status-progress',
+          title: 'Write release notes',
+          description: 'Capture board task creation behavior.',
+          assigneeUserId: 'grace-user',
+          assigneeDisplayName: 'Grace Hopper',
+          assigneeUserName: 'grace',
+          order: 1,
+          dueDate: '2026-07-12T00:00:00.000Z',
+          createdAt: '2026-07-08T00:00:00Z',
+          updatedAt: '2026-07-08T00:00:00Z',
+          version: 1,
+        })
+      }
+
+      if (url.includes('/tasks?columnId=column-todo')) {
+        return boardTasksResponse([])
+      }
+
+      if (url.includes('/tasks?columnId=column-doing')) {
+        return boardTasksResponse(didCreateTask
+          ? [
+              {
+                id: 'task-created',
+                boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+                columnId: 'column-doing',
+                statusId: 'status-progress',
+                title: 'Write release notes',
+                assigneeUserId: 'grace-user',
+                assigneeDisplayName: 'Grace Hopper',
+                assigneeUserName: 'grace',
+                order: 1,
+                dueDate: '2026-07-12T00:00:00.000Z',
+              },
+            ]
+          : [])
+      }
+
+      return jsonResponse({ error: `Unhandled request: ${url}` }, { status: 500, statusText: 'Internal Server Error' })
+    })
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    await screen.findByRole('region', { name: /board columns/i })
+    fireEvent.click(screen.getByRole('button', { name: /^add task$/i }))
+    const dialog = screen.getByRole('dialog', { name: /create task/i })
+    expect(within(dialog).getByLabelText(/due date/i)).toHaveAttribute('min', '2026-07-10')
+    fireEvent.click(within(dialog).getByLabelText(/column/i))
+    fireEvent.click(await within(dialog).findByRole('option', { name: /^doing$/i }))
+    fireEvent.click(within(dialog).getByLabelText(/status/i))
+    fireEvent.click(await within(dialog).findByRole('option', { name: /^in progress$/i }))
+    fireEvent.change(within(dialog).getByLabelText(/task title/i), {
+      target: { value: 'Write release notes' },
+    })
+    fireEvent.change(within(dialog).getByLabelText(/description/i), {
+      target: { value: 'Capture board task creation behavior.' },
+    })
+    fireEvent.change(within(dialog).getByLabelText(/due date/i), {
+      target: { value: '2026-07-12' },
+    })
+    const assigneeSearch = within(dialog).getByRole('combobox', { name: /assignee/i })
+    fireEvent.focus(assigneeSearch)
+    fireEvent.change(assigneeSearch, { target: { value: 'Grace' } })
+    await waitFor(() => {
+      expect(fetcher).toHaveBeenCalledWith(
+        'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=8&status=active&search=Grace',
+        expect.objectContaining({ method: 'GET' }),
+      )
+    })
+    fireEvent.click(await within(dialog).findByRole('option', { name: /grace hopper/i }))
+    fireEvent.click(within(dialog).getByRole('button', { name: /^create task$/i }))
+
+    expect(await screen.findByText(/task created/i)).toBeInTheDocument()
+    const refreshedDoingColumn = screen.getByRole('heading', { name: /^doing$/i }).closest('section')
+    expect(refreshedDoingColumn).not.toBeNull()
+    const createdTaskCard = within(refreshedDoingColumn as HTMLElement).getByRole('article', { name: /write release notes/i })
+    expect(createdTaskCard).toHaveTextContent(/in progress/i)
+    expect(createdTaskCard).toHaveTextContent(/grace hopper/i)
+    expect(createdTaskCard).not.toHaveTextContent(/grace-user/i)
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/api/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/tasks',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({
+          assigneeUserId: 'grace-user',
+          columnId: 'column-doing',
+          description: 'Capture board task creation behavior.',
+          dueDate: '2026-07-12T00:00:00.000Z',
+          order: 1,
+          statusId: 'status-progress',
+          title: 'Write release notes',
+        }),
+      }),
+    )
+  })
+
+  it('/projects/:projectId/boards/:boardId displays create task validation errors clearly', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.setSystemTime(new Date(2026, 6, 10, 9))
+
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(activeProjectMembersResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    await screen.findByRole('region', { name: /board columns/i })
+    fireEvent.click(screen.getByRole('button', { name: /^add task$/i }))
+    const dialog = screen.getByRole('dialog', { name: /create task/i })
+    await waitFor(() => {
+      expect(fetcher).toHaveBeenCalledWith(
+        'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=8&status=active',
+        expect.objectContaining({ method: 'GET' }),
+      )
+    })
+    fireEvent.click(within(dialog).getByRole('button', { name: /^create task$/i }))
+
+    expect(within(dialog).getByText(/task title is required/i)).toBeInTheDocument()
+    expect(within(dialog).getByText(/due date is required/i)).toBeInTheDocument()
+    expect(within(dialog).getByLabelText(/task title/i)).toHaveAccessibleDescription(/task title is required/i)
+    expect(within(dialog).getByLabelText(/due date/i)).toHaveAccessibleDescription(/due date is required/i)
+    expect(fetcher).not.toHaveBeenCalledWith(
+      'https://localhost:7195/api/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/tasks',
+      expect.anything(),
+    )
+
+    fireEvent.change(within(dialog).getByLabelText(/task title/i), {
+      target: { value: 'Write release notes' },
+    })
+    fireEvent.click(within(dialog).getByLabelText(/column/i))
+    fireEvent.click(await within(dialog).findByRole('option', { name: /^todo$/i }))
+    fireEvent.click(within(dialog).getByLabelText(/status/i))
+    fireEvent.click(await within(dialog).findByRole('option', { name: /^open$/i }))
+    fireEvent.change(within(dialog).getByLabelText(/due date/i), {
+      target: { value: '2026-07-09' },
+    })
+    fireEvent.click(within(dialog).getByRole('button', { name: /^create task$/i }))
+
+    expect(within(dialog).getByText(/due date cannot be earlier than today/i)).toBeInTheDocument()
+    expect(fetcher).not.toHaveBeenCalledWith(
+      'https://localhost:7195/api/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/tasks',
+      expect.anything(),
+    )
+  })
+
+  it('/projects/:projectId/boards/:boardId refreshes stale task status options after create validation fails', async () => {
+    let shouldReturnRefreshedStatuses = false
+    const fetcher = vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input)
+      const method = init?.method ?? 'GET'
+
+      if (url.includes('/auth/refresh')) {
+        return jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        })
+      }
+
+      if (url.endsWith('/me')) {
+        return profileResponse()
+      }
+
+      if (url.includes('/workspace-summary')) {
+        return boardWorkspaceSummaryResponse({ isOwner: true })
+      }
+
+      if (url.endsWith('/columns')) {
+        return boardColumnsResponse()
+      }
+
+      if (url.endsWith('/statuses')) {
+        return shouldReturnRefreshedStatuses
+          ? boardStatusesResponse([
+              {
+                id: 'status-review',
+                boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+                name: 'Review',
+                version: 1,
+              },
+            ])
+          : boardStatusesResponse()
+      }
+
+      if (url.includes('/tasks?columnId=')) {
+        return boardTasksResponse([])
+      }
+
+      if (url.includes('/members?')) {
+        return activeProjectMembersResponse()
+      }
+
+      if (url.endsWith('/tasks') && method === 'POST') {
+        shouldReturnRefreshedStatuses = true
+        return jsonResponse(
+          { error: 'Status not found.' },
+          { status: 404, statusText: 'Not Found' },
+        )
+      }
+
+      return jsonResponse({ error: `Unhandled request: ${url}` }, { status: 500, statusText: 'Internal Server Error' })
+    })
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    await screen.findByRole('region', { name: /board columns/i })
+    fireEvent.click(screen.getByRole('button', { name: /^add task$/i }))
+    const dialog = screen.getByRole('dialog', { name: /create task/i })
+    await waitFor(() => {
+      expect(fetcher).toHaveBeenCalledWith(
+        'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=8&status=active',
+        expect.objectContaining({ method: 'GET' }),
+      )
+    })
+    fireEvent.change(within(dialog).getByLabelText(/task title/i), {
+      target: { value: 'Write release notes' },
+    })
+    fireEvent.change(within(dialog).getByLabelText(/due date/i), {
+      target: { value: '2026-07-12' },
+    })
+    fireEvent.click(within(dialog).getByRole('button', { name: /^create task$/i }))
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(/status not found/i)
+    await waitFor(() => {
+      expect(within(dialog).getByLabelText(/status/i)).toHaveTextContent(/review/i)
+    })
+  })
+
   it('/projects/:projectId/boards/:boardId does not edge-scroll columns on hover without dragging', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
@@ -4107,7 +4500,7 @@ describe('KanbanCore routing', () => {
         }),
       )
       .mockResolvedValueOnce(profileResponse())
-      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: false }))
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: false, isOwner: false }))
       .mockResolvedValueOnce(boardColumnsResponse())
       .mockResolvedValueOnce(boardStatusesResponse())
       .mockResolvedValueOnce(boardTasksResponse([]))
@@ -4118,22 +4511,39 @@ describe('KanbanCore routing', () => {
 
     const board = await screen.findByRole('region', { name: /board columns/i })
     expect(screen.queryByRole('button', { name: /add column/i })).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: /manage statuses/i }))
-    const dialog = screen.getByRole('dialog', { name: /board statuses/i })
-    expect(within(dialog).getByText(/^open$/i)).toBeInTheDocument()
-    expect(within(dialog).getByText(/^in progress$/i)).toBeInTheDocument()
-    within(dialog).getAllByRole('button', { name: /^edit$/i }).forEach(button => {
-      expect(button).toBeDisabled()
-    })
-    within(dialog).getAllByRole('button', { name: /^delete$/i }).forEach(button => {
-      expect(button).toBeDisabled()
-    })
-    expect(within(dialog).queryByRole('button', { name: /create status/i })).not.toBeInTheDocument()
-    fireEvent.click(within(dialog).getByRole('button', { name: /close status management/i }))
-    expect(screen.queryByRole('dialog', { name: /board statuses/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^add task$/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /manage statuses/i })).not.toBeInTheDocument()
     expect(within(board).queryByRole('button', { name: /^edit$/i })).not.toBeInTheDocument()
     expect(within(board).queryByRole('button', { name: /^delete$/i })).not.toBeInTheDocument()
+    expect(within(board).queryByRole('button', { name: /add task to/i })).not.toBeInTheDocument()
     expect(within(board).queryByRole('button', { name: /move left/i })).not.toBeInTheDocument()
+  })
+
+  it('/projects/:projectId/boards/:boardId hides owner actions for active members', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true, isOwner: false }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    const board = await screen.findByRole('region', { name: /board columns/i })
+    expect(screen.queryByRole('button', { name: /add column/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /manage statuses/i })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^add task$/i })).toBeInTheDocument()
+    expect(within(board).getByRole('button', { name: /add task to todo/i })).toBeInTheDocument()
+    expect(within(board).queryByRole('button', { name: /^edit$/i })).not.toBeInTheDocument()
+    expect(within(board).queryByRole('button', { name: /^delete$/i })).not.toBeInTheDocument()
   })
 
   it('/projects/:id lets project owners create boards from a modal and refreshes the list', async () => {
@@ -4375,6 +4785,9 @@ describe('KanbanCore routing', () => {
   })
 
   it('/projects/:id validates board form required fields before submitting', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.setSystemTime(new Date(Date.UTC(2026, 6, 10, 9)))
+
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
         jsonResponse({
@@ -4417,10 +4830,22 @@ describe('KanbanCore routing', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: /^create board$/i }))
     const dialog = screen.getByRole('dialog', { name: /create board/i })
+    expect(within(dialog).getByLabelText(/start date/i)).toHaveAttribute('min', '2026-06-10')
+    expect(within(dialog).getByLabelText(/end date/i)).toHaveAttribute('min', '2026-06-10')
 
     fireEvent.click(within(dialog).getByRole('button', { name: /^create board$/i }))
 
     expect(within(dialog).getByText(/board name is required/i)).toBeInTheDocument()
+
+    fireEvent.change(within(dialog).getByLabelText(/board name/i), {
+      target: { value: 'Launch board' },
+    })
+    fireEvent.change(within(dialog).getByLabelText(/start date/i), {
+      target: { value: '2026-06-09' },
+    })
+    fireEvent.click(within(dialog).getByRole('button', { name: /^create board$/i }))
+
+    expect(within(dialog).getByText(/start date cannot be earlier than one month ago/i)).toBeInTheDocument()
     expect(fetcher.mock.calls.some(([url, init]) =>
       String(url).endsWith('/api/projects/11111111-1111-1111-1111-111111111111/boards') &&
       init?.method === 'POST')).toBe(false)
@@ -9160,6 +9585,35 @@ describe('KanbanCore routing', () => {
     expect(screen.getByText(/project name is required/i)).toBeInTheDocument()
     expect(screen.getByText(/project description is required/i)).toBeInTheDocument()
     expect(screen.getByText(/end date cannot be earlier/i)).toBeInTheDocument()
+    expect(fetcher).not.toHaveBeenCalledWith(
+      'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111',
+      expect.objectContaining({ method: 'PUT' }),
+    )
+  })
+
+  it('/projects/:id/edit validates date formats before submitting', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/edit')
+
+    const startDateInput = await screen.findByLabelText(/start date/i)
+    Object.defineProperty(startDateInput, 'value', {
+      configurable: true,
+      get: () => '2026-02-31',
+    })
+    fireEvent.change(startDateInput)
+    fireEvent.click(screen.getByRole('button', { name: /save project/i }))
+
+    expect(screen.getByText(/start date must be a valid date/i)).toBeInTheDocument()
     expect(fetcher).not.toHaveBeenCalledWith(
       'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111',
       expect.objectContaining({ method: 'PUT' }),

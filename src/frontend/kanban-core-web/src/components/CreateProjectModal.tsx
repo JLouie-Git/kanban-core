@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { getDateInputFormatError, toUtcIsoDate } from '../boards/boardForms'
 import { ApiError } from '../lib/api'
 import { useRequestMutation } from '../lib/requestState'
 import { createProject } from '../projects/projectsApi'
@@ -32,25 +33,26 @@ function getValidationErrors(
     errors.description = 'Project description is required.'
   }
 
-  if (!startDate && endDate) {
+  const startDateFormatError = getDateInputFormatError('Start date', startDate)
+  const endDateFormatError = getDateInputFormatError('End date', endDate)
+
+  if (startDateFormatError) {
+    errors.startDate = startDateFormatError
+  }
+
+  if (endDateFormatError) {
+    errors.endDate = endDateFormatError
+  }
+
+  if (!errors.startDate && !errors.endDate && !startDate && endDate) {
     errors.startDate = 'Start date is required when an end date is set.'
   }
 
-  if (startDate && endDate && endDate < startDate) {
+  if (!errors.startDate && !errors.endDate && startDate && endDate && endDate < startDate) {
     errors.endDate = 'End date cannot be earlier than start date.'
   }
 
   return errors
-}
-
-function toUtcIsoDate(value: string) {
-  if (!value) {
-    return null
-  }
-
-  const [year, month, day] = value.split('-').map(Number)
-
-  return new Date(Date.UTC(year, month - 1, day)).toISOString()
 }
 
 function toReadableCreateProjectError(error: unknown) {

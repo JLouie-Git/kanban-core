@@ -80,7 +80,7 @@ namespace KanbanCore.Tests.Application
             var openStatusId = Guid.NewGuid();
             var readyStatusId = Guid.NewGuid();
             var assigneeUserId = "assignee-id";
-            var dueDate = new DateTime(2026, 05, 01, 1, 30, 0, DateTimeKind.Utc);
+            var dueDate = DateTime.UtcNow.Date.AddDays(1).AddHours(1).AddMinutes(30);
             var task = CreateTaskContext(columnId, openStatusId, readyStatusId, assigneeUserId);
             var originalUpdatedAt = task.UpdatedAt;
 
@@ -125,6 +125,68 @@ namespace KanbanCore.Tests.Application
             task.DueDate.Should().Be(dueDate);
             task.UpdatedAt.Should().BeAfter(originalUpdatedAt);
             repository.Verify(repo => repo.SetOriginalXmin(task, 7), Times.Once);
+            repository.Verify(repo => repo.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Fact]
+        public async Task HandleAsync_ShouldRejectPastDueDate()
+        {
+            var columnId = Guid.NewGuid();
+            var statusId = Guid.NewGuid();
+            var task = CreateTaskContext(columnId, statusId, Guid.NewGuid());
+            var dueDate = DateTime.UtcNow.Date.AddDays(-1);
+            var repository = new Mock<ITaskRepository>();
+            repository
+                .Setup(repo => repo.GetTaskForUpdateAsync(task.BoardId, task.Id, "user-id", It.IsAny<CancellationToken>()))
+                .ReturnsAsync(task);
+            repository
+                .Setup(repo => repo.StatusExistsForBoardAsync(task.BoardId, statusId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
+            repository
+                .Setup(repo => repo.TaskTitleExistsAsync(task.BoardId, "Task", task.Id, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(false);
+
+            var handler = new UpdateTaskHandler(new TestCurrentUser(), Mock.Of<IUserService>(), repository.Object);
+            var request = new UpdateTaskRequest("Task", null, null, statusId, dueDate, 1);
+
+            var act = async () => await handler.HandleAsync(task.BoardId, task.Id, request, CancellationToken.None);
+
+            await act.Should()
+                .ThrowAsync<ArgumentException>()
+                .WithMessage("DueDate cannot be earlier than today.*");
+        }
+
+        [Fact]
+        public async Task HandleAsync_ShouldAllowUnchangedPastDueDate()
+        {
+            var columnId = Guid.NewGuid();
+            var statusId = Guid.NewGuid();
+            var alternateStatusId = Guid.NewGuid();
+            var task = CreateTaskContext(columnId, statusId, alternateStatusId);
+            var pastDueDate = DateTime.UtcNow.Date.AddDays(-1);
+            SetPrivateProperty(task, nameof(TaskItem.DueDate), pastDueDate);
+
+            var repository = new Mock<ITaskRepository>();
+            repository
+                .Setup(repo => repo.GetTaskForUpdateAsync(task.BoardId, task.Id, "user-id", It.IsAny<CancellationToken>()))
+                .ReturnsAsync(task);
+            repository
+                .Setup(repo => repo.StatusExistsForBoardAsync(task.BoardId, alternateStatusId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
+            repository
+                .Setup(repo => repo.TaskTitleExistsAsync(task.BoardId, "Updated", task.Id, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(false);
+            repository
+                .Setup(repo => repo.SaveChangesAsync(It.IsAny<CancellationToken>()))
+                .Returns(Task.CompletedTask);
+
+            var handler = new UpdateTaskHandler(new TestCurrentUser(), Mock.Of<IUserService>(), repository.Object);
+            var request = new UpdateTaskRequest("Updated", null, null, alternateStatusId, pastDueDate, 1);
+
+            await handler.HandleAsync(task.BoardId, task.Id, request, CancellationToken.None);
+
+            task.Title.Should().Be("Updated");
+            task.DueDate.Should().Be(pastDueDate);
             repository.Verify(repo => repo.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
         }
 

@@ -54,6 +54,8 @@ namespace KanbanCore.Application.Features.Tasks.GetDetails
                 task.Title,
                 task.Description,
                 task.AssigneeUserId,
+                task.AssigneeDisplayName,
+                task.AssigneeUserName,
                 task.Order,
                 task.DueDate,
                 task.CreatedAt,

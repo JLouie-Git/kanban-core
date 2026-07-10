@@ -254,6 +254,7 @@ namespace KanbanCore.Tests.Api
                     board.Name,
                     board.StartDate,
                     board.EndDate,
+                    false,
                     board.IsActive));
 
             var handler = new GetBoardWorkspaceSummaryHandler(
@@ -270,6 +271,7 @@ namespace KanbanCore.Tests.Api
             response.ProjectId.Should().Be(project.Id);
             response.Name.Should().Be("Board");
             response.IsOwner.Should().BeTrue();
+            response.IsActiveMember.Should().BeFalse();
             response.IsProjectActive.Should().BeTrue();
         }
 

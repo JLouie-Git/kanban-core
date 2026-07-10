@@ -88,6 +88,8 @@ describe('board workspace task API', () => {
         title: 'Design API',
         description: null,
         assigneeUserId: null,
+        assigneeDisplayName: null,
+        assigneeUserName: null,
         order: 2,
         dueDate: '2026-07-09T00:00:00Z',
         createdAt: '2026-07-07T00:00:00Z',
@@ -97,7 +99,7 @@ describe('board workspace task API', () => {
     )
     vi.stubGlobal('fetch', fetcher)
 
-    await createBoardTask('board-1', {
+    const task = await createBoardTask('board-1', {
       columnId: 'column-1',
       title: 'Design API',
       description: null,
@@ -122,6 +124,8 @@ describe('board workspace task API', () => {
         method: 'POST',
       }),
     )
+    expect(task.assigneeDisplayName).toBeNull()
+    expect(task.assigneeUserName).toBeNull()
   })
 
   it('updates task details with versioned requests', async () => {

@@ -47,6 +47,8 @@ namespace KanbanCore.Application.Features.Boards.Create
             if (nameExists)
                 throw new ConflictException("Board name already exists.");
 
+            EnsureBoardStartDateIsWithinLeeway(request.StartDate);
+
             var board = new Board(projectId, name, description, request.StartDate, request.EndDate);
 
             await _boardRepository.AddAsync(board, ct);
@@ -59,6 +61,14 @@ namespace KanbanCore.Application.Features.Boards.Create
                 board.Description,
                 board.StartDate,
                 board.EndDate);
+        }
+
+        private static void EnsureBoardStartDateIsWithinLeeway(DateTime? startDate)
+        {
+            var oldestAllowedStartDate = DateTime.UtcNow.Date.AddMonths(-1);
+
+            if (startDate.HasValue && startDate.Value.Date < oldestAllowedStartDate)
+                throw new ArgumentException("StartDate cannot be more than one month before today.", nameof(CreateBoardRequest.StartDate));
         }
     }
 }

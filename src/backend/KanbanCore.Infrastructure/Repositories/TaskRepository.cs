@@ -14,10 +14,12 @@ namespace KanbanCore.Infrastructure.Repositories
     public sealed class TaskRepository : ITaskRepository
     {
         private readonly KanbanDbContext _kanbanDbContext;
+        private readonly AppDbContext _appDbContext;
 
-        public TaskRepository(KanbanDbContext kanbanDbContext)
+        public TaskRepository(KanbanDbContext kanbanDbContext, AppDbContext appDbContext)
         {
             _kanbanDbContext = kanbanDbContext;
+            _appDbContext = appDbContext;
         }
 
         public async Task<Board?> GetBoardForTaskCreateAsync(
@@ -47,7 +49,7 @@ namespace KanbanCore.Infrastructure.Repositories
             string userId,
             CancellationToken ct)
         {
-            return await _kanbanDbContext.TaskItems
+            var task = await _kanbanDbContext.TaskItems
                 .AsNoTracking()
                 .Where(t =>
                     t.Id == taskId &&
@@ -62,12 +64,27 @@ namespace KanbanCore.Infrastructure.Repositories
                     t.Title,
                     t.Description,
                     t.AssigneeUserId,
+                    null,
+                    null,
                     t.Order,
                     t.DueDate,
                     t.CreatedAt,
                     t.UpdatedAt,
                     t.Version))
                 .FirstOrDefaultAsync(ct);
+
+            if (task?.AssigneeUserId is null)
+                return task;
+
+            var assignee = await GetTaskAssigneesByIdAsync(new[] { task.AssigneeUserId }, ct);
+            if (!assignee.TryGetValue(task.AssigneeUserId, out var taskAssignee))
+                return task;
+
+            return task with
+            {
+                AssigneeDisplayName = taskAssignee.DisplayName,
+                AssigneeUserName = taskAssignee.UserName
+            };
         }
 
         public async Task<IReadOnlyList<TaskListItemReadModel>?> GetTasksForColumnForUserAsync(
@@ -76,7 +93,7 @@ namespace KanbanCore.Infrastructure.Repositories
             string userId,
             CancellationToken ct)
         {
-            return await _kanbanDbContext.Columns
+            var tasks = await _kanbanDbContext.Columns
                 .AsNoTracking()
                 .Where(c =>
                     c.Id == columnId &&
@@ -93,10 +110,40 @@ namespace KanbanCore.Infrastructure.Repositories
                         t.StatusId,
                         t.Title,
                         t.AssigneeUserId,
+                        null,
+                        null,
                         t.Order,
                         t.DueDate))
                     .ToList())
                 .FirstOrDefaultAsync(ct);
+
+            if (tasks is null)
+                return null;
+
+            var assigneeIds = tasks
+                .Select(task => task.AssigneeUserId)
+                .OfType<string>()
+                .Where(id => !string.IsNullOrWhiteSpace(id))
+                .Distinct()
+                .ToList();
+
+            if (assigneeIds.Count == 0)
+                return tasks;
+
+            var assignees = await GetTaskAssigneesByIdAsync(assigneeIds, ct);
+            return tasks
+                .Select(task =>
+                {
+                    if (task.AssigneeUserId is null || !assignees.TryGetValue(task.AssigneeUserId, out var assignee))
+                        return task;
+
+                    return task with
+                    {
+                        AssigneeDisplayName = assignee.DisplayName,
+                        AssigneeUserName = assignee.UserName
+                    };
+                })
+                .ToList();
         }
 
         public async Task<TaskItem?> GetTaskForUpdateAsync(
@@ -324,6 +371,28 @@ namespace KanbanCore.Infrastructure.Repositories
 
             foreach (var entry in changedTaskEntries)
                 entry.State = EntityState.Detached;
+        }
+
+        private async Task<Dictionary<string, (string? DisplayName, string? UserName)>> GetTaskAssigneesByIdAsync(
+            IReadOnlyCollection<string> userIds,
+            CancellationToken ct)
+        {
+            if (userIds.Count == 0)
+                return new Dictionary<string, (string? DisplayName, string? UserName)>();
+
+            return await _appDbContext.Users
+                .AsNoTracking()
+                .Where(user => userIds.Contains(user.Id))
+                .Select(user => new
+                {
+                    user.Id,
+                    user.DisplayName,
+                    user.UserName
+                })
+                .ToDictionaryAsync(
+                    user => user.Id,
+                    user => (user.DisplayName, user.UserName),
+                    ct);
         }
 
         private async Task ReorderWithinColumnAsync(TaskItem task, int order, CancellationToken ct)

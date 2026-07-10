@@ -172,5 +172,56 @@ namespace KanbanCore.Tests.Application.Boards
                 .WithMessage("*already exists*");
             _boardRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
         }
+
+        [Fact]
+        public async Task HandleAsync_ShouldRejectNewBoardStartDateOlderThanOneMonth()
+        {
+            var project = new Project("Project", "Description", OwnerId);
+            var board = new Board(project.Id, "Board");
+            var request = new UpdateBoardRequest(
+                "Updated Board",
+                null,
+                DateTime.UtcNow.Date.AddMonths(-1).AddDays(-1),
+                DateTime.UtcNow.Date.AddDays(1),
+                1);
+
+            _projectRepository.Setup(x => x.GetByIdForOwnedProjectAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(project);
+            _boardRepository.Setup(x => x.GetByIdForProjectAsync(project.Id, board.Id, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(board);
+
+            var act = async () => await _handler.HandleAsync(project.Id, board.Id, request, CancellationToken.None);
+
+            await act.Should()
+                .ThrowAsync<ArgumentException>()
+                .WithMessage("StartDate cannot be more than one month before today.*");
+            _boardRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task HandleAsync_ShouldAllowUnchangedPastBoardDates()
+        {
+            var project = new Project("Project", "Description", OwnerId);
+            var startDate = DateTime.UtcNow.Date.AddMonths(-2);
+            var endDate = DateTime.UtcNow.Date.AddMonths(-2).AddDays(1);
+            var board = new Board(project.Id, "Board", "Description", startDate, endDate);
+            var request = new UpdateBoardRequest("Updated Board", "Description", startDate, endDate, 1);
+
+            _projectRepository.Setup(x => x.GetByIdForOwnedProjectAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(project);
+            _boardRepository.Setup(x => x.GetByIdForProjectAsync(project.Id, board.Id, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(board);
+            _boardRepository.Setup(x => x.BoardNameExistsAsync(project.Id, "Updated Board", board.Id, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(false);
+            _boardRepository.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()))
+                .Returns(Task.CompletedTask);
+
+            await _handler.HandleAsync(project.Id, board.Id, request, CancellationToken.None);
+
+            board.Name.Should().Be("Updated Board");
+            board.StartDate.Should().Be(startDate);
+            board.EndDate.Should().Be(endDate);
+            _boardRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+        }
     }
 }
