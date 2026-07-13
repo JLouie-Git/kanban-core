@@ -349,6 +349,26 @@ function boardTasksResponse(overrides: unknown[] = [
   return jsonResponse(overrides)
 }
 
+function boardTaskDetailsResponse(overrides: Record<string, unknown> = {}) {
+  return jsonResponse({
+    id: 'task-one',
+    boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+    columnId: 'column-todo',
+    statusId: 'status-open',
+    title: 'Draft launch plan',
+    description: 'Coordinate the complete launch plan across product and operations.',
+    assigneeUserId: 'owner-user',
+    assigneeDisplayName: 'Ada Owner',
+    assigneeUserName: 'ada-owner',
+    order: 1,
+    dueDate: '2026-05-15T00:00:00Z',
+    createdAt: '2026-05-01T00:00:00Z',
+    updatedAt: '2026-05-10T00:00:00Z',
+    version: 3,
+    ...overrides,
+  })
+}
+
 function availableProjectUsersResponse(overrides: Record<string, unknown> = {}) {
   return jsonResponse({
     items: [
@@ -2834,6 +2854,98 @@ describe('KanbanCore routing', () => {
     )
   })
 
+  it('/projects/:projectId/boards/:boardId opens full task details once without exposing edit to read-only users', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse())
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTaskDetailsResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    await screen.findByText(/no tasks in this column yet/i)
+    fireEvent.click(await screen.findByRole('button', { name: /open draft launch plan details/i }))
+    const drawer = await screen.findByRole('dialog', { name: /draft launch plan/i })
+
+    expect(within(drawer).getByText(/coordinate the complete launch plan/i)).toBeInTheDocument()
+    expect(within(drawer).getByText(/^todo$/i)).toBeInTheDocument()
+    expect(within(drawer).getByText(/ada owner/i)).toBeInTheDocument()
+    expect(within(drawer).getByText(/comments, activity, and history/i)).toBeInTheDocument()
+    expect(within(drawer).queryByRole('button', { name: /edit task/i })).not.toBeInTheDocument()
+    expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/tasks/task-one'))).toHaveLength(1)
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('dialog', { name: /draft launch plan/i })).not.toBeInTheDocument()
+  })
+
+  it('/projects/:projectId/boards/:boardId offers task editing to active members from the details drawer', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTaskDetailsResponse())
+      .mockResolvedValueOnce(activeProjectMembersResponse())
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardTasksResponse([{
+        id: 'task-one',
+        boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+        columnId: 'column-todo',
+        statusId: 'status-open',
+        title: 'Updated launch plan',
+        assigneeUserId: 'owner-user',
+        assigneeDisplayName: 'Ada Owner',
+        assigneeUserName: 'ada-owner',
+        order: 1,
+        dueDate: '2099-01-01T00:00:00Z',
+      }]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    await screen.findByText(/no tasks in this column yet/i)
+    fireEvent.click(await screen.findByRole('button', { name: /open draft launch plan details/i }))
+    const drawer = await screen.findByRole('dialog', { name: /draft launch plan/i })
+    fireEvent.click(within(drawer).getByRole('button', { name: /edit task/i }))
+
+    const editDialog = await screen.findByRole('dialog', { name: /edit task/i })
+    expect(within(editDialog).getByLabelText(/task title/i)).toHaveValue('Draft launch plan')
+    expect(within(editDialog).getByLabelText(/description/i)).toHaveValue('Coordinate the complete launch plan across product and operations.')
+    expect(within(editDialog).getByLabelText(/column/i)).toBeDisabled()
+    fireEvent.change(within(editDialog).getByLabelText(/due date/i), { target: { value: '2026-06-01' } })
+    fireEvent.click(within(editDialog).getByRole('button', { name: /save changes/i }))
+    expect(within(editDialog).getByText(/due date cannot be earlier than today/i)).toBeInTheDocument()
+
+    fireEvent.change(within(editDialog).getByLabelText(/task title/i), { target: { value: 'Updated launch plan' } })
+    fireEvent.change(within(editDialog).getByLabelText(/due date/i), { target: { value: '2099-01-01' } })
+    fireEvent.click(within(editDialog).getByRole('button', { name: /save changes/i }))
+
+    expect(await screen.findByText(/^task updated\.$/i)).toBeInTheDocument()
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/api/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/tasks/task-one',
+      expect.objectContaining({
+        method: 'PUT',
+        body: JSON.stringify({
+          assigneeUserId: 'owner-user',
+          description: 'Coordinate the complete launch plan across product and operations.',
+          dueDate: '2099-01-01T00:00:00.000Z',
+          statusId: 'status-open',
+          title: 'Updated launch plan',
+          version: 3,
+        }),
+      }),
+    )
+  })
+
   it('/projects/:projectId/boards/:boardId opens the create task modal for authorized users', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
@@ -3182,7 +3294,7 @@ describe('KanbanCore routing', () => {
       target: { value: 'Write release notes' },
     })
     fireEvent.change(within(dialog).getByLabelText(/due date/i), {
-      target: { value: '2026-07-12' },
+      target: { value: '2099-01-01' },
     })
     fireEvent.click(within(dialog).getByRole('button', { name: /^create task$/i }))
 
