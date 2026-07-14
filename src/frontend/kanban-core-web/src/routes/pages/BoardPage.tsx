@@ -2210,10 +2210,14 @@ export function BoardPage() {
 
     try {
       if (editingTask) {
+        const dueDate = values.dueDate === editingTask.dueDate.slice(0, 10)
+          ? editingTask.dueDate
+          : toUtcIsoDate(values.dueDate)
+
         await updateBoardTask(boardId, editingTask.id, {
           assigneeUserId: values.assigneeUserId.trim() || null,
           description: values.description.trim() || null,
-          dueDate: toUtcIsoDate(values.dueDate),
+          dueDate,
           statusId: values.statusId,
           title: values.title.trim(),
           version: editingTask.version,
