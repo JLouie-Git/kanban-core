@@ -1605,32 +1605,32 @@ function TaskDetailsDrawer({
               </button>
             </nav>
           ) : null}
-          <div className="task-details-drawer-content">
-          {isLoading ? (
-            <LoadingState title="Loading task" message="Getting full task information." />
-          ) : error ? (
-            <ErrorState title="Task unavailable" message={error} action={<button type="button" onClick={() => void reload()}>Try again</button>} />
-          ) : task ? (
-            <>
-              <section className="task-details-section task-details-description-section" aria-label="Description">
-                <p>{task.description?.trim() || 'No description provided.'}</p>
-              </section>
-              <section className="task-details-section task-details-facts-section" aria-label="Task information">
-                <dl className="project-drawer-facts task-details-facts">
-                  <div><dt>Status</dt><dd>{getTaskStatusName(task, statuses)}</dd></div>
-                  <div><dt>Column</dt><dd>{columnName}</dd></div>
-                  <div><dt>Assignee</dt><dd>{getTaskAssigneeLabel(task)}</dd></div>
-                  <div><dt>Due date</dt><dd>{formatScheduleDate(task.dueDate)}</dd></div>
-                  <div><dt>Created</dt><dd>{formatScheduleDate(task.createdAt)}</dd></div>
-                  <div><dt>Updated</dt><dd>{formatScheduleDate(task.updatedAt)}</dd></div>
-                </dl>
-              </section>
-              <section className="task-details-section task-details-future-section" aria-label="Comments and activity">
-                <h3>Comments &amp; activity</h3>
-                <p>Comments, activity, and history will appear here in a future update.</p>
-              </section>
-            </>
-          ) : null}
+          <div className={`task-details-drawer-content${canEdit ? ' has-action-rail' : ''}`}>
+            {isLoading ? (
+              <LoadingState title="Loading task" message="Getting full task information." />
+            ) : error ? (
+              <ErrorState title="Task unavailable" message={error} action={<button type="button" onClick={() => void reload()}>Try again</button>} />
+            ) : task ? (
+              <>
+                <section className="task-details-section task-details-description-section" aria-label="Description">
+                  <p>{task.description?.trim() || 'No description provided.'}</p>
+                </section>
+                <section className="task-details-section task-details-facts-section" aria-label="Task information">
+                  <dl className="project-drawer-facts task-details-facts">
+                    <div><dt>Status</dt><dd>{getTaskStatusName(task, statuses)}</dd></div>
+                    <div><dt>Column</dt><dd>{columnName}</dd></div>
+                    <div><dt>Assignee</dt><dd>{getTaskAssigneeLabel(task)}</dd></div>
+                    <div><dt>Due date</dt><dd>{formatScheduleDate(task.dueDate)}</dd></div>
+                    <div><dt>Created</dt><dd>{formatScheduleDate(task.createdAt)}</dd></div>
+                    <div><dt>Updated</dt><dd>{formatScheduleDate(task.updatedAt)}</dd></div>
+                  </dl>
+                </section>
+                <section className="task-details-section task-details-future-section" aria-label="Comments and activity">
+                  <h3>Comments &amp; activity</h3>
+                  <p>Comments, activity, and history will appear here in a future update.</p>
+                </section>
+              </>
+            ) : null}
           </div>
         </div>
       </aside>

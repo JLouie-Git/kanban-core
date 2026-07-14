@@ -4930,6 +4930,10 @@ h1 {
     padding-left: calc(24px + var(--board-drawer-action-rail-size));
   }
 
+  .board-details-drawer .task-details-drawer-content.has-action-rail {
+    padding-left: calc(24px + var(--board-drawer-action-rail-size));
+  }
+
   .board-drawer-action-rail {
     left: 0;
     border-right: 1px solid var(--border);

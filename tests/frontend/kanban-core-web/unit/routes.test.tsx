@@ -2877,6 +2877,7 @@ describe('KanbanCore routing', () => {
     expect(within(drawer).getByText(/ada owner/i)).toBeInTheDocument()
     expect(within(drawer).getByText(/comments, activity, and history/i)).toBeInTheDocument()
     expect(within(drawer).queryByRole('button', { name: /edit task/i })).not.toBeInTheDocument()
+    expect(drawer.querySelector('.task-details-drawer-content')).not.toHaveClass('has-action-rail')
     expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/tasks/task-one'))).toHaveLength(1)
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(screen.queryByRole('dialog', { name: /draft launch plan/i })).not.toBeInTheDocument()
@@ -2915,6 +2916,7 @@ describe('KanbanCore routing', () => {
     await screen.findByText(/no tasks in this column yet/i)
     fireEvent.click(await screen.findByRole('button', { name: /open draft launch plan details/i }))
     const drawer = await screen.findByRole('dialog', { name: /draft launch plan/i })
+    expect(drawer.querySelector('.task-details-drawer-content')).toHaveClass('has-action-rail')
     fireEvent.click(within(drawer).getByRole('button', { name: /edit task/i }))
 
     const editDialog = await screen.findByRole('dialog', { name: /edit task/i })
