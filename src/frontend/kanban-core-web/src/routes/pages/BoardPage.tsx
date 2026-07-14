@@ -853,9 +853,19 @@ function TaskFormModal({
   const selectedColumnId = columns.some(column => column.id === values.columnId)
     ? values.columnId
     : columns[0]?.id || ''
-  const selectedStatusId = statuses.some(status => status.id === values.statusId)
+  const statusOptions = statuses.map(status => ({
+    id: status.id,
+    name: status.name,
+  }))
+  if (initialTask && !statusOptions.some(status => status.id === initialTask.statusId)) {
+    statusOptions.unshift({
+      id: initialTask.statusId,
+      name: 'Current status',
+    })
+  }
+  const selectedStatusId = statusOptions.some(status => status.id === values.statusId)
     ? values.statusId
-    : statuses[0]?.id || ''
+    : statusOptions[0]?.id || ''
   const resolvedValues = {
     ...values,
     columnId: selectedColumnId,
@@ -878,10 +888,6 @@ function TaskFormModal({
   const columnOptions = columns.map(column => ({
     id: column.id,
     name: column.name,
-  }))
-  const statusOptions = statuses.map(status => ({
-    id: status.id,
-    name: status.name,
   }))
   const todayDateInputValue = getTodayDateInputValue()
   const initialDueDateValue = initialTask?.dueDate.slice(0, 10) ?? ''

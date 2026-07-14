@@ -2891,7 +2891,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(boardStatusesResponse())
       .mockResolvedValueOnce(boardTasksResponse())
       .mockResolvedValueOnce(boardTasksResponse([]))
-      .mockResolvedValueOnce(boardTaskDetailsResponse())
+      .mockResolvedValueOnce(boardTaskDetailsResponse({ statusId: 'status-review' }))
       .mockResolvedValueOnce(activeProjectMembersResponse())
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
       .mockResolvedValueOnce(boardColumnsResponse())
@@ -2899,7 +2899,7 @@ describe('KanbanCore routing', () => {
         id: 'task-one',
         boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
         columnId: 'column-todo',
-        statusId: 'status-open',
+        statusId: 'status-review',
         title: 'Updated launch plan',
         assigneeUserId: 'owner-user',
         assigneeDisplayName: 'Ada Owner',
@@ -2921,6 +2921,7 @@ describe('KanbanCore routing', () => {
     expect(within(editDialog).getByLabelText(/task title/i)).toHaveValue('Draft launch plan')
     expect(within(editDialog).getByLabelText(/description/i)).toHaveValue('Coordinate the complete launch plan across product and operations.')
     expect(within(editDialog).getByLabelText(/column/i)).toBeDisabled()
+    expect(within(editDialog).getByLabelText(/status/i)).toHaveTextContent(/current status/i)
     fireEvent.change(within(editDialog).getByLabelText(/due date/i), { target: { value: '2026-06-01' } })
     fireEvent.click(within(editDialog).getByRole('button', { name: /save changes/i }))
     expect(within(editDialog).getByText(/due date cannot be earlier than today/i)).toBeInTheDocument()
@@ -2938,7 +2939,7 @@ describe('KanbanCore routing', () => {
           assigneeUserId: 'owner-user',
           description: 'Coordinate the complete launch plan across product and operations.',
           dueDate: '2099-01-01T00:00:00.000Z',
-          statusId: 'status-open',
+          statusId: 'status-review',
           title: 'Updated launch plan',
           version: 3,
         }),
