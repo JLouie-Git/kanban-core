@@ -293,6 +293,53 @@ namespace KanbanCore.Tests.Application
                 .WithMessage("Assignee must be an active project member.");
         }
 
+        [Fact]
+        public async Task HandleAsync_ShouldPreserveUnchangedAssigneeWithoutRevalidatingMembership()
+        {
+            var columnId = Guid.NewGuid();
+            var statusId = Guid.NewGuid();
+            var assigneeUserId = "inactive-assignee-id";
+            var task = CreateTaskContext(columnId, statusId, Guid.NewGuid(), assigneeUserId);
+            SetPrivateProperty(task, nameof(TaskItem.AssigneeUserId), assigneeUserId);
+
+            var userService = new Mock<IUserService>(MockBehavior.Strict);
+            var repository = new Mock<ITaskRepository>();
+            repository
+                .Setup(repo => repo.GetTaskForUpdateAsync(task.BoardId, task.Id, "user-id", It.IsAny<CancellationToken>()))
+                .ReturnsAsync(task);
+            repository
+                .Setup(repo => repo.StatusExistsForBoardAsync(task.BoardId, statusId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
+            repository
+                .Setup(repo => repo.TaskTitleExistsAsync(task.BoardId, "Updated", task.Id, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(false);
+            repository
+                .Setup(repo => repo.SaveChangesAsync(It.IsAny<CancellationToken>()))
+                .Returns(Task.CompletedTask);
+
+            var handler = new UpdateTaskHandler(new TestCurrentUser(), userService.Object, repository.Object);
+            var request = new UpdateTaskRequest(
+                "Updated",
+                task.Description,
+                assigneeUserId,
+                statusId,
+                task.DueDate,
+                7);
+
+            await handler.HandleAsync(task.BoardId, task.Id, request, CancellationToken.None);
+
+            task.Title.Should().Be("Updated");
+            task.AssigneeUserId.Should().Be(assigneeUserId);
+            userService.VerifyNoOtherCalls();
+            repository.Verify(
+                repo => repo.ActiveProjectMemberExistsAsync(
+                    It.IsAny<Guid>(),
+                    It.IsAny<string>(),
+                    It.IsAny<CancellationToken>()),
+                Times.Never);
+            repository.Verify(repo => repo.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+        }
+
         private static TaskItem CreateTaskContext(
             Guid columnId,
             Guid statusId,

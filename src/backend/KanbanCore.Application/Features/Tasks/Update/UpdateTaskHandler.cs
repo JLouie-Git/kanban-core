@@ -128,7 +128,7 @@ namespace KanbanCore.Application.Features.Tasks.Update
 
         private async Task EnsureAssigneeCanBeAssignedAsync(TaskItem task, string? assigneeUserId, CancellationToken ct)
         {
-            if (assigneeUserId is null)
+            if (assigneeUserId is null || assigneeUserId == task.AssigneeUserId)
                 return;
 
             var assigneeStatus = await _userService.GetUserStatusAsync(assigneeUserId, ct);
