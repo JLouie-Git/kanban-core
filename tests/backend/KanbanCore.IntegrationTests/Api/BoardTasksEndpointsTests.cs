@@ -616,6 +616,66 @@ namespace KanbanCore.IntegrationTests.Api
         }
 
         [Fact]
+        public async Task UpdateTaskEndpoint_ShouldPreserveUnchangedInactiveAssignee()
+        {
+            await using var factory = new KanbanApiFactory(ConnectionString);
+            using var ownerClient = CreateClient(factory);
+            using var memberClient = CreateClient(factory);
+
+            var owner = await RegisterAsync(ownerClient);
+            Authenticate(ownerClient, owner.Token);
+
+            var member = await RegisterAsync(memberClient);
+            Authenticate(memberClient, member.Token);
+
+            var project = await PostJsonAsync<CreateProjectResponse>(
+                ownerClient,
+                "/api/projects",
+                new CreateProjectRequest("Project", "Integration project"));
+
+            var addMember = await ownerClient.PostAsJsonAsync(
+                $"/api/projects/{project.Id}/members",
+                new AddProjectMemberRequest(member.UserId));
+            addMember.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+            var board = await PostJsonAsync<CreateBoardResponse>(
+                ownerClient,
+                $"/api/projects/{project.Id}/boards",
+                new CreateBoardRequest("Workflow Board", "Board for tasks", null, null));
+
+            var backlog = await PostJsonAsync<CreateColumnResponse>(
+                ownerClient,
+                $"/api/boards/{board.Id}/columns",
+                new CreateColumnRequest("Backlog"));
+
+            var open = await PostJsonAsync<CreateStatusResponse>(
+                ownerClient,
+                $"/api/boards/{board.Id}/statuses",
+                new CreateStatusRequest("Open"));
+
+            var dueDate = DateTime.UtcNow.Date.AddDays(1);
+            var created = await PostJsonAsync<CreateTaskResponse>(
+                ownerClient,
+                $"/api/boards/{board.Id}/tasks",
+                new CreateTaskRequest(backlog.Id, "Assigned Task", null, member.UserId, 1, open.Id, dueDate));
+
+            var deactivateMember = await ownerClient.DeleteAsync($"/api/projects/{project.Id}/members/{member.UserId}");
+            deactivateMember.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+            var updateResponse = await ownerClient.PutAsJsonAsync(
+                $"/api/boards/{board.Id}/tasks/{created.Id}",
+                new UpdateTaskRequest("Updated Assigned Task", null, member.UserId, open.Id, dueDate, created.Version));
+            updateResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+            var updatedDetails = await GetJsonAsync<GetTaskDetailsResponse>(
+                ownerClient,
+                $"/api/boards/{board.Id}/tasks/{created.Id}");
+
+            updatedDetails.Title.Should().Be("Updated Assigned Task");
+            updatedDetails.AssigneeUserId.Should().Be(member.UserId);
+        }
+
+        [Fact]
         public async Task DeleteTaskEndpoint_ShouldDeleteCompactOrdersAuthorizeAndHandleConcurrency()
         {
             await using var factory = new KanbanApiFactory(ConnectionString);

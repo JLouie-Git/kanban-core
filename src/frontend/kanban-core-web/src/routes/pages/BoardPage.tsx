@@ -7,15 +7,18 @@ import {
   deleteBoardColumn,
   deleteBoardStatus,
   getBoardColumnsWithTasks,
+  getBoardTask,
   getBoardStatuses,
   getBoardWorkspace,
   getBoardWorkspaceSummary,
   reorderBoardColumn,
+  updateBoardTask,
   updateBoardColumn,
   updateBoardStatus,
   type BoardColumnWithTasks,
   type BoardStatus,
   type BoardTask,
+  type BoardTaskDetails,
   type BoardWorkspace,
 } from '../../boards/boardApi'
 import {
@@ -176,6 +179,26 @@ function toReadableTaskMutationError(error: unknown, fallback: string) {
     }
 
     return error.message || fallback
+  }
+
+  return 'Unable to reach KanbanCore. Please try again.'
+}
+
+function toReadableTaskDetailsError(error: unknown) {
+  if (error instanceof ApiError) {
+    if (error.status === 403) {
+      return 'You do not have permission to view this task.'
+    }
+
+    if (error.status === 404) {
+      return 'This task could not be found.'
+    }
+
+    if (error.status === 409) {
+      return error.message || 'This task is unavailable in the current board state.'
+    }
+
+    return error.message || 'Unable to load task details. Please try again.'
   }
 
   return 'Unable to reach KanbanCore. Please try again.'
@@ -796,6 +819,7 @@ function TaskSelectDropdown({
 function TaskFormModal({
   columns,
   initialColumnId,
+  initialTask,
   isSaving,
   onClose,
   onSubmit,
@@ -804,6 +828,7 @@ function TaskFormModal({
 }: {
   columns: BoardColumnWithTasks[]
   initialColumnId: string
+  initialTask?: BoardTaskDetails | null
   isSaving: boolean
   onClose: () => void
   onSubmit: (values: TaskFormValues) => Promise<void>
@@ -811,24 +836,36 @@ function TaskFormModal({
   statuses: BoardStatus[]
 }) {
   const [values, setValues] = useState<TaskFormValues>({
-    assigneeUserId: '',
-    columnId: initialColumnId || columns[0]?.id || '',
-    description: '',
-    dueDate: '',
-    statusId: statuses[0]?.id || '',
-    title: '',
+    assigneeUserId: initialTask?.assigneeUserId ?? '',
+    columnId: initialTask?.columnId ?? (initialColumnId || columns[0]?.id || ''),
+    description: initialTask?.description ?? '',
+    dueDate: initialTask?.dueDate.slice(0, 10) ?? '',
+    statusId: initialTask?.statusId ?? (statuses[0]?.id || ''),
+    title: initialTask?.title ?? '',
   })
   const [errors, setErrors] = useState<TaskFormErrors>({})
   const [assigneeSearch, setAssigneeSearch] = useState('')
   const [isAssigneeListOpen, setIsAssigneeListOpen] = useState(false)
-  const [selectedAssigneeLabel, setSelectedAssigneeLabel] = useState('')
+  const [selectedAssigneeLabel, setSelectedAssigneeLabel] = useState(
+    initialTask?.assigneeUserId ? getTaskAssigneeLabel(initialTask) : '',
+  )
   const debouncedAssigneeSearch = useDebouncedValue(assigneeSearch, 250)
   const selectedColumnId = columns.some(column => column.id === values.columnId)
     ? values.columnId
     : columns[0]?.id || ''
-  const selectedStatusId = statuses.some(status => status.id === values.statusId)
+  const statusOptions = statuses.map(status => ({
+    id: status.id,
+    name: status.name,
+  }))
+  if (initialTask && !statusOptions.some(status => status.id === initialTask.statusId)) {
+    statusOptions.unshift({
+      id: initialTask.statusId,
+      name: 'Current status',
+    })
+  }
+  const selectedStatusId = statusOptions.some(status => status.id === values.statusId)
     ? values.statusId
-    : statuses[0]?.id || ''
+    : statusOptions[0]?.id || ''
   const resolvedValues = {
     ...values,
     columnId: selectedColumnId,
@@ -852,11 +889,11 @@ function TaskFormModal({
     id: column.id,
     name: column.name,
   }))
-  const statusOptions = statuses.map(status => ({
-    id: status.id,
-    name: status.name,
-  }))
   const todayDateInputValue = getTodayDateInputValue()
+  const initialDueDateValue = initialTask?.dueDate.slice(0, 10) ?? ''
+  const minimumDueDate = initialDueDateValue && initialDueDateValue < todayDateInputValue
+    ? initialDueDateValue
+    : todayDateInputValue
 
   function validateForm() {
     const nextErrors: TaskFormErrors = {}
@@ -886,7 +923,14 @@ function TaskFormModal({
     } else if (dueDateFormatError) {
       nextErrors.dueDate = dueDateFormatError
     } else {
-      const dueDateMinError = getDateInputMinError('Due date', resolvedValues.dueDate, todayDateInputValue, 'today')
+      const isKeepingExistingPastDueDate = Boolean(
+        initialDueDateValue
+        && initialDueDateValue < todayDateInputValue
+        && resolvedValues.dueDate === initialDueDateValue,
+      )
+      const dueDateMinError = isKeepingExistingPastDueDate
+        ? ''
+        : getDateInputMinError('Due date', resolvedValues.dueDate, todayDateInputValue, 'today')
 
       if (dueDateMinError) {
         nextErrors.dueDate = dueDateMinError
@@ -938,7 +982,7 @@ function TaskFormModal({
       await onSubmit(resolvedValues)
     } catch (error) {
       setErrors({
-        form: toReadableTaskMutationError(error, 'Unable to create task. Please try again.'),
+        form: toReadableTaskMutationError(error, `Unable to ${initialTask ? 'update' : 'create'} task. Please try again.`),
       })
     }
   }
@@ -954,7 +998,7 @@ function TaskFormModal({
         <div className="modal-header">
           <div>
             <p className="eyebrow">Board tasks</p>
-            <h2 id="task-form-title">Create task</h2>
+            <h2 id="task-form-title">{initialTask ? 'Edit task' : 'Create task'}</h2>
           </div>
         </div>
 
@@ -1013,7 +1057,7 @@ function TaskFormModal({
                 options={columnOptions}
                 emptyLabel="No columns available"
                 listLabel="Task columns"
-                disabled={isSaving}
+                disabled={isSaving || Boolean(initialTask)}
                 hasError={Boolean(errors.columnId)}
                 describedBy={errors.columnId ? 'task-column-error' : undefined}
                 onChange={(columnId) => updateValue('columnId', columnId)}
@@ -1054,7 +1098,7 @@ function TaskFormModal({
                 type="date"
                 name="dueDate"
                 value={values.dueDate}
-                min={todayDateInputValue}
+                min={minimumDueDate}
                 disabled={isSaving}
                 aria-invalid={Boolean(errors.dueDate)}
                 aria-describedby={errors.dueDate ? 'task-due-date-error' : undefined}
@@ -1130,7 +1174,7 @@ function TaskFormModal({
 
           <div className="form-actions">
             <button type="submit" disabled={isSaving}>
-              {isSaving ? 'Saving...' : 'Create task'}
+              {isSaving ? 'Saving...' : initialTask ? 'Save changes' : 'Create task'}
             </button>
             <button type="button" className="cancel-button" disabled={isSaving} onClick={onClose}>
               Cancel
@@ -1507,37 +1551,126 @@ function StatusManagementModal({
   )
 }
 
-function BoardTaskCard({ statuses, task }: { statuses: BoardStatus[], task: BoardTask }) {
+function TaskDetailsDrawer({
+  boardId,
+  canEdit,
+  columns,
+  onClose,
+  onEdit,
+  statuses,
+  taskId,
+}: {
+  boardId: string
+  canEdit: boolean
+  columns: BoardColumnWithTasks[]
+  onClose: () => void
+  onEdit: (task: BoardTaskDetails) => void
+  statuses: BoardStatus[]
+  taskId: string
+}) {
+  const loadTask = useCallback(() => getBoardTask(boardId, taskId), [boardId, taskId])
+  const { data: task, error, isLoading, reload } = useRequestQuery<BoardTaskDetails>({
+    clearDataOnLoad: true,
+    getErrorMessage: toReadableTaskDetailsError,
+    load: loadTask,
+  })
+  const columnName = columns.find(column => column.id === task?.columnId)?.name ?? 'Column unavailable'
+
+  return (
+    <div className="project-drawer-backdrop task-details-drawer-backdrop" role="presentation" onMouseDown={(event) => {
+      if (event.target === event.currentTarget) onClose()
+    }}>
+      <aside className="project-details-drawer board-details-drawer task-details-drawer" role="dialog" aria-modal="true" aria-labelledby="task-details-title">
+        <header className="project-drawer-header task-details-drawer-header">
+          <div>
+            <p className="eyebrow">Task details</p>
+            <h2 id="task-details-title">{task?.title ?? 'Loading task...'}</h2>
+          </div>
+          <button type="button" className="project-drawer-close" aria-label="Close task details" onClick={onClose}>
+            <CloseModalIcon />
+          </button>
+        </header>
+
+        <div className="board-drawer-body">
+          {task && canEdit ? (
+            <nav className="board-drawer-action-rail" aria-label="Task actions">
+              <button
+                type="button"
+                className="project-side-action"
+                aria-label="Edit task"
+                title="Edit task"
+                onClick={() => onEdit(task)}
+              >
+                <EditColumnIcon />
+              </button>
+            </nav>
+          ) : null}
+          <div className={`task-details-drawer-content${canEdit ? ' has-action-rail' : ''}`}>
+            {isLoading ? (
+              <LoadingState title="Loading task" message="Getting full task information." />
+            ) : error ? (
+              <ErrorState title="Task unavailable" message={error} action={<button type="button" onClick={() => void reload()}>Try again</button>} />
+            ) : task ? (
+              <>
+                <section className="task-details-section task-details-description-section" aria-label="Description">
+                  <p>{task.description?.trim() || 'No description provided.'}</p>
+                </section>
+                <section className="task-details-section task-details-facts-section" aria-label="Task information">
+                  <dl className="project-drawer-facts task-details-facts">
+                    <div><dt>Status</dt><dd>{getTaskStatusName(task, statuses)}</dd></div>
+                    <div><dt>Column</dt><dd>{columnName}</dd></div>
+                    <div><dt>Assignee</dt><dd>{getTaskAssigneeLabel(task)}</dd></div>
+                    <div><dt>Due date</dt><dd>{formatScheduleDate(task.dueDate)}</dd></div>
+                    <div><dt>Created</dt><dd>{formatScheduleDate(task.createdAt)}</dd></div>
+                    <div><dt>Updated</dt><dd>{formatScheduleDate(task.updatedAt)}</dd></div>
+                  </dl>
+                </section>
+                <section className="task-details-section task-details-future-section" aria-label="Comments and activity">
+                  <h3>Comments &amp; activity</h3>
+                  <p>Comments, activity, and history will appear here in a future update.</p>
+                </section>
+              </>
+            ) : null}
+          </div>
+        </div>
+      </aside>
+    </div>
+  )
+}
+
+function BoardTaskCard({ onOpen, statuses, task }: { onOpen: (taskId: string) => void, statuses: BoardStatus[], task: BoardTask }) {
   const dueDateState = getDueDateState(task.dueDate)
   const dueDateStateClass = dueDateState === 'Overdue' ? 'is-overdue' : 'is-on-track'
   const assigneeText = getTaskAssigneeLabel(task)
 
   return (
     <article className="board-task-card" aria-label={task.title}>
-      <div className="board-task-card-header">
-        <h3>{task.title}</h3>
-        <span className={`board-task-due-state ${dueDateStateClass}`}>{dueDateState}</span>
-      </div>
-
-      <div className="board-task-card-details" aria-label={`${task.title} task details`}>
-        <div className="board-task-card-detail-row">
-          <span className="board-task-card-detail">
-            <TaskStatusIcon />
-            <span>{getTaskStatusName(task, statuses)}</span>
-          </span>
-          <span className="board-task-card-detail board-task-card-detail-right">
-            <DueDateIcon />
-            <span>{formatScheduleDate(task.dueDate)}</span>
-          </span>
+      <button type="button" className="board-task-card-open" aria-label={`Open ${task.title} details`} onClick={() => onOpen(task.id)}>
+        <div className="board-task-card-header">
+          <h3>{task.title}</h3>
+          <span className={`board-task-due-state ${dueDateStateClass}`}>{dueDateState}</span>
         </div>
 
-        <div className="board-task-card-detail-row">
-          <span className="board-task-card-detail">
-            <AssigneeIcon />
-            <span>{assigneeText}</span>
-          </span>
+        <div className="board-task-card-details" aria-label={`${task.title} task details`}>
+          <div className="board-task-card-detail-row">
+            <span className="board-task-card-detail">
+              <TaskStatusIcon />
+              <span>{getTaskStatusName(task, statuses)}</span>
+            </span>
+            <span className="board-task-card-detail board-task-card-detail-right">
+              <DueDateIcon />
+              <span>{formatScheduleDate(task.dueDate)}</span>
+            </span>
+          </div>
+
+          <div className="board-task-card-detail-row">
+            <span className="board-task-card-detail">
+              <AssigneeIcon />
+              <span>{assigneeText}</span>
+            </span>
+          </div>
         </div>
-      </div>
+      </button>
     </article>
   )
 }
@@ -1577,6 +1710,8 @@ export function BoardPage() {
   const [isSavingStatus, setIsSavingStatus] = useState(false)
   const [isDeletingStatus, setIsDeletingStatus] = useState(false)
   const [taskFormColumnId, setTaskFormColumnId] = useState<string | null>(null)
+  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null)
+  const [editingTask, setEditingTask] = useState<BoardTaskDetails | null>(null)
   const [isSavingTask, setIsSavingTask] = useState(false)
   const [draggingColumnId, setDraggingColumnId] = useState<string | null>(null)
   const [dragOverColumnId, setDragOverColumnId] = useState<string | null>(null)
@@ -1628,6 +1763,19 @@ export function BoardPage() {
   const canManageColumns = canManageBoardResources(board)
   const canManageStatuses = canManageColumns
   const canCreateTasks = canCreateBoardTasks(board)
+
+  useEffect(() => {
+    if (!selectedTaskId) {
+      return
+    }
+
+    function handleTaskDetailsKeyDown(event: globalThis.KeyboardEvent) {
+      if (event.key === 'Escape') setSelectedTaskId(null)
+    }
+
+    document.addEventListener('keydown', handleTaskDetailsKeyDown)
+    return () => document.removeEventListener('keydown', handleTaskDetailsKeyDown)
+  }, [selectedTaskId])
 
   const clearAddedColumnTimeout = useCallback(() => {
     if (addedColumnTimeoutRef.current !== null) {
@@ -2020,7 +2168,22 @@ export function BoardPage() {
     setColumnActionError('')
     setColumnActionMessage('')
     setIsColumnRefreshRequired(false)
+    setEditingTask(null)
     setTaskFormColumnId(nextColumnId)
+  }
+
+  function openTaskDetails(taskId: string) {
+    setSelectedTaskId(taskId)
+  }
+
+  function openEditTaskModal(task: BoardTaskDetails) {
+    if (!canCreateTasks) {
+      return
+    }
+
+    setEditingTask(task)
+    setTaskFormColumnId(task.columnId)
+    setSelectedTaskId(null)
   }
 
   function closeTaskFormModal() {
@@ -2029,6 +2192,7 @@ export function BoardPage() {
     }
 
     setTaskFormColumnId(null)
+    setEditingTask(null)
   }
 
   async function handleTaskFormSubmit(values: TaskFormValues) {
@@ -2045,15 +2209,30 @@ export function BoardPage() {
     setColumnActionMessage('')
 
     try {
-      await createBoardTask(boardId, {
-        assigneeUserId: values.assigneeUserId.trim() || null,
-        columnId: values.columnId,
-        description: values.description.trim() || null,
-        dueDate: toUtcIsoDate(values.dueDate),
-        order: taskOrder,
-        statusId: values.statusId,
-        title: values.title.trim(),
-      })
+      if (editingTask) {
+        const dueDate = values.dueDate === editingTask.dueDate.slice(0, 10)
+          ? editingTask.dueDate
+          : toUtcIsoDate(values.dueDate)
+
+        await updateBoardTask(boardId, editingTask.id, {
+          assigneeUserId: values.assigneeUserId.trim() || null,
+          description: values.description.trim() || null,
+          dueDate,
+          statusId: values.statusId,
+          title: values.title.trim(),
+          version: editingTask.version,
+        })
+      } else {
+        await createBoardTask(boardId, {
+          assigneeUserId: values.assigneeUserId.trim() || null,
+          columnId: values.columnId,
+          description: values.description.trim() || null,
+          dueDate: toUtcIsoDate(values.dueDate),
+          order: taskOrder,
+          statusId: values.statusId,
+          title: values.title.trim(),
+        })
+      }
 
       try {
         await reloadColumns()
@@ -2062,28 +2241,32 @@ export function BoardPage() {
         if (recovery === 'workspace') {
           const didRecover = await recoverFromTaskMutationError(refreshError)
           setTaskFormColumnId(null)
+          setEditingTask(null)
           setColumnActionError(didRecover ? toReadableTaskMutationError(refreshError, 'Unable to refresh board state. Please try again.') : '')
           setIsColumnRefreshRequired(false)
           return
         }
 
         setTaskFormColumnId(null)
-        setColumnActionError('Task created. Refresh columns to see the latest board state.')
+        setEditingTask(null)
+        setColumnActionError(`Task ${editingTask ? 'updated' : 'created'}. Refresh columns to see the latest board state.`)
         setIsColumnRefreshRequired(true)
         return
       }
 
       setTaskFormColumnId(null)
+      setEditingTask(null)
       setColumnActionError('')
       setIsColumnRefreshRequired(false)
-      setColumnActionMessage('Task created.')
+      setColumnActionMessage(`Task ${editingTask ? 'updated' : 'created'}.`)
     } catch (error) {
-      const errorMessage = toReadableTaskMutationError(error, 'Unable to create task. Please try again.')
+      const errorMessage = toReadableTaskMutationError(error, `Unable to ${editingTask ? 'update' : 'create'} task. Please try again.`)
       const recovery = getTaskMutationRecovery(error)
       const didRecover = await recoverFromTaskMutationError(error)
 
       if (recovery === 'workspace') {
         setTaskFormColumnId(null)
+        setEditingTask(null)
         setColumnActionError(didRecover ? errorMessage : '')
         setIsColumnRefreshRequired(false)
         return
@@ -2777,6 +2960,7 @@ export function BoardPage() {
                       tasks.map(task => (
                         <BoardTaskCard
                           key={task.id}
+                          onOpen={openTaskDetails}
                           statuses={workspace.statuses}
                           task={task}
                         />
@@ -2851,11 +3035,24 @@ export function BoardPage() {
         <TaskFormModal
           columns={columns}
           initialColumnId={taskFormColumnId}
+          initialTask={editingTask}
           isSaving={isSavingTask}
           onClose={closeTaskFormModal}
           onSubmit={handleTaskFormSubmit}
           projectId={projectId ?? ''}
           statuses={statuses}
+        />
+      ) : null}
+
+      {selectedTaskId && boardId ? (
+        <TaskDetailsDrawer
+          boardId={boardId}
+          canEdit={canCreateTasks}
+          columns={columns}
+          onClose={() => setSelectedTaskId(null)}
+          onEdit={openEditTaskModal}
+          statuses={statuses}
+          taskId={selectedTaskId}
         />
       ) : null}
 
