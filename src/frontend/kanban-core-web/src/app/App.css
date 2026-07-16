@@ -2606,7 +2606,7 @@ h1 {
 
 .board-drawer-action-rail {
   position: absolute;
-  top: 32px;
+  top: 0;
   left: calc(-1 * (var(--board-drawer-action-rail-size) - 1px));
   z-index: 1;
   display: flex;
@@ -3720,7 +3720,7 @@ h1 {
 }
 
 .task-details-drawer {
-  width: min(46vw, 660px);
+  width: min(50vw, 720px);
 }
 
 .task-details-drawer-header {

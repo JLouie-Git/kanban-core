@@ -11,6 +11,7 @@ import {
   getBoardStatuses,
   getBoardWorkspace,
   getBoardWorkspaceSummary,
+  moveBoardTask,
   reorderBoardColumn,
   updateBoardTask,
   updateBoardColumn,
@@ -452,6 +453,23 @@ function CloseModalIcon() {
   )
 }
 
+function ConfirmActionIcon() {
+  return (
+    <svg className="project-side-action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <path d="m20 6-11 11-5-5" />
+    </svg>
+  )
+}
+
+function CancelActionIcon() {
+  return (
+    <svg className="project-side-action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <path d="M18 6 6 18" />
+      <path d="m6 6 12 12" />
+    </svg>
+  )
+}
+
 function ExpandingActionButton({
   children,
   className = '',
@@ -825,6 +843,7 @@ function TaskFormModal({
   onSubmit,
   projectId,
   statuses,
+  variant = 'modal',
 }: {
   columns: BoardColumnWithTasks[]
   initialColumnId: string
@@ -834,6 +853,7 @@ function TaskFormModal({
   onSubmit: (values: TaskFormValues) => Promise<void>
   projectId: string
   statuses: BoardStatus[]
+  variant?: 'modal' | 'drawer'
 }) {
   const [values, setValues] = useState<TaskFormValues>({
     assigneeUserId: initialTask?.assigneeUserId ?? '',
@@ -978,6 +998,19 @@ function TaskFormModal({
 
     setErrors({})
 
+    const hasTaskChanges = !initialTask || (
+      resolvedValues.title.trim() !== initialTask.title
+      || (resolvedValues.description.trim() || null) !== (initialTask.description?.trim() || null)
+      || (resolvedValues.assigneeUserId.trim() || null) !== initialTask.assigneeUserId
+      || resolvedValues.columnId !== initialTask.columnId
+      || resolvedValues.statusId !== initialTask.statusId
+      || resolvedValues.dueDate !== initialTask.dueDate.slice(0, 10)
+    )
+
+    if (!hasTaskChanges) {
+      return
+    }
+
     try {
       await onSubmit(resolvedValues)
     } catch (error) {
@@ -985,6 +1018,154 @@ function TaskFormModal({
         form: toReadableTaskMutationError(error, `Unable to ${initialTask ? 'update' : 'create'} task. Please try again.`),
       })
     }
+  }
+
+  const form = (
+    <form
+      id={variant === 'drawer' ? 'task-drawer-edit-form' : undefined}
+      className="login-form project-form task-form"
+      noValidate
+      onSubmit={handleSubmit}
+    >
+      {errors.form ? (
+        <p className="form-error" role="alert">
+          {errors.form}
+        </p>
+      ) : null}
+
+      <div className="form-field">
+        <label htmlFor="task-title">Task title</label>
+        <input
+          id="task-title"
+          type="text"
+          name="title"
+          value={values.title}
+          maxLength={BOARD_TASK_TITLE_MAX_LENGTH}
+          disabled={isSaving}
+          aria-invalid={Boolean(errors.title)}
+          aria-describedby={errors.title ? 'task-title-error' : undefined}
+          onChange={(event) => updateValue('title', event.target.value)}
+        />
+        {errors.title ? <p id="task-title-error" className="field-error">{errors.title}</p> : null}
+      </div>
+
+      <div className="form-field">
+        <label htmlFor="task-description">Description</label>
+        <textarea
+          id="task-description"
+          name="description"
+          value={values.description}
+          maxLength={BOARD_TASK_DESCRIPTION_MAX_LENGTH}
+          disabled={isSaving}
+          aria-invalid={Boolean(errors.description)}
+          aria-describedby={errors.description ? 'task-description-error' : undefined}
+          onChange={(event) => updateValue('description', event.target.value)}
+        />
+        {errors.description ? <p id="task-description-error" className="field-error">{errors.description}</p> : null}
+      </div>
+
+      <div className="task-form-grid">
+        <div className="form-field">
+          <label htmlFor="task-column">Column</label>
+          <TaskSelectDropdown
+            id="task-column"
+            value={selectedColumnId}
+            options={columnOptions}
+            emptyLabel="No columns available"
+            listLabel="Task columns"
+            disabled={isSaving}
+            hasError={Boolean(errors.columnId)}
+            describedBy={errors.columnId ? 'task-column-error' : undefined}
+            onChange={(columnId) => updateValue('columnId', columnId)}
+          />
+          {errors.columnId ? <p id="task-column-error" className="field-error">{errors.columnId}</p> : null}
+        </div>
+
+        <div className="form-field">
+          <label htmlFor="task-status">Status</label>
+          <TaskSelectDropdown
+            id="task-status"
+            value={selectedStatusId}
+            options={statusOptions}
+            emptyLabel="No statuses available"
+            listLabel="Task statuses"
+            disabled={isSaving}
+            hasError={Boolean(errors.statusId)}
+            describedBy={errors.statusId ? 'task-status-error' : undefined}
+            onChange={(statusId) => updateValue('statusId', statusId)}
+          />
+          {errors.statusId ? <p id="task-status-error" className="field-error">{errors.statusId}</p> : null}
+        </div>
+      </div>
+
+      <div className="task-form-grid">
+        <div className="form-field">
+          <label htmlFor="task-due-date">Due date</label>
+          <input
+            id="task-due-date"
+            type="date"
+            name="dueDate"
+            value={values.dueDate}
+            min={minimumDueDate}
+            disabled={isSaving}
+            aria-invalid={Boolean(errors.dueDate)}
+            aria-describedby={errors.dueDate ? 'task-due-date-error' : undefined}
+            onChange={(event) => updateValue('dueDate', event.target.value)}
+          />
+          {errors.dueDate ? <p id="task-due-date-error" className="field-error">{errors.dueDate}</p> : null}
+        </div>
+
+        <div className="form-field">
+          <label htmlFor="task-assignee-search">Assignee</label>
+          <div className="task-assignee-picker">
+            <input
+              id="task-assignee-search"
+              type="search"
+              role="combobox"
+              name="assigneeSearch"
+              value={assigneeSearch || selectedAssigneeLabel}
+              disabled={isSaving}
+              autoComplete="off"
+              aria-autocomplete="list"
+              aria-expanded={isAssigneeListOpen}
+              aria-controls="task-assignee-options"
+              aria-describedby={assigneeLoadError ? 'task-assignee-error' : undefined}
+              placeholder="Search active members"
+              onBlur={() => window.setTimeout(() => setIsAssigneeListOpen(false), 120)}
+              onChange={(event) => {
+                setAssigneeSearch(event.target.value)
+                setSelectedAssigneeLabel('')
+                setValues(currentValues => ({ ...currentValues, assigneeUserId: '' }))
+                setIsAssigneeListOpen(true)
+              }}
+              onFocus={() => setIsAssigneeListOpen(true)}
+            />
+            {isAssigneeListOpen ? (
+              <div id="task-assignee-options" className="task-assignee-options" role="listbox" aria-label="Active project members">
+                {isLoadingAssignees ? <p className="task-assignee-option-note">Loading members...</p>
+                  : assigneeLoadError ? <p id="task-assignee-error" className="task-assignee-option-note task-assignee-option-error">{assigneeLoadError}</p>
+                    : assigneeOptions.length > 0 ? assigneeOptions.map(member => (
+                      <button key={member.userId} type="button" className="task-assignee-option" role="option" onMouseDown={(event) => event.preventDefault()} onClick={() => selectAssignee(member)}>
+                        <span>{getProjectMemberOptionTitle(member)}</span><small>{member.email}</small>
+                      </button>
+                    )) : <p className="task-assignee-option-note">No active members match that search.</p>}
+              </div>
+            ) : null}
+          </div>
+        </div>
+      </div>
+
+      {variant === 'modal' ? (
+        <div className="form-actions">
+          <button type="submit" disabled={isSaving}>{isSaving ? 'Saving...' : initialTask ? 'Save changes' : 'Create task'}</button>
+          <button type="button" className="cancel-button" disabled={isSaving} onClick={onClose}>Cancel</button>
+        </div>
+      ) : null}
+    </form>
+  )
+
+  if (variant === 'drawer') {
+    return <section className="task-details-edit-form" aria-label="Edit task">{form}</section>
   }
 
   return (
@@ -1002,185 +1183,8 @@ function TaskFormModal({
           </div>
         </div>
 
-        <form className="login-form project-form task-form" noValidate onSubmit={handleSubmit}>
-          {errors.form ? (
-            <p className="form-error" role="alert">
-              {errors.form}
-            </p>
-          ) : null}
-
-          <div className="form-field">
-            <label htmlFor="task-title">Task title</label>
-            <input
-              id="task-title"
-              type="text"
-              name="title"
-              value={values.title}
-              maxLength={BOARD_TASK_TITLE_MAX_LENGTH}
-              disabled={isSaving}
-              aria-invalid={Boolean(errors.title)}
-              aria-describedby={errors.title ? 'task-title-error' : undefined}
-              onChange={(event) => updateValue('title', event.target.value)}
-            />
-            {errors.title ? (
-              <p id="task-title-error" className="field-error">
-                {errors.title}
-              </p>
-            ) : null}
-          </div>
-
-          <div className="form-field">
-            <label htmlFor="task-description">Description</label>
-            <textarea
-              id="task-description"
-              name="description"
-              value={values.description}
-              maxLength={BOARD_TASK_DESCRIPTION_MAX_LENGTH}
-              disabled={isSaving}
-              aria-invalid={Boolean(errors.description)}
-              aria-describedby={errors.description ? 'task-description-error' : undefined}
-              onChange={(event) => updateValue('description', event.target.value)}
-            />
-            {errors.description ? (
-              <p id="task-description-error" className="field-error">
-                {errors.description}
-              </p>
-            ) : null}
-          </div>
-
-          <div className="task-form-grid">
-            <div className="form-field">
-              <label htmlFor="task-column">Column</label>
-              <TaskSelectDropdown
-                id="task-column"
-                value={selectedColumnId}
-                options={columnOptions}
-                emptyLabel="No columns available"
-                listLabel="Task columns"
-                disabled={isSaving || Boolean(initialTask)}
-                hasError={Boolean(errors.columnId)}
-                describedBy={errors.columnId ? 'task-column-error' : undefined}
-                onChange={(columnId) => updateValue('columnId', columnId)}
-              />
-              {errors.columnId ? (
-                <p id="task-column-error" className="field-error">
-                  {errors.columnId}
-                </p>
-              ) : null}
-            </div>
-
-            <div className="form-field">
-              <label htmlFor="task-status">Status</label>
-              <TaskSelectDropdown
-                id="task-status"
-                value={selectedStatusId}
-                options={statusOptions}
-                emptyLabel="No statuses available"
-                listLabel="Task statuses"
-                disabled={isSaving}
-                hasError={Boolean(errors.statusId)}
-                describedBy={errors.statusId ? 'task-status-error' : undefined}
-                onChange={(statusId) => updateValue('statusId', statusId)}
-              />
-              {errors.statusId ? (
-                <p id="task-status-error" className="field-error">
-                  {errors.statusId}
-                </p>
-              ) : null}
-            </div>
-          </div>
-
-          <div className="task-form-grid">
-            <div className="form-field">
-              <label htmlFor="task-due-date">Due date</label>
-              <input
-                id="task-due-date"
-                type="date"
-                name="dueDate"
-                value={values.dueDate}
-                min={minimumDueDate}
-                disabled={isSaving}
-                aria-invalid={Boolean(errors.dueDate)}
-                aria-describedby={errors.dueDate ? 'task-due-date-error' : undefined}
-                onChange={(event) => updateValue('dueDate', event.target.value)}
-              />
-              {errors.dueDate ? (
-                <p id="task-due-date-error" className="field-error">
-                  {errors.dueDate}
-                </p>
-              ) : null}
-            </div>
-
-            <div className="form-field">
-              <label htmlFor="task-assignee-search">Assignee</label>
-              <div className="task-assignee-picker">
-                <input
-                  id="task-assignee-search"
-                  type="search"
-                  role="combobox"
-                  name="assigneeSearch"
-                  value={assigneeSearch || selectedAssigneeLabel}
-                  disabled={isSaving}
-                  autoComplete="off"
-                  aria-autocomplete="list"
-                  aria-expanded={isAssigneeListOpen}
-                  aria-controls="task-assignee-options"
-                  aria-describedby={assigneeLoadError ? 'task-assignee-error' : undefined}
-                  placeholder="Search active members"
-                  onBlur={() => {
-                    window.setTimeout(() => setIsAssigneeListOpen(false), 120)
-                  }}
-                  onChange={(event) => {
-                    setAssigneeSearch(event.target.value)
-                    setSelectedAssigneeLabel('')
-                    setValues(currentValues => ({
-                      ...currentValues,
-                      assigneeUserId: '',
-                    }))
-                    setIsAssigneeListOpen(true)
-                  }}
-                  onFocus={() => setIsAssigneeListOpen(true)}
-                />
-                {isAssigneeListOpen ? (
-                  <div id="task-assignee-options" className="task-assignee-options" role="listbox" aria-label="Active project members">
-                    {isLoadingAssignees ? (
-                      <p className="task-assignee-option-note">Loading members...</p>
-                    ) : assigneeLoadError ? (
-                      <p id="task-assignee-error" className="task-assignee-option-note task-assignee-option-error">
-                        {assigneeLoadError}
-                      </p>
-                    ) : assigneeOptions.length > 0 ? (
-                      assigneeOptions.map(member => (
-                        <button
-                          key={member.userId}
-                          type="button"
-                          className="task-assignee-option"
-                          role="option"
-                          onMouseDown={(event) => event.preventDefault()}
-                          onClick={() => selectAssignee(member)}
-                        >
-                          <span>{getProjectMemberOptionTitle(member)}</span>
-                          <small>{member.email}</small>
-                        </button>
-                      ))
-                    ) : (
-                      <p className="task-assignee-option-note">No active members match that search.</p>
-                    )}
-                  </div>
-                ) : null}
-              </div>
-            </div>
-          </div>
-
-          <div className="form-actions">
-            <button type="submit" disabled={isSaving}>
-              {isSaving ? 'Saving...' : initialTask ? 'Save changes' : 'Create task'}
-            </button>
-            <button type="button" className="cancel-button" disabled={isSaving} onClick={onClose}>
-              Cancel
-            </button>
-          </div>
-        </form>
+        {form}
+        {/* The shared form is rendered inline in the task drawer when editing. */}
       </section>
     </div>
   )
@@ -1556,7 +1560,9 @@ function TaskDetailsDrawer({
   canEdit,
   columns,
   onClose,
-  onEdit,
+  isSaving,
+  onSubmit,
+  projectId,
   statuses,
   taskId,
 }: {
@@ -1564,10 +1570,13 @@ function TaskDetailsDrawer({
   canEdit: boolean
   columns: BoardColumnWithTasks[]
   onClose: () => void
-  onEdit: (task: BoardTaskDetails) => void
+  isSaving: boolean
+  onSubmit: (task: BoardTaskDetails, values: TaskFormValues) => Promise<void>
+  projectId: string
   statuses: BoardStatus[]
   taskId: string
 }) {
+  const [isEditing, setIsEditing] = useState(false)
   const loadTask = useCallback(() => getBoardTask(boardId, taskId), [boardId, taskId])
   const { data: task, error, isLoading, reload } = useRequestQuery<BoardTaskDetails>({
     clearDataOnLoad: true,
@@ -1576,6 +1585,13 @@ function TaskDetailsDrawer({
   })
   const columnName = columns.find(column => column.id === task?.columnId)?.name ?? 'Column unavailable'
 
+  async function handleEditSubmit(values: TaskFormValues) {
+    if (!task) return
+    await onSubmit(task, values)
+    setIsEditing(false)
+    await reload()
+  }
+
   return (
     <div className="project-drawer-backdrop task-details-drawer-backdrop" role="presentation" onMouseDown={(event) => {
       if (event.target === event.currentTarget) onClose()
@@ -1583,8 +1599,7 @@ function TaskDetailsDrawer({
       <aside className="project-details-drawer board-details-drawer task-details-drawer" role="dialog" aria-modal="true" aria-labelledby="task-details-title">
         <header className="project-drawer-header task-details-drawer-header">
           <div>
-            <p className="eyebrow">Task details</p>
-            <h2 id="task-details-title">{task?.title ?? 'Loading task...'}</h2>
+            <h2 id="task-details-title">{isEditing ? 'Edit task' : task?.title ?? 'Loading task...'}</h2>
           </div>
           <button type="button" className="project-drawer-close" aria-label="Close task details" onClick={onClose}>
             <CloseModalIcon />
@@ -1594,15 +1609,40 @@ function TaskDetailsDrawer({
         <div className="board-drawer-body">
           {task && canEdit ? (
             <nav className="board-drawer-action-rail" aria-label="Task actions">
-              <button
-                type="button"
-                className="project-side-action"
-                aria-label="Edit task"
-                title="Edit task"
-                onClick={() => onEdit(task)}
-              >
-                <EditColumnIcon />
-              </button>
+              {isEditing ? (
+                <>
+                  <button
+                    type="submit"
+                    form="task-drawer-edit-form"
+                    className="project-side-action board-rail-confirm-action"
+                    aria-label="Confirm task changes"
+                    title="Confirm task changes"
+                    disabled={isSaving}
+                  >
+                    <ConfirmActionIcon />
+                  </button>
+                  <button
+                    type="button"
+                    className="project-side-action board-rail-cancel-action"
+                    aria-label="Cancel task changes"
+                    title="Cancel task changes"
+                    disabled={isSaving}
+                    onClick={() => setIsEditing(false)}
+                  >
+                    <CancelActionIcon />
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className="project-side-action"
+                  aria-label="Edit task"
+                  title="Edit task"
+                  onClick={() => setIsEditing(true)}
+                >
+                  <EditColumnIcon />
+                </button>
+              )}
             </nav>
           ) : null}
           <div className={`task-details-drawer-content${canEdit ? ' has-action-rail' : ''}`}>
@@ -1610,6 +1650,18 @@ function TaskDetailsDrawer({
               <LoadingState title="Loading task" message="Getting full task information." />
             ) : error ? (
               <ErrorState title="Task unavailable" message={error} action={<button type="button" onClick={() => void reload()}>Try again</button>} />
+            ) : task && isEditing ? (
+              <TaskFormModal
+                columns={columns}
+                initialColumnId={task.columnId}
+                initialTask={task}
+                isSaving={isSaving}
+                onClose={() => setIsEditing(false)}
+                onSubmit={handleEditSubmit}
+                projectId={projectId}
+                statuses={statuses}
+                variant="drawer"
+              />
             ) : task ? (
               <>
                 <section className="task-details-section task-details-description-section" aria-label="Description">
@@ -1711,7 +1763,6 @@ export function BoardPage() {
   const [isDeletingStatus, setIsDeletingStatus] = useState(false)
   const [taskFormColumnId, setTaskFormColumnId] = useState<string | null>(null)
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null)
-  const [editingTask, setEditingTask] = useState<BoardTaskDetails | null>(null)
   const [isSavingTask, setIsSavingTask] = useState(false)
   const [draggingColumnId, setDraggingColumnId] = useState<string | null>(null)
   const [dragOverColumnId, setDragOverColumnId] = useState<string | null>(null)
@@ -2168,22 +2219,11 @@ export function BoardPage() {
     setColumnActionError('')
     setColumnActionMessage('')
     setIsColumnRefreshRequired(false)
-    setEditingTask(null)
     setTaskFormColumnId(nextColumnId)
   }
 
   function openTaskDetails(taskId: string) {
     setSelectedTaskId(taskId)
-  }
-
-  function openEditTaskModal(task: BoardTaskDetails) {
-    if (!canCreateTasks) {
-      return
-    }
-
-    setEditingTask(task)
-    setTaskFormColumnId(task.columnId)
-    setSelectedTaskId(null)
   }
 
   function closeTaskFormModal() {
@@ -2192,10 +2232,9 @@ export function BoardPage() {
     }
 
     setTaskFormColumnId(null)
-    setEditingTask(null)
   }
 
-  async function handleTaskFormSubmit(values: TaskFormValues) {
+  async function handleTaskFormSubmit(values: TaskFormValues, taskToEdit?: BoardTaskDetails) {
     if (!boardId || !canCreateTasks) {
       setColumnActionError('Tasks cannot be modified for this board.')
       return
@@ -2209,19 +2248,28 @@ export function BoardPage() {
     setColumnActionMessage('')
 
     try {
-      if (editingTask) {
-        const dueDate = values.dueDate === editingTask.dueDate.slice(0, 10)
-          ? editingTask.dueDate
+      if (taskToEdit) {
+        const dueDate = values.dueDate === taskToEdit.dueDate.slice(0, 10)
+          ? taskToEdit.dueDate
           : toUtcIsoDate(values.dueDate)
 
-        await updateBoardTask(boardId, editingTask.id, {
+        await updateBoardTask(boardId, taskToEdit.id, {
           assigneeUserId: values.assigneeUserId.trim() || null,
           description: values.description.trim() || null,
           dueDate,
           statusId: values.statusId,
           title: values.title.trim(),
-          version: editingTask.version,
+          version: taskToEdit.version,
         })
+
+        if (values.columnId !== taskToEdit.columnId) {
+          const updatedTask = await getBoardTask(boardId, taskToEdit.id)
+          await moveBoardTask(boardId, taskToEdit.id, {
+            order: taskOrder,
+            targetColumnId: values.columnId,
+            version: updatedTask.version,
+          })
+        }
       } else {
         await createBoardTask(boardId, {
           assigneeUserId: values.assigneeUserId.trim() || null,
@@ -2241,32 +2289,28 @@ export function BoardPage() {
         if (recovery === 'workspace') {
           const didRecover = await recoverFromTaskMutationError(refreshError)
           setTaskFormColumnId(null)
-          setEditingTask(null)
           setColumnActionError(didRecover ? toReadableTaskMutationError(refreshError, 'Unable to refresh board state. Please try again.') : '')
           setIsColumnRefreshRequired(false)
           return
         }
 
         setTaskFormColumnId(null)
-        setEditingTask(null)
-        setColumnActionError(`Task ${editingTask ? 'updated' : 'created'}. Refresh columns to see the latest board state.`)
+        setColumnActionError(`Task ${taskToEdit ? 'updated' : 'created'}. Refresh columns to see the latest board state.`)
         setIsColumnRefreshRequired(true)
         return
       }
 
       setTaskFormColumnId(null)
-      setEditingTask(null)
       setColumnActionError('')
       setIsColumnRefreshRequired(false)
-      setColumnActionMessage(`Task ${editingTask ? 'updated' : 'created'}.`)
+      setColumnActionMessage(`Task ${taskToEdit ? 'updated' : 'created'}.`)
     } catch (error) {
-      const errorMessage = toReadableTaskMutationError(error, `Unable to ${editingTask ? 'update' : 'create'} task. Please try again.`)
+      const errorMessage = toReadableTaskMutationError(error, `Unable to ${taskToEdit ? 'update' : 'create'} task. Please try again.`)
       const recovery = getTaskMutationRecovery(error)
       const didRecover = await recoverFromTaskMutationError(error)
 
       if (recovery === 'workspace') {
         setTaskFormColumnId(null)
-        setEditingTask(null)
         setColumnActionError(didRecover ? errorMessage : '')
         setIsColumnRefreshRequired(false)
         return
@@ -3035,7 +3079,7 @@ export function BoardPage() {
         <TaskFormModal
           columns={columns}
           initialColumnId={taskFormColumnId}
-          initialTask={editingTask}
+          initialTask={null}
           isSaving={isSavingTask}
           onClose={closeTaskFormModal}
           onSubmit={handleTaskFormSubmit}
@@ -3049,8 +3093,10 @@ export function BoardPage() {
           boardId={boardId}
           canEdit={canCreateTasks}
           columns={columns}
+          isSaving={isSavingTask}
           onClose={() => setSelectedTaskId(null)}
-          onEdit={openEditTaskModal}
+          onSubmit={(task, values) => handleTaskFormSubmit(values, task)}
+          projectId={projectId ?? ''}
           statuses={statuses}
           taskId={selectedTaskId}
         />

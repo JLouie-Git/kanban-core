@@ -2898,11 +2898,19 @@ describe('KanbanCore routing', () => {
       }))
       .mockResolvedValueOnce(activeProjectMembersResponse())
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({
+        statusId: 'status-review',
+        title: 'Updated launch plan',
+        dueDate: '2099-01-01T09:30:00.000Z',
+        version: 4,
+      }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
       .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(boardTasksResponse([{
         id: 'task-one',
         boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
-        columnId: 'column-todo',
+        columnId: 'column-doing',
         statusId: 'status-review',
         title: 'Updated launch plan',
         assigneeUserId: 'owner-user',
@@ -2911,7 +2919,13 @@ describe('KanbanCore routing', () => {
         order: 1,
         dueDate: '2099-01-01T09:30:00.000Z',
       }]))
-      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({
+        columnId: 'column-doing',
+        statusId: 'status-review',
+        title: 'Updated launch plan',
+        dueDate: '2099-01-01T09:30:00.000Z',
+        version: 5,
+      }))
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
@@ -2925,15 +2939,21 @@ describe('KanbanCore routing', () => {
     const editDialog = await screen.findByRole('dialog', { name: /edit task/i })
     expect(within(editDialog).getByLabelText(/task title/i)).toHaveValue('Draft launch plan')
     expect(within(editDialog).getByLabelText(/description/i)).toHaveValue('Coordinate the complete launch plan across product and operations.')
-    expect(within(editDialog).getByLabelText(/column/i)).toBeDisabled()
+    fireEvent.click(within(editDialog).getByRole('button', { name: /confirm task changes/i }))
+    expect(within(editDialog).queryByText(/no changes detected/i)).not.toBeInTheDocument()
+    expect(fetcher.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false)
+    const columnDropdown = within(editDialog).getByLabelText(/column/i)
+    expect(columnDropdown).toBeEnabled()
+    fireEvent.click(columnDropdown)
+    fireEvent.click(await within(editDialog).findByRole('option', { name: /^doing$/i }))
     expect(within(editDialog).getByLabelText(/status/i)).toHaveTextContent(/current status/i)
     fireEvent.change(within(editDialog).getByLabelText(/due date/i), { target: { value: '2026-06-01' } })
-    fireEvent.click(within(editDialog).getByRole('button', { name: /save changes/i }))
+    fireEvent.click(within(editDialog).getByRole('button', { name: /confirm task changes/i }))
     expect(within(editDialog).getByText(/due date cannot be earlier than today/i)).toBeInTheDocument()
 
     fireEvent.change(within(editDialog).getByLabelText(/task title/i), { target: { value: 'Updated launch plan' } })
     fireEvent.change(within(editDialog).getByLabelText(/due date/i), { target: { value: '2099-01-01' } })
-    fireEvent.click(within(editDialog).getByRole('button', { name: /save changes/i }))
+    fireEvent.click(within(editDialog).getByRole('button', { name: /confirm task changes/i }))
 
     expect(await screen.findByText(/^task updated\.$/i)).toBeInTheDocument()
     expect(fetcher).toHaveBeenCalledWith(
@@ -2947,6 +2967,17 @@ describe('KanbanCore routing', () => {
           statusId: 'status-review',
           title: 'Updated launch plan',
           version: 3,
+        }),
+      }),
+    )
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/api/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/tasks/task-one/position',
+      expect.objectContaining({
+        method: 'PATCH',
+        body: JSON.stringify({
+          order: 1,
+          targetColumnId: 'column-doing',
+          version: 4,
         }),
       }),
     )
