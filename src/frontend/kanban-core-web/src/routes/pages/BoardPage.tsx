@@ -999,7 +999,7 @@ function TaskFormModal({
     setErrors({})
 
     const hasTaskChanges = !initialTask || (
-      resolvedValues.title.trim() !== initialTask.title
+      resolvedValues.title.trim() !== initialTask.title.trim()
       || (resolvedValues.description.trim() || null) !== (initialTask.description?.trim() || null)
       || (resolvedValues.assigneeUserId.trim() || null) !== initialTask.assigneeUserId
       || resolvedValues.columnId !== initialTask.columnId
@@ -1584,6 +1584,22 @@ function TaskDetailsDrawer({
     load: loadTask,
   })
   const columnName = columns.find(column => column.id === task?.columnId)?.name ?? 'Column unavailable'
+  const isTaskEditing = isEditing && canEdit
+
+  useEffect(() => {
+    function handleTaskDetailsKeyDown(event: globalThis.KeyboardEvent) {
+      if (event.key !== 'Escape' || isSaving) return
+
+      if (isTaskEditing) {
+        setIsEditing(false)
+      } else {
+        onClose()
+      }
+    }
+
+    document.addEventListener('keydown', handleTaskDetailsKeyDown)
+    return () => document.removeEventListener('keydown', handleTaskDetailsKeyDown)
+  }, [isSaving, isTaskEditing, onClose])
 
   async function handleEditSubmit(values: TaskFormValues) {
     if (!task) return
@@ -1594,14 +1610,14 @@ function TaskDetailsDrawer({
 
   return (
     <div className="project-drawer-backdrop task-details-drawer-backdrop" role="presentation" onMouseDown={(event) => {
-      if (event.target === event.currentTarget) onClose()
+      if (event.target === event.currentTarget && !isSaving) onClose()
     }}>
       <aside className="project-details-drawer board-details-drawer task-details-drawer" role="dialog" aria-modal="true" aria-labelledby="task-details-title">
         <header className="project-drawer-header task-details-drawer-header">
           <div>
-            <h2 id="task-details-title">{isEditing ? 'Edit task' : task?.title ?? 'Loading task...'}</h2>
+            <h2 id="task-details-title">{isTaskEditing ? 'Edit task' : task?.title ?? 'Loading task...'}</h2>
           </div>
-          <button type="button" className="project-drawer-close" aria-label="Close task details" onClick={onClose}>
+          <button type="button" className="project-drawer-close" aria-label="Close task details" disabled={isSaving} onClick={onClose}>
             <CloseModalIcon />
           </button>
         </header>
@@ -1609,7 +1625,7 @@ function TaskDetailsDrawer({
         <div className="board-drawer-body">
           {task && canEdit ? (
             <nav className="board-drawer-action-rail" aria-label="Task actions">
-              {isEditing ? (
+              {isTaskEditing ? (
                 <>
                   <button
                     type="submit"
@@ -1650,7 +1666,7 @@ function TaskDetailsDrawer({
               <LoadingState title="Loading task" message="Getting full task information." />
             ) : error ? (
               <ErrorState title="Task unavailable" message={error} action={<button type="button" onClick={() => void reload()}>Try again</button>} />
-            ) : task && isEditing ? (
+            ) : task && isTaskEditing ? (
               <TaskFormModal
                 columns={columns}
                 initialColumnId={task.columnId}
@@ -1814,19 +1830,6 @@ export function BoardPage() {
   const canManageColumns = canManageBoardResources(board)
   const canManageStatuses = canManageColumns
   const canCreateTasks = canCreateBoardTasks(board)
-
-  useEffect(() => {
-    if (!selectedTaskId) {
-      return
-    }
-
-    function handleTaskDetailsKeyDown(event: globalThis.KeyboardEvent) {
-      if (event.key === 'Escape') setSelectedTaskId(null)
-    }
-
-    document.addEventListener('keydown', handleTaskDetailsKeyDown)
-    return () => document.removeEventListener('keydown', handleTaskDetailsKeyDown)
-  }, [selectedTaskId])
 
   const clearAddedColumnTimeout = useCallback(() => {
     if (addedColumnTimeoutRef.current !== null) {
@@ -2253,21 +2256,34 @@ export function BoardPage() {
           ? taskToEdit.dueDate
           : toUtcIsoDate(values.dueDate)
 
-        await updateBoardTask(boardId, taskToEdit.id, {
-          assigneeUserId: values.assigneeUserId.trim() || null,
-          description: values.description.trim() || null,
-          dueDate,
-          statusId: values.statusId,
-          title: values.title.trim(),
-          version: taskToEdit.version,
-        })
+        const nextAssigneeUserId = values.assigneeUserId.trim() || null
+        const nextDescription = values.description.trim() || null
+        const nextTitle = values.title.trim()
+        const taskDetailsChanged = nextAssigneeUserId !== taskToEdit.assigneeUserId
+          || nextDescription !== (taskToEdit.description?.trim() || null)
+          || dueDate !== taskToEdit.dueDate
+          || values.statusId !== taskToEdit.statusId
+          || nextTitle !== taskToEdit.title.trim()
+
+        if (taskDetailsChanged) {
+          await updateBoardTask(boardId, taskToEdit.id, {
+            assigneeUserId: nextAssigneeUserId,
+            description: nextDescription,
+            dueDate,
+            statusId: values.statusId,
+            title: nextTitle,
+            version: taskToEdit.version,
+          })
+        }
 
         if (values.columnId !== taskToEdit.columnId) {
-          const updatedTask = await getBoardTask(boardId, taskToEdit.id)
+          const moveVersion = taskDetailsChanged
+            ? (await getBoardTask(boardId, taskToEdit.id)).version
+            : taskToEdit.version
           await moveBoardTask(boardId, taskToEdit.id, {
             order: taskOrder,
             targetColumnId: values.columnId,
-            version: updatedTask.version,
+            version: moveVersion,
           })
         }
       } else {
