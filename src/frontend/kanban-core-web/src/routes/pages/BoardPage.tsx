@@ -1566,7 +1566,10 @@ function TaskDetailsDrawer({
   boardId,
   canEdit,
   columns,
+  isColumnRefreshRequired,
+  isRefreshingColumns,
   onClose,
+  onRefreshColumns,
   isSaving,
   onSubmit,
   projectId,
@@ -1576,7 +1579,10 @@ function TaskDetailsDrawer({
   boardId: string
   canEdit: boolean
   columns: BoardColumnWithTasks[]
+  isColumnRefreshRequired: boolean
+  isRefreshingColumns: boolean
   onClose: () => void
+  onRefreshColumns: () => Promise<void>
   isSaving: boolean
   onSubmit: (task: BoardTaskDetails, values: TaskFormValues) => Promise<void>
   projectId: string
@@ -1653,7 +1659,7 @@ function TaskDetailsDrawer({
                     className="project-side-action board-rail-confirm-action"
                     aria-label="Confirm task changes"
                     title="Confirm task changes"
-                    disabled={isSaving}
+                    disabled={isSaving || isColumnRefreshRequired}
                   >
                     <ConfirmActionIcon />
                   </button>
@@ -1692,9 +1698,14 @@ function TaskDetailsDrawer({
             ) : task && isTaskEditing ? (
               <>
                 {editRecoveryError ? (
-                  <p className="form-error" role="alert">
+                  <div className="form-error" role="alert">
                     {editRecoveryError}
-                  </p>
+                    {isColumnRefreshRequired ? (
+                      <button type="button" className="secondary-button" disabled={isRefreshingColumns} onClick={() => void onRefreshColumns()}>
+                        {isRefreshingColumns ? 'Refreshing...' : 'Refresh columns'}
+                      </button>
+                    ) : null}
+                  </div>
                 ) : null}
                 <TaskFormModal
                   key={`${task.id}:${task.version}`}
@@ -2357,6 +2368,16 @@ export function BoardPage() {
       const errorMessage = toReadableTaskMutationError(error, `Unable to ${taskToEdit ? 'update' : 'create'} task. Please try again.`)
 
       if (taskToEdit && didUpdateTaskDetails) {
+        const recovery = getTaskMutationRecovery(error)
+
+        if (recovery === 'workspace') {
+          const didRecover = await recoverFromTaskMutationError(error)
+          setTaskFormColumnId(null)
+          setColumnActionError(didRecover ? errorMessage : '')
+          setIsColumnRefreshRequired(false)
+          return
+        }
+
         try {
           await reloadColumns()
           setColumnActionError('')
@@ -3158,8 +3179,11 @@ export function BoardPage() {
           boardId={boardId}
           canEdit={canCreateTasks}
           columns={columns}
+          isColumnRefreshRequired={isColumnRefreshRequired}
+          isRefreshingColumns={isRefreshingColumns}
           isSaving={isSavingTask}
           onClose={() => setSelectedTaskId(null)}
+          onRefreshColumns={handleRefreshColumnsRequest}
           onSubmit={(task, values) => handleTaskFormSubmit(values, task)}
           projectId={projectId ?? ''}
           statuses={statuses}
