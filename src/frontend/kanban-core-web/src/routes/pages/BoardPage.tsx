@@ -1697,9 +1697,9 @@ function TaskDetailsDrawer({
               <ErrorState title="Task unavailable" message={error} action={<button type="button" onClick={() => void reload()}>Try again</button>} />
             ) : task && isTaskEditing ? (
               <>
-                {editRecoveryError ? (
+                {editRecoveryError || isColumnRefreshRequired ? (
                   <div className="form-error" role="alert">
-                    {editRecoveryError}
+                    {editRecoveryError || 'Board columns may be out of date. Refresh columns before saving task changes.'}
                     {isColumnRefreshRequired ? (
                       <button type="button" className="secondary-button" disabled={isRefreshingColumns} onClick={() => void onRefreshColumns()}>
                         {isRefreshingColumns ? 'Refreshing...' : 'Refresh columns'}

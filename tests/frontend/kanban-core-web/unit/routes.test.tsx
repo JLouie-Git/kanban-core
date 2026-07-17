@@ -3087,6 +3087,7 @@ describe('KanbanCore routing', () => {
         version: 4,
       }))
       .mockResolvedValueOnce(activeProjectMembersResponse())
+      .mockResolvedValueOnce(activeProjectMembersResponse())
       .mockResolvedValueOnce(boardColumnsResponse())
       .mockResolvedValueOnce(boardTasksResponse([updatedTask]))
       .mockResolvedValueOnce(boardTasksResponse([]))
@@ -3110,9 +3111,14 @@ describe('KanbanCore routing', () => {
     expect(within(editDrawer).getByLabelText(/task title/i)).toHaveValue('Updated launch plan')
     expect(within(editDrawer).getByLabelText(/column/i)).toHaveTextContent(/^todo$/i)
     expect(within(editDrawer).getByRole('button', { name: /confirm task changes/i })).toBeDisabled()
-    fireEvent.click(within(editDrawer).getByRole('button', { name: /refresh columns/i }))
+    fireEvent.click(within(editDrawer).getByRole('button', { name: /cancel task changes/i }))
+    fireEvent.click(within(editDrawer).getByRole('button', { name: /edit task/i }))
+    const reopenedEditDrawer = await screen.findByRole('dialog', { name: /edit task/i })
+    expect(within(reopenedEditDrawer).getByRole('alert')).toHaveTextContent(/columns may be out of date/i)
+    expect(within(reopenedEditDrawer).getByRole('button', { name: /confirm task changes/i })).toBeDisabled()
+    fireEvent.click(within(reopenedEditDrawer).getByRole('button', { name: /refresh columns/i }))
     await waitFor(() => {
-      expect(within(editDrawer).getByRole('button', { name: /confirm task changes/i })).toBeEnabled()
+      expect(within(reopenedEditDrawer).getByRole('button', { name: /confirm task changes/i })).toBeEnabled()
     })
   })
 
