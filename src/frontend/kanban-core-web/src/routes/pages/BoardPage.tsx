@@ -94,6 +94,13 @@ class StaleTaskUpdateError extends Error {
   }
 }
 
+class MissingTaskUpdateError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'MissingTaskUpdateError'
+  }
+}
+
 function isTaskConcurrencyError(error: unknown) {
   if (!(error instanceof ApiError) || error.status !== 409) {
     return false
@@ -102,6 +109,12 @@ function isTaskConcurrencyError(error: unknown) {
   const message = error.message.trim().replace(/\.$/, '').toLowerCase()
   return message === 'task was modified by another user'
     || message === 'task order was modified by another user'
+}
+
+function isMissingTaskError(error: unknown) {
+  return error instanceof ApiError
+    && error.status === 404
+    && error.message.trim().replace(/\.$/, '').toLowerCase() === 'task not found'
 }
 
 function getColumnMutationRecovery(error: unknown): ColumnMutationRecovery {
@@ -1642,6 +1655,11 @@ function TaskDetailsDrawer({
       setIsEditing(false)
       await reload()
     } catch (error) {
+      if (error instanceof MissingTaskUpdateError) {
+        onClose()
+        return
+      }
+
       if (!(error instanceof PartialTaskUpdateError) && !(error instanceof StaleTaskUpdateError)) {
         throw error
       }
@@ -2413,6 +2431,21 @@ export function BoardPage() {
         throw new StaleTaskUpdateError(
           `${errorMessage} The task has been refreshed with the latest changes; review it and try again.`,
         )
+      }
+
+
+      if (taskToEdit && isMissingTaskError(error)) {
+        try {
+          await reloadColumns()
+          setColumnActionError(errorMessage)
+          setIsColumnRefreshRequired(false)
+        } catch {
+          const didRecover = await reloadWorkspaceSummary()
+          setColumnActionError(didRecover ? `${errorMessage} Refresh columns to see the latest board state.` : '')
+          setIsColumnRefreshRequired(didRecover)
+        }
+
+        throw new MissingTaskUpdateError(errorMessage)
       }
 
       const recovery = getTaskMutationRecovery(error)

@@ -3209,6 +3209,41 @@ describe('KanbanCore routing', () => {
     expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'PUT')).toHaveLength(1)
   })
 
+  it('/projects/:projectId/boards/:boardId closes a stale drawer when the task was deleted elsewhere', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({ dueDate: '2099-01-01T09:30:00.000Z' }))
+      .mockResolvedValueOnce(activeProjectMembersResponse())
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Task not found.' },
+        { status: 404, statusText: 'Not Found' },
+      ))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    await screen.findByText(/no tasks in this column yet/i)
+    fireEvent.click(await screen.findByRole('button', { name: /open draft launch plan details/i }))
+    const drawer = await screen.findByRole('dialog', { name: /draft launch plan/i })
+    fireEvent.click(within(drawer).getByRole('button', { name: /edit task/i }))
+    const editDrawer = await screen.findByRole('dialog', { name: /edit task/i })
+    fireEvent.change(within(editDrawer).getByLabelText(/task title/i), { target: { value: 'Update deleted task' } })
+    fireEvent.click(within(editDrawer).getByRole('button', { name: /confirm task changes/i }))
+
+    expect(await screen.findByText(/^task not found\.$/i)).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: /edit task/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('article', { name: /draft launch plan/i })).not.toBeInTheDocument()
+  })
+
   it('/projects/:projectId/boards/:boardId opens the create task modal for authorized users', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
