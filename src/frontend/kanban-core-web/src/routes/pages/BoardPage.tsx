@@ -80,6 +80,13 @@ type ColumnMutationRecovery = 'workspace' | 'columns' | 'none'
 type StatusMutationRecovery = 'workspace' | 'statuses' | 'none'
 type TaskMutationRecovery = 'workspace' | 'columns' | 'statuses' | 'none'
 
+class PartialTaskUpdateError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'PartialTaskUpdateError'
+  }
+}
+
 function getColumnMutationRecovery(error: unknown): ColumnMutationRecovery {
   if (!(error instanceof ApiError)) {
     return 'none'
@@ -1577,6 +1584,7 @@ function TaskDetailsDrawer({
   taskId: string
 }) {
   const [isEditing, setIsEditing] = useState(false)
+  const [editRecoveryError, setEditRecoveryError] = useState('')
   const loadTask = useCallback(() => getBoardTask(boardId, taskId), [boardId, taskId])
   const { data: task, error, isLoading, reload } = useRequestQuery<BoardTaskDetails>({
     clearDataOnLoad: true,
@@ -1603,9 +1611,21 @@ function TaskDetailsDrawer({
 
   async function handleEditSubmit(values: TaskFormValues) {
     if (!task) return
-    await onSubmit(task, values)
-    setIsEditing(false)
-    await reload()
+
+    setEditRecoveryError('')
+
+    try {
+      await onSubmit(task, values)
+      setIsEditing(false)
+      await reload()
+    } catch (error) {
+      if (!(error instanceof PartialTaskUpdateError)) {
+        throw error
+      }
+
+      setEditRecoveryError(error.message)
+      await reload()
+    }
   }
 
   return (
@@ -1654,7 +1674,10 @@ function TaskDetailsDrawer({
                   className="project-side-action"
                   aria-label="Edit task"
                   title="Edit task"
-                  onClick={() => setIsEditing(true)}
+                  onClick={() => {
+                    setEditRecoveryError('')
+                    setIsEditing(true)
+                  }}
                 >
                   <EditColumnIcon />
                 </button>
@@ -1667,17 +1690,25 @@ function TaskDetailsDrawer({
             ) : error ? (
               <ErrorState title="Task unavailable" message={error} action={<button type="button" onClick={() => void reload()}>Try again</button>} />
             ) : task && isTaskEditing ? (
-              <TaskFormModal
-                columns={columns}
-                initialColumnId={task.columnId}
-                initialTask={task}
-                isSaving={isSaving}
-                onClose={() => setIsEditing(false)}
-                onSubmit={handleEditSubmit}
-                projectId={projectId}
-                statuses={statuses}
-                variant="drawer"
-              />
+              <>
+                {editRecoveryError ? (
+                  <p className="form-error" role="alert">
+                    {editRecoveryError}
+                  </p>
+                ) : null}
+                <TaskFormModal
+                  key={`${task.id}:${task.version}`}
+                  columns={columns}
+                  initialColumnId={task.columnId}
+                  initialTask={task}
+                  isSaving={isSaving}
+                  onClose={() => setIsEditing(false)}
+                  onSubmit={handleEditSubmit}
+                  projectId={projectId}
+                  statuses={statuses}
+                  variant="drawer"
+                />
+              </>
             ) : task ? (
               <>
                 <section className="task-details-section task-details-description-section" aria-label="Description">
@@ -2249,6 +2280,7 @@ export function BoardPage() {
     setIsSavingTask(true)
     setColumnActionError('')
     setColumnActionMessage('')
+    let didUpdateTaskDetails = false
 
     try {
       if (taskToEdit) {
@@ -2274,6 +2306,7 @@ export function BoardPage() {
             title: nextTitle,
             version: taskToEdit.version,
           })
+          didUpdateTaskDetails = true
         }
 
         if (values.columnId !== taskToEdit.columnId) {
@@ -2322,6 +2355,22 @@ export function BoardPage() {
       setColumnActionMessage(`Task ${taskToEdit ? 'updated' : 'created'}.`)
     } catch (error) {
       const errorMessage = toReadableTaskMutationError(error, `Unable to ${taskToEdit ? 'update' : 'create'} task. Please try again.`)
+
+      if (taskToEdit && didUpdateTaskDetails) {
+        try {
+          await reloadColumns()
+          setColumnActionError('')
+          setIsColumnRefreshRequired(false)
+        } catch {
+          setColumnActionError('Task details were saved, but the board could not be refreshed. Refresh columns to see the latest state.')
+          setIsColumnRefreshRequired(true)
+        }
+
+        throw new PartialTaskUpdateError(
+          `Task details were saved, but the column could not be changed. ${errorMessage} The task has been refreshed; review it and try the column change again.`,
+        )
+      }
+
       const recovery = getTaskMutationRecovery(error)
       const didRecover = await recoverFromTaskMutationError(error)
 
