@@ -3170,6 +3170,45 @@ describe('KanbanCore routing', () => {
     expect(screen.queryByRole('button', { name: /^add task$/i })).not.toBeInTheDocument()
   })
 
+  it('/projects/:projectId/boards/:boardId refreshes stale task details after an edit conflict', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({ dueDate: '2099-01-01T09:30:00.000Z' }))
+      .mockResolvedValueOnce(activeProjectMembersResponse())
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Task was modified by another user.' },
+        { status: 409, statusText: 'Conflict' },
+      ))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({
+        title: 'Launch plan updated elsewhere',
+        dueDate: '2099-01-01T09:30:00.000Z',
+        version: 4,
+      }))
+      .mockResolvedValueOnce(activeProjectMembersResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    await screen.findByText(/no tasks in this column yet/i)
+    fireEvent.click(await screen.findByRole('button', { name: /open draft launch plan details/i }))
+    const drawer = await screen.findByRole('dialog', { name: /draft launch plan/i })
+    fireEvent.click(within(drawer).getByRole('button', { name: /edit task/i }))
+    const editDrawer = await screen.findByRole('dialog', { name: /edit task/i })
+    fireEvent.change(within(editDrawer).getByLabelText(/task title/i), { target: { value: 'My stale update' } })
+    fireEvent.click(within(editDrawer).getByRole('button', { name: /confirm task changes/i }))
+
+    expect(await within(editDrawer).findByRole('alert')).toHaveTextContent(/task was modified by another user/i)
+    expect(within(editDrawer).getByLabelText(/task title/i)).toHaveValue('Launch plan updated elsewhere')
+    expect(within(editDrawer).getByRole('button', { name: /confirm task changes/i })).toBeEnabled()
+    expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'PUT')).toHaveLength(1)
+  })
+
   it('/projects/:projectId/boards/:boardId opens the create task modal for authorized users', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(

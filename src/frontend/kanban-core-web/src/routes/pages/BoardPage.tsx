@@ -87,6 +87,23 @@ class PartialTaskUpdateError extends Error {
   }
 }
 
+class StaleTaskUpdateError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'StaleTaskUpdateError'
+  }
+}
+
+function isTaskConcurrencyError(error: unknown) {
+  if (!(error instanceof ApiError) || error.status !== 409) {
+    return false
+  }
+
+  const message = error.message.trim().replace(/\.$/, '').toLowerCase()
+  return message === 'task was modified by another user'
+    || message === 'task order was modified by another user'
+}
+
 function getColumnMutationRecovery(error: unknown): ColumnMutationRecovery {
   if (!(error instanceof ApiError)) {
     return 'none'
@@ -1625,7 +1642,7 @@ function TaskDetailsDrawer({
       setIsEditing(false)
       await reload()
     } catch (error) {
-      if (!(error instanceof PartialTaskUpdateError)) {
+      if (!(error instanceof PartialTaskUpdateError) && !(error instanceof StaleTaskUpdateError)) {
         throw error
       }
 
@@ -2389,6 +2406,12 @@ export function BoardPage() {
 
         throw new PartialTaskUpdateError(
           `Task details were saved, but the column could not be changed. ${errorMessage} The task has been refreshed; review it and try the column change again.`,
+        )
+      }
+
+      if (taskToEdit && isTaskConcurrencyError(error)) {
+        throw new StaleTaskUpdateError(
+          `${errorMessage} The task has been refreshed with the latest changes; review it and try again.`,
         )
       }
 
