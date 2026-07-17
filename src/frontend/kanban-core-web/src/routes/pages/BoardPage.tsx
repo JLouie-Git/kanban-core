@@ -2402,6 +2402,20 @@ export function BoardPage() {
     } catch (error) {
       const errorMessage = toReadableTaskMutationError(error, `Unable to ${taskToEdit ? 'update' : 'create'} task. Please try again.`)
 
+      if (taskToEdit && isMissingTaskError(error)) {
+        try {
+          await reloadColumns()
+          setColumnActionError(errorMessage)
+          setIsColumnRefreshRequired(false)
+        } catch {
+          const didRecover = await reloadWorkspaceSummary()
+          setColumnActionError(didRecover ? `${errorMessage} Refresh columns to see the latest board state.` : '')
+          setIsColumnRefreshRequired(didRecover)
+        }
+
+        throw new MissingTaskUpdateError(errorMessage)
+      }
+
       if (taskToEdit && didUpdateTaskDetails) {
         const recovery = getTaskMutationRecovery(error)
 
@@ -2431,21 +2445,6 @@ export function BoardPage() {
         throw new StaleTaskUpdateError(
           `${errorMessage} The task has been refreshed with the latest changes; review it and try again.`,
         )
-      }
-
-
-      if (taskToEdit && isMissingTaskError(error)) {
-        try {
-          await reloadColumns()
-          setColumnActionError(errorMessage)
-          setIsColumnRefreshRequired(false)
-        } catch {
-          const didRecover = await reloadWorkspaceSummary()
-          setColumnActionError(didRecover ? `${errorMessage} Refresh columns to see the latest board state.` : '')
-          setIsColumnRefreshRequired(didRecover)
-        }
-
-        throw new MissingTaskUpdateError(errorMessage)
       }
 
       const recovery = getTaskMutationRecovery(error)
