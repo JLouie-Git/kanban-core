@@ -3158,7 +3158,7 @@ h1 {
   margin: 0;
 }
 
-.board-column-notification {
+.toast-notification.board-column-notification {
   z-index: 31;
 }
 
