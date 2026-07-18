@@ -768,7 +768,8 @@ function TaskSelectDropdown({
       return
     }
 
-    if (event.key === 'Escape') {
+    if (event.key === 'Escape' && isOpen) {
+      event.stopPropagation()
       closeList()
     }
   }
@@ -805,6 +806,7 @@ function TaskSelectDropdown({
 
     if (event.key === 'Escape') {
       event.preventDefault()
+      event.stopPropagation()
       closeList({ restoreFocus: true })
     }
   }
@@ -1176,6 +1178,13 @@ function TaskFormModal({
                 setIsAssigneeListOpen(true)
               }}
               onFocus={() => setIsAssigneeListOpen(true)}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape' && isAssigneeListOpen) {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  setIsAssigneeListOpen(false)
+                }
+              }}
             />
             {isAssigneeListOpen ? (
               <div id="task-assignee-options" className="task-assignee-options" role="listbox" aria-label="Active project members">
