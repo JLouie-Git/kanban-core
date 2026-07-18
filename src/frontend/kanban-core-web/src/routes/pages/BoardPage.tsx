@@ -909,9 +909,19 @@ function TaskFormModal({
     initialTask?.assigneeUserId ? getTaskAssigneeLabel(initialTask) : '',
   )
   const debouncedAssigneeSearch = useDebouncedValue(assigneeSearch, 250)
-  const selectedColumnId = columns.some(column => column.id === values.columnId)
+  const columnOptions = columns.map(column => ({
+    id: column.id,
+    name: column.name,
+  }))
+  if (initialTask && !columnOptions.some(column => column.id === initialTask.columnId)) {
+    columnOptions.unshift({
+      id: initialTask.columnId,
+      name: 'Current column',
+    })
+  }
+  const selectedColumnId = columnOptions.some(column => column.id === values.columnId)
     ? values.columnId
-    : columns[0]?.id || ''
+    : columnOptions[0]?.id || ''
   const statusOptions = statuses.map(status => ({
     id: status.id,
     name: status.name,
@@ -944,10 +954,6 @@ function TaskFormModal({
     load: loadAssigneeOptions,
   })
   const assigneeOptions = assigneesPage?.items ?? []
-  const columnOptions = columns.map(column => ({
-    id: column.id,
-    name: column.name,
-  }))
   const todayDateInputValue = getTodayDateInputValue()
   const initialDueDateValue = initialTask?.dueDate.slice(0, 10) ?? ''
   const minimumDueDate = initialDueDateValue && initialDueDateValue < todayDateInputValue
