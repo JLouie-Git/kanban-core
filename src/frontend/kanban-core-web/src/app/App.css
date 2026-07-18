@@ -3158,6 +3158,10 @@ h1 {
   margin: 0;
 }
 
+.board-column-notification {
+  z-index: 31;
+}
+
 .board-column-error {
   display: flex;
   flex-wrap: wrap;
