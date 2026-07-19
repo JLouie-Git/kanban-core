@@ -2377,9 +2377,27 @@ export function BoardPage() {
         }
 
         if (values.columnId !== taskToEdit.columnId) {
-          const moveVersion = taskDetailsChanged
-            ? (await getBoardTask(boardId, taskToEdit.id)).version
-            : taskToEdit.version
+          let moveVersion = taskToEdit.version
+
+          if (taskDetailsChanged) {
+            const updatedTask = await getBoardTask(boardId, taskToEdit.id)
+            const updateStillCurrent = updatedTask.title.trim() === nextTitle
+              && (updatedTask.description?.trim() || null) === nextDescription
+              && updatedTask.assigneeUserId === nextAssigneeUserId
+              && updatedTask.statusId === values.statusId
+              && updatedTask.dueDate === dueDate
+              && updatedTask.columnId === taskToEdit.columnId
+              && updatedTask.order === taskToEdit.order
+
+            if (!updateStillCurrent) {
+              throw new StaleTaskUpdateError(
+                'Task was modified by another user after its details were saved. The task has been refreshed with the latest changes; review it and try again.',
+              )
+            }
+
+            moveVersion = updatedTask.version
+          }
+
           await moveBoardTask(boardId, taskToEdit.id, {
             order: taskOrder,
             targetColumnId: values.columnId,
@@ -2427,7 +2445,7 @@ export function BoardPage() {
       setIsColumnRefreshRequired(false)
       setColumnActionMessage(`Task ${taskToEdit ? 'updated' : 'created'}.`)
     } catch (error) {
-      if (error instanceof PartialTaskUpdateError) {
+      if (error instanceof PartialTaskUpdateError || error instanceof StaleTaskUpdateError) {
         throw error
       }
 
