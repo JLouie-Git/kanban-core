@@ -108,7 +108,13 @@ function isTaskConcurrencyError(error: unknown) {
 
   const message = error.message.trim().replace(/\.$/, '').toLowerCase()
   return message === 'task was modified by another user'
-    || message === 'task order was modified by another user'
+    || isTaskOrderConcurrencyError(error)
+}
+
+function isTaskOrderConcurrencyError(error: unknown) {
+  return error instanceof ApiError
+    && error.status === 409
+    && error.message.trim().replace(/\.$/, '').toLowerCase() === 'task order was modified by another user'
 }
 
 function isMissingTaskError(error: unknown) {
@@ -2457,6 +2463,17 @@ export function BoardPage() {
       }
 
       if (taskToEdit && isTaskConcurrencyError(error)) {
+        if (isTaskOrderConcurrencyError(error)) {
+          try {
+            await reloadColumns()
+            setColumnActionError('')
+            setIsColumnRefreshRequired(false)
+          } catch {
+            setColumnActionError('Unable to refresh columns. Please try again.')
+            setIsColumnRefreshRequired(true)
+          }
+        }
+
         throw new StaleTaskUpdateError(
           `${errorMessage} The task has been refreshed with the latest changes; review it and try again.`,
         )
