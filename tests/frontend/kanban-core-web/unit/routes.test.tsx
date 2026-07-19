@@ -3154,6 +3154,47 @@ describe('KanbanCore routing', () => {
     expect(within(editDrawer).getByRole('button', { name: /confirm task changes/i })).toBeEnabled()
   })
 
+  it('/projects/:projectId/boards/:boardId keeps failed post-update refresh recovery inside the task drawer', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({ dueDate: '2099-01-01T09:30:00.000Z' }))
+      .mockResolvedValueOnce(activeProjectMembersResponse())
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Unable to refresh columns.' },
+        { status: 500, statusText: 'Internal Server Error' },
+      ))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({
+        title: 'Updated launch plan',
+        dueDate: '2099-01-01T09:30:00.000Z',
+        version: 4,
+      }))
+      .mockResolvedValueOnce(activeProjectMembersResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    await screen.findByText(/no tasks in this column yet/i)
+    fireEvent.click(await screen.findByRole('button', { name: /open draft launch plan details/i }))
+    const drawer = await screen.findByRole('dialog', { name: /draft launch plan/i })
+    fireEvent.click(within(drawer).getByRole('button', { name: /edit task/i }))
+    const editDrawer = await screen.findByRole('dialog', { name: /edit task/i })
+    fireEvent.change(within(editDrawer).getByLabelText(/task title/i), { target: { value: 'Updated launch plan' } })
+    fireEvent.click(within(editDrawer).getByRole('button', { name: /confirm task changes/i }))
+
+    expect(await within(editDrawer).findByRole('alert')).toHaveTextContent(
+      /task updated\. refresh columns to see the latest board state/i,
+    )
+    expect(within(editDrawer).getByRole('button', { name: /refresh columns/i })).toBeInTheDocument()
+    expect(within(editDrawer).getByRole('button', { name: /confirm task changes/i })).toBeDisabled()
+  })
+
   it('/projects/:projectId/boards/:boardId refreshes the drawer when a combined edit only partially succeeds', async () => {
     const updatedTask = {
       id: 'task-one',

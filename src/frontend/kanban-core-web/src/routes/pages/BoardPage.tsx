@@ -2411,8 +2411,14 @@ export function BoardPage() {
         }
 
         setTaskFormColumnId(null)
-        setColumnActionError(`Task ${taskToEdit ? 'updated' : 'created'}. Refresh columns to see the latest board state.`)
+        const refreshFailureMessage = `Task ${taskToEdit ? 'updated' : 'created'}. Refresh columns to see the latest board state.`
+        setColumnActionError(refreshFailureMessage)
         setIsColumnRefreshRequired(true)
+
+        if (taskToEdit) {
+          throw new PartialTaskUpdateError(refreshFailureMessage)
+        }
+
         return
       }
 
@@ -2421,6 +2427,10 @@ export function BoardPage() {
       setIsColumnRefreshRequired(false)
       setColumnActionMessage(`Task ${taskToEdit ? 'updated' : 'created'}.`)
     } catch (error) {
+      if (error instanceof PartialTaskUpdateError) {
+        throw error
+      }
+
       const errorMessage = toReadableTaskMutationError(error, `Unable to ${taskToEdit ? 'update' : 'create'} task. Please try again.`)
 
       if (taskToEdit && isMissingTaskError(error)) {
