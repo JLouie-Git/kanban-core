@@ -921,7 +921,7 @@ function TaskFormModal({
   }
   const selectedColumnId = columnOptions.some(column => column.id === values.columnId)
     ? values.columnId
-    : columnOptions[0]?.id || ''
+    : initialTask?.columnId || columnOptions[0]?.id || ''
   const statusOptions = statuses.map(status => ({
     id: status.id,
     name: status.name,
