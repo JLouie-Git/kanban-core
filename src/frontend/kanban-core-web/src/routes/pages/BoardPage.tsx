@@ -2501,7 +2501,7 @@ export function BoardPage() {
       }
 
       if (taskToEdit && isTaskConcurrencyError(error)) {
-        if (isTaskOrderConcurrencyError(error)) {
+        if (values.columnId !== taskToEdit.columnId) {
           try {
             await reloadColumns()
             setColumnActionError('')

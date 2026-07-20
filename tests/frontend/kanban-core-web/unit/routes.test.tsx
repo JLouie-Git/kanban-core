@@ -3111,7 +3111,7 @@ describe('KanbanCore routing', () => {
     )
   })
 
-  it('/projects/:projectId/boards/:boardId refreshes columns after a task-order conflict', async () => {
+  it('/projects/:projectId/boards/:boardId refreshes columns after a stale task move conflict', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
       .mockResolvedValueOnce(profileResponse())
@@ -3123,7 +3123,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(boardTaskDetailsResponse({ dueDate: '2099-01-01T09:30:00.000Z' }))
       .mockResolvedValueOnce(activeProjectMembersResponse())
       .mockResolvedValueOnce(jsonResponse(
-        { error: 'Task order was modified by another user.' },
+        { error: 'Task was modified by another user.' },
         { status: 409, statusText: 'Conflict' },
       ))
       .mockResolvedValueOnce(boardColumnsResponse())
@@ -3147,7 +3147,7 @@ describe('KanbanCore routing', () => {
     fireEvent.click(await within(editDrawer).findByRole('option', { name: /^doing$/i }))
     fireEvent.click(within(editDrawer).getByRole('button', { name: /confirm task changes/i }))
 
-    expect(await within(editDrawer).findByRole('alert')).toHaveTextContent(/task order was modified by another user/i)
+    expect(await within(editDrawer).findByRole('alert')).toHaveTextContent(/task was modified by another user/i)
     expect(fetcher.mock.calls.filter(([url]) => (
       String(url).endsWith('/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/columns')
     ))).toHaveLength(2)
