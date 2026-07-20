@@ -2385,7 +2385,8 @@ export function BoardPage() {
               && (updatedTask.description?.trim() || null) === nextDescription
               && updatedTask.assigneeUserId === nextAssigneeUserId
               && updatedTask.statusId === values.statusId
-              && updatedTask.dueDate === dueDate
+              && dueDate !== null
+              && Date.parse(updatedTask.dueDate) === Date.parse(dueDate)
               && updatedTask.columnId === taskToEdit.columnId
               && updatedTask.order === taskToEdit.order
 

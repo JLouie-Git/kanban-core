@@ -2894,7 +2894,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(boardTaskDetailsResponse({
         statusId: 'status-review',
-        dueDate: '2099-01-01T09:30:00.000Z',
+        dueDate: '2099-02-01T09:30:00.000Z',
       }))
       .mockResolvedValueOnce(activeProjectMembersResponse())
       .mockResolvedValueOnce(activeProjectMembersResponse())
@@ -2902,7 +2902,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(boardTaskDetailsResponse({
         statusId: 'status-review',
         title: 'Updated launch plan',
-        dueDate: '2099-01-01T09:30:00.000Z',
+        dueDate: '2099-01-01T00:00:00Z',
         version: 4,
       }))
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
@@ -2918,13 +2918,13 @@ describe('KanbanCore routing', () => {
         assigneeDisplayName: 'Ada Owner',
         assigneeUserName: 'ada-owner',
         order: 1,
-        dueDate: '2099-01-01T09:30:00.000Z',
+        dueDate: '2099-01-01T00:00:00.000Z',
       }]))
       .mockResolvedValueOnce(boardTaskDetailsResponse({
         columnId: 'column-doing',
         statusId: 'status-review',
         title: 'Updated launch plan',
-        dueDate: '2099-01-01T09:30:00.000Z',
+        dueDate: '2099-01-01T00:00:00Z',
         version: 5,
       }))
     vi.stubGlobal('fetch', fetcher)
@@ -2979,7 +2979,7 @@ describe('KanbanCore routing', () => {
         body: JSON.stringify({
           assigneeUserId: 'owner-user',
           description: 'Coordinate the complete launch plan across product and operations.',
-          dueDate: '2099-01-01T09:30:00.000Z',
+          dueDate: '2099-01-01T00:00:00.000Z',
           statusId: 'status-review',
           title: 'Updated launch plan',
           version: 3,
