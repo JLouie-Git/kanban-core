@@ -2390,6 +2390,15 @@ export function BoardPage() {
               && updatedTask.order === taskToEdit.order
 
             if (!updateStillCurrent) {
+              try {
+                await reloadColumns()
+                setColumnActionError('')
+                setIsColumnRefreshRequired(false)
+              } catch {
+                setColumnActionError('Unable to refresh columns. Please try again.')
+                setIsColumnRefreshRequired(true)
+              }
+
               throw new StaleTaskUpdateError(
                 'Task was modified by another user after its details were saved. The task has been refreshed with the latest changes; review it and try again.',
               )

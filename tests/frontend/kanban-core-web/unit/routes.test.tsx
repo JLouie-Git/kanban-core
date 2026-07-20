@@ -3214,6 +3214,9 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(activeProjectMembersResponse())
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
       .mockResolvedValueOnce(boardTaskDetailsResponse(concurrentlyMovedTask))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardTasksResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(boardTaskDetailsResponse(concurrentlyMovedTask))
       .mockResolvedValueOnce(activeProjectMembersResponse())
     vi.stubGlobal('fetch', fetcher)
@@ -3234,6 +3237,9 @@ describe('KanbanCore routing', () => {
       /task was modified by another user after its details were saved/i,
     )
     expect(fetcher.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(false)
+    expect(fetcher.mock.calls.filter(([url]) => (
+      String(url).endsWith('/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/columns')
+    ))).toHaveLength(2)
     expect(within(editDrawer).getByLabelText(/column/i)).toHaveTextContent(/^doing$/i)
   })
 
