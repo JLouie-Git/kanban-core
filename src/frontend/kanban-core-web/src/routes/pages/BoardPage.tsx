@@ -2496,7 +2496,9 @@ export function BoardPage() {
           setTaskFormColumnId(null)
           setColumnActionError(didRecover ? errorMessage : '')
           setIsColumnRefreshRequired(false)
-          return
+          throw new PartialTaskUpdateError(
+            `Task details were saved, but the column could not be changed. ${errorMessage}`,
+          )
         }
 
         try {

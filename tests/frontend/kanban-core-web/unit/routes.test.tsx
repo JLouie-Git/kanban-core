@@ -3395,7 +3395,9 @@ describe('KanbanCore routing', () => {
     fireEvent.click(await within(editDrawer).findByRole('option', { name: /^doing$/i }))
     fireEvent.click(within(editDrawer).getByRole('button', { name: /confirm task changes/i }))
 
-    expect(await within(drawer).findByText(/project is inactive/i)).toBeInTheDocument()
+    expect(await within(drawer).findByText(
+      /task details were saved, but the column could not be changed\. project is inactive/i,
+    )).toHaveAttribute('role', 'alert')
     expect(within(drawer).queryByRole('button', { name: /edit task/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /^add task$/i })).not.toBeInTheDocument()
   })
