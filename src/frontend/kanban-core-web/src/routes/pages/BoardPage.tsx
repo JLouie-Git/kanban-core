@@ -1634,7 +1634,7 @@ function TaskDetailsDrawer({
   isRefreshingColumns: boolean
   onClose: () => void
   onEditStart: () => void
-  onRefreshColumns: () => Promise<void>
+  onRefreshColumns: () => Promise<boolean>
   isSaving: boolean
   onSubmit: (task: BoardTaskDetails, values: TaskFormValues) => Promise<void>
   projectId: string
@@ -1689,6 +1689,13 @@ function TaskDetailsDrawer({
 
       setEditRecoveryError(error.message)
       await reload()
+    }
+  }
+
+  async function handleDrawerRefreshColumns() {
+    const didRefreshColumns = await onRefreshColumns()
+    if (didRefreshColumns) {
+      setEditRecoveryError('')
     }
   }
 
@@ -1760,7 +1767,7 @@ function TaskDetailsDrawer({
               <div className="form-error" role="alert">
                 {editRecoveryError || 'Board columns may be out of date. Refresh columns before editing task details.'}
                 {isColumnRefreshRequired ? (
-                  <button type="button" className="secondary-button" disabled={isRefreshingColumns} onClick={() => void onRefreshColumns()}>
+                  <button type="button" className="secondary-button" disabled={isRefreshingColumns} onClick={() => void handleDrawerRefreshColumns()}>
                     {isRefreshingColumns ? 'Refreshing...' : 'Refresh columns'}
                   </button>
                 ) : null}
@@ -2278,7 +2285,7 @@ export function BoardPage() {
 
   async function handleRefreshColumnsRequest() {
     if (isRefreshingColumns) {
-      return
+      return false
     }
 
     setIsRefreshingColumns(true)
@@ -2287,16 +2294,18 @@ export function BoardPage() {
       await reloadColumns()
       setColumnActionError('')
       setIsColumnRefreshRequired(false)
+      return true
     } catch (refreshError) {
       const recovery = getColumnMutationRecovery(refreshError)
       if (recovery === 'workspace') {
         const didRecover = await recoverFromColumnMutationError(refreshError)
         setColumnActionError(didRecover ? toReadableColumnMutationError(refreshError, 'Unable to refresh board state. Please try again.') : '')
         setIsColumnRefreshRequired(false)
-        return
+        return false
       }
 
       setColumnActionError('Unable to refresh columns. Please try again.')
+      return false
       setIsColumnRefreshRequired(true)
     } finally {
       setIsRefreshingColumns(false)
