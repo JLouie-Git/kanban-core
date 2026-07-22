@@ -3322,7 +3322,9 @@ export function BoardPage() {
           isSaving={isSavingTask}
           onClose={() => setSelectedTaskId(null)}
           onEditStart={() => {
-            setColumnActionError('')
+            if (!isColumnRefreshRequired) {
+              setColumnActionError('')
+            }
             setColumnActionMessage('')
           }}
           onRefreshColumns={handleRefreshColumnsRequest}
