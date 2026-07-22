@@ -3217,6 +3217,10 @@ describe('KanbanCore routing', () => {
     )
     expect(within(editDrawer).getByRole('button', { name: /refresh columns/i })).toBeInTheDocument()
     expect(within(editDrawer).getByRole('button', { name: /confirm task changes/i })).toBeDisabled()
+    fireEvent.click(within(editDrawer).getByRole('button', { name: /cancel task changes/i }))
+    expect(within(editDrawer).getByRole('button', { name: /refresh columns/i })).toBeInTheDocument()
+    fireEvent.click(within(editDrawer).getByRole('button', { name: /close task details/i }))
+    expect(screen.getByRole('button', { name: /refresh columns/i })).toBeInTheDocument()
   })
 
   it('/projects/:projectId/boards/:boardId does not overwrite a concurrent move after saving task details', async () => {
