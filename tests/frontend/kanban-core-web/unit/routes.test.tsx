@@ -2943,6 +2943,9 @@ describe('KanbanCore routing', () => {
     fireEvent.click(within(drawer).getByRole('button', { name: /edit task/i }))
 
     const editDialog = await screen.findByRole('dialog', { name: /edit task/i })
+    expect(editDialog.querySelector('form')).toHaveClass('board-drawer-form', 'task-drawer-form')
+    expect(within(editDialog).getByLabelText(/task title/i).closest('.project-drawer-card')).toHaveClass('board-drawer-edit-card')
+    expect(within(editDialog).getByLabelText(/column/i).closest('.project-drawer-card')).toHaveClass('task-drawer-edit-grid')
     expect(within(editDialog).getByLabelText(/task title/i)).toHaveValue('Draft launch plan')
     expect(within(editDialog).getByLabelText(/description/i)).toHaveValue('Coordinate the complete launch plan across product and operations.')
     expect(screen.queryByText(/no changes detected/i)).not.toBeInTheDocument()

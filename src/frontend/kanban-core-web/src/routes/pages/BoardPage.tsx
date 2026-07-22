@@ -1063,7 +1063,9 @@ function TaskFormModal({
   const form = (
     <form
       id={variant === 'drawer' ? 'task-drawer-edit-form' : undefined}
-      className="login-form project-form task-form"
+      className={variant === 'drawer'
+        ? 'board-drawer-form task-form task-drawer-form'
+        : 'login-form project-form task-form'}
       noValidate
       onSubmit={handleSubmit}
     >
@@ -1073,6 +1075,9 @@ function TaskFormModal({
         </p>
       ) : null}
 
+      <section className={variant === 'drawer'
+        ? 'project-drawer-card project-drawer-description-card board-drawer-edit-card task-form-primary-fields'
+        : 'task-form-primary-fields'}>
       <div className="form-field">
         <label htmlFor="task-title">Task title</label>
         <input
@@ -1103,7 +1108,11 @@ function TaskFormModal({
         />
         {errors.description ? <p id="task-description-error" className="field-error">{errors.description}</p> : null}
       </div>
+      </section>
 
+      <div className={variant === 'drawer'
+        ? 'project-drawer-card task-drawer-edit-grid task-form-details-fields'
+        : 'task-form-details-fields'}>
       <div className="task-form-grid">
         <div className="form-field">
           <label htmlFor="task-column">Column</label>
@@ -1200,6 +1209,7 @@ function TaskFormModal({
             ) : null}
           </div>
         </div>
+      </div>
       </div>
 
       {variant === 'modal' ? (

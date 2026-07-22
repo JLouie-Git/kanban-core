@@ -3189,6 +3189,38 @@ h1 {
   resize: vertical;
 }
 
+.task-form-primary-fields,
+.task-form-details-fields {
+  display: grid;
+  min-width: 0;
+  gap: 16px;
+}
+
+.task-drawer-form .task-form-primary-fields {
+  gap: 12px;
+}
+
+.task-drawer-edit-grid {
+  overflow: visible;
+}
+
+.task-drawer-edit-grid .task-form-grid {
+  gap: 0;
+}
+
+.task-drawer-edit-grid .task-form-grid > .form-field {
+  min-width: 0;
+  padding: 18px;
+}
+
+.task-drawer-edit-grid .task-form-grid:first-child > .form-field {
+  border-bottom: 1px solid var(--border);
+}
+
+.task-drawer-edit-grid .task-form-grid > .form-field:first-child {
+  border-right: 1px solid var(--border);
+}
+
 .task-select-picker {
   position: relative;
   display: grid;
@@ -4970,6 +5002,11 @@ h1 {
 
   .task-form-grid {
     grid-template-columns: 1fr;
+  }
+
+  .task-drawer-edit-grid .task-form-grid > .form-field:first-child {
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
   }
 
   .project-details-link {
