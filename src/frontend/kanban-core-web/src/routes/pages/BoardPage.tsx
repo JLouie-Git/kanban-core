@@ -909,6 +909,7 @@ function TaskFormModal({
     title: initialTask?.title ?? '',
   })
   const [errors, setErrors] = useState<TaskFormErrors>({})
+  const [hasSubmitted, setHasSubmitted] = useState(false)
   const [assigneeSearch, setAssigneeSearch] = useState('')
   const [isAssigneeListOpen, setIsAssigneeListOpen] = useState(false)
   const [selectedAssigneeLabel, setSelectedAssigneeLabel] = useState(
@@ -1040,6 +1041,7 @@ function TaskFormModal({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    setHasSubmitted(true)
 
     const nextErrors = validateForm()
     if (Object.keys(nextErrors).length > 0) {
@@ -1048,19 +1050,6 @@ function TaskFormModal({
     }
 
     setErrors({})
-
-    const hasTaskChanges = !initialTask || (
-      resolvedValues.title.trim() !== initialTask.title.trim()
-      || (resolvedValues.description.trim() || null) !== (initialTask.description?.trim() || null)
-      || (resolvedValues.assigneeUserId.trim() || null) !== initialTask.assigneeUserId
-      || resolvedValues.columnId !== initialTask.columnId
-      || resolvedValues.statusId !== initialTask.statusId
-      || resolvedValues.dueDate !== initialTask.dueDate.slice(0, 10)
-    )
-
-    if (!hasTaskChanges) {
-      return
-    }
 
     try {
       await onSubmit(resolvedValues)
@@ -1078,7 +1067,7 @@ function TaskFormModal({
       noValidate
       onSubmit={handleSubmit}
     >
-      {errors.form ? (
+      {hasSubmitted && errors.form ? (
         <p className="form-error" role="alert">
           {errors.form}
         </p>
@@ -1620,6 +1609,7 @@ function TaskDetailsDrawer({
   isColumnRefreshRequired,
   isRefreshingColumns,
   onClose,
+  onEditStart,
   onRefreshColumns,
   isSaving,
   onSubmit,
@@ -1633,6 +1623,7 @@ function TaskDetailsDrawer({
   isColumnRefreshRequired: boolean
   isRefreshingColumns: boolean
   onClose: () => void
+  onEditStart: () => void
   onRefreshColumns: () => Promise<void>
   isSaving: boolean
   onSubmit: (task: BoardTaskDetails, values: TaskFormValues) => Promise<void>
@@ -1641,6 +1632,7 @@ function TaskDetailsDrawer({
   taskId: string
 }) {
   const [isEditing, setIsEditing] = useState(false)
+  const [editSessionId, setEditSessionId] = useState(0)
   const [editRecoveryError, setEditRecoveryError] = useState('')
   const loadTask = useCallback(() => getBoardTask(boardId, taskId), [boardId, taskId])
   const { data: task, error, isLoading, reload } = useRequestQuery<BoardTaskDetails>({
@@ -1710,6 +1702,7 @@ function TaskDetailsDrawer({
               {isTaskEditing ? (
                 <>
                   <button
+                    key="confirm-task-edit"
                     type="submit"
                     form="task-drawer-edit-form"
                     className="project-side-action board-rail-confirm-action"
@@ -1720,6 +1713,7 @@ function TaskDetailsDrawer({
                     <ConfirmActionIcon />
                   </button>
                   <button
+                    key="cancel-task-edit"
                     type="button"
                     className="project-side-action board-rail-cancel-action"
                     aria-label="Cancel task changes"
@@ -1732,12 +1726,17 @@ function TaskDetailsDrawer({
                 </>
               ) : (
                 <button
+                  key="start-task-edit"
                   type="button"
                   className="project-side-action"
                   aria-label="Edit task"
                   title="Edit task"
-                  onClick={() => {
+                  onClick={(event) => {
+                    event.preventDefault()
+                    event.stopPropagation()
+                    onEditStart()
                     setEditRecoveryError('')
+                    setEditSessionId(currentSessionId => currentSessionId + 1)
                     setIsEditing(true)
                   }}
                 >
@@ -1764,7 +1763,7 @@ function TaskDetailsDrawer({
                   </div>
                 ) : null}
                 <TaskFormModal
-                  key={`${task.id}:${task.version}`}
+                  key={`${task.id}:${task.version}:${editSessionId}`}
                   columns={columns}
                   initialColumnId={task.columnId}
                   initialTask={task}
@@ -2324,6 +2323,8 @@ export function BoardPage() {
   }
 
   function openTaskDetails(taskId: string) {
+    setColumnActionError('')
+    setColumnActionMessage('')
     setSelectedTaskId(taskId)
   }
 
@@ -2364,7 +2365,7 @@ export function BoardPage() {
           || values.statusId !== taskToEdit.statusId
           || nextTitle !== taskToEdit.title.trim()
 
-        if (taskDetailsChanged) {
+        if (taskDetailsChanged || values.columnId === taskToEdit.columnId) {
           await updateBoardTask(boardId, taskToEdit.id, {
             assigneeUserId: nextAssigneeUserId,
             description: nextDescription,
@@ -2373,7 +2374,7 @@ export function BoardPage() {
             title: nextTitle,
             version: taskToEdit.version,
           })
-          didUpdateTaskDetails = true
+          didUpdateTaskDetails = taskDetailsChanged
         }
 
         if (values.columnId !== taskToEdit.columnId) {
@@ -3105,7 +3106,7 @@ export function BoardPage() {
         </p>
       ) : null}
 
-      {columnActionError ? (
+      {columnActionError && !selectedTaskId ? (
         <div className="form-error board-column-error" role="alert">
           {columnActionError}
           {isColumnRefreshRequired ? (
@@ -3308,6 +3309,10 @@ export function BoardPage() {
           isRefreshingColumns={isRefreshingColumns}
           isSaving={isSavingTask}
           onClose={() => setSelectedTaskId(null)}
+          onEditStart={() => {
+            setColumnActionError('')
+            setColumnActionMessage('')
+          }}
           onRefreshColumns={handleRefreshColumnsRequest}
           onSubmit={(task, values) => handleTaskFormSubmit(values, task)}
           projectId={projectId ?? ''}

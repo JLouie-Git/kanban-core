@@ -2898,6 +2898,11 @@ describe('KanbanCore routing', () => {
       }))
       .mockResolvedValueOnce(activeProjectMembersResponse())
       .mockResolvedValueOnce(activeProjectMembersResponse())
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'No changes detected.' },
+        { status: 400, statusText: 'Bad Request' },
+      ))
+      .mockResolvedValueOnce(activeProjectMembersResponse())
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
       .mockResolvedValueOnce(boardTaskDetailsResponse({
         statusId: 'status-review',
@@ -2940,13 +2945,29 @@ describe('KanbanCore routing', () => {
     const editDialog = await screen.findByRole('dialog', { name: /edit task/i })
     expect(within(editDialog).getByLabelText(/task title/i)).toHaveValue('Draft launch plan')
     expect(within(editDialog).getByLabelText(/description/i)).toHaveValue('Coordinate the complete launch plan across product and operations.')
+    expect(screen.queryByText(/no changes detected/i)).not.toBeInTheDocument()
+    expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'PUT')).toHaveLength(0)
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(await screen.findByRole('dialog', { name: /draft launch plan/i })).toBeInTheDocument()
     fireEvent.click(within(drawer).getByRole('button', { name: /edit task/i }))
     const reopenedEditDialog = await screen.findByRole('dialog', { name: /edit task/i })
+    expect(screen.queryByText(/no changes detected/i)).not.toBeInTheDocument()
+    await waitFor(() => {
+      expect(fetcher.mock.calls.filter(([url]) => String(url).includes('/members?'))).toHaveLength(2)
+    })
     fireEvent.click(within(reopenedEditDialog).getByRole('button', { name: /confirm task changes/i }))
+    expect(await within(reopenedEditDialog).findByRole('alert')).toHaveTextContent(/no changes detected/i)
+    expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'PUT')).toHaveLength(1)
+    fireEvent.click(within(reopenedEditDialog).getByRole('button', { name: /cancel task changes/i }))
+    fireEvent.click(within(reopenedEditDialog).getByRole('button', { name: /edit task/i }))
+    expect(screen.queryByText(/no changes detected/i)).not.toBeInTheDocument()
+    await waitFor(() => {
+      expect(fetcher.mock.calls.filter(([url]) => String(url).includes('/members?'))).toHaveLength(3)
+    })
+    fireEvent.change(within(reopenedEditDialog).getByLabelText(/task title/i), { target: { value: 'Temporary title' } })
     expect(within(reopenedEditDialog).queryByText(/no changes detected/i)).not.toBeInTheDocument()
-    expect(fetcher.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false)
+    fireEvent.change(within(reopenedEditDialog).getByLabelText(/task title/i), { target: { value: 'Draft launch plan' } })
+    expect(within(reopenedEditDialog).queryByText(/no changes detected/i)).not.toBeInTheDocument()
     const assigneeSearch = within(reopenedEditDialog).getByRole('combobox', { name: /assignee/i })
     fireEvent.focus(assigneeSearch)
     expect(within(reopenedEditDialog).getByRole('listbox', { name: /active project members/i })).toBeInTheDocument()
