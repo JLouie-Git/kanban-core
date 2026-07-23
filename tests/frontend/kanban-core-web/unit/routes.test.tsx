@@ -3604,6 +3604,18 @@ describe('KanbanCore routing', () => {
   })
 
   it('/projects/:projectId/boards/:boardId refreshes stale task details after an edit conflict', async () => {
+    const concurrentlyMovedTask = {
+      id: 'task-one',
+      boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+      columnId: 'column-doing',
+      statusId: 'status-open',
+      title: 'Launch plan updated elsewhere',
+      assigneeUserId: 'owner-user',
+      assigneeDisplayName: 'Ada Owner',
+      assigneeUserName: 'ada-owner',
+      order: 1,
+      dueDate: '2099-01-01T09:30:00.000Z',
+    }
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
       .mockResolvedValueOnce(profileResponse())
@@ -3618,7 +3630,11 @@ describe('KanbanCore routing', () => {
         { error: 'Task was modified by another user.' },
         { status: 409, statusText: 'Conflict' },
       ))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([concurrentlyMovedTask]))
       .mockResolvedValueOnce(boardTaskDetailsResponse({
+        columnId: 'column-doing',
         title: 'Launch plan updated elsewhere',
         dueDate: '2099-01-01T09:30:00.000Z',
         version: 4,
@@ -3638,6 +3654,14 @@ describe('KanbanCore routing', () => {
 
     expect(await within(editDrawer).findByRole('alert')).toHaveTextContent(/task was modified by another user/i)
     expect(within(editDrawer).getByLabelText(/task title/i)).toHaveValue('Launch plan updated elsewhere')
+    expect(within(editDrawer).getByLabelText(/column/i)).toHaveTextContent(/^doing$/i)
+    const board = screen.getByRole('region', { name: /board columns/i })
+    const todoColumn = within(board).getByRole('heading', { name: /^todo$/i }).closest('section')
+    const doingColumn = within(board).getByRole('heading', { name: /^doing$/i }).closest('section')
+    expect(todoColumn).not.toBeNull()
+    expect(doingColumn).not.toBeNull()
+    expect(within(todoColumn as HTMLElement).queryByText(/launch plan updated elsewhere/i)).not.toBeInTheDocument()
+    expect(within(doingColumn as HTMLElement).getByText(/launch plan updated elsewhere/i)).toBeInTheDocument()
     expect(within(editDrawer).getByRole('button', { name: /confirm task changes/i })).toBeEnabled()
     expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'PUT')).toHaveLength(1)
   })

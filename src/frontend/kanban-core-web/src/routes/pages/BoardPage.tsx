@@ -2564,15 +2564,13 @@ export function BoardPage() {
       }
 
       if (taskToEdit && isTaskConcurrencyError(error)) {
-        if (values.columnId !== taskToEdit.columnId) {
-          try {
-            await reloadColumns()
-            setColumnActionError('')
-            setIsColumnRefreshRequired(false)
-          } catch {
-            setColumnActionError('Unable to refresh columns. Please try again.')
-            setIsColumnRefreshRequired(true)
-          }
+        try {
+          await reloadColumns()
+          setColumnActionError('')
+          setIsColumnRefreshRequired(false)
+        } catch {
+          setColumnActionError('Unable to refresh columns. Please try again.')
+          setIsColumnRefreshRequired(true)
         }
 
         throw new StaleTaskUpdateError(
