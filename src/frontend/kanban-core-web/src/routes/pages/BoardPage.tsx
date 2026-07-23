@@ -1623,6 +1623,7 @@ function TaskDetailsDrawer({
   boardId,
   canEdit,
   columns,
+  columnRefreshError,
   isColumnRefreshRequired,
   isRefreshingColumns,
   onClose,
@@ -1637,6 +1638,7 @@ function TaskDetailsDrawer({
   boardId: string
   canEdit: boolean
   columns: BoardColumnWithTasks[]
+  columnRefreshError: string
   isColumnRefreshRequired: boolean
   isRefreshingColumns: boolean
   onClose: () => void
@@ -1651,6 +1653,7 @@ function TaskDetailsDrawer({
   const [isEditing, setIsEditing] = useState(false)
   const [editSessionId, setEditSessionId] = useState(0)
   const [editRecoveryError, setEditRecoveryError] = useState('')
+  const [didAttemptColumnRefresh, setDidAttemptColumnRefresh] = useState(false)
   const loadTask = useCallback(() => getBoardTask(boardId, taskId), [boardId, taskId])
   const { data: task, error, isLoading, reload } = useRequestQuery<BoardTaskDetails>({
     clearDataOnLoad: true,
@@ -1707,8 +1710,13 @@ function TaskDetailsDrawer({
     const didRefreshColumns = await onRefreshColumns()
     if (didRefreshColumns) {
       setEditRecoveryError('')
+      setDidAttemptColumnRefresh(false)
+    } else {
+      setDidAttemptColumnRefresh(true)
     }
   }
+
+  const drawerRefreshError = didAttemptColumnRefresh ? columnRefreshError : ''
 
   return (
     <div className="project-drawer-backdrop task-details-drawer-backdrop" role="presentation" onMouseDown={(event) => {
@@ -1764,6 +1772,7 @@ function TaskDetailsDrawer({
                     event.stopPropagation()
                     onEditStart()
                     setEditRecoveryError('')
+                    setDidAttemptColumnRefresh(false)
                     setEditSessionId(currentSessionId => currentSessionId + 1)
                     setIsEditing(true)
                   }}
@@ -1774,9 +1783,9 @@ function TaskDetailsDrawer({
             </nav>
           ) : null}
           <div className={`task-details-drawer-content${canEdit ? ' has-action-rail' : ''}`}>
-            {editRecoveryError || isColumnRefreshRequired ? (
+            {drawerRefreshError || editRecoveryError || isColumnRefreshRequired ? (
               <div className="form-error" role="alert">
-                {editRecoveryError || 'Board columns may be out of date. Refresh columns before editing task details.'}
+                {drawerRefreshError || editRecoveryError || 'Board columns may be out of date. Refresh columns before editing task details.'}
                 {isColumnRefreshRequired ? (
                   <button type="button" className="secondary-button" disabled={isRefreshingColumns} onClick={() => void handleDrawerRefreshColumns()}>
                     {isRefreshingColumns ? 'Refreshing...' : 'Refresh columns'}
@@ -3354,6 +3363,7 @@ export function BoardPage() {
           boardId={boardId}
           canEdit={canCreateTasks}
           columns={columns}
+          columnRefreshError={columnActionError}
           isColumnRefreshRequired={isColumnRefreshRequired}
           isRefreshingColumns={isRefreshingColumns}
           isSaving={isSavingTask}
