@@ -2319,7 +2319,9 @@ export function BoardPage() {
       const recovery = getColumnMutationRecovery(refreshError)
       if (recovery === 'workspace') {
         const didRecover = await recoverFromColumnMutationError(refreshError)
-        setColumnActionError(didRecover ? toReadableColumnMutationError(refreshError, 'Unable to refresh board state. Please try again.') : '')
+        setColumnActionError(didRecover
+          ? toReadableColumnMutationError(refreshError, 'Unable to refresh board state. Please try again.')
+          : 'Unable to refresh board state. Please try again.')
         setIsColumnRefreshRequired(false)
         return false
       }

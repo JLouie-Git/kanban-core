@@ -3324,6 +3324,57 @@ describe('KanbanCore routing', () => {
     expect(within(editDrawer).queryByRole('button', { name: /edit task/i })).not.toBeInTheDocument()
   })
 
+  it('/projects/:projectId/boards/:boardId keeps failed workspace recovery visible after a drawer refresh', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({ dueDate: '2099-01-01T09:30:00.000Z' }))
+      .mockResolvedValueOnce(activeProjectMembersResponse())
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Unable to refresh columns.' },
+        { status: 500, statusText: 'Internal Server Error' },
+      ))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({
+        title: 'Updated launch plan',
+        dueDate: '2099-01-01T09:30:00.000Z',
+        version: 4,
+      }))
+      .mockResolvedValueOnce(activeProjectMembersResponse())
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Board is inactive.' },
+        { status: 409, statusText: 'Conflict' },
+      ))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Unable to refresh board state.' },
+        { status: 500, statusText: 'Internal Server Error' },
+      ))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    await screen.findByText(/no tasks in this column yet/i)
+    fireEvent.click(await screen.findByRole('button', { name: /open draft launch plan details/i }))
+    const drawer = await screen.findByRole('dialog', { name: /draft launch plan/i })
+    fireEvent.click(within(drawer).getByRole('button', { name: /edit task/i }))
+    const editDrawer = await screen.findByRole('dialog', { name: /edit task/i })
+    fireEvent.change(within(editDrawer).getByLabelText(/task title/i), { target: { value: 'Updated launch plan' } })
+    fireEvent.click(within(editDrawer).getByRole('button', { name: /confirm task changes/i }))
+
+    expect(await within(editDrawer).findByRole('button', { name: /refresh columns/i })).toBeInTheDocument()
+    fireEvent.click(within(editDrawer).getByRole('button', { name: /refresh columns/i }))
+
+    await waitFor(() => {
+      expect(within(editDrawer).getByRole('alert')).toHaveTextContent(/unable to refresh board state/i)
+    })
+    expect(within(editDrawer).queryByRole('button', { name: /refresh columns/i })).not.toBeInTheDocument()
+  })
+
   it('/projects/:projectId/boards/:boardId surfaces workspace recovery when refresh fails after a drawer save', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
