@@ -521,6 +521,17 @@ function CancelActionIcon() {
   )
 }
 
+function RefreshTaskDetailsIcon() {
+  return (
+    <svg className="project-side-action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <path d="M20 6v5h-5" />
+      <path d="M4 18v-5h5" />
+      <path d="M18.2 10A7 7 0 0 0 6.5 6.8L4 9" />
+      <path d="M5.8 14A7 7 0 0 0 17.5 17.2L20 15" />
+    </svg>
+  )
+}
+
 function ExpandingActionButton({
   children,
   className = '',
@@ -1654,6 +1665,7 @@ function TaskDetailsDrawer({
   const [isEditing, setIsEditing] = useState(false)
   const [editSessionId, setEditSessionId] = useState(0)
   const [editRecoveryError, setEditRecoveryError] = useState('')
+  const [isEditConflict, setIsEditConflict] = useState(false)
   const [didAttemptColumnRefresh, setDidAttemptColumnRefresh] = useState(false)
   const loadTask = useCallback(() => getBoardTask(boardId, taskId), [boardId, taskId])
   const { data: task, error, isLoading, reload } = useRequestQuery<BoardTaskDetails>({
@@ -1683,6 +1695,7 @@ function TaskDetailsDrawer({
     if (!task) return
 
     setEditRecoveryError('')
+    setIsEditConflict(false)
 
     try {
       await onSubmit(task, values)
@@ -1702,7 +1715,9 @@ function TaskDetailsDrawer({
         throw error
       }
 
-      setEditRecoveryError(error.message)
+      const isStaleTaskConflict = error instanceof StaleTaskUpdateError
+      setEditRecoveryError(isStaleTaskConflict ? 'Task was modified by another user.' : error.message)
+      setIsEditConflict(isStaleTaskConflict)
       await reload()
     }
   }
@@ -1710,7 +1725,11 @@ function TaskDetailsDrawer({
   async function handleDrawerRefreshColumns() {
     const didRefreshColumns = await onRefreshColumns()
     if (didRefreshColumns) {
+      if (isEditConflict) {
+        await reload()
+      }
       setEditRecoveryError('')
+      setIsEditConflict(false)
       setDidAttemptColumnRefresh(false)
     } else {
       setDidAttemptColumnRefresh(true)
@@ -1773,6 +1792,7 @@ function TaskDetailsDrawer({
                     event.stopPropagation()
                     onEditStart()
                     setEditRecoveryError('')
+                    setIsEditConflict(false)
                     setDidAttemptColumnRefresh(false)
                     setEditSessionId(currentSessionId => currentSessionId + 1)
                     setIsEditing(true)
@@ -1785,9 +1805,24 @@ function TaskDetailsDrawer({
           ) : null}
           <div className={`task-details-drawer-content${canEdit ? ' has-action-rail' : ''}`}>
             {drawerRefreshError || editRecoveryError || isColumnRefreshRequired ? (
-              <div className="form-error" role="alert">
-                {drawerRefreshError || editRecoveryError || 'Board columns may be out of date. Refresh columns before editing task details.'}
-                {isColumnRefreshRequired ? (
+              <div className={`form-error${isEditConflict ? ' board-action-error' : ''}`} role="alert">
+                {isEditConflict ? (
+                  <p>{drawerRefreshError || editRecoveryError}</p>
+                ) : (
+                  drawerRefreshError || editRecoveryError || 'Board columns may be out of date. Refresh columns before editing task details.'
+                )}
+                {isEditConflict ? (
+                  <button
+                    type="button"
+                    className="board-details-refresh-button"
+                    aria-label={isRefreshingColumns ? 'Refreshing task details' : 'Refresh task details'}
+                    title={isRefreshingColumns ? 'Refreshing task details' : 'Refresh task details'}
+                    disabled={isRefreshingColumns}
+                    onClick={() => void handleDrawerRefreshColumns()}
+                  >
+                    <RefreshTaskDetailsIcon />
+                  </button>
+                ) : isColumnRefreshRequired ? (
                   <button type="button" className="secondary-button" disabled={isRefreshingColumns} onClick={() => void handleDrawerRefreshColumns()}>
                     {isRefreshingColumns ? 'Refreshing...' : 'Refresh columns'}
                   </button>

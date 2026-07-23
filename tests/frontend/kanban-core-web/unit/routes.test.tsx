@@ -3468,9 +3468,7 @@ describe('KanbanCore routing', () => {
     fireEvent.click(await within(editDrawer).findByRole('option', { name: /^doing$/i }))
     fireEvent.click(within(editDrawer).getByRole('button', { name: /confirm task changes/i }))
 
-    expect(await within(editDrawer).findByRole('alert')).toHaveTextContent(
-      /task was modified by another user after its details were saved/i,
-    )
+    expect(await within(editDrawer).findByRole('alert')).toHaveTextContent(/^task was modified by another user\./i)
     expect(fetcher.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(false)
     expect(fetcher.mock.calls.filter(([url]) => (
       String(url).endsWith('/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/columns')
@@ -3640,6 +3638,16 @@ describe('KanbanCore routing', () => {
         version: 4,
       }))
       .mockResolvedValueOnce(activeProjectMembersResponse())
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([concurrentlyMovedTask]))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({
+        columnId: 'column-doing',
+        title: 'Launch plan updated elsewhere',
+        dueDate: '2099-01-01T09:30:00.000Z',
+        version: 4,
+      }))
+      .mockResolvedValueOnce(activeProjectMembersResponse())
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
@@ -3652,7 +3660,10 @@ describe('KanbanCore routing', () => {
     fireEvent.change(within(editDrawer).getByLabelText(/task title/i), { target: { value: 'My stale update' } })
     fireEvent.click(within(editDrawer).getByRole('button', { name: /confirm task changes/i }))
 
-    expect(await within(editDrawer).findByRole('alert')).toHaveTextContent(/task was modified by another user/i)
+    const conflictAlert = await within(editDrawer).findByRole('alert')
+    expect(conflictAlert).toHaveTextContent(/^task was modified by another user\./i)
+    expect(conflictAlert).toHaveClass('board-action-error')
+    expect(within(conflictAlert).getByRole('button', { name: /refresh task details/i })).toBeInTheDocument()
     expect(within(editDrawer).getByLabelText(/task title/i)).toHaveValue('Launch plan updated elsewhere')
     expect(within(editDrawer).getByLabelText(/column/i)).toHaveTextContent(/^doing$/i)
     const board = screen.getByRole('region', { name: /board columns/i })
@@ -3664,6 +3675,10 @@ describe('KanbanCore routing', () => {
     expect(within(doingColumn as HTMLElement).getByText(/launch plan updated elsewhere/i)).toBeInTheDocument()
     expect(within(editDrawer).getByRole('button', { name: /confirm task changes/i })).toBeEnabled()
     expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'PUT')).toHaveLength(1)
+    fireEvent.click(within(conflictAlert).getByRole('button', { name: /refresh task details/i }))
+    await waitFor(() => {
+      expect(within(editDrawer).queryByRole('alert')).not.toBeInTheDocument()
+    })
   })
 
   it('/projects/:projectId/boards/:boardId closes a stale drawer when the task was deleted elsewhere', async () => {
