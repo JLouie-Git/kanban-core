@@ -2316,8 +2316,8 @@ export function BoardPage() {
       }
 
       setColumnActionError('Unable to refresh columns. Please try again.')
-      return false
       setIsColumnRefreshRequired(true)
+      return false
     } finally {
       setIsRefreshingColumns(false)
     }
@@ -2466,8 +2466,14 @@ export function BoardPage() {
         if (recovery === 'workspace') {
           const didRecover = await recoverFromTaskMutationError(refreshError)
           setTaskFormColumnId(null)
-          setColumnActionError(didRecover ? toReadableTaskMutationError(refreshError, 'Unable to refresh board state. Please try again.') : '')
+          const refreshErrorMessage = toReadableTaskMutationError(refreshError, 'Unable to refresh board state. Please try again.')
+          setColumnActionError(didRecover ? refreshErrorMessage : '')
           setIsColumnRefreshRequired(false)
+
+          if (taskToEdit) {
+            throw new TaskWorkspaceRecoveryError(`Task updated, but the board state could not be refreshed. ${refreshErrorMessage}`)
+          }
+
           return
         }
 
@@ -2488,7 +2494,11 @@ export function BoardPage() {
       setIsColumnRefreshRequired(false)
       setColumnActionMessage(`Task ${taskToEdit ? 'updated' : 'created'}.`)
     } catch (error) {
-      if (error instanceof PartialTaskUpdateError || error instanceof StaleTaskUpdateError) {
+      if (
+        error instanceof PartialTaskUpdateError
+        || error instanceof StaleTaskUpdateError
+        || error instanceof TaskWorkspaceRecoveryError
+      ) {
         throw error
       }
 
