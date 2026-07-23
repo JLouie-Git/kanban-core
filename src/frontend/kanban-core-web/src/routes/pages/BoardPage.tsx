@@ -101,6 +101,13 @@ class MissingTaskUpdateError extends Error {
   }
 }
 
+class TaskWorkspaceRecoveryError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'TaskWorkspaceRecoveryError'
+  }
+}
+
 function isTaskConcurrencyError(error: unknown) {
   if (!(error instanceof ApiError) || error.status !== 409) {
     return false
@@ -1683,7 +1690,11 @@ function TaskDetailsDrawer({
         return
       }
 
-      if (!(error instanceof PartialTaskUpdateError) && !(error instanceof StaleTaskUpdateError)) {
+      if (
+        !(error instanceof PartialTaskUpdateError)
+        && !(error instanceof StaleTaskUpdateError)
+        && !(error instanceof TaskWorkspaceRecoveryError)
+      ) {
         throw error
       }
 
@@ -2548,6 +2559,11 @@ export function BoardPage() {
         setTaskFormColumnId(null)
         setColumnActionError(didRecover ? errorMessage : '')
         setIsColumnRefreshRequired(false)
+
+        if (taskToEdit) {
+          throw new TaskWorkspaceRecoveryError(errorMessage)
+        }
+
         return
       }
 
