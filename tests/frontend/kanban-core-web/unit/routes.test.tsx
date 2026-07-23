@@ -2910,6 +2910,7 @@ describe('KanbanCore routing', () => {
         dueDate: '2099-01-01T00:00:00Z',
         version: 4,
       }))
+      .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
       .mockResolvedValueOnce(boardColumnsResponse())
       .mockResolvedValueOnce(boardTasksResponse([]))
@@ -3079,7 +3080,17 @@ describe('KanbanCore routing', () => {
     )
   })
 
-  it('/projects/:projectId/boards/:boardId moves a task when column is the only edited field', async () => {
+  it('/projects/:projectId/boards/:boardId refreshes the target column order before moving a task', async () => {
+    const concurrentlyAddedTask = {
+      id: 'task-two',
+      boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+      columnId: 'column-doing',
+      statusId: 'status-open',
+      title: 'Newer target task',
+      assigneeUserId: null,
+      order: 1,
+      dueDate: '2099-01-02T09:30:00.000Z',
+    }
     const movedTask = {
       id: 'task-one',
       boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
@@ -3102,10 +3113,11 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(boardTaskDetailsResponse({ dueDate: '2099-01-01T09:30:00.000Z' }))
       .mockResolvedValueOnce(activeProjectMembersResponse())
+      .mockResolvedValueOnce(boardTasksResponse([concurrentlyAddedTask]))
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
       .mockResolvedValueOnce(boardColumnsResponse())
       .mockResolvedValueOnce(boardTasksResponse([]))
-      .mockResolvedValueOnce(boardTasksResponse([movedTask]))
+      .mockResolvedValueOnce(boardTasksResponse([concurrentlyAddedTask, { ...movedTask, order: 2 }]))
       .mockResolvedValueOnce(boardTaskDetailsResponse({
         columnId: 'column-doing',
         dueDate: '2099-01-01T09:30:00.000Z',
@@ -3130,7 +3142,7 @@ describe('KanbanCore routing', () => {
       'https://localhost:7195/api/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/tasks/task-one/position',
       expect.objectContaining({
         method: 'PATCH',
-        body: JSON.stringify({ order: 1, targetColumnId: 'column-doing', version: 3 }),
+        body: JSON.stringify({ order: 2, targetColumnId: 'column-doing', version: 3 }),
       }),
     )
   })
@@ -3146,6 +3158,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(boardTaskDetailsResponse({ dueDate: '2099-01-01T09:30:00.000Z' }))
       .mockResolvedValueOnce(activeProjectMembersResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(jsonResponse(
         { error: 'Task was modified by another user.' },
         { status: 409, statusText: 'Conflict' },
@@ -3494,6 +3507,7 @@ describe('KanbanCore routing', () => {
         dueDate: '2099-01-01T09:30:00.000Z',
         version: 4,
       }))
+      .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(jsonResponse(
         { error: 'Task order was modified by another user.' },
         { status: 409, statusText: 'Conflict' },
@@ -3555,6 +3569,7 @@ describe('KanbanCore routing', () => {
         dueDate: '2099-01-01T09:30:00.000Z',
         version: 4,
       }))
+      .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(jsonResponse(
         { error: 'Project is inactive.' },
         { status: 409, statusText: 'Conflict' },

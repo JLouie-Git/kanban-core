@@ -11,6 +11,7 @@ import {
   getBoardStatuses,
   getBoardWorkspace,
   getBoardWorkspaceSummary,
+  getBoardTasks,
   moveBoardTask,
   reorderBoardColumn,
   updateBoardTask,
@@ -2386,7 +2387,7 @@ export function BoardPage() {
     }
 
     const selectedColumn = columns.find(column => column.id === values.columnId)
-    const taskOrder = (selectedColumn?.tasks.length ?? 0) + 1
+    let taskOrder = (selectedColumn?.tasks.length ?? 0) + 1
 
     setIsSavingTask(true)
     setColumnActionError('')
@@ -2451,6 +2452,12 @@ export function BoardPage() {
 
             moveVersion = updatedTask.version
           }
+
+          const targetColumnTasks = await getBoardTasks(boardId, values.columnId)
+          taskOrder = targetColumnTasks.reduce(
+            (highestOrder, task) => Math.max(highestOrder, task.order),
+            0,
+          ) + 1
 
           await moveBoardTask(boardId, taskToEdit.id, {
             order: taskOrder,
