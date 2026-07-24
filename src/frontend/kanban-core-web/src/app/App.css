@@ -2606,7 +2606,7 @@ h1 {
 
 .board-drawer-action-rail {
   position: absolute;
-  top: 32px;
+  top: 0;
   left: calc(-1 * (var(--board-drawer-action-rail-size) - 1px));
   z-index: 1;
   display: flex;
@@ -3158,6 +3158,10 @@ h1 {
   margin: 0;
 }
 
+.toast-notification.board-column-notification {
+  z-index: 31;
+}
+
 .board-column-error {
   display: flex;
   flex-wrap: wrap;
@@ -3183,6 +3187,38 @@ h1 {
 .task-form textarea {
   min-height: 120px;
   resize: vertical;
+}
+
+.task-form-primary-fields,
+.task-form-details-fields {
+  display: grid;
+  min-width: 0;
+  gap: 16px;
+}
+
+.task-drawer-form .task-form-primary-fields {
+  gap: 12px;
+}
+
+.task-drawer-edit-grid {
+  overflow: visible;
+}
+
+.task-drawer-edit-grid .task-form-grid {
+  gap: 0;
+}
+
+.task-drawer-edit-grid .task-form-grid > .form-field {
+  min-width: 0;
+  padding: 18px;
+}
+
+.task-drawer-edit-grid .task-form-grid:first-child > .form-field {
+  border-bottom: 1px solid var(--border);
+}
+
+.task-drawer-edit-grid .task-form-grid > .form-field:first-child {
+  border-right: 1px solid var(--border);
 }
 
 .task-select-picker {
@@ -3720,7 +3756,7 @@ h1 {
 }
 
 .task-details-drawer {
-  width: min(46vw, 660px);
+  width: min(50vw, 720px);
 }
 
 .task-details-drawer-header {
@@ -4966,6 +5002,11 @@ h1 {
 
   .task-form-grid {
     grid-template-columns: 1fr;
+  }
+
+  .task-drawer-edit-grid .task-form-grid > .form-field:first-child {
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
   }
 
   .project-details-link {

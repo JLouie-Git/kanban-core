@@ -2894,24 +2894,45 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(boardTaskDetailsResponse({
         statusId: 'status-review',
-        dueDate: '2099-01-01T09:30:00.000Z',
+        dueDate: '2099-02-01T09:30:00.000Z',
       }))
       .mockResolvedValueOnce(activeProjectMembersResponse())
+      .mockResolvedValueOnce(activeProjectMembersResponse())
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'No changes detected.' },
+        { status: 400, statusText: 'Bad Request' },
+      ))
+      .mockResolvedValueOnce(activeProjectMembersResponse())
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({
+        statusId: 'status-review',
+        title: 'Updated launch plan',
+        dueDate: '2099-01-01T00:00:00Z',
+        version: 4,
+      }))
+      .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
       .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(boardTasksResponse([{
         id: 'task-one',
         boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
-        columnId: 'column-todo',
+        columnId: 'column-doing',
         statusId: 'status-review',
         title: 'Updated launch plan',
         assigneeUserId: 'owner-user',
         assigneeDisplayName: 'Ada Owner',
         assigneeUserName: 'ada-owner',
         order: 1,
-        dueDate: '2099-01-01T09:30:00.000Z',
+        dueDate: '2099-01-01T00:00:00.000Z',
       }]))
-      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({
+        columnId: 'column-doing',
+        statusId: 'status-review',
+        title: 'Updated launch plan',
+        dueDate: '2099-01-01T00:00:00Z',
+        version: 5,
+      }))
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
@@ -2923,17 +2944,57 @@ describe('KanbanCore routing', () => {
     fireEvent.click(within(drawer).getByRole('button', { name: /edit task/i }))
 
     const editDialog = await screen.findByRole('dialog', { name: /edit task/i })
+    expect(editDialog.querySelector('form')).toHaveClass('board-drawer-form', 'task-drawer-form')
+    expect(within(editDialog).getByLabelText(/task title/i).closest('.project-drawer-card')).toHaveClass('board-drawer-edit-card')
+    expect(within(editDialog).getByLabelText(/column/i).closest('.project-drawer-card')).toHaveClass('task-drawer-edit-grid')
     expect(within(editDialog).getByLabelText(/task title/i)).toHaveValue('Draft launch plan')
     expect(within(editDialog).getByLabelText(/description/i)).toHaveValue('Coordinate the complete launch plan across product and operations.')
-    expect(within(editDialog).getByLabelText(/column/i)).toBeDisabled()
-    expect(within(editDialog).getByLabelText(/status/i)).toHaveTextContent(/current status/i)
-    fireEvent.change(within(editDialog).getByLabelText(/due date/i), { target: { value: '2026-06-01' } })
-    fireEvent.click(within(editDialog).getByRole('button', { name: /save changes/i }))
-    expect(within(editDialog).getByText(/due date cannot be earlier than today/i)).toBeInTheDocument()
+    expect(screen.queryByText(/no changes detected/i)).not.toBeInTheDocument()
+    expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'PUT')).toHaveLength(0)
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(await screen.findByRole('dialog', { name: /draft launch plan/i })).toBeInTheDocument()
+    fireEvent.click(within(drawer).getByRole('button', { name: /edit task/i }))
+    const reopenedEditDialog = await screen.findByRole('dialog', { name: /edit task/i })
+    expect(screen.queryByText(/no changes detected/i)).not.toBeInTheDocument()
+    await waitFor(() => {
+      expect(fetcher.mock.calls.filter(([url]) => String(url).includes('/members?'))).toHaveLength(2)
+    })
+    fireEvent.click(within(reopenedEditDialog).getByRole('button', { name: /confirm task changes/i }))
+    expect(await within(reopenedEditDialog).findByRole('alert')).toHaveTextContent(/no changes detected/i)
+    expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'PUT')).toHaveLength(1)
+    fireEvent.click(within(reopenedEditDialog).getByRole('button', { name: /cancel task changes/i }))
+    fireEvent.click(within(reopenedEditDialog).getByRole('button', { name: /edit task/i }))
+    expect(screen.queryByText(/no changes detected/i)).not.toBeInTheDocument()
+    await waitFor(() => {
+      expect(fetcher.mock.calls.filter(([url]) => String(url).includes('/members?'))).toHaveLength(3)
+    })
+    fireEvent.change(within(reopenedEditDialog).getByLabelText(/task title/i), { target: { value: 'Temporary title' } })
+    expect(within(reopenedEditDialog).queryByText(/no changes detected/i)).not.toBeInTheDocument()
+    fireEvent.change(within(reopenedEditDialog).getByLabelText(/task title/i), { target: { value: 'Draft launch plan' } })
+    expect(within(reopenedEditDialog).queryByText(/no changes detected/i)).not.toBeInTheDocument()
+    const assigneeSearch = within(reopenedEditDialog).getByRole('combobox', { name: /assignee/i })
+    fireEvent.focus(assigneeSearch)
+    expect(within(reopenedEditDialog).getByRole('listbox', { name: /active project members/i })).toBeInTheDocument()
+    fireEvent.keyDown(assigneeSearch, { key: 'Escape' })
+    expect(screen.getByRole('dialog', { name: /edit task/i })).toBeInTheDocument()
+    expect(within(reopenedEditDialog).queryByRole('listbox', { name: /active project members/i })).not.toBeInTheDocument()
+    const columnDropdown = within(reopenedEditDialog).getByLabelText(/column/i)
+    expect(columnDropdown).toBeEnabled()
+    fireEvent.click(columnDropdown)
+    const doingOption = await within(reopenedEditDialog).findByRole('option', { name: /^doing$/i })
+    fireEvent.keyDown(doingOption, { key: 'Escape' })
+    expect(screen.getByRole('dialog', { name: /edit task/i })).toBeInTheDocument()
+    expect(within(reopenedEditDialog).queryByRole('option', { name: /^doing$/i })).not.toBeInTheDocument()
+    fireEvent.click(columnDropdown)
+    fireEvent.click(await within(reopenedEditDialog).findByRole('option', { name: /^doing$/i }))
+    expect(within(reopenedEditDialog).getByLabelText(/status/i)).toHaveTextContent(/current status/i)
+    fireEvent.change(within(reopenedEditDialog).getByLabelText(/due date/i), { target: { value: '2026-06-01' } })
+    fireEvent.click(within(reopenedEditDialog).getByRole('button', { name: /confirm task changes/i }))
+    expect(within(reopenedEditDialog).getByText(/due date cannot be earlier than today/i)).toBeInTheDocument()
 
-    fireEvent.change(within(editDialog).getByLabelText(/task title/i), { target: { value: 'Updated launch plan' } })
-    fireEvent.change(within(editDialog).getByLabelText(/due date/i), { target: { value: '2099-01-01' } })
-    fireEvent.click(within(editDialog).getByRole('button', { name: /save changes/i }))
+    fireEvent.change(within(reopenedEditDialog).getByLabelText(/task title/i), { target: { value: 'Updated launch plan' } })
+    fireEvent.change(within(reopenedEditDialog).getByLabelText(/due date/i), { target: { value: '2099-01-01' } })
+    fireEvent.click(within(reopenedEditDialog).getByRole('button', { name: /confirm task changes/i }))
 
     expect(await screen.findByText(/^task updated\.$/i)).toBeInTheDocument()
     expect(fetcher).toHaveBeenCalledWith(
@@ -2943,13 +3004,755 @@ describe('KanbanCore routing', () => {
         body: JSON.stringify({
           assigneeUserId: 'owner-user',
           description: 'Coordinate the complete launch plan across product and operations.',
-          dueDate: '2099-01-01T09:30:00.000Z',
+          dueDate: '2099-01-01T00:00:00.000Z',
           statusId: 'status-review',
           title: 'Updated launch plan',
           version: 3,
         }),
       }),
     )
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/api/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/tasks/task-one/position',
+      expect.objectContaining({
+        method: 'PATCH',
+        body: JSON.stringify({
+          order: 1,
+          targetColumnId: 'column-doing',
+          version: 4,
+        }),
+      }),
+    )
+  })
+
+  it('/projects/:projectId/boards/:boardId preserves a task column that is missing from the local column list', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({
+        columnId: 'column-created-elsewhere',
+        dueDate: '2099-01-01T09:30:00.000Z',
+      }))
+      .mockResolvedValueOnce(activeProjectMembersResponse())
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardTasksResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({
+        columnId: 'column-created-elsewhere',
+        title: 'Updated launch plan',
+        dueDate: '2099-01-01T09:30:00.000Z',
+        version: 4,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    await screen.findByText(/no tasks in this column yet/i)
+    fireEvent.click(await screen.findByRole('button', { name: /open draft launch plan details/i }))
+    const drawer = await screen.findByRole('dialog', { name: /draft launch plan/i })
+    fireEvent.click(within(drawer).getByRole('button', { name: /edit task/i }))
+    const editDrawer = await screen.findByRole('dialog', { name: /edit task/i })
+
+    expect(within(editDrawer).getByLabelText(/column/i)).toHaveTextContent(/current column/i)
+    fireEvent.change(within(editDrawer).getByLabelText(/task title/i), { target: { value: 'Updated launch plan' } })
+    fireEvent.click(within(editDrawer).getByRole('button', { name: /confirm task changes/i }))
+
+    expect(await screen.findByText(/^task updated\.$/i)).toBeInTheDocument()
+    expect(fetcher.mock.calls.some(([url, init]) => String(url).endsWith('/position') && init?.method === 'PATCH')).toBe(false)
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/api/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/tasks/task-one',
+      expect.objectContaining({
+        method: 'PUT',
+        body: JSON.stringify({
+          assigneeUserId: 'owner-user',
+          description: 'Coordinate the complete launch plan across product and operations.',
+          dueDate: '2099-01-01T09:30:00.000Z',
+          statusId: 'status-open',
+          title: 'Updated launch plan',
+          version: 3,
+        }),
+      }),
+    )
+  })
+
+  it('/projects/:projectId/boards/:boardId refreshes the target column order before moving a task', async () => {
+    const concurrentlyAddedTask = {
+      id: 'task-two',
+      boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+      columnId: 'column-doing',
+      statusId: 'status-open',
+      title: 'Newer target task',
+      assigneeUserId: null,
+      order: 1,
+      dueDate: '2099-01-02T09:30:00.000Z',
+    }
+    const movedTask = {
+      id: 'task-one',
+      boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+      columnId: 'column-doing',
+      statusId: 'status-open',
+      title: 'Draft launch plan',
+      assigneeUserId: 'owner-user',
+      assigneeDisplayName: 'Ada Owner',
+      assigneeUserName: 'ada-owner',
+      order: 1,
+      dueDate: '2099-01-01T09:30:00.000Z',
+    }
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({ dueDate: '2099-01-01T09:30:00.000Z' }))
+      .mockResolvedValueOnce(activeProjectMembersResponse())
+      .mockResolvedValueOnce(boardTasksResponse([concurrentlyAddedTask]))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([concurrentlyAddedTask, { ...movedTask, order: 2 }]))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({
+        columnId: 'column-doing',
+        dueDate: '2099-01-01T09:30:00.000Z',
+        version: 4,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    await screen.findByText(/no tasks in this column yet/i)
+    fireEvent.click(await screen.findByRole('button', { name: /open draft launch plan details/i }))
+    const drawer = await screen.findByRole('dialog', { name: /draft launch plan/i })
+    fireEvent.click(within(drawer).getByRole('button', { name: /edit task/i }))
+    const editDrawer = await screen.findByRole('dialog', { name: /edit task/i })
+    fireEvent.click(within(editDrawer).getByLabelText(/column/i))
+    fireEvent.click(await within(editDrawer).findByRole('option', { name: /^doing$/i }))
+    fireEvent.click(within(editDrawer).getByRole('button', { name: /confirm task changes/i }))
+
+    expect(await screen.findByText(/^task updated\.$/i)).toBeInTheDocument()
+    expect(fetcher.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false)
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/api/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/tasks/task-one/position',
+      expect.objectContaining({
+        method: 'PATCH',
+        body: JSON.stringify({ order: 2, targetColumnId: 'column-doing', version: 3 }),
+      }),
+    )
+  })
+
+  it('/projects/:projectId/boards/:boardId refreshes columns after a stale task move conflict', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({ dueDate: '2099-01-01T09:30:00.000Z' }))
+      .mockResolvedValueOnce(activeProjectMembersResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Task was modified by another user.' },
+        { status: 409, statusText: 'Conflict' },
+      ))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardTasksResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({
+        dueDate: '2099-01-01T09:30:00.000Z',
+        version: 4,
+      }))
+      .mockResolvedValueOnce(activeProjectMembersResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    await screen.findByText(/no tasks in this column yet/i)
+    fireEvent.click(await screen.findByRole('button', { name: /open draft launch plan details/i }))
+    const drawer = await screen.findByRole('dialog', { name: /draft launch plan/i })
+    fireEvent.click(within(drawer).getByRole('button', { name: /edit task/i }))
+    const editDrawer = await screen.findByRole('dialog', { name: /edit task/i })
+    fireEvent.click(within(editDrawer).getByLabelText(/column/i))
+    fireEvent.click(await within(editDrawer).findByRole('option', { name: /^doing$/i }))
+    fireEvent.click(within(editDrawer).getByRole('button', { name: /confirm task changes/i }))
+
+    expect(await within(editDrawer).findByRole('alert')).toHaveTextContent(/task was modified by another user/i)
+    expect(fetcher.mock.calls.filter(([url]) => (
+      String(url).endsWith('/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/columns')
+    ))).toHaveLength(2)
+    expect(within(editDrawer).getByRole('button', { name: /confirm task changes/i })).toBeEnabled()
+  })
+
+  it('/projects/:projectId/boards/:boardId keeps failed post-update refresh recovery inside the task drawer', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({ dueDate: '2099-01-01T09:30:00.000Z' }))
+      .mockResolvedValueOnce(activeProjectMembersResponse())
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Unable to refresh columns.' },
+        { status: 500, statusText: 'Internal Server Error' },
+      ))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({
+        title: 'Updated launch plan',
+        dueDate: '2099-01-01T09:30:00.000Z',
+        version: 4,
+      }))
+      .mockResolvedValueOnce(activeProjectMembersResponse())
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Unable to refresh columns.' },
+        { status: 500, statusText: 'Internal Server Error' },
+      ))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    await screen.findByText(/no tasks in this column yet/i)
+    fireEvent.click(await screen.findByRole('button', { name: /open draft launch plan details/i }))
+    const drawer = await screen.findByRole('dialog', { name: /draft launch plan/i })
+    fireEvent.click(within(drawer).getByRole('button', { name: /edit task/i }))
+    const editDrawer = await screen.findByRole('dialog', { name: /edit task/i })
+    fireEvent.change(within(editDrawer).getByLabelText(/task title/i), { target: { value: 'Updated launch plan' } })
+    fireEvent.click(within(editDrawer).getByRole('button', { name: /confirm task changes/i }))
+
+    expect(await within(editDrawer).findByRole('alert')).toHaveTextContent(
+      /task updated\. refresh columns to see the latest board state/i,
+    )
+    expect(within(editDrawer).getByRole('button', { name: /refresh columns/i })).toBeInTheDocument()
+    expect(within(editDrawer).getByRole('button', { name: /confirm task changes/i })).toBeDisabled()
+    fireEvent.click(within(editDrawer).getByRole('button', { name: /refresh columns/i }))
+    await waitFor(() => {
+      expect(fetcher.mock.calls.filter(([url]) => (
+        String(url).endsWith('/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/columns')
+      ))).toHaveLength(3)
+      expect(within(editDrawer).getByRole('button', { name: /refresh columns/i })).toBeEnabled()
+    })
+    expect(within(editDrawer).getByRole('button', { name: /refresh columns/i })).toBeInTheDocument()
+    expect(within(editDrawer).getByRole('button', { name: /confirm task changes/i })).toBeDisabled()
+    fireEvent.click(within(editDrawer).getByRole('button', { name: /cancel task changes/i }))
+    expect(within(editDrawer).getByRole('button', { name: /refresh columns/i })).toBeInTheDocument()
+    fireEvent.click(within(editDrawer).getByRole('button', { name: /edit task/i }))
+    expect(within(editDrawer).getByRole('button', { name: /refresh columns/i })).toBeInTheDocument()
+    fireEvent.click(within(editDrawer).getByRole('button', { name: /cancel task changes/i }))
+    fireEvent.click(within(editDrawer).getByRole('button', { name: /close task details/i }))
+    expect(screen.getByRole('button', { name: /refresh columns/i })).toBeInTheDocument()
+  })
+
+  it('/projects/:projectId/boards/:boardId surfaces an inactive-board save failure inside the task drawer', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({ dueDate: '2099-01-01T09:30:00.000Z' }))
+      .mockResolvedValueOnce(activeProjectMembersResponse())
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Board is inactive.' },
+        { status: 409, statusText: 'Conflict' },
+      ))
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActive: false, isActiveMember: true }))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({ dueDate: '2099-01-01T09:30:00.000Z' }))
+      .mockResolvedValueOnce(activeProjectMembersResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    await screen.findByText(/no tasks in this column yet/i)
+    fireEvent.click(await screen.findByRole('button', { name: /open draft launch plan details/i }))
+    const drawer = await screen.findByRole('dialog', { name: /draft launch plan/i })
+    fireEvent.click(within(drawer).getByRole('button', { name: /edit task/i }))
+    const editDrawer = await screen.findByRole('dialog', { name: /edit task/i })
+    fireEvent.change(within(editDrawer).getByLabelText(/task title/i), { target: { value: 'Unsaved launch plan' } })
+    fireEvent.click(within(editDrawer).getByRole('button', { name: /confirm task changes/i }))
+
+    expect(await within(editDrawer).findByRole('alert')).toHaveTextContent(/board is inactive/i)
+    expect(within(editDrawer).queryByRole('button', { name: /edit task/i })).not.toBeInTheDocument()
+    expect(within(editDrawer).getByText(/^draft launch plan$/i)).toBeInTheDocument()
+    expect(within(editDrawer).queryByDisplayValue(/unsaved launch plan/i)).not.toBeInTheDocument()
+  })
+
+  it('/projects/:projectId/boards/:boardId keeps workspace recovery errors visible after a drawer refresh', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({ dueDate: '2099-01-01T09:30:00.000Z' }))
+      .mockResolvedValueOnce(activeProjectMembersResponse())
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Unable to refresh columns.' },
+        { status: 500, statusText: 'Internal Server Error' },
+      ))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({
+        title: 'Updated launch plan',
+        dueDate: '2099-01-01T09:30:00.000Z',
+        version: 4,
+      }))
+      .mockResolvedValueOnce(activeProjectMembersResponse())
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Board is inactive.' },
+        { status: 409, statusText: 'Conflict' },
+      ))
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActive: false, isActiveMember: true }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    await screen.findByText(/no tasks in this column yet/i)
+    fireEvent.click(await screen.findByRole('button', { name: /open draft launch plan details/i }))
+    const drawer = await screen.findByRole('dialog', { name: /draft launch plan/i })
+    fireEvent.click(within(drawer).getByRole('button', { name: /edit task/i }))
+    const editDrawer = await screen.findByRole('dialog', { name: /edit task/i })
+    fireEvent.change(within(editDrawer).getByLabelText(/task title/i), { target: { value: 'Updated launch plan' } })
+    fireEvent.click(within(editDrawer).getByRole('button', { name: /confirm task changes/i }))
+
+    expect(await within(editDrawer).findByRole('button', { name: /refresh columns/i })).toBeInTheDocument()
+    fireEvent.click(within(editDrawer).getByRole('button', { name: /refresh columns/i }))
+
+    await waitFor(() => {
+      expect(within(editDrawer).getByRole('alert')).toHaveTextContent(/board is inactive/i)
+    })
+    expect(within(editDrawer).queryByRole('button', { name: /refresh columns/i })).not.toBeInTheDocument()
+    expect(within(editDrawer).queryByRole('button', { name: /edit task/i })).not.toBeInTheDocument()
+  })
+
+  it('/projects/:projectId/boards/:boardId keeps failed workspace recovery visible after a drawer refresh', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({ dueDate: '2099-01-01T09:30:00.000Z' }))
+      .mockResolvedValueOnce(activeProjectMembersResponse())
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Unable to refresh columns.' },
+        { status: 500, statusText: 'Internal Server Error' },
+      ))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({
+        title: 'Updated launch plan',
+        dueDate: '2099-01-01T09:30:00.000Z',
+        version: 4,
+      }))
+      .mockResolvedValueOnce(activeProjectMembersResponse())
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Board is inactive.' },
+        { status: 409, statusText: 'Conflict' },
+      ))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Unable to refresh board state.' },
+        { status: 500, statusText: 'Internal Server Error' },
+      ))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    await screen.findByText(/no tasks in this column yet/i)
+    fireEvent.click(await screen.findByRole('button', { name: /open draft launch plan details/i }))
+    const drawer = await screen.findByRole('dialog', { name: /draft launch plan/i })
+    fireEvent.click(within(drawer).getByRole('button', { name: /edit task/i }))
+    const editDrawer = await screen.findByRole('dialog', { name: /edit task/i })
+    fireEvent.change(within(editDrawer).getByLabelText(/task title/i), { target: { value: 'Updated launch plan' } })
+    fireEvent.click(within(editDrawer).getByRole('button', { name: /confirm task changes/i }))
+
+    expect(await within(editDrawer).findByRole('button', { name: /refresh columns/i })).toBeInTheDocument()
+    fireEvent.click(within(editDrawer).getByRole('button', { name: /refresh columns/i }))
+
+    await waitFor(() => {
+      expect(within(editDrawer).getByRole('alert')).toHaveTextContent(/unable to refresh board state/i)
+    })
+    expect(within(editDrawer).queryByRole('button', { name: /refresh columns/i })).not.toBeInTheDocument()
+  })
+
+  it('/projects/:projectId/boards/:boardId surfaces workspace recovery when refresh fails after a drawer save', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({ dueDate: '2099-01-01T09:30:00.000Z' }))
+      .mockResolvedValueOnce(activeProjectMembersResponse())
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Board is inactive.' },
+        { status: 409, statusText: 'Conflict' },
+      ))
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActive: false, isActiveMember: true }))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({
+        title: 'Updated launch plan',
+        dueDate: '2099-01-01T09:30:00.000Z',
+        version: 4,
+      }))
+      .mockResolvedValueOnce(activeProjectMembersResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    await screen.findByText(/no tasks in this column yet/i)
+    fireEvent.click(await screen.findByRole('button', { name: /open draft launch plan details/i }))
+    const drawer = await screen.findByRole('dialog', { name: /draft launch plan/i })
+    fireEvent.click(within(drawer).getByRole('button', { name: /edit task/i }))
+    const editDrawer = await screen.findByRole('dialog', { name: /edit task/i })
+    fireEvent.change(within(editDrawer).getByLabelText(/task title/i), { target: { value: 'Updated launch plan' } })
+    fireEvent.click(within(editDrawer).getByRole('button', { name: /confirm task changes/i }))
+
+    expect(await within(editDrawer).findByRole('alert')).toHaveTextContent(
+      /task updated, but the board state could not be refreshed\. board is inactive/i,
+    )
+    expect(within(editDrawer).getByText(/^updated launch plan$/i)).toBeInTheDocument()
+    expect(within(editDrawer).queryByRole('button', { name: /edit task/i })).not.toBeInTheDocument()
+  })
+
+  it('/projects/:projectId/boards/:boardId does not overwrite a concurrent move after saving task details', async () => {
+    const concurrentlyMovedTask = {
+      columnId: 'column-doing',
+      title: 'Updated launch plan',
+      dueDate: '2099-01-01T09:30:00.000Z',
+      version: 5,
+    }
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({ dueDate: '2099-01-01T09:30:00.000Z' }))
+      .mockResolvedValueOnce(activeProjectMembersResponse())
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(boardTaskDetailsResponse(concurrentlyMovedTask))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardTasksResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTaskDetailsResponse(concurrentlyMovedTask))
+      .mockResolvedValueOnce(activeProjectMembersResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    await screen.findByText(/no tasks in this column yet/i)
+    fireEvent.click(await screen.findByRole('button', { name: /open draft launch plan details/i }))
+    const drawer = await screen.findByRole('dialog', { name: /draft launch plan/i })
+    fireEvent.click(within(drawer).getByRole('button', { name: /edit task/i }))
+    const editDrawer = await screen.findByRole('dialog', { name: /edit task/i })
+    fireEvent.change(within(editDrawer).getByLabelText(/task title/i), { target: { value: 'Updated launch plan' } })
+    fireEvent.click(within(editDrawer).getByLabelText(/column/i))
+    fireEvent.click(await within(editDrawer).findByRole('option', { name: /^doing$/i }))
+    fireEvent.click(within(editDrawer).getByRole('button', { name: /confirm task changes/i }))
+
+    expect(await within(editDrawer).findByRole('alert')).toHaveTextContent(/^task was modified by another user\./i)
+    expect(fetcher.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(false)
+    expect(fetcher.mock.calls.filter(([url]) => (
+      String(url).endsWith('/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/columns')
+    ))).toHaveLength(2)
+    expect(within(editDrawer).getByLabelText(/column/i)).toHaveTextContent(/^doing$/i)
+  })
+
+  it('/projects/:projectId/boards/:boardId refreshes the drawer when a combined edit only partially succeeds', async () => {
+    const updatedTask = {
+      id: 'task-one',
+      boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+      columnId: 'column-todo',
+      statusId: 'status-open',
+      title: 'Updated launch plan',
+      assigneeUserId: 'owner-user',
+      assigneeDisplayName: 'Ada Owner',
+      assigneeUserName: 'ada-owner',
+      order: 1,
+      dueDate: '2099-01-01T09:30:00.000Z',
+    }
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({ dueDate: '2099-01-01T09:30:00.000Z' }))
+      .mockResolvedValueOnce(activeProjectMembersResponse())
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({
+        title: 'Updated launch plan',
+        dueDate: '2099-01-01T09:30:00.000Z',
+        version: 4,
+      }))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Task order was modified by another user.' },
+        { status: 409, statusText: 'Conflict' },
+      ))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Unable to refresh columns.' },
+        { status: 500, statusText: 'Internal Server Error' },
+      ))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({
+        title: 'Updated launch plan',
+        dueDate: '2099-01-01T09:30:00.000Z',
+        version: 4,
+      }))
+      .mockResolvedValueOnce(activeProjectMembersResponse())
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardTasksResponse([updatedTask]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    await screen.findByText(/no tasks in this column yet/i)
+    fireEvent.click(await screen.findByRole('button', { name: /open draft launch plan details/i }))
+    const drawer = await screen.findByRole('dialog', { name: /draft launch plan/i })
+    fireEvent.click(within(drawer).getByRole('button', { name: /edit task/i }))
+    const editDrawer = await screen.findByRole('dialog', { name: /edit task/i })
+    fireEvent.change(within(editDrawer).getByLabelText(/task title/i), { target: { value: 'Updated launch plan' } })
+    fireEvent.click(within(editDrawer).getByLabelText(/column/i))
+    fireEvent.click(await within(editDrawer).findByRole('option', { name: /^doing$/i }))
+    fireEvent.click(within(editDrawer).getByRole('button', { name: /confirm task changes/i }))
+
+    expect(await within(editDrawer).findByRole('alert')).toHaveTextContent(
+      /task details were saved, but the column could not be changed/i,
+    )
+    expect(within(editDrawer).getByLabelText(/task title/i)).toHaveValue('Updated launch plan')
+    expect(within(editDrawer).getByLabelText(/column/i)).toHaveTextContent(/^todo$/i)
+    expect(within(editDrawer).getByRole('button', { name: /confirm task changes/i })).toBeDisabled()
+    fireEvent.click(within(editDrawer).getByRole('button', { name: /refresh columns/i }))
+    await waitFor(() => {
+      expect(within(editDrawer).queryByRole('alert')).not.toBeInTheDocument()
+      expect(within(editDrawer).getByRole('button', { name: /confirm task changes/i })).toBeEnabled()
+    })
+  })
+
+  it('/projects/:projectId/boards/:boardId recovers inactive workspace state after a partial task update', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({ dueDate: '2099-01-01T09:30:00.000Z' }))
+      .mockResolvedValueOnce(activeProjectMembersResponse())
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({
+        title: 'Updated launch plan',
+        dueDate: '2099-01-01T09:30:00.000Z',
+        version: 4,
+      }))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Project is inactive.' },
+        { status: 409, statusText: 'Conflict' },
+      ))
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({
+        isActiveMember: true,
+        isProjectActive: false,
+      }))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Project is inactive.' },
+        { status: 409, statusText: 'Conflict' },
+      ))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    await screen.findByText(/no tasks in this column yet/i)
+    fireEvent.click(await screen.findByRole('button', { name: /open draft launch plan details/i }))
+    const drawer = await screen.findByRole('dialog', { name: /draft launch plan/i })
+    fireEvent.click(within(drawer).getByRole('button', { name: /edit task/i }))
+    const editDrawer = await screen.findByRole('dialog', { name: /edit task/i })
+    fireEvent.change(within(editDrawer).getByLabelText(/task title/i), { target: { value: 'Updated launch plan' } })
+    fireEvent.click(within(editDrawer).getByLabelText(/column/i))
+    fireEvent.click(await within(editDrawer).findByRole('option', { name: /^doing$/i }))
+    fireEvent.click(within(editDrawer).getByRole('button', { name: /confirm task changes/i }))
+
+    expect(await within(drawer).findByText(
+      /task details were saved, but the column could not be changed\. project is inactive/i,
+    )).toHaveAttribute('role', 'alert')
+    expect(within(drawer).queryByRole('button', { name: /edit task/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^add task$/i })).not.toBeInTheDocument()
+  })
+
+  it('/projects/:projectId/boards/:boardId refreshes stale task details after an edit conflict', async () => {
+    const concurrentlyMovedTask = {
+      id: 'task-one',
+      boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+      columnId: 'column-doing',
+      statusId: 'status-open',
+      title: 'Launch plan updated elsewhere',
+      assigneeUserId: 'owner-user',
+      assigneeDisplayName: 'Ada Owner',
+      assigneeUserName: 'ada-owner',
+      order: 1,
+      dueDate: '2099-01-01T09:30:00.000Z',
+    }
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({ dueDate: '2099-01-01T09:30:00.000Z' }))
+      .mockResolvedValueOnce(activeProjectMembersResponse())
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Task was modified by another user.' },
+        { status: 409, statusText: 'Conflict' },
+      ))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([concurrentlyMovedTask]))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({
+        columnId: 'column-doing',
+        title: 'Launch plan updated elsewhere',
+        dueDate: '2099-01-01T09:30:00.000Z',
+        version: 4,
+      }))
+      .mockResolvedValueOnce(activeProjectMembersResponse())
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([concurrentlyMovedTask]))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({
+        columnId: 'column-doing',
+        title: 'Launch plan updated elsewhere',
+        dueDate: '2099-01-01T09:30:00.000Z',
+        version: 4,
+      }))
+      .mockResolvedValueOnce(activeProjectMembersResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    await screen.findByText(/no tasks in this column yet/i)
+    fireEvent.click(await screen.findByRole('button', { name: /open draft launch plan details/i }))
+    const drawer = await screen.findByRole('dialog', { name: /draft launch plan/i })
+    fireEvent.click(within(drawer).getByRole('button', { name: /edit task/i }))
+    const editDrawer = await screen.findByRole('dialog', { name: /edit task/i })
+    fireEvent.change(within(editDrawer).getByLabelText(/task title/i), { target: { value: 'My stale update' } })
+    fireEvent.click(within(editDrawer).getByRole('button', { name: /confirm task changes/i }))
+
+    const conflictAlert = await within(editDrawer).findByRole('alert')
+    expect(conflictAlert).toHaveTextContent(/^task was modified by another user\./i)
+    expect(conflictAlert).toHaveClass('board-action-error')
+    expect(within(conflictAlert).getByRole('button', { name: /refresh task details/i })).toBeInTheDocument()
+    expect(within(editDrawer).getByLabelText(/task title/i)).toHaveValue('Launch plan updated elsewhere')
+    expect(within(editDrawer).getByLabelText(/column/i)).toHaveTextContent(/^doing$/i)
+    const board = screen.getByRole('region', { name: /board columns/i })
+    const todoColumn = within(board).getByRole('heading', { name: /^todo$/i }).closest('section')
+    const doingColumn = within(board).getByRole('heading', { name: /^doing$/i }).closest('section')
+    expect(todoColumn).not.toBeNull()
+    expect(doingColumn).not.toBeNull()
+    expect(within(todoColumn as HTMLElement).queryByText(/launch plan updated elsewhere/i)).not.toBeInTheDocument()
+    expect(within(doingColumn as HTMLElement).getByText(/launch plan updated elsewhere/i)).toBeInTheDocument()
+    expect(within(editDrawer).getByRole('button', { name: /confirm task changes/i })).toBeEnabled()
+    expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'PUT')).toHaveLength(1)
+    fireEvent.click(within(conflictAlert).getByRole('button', { name: /refresh task details/i }))
+    await waitFor(() => {
+      expect(within(editDrawer).queryByRole('alert')).not.toBeInTheDocument()
+    })
+  })
+
+  it('/projects/:projectId/boards/:boardId closes a stale drawer when the task was deleted elsewhere', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({ dueDate: '2099-01-01T09:30:00.000Z' }))
+      .mockResolvedValueOnce(activeProjectMembersResponse())
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Task not found.' },
+        { status: 404, statusText: 'Not Found' },
+      ))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    await screen.findByText(/no tasks in this column yet/i)
+    fireEvent.click(await screen.findByRole('button', { name: /open draft launch plan details/i }))
+    const drawer = await screen.findByRole('dialog', { name: /draft launch plan/i })
+    fireEvent.click(within(drawer).getByRole('button', { name: /edit task/i }))
+    const editDrawer = await screen.findByRole('dialog', { name: /edit task/i })
+    fireEvent.change(within(editDrawer).getByLabelText(/task title/i), { target: { value: 'Update deleted task' } })
+    fireEvent.click(within(editDrawer).getByRole('button', { name: /confirm task changes/i }))
+
+    expect(await screen.findByText(/^task not found\.$/i)).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: /edit task/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('article', { name: /draft launch plan/i })).not.toBeInTheDocument()
+  })
+
+  it('/projects/:projectId/boards/:boardId prioritizes deletion recovery after task details were saved', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({ dueDate: '2099-01-01T09:30:00.000Z' }))
+      .mockResolvedValueOnce(activeProjectMembersResponse())
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Task not found.' },
+        { status: 404, statusText: 'Not Found' },
+      ))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    await screen.findByText(/no tasks in this column yet/i)
+    fireEvent.click(await screen.findByRole('button', { name: /open draft launch plan details/i }))
+    const drawer = await screen.findByRole('dialog', { name: /draft launch plan/i })
+    fireEvent.click(within(drawer).getByRole('button', { name: /edit task/i }))
+    const editDrawer = await screen.findByRole('dialog', { name: /edit task/i })
+    fireEvent.change(within(editDrawer).getByLabelText(/task title/i), { target: { value: 'Saved before deletion' } })
+    fireEvent.click(within(editDrawer).getByLabelText(/column/i))
+    fireEvent.click(await within(editDrawer).findByRole('option', { name: /^doing$/i }))
+    fireEvent.click(within(editDrawer).getByRole('button', { name: /confirm task changes/i }))
+
+    expect(await screen.findByText(/^task not found\.$/i)).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: /edit task/i })).not.toBeInTheDocument()
+    expect(screen.queryByText(/task details were saved, but the column could not be changed/i)).not.toBeInTheDocument()
+    expect(screen.queryByRole('article', { name: /draft launch plan/i })).not.toBeInTheDocument()
   })
 
   it('/projects/:projectId/boards/:boardId opens the create task modal for authorized users', async () => {
