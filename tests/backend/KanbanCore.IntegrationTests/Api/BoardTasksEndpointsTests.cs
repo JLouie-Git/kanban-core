@@ -324,6 +324,7 @@ namespace KanbanCore.IntegrationTests.Api
             ownerTasks[0].AssigneeDisplayName.Should().BeNull();
             ownerTasks[0].AssigneeUserName.Should().Be(member.Username);
             ownerTasks[0].DueDate.Should().Be(dueDate);
+            ownerTasks[0].Version.Should().Be(first.Version);
 
             var memberTasks = await GetJsonAsync<List<GetTaskListItemResponse>>(
                 memberClient,

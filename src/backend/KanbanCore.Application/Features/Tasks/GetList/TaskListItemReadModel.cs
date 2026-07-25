@@ -10,5 +10,6 @@ namespace KanbanCore.Application.Features.Tasks.GetList
         string? AssigneeDisplayName,
         string? AssigneeUserName,
         int Order,
-        DateTime DueDate);
+        DateTime DueDate,
+        uint Version);
 }

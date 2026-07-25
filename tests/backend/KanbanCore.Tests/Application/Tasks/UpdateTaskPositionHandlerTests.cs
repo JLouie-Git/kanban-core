@@ -110,6 +110,26 @@ namespace KanbanCore.Tests.Application.Tasks
         }
 
         [Fact]
+        public async Task HandleAsync_ShouldThrow_WhenBoardIsInactive()
+        {
+            var (_, board, _, targetColumn, _, task) = CreateBoardWithTask();
+            board.Deactivate();
+            var request = new UpdateTaskPositionRequest(targetColumn.Id, 1, 1);
+
+            _taskRepository.Setup(x => x.GetTaskForUpdateAsync(board.Id, task.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(task);
+
+            var act = async () => await _handler.HandleAsync(board.Id, task.Id, request, CancellationToken.None);
+
+            await act.Should().ThrowAsync<ConflictException>()
+                .WithMessage("*Board is inactive*");
+            _columnRepository.Verify(
+                x => x.ColumnExistsForBoardAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()),
+                Times.Never);
+            _taskRepository.Verify(x => x.MoveToPositionAsync(It.IsAny<TaskItem>(), It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<uint>(), It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Fact]
         public async Task HandleAsync_ShouldPropagateConcurrencyConflict()
         {
             var (_, board, sourceColumn, targetColumn, _, task) = CreateBoardWithTask();
