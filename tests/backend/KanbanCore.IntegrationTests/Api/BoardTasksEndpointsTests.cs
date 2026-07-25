@@ -10,6 +10,7 @@ using KanbanCore.Application.Features.Statuses.Create;
 using KanbanCore.Application.Features.Tasks.Create;
 using KanbanCore.Application.Features.Tasks.GetDetails;
 using KanbanCore.Application.Features.Tasks.GetList;
+using KanbanCore.Application.Features.Tasks.Position;
 using KanbanCore.Application.Features.Tasks.Update;
 using KanbanCore.IntegrationTests.Fixtures;
 using Microsoft.AspNetCore.Mvc;
@@ -342,6 +343,21 @@ namespace KanbanCore.IntegrationTests.Api
 
             var missingColumnResponse = await ownerClient.GetAsync($"/api/boards/{board.Id}/tasks?columnId={Guid.NewGuid()}");
             missingColumnResponse.StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+            var moveFromListVersionResponse = await ownerClient.PatchAsJsonAsync(
+                $"/api/boards/{board.Id}/tasks/{first.Id}/position",
+                new UpdateTaskPositionRequest(doing.Id, 2, ownerTasks[0].Version));
+            moveFromListVersionResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+            var staleMoveResponse = await ownerClient.PatchAsJsonAsync(
+                $"/api/boards/{board.Id}/tasks/{first.Id}/position",
+                new UpdateTaskPositionRequest(backlog.Id, 1, ownerTasks[0].Version));
+            staleMoveResponse.StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+            var movedTask = await GetJsonAsync<GetTaskDetailsResponse>(
+                ownerClient,
+                $"/api/boards/{board.Id}/tasks/{first.Id}");
+            movedTask.ColumnId.Should().Be(doing.Id);
         }
 
         [Fact]

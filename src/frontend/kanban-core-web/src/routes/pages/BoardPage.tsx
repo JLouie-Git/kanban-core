@@ -2103,7 +2103,7 @@ export function BoardPage() {
       })
     }
 
-    return true
+    return nextColumns
   }, [boardId, workspaceRouteKey])
 
   const reloadStatuses = useCallback(async () => {
@@ -2907,6 +2907,34 @@ export function BoardPage() {
     event.stopPropagation()
     if (!canCreateTasks || movingTaskId) {
       event.preventDefault()
+      return
+    }
+
+    if (!Number.isInteger(task.version) || task.version <= 0) {
+      event.preventDefault()
+      setColumnActionMessage('')
+      setColumnActionError('Task movement data is outdated. Refreshing columns; try moving the task again.')
+      setIsColumnRefreshRequired(true)
+      void reloadColumns()
+        .then((nextColumns) => {
+          const hasMovementVersions = nextColumns !== false
+            && nextColumns.every(column => column.tasks.every(
+              nextTask => Number.isInteger(nextTask.version) && nextTask.version > 0,
+            ))
+          if (!hasMovementVersions) {
+            setColumnActionError('Task movement data is unavailable. Restart the API and refresh columns before trying again.')
+            setIsColumnRefreshRequired(true)
+            return
+          }
+
+          setColumnActionError('')
+          setColumnActionMessage('Task movement data refreshed. Try moving the task again.')
+          setIsColumnRefreshRequired(false)
+        })
+        .catch(() => {
+          setColumnActionError('Task movement data is unavailable. Restart the API and refresh columns before trying again.')
+          setIsColumnRefreshRequired(true)
+        })
       return
     }
 
