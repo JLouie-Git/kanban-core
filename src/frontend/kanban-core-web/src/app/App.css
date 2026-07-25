@@ -3732,6 +3732,19 @@ h1 {
   box-shadow: 0 12px 28px rgb(0 0 0 / 0.14);
 }
 
+.board-task-card[draggable='true'] {
+  cursor: grab;
+}
+
+.board-task-card.is-dragging {
+  opacity: 0.55;
+}
+
+.board-column-lane.is-task-drop-target {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
 .board-task-card-open {
   display: grid;
   width: 100%;

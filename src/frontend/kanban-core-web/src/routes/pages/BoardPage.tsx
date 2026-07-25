@@ -1876,13 +1876,35 @@ function TaskDetailsDrawer({
   )
 }
 
-function BoardTaskCard({ onOpen, statuses, task }: { onOpen: (taskId: string) => void, statuses: BoardStatus[], task: BoardTask }) {
+function BoardTaskCard({
+  canMove,
+  isDragging,
+  onDragEnd,
+  onDragStart,
+  onOpen,
+  statuses,
+  task,
+}: {
+  canMove: boolean
+  isDragging: boolean
+  onDragEnd: () => void
+  onDragStart: (event: DragEvent<HTMLElement>, task: BoardTask) => void
+  onOpen: (taskId: string) => void
+  statuses: BoardStatus[]
+  task: BoardTask
+}) {
   const dueDateState = getDueDateState(task.dueDate)
   const dueDateStateClass = dueDateState === 'Overdue' ? 'is-overdue' : 'is-on-track'
   const assigneeText = getTaskAssigneeLabel(task)
 
   return (
-    <article className="board-task-card" aria-label={task.title}>
+    <article
+      className={`board-task-card${isDragging ? ' is-dragging' : ''}`}
+      aria-label={task.title}
+      draggable={canMove}
+      onDragEnd={onDragEnd}
+      onDragStart={(event) => onDragStart(event, task)}
+    >
       <button type="button" className="board-task-card-open" aria-label={`Open ${task.title} details`} onClick={() => onOpen(task.id)}>
         <div className="board-task-card-header">
           <h3>{task.title}</h3>
@@ -1950,6 +1972,9 @@ export function BoardPage() {
   const [taskFormColumnId, setTaskFormColumnId] = useState<string | null>(null)
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null)
   const [isSavingTask, setIsSavingTask] = useState(false)
+  const [draggingTaskId, setDraggingTaskId] = useState<string | null>(null)
+  const [taskDropColumnId, setTaskDropColumnId] = useState<string | null>(null)
+  const [movingTaskId, setMovingTaskId] = useState<string | null>(null)
   const [draggingColumnId, setDraggingColumnId] = useState<string | null>(null)
   const [dragOverColumnId, setDragOverColumnId] = useState<string | null>(null)
   const [reorderingColumnId, setReorderingColumnId] = useState<string | null>(null)
@@ -1961,6 +1986,7 @@ export function BoardPage() {
   const columnBoardRef = useRef<HTMLElement | null>(null)
   const addedColumnTimeoutRef = useRef<number | null>(null)
   const draggingColumnIdRef = useRef<string | null>(null)
+  const draggingTaskRef = useRef<BoardTask | null>(null)
   const edgeScrollFrameRef = useRef<number | null>(null)
   const edgeScrollDelayRef = useRef<number | null>(null)
   const edgeScrollDelayDirectionRef = useRef<'left' | 'right' | null>(null)
@@ -2877,6 +2903,105 @@ export function BoardPage() {
     }
   }
 
+  function handleTaskDragStart(event: DragEvent<HTMLElement>, task: BoardTask) {
+    event.stopPropagation()
+    if (!canCreateTasks || movingTaskId) {
+      event.preventDefault()
+      return
+    }
+
+    stopColumnEdgeScroll()
+    event.dataTransfer.effectAllowed = 'move'
+    event.dataTransfer.setData('application/x-kanbancore-task', task.id)
+    draggingTaskRef.current = task
+    setDraggingTaskId(task.id)
+    setTaskDropColumnId(null)
+    setColumnActionError('')
+    setColumnActionMessage('')
+    setIsColumnRefreshRequired(false)
+  }
+
+  function handleTaskDragEnd() {
+    stopColumnEdgeScroll()
+    draggingTaskRef.current = null
+    setDraggingTaskId(null)
+    setTaskDropColumnId(null)
+  }
+
+  function handleTaskDragOver(event: DragEvent<HTMLElement>, targetColumn: BoardColumnWithTasks) {
+    const draggedTask = draggingTaskRef.current
+    if (!canCreateTasks || !draggedTask || movingTaskId) {
+      return
+    }
+
+    event.preventDefault()
+    event.stopPropagation()
+    event.dataTransfer.dropEffect = 'move'
+    updateColumnEdgeScroll(event.clientX)
+    setTaskDropColumnId(draggedTask.columnId === targetColumn.id ? null : targetColumn.id)
+  }
+
+  async function handleTaskDrop(event: DragEvent<HTMLElement>, targetColumn: BoardColumnWithTasks) {
+    const draggedTask = draggingTaskRef.current
+    event.stopPropagation()
+
+    if (!boardId || !canCreateTasks || !draggedTask || movingTaskId) {
+      handleTaskDragEnd()
+      return
+    }
+
+    event.preventDefault()
+    if (draggedTask.columnId === targetColumn.id || !columns.some(column => column.id === targetColumn.id)) {
+      handleTaskDragEnd()
+      return
+    }
+
+    const preservedScrollLeft = columnBoardRef.current?.scrollLeft ?? 0
+    let didMoveTask = false
+    setMovingTaskId(draggedTask.id)
+    setColumnActionError('')
+    setColumnActionMessage('')
+
+    try {
+      const targetTasks = await getBoardTasks(boardId, targetColumn.id)
+      const order = targetTasks.reduce((highestOrder, task) => Math.max(highestOrder, task.order), 0) + 1
+
+      await moveBoardTask(boardId, draggedTask.id, {
+        order,
+        targetColumnId: targetColumn.id,
+        version: draggedTask.version,
+      })
+      didMoveTask = true
+      await reloadColumns(preservedScrollLeft)
+      setColumnActionError('')
+      setColumnActionMessage(`Task moved to ${targetColumn.name}.`)
+      setIsColumnRefreshRequired(false)
+    } catch (error) {
+      setColumnActionMessage('')
+      if (getTaskMutationRecovery(error) === 'workspace') {
+        const didRecover = await recoverFromTaskMutationError(error)
+        const errorMessage = toReadableTaskMutationError(error, 'Unable to refresh board state. Please try again.')
+        setColumnActionError(didRecover && didMoveTask ? `Task moved, but the board state could not be refreshed. ${errorMessage}` : didRecover ? errorMessage : '')
+        setIsColumnRefreshRequired(false)
+      } else if (didMoveTask) {
+        setColumnActionError(`Task moved to ${targetColumn.name}. Refresh columns to see the latest board state.`)
+        setIsColumnRefreshRequired(true)
+      } else {
+        try {
+          await reloadColumns(preservedScrollLeft)
+          setColumnActionError(toReadableTaskMutationError(error, 'Unable to move task. Please try again.'))
+          setIsColumnRefreshRequired(false)
+        } catch {
+          setColumnActionError('Unable to move task or refresh columns. Refresh columns before trying again.')
+          setIsColumnRefreshRequired(true)
+        }
+      }
+    } finally {
+      setMovingTaskId(null)
+      handleTaskDragEnd()
+    }
+  }
+
   function handleColumnDragStart(event: DragEvent<HTMLElement>, column: BoardColumnWithTasks) {
     if (!canManageColumns || reorderingColumnId) {
       event.preventDefault()
@@ -3274,6 +3399,7 @@ export function BoardPage() {
                 removingDeletedColumnId === column.id ? 'is-removing' : '',
                 draggingColumnId === column.id ? 'is-dragging' : '',
                 dragOverColumnId === column.id ? 'is-drop-target' : '',
+                taskDropColumnId === column.id ? 'is-task-drop-target' : '',
                 reorderingColumnId === column.id ? 'is-reordering' : '',
               ].filter(Boolean).join(' ')
 
@@ -3282,15 +3408,30 @@ export function BoardPage() {
                   className={laneClassName}
                   key={column.id}
                   aria-labelledby={`board-column-${column.id}`}
-                  draggable={canManageColumns && !reorderingColumnId}
+                  draggable={canManageColumns && !reorderingColumnId && !draggingTaskId}
                   onDragStart={(event) => handleColumnDragStart(event, column)}
-                  onDragOver={(event) => handleColumnDragOver(event, column)}
+                  onDragOver={(event) => {
+                    if (draggingTaskRef.current) {
+                      handleTaskDragOver(event, column)
+                    } else {
+                      handleColumnDragOver(event, column)
+                    }
+                  }}
                   onDragLeave={() => {
                     if (dragOverColumnId === column.id) {
                       setDragOverColumnId(null)
                     }
+                    if (taskDropColumnId === column.id) {
+                      setTaskDropColumnId(null)
+                    }
                   }}
-                  onDrop={(event) => void handleColumnDrop(event, column)}
+                  onDrop={(event) => {
+                    if (draggingTaskRef.current) {
+                      void handleTaskDrop(event, column)
+                    } else {
+                      void handleColumnDrop(event, column)
+                    }
+                  }}
                   onDragEnd={handleColumnDragEnd}
                 >
                   <header className="board-column-header">
@@ -3315,7 +3456,11 @@ export function BoardPage() {
                     {tasks.length > 0 ? (
                       tasks.map(task => (
                         <BoardTaskCard
+                          canMove={canCreateTasks && !movingTaskId}
+                          isDragging={draggingTaskId === task.id}
                           key={task.id}
+                          onDragEnd={handleTaskDragEnd}
+                          onDragStart={handleTaskDragStart}
                           onOpen={openTaskDetails}
                           statuses={workspace.statuses}
                           task={task}

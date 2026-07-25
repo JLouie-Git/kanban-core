@@ -344,6 +344,7 @@ function boardTasksResponse(overrides: unknown[] = [
     assigneeUserName: 'ada-owner',
     order: 1,
     dueDate: '2026-05-15T00:00:00Z',
+    version: 3,
   },
 ]) {
   return jsonResponse(overrides)
@@ -2869,6 +2870,7 @@ describe('KanbanCore routing', () => {
     renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
 
     await screen.findByText(/no tasks in this column yet/i)
+    expect(screen.getByRole('article', { name: /draft launch plan/i })).toHaveAttribute('draggable', 'false')
     fireEvent.click(await screen.findByRole('button', { name: /open draft launch plan details/i }))
     const drawer = await screen.findByRole('dialog', { name: /draft launch plan/i })
 
@@ -2881,6 +2883,131 @@ describe('KanbanCore routing', () => {
     expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/tasks/task-one'))).toHaveLength(1)
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(screen.queryByRole('dialog', { name: /draft launch plan/i })).not.toBeInTheDocument()
+  })
+
+  it('/projects/:projectId/boards/:boardId moves a task to another column by drag and drop', async () => {
+    const movedTask = {
+      id: 'task-one',
+      boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+      columnId: 'column-doing',
+      statusId: 'status-open',
+      title: 'Draft launch plan',
+      assigneeUserId: 'owner-user',
+      assigneeDisplayName: 'Ada Owner',
+      assigneeUserName: 'ada-owner',
+      order: 1,
+      dueDate: '2026-05-15T00:00:00Z',
+      version: 8,
+    }
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([movedTask]))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    await screen.findByText(/no tasks in this column yet/i)
+    const taskCard = screen.getByRole('article', { name: /draft launch plan/i })
+    const doingLane = screen.getByRole('region', { name: /doing/i })
+    const dataTransfer = {
+      dropEffect: '',
+      effectAllowed: '',
+      getData: vi.fn(() => 'task-one'),
+      setData: vi.fn(),
+    }
+
+    expect(taskCard).toHaveAttribute('draggable', 'true')
+    fireEvent.dragStart(taskCard, { dataTransfer })
+    fireEvent.dragOver(doingLane, { dataTransfer })
+    expect(doingLane).toHaveClass('is-task-drop-target')
+    fireEvent.drop(doingLane, { dataTransfer })
+
+    expect(await screen.findByText(/task moved to doing/i)).toBeInTheDocument()
+    expect(within(doingLane).getByRole('article', { name: /draft launch plan/i })).toBeInTheDocument()
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/api/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/tasks/task-one/position',
+      expect.objectContaining({
+        method: 'PATCH',
+        body: JSON.stringify({
+          order: 1,
+          targetColumnId: 'column-doing',
+          version: 3,
+        }),
+      }),
+    )
+  })
+
+  it('/projects/:projectId/boards/:boardId rejects a stale drag move and refreshes the other tab movement', async () => {
+    const concurrentlyMovedTask = {
+      id: 'task-one',
+      boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+      columnId: 'column-doing',
+      statusId: 'status-open',
+      title: 'Draft launch plan',
+      assigneeUserId: 'owner-user',
+      assigneeDisplayName: 'Ada Owner',
+      assigneeUserName: 'ada-owner',
+      order: 1,
+      dueDate: '2026-05-15T00:00:00Z',
+      version: 4,
+    }
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Task was modified by another user.' },
+        { status: 409, statusText: 'Conflict' },
+      ))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([concurrentlyMovedTask]))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    await screen.findByText(/no tasks in this column yet/i)
+    const taskCard = screen.getByRole('article', { name: /draft launch plan/i })
+    const doingLane = screen.getByRole('region', { name: /doing/i })
+    const dataTransfer = {
+      dropEffect: '',
+      effectAllowed: '',
+      getData: vi.fn(() => 'task-one'),
+      setData: vi.fn(),
+    }
+
+    fireEvent.dragStart(taskCard, { dataTransfer })
+    fireEvent.dragOver(doingLane, { dataTransfer })
+    fireEvent.drop(doingLane, { dataTransfer })
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/task was modified by another user/i)
+    expect(within(doingLane).getByRole('article', { name: /draft launch plan/i })).toBeInTheDocument()
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/api/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/tasks/task-one/position',
+      expect.objectContaining({
+        body: JSON.stringify({
+          order: 1,
+          targetColumnId: 'column-doing',
+          version: 3,
+        }),
+      }),
+    )
+    expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/tasks/task-one'))).toHaveLength(0)
   })
 
   it('/projects/:projectId/boards/:boardId offers task editing to active members from the details drawer', async () => {
