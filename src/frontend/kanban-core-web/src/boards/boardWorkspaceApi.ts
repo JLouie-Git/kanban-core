@@ -37,13 +37,13 @@ export type BoardTask = {
   assigneeUserName: string | null
   order: number
   dueDate: string
+  version: number
 }
 
 export type BoardTaskDetails = BoardTask & {
   description: string | null
   createdAt: string
   updatedAt: string
-  version: number
 }
 
 export type BoardColumnWithTasks = BoardColumn & {

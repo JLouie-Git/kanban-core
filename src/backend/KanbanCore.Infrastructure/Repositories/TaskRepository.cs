@@ -113,7 +113,8 @@ namespace KanbanCore.Infrastructure.Repositories
                         null,
                         null,
                         t.Order,
-                        t.DueDate))
+                        t.DueDate,
+                        t.Version))
                     .ToList())
                 .FirstOrDefaultAsync(ct);
 

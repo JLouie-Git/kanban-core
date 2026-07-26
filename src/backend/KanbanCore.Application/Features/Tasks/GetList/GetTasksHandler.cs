@@ -57,7 +57,8 @@ namespace KanbanCore.Application.Features.Tasks.GetList
                     task.AssigneeDisplayName,
                     task.AssigneeUserName,
                     task.Order,
-                    task.DueDate))
+                    task.DueDate,
+                    task.Version))
                 .ToList();
         }
     }
