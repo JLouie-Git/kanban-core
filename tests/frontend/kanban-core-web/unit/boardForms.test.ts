@@ -8,6 +8,7 @@ import {
   getBoardFormValidationErrors,
   getBoardResourceNameError,
   getBoardScheduleFormPayload,
+  getTaskActionsUnavailableMessage,
   getDateInputFormatError,
   getDateInputMinError,
   getTodayDateInputValue,
@@ -148,6 +149,25 @@ describe('board form utilities', () => {
       isOwner: false,
       isProjectActive: true,
     })).toBe(false)
+
+    expect(getTaskActionsUnavailableMessage({
+      isActive: true,
+      isActiveMember: false,
+      isOwner: false,
+      isProjectActive: true,
+    })).toMatch(/read-only/i)
+
+    expect(getTaskActionsUnavailableMessage({
+      isActive: true,
+      isOwner: true,
+      isProjectActive: false,
+    })).toBe('Task actions are unavailable because this project is inactive.')
+
+    expect(getTaskActionsUnavailableMessage({
+      isActive: false,
+      isOwner: true,
+      isProjectActive: true,
+    })).toBe('Task actions are unavailable because this board is inactive.')
   })
 
   it('formats shared board resource mutation errors', () => {

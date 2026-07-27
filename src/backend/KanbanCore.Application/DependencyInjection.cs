@@ -11,6 +11,7 @@ using KanbanCore.Application.Features.Boards.GetWorkspaceSummary;
 using KanbanCore.Application.Features.Boards.Reactivate;
 using KanbanCore.Application.Features.Boards.Update;
 using KanbanCore.Application.Features.Columns.Create;
+using KanbanCore.Application.Features.Columns.ActiveState;
 using KanbanCore.Application.Features.Columns.Delete;
 using KanbanCore.Application.Features.Columns.GetList;
 using KanbanCore.Application.Features.Columns.Reorder;
@@ -32,6 +33,7 @@ using KanbanCore.Application.Features.Projects.Reactivate;
 using KanbanCore.Application.Features.Projects.Transfer;
 using KanbanCore.Application.Features.Projects.Update;
 using KanbanCore.Application.Features.Statuses.Create;
+using KanbanCore.Application.Features.Statuses.ActiveState;
 using KanbanCore.Application.Features.Statuses.Delete;
 using Microsoft.Extensions.DependencyInjection;
 using KanbanCore.Application.Features.Admin.Projects.GetAll;
@@ -49,6 +51,7 @@ using KanbanCore.Application.Features.Admin.Projects.Reactivate;
 using KanbanCore.Application.Features.Statuses.GetList;
 using KanbanCore.Application.Features.Statuses.Update;
 using KanbanCore.Application.Features.Tasks.Create;
+using KanbanCore.Application.Features.Tasks.ActiveState;
 using KanbanCore.Application.Features.Tasks.Delete;
 using KanbanCore.Application.Features.Tasks.GetDetails;
 using KanbanCore.Application.Features.Tasks.GetList;
@@ -88,12 +91,14 @@ namespace KanbanCore.Application
             services.AddScoped<GetColumnsHandler>();
             services.AddScoped<ReorderColumnHandler>();
             services.AddScoped<UpdateColumnHandler>();
+            services.AddScoped<UpdateColumnActiveStateHandler>();
 
             // Statuses
             services.AddScoped<CreateStatusHandler>();
             services.AddScoped<DeleteStatusHandler>();
             services.AddScoped<GetStatusesHandler>();
             services.AddScoped<UpdateStatusHandler>();
+            services.AddScoped<UpdateStatusActiveStateHandler>();
 
             // Tasks
             services.AddScoped<CreateTaskHandler>();
@@ -102,6 +107,7 @@ namespace KanbanCore.Application
             services.AddScoped<GetTasksHandler>();
             services.AddScoped<UpdateTaskPositionHandler>();
             services.AddScoped<UpdateTaskHandler>();
+            services.AddScoped<UpdateTaskActiveStateHandler>();
 
             // User
             services.AddScoped<GetMyProfileHandler>();

@@ -23,7 +23,7 @@ namespace KanbanCore.Tests.Application
         [InlineData("   ")]
         public async Task HandleAsync_ShouldValidateRequiredTitle(string? title)
         {
-            var handler = new UpdateTaskHandler(new TestCurrentUser(), Mock.Of<IUserService>(), Mock.Of<ITaskRepository>());
+            var handler = new UpdateTaskHandler(new TestCurrentUser(), Mock.Of<IUserService>(), Mock.Of<ITaskRepository>(), Mock.Of<IColumnRepository>(), Mock.Of<IStatusRepository>());
             var request = new UpdateTaskRequest(title, null, null, Guid.NewGuid(), DateTime.UtcNow, 1);
 
             var act = async () => await handler.HandleAsync(Guid.NewGuid(), Guid.NewGuid(), request, CancellationToken.None);
@@ -36,7 +36,7 @@ namespace KanbanCore.Tests.Application
         [Fact]
         public async Task HandleAsync_ShouldValidateTitleLength()
         {
-            var handler = new UpdateTaskHandler(new TestCurrentUser(), Mock.Of<IUserService>(), Mock.Of<ITaskRepository>());
+            var handler = new UpdateTaskHandler(new TestCurrentUser(), Mock.Of<IUserService>(), Mock.Of<ITaskRepository>(), Mock.Of<IColumnRepository>(), Mock.Of<IStatusRepository>());
             var request = new UpdateTaskRequest(new string('A', 51), null, null, Guid.NewGuid(), DateTime.UtcNow, 1);
 
             var act = async () => await handler.HandleAsync(Guid.NewGuid(), Guid.NewGuid(), request, CancellationToken.None);
@@ -49,7 +49,7 @@ namespace KanbanCore.Tests.Application
         [Fact]
         public async Task HandleAsync_ShouldValidateDueDate()
         {
-            var handler = new UpdateTaskHandler(new TestCurrentUser(), Mock.Of<IUserService>(), Mock.Of<ITaskRepository>());
+            var handler = new UpdateTaskHandler(new TestCurrentUser(), Mock.Of<IUserService>(), Mock.Of<ITaskRepository>(), Mock.Of<IColumnRepository>(), Mock.Of<IStatusRepository>());
             var request = new UpdateTaskRequest("Task", null, null, Guid.NewGuid(), null, 1);
 
             var act = async () => await handler.HandleAsync(Guid.NewGuid(), Guid.NewGuid(), request, CancellationToken.None);
@@ -62,7 +62,7 @@ namespace KanbanCore.Tests.Application
         [Fact]
         public async Task HandleAsync_ShouldRejectNonUtcDueDate()
         {
-            var handler = new UpdateTaskHandler(new TestCurrentUser(), Mock.Of<IUserService>(), Mock.Of<ITaskRepository>());
+            var handler = new UpdateTaskHandler(new TestCurrentUser(), Mock.Of<IUserService>(), Mock.Of<ITaskRepository>(), Mock.Of<IColumnRepository>(), Mock.Of<IStatusRepository>());
             var dueDate = new DateTime(2026, 05, 01, 1, 30, 0, DateTimeKind.Unspecified);
             var request = new UpdateTaskRequest("Task", null, null, Guid.NewGuid(), dueDate, 1);
 
@@ -106,7 +106,7 @@ namespace KanbanCore.Tests.Application
                 .Setup(repo => repo.SaveChangesAsync(It.IsAny<CancellationToken>()))
                 .Returns(Task.CompletedTask);
 
-            var handler = new UpdateTaskHandler(new TestCurrentUser(), userService.Object, repository.Object);
+            var handler = new UpdateTaskHandler(new TestCurrentUser(), userService.Object, repository.Object, Mock.Of<IColumnRepository>(), Mock.Of<IStatusRepository>());
             var request = new UpdateTaskRequest(
                 "  Updated  ",
                 "  Description  ",
@@ -146,7 +146,7 @@ namespace KanbanCore.Tests.Application
                 .Setup(repo => repo.TaskTitleExistsAsync(task.BoardId, "Task", task.Id, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(false);
 
-            var handler = new UpdateTaskHandler(new TestCurrentUser(), Mock.Of<IUserService>(), repository.Object);
+            var handler = new UpdateTaskHandler(new TestCurrentUser(), Mock.Of<IUserService>(), repository.Object, Mock.Of<IColumnRepository>(), Mock.Of<IStatusRepository>());
             var request = new UpdateTaskRequest("Task", null, null, statusId, dueDate, 1);
 
             var act = async () => await handler.HandleAsync(task.BoardId, task.Id, request, CancellationToken.None);
@@ -180,7 +180,7 @@ namespace KanbanCore.Tests.Application
                 .Setup(repo => repo.SaveChangesAsync(It.IsAny<CancellationToken>()))
                 .Returns(Task.CompletedTask);
 
-            var handler = new UpdateTaskHandler(new TestCurrentUser(), Mock.Of<IUserService>(), repository.Object);
+            var handler = new UpdateTaskHandler(new TestCurrentUser(), Mock.Of<IUserService>(), repository.Object, Mock.Of<IColumnRepository>(), Mock.Of<IStatusRepository>());
             var request = new UpdateTaskRequest("Updated", null, null, alternateStatusId, pastDueDate, 1);
 
             await handler.HandleAsync(task.BoardId, task.Id, request, CancellationToken.None);
@@ -208,7 +208,7 @@ namespace KanbanCore.Tests.Application
                 .Setup(repo => repo.TaskTitleExistsAsync(task.BoardId, "Task", task.Id, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(false);
 
-            var handler = new UpdateTaskHandler(new TestCurrentUser(), Mock.Of<IUserService>(), repository.Object);
+            var handler = new UpdateTaskHandler(new TestCurrentUser(), Mock.Of<IUserService>(), repository.Object, Mock.Of<IColumnRepository>(), Mock.Of<IStatusRepository>());
             var request = new UpdateTaskRequest(
                 $"  {task.Title}  ",
                 task.Description,
@@ -247,7 +247,7 @@ namespace KanbanCore.Tests.Application
                 .Setup(repo => repo.TaskTitleExistsAsync(task.BoardId, "existing", task.Id, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(true);
 
-            var handler = new UpdateTaskHandler(new TestCurrentUser(), Mock.Of<IUserService>(), repository.Object);
+            var handler = new UpdateTaskHandler(new TestCurrentUser(), Mock.Of<IUserService>(), repository.Object, Mock.Of<IColumnRepository>(), Mock.Of<IStatusRepository>());
             var request = new UpdateTaskRequest(" existing ", null, null, statusId, DateTime.UtcNow.AddDays(3), 1);
 
             var act = async () => await handler.HandleAsync(task.BoardId, task.Id, request, CancellationToken.None);
@@ -283,7 +283,7 @@ namespace KanbanCore.Tests.Application
                 .Setup(repo => repo.ActiveProjectMemberExistsAsync(task.Board.ProjectId, "outsider-id", It.IsAny<CancellationToken>()))
                 .ReturnsAsync(false);
 
-            var handler = new UpdateTaskHandler(new TestCurrentUser(), userService.Object, repository.Object);
+            var handler = new UpdateTaskHandler(new TestCurrentUser(), userService.Object, repository.Object, Mock.Of<IColumnRepository>(), Mock.Of<IStatusRepository>());
             var request = new UpdateTaskRequest("Task", null, "outsider-id", statusId, DateTime.UtcNow, 1);
 
             var act = async () => await handler.HandleAsync(task.BoardId, task.Id, request, CancellationToken.None);
@@ -317,7 +317,7 @@ namespace KanbanCore.Tests.Application
                 .Setup(repo => repo.SaveChangesAsync(It.IsAny<CancellationToken>()))
                 .Returns(Task.CompletedTask);
 
-            var handler = new UpdateTaskHandler(new TestCurrentUser(), userService.Object, repository.Object);
+            var handler = new UpdateTaskHandler(new TestCurrentUser(), userService.Object, repository.Object, Mock.Of<IColumnRepository>(), Mock.Of<IStatusRepository>());
             var request = new UpdateTaskRequest(
                 "Updated",
                 task.Description,

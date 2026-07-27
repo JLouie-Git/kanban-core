@@ -10,6 +10,7 @@ namespace KanbanCore.Domain.Entities
         public Guid BoardId { get; private set; }
         public string Name { get; private set; } = default!;
         public string NormalizedName { get; private set; } = default!;
+        public bool IsActive { get; private set; }
 
         public uint Version { get; private set; }
 
@@ -27,6 +28,7 @@ namespace KanbanCore.Domain.Entities
             BoardId = boardId;
             Name = name;
             NormalizedName = NameNormalizer.Normalize(name);
+            IsActive = true;
         }
 
         public void Rename(string name)
@@ -35,6 +37,8 @@ namespace KanbanCore.Domain.Entities
             Name = name;
             NormalizedName = NameNormalizer.Normalize(name);
         }
+
+        public void SetActiveState(bool isActive) => IsActive = isActive;
 
         private static void ValidateName(string name)
         {

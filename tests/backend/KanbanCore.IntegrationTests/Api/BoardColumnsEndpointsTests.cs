@@ -305,8 +305,17 @@ namespace KanbanCore.IntegrationTests.Api
                 $"/api/boards/{board.Id}/columns/{doing.Id}?version={doing.Version}");
             ownerOnlyResponse.StatusCode.Should().Be(HttpStatusCode.NotFound);
 
+            uint deleteVersion;
+            await using (var db = CreateKanbanDbContext())
+            {
+                var persistedColumn = await db.Columns.SingleAsync(column => column.Id == doing.Id);
+                persistedColumn.SetActiveState(false);
+                await db.SaveChangesAsync();
+                deleteVersion = persistedColumn.Version;
+            }
+
             var deleteResponse = await ownerClient.DeleteAsync(
-                $"/api/boards/{board.Id}/columns/{doing.Id}?version={doing.Version}");
+                $"/api/boards/{board.Id}/columns/{doing.Id}?version={deleteVersion}");
             deleteResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
 
             await using var verifyDb = CreateKanbanDbContext();
@@ -347,6 +356,8 @@ namespace KanbanCore.IntegrationTests.Api
 
             await using (var db = CreateKanbanDbContext())
             {
+                var persistedColumn = await db.Columns.SingleAsync(existingColumn => existingColumn.Id == column.Id);
+                persistedColumn.SetActiveState(false);
                 var status = new Status(board.Id, "Open");
                 var task = new TaskItem(
                     board.Id,
@@ -398,7 +409,15 @@ namespace KanbanCore.IntegrationTests.Api
                 $"/api/boards/{board.Id}/columns",
                 new CreateColumnRequest("Backlog"));
 
-            var staleVersion = column.Version + 1;
+            uint currentVersion;
+            await using (var db = CreateKanbanDbContext())
+            {
+                var persistedColumn = await db.Columns.SingleAsync(existingColumn => existingColumn.Id == column.Id);
+                persistedColumn.SetActiveState(false);
+                await db.SaveChangesAsync();
+                currentVersion = persistedColumn.Version;
+            }
+            var staleVersion = currentVersion + 1;
             var deleteResponse = await ownerClient.DeleteAsync(
                 $"/api/boards/{board.Id}/columns/{column.Id}?version={staleVersion}");
 

@@ -5,5 +5,6 @@ namespace KanbanCore.Application.Features.Columns.GetList
         Guid BoardId,
         string Name,
         int Order,
-        uint Version);
+        uint Version,
+        bool IsActive = true);
 }

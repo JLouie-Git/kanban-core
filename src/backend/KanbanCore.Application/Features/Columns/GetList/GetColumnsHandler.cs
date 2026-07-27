@@ -47,7 +47,8 @@ namespace KanbanCore.Application.Features.Columns.GetList
                     column.BoardId,
                     column.Name,
                     column.Order,
-                    column.Version))
+                    column.Version,
+                    column.IsActive))
                 .ToList();
         }
     }

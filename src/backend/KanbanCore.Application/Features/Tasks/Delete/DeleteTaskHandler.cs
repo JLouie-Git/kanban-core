@@ -39,6 +39,8 @@ namespace KanbanCore.Application.Features.Tasks.Delete
 
             if (!task.Board.IsActive)
                 throw new ConflictException("Board is inactive.");
+            if (task.IsActive)
+                throw new ConflictException("Task must be inactive before it can be permanently deleted.");
 
             await _taskRepository.DeleteAndCompactAsync(task, version, ct);
         }

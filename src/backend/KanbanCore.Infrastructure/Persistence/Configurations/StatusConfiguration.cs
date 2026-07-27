@@ -25,6 +25,8 @@ namespace KanbanCore.Infrastructure.Persistence.Configurations
                 .HasMaxLength(StatusConstants.NameMaxLength)
                 .IsRequired();
 
+            b.Property(s => s.IsActive).HasDefaultValue(true).IsRequired();
+
             b.Property(s => s.Version)
                 .HasColumnName("xmin")
                 .HasColumnType("xid")

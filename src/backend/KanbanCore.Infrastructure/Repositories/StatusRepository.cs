@@ -51,7 +51,8 @@ namespace KanbanCore.Infrastructure.Repositories
                         s.Id,
                         s.BoardId,
                         s.Name,
-                        s.Version))
+                        s.Version,
+                        s.IsActive))
                     .ToList())
                 .FirstOrDefaultAsync(ct);
         }
@@ -80,6 +81,11 @@ namespace KanbanCore.Infrastructure.Repositories
             => _kanbanDbContext.TaskItems
                 .AsNoTracking()
                 .AnyAsync(t => t.BoardId == boardId && t.StatusId == statusId, ct);
+
+        public Task<bool> StatusIsInactiveForBoardAsync(Guid boardId, Guid statusId, CancellationToken ct)
+            => _kanbanDbContext.Statuses
+                .AsNoTracking()
+                .AnyAsync(status => status.BoardId == boardId && status.Id == statusId && !status.IsActive, ct);
 
         public async Task DeleteAsync(Status status, uint version, CancellationToken ct)
         {

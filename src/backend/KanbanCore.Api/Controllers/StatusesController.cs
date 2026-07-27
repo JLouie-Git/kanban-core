@@ -1,3 +1,4 @@
+using KanbanCore.Application.Features.Statuses.ActiveState;
 using KanbanCore.Application.Features.Statuses.Create;
 using KanbanCore.Application.Features.Statuses.Delete;
 using KanbanCore.Application.Features.Statuses.GetList;
@@ -57,6 +58,18 @@ namespace KanbanCore.Api.Controllers
                 throw new ArgumentException("Version is required.", nameof(version));
 
             await handler.HandleAsync(boardId, statusId, version.Value, ct);
+            return NoContent();
+        }
+
+        [HttpPatch("{statusId:guid}/active-state")]
+        public async Task<ActionResult> UpdateActiveState(
+            [FromRoute] Guid boardId,
+            [FromRoute] Guid statusId,
+            [FromServices] UpdateStatusActiveStateHandler handler,
+            [FromBody] UpdateStatusActiveStateRequest request,
+            CancellationToken ct)
+        {
+            await handler.HandleAsync(boardId, statusId, request, ct);
             return NoContent();
         }
     }

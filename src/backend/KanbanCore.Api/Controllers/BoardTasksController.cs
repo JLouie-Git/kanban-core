@@ -1,3 +1,4 @@
+using KanbanCore.Application.Features.Tasks.ActiveState;
 using KanbanCore.Application.Features.Tasks.Create;
 using KanbanCore.Application.Features.Tasks.Delete;
 using KanbanCore.Application.Features.Tasks.GetDetails;
@@ -80,6 +81,18 @@ namespace KanbanCore.Api.Controllers
             [FromRoute] Guid taskId,
             [FromServices] UpdateTaskPositionHandler handler,
             [FromBody] UpdateTaskPositionRequest request,
+            CancellationToken ct)
+        {
+            await handler.HandleAsync(boardId, taskId, request, ct);
+            return NoContent();
+        }
+
+        [HttpPatch("{taskId:guid}/active-state")]
+        public async Task<ActionResult> UpdateActiveState(
+            [FromRoute] Guid boardId,
+            [FromRoute] Guid taskId,
+            [FromServices] UpdateTaskActiveStateHandler handler,
+            [FromBody] UpdateTaskActiveStateRequest request,
             CancellationToken ct)
         {
             await handler.HandleAsync(boardId, taskId, request, ct);

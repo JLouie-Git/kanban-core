@@ -264,8 +264,17 @@ namespace KanbanCore.IntegrationTests.Api
                 $"/api/boards/{board.Id}/statuses/{open.Id}?version={open.Version}");
             ownerOnlyResponse.StatusCode.Should().Be(HttpStatusCode.NotFound);
 
+            uint deleteVersion;
+            await using (var db = CreateKanbanDbContext())
+            {
+                var persistedStatus = await db.Statuses.SingleAsync(status => status.Id == open.Id);
+                persistedStatus.SetActiveState(false);
+                await db.SaveChangesAsync();
+                deleteVersion = persistedStatus.Version;
+            }
+
             var deleteResponse = await ownerClient.DeleteAsync(
-                $"/api/boards/{board.Id}/statuses/{open.Id}?version={open.Version}");
+                $"/api/boards/{board.Id}/statuses/{open.Id}?version={deleteVersion}");
             deleteResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
 
             await using var verifyDb = CreateKanbanDbContext();
@@ -302,6 +311,8 @@ namespace KanbanCore.IntegrationTests.Api
 
             await using (var db = CreateKanbanDbContext())
             {
+                var persistedStatus = await db.Statuses.SingleAsync(status => status.Id == open.Id);
+                persistedStatus.SetActiveState(false);
                 var column = new Column(board.Id, "Backlog", 1);
                 var task = new TaskItem(
                     board.Id,
@@ -353,7 +364,15 @@ namespace KanbanCore.IntegrationTests.Api
                 $"/api/boards/{board.Id}/statuses",
                 new CreateStatusRequest("Open"));
 
-            var staleVersion = open.Version + 1;
+            uint currentVersion;
+            await using (var db = CreateKanbanDbContext())
+            {
+                var persistedStatus = await db.Statuses.SingleAsync(status => status.Id == open.Id);
+                persistedStatus.SetActiveState(false);
+                await db.SaveChangesAsync();
+                currentVersion = persistedStatus.Version;
+            }
+            var staleVersion = currentVersion + 1;
             var deleteResponse = await ownerClient.DeleteAsync(
                 $"/api/boards/{board.Id}/statuses/{open.Id}?version={staleVersion}");
 

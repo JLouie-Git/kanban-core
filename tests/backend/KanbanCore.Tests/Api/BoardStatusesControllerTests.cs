@@ -123,6 +123,7 @@ namespace KanbanCore.Tests.Api
             var project = new Project("Project", "Description", OwnerId);
             var board = new Board(project.Id, "Board");
             var status = new Status(board.Id, "Open");
+            status.SetActiveState(false);
             const uint version = 3;
 
             typeof(Board).GetProperty(nameof(Board.Project))!.SetValue(board, project);

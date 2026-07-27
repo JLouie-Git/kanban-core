@@ -2975,6 +2975,18 @@ h1 {
   transform: translateY(-2px);
 }
 
+.board-task-action-hint {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-bg-soft);
+}
+
+.board-task-card.is-inactive,
+.board-column-lane.is-inactive {
+  opacity: 0.76;
+}
+
 .board-column-lane.is-adding {
   animation: board-column-lane-enter 280ms var(--motion-ease);
 }

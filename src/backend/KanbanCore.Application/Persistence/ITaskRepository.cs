@@ -35,6 +35,7 @@ namespace KanbanCore.Application.Persistence
             Guid statusId,
             CancellationToken ct);
 
+
         Task<bool> TaskTitleExistsAsync(
             Guid boardId,
             string title,

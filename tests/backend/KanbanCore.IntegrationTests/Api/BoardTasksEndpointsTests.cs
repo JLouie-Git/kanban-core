@@ -764,8 +764,17 @@ namespace KanbanCore.IntegrationTests.Api
                 $"/api/boards/{board.Id}/tasks/{deleted.Id}?version={deleted.Version}");
             outsiderResponse.StatusCode.Should().Be(HttpStatusCode.NotFound);
 
+            uint deleteVersion;
+            await using (var db = CreateKanbanDbContext())
+            {
+                var persistedTask = await db.TaskItems.SingleAsync(task => task.Id == deleted.Id);
+                persistedTask.SetActiveState(false);
+                await db.SaveChangesAsync();
+                deleteVersion = persistedTask.Version;
+            }
+
             var deleteResponse = await memberClient.DeleteAsync(
-                $"/api/boards/{board.Id}/tasks/{deleted.Id}?version={deleted.Version}");
+                $"/api/boards/{board.Id}/tasks/{deleted.Id}?version={deleteVersion}");
             deleteResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
 
             var missingDeletedTaskResponse = await ownerClient.GetAsync(
@@ -785,6 +794,13 @@ namespace KanbanCore.IntegrationTests.Api
                 $"/api/boards/{board.Id}/tasks/{staleCandidate.Id}",
                 new UpdateTaskRequest("Updated Stale Candidate", null, null, open.Id, dueDate.AddDays(4), staleCandidate.Version));
             updateResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+            await using (var db = CreateKanbanDbContext())
+            {
+                var persistedTask = await db.TaskItems.SingleAsync(task => task.Id == staleCandidate.Id);
+                persistedTask.SetActiveState(false);
+                await db.SaveChangesAsync();
+            }
 
             var staleVersionResponse = await ownerClient.DeleteAsync(
                 $"/api/boards/{board.Id}/tasks/{staleCandidate.Id}?version={staleCandidate.Version}");
