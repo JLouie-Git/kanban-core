@@ -690,7 +690,7 @@ function ColumnActionsMenu({
             <LifecycleIcon action={column.isActive === false ? 'reactivate' : 'deactivate'} />
             <span>{lifecycleLabel}</span>
           </button>
-          {column.isActive !== true ? (
+          {column.isActive === false ? (
             <button
               type="button"
               className="board-column-action-menu-danger"
@@ -1698,7 +1698,7 @@ function StatusManagementModal({
                       >
                         <LifecycleIcon action={status.isActive === false ? 'reactivate' : 'deactivate'} />
                       </ColumnIconButton>
-                      {status.isActive !== true ? (
+                      {status.isActive === false ? (
                       <ColumnIconButton
                         className="board-column-icon-action-danger"
                         disabled={!canManageStatuses || isSaving || isDeleting}
@@ -2486,7 +2486,7 @@ export function BoardPage() {
       return
     }
 
-    if (column.isActive === true) {
+    if (column.isActive !== false) {
       setColumnActionMessage('')
       setColumnActionError('Deactivate the column before permanently deleting it.')
       return
@@ -2921,7 +2921,7 @@ export function BoardPage() {
       return
     }
 
-    if (status.isActive === true) {
+    if (status.isActive !== false) {
       setStatusActionMessage('')
       setStatusActionError('Deactivate the status before permanently deleting it.')
       return

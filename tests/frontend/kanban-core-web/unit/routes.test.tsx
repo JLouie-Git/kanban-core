@@ -303,6 +303,7 @@ function boardColumnsResponse(overrides: unknown[] = [
     name: 'Todo',
     order: 1,
     version: 1,
+    isActive: true,
   },
   {
     id: 'column-doing',
@@ -310,9 +311,17 @@ function boardColumnsResponse(overrides: unknown[] = [
     name: 'Doing',
     order: 2,
     version: 1,
+    isActive: true,
   },
-]) {
-  return jsonResponse(overrides)
+], isActiveOverride?: boolean) {
+  return jsonResponse(overrides.map((column) => (
+    column !== null
+      && typeof column === 'object'
+      && !Array.isArray(column)
+      && (isActiveOverride !== undefined || !('isActive' in column))
+      ? { ...column, isActive: isActiveOverride ?? true }
+      : column
+  )))
 }
 
 function boardStatusesResponse(overrides: unknown[] = [
@@ -321,15 +330,24 @@ function boardStatusesResponse(overrides: unknown[] = [
     boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
     name: 'Open',
     version: 1,
+    isActive: true,
   },
   {
     id: 'status-progress',
     boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
     name: 'In Progress',
     version: 1,
+    isActive: true,
   },
-]) {
-  return jsonResponse(overrides)
+], isActiveOverride?: boolean) {
+  return jsonResponse(overrides.map((status) => (
+    status !== null
+      && typeof status === 'object'
+      && !Array.isArray(status)
+      && (isActiveOverride !== undefined || !('isActive' in status))
+      ? { ...status, isActive: isActiveOverride ?? true }
+      : status
+  )))
 }
 
 function boardTasksResponse(overrides: unknown[] = [
@@ -345,6 +363,7 @@ function boardTasksResponse(overrides: unknown[] = [
     order: 1,
     dueDate: '2026-05-15T00:00:00Z',
     version: 3,
+    isActive: true,
   },
 ]) {
   return jsonResponse(overrides)
@@ -366,6 +385,7 @@ function boardTaskDetailsResponse(overrides: Record<string, unknown> = {}) {
     createdAt: '2026-05-01T00:00:00Z',
     updatedAt: '2026-05-10T00:00:00Z',
     version: 3,
+    isActive: true,
     ...overrides,
   })
 }
@@ -4377,7 +4397,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
       .mockResolvedValueOnce(boardColumnsResponse())
-      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardStatusesResponse(undefined, false))
       .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(jsonResponse({
@@ -4392,18 +4412,21 @@ describe('KanbanCore routing', () => {
           boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
           name: 'Open',
           version: 1,
+          isActive: false,
         },
         {
           id: 'status-progress',
           boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
           name: 'In Progress',
           version: 1,
+          isActive: false,
         },
         {
           id: 'status-review',
           boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
           name: 'Review',
           version: 1,
+          isActive: false,
         },
       ]))
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
@@ -4413,18 +4436,21 @@ describe('KanbanCore routing', () => {
           boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
           name: 'Open',
           version: 1,
+          isActive: false,
         },
         {
           id: 'status-progress',
           boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
           name: 'In Progress',
           version: 1,
+          isActive: false,
         },
         {
           id: 'status-review',
           boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
           name: 'Ready for Review',
           version: 2,
+          isActive: false,
         },
       ]))
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
@@ -4434,12 +4460,14 @@ describe('KanbanCore routing', () => {
           boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
           name: 'Open',
           version: 1,
+          isActive: false,
         },
         {
           id: 'status-review',
           boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
           name: 'Ready for Review',
           version: 2,
+          isActive: false,
         },
       ]))
     vi.stubGlobal('fetch', fetcher)
@@ -4574,7 +4602,7 @@ describe('KanbanCore routing', () => {
           name: 'Only Status',
           version: 1,
         },
-      ]))
+      ], false))
       .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
@@ -4646,14 +4674,14 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
       .mockResolvedValueOnce(boardColumnsResponse())
-      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardStatusesResponse(undefined, false))
       .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(jsonResponse(
         { error: 'Status contains tasks.' },
         { status: 409, statusText: 'Conflict' },
       ))
-      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardStatusesResponse(undefined, false))
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
@@ -5058,7 +5086,7 @@ describe('KanbanCore routing', () => {
       )
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
-      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardColumnsResponse(undefined, false))
       .mockResolvedValueOnce(boardStatusesResponse())
       .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(boardTasksResponse([]))
@@ -5070,6 +5098,7 @@ describe('KanbanCore routing', () => {
           name: 'Ready',
           order: 1,
           version: 2,
+          isActive: false,
         },
         {
           id: 'column-doing',
@@ -5077,6 +5106,7 @@ describe('KanbanCore routing', () => {
           name: 'Doing',
           order: 2,
           version: 1,
+          isActive: false,
         },
       ]))
       .mockResolvedValueOnce(boardTasksResponse([]))
@@ -5089,6 +5119,7 @@ describe('KanbanCore routing', () => {
           name: 'Doing',
           order: 1,
           version: 2,
+          isActive: false,
         },
         {
           id: 'column-todo',
@@ -5096,6 +5127,7 @@ describe('KanbanCore routing', () => {
           name: 'Ready',
           order: 2,
           version: 3,
+          isActive: false,
         },
       ]))
       .mockResolvedValueOnce(boardTasksResponse([]))
@@ -5187,7 +5219,7 @@ describe('KanbanCore routing', () => {
       )
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
-      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardColumnsResponse(undefined, false))
       .mockResolvedValueOnce(boardStatusesResponse())
       .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(boardTasksResponse([]))
@@ -5362,7 +5394,7 @@ describe('KanbanCore routing', () => {
       )
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
-      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardColumnsResponse(undefined, false))
       .mockResolvedValueOnce(boardStatusesResponse())
       .mockResolvedValueOnce(boardTasksResponse())
       .mockResolvedValueOnce(boardTasksResponse([]))
@@ -5390,7 +5422,7 @@ describe('KanbanCore routing', () => {
       )
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
-      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardColumnsResponse(undefined, false))
       .mockResolvedValueOnce(boardStatusesResponse())
       .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(boardTasksResponse([]))
@@ -5428,7 +5460,7 @@ describe('KanbanCore routing', () => {
       )
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
-      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardColumnsResponse(undefined, false))
       .mockResolvedValueOnce(boardStatusesResponse())
       .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(boardTasksResponse([]))
@@ -5455,7 +5487,7 @@ describe('KanbanCore routing', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/board is inactive/i)
     expect(screen.queryByRole('alertdialog', { name: /delete column/i })).not.toBeInTheDocument()
-    expect(screen.getByText(/^inactive$/i)).toBeInTheDocument()
+    expect(screen.getAllByText(/^inactive$/i).length).toBeGreaterThan(0)
     expect(screen.queryByRole('button', { name: /add column/i })).not.toBeInTheDocument()
     expect(within(screen.getByRole('region', { name: /board columns/i })).queryByRole('button', { name: /^delete$/i }))
       .not.toBeInTheDocument()
@@ -5472,7 +5504,7 @@ describe('KanbanCore routing', () => {
       )
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
-      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardColumnsResponse(undefined, false))
       .mockResolvedValueOnce(boardStatusesResponse())
       .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(boardTasksResponse([]))
@@ -5514,7 +5546,7 @@ describe('KanbanCore routing', () => {
       )
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
-      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardColumnsResponse(undefined, false))
       .mockResolvedValueOnce(boardStatusesResponse())
       .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(boardTasksResponse([]))

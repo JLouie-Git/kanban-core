@@ -17,7 +17,7 @@ export type BoardColumn = {
   name: string
   order: number
   version: number
-  isActive?: boolean
+  isActive: boolean
 }
 
 export type BoardStatus = {
@@ -25,7 +25,7 @@ export type BoardStatus = {
   boardId: string
   name: string
   version: number
-  isActive?: boolean
+  isActive: boolean
 }
 
 export type BoardTask = {
@@ -40,7 +40,7 @@ export type BoardTask = {
   order: number
   dueDate: string
   version: number
-  isActive?: boolean
+  isActive: boolean
 }
 
 export type BoardTaskDetails = BoardTask & {
