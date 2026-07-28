@@ -7,6 +7,7 @@ using KanbanCore.Application.Features.Columns.Create;
 using KanbanCore.Application.Features.ProjectMembers.AddMember;
 using KanbanCore.Application.Features.Projects.Create;
 using KanbanCore.Application.Features.Statuses.Create;
+using KanbanCore.Application.Features.Tasks.ActiveState;
 using KanbanCore.Application.Features.Tasks.Create;
 using KanbanCore.Application.Features.Tasks.GetDetails;
 using KanbanCore.Application.Features.Tasks.GetList;
@@ -24,6 +25,88 @@ namespace KanbanCore.IntegrationTests.Api
         public BoardTasksEndpointsTests(PostgresContainerFixture postgres)
             : base(postgres)
         {
+        }
+
+        [Fact]
+        public async Task UpdateTaskActiveStateEndpoint_ShouldAuthorizeOwnerAndActiveMembersOnly()
+        {
+            await using var factory = new KanbanApiFactory(ConnectionString);
+            using var anonymousClient = CreateClient(factory);
+            using var ownerClient = CreateClient(factory);
+            using var memberClient = CreateClient(factory);
+            using var inactiveMemberClient = CreateClient(factory);
+            using var outsiderClient = CreateClient(factory);
+            using var adminClient = CreateClient(factory);
+
+            var owner = await RegisterAsync(ownerClient);
+            Authenticate(ownerClient, owner.Token);
+            var member = await RegisterAsync(memberClient);
+            Authenticate(memberClient, member.Token);
+            var inactiveMember = await RegisterAsync(inactiveMemberClient);
+            Authenticate(inactiveMemberClient, inactiveMember.Token);
+            var outsider = await RegisterAsync(outsiderClient);
+            Authenticate(outsiderClient, outsider.Token);
+            var admin = await LoginAsync(adminClient, "Administrator", "Admin:12345!");
+            Authenticate(adminClient, admin.Token);
+
+            var project = await PostJsonAsync<CreateProjectResponse>(
+                ownerClient,
+                "/api/projects",
+                new CreateProjectRequest("Project", "Task lifecycle authorization"));
+            var board = await PostJsonAsync<CreateBoardResponse>(
+                ownerClient,
+                $"/api/projects/{project.Id}/boards",
+                new CreateBoardRequest("Workflow Board", null, null, null));
+            var column = await PostJsonAsync<CreateColumnResponse>(
+                ownerClient,
+                $"/api/boards/{board.Id}/columns",
+                new CreateColumnRequest("Backlog"));
+            var status = await PostJsonAsync<CreateStatusResponse>(
+                ownerClient,
+                $"/api/boards/{board.Id}/statuses",
+                new CreateStatusRequest("Open"));
+
+            (await ownerClient.PostAsJsonAsync(
+                $"/api/projects/{project.Id}/members",
+                new AddProjectMemberRequest(member.UserId))).StatusCode.Should().Be(HttpStatusCode.NoContent);
+            (await ownerClient.PostAsJsonAsync(
+                $"/api/projects/{project.Id}/members",
+                new AddProjectMemberRequest(inactiveMember.UserId))).StatusCode.Should().Be(HttpStatusCode.NoContent);
+            (await ownerClient.DeleteAsync(
+                $"/api/projects/{project.Id}/members/{inactiveMember.UserId}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+            var task = await PostJsonAsync<CreateTaskResponse>(
+                ownerClient,
+                $"/api/boards/{board.Id}/tasks",
+                new CreateTaskRequest(
+                    column.Id,
+                    "Task",
+                    null,
+                    null,
+                    1,
+                    status.Id,
+                    DateTime.UtcNow.Date.AddDays(1)));
+            var endpoint = $"/api/boards/{board.Id}/tasks/{task.Id}/active-state";
+            var deactivateRequest = new UpdateTaskActiveStateRequest(false, task.Version);
+
+            (await anonymousClient.PatchAsJsonAsync(endpoint, deactivateRequest)).StatusCode
+                .Should().Be(HttpStatusCode.Unauthorized);
+            (await inactiveMemberClient.PatchAsJsonAsync(endpoint, deactivateRequest)).StatusCode
+                .Should().Be(HttpStatusCode.NotFound);
+            (await outsiderClient.PatchAsJsonAsync(endpoint, deactivateRequest)).StatusCode
+                .Should().Be(HttpStatusCode.NotFound);
+            (await adminClient.PatchAsJsonAsync(endpoint, deactivateRequest)).StatusCode
+                .Should().Be(HttpStatusCode.NotFound);
+            (await memberClient.PatchAsJsonAsync(endpoint, deactivateRequest)).StatusCode
+                .Should().Be(HttpStatusCode.NoContent);
+
+            var deactivatedTask = await GetJsonAsync<GetTaskDetailsResponse>(
+                ownerClient,
+                $"/api/boards/{board.Id}/tasks/{task.Id}");
+            (await ownerClient.PatchAsJsonAsync(
+                endpoint,
+                new UpdateTaskActiveStateRequest(true, deactivatedTask.Version))).StatusCode
+                .Should().Be(HttpStatusCode.NoContent);
         }
 
         [Fact]

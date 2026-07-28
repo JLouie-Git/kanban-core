@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using FluentAssertions;
 using KanbanCore.Application.Features.Boards.Create;
 using KanbanCore.Application.Features.Boards.GetDetails;
+using KanbanCore.Application.Features.Columns.ActiveState;
 using KanbanCore.Application.Features.Columns.Create;
 using KanbanCore.Application.Features.Columns.GetList;
 using KanbanCore.Application.Features.ProjectMembers.AddMember;
@@ -19,6 +20,62 @@ namespace KanbanCore.IntegrationTests.Api
         public BoardColumnsEndpointsTests(PostgresContainerFixture postgres)
             : base(postgres)
         {
+        }
+
+        [Fact]
+        public async Task UpdateColumnActiveStateEndpoint_ShouldRequireOwnerAuthorization()
+        {
+            await using var factory = new KanbanApiFactory(ConnectionString);
+            using var anonymousClient = CreateClient(factory);
+            using var ownerClient = CreateClient(factory);
+            using var memberClient = CreateClient(factory);
+            using var inactiveMemberClient = CreateClient(factory);
+            using var adminClient = CreateClient(factory);
+
+            var owner = await RegisterAsync(ownerClient);
+            Authenticate(ownerClient, owner.Token);
+            var member = await RegisterAsync(memberClient);
+            Authenticate(memberClient, member.Token);
+            var inactiveMember = await RegisterAsync(inactiveMemberClient);
+            Authenticate(inactiveMemberClient, inactiveMember.Token);
+            var admin = await LoginAsync(adminClient, "Administrator", "Admin:12345!");
+            Authenticate(adminClient, admin.Token);
+
+            var project = await PostJsonAsync<CreateProjectResponse>(
+                ownerClient,
+                "/api/projects",
+                new CreateProjectRequest("Project", "Column lifecycle authorization"));
+            var board = await PostJsonAsync<CreateBoardResponse>(
+                ownerClient,
+                $"/api/projects/{project.Id}/boards",
+                new CreateBoardRequest("Workflow Board", null, null, null));
+            var column = await PostJsonAsync<CreateColumnResponse>(
+                ownerClient,
+                $"/api/boards/{board.Id}/columns",
+                new CreateColumnRequest("Backlog"));
+
+            (await ownerClient.PostAsJsonAsync(
+                $"/api/projects/{project.Id}/members",
+                new AddProjectMemberRequest(member.UserId))).StatusCode.Should().Be(HttpStatusCode.NoContent);
+            (await ownerClient.PostAsJsonAsync(
+                $"/api/projects/{project.Id}/members",
+                new AddProjectMemberRequest(inactiveMember.UserId))).StatusCode.Should().Be(HttpStatusCode.NoContent);
+            (await ownerClient.DeleteAsync(
+                $"/api/projects/{project.Id}/members/{inactiveMember.UserId}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+            var endpoint = $"/api/boards/{board.Id}/columns/{column.Id}/active-state";
+            var request = new UpdateColumnActiveStateRequest(false, column.Version);
+
+            (await anonymousClient.PatchAsJsonAsync(endpoint, request)).StatusCode
+                .Should().Be(HttpStatusCode.Unauthorized);
+            (await memberClient.PatchAsJsonAsync(endpoint, request)).StatusCode
+                .Should().Be(HttpStatusCode.NotFound);
+            (await inactiveMemberClient.PatchAsJsonAsync(endpoint, request)).StatusCode
+                .Should().Be(HttpStatusCode.NotFound);
+            (await adminClient.PatchAsJsonAsync(endpoint, request)).StatusCode
+                .Should().Be(HttpStatusCode.NotFound);
+            (await ownerClient.PatchAsJsonAsync(endpoint, request)).StatusCode
+                .Should().Be(HttpStatusCode.NoContent);
         }
 
         [Fact]
