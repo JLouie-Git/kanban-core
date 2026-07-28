@@ -2965,6 +2965,167 @@ describe('KanbanCore routing', () => {
     )
   })
 
+  it('/projects/:projectId/boards/:boardId reports column lifecycle success when its refresh fails', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Columns could not be loaded.' },
+        { status: 500, statusText: 'Internal Server Error' },
+      ))
+      .mockResolvedValueOnce(boardColumnsResponse([
+        {
+          id: 'column-todo',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: 'Todo',
+          order: 1,
+          version: 2,
+          isActive: false,
+        },
+        {
+          id: 'column-doing',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: 'Doing',
+          order: 2,
+          version: 1,
+          isActive: true,
+        },
+      ]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    const todoColumn = (await screen.findByRole('heading', { name: /^todo$/i })).closest('section')
+    expect(todoColumn).not.toBeNull()
+    fireEvent.click(within(todoColumn as HTMLElement).getByRole('button', { name: /more actions for todo/i }))
+    fireEvent.click(within(todoColumn as HTMLElement).getByRole('menuitem', { name: /deactivate/i }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /column deactivated\. refresh columns to see the latest board state/i,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: /refresh columns/i }))
+
+    await waitFor(() => {
+      expect(within(todoColumn as HTMLElement).getByText(/^inactive$/i)).toBeInTheDocument()
+    })
+    expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/columns/column-todo/active-state'))).toHaveLength(1)
+  })
+
+  it('/projects/:projectId/boards/:boardId reports status lifecycle success when its refresh fails', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Statuses could not be loaded.' },
+        { status: 500, statusText: 'Internal Server Error' },
+      ))
+      .mockResolvedValueOnce(boardStatusesResponse([
+        {
+          id: 'status-open',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: 'Open',
+          version: 2,
+          isActive: false,
+        },
+        {
+          id: 'status-progress',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: 'In Progress',
+          version: 1,
+          isActive: true,
+        },
+      ]))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    await screen.findByRole('heading', { name: /delivery board/i })
+    fireEvent.click(screen.getByRole('button', { name: /manage statuses/i }))
+    const dialog = screen.getByRole('dialog', { name: /board statuses/i })
+    const openItem = within(dialog).getByText(/^open$/i).closest('article')
+    expect(openItem).not.toBeNull()
+    fireEvent.click(within(openItem as HTMLElement).getByRole('button', { name: /deactivate/i }))
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      /status deactivated\. refresh statuses to see the latest board state/i,
+    )
+    fireEvent.click(within(dialog).getByRole('button', { name: /refresh statuses/i }))
+
+    await waitFor(() => {
+      expect(within(openItem as HTMLElement).getByText(/^inactive$/i)).toBeInTheDocument()
+    })
+    expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/statuses/status-open/active-state'))).toHaveLength(1)
+  })
+
+  it('/projects/:projectId/boards/:boardId refreshes task details after lifecycle partial success', async () => {
+    const inactiveTask = {
+      id: 'task-one',
+      boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+      columnId: 'column-todo',
+      statusId: 'status-open',
+      title: 'Draft launch plan',
+      assigneeUserId: 'owner-user',
+      assigneeDisplayName: 'Ada Owner',
+      assigneeUserName: 'ada-owner',
+      order: 1,
+      dueDate: '2026-05-15T00:00:00Z',
+      version: 4,
+      isActive: false,
+    }
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTaskDetailsResponse())
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Columns could not be loaded.' },
+        { status: 500, statusText: 'Internal Server Error' },
+      ))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardTasksResponse([inactiveTask]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({ isActive: false, version: 4 }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    await screen.findByText(/no tasks in this column yet/i)
+    fireEvent.click(screen.getByRole('button', { name: /open draft launch plan details/i }))
+    const drawer = await screen.findByRole('dialog', { name: /draft launch plan/i })
+    fireEvent.click(within(drawer).getByRole('button', { name: /deactivate task/i }))
+
+    expect(await within(drawer).findByRole('alert')).toHaveTextContent(
+      /task deactivated\. refresh columns to see the latest board state/i,
+    )
+    expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/tasks/task-one'))).toHaveLength(1)
+
+    fireEvent.click(within(drawer).getByRole('button', { name: /refresh columns/i }))
+
+    expect(await within(drawer).findByRole('button', { name: /reactivate task/i })).toBeInTheDocument()
+    expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/tasks/task-one'))).toHaveLength(2)
+    expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/tasks/task-one/active-state'))).toHaveLength(1)
+  })
+
   it('/projects/:projectId/boards/:boardId moves a task to another column by drag and drop', async () => {
     const movedTask = {
       id: 'task-one',

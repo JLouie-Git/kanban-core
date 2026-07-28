@@ -1788,7 +1788,7 @@ function TaskDetailsDrawer({
   isRefreshingColumns: boolean
   onClose: () => void
   onEditStart: () => void
-  onActiveState: (task: BoardTaskDetails) => Promise<void>
+  onActiveState: (task: BoardTaskDetails) => Promise<boolean>
   onDelete: (task: BoardTaskDetails) => Promise<boolean>
   onRefreshColumns: () => Promise<boolean>
   isSaving: boolean
@@ -1804,6 +1804,7 @@ function TaskDetailsDrawer({
   const [didAttemptColumnRefresh, setDidAttemptColumnRefresh] = useState(false)
   const [isDeleteConfirming, setIsDeleteConfirming] = useState(false)
   const [didDeleteTask, setDidDeleteTask] = useState(false)
+  const [didUpdateTaskState, setDidUpdateTaskState] = useState(false)
   const loadTask = useCallback(() => getBoardTask(boardId, taskId), [boardId, taskId])
   const { data: task, error, isLoading, reload } = useRequestQuery<BoardTaskDetails>({
     clearDataOnLoad: true,
@@ -1869,6 +1870,11 @@ function TaskDetailsDrawer({
         return
       }
 
+      if (didUpdateTaskState) {
+        await reload()
+        setDidUpdateTaskState(false)
+      }
+
       if (isEditConflict) {
         await reload()
       }
@@ -1883,11 +1889,16 @@ function TaskDetailsDrawer({
   async function handleTaskActiveState() {
     if (!task) return
     try {
-      await onActiveState(task)
+      const didRefreshColumns = await onActiveState(task)
       setIsEditing(false)
       setIsDeleteConfirming(false)
-      setEditRecoveryError('')
-      await reload()
+      if (didRefreshColumns) {
+        setEditRecoveryError('')
+        await reload()
+      } else {
+        setDidUpdateTaskState(true)
+        setEditRecoveryError(`Task ${task.isActive === false ? 'reactivated' : 'deactivated'}. Refresh columns to see the latest board state.`)
+      }
     } catch (error) {
       setEditRecoveryError(toReadableTaskMutationError(error, 'Unable to change task state. Please try again.'))
     }
@@ -2164,6 +2175,7 @@ export function BoardPage() {
   const [removingDeletedStatusId, setRemovingDeletedStatusId] = useState<string | null>(null)
   const [statusActionError, setStatusActionError] = useState('')
   const [statusActionMessage, setStatusActionMessage] = useState('')
+  const [isStatusRefreshRequired, setIsStatusRefreshRequired] = useState(false)
   const [deleteStatusError, setDeleteStatusError] = useState('')
   const [isRefreshingStatuses, setIsRefreshingStatuses] = useState(false)
   const [isSavingStatus, setIsSavingStatus] = useState(false)
@@ -2518,15 +2530,26 @@ export function BoardPage() {
   }
 
   async function handleColumnActiveState(column: BoardColumnWithTasks) {
-    if (!boardId || !canManageColumns) return
+    if (!boardId || !canManageColumns || isColumnRefreshRequired) return
+    const actionPastTense = column.isActive === false ? 'reactivated' : 'deactivated'
+
     try {
       await updateBoardColumnActiveState(boardId, column.id, column.isActive === false, column.version)
-      await reloadColumns()
-      setColumnActionError('')
-      setColumnActionMessage(`Column ${column.isActive === false ? 'reactivated' : 'deactivated'}.`)
     } catch (error) {
       setColumnActionMessage('')
       setColumnActionError(toReadableColumnMutationError(error, 'Unable to change column state. Please try again.'))
+      return
+    }
+
+    try {
+      await reloadColumns()
+      setColumnActionError('')
+      setColumnActionMessage(`Column ${actionPastTense}.`)
+      setIsColumnRefreshRequired(false)
+    } catch {
+      setColumnActionMessage('')
+      setColumnActionError(`Column ${actionPastTense}. Refresh columns to see the latest board state.`)
+      setIsColumnRefreshRequired(true)
     }
   }
 
@@ -3103,11 +3126,23 @@ export function BoardPage() {
   }
 
   async function handleTaskActiveState(task: BoardTaskDetails) {
-    if (!boardId || !canCreateTasks) return
+    if (!boardId || !canCreateTasks || isColumnRefreshRequired) return false
     await updateBoardTaskActiveState(boardId, task.id, task.isActive === false, task.version)
-    await reloadColumns()
-    setSelectedTaskId(task.id)
-    setColumnActionMessage(`Task ${task.isActive === false ? 'reactivated' : 'deactivated'}.`)
+    const actionPastTense = task.isActive === false ? 'reactivated' : 'deactivated'
+
+    try {
+      await reloadColumns()
+      setSelectedTaskId(task.id)
+      setColumnActionError('')
+      setColumnActionMessage(`Task ${actionPastTense}.`)
+      setIsColumnRefreshRequired(false)
+      return true
+    } catch {
+      setColumnActionMessage('')
+      setColumnActionError(`Task ${actionPastTense}. Refresh columns to see the latest board state.`)
+      setIsColumnRefreshRequired(true)
+      return false
+    }
   }
 
   async function handlePermanentTaskDelete(task: BoardTaskDetails) {
@@ -3130,15 +3165,26 @@ export function BoardPage() {
   }
 
   async function handleStatusActiveState(status: BoardStatus) {
-    if (!boardId || !canManageStatuses) return
+    if (!boardId || !canManageStatuses || isStatusRefreshRequired) return
+    const actionPastTense = status.isActive === false ? 'reactivated' : 'deactivated'
+
     try {
       await updateBoardStatusActiveState(boardId, status.id, status.isActive === false, status.version)
-      await reloadStatuses()
-      setStatusActionError('')
-      setStatusActionMessage(`Status ${status.isActive === false ? 'reactivated' : 'deactivated'}.`)
     } catch (error) {
       setStatusActionMessage('')
       setStatusActionError(toReadableStatusMutationError(error, 'Unable to change status state. Please try again.'))
+      return
+    }
+
+    try {
+      await reloadStatuses()
+      setStatusActionError('')
+      setStatusActionMessage(`Status ${actionPastTense}.`)
+      setIsStatusRefreshRequired(false)
+    } catch {
+      setStatusActionMessage('')
+      setStatusActionError(`Status ${actionPastTense}. Refresh statuses to see the latest board state.`)
+      setIsStatusRefreshRequired(true)
     }
   }
 
@@ -3152,6 +3198,7 @@ export function BoardPage() {
     try {
       await reloadStatuses()
       setStatusActionError('')
+      setIsStatusRefreshRequired(false)
     } catch (refreshError) {
       const recovery = getStatusMutationRecovery(refreshError)
       if (recovery === 'workspace') {
