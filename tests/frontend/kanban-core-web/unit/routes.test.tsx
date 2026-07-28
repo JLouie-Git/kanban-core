@@ -3126,6 +3126,62 @@ describe('KanbanCore routing', () => {
     expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/tasks/task-one/active-state'))).toHaveLength(1)
   })
 
+  it('/projects/:projectId/boards/:boardId submits a column lifecycle change only once while pending', async () => {
+    let resolveLifecycleRequest!: (response: Response) => void
+    const lifecycleRequest = new Promise<Response>((resolve) => {
+      resolveLifecycleRequest = resolve
+    })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockReturnValueOnce(lifecycleRequest)
+      .mockResolvedValueOnce(boardColumnsResponse([
+        {
+          id: 'column-todo',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: 'Todo',
+          order: 1,
+          version: 2,
+          isActive: false,
+        },
+        {
+          id: 'column-doing',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: 'Doing',
+          order: 2,
+          version: 1,
+          isActive: true,
+        },
+      ]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    const todoColumn = (await screen.findByRole('heading', { name: /^todo$/i })).closest('section')
+    expect(todoColumn).not.toBeNull()
+    const moreActionsButton = within(todoColumn as HTMLElement).getByRole('button', { name: /more actions for todo/i })
+    fireEvent.click(moreActionsButton)
+    fireEvent.click(within(todoColumn as HTMLElement).getByRole('menuitem', { name: /deactivate/i }))
+
+    await waitFor(() => expect(moreActionsButton).toBeDisabled())
+    fireEvent.click(moreActionsButton)
+    expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/columns/column-todo/active-state'))).toHaveLength(1)
+
+    await act(async () => {
+      resolveLifecycleRequest(new Response(null, { status: 204 }))
+      await lifecycleRequest
+    })
+
+    expect(await screen.findByText(/column deactivated/i)).toBeInTheDocument()
+  })
+
   it('/projects/:projectId/boards/:boardId submits a status lifecycle change only once while pending', async () => {
     let resolveLifecycleRequest!: (response: Response) => void
     const lifecycleRequest = new Promise<Response>((resolve) => {
@@ -3169,6 +3225,7 @@ describe('KanbanCore routing', () => {
     fireEvent.click(deactivateButton)
 
     await waitFor(() => expect(deactivateButton).toBeDisabled())
+    expect(within(openItem as HTMLElement).getByRole('button', { name: /^edit$/i })).toBeDisabled()
     fireEvent.click(deactivateButton)
     expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/statuses/status-open/active-state'))).toHaveLength(1)
 
@@ -3224,6 +3281,7 @@ describe('KanbanCore routing', () => {
     fireEvent.click(deactivateButton)
 
     await waitFor(() => expect(deactivateButton).toBeDisabled())
+    expect(within(drawer).getByRole('button', { name: /edit task/i })).toBeDisabled()
     fireEvent.click(deactivateButton)
     expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/tasks/task-one/active-state'))).toHaveLength(1)
 
@@ -3291,6 +3349,57 @@ describe('KanbanCore routing', () => {
     await waitFor(() => {
       expect(screen.queryByRole('dialog', { name: /draft launch plan/i })).not.toBeInTheDocument()
     })
+  })
+
+  it('/projects/:projectId/boards/:boardId explains why an inactive column cannot accept a task drop', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
+      .mockResolvedValueOnce(boardColumnsResponse([
+        {
+          id: 'column-todo',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: 'Todo',
+          order: 1,
+          version: 1,
+          isActive: true,
+        },
+        {
+          id: 'column-doing',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: 'Doing',
+          order: 2,
+          version: 2,
+          isActive: false,
+        },
+      ]))
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    await screen.findByText(/no tasks in this column yet/i)
+    const taskCard = screen.getByRole('article', { name: /draft launch plan/i })
+    const doingLane = screen.getByRole('region', { name: /doing/i })
+    const dataTransfer = {
+      dropEffect: '',
+      effectAllowed: '',
+      getData: vi.fn(() => 'task-one'),
+      setData: vi.fn(),
+    }
+
+    fireEvent.dragStart(taskCard, { dataTransfer })
+    fireEvent.dragOver(doingLane, { dataTransfer })
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /task cannot be moved to doing because the column is inactive/i,
+    )
+    expect(dataTransfer.dropEffect).toBe('none')
+    expect(doingLane).not.toHaveClass('is-task-drop-target')
+    expect(fetcher.mock.calls.filter(([, options]) => options?.method === 'PATCH')).toHaveLength(0)
   })
 
   it('/projects/:projectId/boards/:boardId moves a task to another column by drag and drop', async () => {

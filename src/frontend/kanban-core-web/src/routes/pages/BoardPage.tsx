@@ -626,11 +626,13 @@ function ColumnIconButton({
 
 function ColumnActionsMenu({
   column,
+  disabled,
   onActiveState,
   onDelete,
   onEdit,
 }: {
   column: BoardColumnWithTasks
+  disabled: boolean
   onActiveState: () => void
   onDelete: () => void
   onEdit: () => void
@@ -670,6 +672,7 @@ function ColumnActionsMenu({
   return (
     <div className="board-column-actions" ref={menuRef}>
       <ColumnIconButton
+        disabled={disabled}
         label={`More actions for ${column.name}`}
         onClick={() => setIsOpen(current => !current)}
       >
@@ -677,7 +680,7 @@ function ColumnActionsMenu({
       </ColumnIconButton>
       {isOpen ? (
         <div className="board-column-action-menu" role="menu" aria-label={`${column.name} column actions`}>
-          <button type="button" role="menuitem" onClick={() => runAction(onEdit)}>
+          <button type="button" role="menuitem" disabled={disabled} onClick={() => runAction(onEdit)}>
             <EditColumnIcon />
             <span>Edit</span>
           </button>
@@ -685,6 +688,7 @@ function ColumnActionsMenu({
             type="button"
             className={`lifecycle-action-${column.isActive === false ? 'reactivate' : 'deactivate'}`}
             role="menuitem"
+            disabled={disabled}
             onClick={() => runAction(onActiveState)}
           >
             <LifecycleIcon action={column.isActive === false ? 'reactivate' : 'deactivate'} />
@@ -695,6 +699,7 @@ function ColumnActionsMenu({
               type="button"
               className="board-column-action-menu-danger"
               role="menuitem"
+              disabled={disabled}
               onClick={() => runAction(onDelete)}
             >
               <DeleteColumnIcon />
@@ -1398,6 +1403,7 @@ function StatusManagementModal({
   editingStatus,
   isDeleting,
   isRefreshing,
+  isRefreshRequired,
   isSaving,
   isUpdatingLifecycle,
   removingDeletedStatusId,
@@ -1422,6 +1428,7 @@ function StatusManagementModal({
   editingStatus: BoardStatus | null
   isDeleting: boolean
   isRefreshing: boolean
+  isRefreshRequired: boolean
   isSaving: boolean
   isUpdatingLifecycle: boolean
   removingDeletedStatusId: string | null
@@ -1446,6 +1453,7 @@ function StatusManagementModal({
   const isStatusFormVisible = isCreatingStatus || isEditing || isClosingStatusForm
   const shouldShowStatusForm = canManageStatuses && (isStatusFormVisible || statuses.length === 0)
   const isCompactCreateAvailable = canManageStatuses && (!shouldShowStatusForm || isClosingStatusForm)
+  const isStatusMutationBlocked = isUpdatingLifecycle || isRefreshRequired
 
   const clearCloseStatusFormTimeout = useCallback(() => {
     if (closeStatusFormTimeoutRef.current !== null) {
@@ -1560,7 +1568,7 @@ function StatusManagementModal({
               <button
                 type="button"
                 className="secondary-button"
-                disabled={isSaving || isDeleting || !isCompactCreateAvailable}
+                disabled={isSaving || isDeleting || isStatusMutationBlocked || !isCompactCreateAvailable}
                 onClick={() => {
                   setName('')
                   setNameError('')
@@ -1594,7 +1602,7 @@ function StatusManagementModal({
                       name="name"
                       value={name}
                       maxLength={BOARD_STATUS_NAME_MAX_LENGTH}
-                      disabled={isSaving || isDeleting}
+                      disabled={isSaving || isDeleting || isStatusMutationBlocked}
                       aria-invalid={Boolean(nameError)}
                       aria-describedby={nameError ? 'status-name-error' : undefined}
                       onChange={(event) => {
@@ -1611,14 +1619,14 @@ function StatusManagementModal({
                   </div>
 
                   <div className="form-actions">
-                    <button type="submit" disabled={isSaving || isDeleting}>
+                    <button type="submit" disabled={isSaving || isDeleting || isStatusMutationBlocked}>
                       {isSaving ? 'Saving...' : isEditing ? 'Update status' : 'Create status'}
                     </button>
                     {isEditing ? (
                       <button
                         type="button"
                         className="cancel-button"
-                        disabled={isSaving || isDeleting}
+                        disabled={isSaving || isDeleting || isStatusMutationBlocked}
                         onClick={() => {
                           setName('')
                           setNameError('')
@@ -1634,7 +1642,7 @@ function StatusManagementModal({
                       <button
                         type="button"
                         className="cancel-button"
-                        disabled={isSaving || isDeleting}
+                        disabled={isSaving || isDeleting || isStatusMutationBlocked}
                         onClick={() => {
                           setName('')
                           setNameError('')
@@ -1681,7 +1689,7 @@ function StatusManagementModal({
                     </div>
                     <div className="status-management-actions" aria-label={`${status.name} status actions`}>
                       <ColumnIconButton
-                        disabled={!canManageStatuses || isSaving || isDeleting}
+                        disabled={!canManageStatuses || isSaving || isDeleting || isStatusMutationBlocked}
                         label="Edit"
                         onClick={() => {
                           setName(status.name)
@@ -1697,7 +1705,7 @@ function StatusManagementModal({
                       </ColumnIconButton>
                       <ColumnIconButton
                         className={`lifecycle-action-${status.isActive === false ? 'reactivate' : 'deactivate'}`}
-                        disabled={!canManageStatuses || isSaving || isDeleting || isUpdatingLifecycle}
+                        disabled={!canManageStatuses || isSaving || isDeleting || isStatusMutationBlocked}
                         label={status.isActive === false ? 'Reactivate' : 'Deactivate'}
                         onClick={() => void onActiveState(status)}
                       >
@@ -1706,7 +1714,7 @@ function StatusManagementModal({
                       {status.isActive === false ? (
                       <ColumnIconButton
                         className="board-column-icon-action-danger"
-                        disabled={!canManageStatuses || isSaving || isDeleting}
+                        disabled={!canManageStatuses || isSaving || isDeleting || isStatusMutationBlocked}
                         label="Delete"
                         onClick={() => {
                           setName('')
@@ -1992,7 +2000,9 @@ function TaskDetailsDrawer({
                   className="project-side-action"
                   aria-label="Edit task"
                   title="Edit task"
+                  disabled={isTaskActionPending || didUpdateTaskState || didDeleteTask}
                   onClick={(event) => {
+                    if (isTaskActionPending || didUpdateTaskState || didDeleteTask) return
                     event.preventDefault()
                     event.stopPropagation()
                     onEditStart()
@@ -2006,16 +2016,16 @@ function TaskDetailsDrawer({
                   <EditColumnIcon />
                 </button>
                 ) : null}
-                <button type="button" className="project-side-action lifecycle-action-deactivate" aria-label="Deactivate task" title="Deactivate task" disabled={isTaskActionPending} onClick={() => void handleTaskActiveState()}>
+                <button type="button" className="project-side-action lifecycle-action-deactivate" aria-label="Deactivate task" title="Deactivate task" disabled={isTaskActionPending || isColumnRefreshRequired} onClick={() => void handleTaskActiveState()}>
                   <LifecycleIcon action="deactivate" />
                 </button>
                 </>
               ) : (
                 <>
-                  <button type="button" className="project-side-action lifecycle-action-reactivate" aria-label="Reactivate task" title="Reactivate task" disabled={isTaskActionPending} onClick={() => void handleTaskActiveState()}>
+                  <button type="button" className="project-side-action lifecycle-action-reactivate" aria-label="Reactivate task" title="Reactivate task" disabled={isTaskActionPending || isColumnRefreshRequired} onClick={() => void handleTaskActiveState()}>
                     <LifecycleIcon action="reactivate" />
                   </button>
-                  <button type="button" className="project-side-action project-side-action-danger" aria-label="Permanently delete task" title="Permanently delete task" disabled={isTaskActionPending} onClick={() => setIsDeleteConfirming(true)}>
+                  <button type="button" className="project-side-action project-side-action-danger" aria-label="Permanently delete task" title="Permanently delete task" disabled={isTaskActionPending || isColumnRefreshRequired} onClick={() => setIsDeleteConfirming(true)}>
                     <DeleteColumnIcon />
                   </button>
                 </>
@@ -2190,6 +2200,7 @@ export function BoardPage() {
   const [isRefreshingColumns, setIsRefreshingColumns] = useState(false)
   const [isSavingColumn, setIsSavingColumn] = useState(false)
   const [isDeletingColumn, setIsDeletingColumn] = useState(false)
+  const [isUpdatingColumnLifecycle, setIsUpdatingColumnLifecycle] = useState(false)
   const [isStatusManagementOpen, setIsStatusManagementOpen] = useState(false)
   const [editingStatus, setEditingStatus] = useState<BoardStatus | null>(null)
   const [addedStatusId, setAddedStatusId] = useState<string | null>(null)
@@ -2222,6 +2233,7 @@ export function BoardPage() {
   const addedColumnTimeoutRef = useRef<number | null>(null)
   const draggingColumnIdRef = useRef<string | null>(null)
   const draggingTaskRef = useRef<BoardTask | null>(null)
+  const columnLifecycleRequestPendingRef = useRef(false)
   const statusLifecycleRequestPendingRef = useRef(false)
   const edgeScrollFrameRef = useRef<number | null>(null)
   const edgeScrollDelayRef = useRef<number | null>(null)
@@ -2555,26 +2567,39 @@ export function BoardPage() {
   }
 
   async function handleColumnActiveState(column: BoardColumnWithTasks) {
-    if (!boardId || !canManageColumns || isColumnRefreshRequired) return
+    if (
+      !boardId
+      || !canManageColumns
+      || isColumnRefreshRequired
+      || columnLifecycleRequestPendingRef.current
+    ) return
+
     const actionPastTense = column.isActive === false ? 'reactivated' : 'deactivated'
+    columnLifecycleRequestPendingRef.current = true
+    setIsUpdatingColumnLifecycle(true)
 
     try {
-      await updateBoardColumnActiveState(boardId, column.id, column.isActive === false, column.version)
-    } catch (error) {
-      setColumnActionMessage('')
-      setColumnActionError(toReadableColumnMutationError(error, 'Unable to change column state. Please try again.'))
-      return
-    }
+      try {
+        await updateBoardColumnActiveState(boardId, column.id, column.isActive === false, column.version)
+      } catch (error) {
+        setColumnActionMessage('')
+        setColumnActionError(toReadableColumnMutationError(error, 'Unable to change column state. Please try again.'))
+        return
+      }
 
-    try {
-      await reloadColumns()
-      setColumnActionError('')
-      setColumnActionMessage(`Column ${actionPastTense}.`)
-      setIsColumnRefreshRequired(false)
-    } catch {
-      setColumnActionMessage('')
-      setColumnActionError(`Column ${actionPastTense}. Refresh columns to see the latest board state.`)
-      setIsColumnRefreshRequired(true)
+      try {
+        await reloadColumns()
+        setColumnActionError('')
+        setColumnActionMessage(`Column ${actionPastTense}.`)
+        setIsColumnRefreshRequired(false)
+      } catch {
+        setColumnActionMessage('')
+        setColumnActionError(`Column ${actionPastTense}. Refresh columns to see the latest board state.`)
+        setIsColumnRefreshRequired(true)
+      }
+    } finally {
+      columnLifecycleRequestPendingRef.current = false
+      setIsUpdatingColumnLifecycle(false)
     }
   }
 
@@ -3308,12 +3333,20 @@ export function BoardPage() {
 
   function handleTaskDragOver(event: DragEvent<HTMLElement>, targetColumn: BoardColumnWithTasks) {
     const draggedTask = draggingTaskRef.current
-    if (!canCreateTasks || !draggedTask || movingTaskId || targetColumn.isActive === false) {
+    if (!canCreateTasks || !draggedTask || movingTaskId) {
       return
     }
 
     event.preventDefault()
     event.stopPropagation()
+    if (targetColumn.isActive === false) {
+      event.dataTransfer.dropEffect = 'none'
+      setTaskDropColumnId(null)
+      setColumnActionMessage('')
+      setColumnActionError(`Task cannot be moved to ${targetColumn.name} because the column is inactive.`)
+      return
+    }
+
     event.dataTransfer.dropEffect = 'move'
     updateColumnEdgeScroll(event.clientX)
     setTaskDropColumnId(draggedTask.columnId === targetColumn.id ? null : targetColumn.id)
@@ -3832,6 +3865,7 @@ export function BoardPage() {
                       {canManageColumns ? (
                         <ColumnActionsMenu
                           column={column}
+                          disabled={isUpdatingColumnLifecycle || isColumnRefreshRequired}
                           onActiveState={() => void handleColumnActiveState(column)}
                           onDelete={() => openDeleteColumnConfirmation(column)}
                           onEdit={() => openEditColumnModal(column)}
@@ -3970,6 +4004,7 @@ export function BoardPage() {
           editingStatus={editingStatus}
           isDeleting={isDeletingStatus}
           isRefreshing={isRefreshingStatuses}
+          isRefreshRequired={isStatusRefreshRequired}
           isSaving={isSavingStatus}
           isUpdatingLifecycle={isUpdatingStatusLifecycle}
           removingDeletedStatusId={removingDeletedStatusId}
