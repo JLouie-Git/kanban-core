@@ -1789,7 +1789,7 @@ function TaskDetailsDrawer({
   onClose: () => void
   onEditStart: () => void
   onActiveState: (task: BoardTaskDetails) => Promise<void>
-  onDelete: (task: BoardTaskDetails) => Promise<void>
+  onDelete: (task: BoardTaskDetails) => Promise<boolean>
   onRefreshColumns: () => Promise<boolean>
   isSaving: boolean
   onSubmit: (task: BoardTaskDetails, values: TaskFormValues) => Promise<void>
@@ -1803,6 +1803,7 @@ function TaskDetailsDrawer({
   const [isEditConflict, setIsEditConflict] = useState(false)
   const [didAttemptColumnRefresh, setDidAttemptColumnRefresh] = useState(false)
   const [isDeleteConfirming, setIsDeleteConfirming] = useState(false)
+  const [didDeleteTask, setDidDeleteTask] = useState(false)
   const loadTask = useCallback(() => getBoardTask(boardId, taskId), [boardId, taskId])
   const { data: task, error, isLoading, reload } = useRequestQuery<BoardTaskDetails>({
     clearDataOnLoad: true,
@@ -1863,6 +1864,11 @@ function TaskDetailsDrawer({
   async function handleDrawerRefreshColumns() {
     const didRefreshColumns = await onRefreshColumns()
     if (didRefreshColumns) {
+      if (didDeleteTask) {
+        onClose()
+        return
+      }
+
       if (isEditConflict) {
         await reload()
       }
@@ -1890,7 +1896,12 @@ function TaskDetailsDrawer({
   async function handleTaskDelete() {
     if (!task) return
     try {
-      await onDelete(task)
+      const didRefreshColumns = await onDelete(task)
+      if (!didRefreshColumns) {
+        setIsDeleteConfirming(false)
+        setDidDeleteTask(true)
+        setEditRecoveryError('Task permanently deleted. Refresh columns to see the latest board state.')
+      }
     } catch (error) {
       setEditRecoveryError(toReadableTaskMutationError(error, 'Unable to permanently delete task. Please try again.'))
     }
@@ -3100,11 +3111,22 @@ export function BoardPage() {
   }
 
   async function handlePermanentTaskDelete(task: BoardTaskDetails) {
-    if (!boardId || !canCreateTasks || task.isActive !== false) return
+    if (!boardId || !canCreateTasks || task.isActive !== false) return false
     await deleteBoardTask(boardId, task.id, task.version)
-    setSelectedTaskId(null)
-    await reloadColumns()
-    setColumnActionMessage('Task permanently deleted.')
+
+    try {
+      await reloadColumns()
+      setSelectedTaskId(null)
+      setColumnActionError('')
+      setColumnActionMessage('Task permanently deleted.')
+      setIsColumnRefreshRequired(false)
+      return true
+    } catch {
+      setColumnActionMessage('')
+      setColumnActionError('Task permanently deleted. Refresh columns to see the latest board state.')
+      setIsColumnRefreshRequired(true)
+      return false
+    }
   }
 
   async function handleStatusActiveState(status: BoardStatus) {

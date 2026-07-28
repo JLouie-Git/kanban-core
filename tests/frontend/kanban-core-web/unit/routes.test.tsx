@@ -2905,6 +2905,66 @@ describe('KanbanCore routing', () => {
     expect(screen.queryByRole('dialog', { name: /draft launch plan/i })).not.toBeInTheDocument()
   })
 
+  it('/projects/:projectId/boards/:boardId keeps deletion recovery visible when refreshing columns fails', async () => {
+    const inactiveTask = {
+      id: 'task-one',
+      boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+      columnId: 'column-todo',
+      statusId: 'status-open',
+      title: 'Draft launch plan',
+      assigneeUserId: 'owner-user',
+      assigneeDisplayName: 'Ada Owner',
+      assigneeUserName: 'ada-owner',
+      order: 1,
+      dueDate: '2026-05-15T00:00:00Z',
+      version: 3,
+      isActive: false,
+    }
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse([inactiveTask]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({ isActive: false }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Columns could not be loaded.' },
+        { status: 500, statusText: 'Internal Server Error' },
+      ))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    await screen.findByText(/no tasks in this column yet/i)
+    fireEvent.click(screen.getByRole('button', { name: /open draft launch plan details/i }))
+    const drawer = await screen.findByRole('dialog', { name: /draft launch plan/i })
+    fireEvent.click(within(drawer).getByRole('button', { name: /permanently delete task/i }))
+    const confirmation = within(drawer).getByRole('alertdialog', { name: /permanently delete task/i })
+    fireEvent.click(within(confirmation).getByRole('button', { name: /delete permanently/i }))
+
+    expect(await within(drawer).findByRole('alert')).toHaveTextContent(
+      /task permanently deleted\. refresh columns to see the latest board state/i,
+    )
+    expect(screen.getByRole('article', { name: /draft launch plan/i })).toBeInTheDocument()
+
+    fireEvent.click(within(drawer).getByRole('button', { name: /refresh columns/i }))
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: /draft launch plan/i })).not.toBeInTheDocument()
+    })
+    expect(screen.queryByRole('article', { name: /draft launch plan/i })).not.toBeInTheDocument()
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/api/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/tasks/task-one?version=3',
+      expect.objectContaining({ method: 'DELETE' }),
+    )
+  })
+
   it('/projects/:projectId/boards/:boardId moves a task to another column by drag and drop', async () => {
     const movedTask = {
       id: 'task-one',
