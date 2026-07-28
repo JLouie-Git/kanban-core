@@ -1070,7 +1070,10 @@ function TaskFormModal({
     id: status.id,
     name: status.name,
   }))
-  if (initialTask && !statusOptions.some(status => status.id === initialTask.statusId)) {
+  const currentStatus = initialTask
+    ? statuses.find(status => status.id === initialTask.statusId)
+    : undefined
+  if (initialTask && !currentStatus) {
     statusOptions.unshift({
       id: initialTask.statusId,
       name: 'Current status',
@@ -1813,8 +1816,7 @@ function TaskDetailsDrawer({
   })
   const columnName = columns.find(column => column.id === task?.columnId)?.name ?? 'Column unavailable'
   const isCurrentColumnActive = columns.find(column => column.id === task?.columnId)?.isActive !== false
-  const isCurrentStatusActive = statuses.find(status => status.id === task?.statusId)?.isActive !== false
-  const isTaskEditing = isEditing && canEdit && task?.isActive !== false && isCurrentColumnActive && isCurrentStatusActive
+  const isTaskEditing = isEditing && canEdit && task?.isActive !== false && isCurrentColumnActive
 
   useEffect(() => {
     function handleTaskDetailsKeyDown(event: globalThis.KeyboardEvent) {
@@ -1964,7 +1966,7 @@ function TaskDetailsDrawer({
                 </>
               ) : task.isActive !== false ? (
                 <>
-                {isCurrentColumnActive && isCurrentStatusActive ? (
+                {isCurrentColumnActive ? (
                 <button
                   key="start-task-edit"
                   type="button"

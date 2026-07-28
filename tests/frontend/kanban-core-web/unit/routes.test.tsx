@@ -3251,6 +3251,91 @@ describe('KanbanCore routing', () => {
     expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/tasks/task-one'))).toHaveLength(0)
   })
 
+  it('/projects/:projectId/boards/:boardId lets members move tasks away from an inactive status', async () => {
+    const statuses = [
+      {
+        id: 'status-open',
+        boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+        name: 'Open',
+        version: 2,
+        isActive: false,
+      },
+      {
+        id: 'status-progress',
+        boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+        name: 'In Progress',
+        version: 1,
+        isActive: true,
+      },
+    ]
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse(statuses))
+      .mockResolvedValueOnce(boardTasksResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({ dueDate: '2099-01-01T09:30:00.000Z' }))
+      .mockResolvedValueOnce(activeProjectMembersResponse())
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardTasksResponse([{
+        id: 'task-one',
+        boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+        columnId: 'column-todo',
+        statusId: 'status-progress',
+        title: 'Draft launch plan',
+        assigneeUserId: 'owner-user',
+        assigneeDisplayName: 'Ada Owner',
+        assigneeUserName: 'ada-owner',
+        order: 1,
+        dueDate: '2099-01-01T09:30:00.000Z',
+        version: 4,
+        isActive: true,
+      }]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({
+        statusId: 'status-progress',
+        dueDate: '2099-01-01T09:30:00.000Z',
+        version: 4,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    await screen.findByText(/no tasks in this column yet/i)
+    fireEvent.click(screen.getByRole('button', { name: /open draft launch plan details/i }))
+    const drawer = await screen.findByRole('dialog', { name: /draft launch plan/i })
+    expect(within(drawer).getByText(/^open$/i)).toBeInTheDocument()
+    fireEvent.click(within(drawer).getByRole('button', { name: /edit task/i }))
+
+    const editDrawer = await screen.findByRole('dialog', { name: /edit task/i })
+    const statusDropdown = within(editDrawer).getByLabelText(/status/i)
+    expect(statusDropdown).toHaveTextContent(/in progress/i)
+    fireEvent.click(statusDropdown)
+    expect(within(editDrawer).queryByRole('option', { name: /^open$/i })).not.toBeInTheDocument()
+    expect(within(editDrawer).getByRole('option', { name: /^in progress$/i })).toBeInTheDocument()
+    fireEvent.click(within(editDrawer).getByRole('option', { name: /^in progress$/i }))
+    fireEvent.click(within(editDrawer).getByRole('button', { name: /confirm task changes/i }))
+
+    expect(await screen.findByText(/^task updated\.$/i)).toBeInTheDocument()
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/api/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/tasks/task-one',
+      expect.objectContaining({
+        method: 'PUT',
+        body: JSON.stringify({
+          assigneeUserId: 'owner-user',
+          description: 'Coordinate the complete launch plan across product and operations.',
+          dueDate: '2099-01-01T09:30:00.000Z',
+          statusId: 'status-progress',
+          title: 'Draft launch plan',
+          version: 3,
+        }),
+      }),
+    )
+  })
+
   it('/projects/:projectId/boards/:boardId offers task editing to active members from the details drawer', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
