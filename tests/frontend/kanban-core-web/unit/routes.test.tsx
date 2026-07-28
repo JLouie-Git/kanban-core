@@ -3237,6 +3237,53 @@ describe('KanbanCore routing', () => {
     expect(await within(dialog).findByText(/status deactivated/i)).toBeInTheDocument()
   })
 
+  it('/projects/:projectId/boards/:boardId blocks status lifecycle changes while edit or delete state is open', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse([
+        {
+          id: 'status-open',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: 'Open',
+          version: 1,
+          isActive: true,
+        },
+        {
+          id: 'status-progress',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: 'In Progress',
+          version: 2,
+          isActive: false,
+        },
+      ]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    await screen.findByRole('heading', { name: /delivery board/i })
+    fireEvent.click(screen.getByRole('button', { name: /manage statuses/i }))
+    const dialog = screen.getByRole('dialog', { name: /board statuses/i })
+    const openItem = within(dialog).getByText(/^open$/i).closest('article')
+    const progressItem = within(dialog).getByText(/^in progress$/i).closest('article')
+    expect(openItem).not.toBeNull()
+    expect(progressItem).not.toBeNull()
+
+    fireEvent.click(within(openItem as HTMLElement).getByRole('button', { name: /^edit$/i }))
+    expect(within(openItem as HTMLElement).getByRole('button', { name: /deactivate/i })).toBeDisabled()
+    expect(within(progressItem as HTMLElement).getByRole('button', { name: /reactivate/i })).toBeDisabled()
+
+    fireEvent.click(within(dialog).getByRole('button', { name: /cancel edit/i }))
+    fireEvent.click(within(progressItem as HTMLElement).getByRole('button', { name: /^delete$/i }))
+    expect(within(openItem as HTMLElement).getByRole('button', { name: /deactivate/i })).toBeDisabled()
+    expect(within(progressItem as HTMLElement).getByRole('button', { name: /reactivate/i })).toBeDisabled()
+    expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/active-state'))).toHaveLength(0)
+  })
+
   it('/projects/:projectId/boards/:boardId submits a task lifecycle change only once while pending', async () => {
     let resolveLifecycleRequest!: (response: Response) => void
     const lifecycleRequest = new Promise<Response>((resolve) => {
@@ -3291,6 +3338,103 @@ describe('KanbanCore routing', () => {
     })
 
     expect(await within(drawer).findByRole('button', { name: /reactivate task/i })).toBeInTheDocument()
+  })
+
+  it('/projects/:projectId/boards/:boardId locks task deletion confirmation while reactivation is pending', async () => {
+    let resolveLifecycleRequest!: (response: Response) => void
+    const lifecycleRequest = new Promise<Response>((resolve) => {
+      resolveLifecycleRequest = resolve
+    })
+    const inactiveTask = {
+      id: 'task-one',
+      boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+      columnId: 'column-todo',
+      statusId: 'status-open',
+      title: 'Draft launch plan',
+      assigneeUserId: 'owner-user',
+      assigneeDisplayName: 'Ada Owner',
+      assigneeUserName: 'ada-owner',
+      order: 1,
+      dueDate: '2026-05-15T00:00:00Z',
+      version: 3,
+      isActive: false,
+    }
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse([inactiveTask]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({ isActive: false }))
+      .mockReturnValueOnce(lifecycleRequest)
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardTasksResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({ isActive: true, version: 4 }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    await screen.findByText(/no tasks in this column yet/i)
+    fireEvent.click(screen.getByRole('button', { name: /open draft launch plan details/i }))
+    const drawer = await screen.findByRole('dialog', { name: /draft launch plan/i })
+    fireEvent.click(within(drawer).getByRole('button', { name: /permanently delete task/i }))
+    const confirmation = within(drawer).getByRole('alertdialog', { name: /permanently delete task/i })
+    fireEvent.click(within(drawer).getByRole('button', { name: /reactivate task/i }))
+
+    await waitFor(() => {
+      expect(within(confirmation).getByRole('button', { name: /delete permanently/i })).toBeDisabled()
+      expect(within(confirmation).getByRole('button', { name: /^cancel$/i })).toBeDisabled()
+    })
+    expect(fetcher.mock.calls.filter(([url]) => String(url).includes('/tasks/task-one?version='))).toHaveLength(0)
+
+    await act(async () => {
+      resolveLifecycleRequest(new Response(null, { status: 204 }))
+      await lifecycleRequest
+    })
+
+    expect(await within(drawer).findByRole('button', { name: /deactivate task/i })).toBeInTheDocument()
+  })
+
+  it('/projects/:projectId/boards/:boardId explains inactive parents that block task reactivation', async () => {
+    const inactiveTask = {
+      id: 'task-one',
+      boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+      columnId: 'column-todo',
+      statusId: 'status-open',
+      title: 'Draft launch plan',
+      assigneeUserId: 'owner-user',
+      assigneeDisplayName: 'Ada Owner',
+      assigneeUserName: 'ada-owner',
+      order: 1,
+      dueDate: '2026-05-15T00:00:00Z',
+      version: 3,
+      isActive: false,
+    }
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse(undefined, false))
+      .mockResolvedValueOnce(boardTasksResponse([inactiveTask]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({ isActive: false }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    await screen.findByText(/no tasks in this column yet/i)
+    fireEvent.click(screen.getByRole('button', { name: /open draft launch plan details/i }))
+    const drawer = await screen.findByRole('dialog', { name: /draft launch plan/i })
+
+    expect(within(drawer).getByRole('button', { name: /reactivate task/i })).toBeDisabled()
+    expect(within(drawer).getByRole('note')).toHaveTextContent(
+      /task cannot be reactivated until its status is active/i,
+    )
+    expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/tasks/task-one/active-state'))).toHaveLength(0)
   })
 
   it('/projects/:projectId/boards/:boardId submits permanent task deletion only once while pending', async () => {

@@ -1705,7 +1705,7 @@ function StatusManagementModal({
                       </ColumnIconButton>
                       <ColumnIconButton
                         className={`lifecycle-action-${status.isActive === false ? 'reactivate' : 'deactivate'}`}
-                        disabled={!canManageStatuses || isSaving || isDeleting || isStatusMutationBlocked}
+                        disabled={!canManageStatuses || isSaving || isDeleting || isStatusMutationBlocked || Boolean(editingStatus) || Boolean(deletingStatus)}
                         label={status.isActive === false ? 'Reactivate' : 'Deactivate'}
                         onClick={() => void onActiveState(status)}
                       >
@@ -1751,10 +1751,10 @@ function StatusManagementModal({
                             </p>
                           ) : null}
                           <div className="form-actions">
-                            <button type="button" className="danger-button" disabled={isDeleting} onClick={() => void onConfirmDelete()}>
+                            <button type="button" className="danger-button" disabled={isDeleting || isStatusMutationBlocked} onClick={() => void onConfirmDelete()}>
                               {isDeleting ? 'Deleting...' : 'Delete status'}
                             </button>
-                            <button type="button" className="cancel-button" disabled={isDeleting} onClick={onCancelDelete}>
+                            <button type="button" className="cancel-button" disabled={isDeleting || isStatusMutationBlocked} onClick={onCancelDelete}>
                               Cancel
                             </button>
                           </div>
@@ -1831,7 +1831,15 @@ function TaskDetailsDrawer({
   })
   const columnName = columns.find(column => column.id === task?.columnId)?.name ?? 'Column unavailable'
   const isCurrentColumnActive = columns.find(column => column.id === task?.columnId)?.isActive !== false
+  const isCurrentStatusActive = statuses.find(status => status.id === task?.statusId)?.isActive !== false
   const isTaskEditing = isEditing && canEdit && task?.isActive !== false && isCurrentColumnActive
+  const taskReactivationUnavailableMessage = task?.isActive === false
+    ? !isCurrentColumnActive
+      ? 'This task cannot be reactivated until its column is active.'
+      : !isCurrentStatusActive
+        ? 'This task cannot be reactivated until its status is active.'
+        : ''
+    : ''
 
   useEffect(() => {
     function handleTaskDetailsKeyDown(event: globalThis.KeyboardEvent) {
@@ -1904,7 +1912,7 @@ function TaskDetailsDrawer({
   }
 
   async function handleTaskActiveState() {
-    if (!task || taskStateRequestPendingRef.current) return
+    if (!task || taskStateRequestPendingRef.current || taskReactivationUnavailableMessage) return
     taskStateRequestPendingRef.current = true
     setIsUpdatingTaskState(true)
 
@@ -2022,7 +2030,7 @@ function TaskDetailsDrawer({
                 </>
               ) : (
                 <>
-                  <button type="button" className="project-side-action lifecycle-action-reactivate" aria-label="Reactivate task" title="Reactivate task" disabled={isTaskActionPending || isColumnRefreshRequired} onClick={() => void handleTaskActiveState()}>
+                  <button type="button" className="project-side-action lifecycle-action-reactivate" aria-label="Reactivate task" title={taskReactivationUnavailableMessage || 'Reactivate task'} disabled={isTaskActionPending || isColumnRefreshRequired || Boolean(taskReactivationUnavailableMessage)} onClick={() => void handleTaskActiveState()}>
                     <LifecycleIcon action="reactivate" />
                   </button>
                   <button type="button" className="project-side-action project-side-action-danger" aria-label="Permanently delete task" title="Permanently delete task" disabled={isTaskActionPending || isColumnRefreshRequired} onClick={() => setIsDeleteConfirming(true)}>
@@ -2037,12 +2045,15 @@ function TaskDetailsDrawer({
               <section className="form-error" role="alertdialog" aria-label="Permanently delete task">
                 <p>Permanently delete <strong>{task.title}</strong>? This process is irreversible.</p>
                 <div className="form-actions">
-                  <button type="button" className="danger-button" disabled={isPermanentlyDeletingTask} onClick={() => void handleTaskDelete()}>
+                  <button type="button" className="danger-button" disabled={isTaskActionPending} onClick={() => void handleTaskDelete()}>
                     {isPermanentlyDeletingTask ? 'Deleting...' : 'Delete permanently'}
                   </button>
-                  <button type="button" className="cancel-button" disabled={isPermanentlyDeletingTask} onClick={() => setIsDeleteConfirming(false)}>Cancel</button>
+                  <button type="button" className="cancel-button" disabled={isTaskActionPending} onClick={() => setIsDeleteConfirming(false)}>Cancel</button>
                 </div>
               </section>
+            ) : null}
+            {taskReactivationUnavailableMessage ? (
+              <p className="member-action-hint" role="note">{taskReactivationUnavailableMessage}</p>
             ) : null}
             {drawerRefreshError || editRecoveryError || isColumnRefreshRequired ? (
               <div className={`form-error${isEditConflict ? ' board-action-error' : ''}`} role="alert">
@@ -3219,6 +3230,8 @@ export function BoardPage() {
       !boardId
       || !canManageStatuses
       || isStatusRefreshRequired
+      || editingStatus
+      || deletingStatus
       || statusLifecycleRequestPendingRef.current
     ) return
 
