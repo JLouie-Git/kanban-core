@@ -79,6 +79,84 @@ namespace KanbanCore.IntegrationTests.Api
         }
 
         [Fact]
+        public async Task UpdateColumnActiveStateEndpoint_ShouldEnforceLifecycleAndConcurrencyRules()
+        {
+            await using var factory = new KanbanApiFactory(ConnectionString);
+            using var ownerClient = CreateClient(factory);
+
+            var owner = await RegisterAsync(ownerClient);
+            Authenticate(ownerClient, owner.Token);
+            var project = await PostJsonAsync<CreateProjectResponse>(
+                ownerClient,
+                "/api/projects",
+                new CreateProjectRequest("Project", "Column lifecycle rules"));
+            var board = await PostJsonAsync<CreateBoardResponse>(
+                ownerClient,
+                $"/api/projects/{project.Id}/boards",
+                new CreateBoardRequest("Workflow Board", null, null, null));
+            var column = await PostJsonAsync<CreateColumnResponse>(
+                ownerClient,
+                $"/api/boards/{board.Id}/columns",
+                new CreateColumnRequest("Backlog"));
+            var endpoint = $"/api/boards/{board.Id}/columns/{column.Id}/active-state";
+
+            (await ownerClient.PatchAsJsonAsync(
+                endpoint,
+                new UpdateColumnActiveStateRequest(true, column.Version))).StatusCode
+                .Should().Be(HttpStatusCode.Conflict);
+            (await ownerClient.PatchAsJsonAsync(
+                endpoint,
+                new UpdateColumnActiveStateRequest(false, column.Version + 1))).StatusCode
+                .Should().Be(HttpStatusCode.Conflict);
+            (await ownerClient.PatchAsJsonAsync(
+                endpoint,
+                new UpdateColumnActiveStateRequest(false, column.Version))).StatusCode
+                .Should().Be(HttpStatusCode.NoContent);
+
+            uint inactiveColumnVersion;
+            await using (var db = CreateKanbanDbContext())
+            {
+                inactiveColumnVersion = await db.Columns
+                    .Where(existingColumn => existingColumn.Id == column.Id)
+                    .Select(existingColumn => existingColumn.Version)
+                    .SingleAsync();
+            }
+
+            (await ownerClient.PatchAsJsonAsync(
+                endpoint,
+                new UpdateColumnActiveStateRequest(false, inactiveColumnVersion))).StatusCode
+                .Should().Be(HttpStatusCode.Conflict);
+
+            await using (var db = CreateKanbanDbContext())
+            {
+                var persistedColumn = await db.Columns.SingleAsync(existingColumn => existingColumn.Id == column.Id);
+                persistedColumn.SetActiveState(true);
+                var persistedBoard = await db.Boards.SingleAsync(existingBoard => existingBoard.Id == board.Id);
+                persistedBoard.Deactivate();
+                await db.SaveChangesAsync();
+            }
+
+            (await ownerClient.PatchAsJsonAsync(
+                endpoint,
+                new UpdateColumnActiveStateRequest(false, inactiveColumnVersion))).StatusCode
+                .Should().Be(HttpStatusCode.Conflict);
+
+            await using (var db = CreateKanbanDbContext())
+            {
+                var persistedBoard = await db.Boards.SingleAsync(existingBoard => existingBoard.Id == board.Id);
+                persistedBoard.Activate();
+                var persistedProject = await db.Projects.SingleAsync(existingProject => existingProject.Id == project.Id);
+                persistedProject.Deactivate();
+                await db.SaveChangesAsync();
+            }
+
+            (await ownerClient.PatchAsJsonAsync(
+                endpoint,
+                new UpdateColumnActiveStateRequest(false, inactiveColumnVersion))).StatusCode
+                .Should().Be(HttpStatusCode.Conflict);
+        }
+
+        [Fact]
         public async Task CreateColumnEndpoint_ShouldCreateColumnsValidateRulesAndHandleConcurrency()
         {
             await using var factory = new KanbanApiFactory(ConnectionString);
