@@ -1399,6 +1399,7 @@ function StatusManagementModal({
   isDeleting,
   isRefreshing,
   isSaving,
+  isUpdatingLifecycle,
   removingDeletedStatusId,
   onCancelDelete,
   onCancelEdit,
@@ -1422,6 +1423,7 @@ function StatusManagementModal({
   isDeleting: boolean
   isRefreshing: boolean
   isSaving: boolean
+  isUpdatingLifecycle: boolean
   removingDeletedStatusId: string | null
   onCancelDelete: () => void
   onCancelEdit: () => void
@@ -1516,7 +1518,7 @@ function StatusManagementModal({
             className="project-drawer-close"
             aria-label="Close status management"
             title="Close status management"
-            disabled={isSaving || isDeleting}
+            disabled={isSaving || isDeleting || isUpdatingLifecycle}
             onClick={onClose}
           >
             <CloseModalIcon />
@@ -1695,7 +1697,7 @@ function StatusManagementModal({
                       </ColumnIconButton>
                       <ColumnIconButton
                         className={`lifecycle-action-${status.isActive === false ? 'reactivate' : 'deactivate'}`}
-                        disabled={!canManageStatuses || isSaving || isDeleting}
+                        disabled={!canManageStatuses || isSaving || isDeleting || isUpdatingLifecycle}
                         label={status.isActive === false ? 'Reactivate' : 'Deactivate'}
                         onClick={() => void onActiveState(status)}
                       >
@@ -1808,6 +1810,11 @@ function TaskDetailsDrawer({
   const [isDeleteConfirming, setIsDeleteConfirming] = useState(false)
   const [didDeleteTask, setDidDeleteTask] = useState(false)
   const [didUpdateTaskState, setDidUpdateTaskState] = useState(false)
+  const [isUpdatingTaskState, setIsUpdatingTaskState] = useState(false)
+  const [isPermanentlyDeletingTask, setIsPermanentlyDeletingTask] = useState(false)
+  const taskStateRequestPendingRef = useRef(false)
+  const taskDeleteRequestPendingRef = useRef(false)
+  const isTaskActionPending = isUpdatingTaskState || isPermanentlyDeletingTask
   const loadTask = useCallback(() => getBoardTask(boardId, taskId), [boardId, taskId])
   const { data: task, error, isLoading, reload } = useRequestQuery<BoardTaskDetails>({
     clearDataOnLoad: true,
@@ -1820,7 +1827,7 @@ function TaskDetailsDrawer({
 
   useEffect(() => {
     function handleTaskDetailsKeyDown(event: globalThis.KeyboardEvent) {
-      if (event.key !== 'Escape' || isSaving) return
+      if (event.key !== 'Escape' || isSaving || isTaskActionPending) return
 
       if (isTaskEditing) {
         setIsEditing(false)
@@ -1831,7 +1838,7 @@ function TaskDetailsDrawer({
 
     document.addEventListener('keydown', handleTaskDetailsKeyDown)
     return () => document.removeEventListener('keydown', handleTaskDetailsKeyDown)
-  }, [isSaving, isTaskEditing, onClose])
+  }, [isSaving, isTaskActionPending, isTaskEditing, onClose])
 
   async function handleEditSubmit(values: TaskFormValues) {
     if (!task) return
@@ -1889,7 +1896,10 @@ function TaskDetailsDrawer({
   }
 
   async function handleTaskActiveState() {
-    if (!task) return
+    if (!task || taskStateRequestPendingRef.current) return
+    taskStateRequestPendingRef.current = true
+    setIsUpdatingTaskState(true)
+
     try {
       const didRefreshColumns = await onActiveState(task)
       setIsEditing(false)
@@ -1903,11 +1913,17 @@ function TaskDetailsDrawer({
       }
     } catch (error) {
       setEditRecoveryError(toReadableTaskMutationError(error, 'Unable to change task state. Please try again.'))
+    } finally {
+      taskStateRequestPendingRef.current = false
+      setIsUpdatingTaskState(false)
     }
   }
 
   async function handleTaskDelete() {
-    if (!task) return
+    if (!task || taskDeleteRequestPendingRef.current) return
+    taskDeleteRequestPendingRef.current = true
+    setIsPermanentlyDeletingTask(true)
+
     try {
       const didRefreshColumns = await onDelete(task)
       if (!didRefreshColumns) {
@@ -1917,6 +1933,9 @@ function TaskDetailsDrawer({
       }
     } catch (error) {
       setEditRecoveryError(toReadableTaskMutationError(error, 'Unable to permanently delete task. Please try again.'))
+    } finally {
+      taskDeleteRequestPendingRef.current = false
+      setIsPermanentlyDeletingTask(false)
     }
   }
 
@@ -1924,14 +1943,14 @@ function TaskDetailsDrawer({
 
   return (
     <div className="project-drawer-backdrop task-details-drawer-backdrop" role="presentation" onMouseDown={(event) => {
-      if (event.target === event.currentTarget && !isSaving) onClose()
+      if (event.target === event.currentTarget && !isSaving && !isTaskActionPending) onClose()
     }}>
       <aside className="project-details-drawer board-details-drawer task-details-drawer" role="dialog" aria-modal="true" aria-labelledby="task-details-title">
         <header className="project-drawer-header task-details-drawer-header">
           <div>
             <h2 id="task-details-title">{isTaskEditing ? 'Edit task' : task?.title ?? 'Loading task...'}</h2>
           </div>
-          <button type="button" className="project-drawer-close" aria-label="Close task details" disabled={isSaving} onClick={onClose}>
+          <button type="button" className="project-drawer-close" aria-label="Close task details" disabled={isSaving || isTaskActionPending} onClick={onClose}>
             <CloseModalIcon />
           </button>
         </header>
@@ -1987,16 +2006,16 @@ function TaskDetailsDrawer({
                   <EditColumnIcon />
                 </button>
                 ) : null}
-                <button type="button" className="project-side-action lifecycle-action-deactivate" aria-label="Deactivate task" title="Deactivate task" onClick={() => void handleTaskActiveState()}>
+                <button type="button" className="project-side-action lifecycle-action-deactivate" aria-label="Deactivate task" title="Deactivate task" disabled={isTaskActionPending} onClick={() => void handleTaskActiveState()}>
                   <LifecycleIcon action="deactivate" />
                 </button>
                 </>
               ) : (
                 <>
-                  <button type="button" className="project-side-action lifecycle-action-reactivate" aria-label="Reactivate task" title="Reactivate task" onClick={() => void handleTaskActiveState()}>
+                  <button type="button" className="project-side-action lifecycle-action-reactivate" aria-label="Reactivate task" title="Reactivate task" disabled={isTaskActionPending} onClick={() => void handleTaskActiveState()}>
                     <LifecycleIcon action="reactivate" />
                   </button>
-                  <button type="button" className="project-side-action project-side-action-danger" aria-label="Permanently delete task" title="Permanently delete task" onClick={() => setIsDeleteConfirming(true)}>
+                  <button type="button" className="project-side-action project-side-action-danger" aria-label="Permanently delete task" title="Permanently delete task" disabled={isTaskActionPending} onClick={() => setIsDeleteConfirming(true)}>
                     <DeleteColumnIcon />
                   </button>
                 </>
@@ -2008,8 +2027,10 @@ function TaskDetailsDrawer({
               <section className="form-error" role="alertdialog" aria-label="Permanently delete task">
                 <p>Permanently delete <strong>{task.title}</strong>? This process is irreversible.</p>
                 <div className="form-actions">
-                  <button type="button" className="danger-button" onClick={() => void handleTaskDelete()}>Delete permanently</button>
-                  <button type="button" className="cancel-button" onClick={() => setIsDeleteConfirming(false)}>Cancel</button>
+                  <button type="button" className="danger-button" disabled={isPermanentlyDeletingTask} onClick={() => void handleTaskDelete()}>
+                    {isPermanentlyDeletingTask ? 'Deleting...' : 'Delete permanently'}
+                  </button>
+                  <button type="button" className="cancel-button" disabled={isPermanentlyDeletingTask} onClick={() => setIsDeleteConfirming(false)}>Cancel</button>
                 </div>
               </section>
             ) : null}
@@ -2182,6 +2203,7 @@ export function BoardPage() {
   const [isRefreshingStatuses, setIsRefreshingStatuses] = useState(false)
   const [isSavingStatus, setIsSavingStatus] = useState(false)
   const [isDeletingStatus, setIsDeletingStatus] = useState(false)
+  const [isUpdatingStatusLifecycle, setIsUpdatingStatusLifecycle] = useState(false)
   const [taskFormColumnId, setTaskFormColumnId] = useState<string | null>(null)
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null)
   const [isSavingTask, setIsSavingTask] = useState(false)
@@ -2200,6 +2222,7 @@ export function BoardPage() {
   const addedColumnTimeoutRef = useRef<number | null>(null)
   const draggingColumnIdRef = useRef<string | null>(null)
   const draggingTaskRef = useRef<BoardTask | null>(null)
+  const statusLifecycleRequestPendingRef = useRef(false)
   const edgeScrollFrameRef = useRef<number | null>(null)
   const edgeScrollDelayRef = useRef<number | null>(null)
   const edgeScrollDelayDirectionRef = useRef<'left' | 'right' | null>(null)
@@ -3167,26 +3190,39 @@ export function BoardPage() {
   }
 
   async function handleStatusActiveState(status: BoardStatus) {
-    if (!boardId || !canManageStatuses || isStatusRefreshRequired) return
+    if (
+      !boardId
+      || !canManageStatuses
+      || isStatusRefreshRequired
+      || statusLifecycleRequestPendingRef.current
+    ) return
+
     const actionPastTense = status.isActive === false ? 'reactivated' : 'deactivated'
+    statusLifecycleRequestPendingRef.current = true
+    setIsUpdatingStatusLifecycle(true)
 
     try {
-      await updateBoardStatusActiveState(boardId, status.id, status.isActive === false, status.version)
-    } catch (error) {
-      setStatusActionMessage('')
-      setStatusActionError(toReadableStatusMutationError(error, 'Unable to change status state. Please try again.'))
-      return
-    }
+      try {
+        await updateBoardStatusActiveState(boardId, status.id, status.isActive === false, status.version)
+      } catch (error) {
+        setStatusActionMessage('')
+        setStatusActionError(toReadableStatusMutationError(error, 'Unable to change status state. Please try again.'))
+        return
+      }
 
-    try {
-      await reloadStatuses()
-      setStatusActionError('')
-      setStatusActionMessage(`Status ${actionPastTense}.`)
-      setIsStatusRefreshRequired(false)
-    } catch {
-      setStatusActionMessage('')
-      setStatusActionError(`Status ${actionPastTense}. Refresh statuses to see the latest board state.`)
-      setIsStatusRefreshRequired(true)
+      try {
+        await reloadStatuses()
+        setStatusActionError('')
+        setStatusActionMessage(`Status ${actionPastTense}.`)
+        setIsStatusRefreshRequired(false)
+      } catch {
+        setStatusActionMessage('')
+        setStatusActionError(`Status ${actionPastTense}. Refresh statuses to see the latest board state.`)
+        setIsStatusRefreshRequired(true)
+      }
+    } finally {
+      statusLifecycleRequestPendingRef.current = false
+      setIsUpdatingStatusLifecycle(false)
     }
   }
 
@@ -3935,6 +3971,7 @@ export function BoardPage() {
           isDeleting={isDeletingStatus}
           isRefreshing={isRefreshingStatuses}
           isSaving={isSavingStatus}
+          isUpdatingLifecycle={isUpdatingStatusLifecycle}
           removingDeletedStatusId={removingDeletedStatusId}
           onCancelDelete={closeDeleteStatusConfirmation}
           onCancelEdit={() => setEditingStatus(null)}
