@@ -500,8 +500,34 @@ function DeleteColumnIcon() {
   )
 }
 
-function LifecycleIcon() {
-  return <span aria-hidden="true">↻</span>
+function LifecycleIcon({ action }: { action: 'deactivate' | 'reactivate' }) {
+  if (action === 'deactivate') {
+    return (
+      <svg className="board-action-icon lifecycle-action-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="8" />
+        <path d="M8.5 12h7" />
+      </svg>
+    )
+  }
+
+  return (
+    <svg className="board-action-icon lifecycle-action-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+      <path d="M19 8a7.5 7.5 0 0 0-12.8-1.6L4 9" />
+      <path d="M4 4v5h5" />
+      <path d="M5 16a7.5 7.5 0 0 0 12.8 1.6L20 15" />
+      <path d="M20 20v-5h-5" />
+    </svg>
+  )
+}
+
+function MoreActionsIcon() {
+  return (
+    <svg className="board-action-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+      <circle cx="5" cy="12" r="1" />
+      <circle cx="12" cy="12" r="1" />
+      <circle cx="19" cy="12" r="1" />
+    </svg>
+  )
 }
 
 function CloseModalIcon() {
@@ -595,6 +621,89 @@ function ColumnIconButton({
     >
       {children}
     </button>
+  )
+}
+
+function ColumnActionsMenu({
+  column,
+  onActiveState,
+  onDelete,
+  onEdit,
+}: {
+  column: BoardColumnWithTasks
+  onActiveState: () => void
+  onDelete: () => void
+  onEdit: () => void
+}) {
+  const [isOpen, setIsOpen] = useState(false)
+  const menuRef = useRef<HTMLDivElement>(null)
+  const lifecycleLabel = column.isActive === false ? 'Reactivate' : 'Deactivate'
+
+  useEffect(() => {
+    if (!isOpen) return
+
+    function closeOnOutsideClick(event: globalThis.PointerEvent) {
+      if (!menuRef.current?.contains(event.target as Node)) {
+        setIsOpen(false)
+      }
+    }
+
+    function closeOnEscape(event: globalThis.KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setIsOpen(false)
+      }
+    }
+
+    document.addEventListener('pointerdown', closeOnOutsideClick)
+    document.addEventListener('keydown', closeOnEscape)
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsideClick)
+      document.removeEventListener('keydown', closeOnEscape)
+    }
+  }, [isOpen])
+
+  function runAction(action: () => void) {
+    setIsOpen(false)
+    action()
+  }
+
+  return (
+    <div className="board-column-actions" ref={menuRef}>
+      <ColumnIconButton
+        label={`More actions for ${column.name}`}
+        onClick={() => setIsOpen(current => !current)}
+      >
+        <MoreActionsIcon />
+      </ColumnIconButton>
+      {isOpen ? (
+        <div className="board-column-action-menu" role="menu" aria-label={`${column.name} column actions`}>
+          <button type="button" role="menuitem" onClick={() => runAction(onEdit)}>
+            <EditColumnIcon />
+            <span>Edit</span>
+          </button>
+          <button
+            type="button"
+            className={`lifecycle-action-${column.isActive === false ? 'reactivate' : 'deactivate'}`}
+            role="menuitem"
+            onClick={() => runAction(onActiveState)}
+          >
+            <LifecycleIcon action={column.isActive === false ? 'reactivate' : 'deactivate'} />
+            <span>{lifecycleLabel}</span>
+          </button>
+          {column.isActive !== true ? (
+            <button
+              type="button"
+              className="board-column-action-menu-danger"
+              role="menuitem"
+              onClick={() => runAction(onDelete)}
+            >
+              <DeleteColumnIcon />
+              <span>Delete</span>
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
   )
 }
 
@@ -1582,11 +1691,12 @@ function StatusManagementModal({
                         <EditColumnIcon />
                       </ColumnIconButton>
                       <ColumnIconButton
+                        className={`lifecycle-action-${status.isActive === false ? 'reactivate' : 'deactivate'}`}
                         disabled={!canManageStatuses || isSaving || isDeleting}
                         label={status.isActive === false ? 'Reactivate' : 'Deactivate'}
                         onClick={() => void onActiveState(status)}
                       >
-                        <LifecycleIcon />
+                        <LifecycleIcon action={status.isActive === false ? 'reactivate' : 'deactivate'} />
                       </ColumnIconButton>
                       {status.isActive !== true ? (
                       <ColumnIconButton
@@ -1853,14 +1963,14 @@ function TaskDetailsDrawer({
                   <EditColumnIcon />
                 </button>
                 ) : null}
-                <button type="button" className="project-side-action" aria-label="Deactivate task" title="Deactivate task" onClick={() => void handleTaskActiveState()}>
-                  <LifecycleIcon />
+                <button type="button" className="project-side-action lifecycle-action-deactivate" aria-label="Deactivate task" title="Deactivate task" onClick={() => void handleTaskActiveState()}>
+                  <LifecycleIcon action="deactivate" />
                 </button>
                 </>
               ) : (
                 <>
-                  <button type="button" className="project-side-action" aria-label="Reactivate task" title="Reactivate task" onClick={() => void handleTaskActiveState()}>
-                    <LifecycleIcon />
+                  <button type="button" className="project-side-action lifecycle-action-reactivate" aria-label="Reactivate task" title="Reactivate task" onClick={() => void handleTaskActiveState()}>
+                    <LifecycleIcon action="reactivate" />
                   </button>
                   <button type="button" className="project-side-action project-side-action-danger" aria-label="Permanently delete task" title="Permanently delete task" onClick={() => setIsDeleteConfirming(true)}>
                     <DeleteColumnIcon />
@@ -1983,8 +2093,10 @@ function BoardTaskCard({
       <button type="button" className="board-task-card-open" aria-label={`Open ${task.title} details`} onClick={() => onOpen(task.id)}>
         <div className="board-task-card-header">
           <h3>{task.title}</h3>
-          {task.isActive === false ? <span className="member-badge">Inactive</span> : null}
-          <span className={`board-task-due-state ${dueDateStateClass}`}>{dueDateState}</span>
+          <div className="board-task-card-badges">
+            {task.isActive === false ? <span className="member-badge">Inactive</span> : null}
+            <span className={`board-task-due-state ${dueDateStateClass}`}>{dueDateState}</span>
+          </div>
         </div>
 
         <div className="board-task-card-details" aria-label={`${task.title} task details`}>
@@ -2374,6 +2486,12 @@ export function BoardPage() {
       return
     }
 
+    if (column.isActive === true) {
+      setColumnActionMessage('')
+      setColumnActionError('Deactivate the column before permanently deleting it.')
+      return
+    }
+
     if (column.tasks.length > 0) {
       setColumnActionMessage('')
       setColumnActionError('Column contains tasks.')
@@ -2398,10 +2516,6 @@ export function BoardPage() {
     } catch (error) {
       setColumnActionMessage('')
       setColumnActionError(toReadableColumnMutationError(error, 'Unable to change column state. Please try again.'))
-    }
-    if (column.isActive === true) {
-      setColumnActionError('Deactivate the column before permanently deleting it.')
-      return
     }
   }
 
@@ -2807,6 +2921,12 @@ export function BoardPage() {
       return
     }
 
+    if (status.isActive === true) {
+      setStatusActionMessage('')
+      setStatusActionError('Deactivate the status before permanently deleting it.')
+      return
+    }
+
     setDeletingStatus(status)
     setAddedStatusId(null)
     setClosingDeletedStatusId(null)
@@ -2997,10 +3117,6 @@ export function BoardPage() {
     } catch (error) {
       setStatusActionMessage('')
       setStatusActionError(toReadableStatusMutationError(error, 'Unable to change status state. Please try again.'))
-    }
-    if (status.isActive === true) {
-      setStatusActionError('Deactivate the status before permanently deleting it.')
-      return
     }
   }
 
@@ -3604,29 +3720,17 @@ export function BoardPage() {
                   <header className="board-column-header">
                     <h2 id={`board-column-${column.id}`}>{column.name}</h2>
                     <span className="member-badge">{column.isActive === false ? 'Inactive' : 'Active'}</span>
-                    <span>{tasks.length} task{tasks.length === 1 ? '' : 's'}</span>
-                    {canManageColumns ? (
-                      <div className="board-column-actions" aria-label={`${column.name} column actions`}>
-                        <ColumnIconButton label="Edit" onClick={() => openEditColumnModal(column)}>
-                          <EditColumnIcon />
-                        </ColumnIconButton>
-                        <ColumnIconButton
-                          label={column.isActive === false ? 'Reactivate' : 'Deactivate'}
-                          onClick={() => void handleColumnActiveState(column)}
-                        >
-                          <LifecycleIcon />
-                        </ColumnIconButton>
-                        {column.isActive !== true ? (
-                        <ColumnIconButton
-                          className="board-column-icon-action-danger"
-                          label="Delete"
-                          onClick={() => openDeleteColumnConfirmation(column)}
-                        >
-                          <DeleteColumnIcon />
-                        </ColumnIconButton>
-                        ) : null}
-                      </div>
-                    ) : null}
+                    <div className="board-column-meta-actions">
+                      <span>{tasks.length} task{tasks.length === 1 ? '' : 's'}</span>
+                      {canManageColumns ? (
+                        <ColumnActionsMenu
+                          column={column}
+                          onActiveState={() => void handleColumnActiveState(column)}
+                          onDelete={() => openDeleteColumnConfirmation(column)}
+                          onEdit={() => openEditColumnModal(column)}
+                        />
+                      ) : null}
+                    </div>
                   </header>
                   <div className="board-task-list" aria-label={`${column.name} tasks`}>
                     {tasks.length > 0 ? (

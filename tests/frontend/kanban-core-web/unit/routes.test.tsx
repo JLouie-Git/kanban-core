@@ -5118,7 +5118,8 @@ describe('KanbanCore routing', () => {
     const board = await screen.findByRole('region', { name: /board columns/i })
     const todoColumn = within(board).getByRole('heading', { name: /^todo$/i }).closest('section')
     expect(todoColumn).not.toBeNull()
-    fireEvent.click(within(todoColumn as HTMLElement).getByRole('button', { name: /^edit$/i }))
+    fireEvent.click(within(todoColumn as HTMLElement).getByRole('button', { name: /more actions for todo/i }))
+    fireEvent.click(within(todoColumn as HTMLElement).getByRole('menuitem', { name: /^edit$/i }))
     const dialog = screen.getByRole('dialog', { name: /edit column/i })
     fireEvent.change(within(dialog).getByLabelText(/column name/i), {
       target: { value: 'Ready' },
@@ -5147,7 +5148,8 @@ describe('KanbanCore routing', () => {
 
     const doingColumn = screen.getByRole('heading', { name: /^doing$/i }).closest('section')
     expect(doingColumn).not.toBeNull()
-    fireEvent.click(within(doingColumn as HTMLElement).getByRole('button', { name: /^delete$/i }))
+    fireEvent.click(within(doingColumn as HTMLElement).getByRole('button', { name: /more actions for doing/i }))
+    fireEvent.click(within(doingColumn as HTMLElement).getByRole('menuitem', { name: /^delete$/i }))
     const confirmation = screen.getByRole('alertdialog', { name: /delete column/i })
     fireEvent.click(within(confirmation).getByRole('button', { name: /^delete$/i }))
 
@@ -5211,7 +5213,8 @@ describe('KanbanCore routing', () => {
     const board = await screen.findByRole('region', { name: /board columns/i })
     const doingColumn = within(board).getByRole('heading', { name: /^doing$/i }).closest('section')
     expect(doingColumn).not.toBeNull()
-    fireEvent.click(within(doingColumn as HTMLElement).getByRole('button', { name: /^delete$/i }))
+    fireEvent.click(within(doingColumn as HTMLElement).getByRole('button', { name: /more actions for doing/i }))
+    fireEvent.click(within(doingColumn as HTMLElement).getByRole('menuitem', { name: /^delete$/i }))
     const confirmation = screen.getByRole('alertdialog', { name: /delete column/i })
     fireEvent.click(within(confirmation).getByRole('button', { name: /^delete$/i }))
 
@@ -5370,7 +5373,8 @@ describe('KanbanCore routing', () => {
     const board = await screen.findByRole('region', { name: /board columns/i })
     const todoColumn = within(board).getByRole('heading', { name: /^todo$/i }).closest('section')
     expect(todoColumn).not.toBeNull()
-    fireEvent.click(within(todoColumn as HTMLElement).getByRole('button', { name: /^delete$/i }))
+    fireEvent.click(within(todoColumn as HTMLElement).getByRole('button', { name: /more actions for todo/i }))
+    fireEvent.click(within(todoColumn as HTMLElement).getByRole('menuitem', { name: /^delete$/i }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/column contains tasks/i)
     expect(screen.queryByRole('alertdialog', { name: /delete column/i })).not.toBeInTheDocument()
@@ -5404,7 +5408,8 @@ describe('KanbanCore routing', () => {
     const board = await screen.findByRole('region', { name: /board columns/i })
     const todoColumn = within(board).getByRole('heading', { name: /^todo$/i }).closest('section')
     expect(todoColumn).not.toBeNull()
-    fireEvent.click(within(todoColumn as HTMLElement).getByRole('button', { name: /^delete$/i }))
+    fireEvent.click(within(todoColumn as HTMLElement).getByRole('button', { name: /more actions for todo/i }))
+    fireEvent.click(within(todoColumn as HTMLElement).getByRole('menuitem', { name: /^delete$/i }))
     const confirmation = screen.getByRole('alertdialog', { name: /delete column/i })
     fireEvent.click(within(confirmation).getByRole('button', { name: /^delete$/i }))
 
@@ -5443,7 +5448,8 @@ describe('KanbanCore routing', () => {
     const board = await screen.findByRole('region', { name: /board columns/i })
     const todoColumn = within(board).getByRole('heading', { name: /^todo$/i }).closest('section')
     expect(todoColumn).not.toBeNull()
-    fireEvent.click(within(todoColumn as HTMLElement).getByRole('button', { name: /^delete$/i }))
+    fireEvent.click(within(todoColumn as HTMLElement).getByRole('button', { name: /more actions for todo/i }))
+    fireEvent.click(within(todoColumn as HTMLElement).getByRole('menuitem', { name: /^delete$/i }))
     const confirmation = screen.getByRole('alertdialog', { name: /delete column/i })
     fireEvent.click(within(confirmation).getByRole('button', { name: /^delete$/i }))
 
@@ -5482,7 +5488,8 @@ describe('KanbanCore routing', () => {
     const board = await screen.findByRole('region', { name: /board columns/i })
     const todoColumn = within(board).getByRole('heading', { name: /^todo$/i }).closest('section')
     expect(todoColumn).not.toBeNull()
-    fireEvent.click(within(todoColumn as HTMLElement).getByRole('button', { name: /^delete$/i }))
+    fireEvent.click(within(todoColumn as HTMLElement).getByRole('button', { name: /more actions for todo/i }))
+    fireEvent.click(within(todoColumn as HTMLElement).getByRole('menuitem', { name: /^delete$/i }))
     const confirmation = screen.getByRole('alertdialog', { name: /delete column/i })
     fireEvent.click(within(confirmation).getByRole('button', { name: /^delete$/i }))
 
@@ -5526,7 +5533,8 @@ describe('KanbanCore routing', () => {
     const board = await screen.findByRole('region', { name: /board columns/i })
     const todoColumn = within(board).getByRole('heading', { name: /^todo$/i }).closest('section')
     expect(todoColumn).not.toBeNull()
-    fireEvent.click(within(todoColumn as HTMLElement).getByRole('button', { name: /^delete$/i }))
+    fireEvent.click(within(todoColumn as HTMLElement).getByRole('button', { name: /more actions for todo/i }))
+    fireEvent.click(within(todoColumn as HTMLElement).getByRole('menuitem', { name: /^delete$/i }))
     const confirmation = screen.getByRole('alertdialog', { name: /delete column/i })
     fireEvent.click(within(confirmation).getByRole('button', { name: /^delete$/i }))
 
