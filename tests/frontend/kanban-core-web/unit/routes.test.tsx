@@ -3014,6 +3014,10 @@ describe('KanbanCore routing', () => {
     screen.getAllByRole('button', { name: /add task/i }).forEach(button => {
       expect(button).toBeDisabled()
     })
+    screen.getAllByRole('button', { name: /add column/i }).forEach(button => {
+      expect(button).toBeDisabled()
+    })
+    expect(todoColumn).toHaveAttribute('draggable', 'false')
     expect(screen.getByRole('article', { name: /draft launch plan/i })).toHaveAttribute('draggable', 'false')
 
     fireEvent.click(screen.getByRole('button', { name: /refresh columns/i }))
@@ -3021,7 +3025,57 @@ describe('KanbanCore routing', () => {
     await waitFor(() => {
       expect(within(todoColumn as HTMLElement).getByText(/^inactive$/i)).toBeInTheDocument()
     })
+    expect(screen.getAllByRole('button', { name: /add column/i })[0]).toBeEnabled()
+    expect(todoColumn).toHaveAttribute('draggable', 'true')
     expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/columns/column-todo/active-state'))).toHaveLength(1)
+  })
+
+  it('/projects/:projectId/boards/:boardId closes an open task form when columns become stale', async () => {
+    let resolveColumnRefresh!: (response: Response) => void
+    const columnRefresh = new Promise<Response>((resolve) => {
+      resolveColumnRefresh = resolve
+    })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockReturnValueOnce(columnRefresh)
+      .mockResolvedValueOnce(activeProjectMembersResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    const todoColumn = (await screen.findByRole('heading', { name: /^todo$/i })).closest('section')
+    expect(todoColumn).not.toBeNull()
+    fireEvent.click(within(todoColumn as HTMLElement).getByRole('button', { name: /more actions for todo/i }))
+    fireEvent.click(within(todoColumn as HTMLElement).getByRole('menuitem', { name: /deactivate/i }))
+
+    await waitFor(() => {
+      expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/columns'))).toHaveLength(2)
+    })
+    fireEvent.click(screen.getAllByRole('button', { name: /^add task$/i })[0])
+    expect(await screen.findByRole('dialog', { name: /create task/i })).toBeInTheDocument()
+
+    await act(async () => {
+      resolveColumnRefresh(jsonResponse(
+        { error: 'Columns could not be loaded.' },
+        { status: 500, statusText: 'Internal Server Error' },
+      ))
+      await columnRefresh
+    })
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /column deactivated\. refresh columns to see the latest board state/i,
+    )
+    expect(screen.queryByRole('dialog', { name: /create task/i })).not.toBeInTheDocument()
+    expect(fetcher.mock.calls.filter(([url, options]) => (
+      String(url).endsWith('/tasks') && options?.method === 'POST'
+    ))).toHaveLength(0)
   })
 
   it('/projects/:projectId/boards/:boardId reports status lifecycle success when its refresh fails', async () => {

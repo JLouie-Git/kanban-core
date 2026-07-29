@@ -2298,6 +2298,20 @@ export function BoardPage() {
     return clearAddedColumnTimeout
   }, [clearAddedColumnTimeout])
 
+  useEffect(() => {
+    if (!isColumnRefreshRequired) {
+      return undefined
+    }
+
+    const closeStaleFormsTimeout = window.setTimeout(() => {
+      setColumnFormMode(null)
+      setEditingColumn(null)
+      setTaskFormColumnId(null)
+    }, 0)
+
+    return () => window.clearTimeout(closeStaleFormsTimeout)
+  }, [isColumnRefreshRequired])
+
   const showAddedColumnTransition = useCallback((columnId: string | null) => {
     clearAddedColumnTimeout()
     setAddedColumnId(columnId)
@@ -2448,6 +2462,10 @@ export function BoardPage() {
   }, [reloadColumns, reloadStatuses, reloadWorkspaceSummary])
 
   function openCreateColumnModal() {
+    if (isColumnRefreshRequired) {
+      return
+    }
+
     if (!canManageColumns) {
       setColumnActionError('Columns cannot be modified for this board.')
       return
@@ -2483,6 +2501,10 @@ export function BoardPage() {
   }
 
   async function handleColumnFormSubmit(name: string) {
+    if (isColumnRefreshRequired) {
+      return
+    }
+
     if (!boardId || !canManageColumns || !columnFormMode) {
       setColumnActionError('Columns cannot be modified for this board.')
       return
@@ -2749,6 +2771,10 @@ export function BoardPage() {
   }
 
   async function handleTaskFormSubmit(values: TaskFormValues, taskToEdit?: BoardTaskDetails) {
+    if (isColumnRefreshRequired) {
+      return
+    }
+
     if (!boardId || !canCreateTasks) {
       setColumnActionError('Tasks cannot be modified for this board.')
       return
@@ -3373,7 +3399,7 @@ export function BoardPage() {
     const draggedTask = draggingTaskRef.current
     event.stopPropagation()
 
-    if (!boardId || !canCreateTasks || !draggedTask || movingTaskId) {
+    if (!boardId || !canCreateTasks || isColumnRefreshRequired || !draggedTask || movingTaskId) {
       handleTaskDragEnd()
       return
     }
@@ -3436,7 +3462,7 @@ export function BoardPage() {
   }
 
   function handleColumnDragStart(event: DragEvent<HTMLElement>, column: BoardColumnWithTasks) {
-    if (!canManageColumns || reorderingColumnId) {
+    if (!canManageColumns || isColumnRefreshRequired || reorderingColumnId) {
       event.preventDefault()
       return
     }
@@ -3477,7 +3503,8 @@ export function BoardPage() {
   }
 
   async function handleColumnDrop(event: DragEvent<HTMLElement>, targetColumn: BoardColumnWithTasks) {
-    if (!boardId || !canManageColumns || reorderingColumnId) {
+    if (!boardId || !canManageColumns || isColumnRefreshRequired || reorderingColumnId) {
+      handleColumnDragEnd()
       return
     }
 
@@ -3710,6 +3737,7 @@ export function BoardPage() {
                 {canManageColumns ? (
                   <ExpandingActionButton
                     className="board-column-add-action board-primary-action"
+                    disabled={isColumnRefreshRequired}
                     displayLabel="Add Column"
                     label="Add column"
                     onClick={openCreateColumnModal}
@@ -3849,7 +3877,7 @@ export function BoardPage() {
                   className={laneClassName}
                   key={column.id}
                   aria-labelledby={`board-column-${column.id}`}
-                  draggable={canManageColumns && !reorderingColumnId && !draggingTaskId}
+                  draggable={canManageColumns && !isColumnRefreshRequired && !reorderingColumnId && !draggingTaskId}
                   onDragStart={(event) => handleColumnDragStart(event, column)}
                   onDragOver={(event) => {
                     if (draggingTaskRef.current) {
