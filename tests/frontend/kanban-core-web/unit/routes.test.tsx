@@ -2979,6 +2979,7 @@ describe('KanbanCore routing', () => {
         { error: 'Columns could not be loaded.' },
         { status: 500, statusText: 'Internal Server Error' },
       ))
+      .mockResolvedValueOnce(boardTaskDetailsResponse())
       .mockResolvedValueOnce(boardColumnsResponse([
         {
           id: 'column-todo',
@@ -3019,6 +3020,10 @@ describe('KanbanCore routing', () => {
     })
     expect(todoColumn).toHaveAttribute('draggable', 'false')
     expect(screen.getByRole('article', { name: /draft launch plan/i })).toHaveAttribute('draggable', 'false')
+    fireEvent.click(screen.getByRole('button', { name: /open draft launch plan details/i }))
+    const taskDrawer = await screen.findByRole('dialog', { name: /draft launch plan/i })
+    expect(within(taskDrawer).getByRole('button', { name: /edit task/i })).toBeDisabled()
+    fireEvent.click(within(taskDrawer).getByRole('button', { name: /close task details/i }))
 
     fireEvent.click(screen.getByRole('button', { name: /refresh columns/i }))
 
@@ -3122,11 +3127,16 @@ describe('KanbanCore routing', () => {
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
       /status deactivated\. refresh statuses to see the latest board state/i,
     )
+    const closeStatusManagement = within(dialog).getByRole('button', { name: /close status management/i })
+    expect(closeStatusManagement).toBeDisabled()
+    fireEvent.click(closeStatusManagement)
+    expect(screen.getByRole('dialog', { name: /board statuses/i })).toBeInTheDocument()
     fireEvent.click(within(dialog).getByRole('button', { name: /refresh statuses/i }))
 
     await waitFor(() => {
       expect(within(openItem as HTMLElement).getByText(/^inactive$/i)).toBeInTheDocument()
     })
+    expect(closeStatusManagement).toBeEnabled()
     expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/statuses/status-open/active-state'))).toHaveLength(1)
   })
 
@@ -4176,9 +4186,7 @@ describe('KanbanCore routing', () => {
     expect(within(editDrawer).getByRole('button', { name: /confirm task changes/i })).toBeDisabled()
     fireEvent.click(within(editDrawer).getByRole('button', { name: /cancel task changes/i }))
     expect(within(editDrawer).getByRole('button', { name: /refresh columns/i })).toBeInTheDocument()
-    fireEvent.click(within(editDrawer).getByRole('button', { name: /edit task/i }))
-    expect(within(editDrawer).getByRole('button', { name: /refresh columns/i })).toBeInTheDocument()
-    fireEvent.click(within(editDrawer).getByRole('button', { name: /cancel task changes/i }))
+    expect(within(editDrawer).getByRole('button', { name: /edit task/i })).toBeDisabled()
     fireEvent.click(within(editDrawer).getByRole('button', { name: /close task details/i }))
     expect(screen.getByRole('button', { name: /refresh columns/i })).toBeInTheDocument()
   })

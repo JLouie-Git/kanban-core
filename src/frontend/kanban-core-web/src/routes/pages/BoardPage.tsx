@@ -1526,7 +1526,7 @@ function StatusManagementModal({
             className="project-drawer-close"
             aria-label="Close status management"
             title="Close status management"
-            disabled={isSaving || isDeleting || isUpdatingLifecycle}
+            disabled={isSaving || isDeleting || isRefreshing || isUpdatingLifecycle || isRefreshRequired}
             onClick={onClose}
           >
             <CloseModalIcon />
@@ -2008,9 +2008,9 @@ function TaskDetailsDrawer({
                   className="project-side-action"
                   aria-label="Edit task"
                   title="Edit task"
-                  disabled={isTaskActionPending || didUpdateTaskState || didDeleteTask}
+                  disabled={isTaskActionPending || isColumnRefreshRequired || didUpdateTaskState || didDeleteTask}
                   onClick={(event) => {
-                    if (isTaskActionPending || didUpdateTaskState || didDeleteTask) return
+                    if (isTaskActionPending || isColumnRefreshRequired || didUpdateTaskState || didDeleteTask) return
                     event.preventDefault()
                     event.stopPropagation()
                     onEditStart()
@@ -3009,7 +3009,7 @@ export function BoardPage() {
   }
 
   function closeStatusManagementModal() {
-    if (isSavingStatus || isDeletingStatus) {
+    if (isSavingStatus || isDeletingStatus || isRefreshingStatuses || isUpdatingStatusLifecycle || isStatusRefreshRequired) {
       return
     }
 
