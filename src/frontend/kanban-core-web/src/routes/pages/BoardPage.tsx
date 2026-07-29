@@ -1929,6 +1929,7 @@ function TaskDetailsDrawer({
       }
     } catch (error) {
       setEditRecoveryError(toReadableTaskMutationError(error, 'Unable to change task state. Please try again.'))
+      await reload()
     } finally {
       taskStateRequestPendingRef.current = false
       setIsUpdatingTaskState(false)
@@ -2616,7 +2617,29 @@ export function BoardPage() {
         await updateBoardColumnActiveState(boardId, column.id, column.isActive === false, column.version)
       } catch (error) {
         setColumnActionMessage('')
-        setColumnActionError(toReadableColumnMutationError(error, 'Unable to change column state. Please try again.'))
+        const errorMessage = toReadableColumnMutationError(error, 'Unable to change column state. Please try again.')
+        const recovery = getColumnMutationRecovery(error)
+
+        if (recovery === 'workspace') {
+          const didRecover = await reloadWorkspaceSummary()
+          setColumnActionError(didRecover ? errorMessage : '')
+          setIsColumnRefreshRequired(false)
+          return
+        }
+
+        if (recovery === 'columns') {
+          try {
+            await reloadColumns()
+            setColumnActionError(errorMessage)
+            setIsColumnRefreshRequired(false)
+          } catch {
+            setColumnActionError(`${errorMessage} Refresh columns before trying again.`)
+            setIsColumnRefreshRequired(true)
+          }
+          return
+        }
+
+        setColumnActionError(errorMessage)
         return
       }
 
@@ -3228,7 +3251,25 @@ export function BoardPage() {
 
   async function handleTaskActiveState(task: BoardTaskDetails) {
     if (!boardId || !canCreateTasks || isColumnRefreshRequired) return false
-    await updateBoardTaskActiveState(boardId, task.id, task.isActive === false, task.version)
+    try {
+      await updateBoardTaskActiveState(boardId, task.id, task.isActive === false, task.version)
+    } catch (error) {
+      if (getTaskMutationRecovery(error) === 'workspace') {
+        await reloadWorkspaceSummary()
+        setIsColumnRefreshRequired(false)
+      } else if (isTaskConcurrencyError(error) || getTaskMutationRecovery(error) === 'columns') {
+        try {
+          await reloadColumns()
+          setIsColumnRefreshRequired(false)
+        } catch {
+          setColumnActionMessage('')
+          setColumnActionError('Unable to refresh columns after the task state conflict. Refresh columns before trying again.')
+          setIsColumnRefreshRequired(true)
+        }
+      }
+
+      throw error
+    }
     const actionPastTense = task.isActive === false ? 'reactivated' : 'deactivated'
 
     try {
@@ -3284,7 +3325,29 @@ export function BoardPage() {
         await updateBoardStatusActiveState(boardId, status.id, status.isActive === false, status.version)
       } catch (error) {
         setStatusActionMessage('')
-        setStatusActionError(toReadableStatusMutationError(error, 'Unable to change status state. Please try again.'))
+        const errorMessage = toReadableStatusMutationError(error, 'Unable to change status state. Please try again.')
+        const recovery = getStatusMutationRecovery(error)
+
+        if (recovery === 'workspace') {
+          const didRecover = await reloadWorkspaceSummary()
+          setStatusActionError(didRecover ? errorMessage : '')
+          setIsStatusRefreshRequired(false)
+          return
+        }
+
+        if (recovery === 'statuses') {
+          try {
+            await reloadStatuses()
+            setStatusActionError(errorMessage)
+            setIsStatusRefreshRequired(false)
+          } catch {
+            setStatusActionError(`${errorMessage} Refresh statuses before trying again.`)
+            setIsStatusRefreshRequired(true)
+          }
+          return
+        }
+
+        setStatusActionError(errorMessage)
         return
       }
 
