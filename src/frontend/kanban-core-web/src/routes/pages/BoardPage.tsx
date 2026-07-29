@@ -3112,6 +3112,7 @@ export function BoardPage() {
           setStatusActionError('')
           setStatusActionMessage('')
           setColumnActionError(didRecover ? toReadableStatusMutationError(refreshError, 'Unable to refresh board state. Please try again.') : '')
+          setIsStatusRefreshRequired(false)
           return
         }
 
@@ -3120,6 +3121,7 @@ export function BoardPage() {
         setDeleteStatusError('')
         setStatusActionMessage('')
         setStatusActionError(`${successMessage} Refresh statuses to see the latest board state.`)
+        setIsStatusRefreshRequired(true)
         return
       }
 
@@ -3128,6 +3130,7 @@ export function BoardPage() {
       setDeleteStatusError('')
       setStatusActionError('')
       setStatusActionMessage(successMessage)
+      setIsStatusRefreshRequired(false)
       setAddedStatusId(createdStatusId)
       if (createdStatusId) {
         window.setTimeout(() => {
@@ -3146,6 +3149,7 @@ export function BoardPage() {
         setStatusActionError('')
         setStatusActionMessage('')
         setColumnActionError(didRecover ? errorMessage : '')
+        setIsStatusRefreshRequired(false)
         return
       }
 
@@ -3186,6 +3190,7 @@ export function BoardPage() {
       setDeleteStatusError('')
       setStatusActionError('')
       setStatusActionMessage('Status deleted.')
+      setIsStatusRefreshRequired(false)
     } catch (error) {
       const errorMessage = toReadableStatusMutationError(error, 'Unable to delete status. Please try again.')
       const recovery = getStatusMutationRecovery(error)
@@ -3198,6 +3203,7 @@ export function BoardPage() {
         setRemovingDeletedStatusId(null)
         setDeleteStatusError('')
         setColumnActionError(didRecover ? errorMessage : '')
+        setIsStatusRefreshRequired(false)
         return
       }
 
@@ -3207,10 +3213,14 @@ export function BoardPage() {
         setRemovingDeletedStatusId(null)
         setDeleteStatusError('')
         setStatusActionError('Status deleted. Refresh statuses to see the latest board state.')
+        setIsStatusRefreshRequired(true)
         return
       }
 
       setDeleteStatusError(didRecover ? errorMessage : '')
+      if (didRecover) {
+        setIsStatusRefreshRequired(false)
+      }
     } finally {
       setIsDeletingStatus(false)
     }
@@ -3312,6 +3322,7 @@ export function BoardPage() {
         setIsStatusManagementOpen(false)
         setStatusActionError('')
         setColumnActionError(didRecover ? toReadableStatusMutationError(refreshError, 'Unable to refresh board state. Please try again.') : '')
+        setIsStatusRefreshRequired(false)
         return
       }
 

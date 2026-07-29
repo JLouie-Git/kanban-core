@@ -5421,6 +5421,51 @@ describe('KanbanCore routing', () => {
     expect(within(dialog).getByLabelText(/status name/i)).toBeInTheDocument()
   })
 
+  it('/projects/:projectId/boards/:boardId locks status recovery when delete succeeds but refresh fails', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse([
+        {
+          id: 'status-only',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: 'Only Status',
+          version: 1,
+        },
+      ], false))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Statuses could not be loaded.' },
+        { status: 500, statusText: 'Internal Server Error' },
+      ))
+      .mockResolvedValueOnce(boardStatusesResponse([]))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    await screen.findByRole('heading', { name: /delivery board/i })
+    fireEvent.click(screen.getByRole('button', { name: /manage statuses/i }))
+    const dialog = screen.getByRole('dialog', { name: /board statuses/i })
+    const onlyItem = within(dialog).getByText(/^only status$/i).closest('article')
+    expect(onlyItem).not.toBeNull()
+    fireEvent.click(within(onlyItem as HTMLElement).getByRole('button', { name: /^delete$/i }))
+    fireEvent.click(within(onlyItem as HTMLElement).getByRole('button', { name: /delete status/i }))
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      /status deleted\. refresh statuses to see the latest board state/i,
+    )
+    expect(within(dialog).getByRole('button', { name: /close status management/i })).toBeDisabled()
+
+    fireEvent.click(within(dialog).getByRole('button', { name: /^refresh statuses$/i }))
+
+    expect(await within(dialog).findByText(/no statuses configured/i)).toBeInTheDocument()
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: /close status management/i })).toBeEnabled())
+  })
+
   it('/projects/:projectId/boards/:boardId shows duplicate status name validation inside the modal', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
@@ -5559,17 +5604,13 @@ describe('KanbanCore routing', () => {
     await waitFor(() => expect(within(dialog).queryByLabelText(/status name/i)).not.toBeInTheDocument())
     expect(within(dialog).queryByText(/^review$/i)).not.toBeInTheDocument()
 
-    fireEvent.click(within(dialog).getByRole('button', { name: /close status management/i }))
-    expect(screen.queryByRole('dialog', { name: /board statuses/i })).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: /manage statuses/i }))
-    const reopenedDialog = screen.getByRole('dialog', { name: /board statuses/i })
-    expect(within(reopenedDialog).getByRole('alert')).toHaveTextContent(/status created/i)
-    expect(within(reopenedDialog).getByRole('button', { name: /^refresh statuses$/i })).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: /close status management/i })).toBeDisabled()
 
-    fireEvent.click(within(reopenedDialog).getByRole('button', { name: /^refresh statuses$/i }))
+    fireEvent.click(within(dialog).getByRole('button', { name: /^refresh statuses$/i }))
 
-    expect(await within(reopenedDialog).findByText(/^review$/i)).toBeInTheDocument()
-    await waitFor(() => expect(within(reopenedDialog).queryByRole('alert')).not.toBeInTheDocument())
+    expect(await within(dialog).findByText(/^review$/i)).toBeInTheDocument()
+    await waitFor(() => expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument())
+    expect(within(dialog).getByRole('button', { name: /close status management/i })).toBeEnabled()
   })
 
   it('/projects/:projectId/boards/:boardId surfaces a status edit refresh failure without showing stale save failure', async () => {
@@ -5626,6 +5667,7 @@ describe('KanbanCore routing', () => {
     expect(within(dialog).queryByText(/unable to update status/i)).not.toBeInTheDocument()
     expect(within(dialog).queryByLabelText(/status name/i)).not.toBeInTheDocument()
     expect(within(dialog).getByText(/^open$/i)).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: /close status management/i })).toBeDisabled()
 
     fireEvent.click(within(dialog).getByRole('button', { name: /^refresh statuses$/i }))
 
