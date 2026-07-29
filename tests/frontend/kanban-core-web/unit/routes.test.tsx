@@ -3331,6 +3331,112 @@ describe('KanbanCore routing', () => {
     expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/tasks/task-one/active-state'))).toHaveLength(1)
   })
 
+  it('/projects/:projectId/boards/:boardId requires manual column refresh when lifecycle conflict recovery fails', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Column was modified by another user.' },
+        { status: 409, statusText: 'Conflict' },
+      ))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Columns could not be loaded.' },
+        { status: 500, statusText: 'Internal Server Error' },
+      ))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    const todoColumn = (await screen.findByRole('heading', { name: /^todo$/i })).closest('section')
+    expect(todoColumn).not.toBeNull()
+    fireEvent.click(within(todoColumn as HTMLElement).getByRole('button', { name: /more actions for todo/i }))
+    fireEvent.click(within(todoColumn as HTMLElement).getByRole('menuitem', { name: /deactivate/i }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(/column was modified by another user/i)
+    expect(alert).toHaveTextContent(/refresh columns before trying again/i)
+    expect(screen.getByRole('button', { name: /^refresh columns$/i })).toBeInTheDocument()
+    screen.getAllByRole('button', { name: /add (column|task)/i }).forEach(button => {
+      expect(button).toBeDisabled()
+    })
+    expect(todoColumn).toHaveAttribute('draggable', 'false')
+  })
+
+  it('/projects/:projectId/boards/:boardId locks status management when lifecycle conflict recovery fails', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Status was modified by another user.' },
+        { status: 409, statusText: 'Conflict' },
+      ))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Statuses could not be loaded.' },
+        { status: 500, statusText: 'Internal Server Error' },
+      ))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    await screen.findByRole('heading', { name: /delivery board/i })
+    fireEvent.click(screen.getByRole('button', { name: /manage statuses/i }))
+    const dialog = screen.getByRole('dialog', { name: /board statuses/i })
+    const openItem = within(dialog).getByText(/^open$/i).closest('article')
+    expect(openItem).not.toBeNull()
+    fireEvent.click(within(openItem as HTMLElement).getByRole('button', { name: /deactivate/i }))
+
+    const alert = await within(dialog).findByRole('alert')
+    expect(alert).toHaveTextContent(/status was modified by another user/i)
+    expect(alert).toHaveTextContent(/refresh statuses before trying again/i)
+    expect(within(dialog).getByRole('button', { name: /^refresh statuses$/i })).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: /close status management/i })).toBeDisabled()
+    expect(within(openItem as HTMLElement).getByRole('button', { name: /deactivate/i })).toBeDisabled()
+  })
+
+  it('/projects/:projectId/boards/:boardId requires manual column refresh when task lifecycle conflict recovery fails', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTaskDetailsResponse())
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Task was modified by another user.' },
+        { status: 409, statusText: 'Conflict' },
+      ))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Columns could not be loaded.' },
+        { status: 500, statusText: 'Internal Server Error' },
+      ))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({ version: 4, isActive: false }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    fireEvent.click(await screen.findByRole('button', { name: /open draft launch plan details/i }))
+    const drawer = await screen.findByRole('dialog', { name: /draft launch plan/i })
+    fireEvent.click(within(drawer).getByRole('button', { name: /deactivate task/i }))
+
+    const alert = await within(drawer).findByRole('alert')
+    expect(alert).toHaveTextContent(/task was modified by another user/i)
+    expect(within(drawer).getByRole('button', { name: /^refresh columns$/i })).toBeInTheDocument()
+    expect(await within(drawer).findByRole('button', { name: /reactivate task/i })).toBeDisabled()
+    expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/tasks/task-one/active-state'))).toHaveLength(1)
+  })
+
   it('/projects/:projectId/boards/:boardId submits a column lifecycle change only once while pending', async () => {
     let resolveLifecycleRequest!: (response: Response) => void
     const lifecycleRequest = new Promise<Response>((resolve) => {
