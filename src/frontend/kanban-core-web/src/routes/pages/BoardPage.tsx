@@ -2709,6 +2709,10 @@ export function BoardPage() {
   }
 
   function openCreateTaskModal(columnId?: string) {
+    if (isColumnRefreshRequired) {
+      return
+    }
+
     if (!canCreateTasks) {
       setColumnActionError('Tasks cannot be modified for this board.')
       return
@@ -3293,7 +3297,7 @@ export function BoardPage() {
 
   function handleTaskDragStart(event: DragEvent<HTMLElement>, task: BoardTask) {
     event.stopPropagation()
-    if (!canCreateTasks || movingTaskId || task.isActive === false) {
+    if (!canCreateTasks || isColumnRefreshRequired || movingTaskId || task.isActive === false) {
       event.preventDefault()
       return
     }
@@ -3726,6 +3730,7 @@ export function BoardPage() {
                 {canCreateTasks ? (
                   <ExpandingActionButton
                     className="board-column-add-action board-primary-action"
+                    disabled={isColumnRefreshRequired}
                     displayLabel="Add Task"
                     label="Add task"
                     onClick={() => openCreateTaskModal()}
@@ -3890,7 +3895,7 @@ export function BoardPage() {
                     {tasks.length > 0 ? (
                       tasks.map(task => (
                         <BoardTaskCard
-                          canMove={canCreateTasks && task.isActive !== false && !movingTaskId}
+                          canMove={canCreateTasks && !isColumnRefreshRequired && task.isActive !== false && !movingTaskId}
                           isDragging={draggingTaskId === task.id}
                           key={task.id}
                           onDragEnd={handleTaskDragEnd}
@@ -3909,6 +3914,7 @@ export function BoardPage() {
                         className="board-task-add-button"
                         aria-label={`Add task to ${column.name}`}
                         title={`Add task to ${column.name}`}
+                        disabled={isColumnRefreshRequired}
                         onClick={() => openCreateTaskModal(column.id)}
                       >
                         <AddTaskIcon />

@@ -2972,7 +2972,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
       .mockResolvedValueOnce(boardColumnsResponse())
       .mockResolvedValueOnce(boardStatusesResponse())
-      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse())
       .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
       .mockResolvedValueOnce(jsonResponse(
@@ -3011,6 +3011,10 @@ describe('KanbanCore routing', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       /column deactivated\. refresh columns to see the latest board state/i,
     )
+    screen.getAllByRole('button', { name: /add task/i }).forEach(button => {
+      expect(button).toBeDisabled()
+    })
+    expect(screen.getByRole('article', { name: /draft launch plan/i })).toHaveAttribute('draggable', 'false')
 
     fireEvent.click(screen.getByRole('button', { name: /refresh columns/i }))
 
