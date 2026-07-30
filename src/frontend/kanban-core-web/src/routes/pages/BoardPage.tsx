@@ -208,11 +208,17 @@ function getTaskMutationRecovery(error: unknown): TaskMutationRecovery {
     return 'workspace'
   }
 
-  if (message === 'column not found') {
+  if (
+    message === 'column not found'
+    || message === 'task cannot be reactivated while its column is inactive'
+  ) {
     return 'columns'
   }
 
-  if (message === 'status not found') {
+  if (
+    message === 'status not found'
+    || message === 'task cannot be reactivated while its status is inactive'
+  ) {
     return 'statuses'
   }
 
@@ -3269,6 +3275,15 @@ export function BoardPage() {
           setColumnActionMessage('')
           setColumnActionError('Unable to refresh columns after the task state conflict. Refresh columns before trying again.')
           setIsColumnRefreshRequired(true)
+        }
+      } else if (getTaskMutationRecovery(error) === 'statuses') {
+        try {
+          await reloadStatuses()
+          setIsStatusRefreshRequired(false)
+        } catch {
+          setStatusActionMessage('')
+          setStatusActionError('Unable to refresh statuses after the task state conflict. Refresh statuses before trying again.')
+          setIsStatusRefreshRequired(true)
         }
       }
 
