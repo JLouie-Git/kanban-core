@@ -6,6 +6,8 @@ import { clearAuthSession, loadAuthSession } from '@app/auth/authStorage'
 import { getRefreshDelay } from '@app/auth/refreshSchedule'
 import { AppActions } from '@app/app/App'
 import { AppRoutes } from '@app/routes/AppRoutes'
+import { getTaskMutationRecovery } from '@app/boards/boardTaskRecovery'
+import { ApiError } from '@app/lib/api'
 
 function renderRoute(path: string) {
   return render(
@@ -586,6 +588,18 @@ function mockUnauthenticatedRefresh() {
 }
 
 describe('KanbanCore routing', () => {
+  it.each([
+    ['Task is inactive.', 'columns'],
+    ['Column is inactive.', 'columns'],
+    ['Status is inactive.', 'statuses'],
+  ] as const)('classifies inactive task-form conflict %s for %s recovery', (message, expectedRecovery) => {
+    expect(getTaskMutationRecovery(new ApiError({
+      status: 409,
+      statusText: 'Conflict',
+      message,
+    }))).toBe(expectedRecovery)
+  })
+
   beforeEach(() => {
     clearAuthSession()
     vi.unstubAllGlobals()

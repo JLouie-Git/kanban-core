@@ -42,6 +42,7 @@ import {
   toUtcIsoDate,
   toReadableBoardResourceMutationError,
 } from '../../boards/boardForms'
+import { getTaskMutationRecovery } from '../../boards/boardTaskRecovery'
 import { EmptyState, ErrorState, LoadingState } from '../../components/StateComponents'
 import { ApiError } from '../../lib/api'
 import { getApiValidationMessages, useRequestQuery } from '../../lib/requestState'
@@ -84,7 +85,6 @@ function toReadableStatusMutationError(error: unknown, fallback: string) {
 
 type ColumnMutationRecovery = 'workspace' | 'columns' | 'none'
 type StatusMutationRecovery = 'workspace' | 'statuses' | 'none'
-type TaskMutationRecovery = 'workspace' | 'columns' | 'statuses' | 'none'
 
 class PartialTaskUpdateError extends Error {
   constructor(message: string) {
@@ -111,6 +111,13 @@ class TaskWorkspaceRecoveryError extends Error {
   constructor(message: string) {
     super(message)
     this.name = 'TaskWorkspaceRecoveryError'
+  }
+}
+
+class InactiveTaskFormStateError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'InactiveTaskFormStateError'
   }
 }
 
@@ -186,38 +193,6 @@ function getStatusMutationRecovery(error: unknown): StatusMutationRecovery {
     || message === 'status was modified by another user'
     || message === 'status is already active'
     || message === 'status is already inactive'
-  ) {
-    return 'statuses'
-  }
-
-  return 'none'
-}
-
-function getTaskMutationRecovery(error: unknown): TaskMutationRecovery {
-  if (!(error instanceof ApiError)) {
-    return 'none'
-  }
-
-  const message = error.message.trim().replace(/\.$/, '').toLowerCase()
-
-  if (
-    message === 'project is inactive'
-    || message === 'board is inactive'
-    || message === 'board not found'
-  ) {
-    return 'workspace'
-  }
-
-  if (
-    message === 'column not found'
-    || message === 'task cannot be reactivated while its column is inactive'
-  ) {
-    return 'columns'
-  }
-
-  if (
-    message === 'status not found'
-    || message === 'task cannot be reactivated while its status is inactive'
   ) {
     return 'statuses'
   }
@@ -1896,8 +1871,16 @@ function TaskDetailsDrawer({
         !(error instanceof PartialTaskUpdateError)
         && !(error instanceof StaleTaskUpdateError)
         && !(error instanceof TaskWorkspaceRecoveryError)
+        && !(error instanceof InactiveTaskFormStateError)
       ) {
         throw error
+      }
+
+      if (error instanceof InactiveTaskFormStateError) {
+        setIsEditing(false)
+        setEditRecoveryError(error.message)
+        await reload()
+        return
       }
 
       const isStaleTaskConflict = error instanceof StaleTaskUpdateError
@@ -3034,6 +3017,10 @@ export function BoardPage() {
 
       if (recovery === 'columns' || recovery === 'statuses') {
         setColumnActionError(didRecover ? errorMessage : '')
+
+        if (taskToEdit) {
+          throw new InactiveTaskFormStateError(errorMessage)
+        }
       }
 
       throw error
