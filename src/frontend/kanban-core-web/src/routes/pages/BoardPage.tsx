@@ -156,6 +156,8 @@ function getColumnMutationRecovery(error: unknown): ColumnMutationRecovery {
     || message === 'column contains tasks'
     || message === 'column was modified by another user'
     || message === 'column order was modified by another user'
+    || message === 'column is already active'
+    || message === 'column is already inactive'
   ) {
     return 'columns'
   }
@@ -182,6 +184,8 @@ function getStatusMutationRecovery(error: unknown): StatusMutationRecovery {
     message === 'status not found'
     || message === 'status contains tasks'
     || message === 'status was modified by another user'
+    || message === 'status is already active'
+    || message === 'status is already inactive'
   ) {
     return 'statuses'
   }

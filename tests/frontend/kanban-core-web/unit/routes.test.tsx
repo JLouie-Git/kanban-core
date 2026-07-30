@@ -3194,7 +3194,10 @@ describe('KanbanCore routing', () => {
     expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/tasks/task-one/active-state'))).toHaveLength(1)
   })
 
-  it('/projects/:projectId/boards/:boardId refreshes a stale column after a lifecycle conflict', async () => {
+  it.each([
+    'Column was modified by another user.',
+    'Column is already inactive.',
+  ])('/projects/:projectId/boards/:boardId refreshes a stale column after a lifecycle conflict: %s', async (conflictMessage) => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
       .mockResolvedValueOnce(profileResponse())
@@ -3204,7 +3207,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(jsonResponse(
-        { error: 'Column was modified by another user.' },
+        { error: conflictMessage },
         { status: 409, statusText: 'Conflict' },
       ))
       .mockResolvedValueOnce(boardColumnsResponse([
@@ -3236,12 +3239,15 @@ describe('KanbanCore routing', () => {
     fireEvent.click(within(todoColumn as HTMLElement).getByRole('button', { name: /more actions for todo/i }))
     fireEvent.click(within(todoColumn as HTMLElement).getByRole('menuitem', { name: /deactivate/i }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(/column was modified by another user/i)
+    expect(await screen.findByRole('alert')).toHaveTextContent(conflictMessage)
     expect(within(todoColumn as HTMLElement).getByText(/^inactive$/i)).toBeInTheDocument()
     expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/columns/column-todo/active-state'))).toHaveLength(1)
   })
 
-  it('/projects/:projectId/boards/:boardId refreshes a stale status after a lifecycle conflict', async () => {
+  it.each([
+    'Status was modified by another user.',
+    'Status is already inactive.',
+  ])('/projects/:projectId/boards/:boardId refreshes a stale status after a lifecycle conflict: %s', async (conflictMessage) => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
       .mockResolvedValueOnce(profileResponse())
@@ -3251,7 +3257,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(jsonResponse(
-        { error: 'Status was modified by another user.' },
+        { error: conflictMessage },
         { status: 409, statusText: 'Conflict' },
       ))
       .mockResolvedValueOnce(boardStatusesResponse([
@@ -3281,7 +3287,7 @@ describe('KanbanCore routing', () => {
     expect(openItem).not.toBeNull()
     fireEvent.click(within(openItem as HTMLElement).getByRole('button', { name: /deactivate/i }))
 
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent(/status was modified by another user/i)
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(conflictMessage)
     expect(within(openItem as HTMLElement).getByText(/^inactive$/i)).toBeInTheDocument()
     expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/statuses/status-open/active-state'))).toHaveLength(1)
   })
