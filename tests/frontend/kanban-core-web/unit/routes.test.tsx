@@ -6741,6 +6741,74 @@ describe('KanbanCore routing', () => {
     expect(screen.queryByText(/column deleted/i)).not.toBeInTheDocument()
   })
 
+  it('/projects/:projectId/boards/:boardId refreshes a column reactivated after delete confirmation opens', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
+      .mockResolvedValueOnce(boardColumnsResponse(undefined, false))
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Column must be inactive before it can be permanently deleted.' },
+        { status: 409, statusText: 'Conflict' },
+      ))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    const todoColumn = (await screen.findByRole('heading', { name: /^todo$/i })).closest('section')
+    expect(todoColumn).not.toBeNull()
+    fireEvent.click(within(todoColumn as HTMLElement).getByRole('button', { name: /more actions for todo/i }))
+    fireEvent.click(within(todoColumn as HTMLElement).getByRole('menuitem', { name: /^delete$/i }))
+    const confirmation = screen.getByRole('alertdialog', { name: /delete column/i })
+    fireEvent.click(within(confirmation).getByRole('button', { name: /^delete$/i }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/column must be inactive/i)
+    expect(screen.queryByRole('alertdialog', { name: /delete column/i })).not.toBeInTheDocument()
+    const refreshedTodoColumn = screen.getByRole('heading', { name: /^todo$/i }).closest('section')
+    expect(refreshedTodoColumn).not.toBeNull()
+    expect(within(refreshedTodoColumn as HTMLElement).getByText(/^active$/i)).toBeInTheDocument()
+  })
+
+  it('/projects/:projectId/boards/:boardId refreshes a status reactivated after delete confirmation opens', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse(undefined, false))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Status must be inactive before it can be permanently deleted.' },
+        { status: 409, statusText: 'Conflict' },
+      ))
+      .mockResolvedValueOnce(boardStatusesResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    await screen.findByRole('heading', { name: /delivery board/i })
+    fireEvent.click(screen.getByRole('button', { name: /manage statuses/i }))
+    const dialog = screen.getByRole('dialog', { name: /board statuses/i })
+    const openItem = within(dialog).getByText(/^open$/i).closest('article')
+    expect(openItem).not.toBeNull()
+    fireEvent.click(within(openItem as HTMLElement).getByRole('button', { name: /^delete$/i }))
+    const confirmation = within(openItem as HTMLElement).getByRole('alertdialog', { name: /are you sure/i })
+    fireEvent.click(within(confirmation).getByRole('button', { name: /delete status/i }))
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(/status must be inactive/i)
+    expect(within(dialog).queryByRole('alertdialog', { name: /are you sure/i })).not.toBeInTheDocument()
+    const refreshedOpenItem = within(dialog).getByText(/^open$/i).closest('article')
+    expect(refreshedOpenItem).not.toBeNull()
+    expect(within(refreshedOpenItem as HTMLElement).getByText(/^active$/i)).toBeInTheDocument()
+  })
+
   it('/projects/:projectId/boards/:boardId refreshes workspace state after an inactive board column delete conflict', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(

@@ -165,6 +165,7 @@ function getColumnMutationRecovery(error: unknown): ColumnMutationRecovery {
     || message === 'column order was modified by another user'
     || message === 'column is already active'
     || message === 'column is already inactive'
+    || message === 'column must be inactive before it can be permanently deleted'
   ) {
     return 'columns'
   }
@@ -193,6 +194,7 @@ function getStatusMutationRecovery(error: unknown): StatusMutationRecovery {
     || message === 'status was modified by another user'
     || message === 'status is already active'
     || message === 'status is already inactive'
+    || message === 'status must be inactive before it can be permanently deleted'
   ) {
     return 'statuses'
   }
@@ -2712,6 +2714,19 @@ export function BoardPage() {
         return
       }
 
+      if (
+        recovery === 'columns'
+        && error instanceof ApiError
+        && error.message.trim().replace(/\.$/, '').toLowerCase() === 'column must be inactive before it can be permanently deleted'
+        && didRecover
+      ) {
+        setDeletingColumn(null)
+        setDeleteColumnError('')
+        setColumnActionError(errorMessage)
+        setIsColumnRefreshRequired(false)
+        return
+      }
+
       setDeleteColumnError(errorMessage)
     } finally {
       setIsDeletingColumn(false)
@@ -3246,6 +3261,19 @@ export function BoardPage() {
         setDeleteStatusError('')
         setStatusActionError('Status deleted. Refresh statuses to see the latest board state.')
         setIsStatusRefreshRequired(true)
+        return
+      }
+
+      if (
+        recovery === 'statuses'
+        && error instanceof ApiError
+        && error.message.trim().replace(/\.$/, '').toLowerCase() === 'status must be inactive before it can be permanently deleted'
+        && didRecover
+      ) {
+        setDeletingStatus(null)
+        setDeleteStatusError('')
+        setStatusActionError(errorMessage)
+        setIsStatusRefreshRequired(false)
         return
       }
 
