@@ -3865,6 +3865,89 @@ describe('KanbanCore routing', () => {
     expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/tasks/task-one/active-state'))).toHaveLength(1)
   })
 
+  it.each([
+    {
+      conflictMessage: 'Task must be inactive before it can be permanently deleted.',
+      refreshedIsActive: true,
+      refreshedVersion: 4,
+    },
+    {
+      conflictMessage: 'Task was modified by another user.',
+      refreshedIsActive: false,
+      refreshedVersion: 4,
+    },
+  ])('/projects/:projectId/boards/:boardId refreshes task state after rejected permanent deletion: $conflictMessage', async ({
+    conflictMessage,
+    refreshedIsActive,
+    refreshedVersion,
+  }) => {
+    const inactiveTask = {
+      id: 'task-one',
+      boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+      columnId: 'column-todo',
+      statusId: 'status-open',
+      title: 'Draft launch plan',
+      assigneeUserId: 'owner-user',
+      assigneeDisplayName: 'Ada Owner',
+      assigneeUserName: 'ada-owner',
+      order: 1,
+      dueDate: '2026-05-15T00:00:00Z',
+      version: 3,
+      isActive: false,
+    }
+    const refreshedTask = {
+      ...inactiveTask,
+      version: refreshedVersion,
+      isActive: refreshedIsActive,
+    }
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse([inactiveTask]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({ isActive: false }))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: conflictMessage },
+        { status: 409, statusText: 'Conflict' },
+      ))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardTasksResponse([refreshedTask]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({
+        isActive: refreshedIsActive,
+        version: refreshedVersion,
+      }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    fireEvent.click(await screen.findByRole('button', { name: /open draft launch plan details/i }))
+    const drawer = await screen.findByRole('dialog', { name: /draft launch plan/i })
+    fireEvent.click(within(drawer).getByRole('button', { name: /permanently delete task/i }))
+    fireEvent.click(within(drawer).getByRole('button', { name: /delete permanently/i }))
+
+    expect(await within(drawer).findByRole('alert')).toHaveTextContent(conflictMessage)
+    expect(within(drawer).queryByRole('alertdialog', { name: /permanently delete task/i })).not.toBeInTheDocument()
+
+    if (refreshedIsActive) {
+      expect(within(drawer).getByRole('button', { name: /deactivate task/i })).toBeInTheDocument()
+      expect(within(drawer).queryByRole('button', { name: /permanently delete task/i })).not.toBeInTheDocument()
+    } else {
+      fireEvent.click(within(drawer).getByRole('button', { name: /permanently delete task/i }))
+      fireEvent.click(within(drawer).getByRole('button', { name: /delete permanently/i }))
+      await waitFor(() => {
+        expect(fetcher.mock.calls.filter(([url]) => String(url).includes('/tasks/task-one?version=4'))).toHaveLength(1)
+      })
+    }
+  })
+
   it('/projects/:projectId/boards/:boardId submits permanent task deletion only once while pending', async () => {
     let resolveDeleteRequest!: (response: Response) => void
     const deleteRequest = new Promise<Response>((resolve) => {

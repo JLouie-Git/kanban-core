@@ -510,6 +510,16 @@ function DeleteColumnIcon() {
   )
 }
 
+function isTaskDeleteConflict(error: unknown) {
+  if (!(error instanceof ApiError) || error.status !== 409) {
+    return false
+  }
+
+  const message = error.message.trim().replace(/\.$/, '').toLowerCase()
+  return message === 'task must be inactive before it can be permanently deleted'
+    || message === 'task was modified by another user'
+}
+
 function LifecycleIcon({ action }: { action: 'deactivate' | 'reactivate' }) {
   if (action === 'deactivate') {
     return (
@@ -1959,6 +1969,8 @@ function TaskDetailsDrawer({
         setEditRecoveryError('Task permanently deleted. Refresh columns to see the latest board state.')
       }
     } catch (error) {
+      await reload()
+      setIsDeleteConfirming(false)
       setEditRecoveryError(toReadableTaskMutationError(error, 'Unable to permanently delete task. Please try again.'))
     } finally {
       taskDeleteRequestPendingRef.current = false
@@ -3308,7 +3320,22 @@ export function BoardPage() {
 
   async function handlePermanentTaskDelete(task: BoardTaskDetails) {
     if (!boardId || !canCreateTasks || task.isActive !== false) return false
-    await deleteBoardTask(boardId, task.id, task.version)
+    try {
+      await deleteBoardTask(boardId, task.id, task.version)
+    } catch (error) {
+      if (isTaskDeleteConflict(error)) {
+        try {
+          await reloadColumns()
+          setIsColumnRefreshRequired(false)
+        } catch {
+          setColumnActionMessage('')
+          setColumnActionError('Unable to refresh columns after the task deletion conflict. Refresh columns before trying again.')
+          setIsColumnRefreshRequired(true)
+        }
+      }
+
+      throw error
+    }
 
     try {
       await reloadColumns()
