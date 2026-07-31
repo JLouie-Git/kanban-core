@@ -6,6 +6,7 @@ import {
   createBoardTask,
   deleteBoardColumn,
   deleteBoardStatus,
+  deleteBoardTask,
   getBoardColumnsWithTasks,
   getBoardTask,
   getBoardStatuses,
@@ -15,8 +16,11 @@ import {
   moveBoardTask,
   reorderBoardColumn,
   updateBoardTask,
+  updateBoardTaskActiveState,
   updateBoardColumn,
+  updateBoardColumnActiveState,
   updateBoardStatus,
+  updateBoardStatusActiveState,
   type BoardColumnWithTasks,
   type BoardStatus,
   type BoardTask,
@@ -30,6 +34,7 @@ import {
   BOARD_TASK_TITLE_MAX_LENGTH,
   canCreateBoardTasks,
   canManageBoardResources,
+  getTaskActionsUnavailableMessage,
   getDateInputFormatError,
   getDateInputMinError,
   getTodayDateInputValue,
@@ -37,6 +42,7 @@ import {
   toUtcIsoDate,
   toReadableBoardResourceMutationError,
 } from '../../boards/boardForms'
+import { getTaskMutationRecovery } from '../../boards/boardTaskRecovery'
 import { EmptyState, ErrorState, LoadingState } from '../../components/StateComponents'
 import { ApiError } from '../../lib/api'
 import { getApiValidationMessages, useRequestQuery } from '../../lib/requestState'
@@ -79,7 +85,6 @@ function toReadableStatusMutationError(error: unknown, fallback: string) {
 
 type ColumnMutationRecovery = 'workspace' | 'columns' | 'none'
 type StatusMutationRecovery = 'workspace' | 'statuses' | 'none'
-type TaskMutationRecovery = 'workspace' | 'columns' | 'statuses' | 'none'
 
 class PartialTaskUpdateError extends Error {
   constructor(message: string) {
@@ -106,6 +111,13 @@ class TaskWorkspaceRecoveryError extends Error {
   constructor(message: string) {
     super(message)
     this.name = 'TaskWorkspaceRecoveryError'
+  }
+}
+
+class InactiveTaskFormStateError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'InactiveTaskFormStateError'
   }
 }
 
@@ -151,6 +163,9 @@ function getColumnMutationRecovery(error: unknown): ColumnMutationRecovery {
     || message === 'column contains tasks'
     || message === 'column was modified by another user'
     || message === 'column order was modified by another user'
+    || message === 'column is already active'
+    || message === 'column is already inactive'
+    || message === 'column must be inactive before it can be permanently deleted'
   ) {
     return 'columns'
   }
@@ -177,33 +192,10 @@ function getStatusMutationRecovery(error: unknown): StatusMutationRecovery {
     message === 'status not found'
     || message === 'status contains tasks'
     || message === 'status was modified by another user'
+    || message === 'status is already active'
+    || message === 'status is already inactive'
+    || message === 'status must be inactive before it can be permanently deleted'
   ) {
-    return 'statuses'
-  }
-
-  return 'none'
-}
-
-function getTaskMutationRecovery(error: unknown): TaskMutationRecovery {
-  if (!(error instanceof ApiError)) {
-    return 'none'
-  }
-
-  const message = error.message.trim().replace(/\.$/, '').toLowerCase()
-
-  if (
-    message === 'project is inactive'
-    || message === 'board is inactive'
-    || message === 'board not found'
-  ) {
-    return 'workspace'
-  }
-
-  if (message === 'column not found') {
-    return 'columns'
-  }
-
-  if (message === 'status not found') {
     return 'statuses'
   }
 
@@ -495,6 +487,46 @@ function DeleteColumnIcon() {
   )
 }
 
+function isTaskDeleteConflict(error: unknown) {
+  if (!(error instanceof ApiError) || error.status !== 409) {
+    return false
+  }
+
+  const message = error.message.trim().replace(/\.$/, '').toLowerCase()
+  return message === 'task must be inactive before it can be permanently deleted'
+    || message === 'task was modified by another user'
+}
+
+function LifecycleIcon({ action }: { action: 'deactivate' | 'reactivate' }) {
+  if (action === 'deactivate') {
+    return (
+      <svg className="board-action-icon lifecycle-action-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="8" />
+        <path d="M8.5 12h7" />
+      </svg>
+    )
+  }
+
+  return (
+    <svg className="board-action-icon lifecycle-action-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+      <path d="M19 8a7.5 7.5 0 0 0-12.8-1.6L4 9" />
+      <path d="M4 4v5h5" />
+      <path d="M5 16a7.5 7.5 0 0 0 12.8 1.6L20 15" />
+      <path d="M20 20v-5h-5" />
+    </svg>
+  )
+}
+
+function MoreActionsIcon() {
+  return (
+    <svg className="board-action-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+      <circle cx="5" cy="12" r="1" />
+      <circle cx="12" cy="12" r="1" />
+      <circle cx="19" cy="12" r="1" />
+    </svg>
+  )
+}
+
 function CloseModalIcon() {
   return (
     <svg className="project-drawer-close-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
@@ -586,6 +618,94 @@ function ColumnIconButton({
     >
       {children}
     </button>
+  )
+}
+
+function ColumnActionsMenu({
+  column,
+  disabled,
+  onActiveState,
+  onDelete,
+  onEdit,
+}: {
+  column: BoardColumnWithTasks
+  disabled: boolean
+  onActiveState: () => void
+  onDelete: () => void
+  onEdit: () => void
+}) {
+  const [isOpen, setIsOpen] = useState(false)
+  const menuRef = useRef<HTMLDivElement>(null)
+  const lifecycleLabel = column.isActive === false ? 'Reactivate' : 'Deactivate'
+
+  useEffect(() => {
+    if (!isOpen) return
+
+    function closeOnOutsideClick(event: globalThis.PointerEvent) {
+      if (!menuRef.current?.contains(event.target as Node)) {
+        setIsOpen(false)
+      }
+    }
+
+    function closeOnEscape(event: globalThis.KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setIsOpen(false)
+      }
+    }
+
+    document.addEventListener('pointerdown', closeOnOutsideClick)
+    document.addEventListener('keydown', closeOnEscape)
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsideClick)
+      document.removeEventListener('keydown', closeOnEscape)
+    }
+  }, [isOpen])
+
+  function runAction(action: () => void) {
+    setIsOpen(false)
+    action()
+  }
+
+  return (
+    <div className="board-column-actions" ref={menuRef}>
+      <ColumnIconButton
+        disabled={disabled}
+        label={`More actions for ${column.name}`}
+        onClick={() => setIsOpen(current => !current)}
+      >
+        <MoreActionsIcon />
+      </ColumnIconButton>
+      {isOpen ? (
+        <div className="board-column-action-menu" role="menu" aria-label={`${column.name} column actions`}>
+          <button type="button" role="menuitem" disabled={disabled} onClick={() => runAction(onEdit)}>
+            <EditColumnIcon />
+            <span>Edit</span>
+          </button>
+          <button
+            type="button"
+            className={`lifecycle-action-${column.isActive === false ? 'reactivate' : 'deactivate'}`}
+            role="menuitem"
+            disabled={disabled}
+            onClick={() => runAction(onActiveState)}
+          >
+            <LifecycleIcon action={column.isActive === false ? 'reactivate' : 'deactivate'} />
+            <span>{lifecycleLabel}</span>
+          </button>
+          {column.isActive === false ? (
+            <button
+              type="button"
+              className="board-column-action-menu-danger"
+              role="menuitem"
+              disabled={disabled}
+              onClick={() => runAction(onDelete)}
+            >
+              <DeleteColumnIcon />
+              <span>Delete</span>
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
   )
 }
 
@@ -935,7 +1055,7 @@ function TaskFormModal({
     initialTask?.assigneeUserId ? getTaskAssigneeLabel(initialTask) : '',
   )
   const debouncedAssigneeSearch = useDebouncedValue(assigneeSearch, 250)
-  const columnOptions = columns.map(column => ({
+  const columnOptions = columns.filter(column => column.isActive !== false).map(column => ({
     id: column.id,
     name: column.name,
   }))
@@ -948,11 +1068,14 @@ function TaskFormModal({
   const selectedColumnId = columnOptions.some(column => column.id === values.columnId)
     ? values.columnId
     : initialTask?.columnId || columnOptions[0]?.id || ''
-  const statusOptions = statuses.map(status => ({
+  const statusOptions = statuses.filter(status => status.isActive !== false).map(status => ({
     id: status.id,
     name: status.name,
   }))
-  if (initialTask && !statusOptions.some(status => status.id === initialTask.statusId)) {
+  const currentStatus = initialTask
+    ? statuses.find(status => status.id === initialTask.statusId)
+    : undefined
+  if (initialTask && !currentStatus) {
     statusOptions.unshift({
       id: initialTask.statusId,
       name: 'Current status',
@@ -1277,13 +1400,16 @@ function StatusManagementModal({
   editingStatus,
   isDeleting,
   isRefreshing,
+  isRefreshRequired,
   isSaving,
+  isUpdatingLifecycle,
   removingDeletedStatusId,
   onCancelDelete,
   onCancelEdit,
   onClose,
   onConfirmDelete,
   onDelete,
+  onActiveState,
   onEdit,
   onRefresh,
   onSubmit,
@@ -1299,13 +1425,16 @@ function StatusManagementModal({
   editingStatus: BoardStatus | null
   isDeleting: boolean
   isRefreshing: boolean
+  isRefreshRequired: boolean
   isSaving: boolean
+  isUpdatingLifecycle: boolean
   removingDeletedStatusId: string | null
   onCancelDelete: () => void
   onCancelEdit: () => void
   onClose: () => void
   onConfirmDelete: () => Promise<void>
   onDelete: (status: BoardStatus) => void
+  onActiveState: (status: BoardStatus) => Promise<void>
   onEdit: (status: BoardStatus) => void
   onRefresh: () => Promise<void>
   onSubmit: (name: string) => Promise<void>
@@ -1321,6 +1450,7 @@ function StatusManagementModal({
   const isStatusFormVisible = isCreatingStatus || isEditing || isClosingStatusForm
   const shouldShowStatusForm = canManageStatuses && (isStatusFormVisible || statuses.length === 0)
   const isCompactCreateAvailable = canManageStatuses && (!shouldShowStatusForm || isClosingStatusForm)
+  const isStatusMutationBlocked = isUpdatingLifecycle || isRefreshRequired
 
   const clearCloseStatusFormTimeout = useCallback(() => {
     if (closeStatusFormTimeoutRef.current !== null) {
@@ -1393,7 +1523,7 @@ function StatusManagementModal({
             className="project-drawer-close"
             aria-label="Close status management"
             title="Close status management"
-            disabled={isSaving || isDeleting}
+            disabled={isSaving || isDeleting || isRefreshing || isUpdatingLifecycle || isRefreshRequired}
             onClick={onClose}
           >
             <CloseModalIcon />
@@ -1435,7 +1565,7 @@ function StatusManagementModal({
               <button
                 type="button"
                 className="secondary-button"
-                disabled={isSaving || isDeleting || !isCompactCreateAvailable}
+                disabled={isSaving || isDeleting || isStatusMutationBlocked || !isCompactCreateAvailable}
                 onClick={() => {
                   setName('')
                   setNameError('')
@@ -1469,7 +1599,7 @@ function StatusManagementModal({
                       name="name"
                       value={name}
                       maxLength={BOARD_STATUS_NAME_MAX_LENGTH}
-                      disabled={isSaving || isDeleting}
+                      disabled={isSaving || isDeleting || isStatusMutationBlocked}
                       aria-invalid={Boolean(nameError)}
                       aria-describedby={nameError ? 'status-name-error' : undefined}
                       onChange={(event) => {
@@ -1486,14 +1616,14 @@ function StatusManagementModal({
                   </div>
 
                   <div className="form-actions">
-                    <button type="submit" disabled={isSaving || isDeleting}>
+                    <button type="submit" disabled={isSaving || isDeleting || isStatusMutationBlocked}>
                       {isSaving ? 'Saving...' : isEditing ? 'Update status' : 'Create status'}
                     </button>
                     {isEditing ? (
                       <button
                         type="button"
                         className="cancel-button"
-                        disabled={isSaving || isDeleting}
+                        disabled={isSaving || isDeleting || isStatusMutationBlocked}
                         onClick={() => {
                           setName('')
                           setNameError('')
@@ -1509,7 +1639,7 @@ function StatusManagementModal({
                       <button
                         type="button"
                         className="cancel-button"
-                        disabled={isSaving || isDeleting}
+                        disabled={isSaving || isDeleting || isStatusMutationBlocked}
                         onClick={() => {
                           setName('')
                           setNameError('')
@@ -1552,10 +1682,11 @@ function StatusManagementModal({
                   >
                     <div className="status-management-summary">
                       <strong>{status.name}</strong>
+                      <span className="member-badge">{status.isActive === false ? 'Inactive' : 'Active'}</span>
                     </div>
                     <div className="status-management-actions" aria-label={`${status.name} status actions`}>
                       <ColumnIconButton
-                        disabled={!canManageStatuses || isSaving || isDeleting}
+                        disabled={!canManageStatuses || isSaving || isDeleting || isStatusMutationBlocked}
                         label="Edit"
                         onClick={() => {
                           setName(status.name)
@@ -1570,8 +1701,17 @@ function StatusManagementModal({
                         <EditColumnIcon />
                       </ColumnIconButton>
                       <ColumnIconButton
+                        className={`lifecycle-action-${status.isActive === false ? 'reactivate' : 'deactivate'}`}
+                        disabled={!canManageStatuses || isSaving || isDeleting || isStatusMutationBlocked || Boolean(editingStatus) || Boolean(deletingStatus)}
+                        label={status.isActive === false ? 'Reactivate' : 'Deactivate'}
+                        onClick={() => void onActiveState(status)}
+                      >
+                        <LifecycleIcon action={status.isActive === false ? 'reactivate' : 'deactivate'} />
+                      </ColumnIconButton>
+                      {status.isActive === false ? (
+                      <ColumnIconButton
                         className="board-column-icon-action-danger"
-                        disabled={!canManageStatuses || isSaving || isDeleting}
+                        disabled={!canManageStatuses || isSaving || isDeleting || isStatusMutationBlocked}
                         label="Delete"
                         onClick={() => {
                           setName('')
@@ -1586,6 +1726,7 @@ function StatusManagementModal({
                       >
                         <DeleteColumnIcon />
                       </ColumnIconButton>
+                      ) : null}
                     </div>
                     {isDeletingThisStatus ? (
                       <section
@@ -1598,7 +1739,7 @@ function StatusManagementModal({
                           <div>
                             <h3 id={`status-delete-title-${status.id}`}>Are you sure?</h3>
                             <p>
-                              Delete <strong>{status.name}</strong>? This is only allowed when no tasks use the status.
+                              Permanently delete <strong>{status.name}</strong>? This process is irreversible and is only allowed when no tasks use the inactive status.
                             </p>
                           </div>
                           {deleteStatusError ? (
@@ -1607,10 +1748,10 @@ function StatusManagementModal({
                             </p>
                           ) : null}
                           <div className="form-actions">
-                            <button type="button" className="danger-button" disabled={isDeleting} onClick={() => void onConfirmDelete()}>
+                            <button type="button" className="danger-button" disabled={isDeleting || isStatusMutationBlocked} onClick={() => void onConfirmDelete()}>
                               {isDeleting ? 'Deleting...' : 'Delete status'}
                             </button>
-                            <button type="button" className="cancel-button" disabled={isDeleting} onClick={onCancelDelete}>
+                            <button type="button" className="cancel-button" disabled={isDeleting || isStatusMutationBlocked} onClick={onCancelDelete}>
                               Cancel
                             </button>
                           </div>
@@ -1640,6 +1781,8 @@ function TaskDetailsDrawer({
   isRefreshingColumns,
   onClose,
   onEditStart,
+  onActiveState,
+  onDelete,
   onRefreshColumns,
   isSaving,
   onSubmit,
@@ -1655,6 +1798,8 @@ function TaskDetailsDrawer({
   isRefreshingColumns: boolean
   onClose: () => void
   onEditStart: () => void
+  onActiveState: (task: BoardTaskDetails) => Promise<boolean>
+  onDelete: (task: BoardTaskDetails) => Promise<boolean>
   onRefreshColumns: () => Promise<boolean>
   isSaving: boolean
   onSubmit: (task: BoardTaskDetails, values: TaskFormValues) => Promise<void>
@@ -1667,6 +1812,14 @@ function TaskDetailsDrawer({
   const [editRecoveryError, setEditRecoveryError] = useState('')
   const [isEditConflict, setIsEditConflict] = useState(false)
   const [didAttemptColumnRefresh, setDidAttemptColumnRefresh] = useState(false)
+  const [isDeleteConfirming, setIsDeleteConfirming] = useState(false)
+  const [didDeleteTask, setDidDeleteTask] = useState(false)
+  const [didUpdateTaskState, setDidUpdateTaskState] = useState(false)
+  const [isUpdatingTaskState, setIsUpdatingTaskState] = useState(false)
+  const [isPermanentlyDeletingTask, setIsPermanentlyDeletingTask] = useState(false)
+  const taskStateRequestPendingRef = useRef(false)
+  const taskDeleteRequestPendingRef = useRef(false)
+  const isTaskActionPending = isUpdatingTaskState || isPermanentlyDeletingTask
   const loadTask = useCallback(() => getBoardTask(boardId, taskId), [boardId, taskId])
   const { data: task, error, isLoading, reload } = useRequestQuery<BoardTaskDetails>({
     clearDataOnLoad: true,
@@ -1674,11 +1827,20 @@ function TaskDetailsDrawer({
     load: loadTask,
   })
   const columnName = columns.find(column => column.id === task?.columnId)?.name ?? 'Column unavailable'
-  const isTaskEditing = isEditing && canEdit
+  const isCurrentColumnActive = columns.find(column => column.id === task?.columnId)?.isActive !== false
+  const isCurrentStatusActive = statuses.find(status => status.id === task?.statusId)?.isActive !== false
+  const isTaskEditing = isEditing && canEdit && task?.isActive !== false && isCurrentColumnActive
+  const taskReactivationUnavailableMessage = task?.isActive === false
+    ? !isCurrentColumnActive
+      ? 'This task cannot be reactivated until its column is active.'
+      : !isCurrentStatusActive
+        ? 'This task cannot be reactivated until its status is active.'
+        : ''
+    : ''
 
   useEffect(() => {
     function handleTaskDetailsKeyDown(event: globalThis.KeyboardEvent) {
-      if (event.key !== 'Escape' || isSaving) return
+      if (event.key !== 'Escape' || isSaving || isTaskActionPending) return
 
       if (isTaskEditing) {
         setIsEditing(false)
@@ -1689,7 +1851,7 @@ function TaskDetailsDrawer({
 
     document.addEventListener('keydown', handleTaskDetailsKeyDown)
     return () => document.removeEventListener('keydown', handleTaskDetailsKeyDown)
-  }, [isSaving, isTaskEditing, onClose])
+  }, [isSaving, isTaskActionPending, isTaskEditing, onClose])
 
   async function handleEditSubmit(values: TaskFormValues) {
     if (!task) return
@@ -1711,8 +1873,16 @@ function TaskDetailsDrawer({
         !(error instanceof PartialTaskUpdateError)
         && !(error instanceof StaleTaskUpdateError)
         && !(error instanceof TaskWorkspaceRecoveryError)
+        && !(error instanceof InactiveTaskFormStateError)
       ) {
         throw error
+      }
+
+      if (error instanceof InactiveTaskFormStateError) {
+        setIsEditing(false)
+        setEditRecoveryError(error.message)
+        await reload()
+        return
       }
 
       const isStaleTaskConflict = error instanceof StaleTaskUpdateError
@@ -1725,6 +1895,16 @@ function TaskDetailsDrawer({
   async function handleDrawerRefreshColumns() {
     const didRefreshColumns = await onRefreshColumns()
     if (didRefreshColumns) {
+      if (didDeleteTask) {
+        onClose()
+        return
+      }
+
+      if (didUpdateTaskState) {
+        await reload()
+        setDidUpdateTaskState(false)
+      }
+
       if (isEditConflict) {
         await reload()
       }
@@ -1736,18 +1916,65 @@ function TaskDetailsDrawer({
     }
   }
 
+  async function handleTaskActiveState() {
+    if (!task || taskStateRequestPendingRef.current || taskReactivationUnavailableMessage) return
+    taskStateRequestPendingRef.current = true
+    setIsUpdatingTaskState(true)
+
+    try {
+      const didRefreshColumns = await onActiveState(task)
+      setIsEditing(false)
+      setIsDeleteConfirming(false)
+      if (didRefreshColumns) {
+        setEditRecoveryError('')
+        await reload()
+      } else {
+        setDidUpdateTaskState(true)
+        setEditRecoveryError(`Task ${task.isActive === false ? 'reactivated' : 'deactivated'}. Refresh columns to see the latest board state.`)
+      }
+    } catch (error) {
+      setEditRecoveryError(toReadableTaskMutationError(error, 'Unable to change task state. Please try again.'))
+      await reload()
+    } finally {
+      taskStateRequestPendingRef.current = false
+      setIsUpdatingTaskState(false)
+    }
+  }
+
+  async function handleTaskDelete() {
+    if (!task || taskDeleteRequestPendingRef.current) return
+    taskDeleteRequestPendingRef.current = true
+    setIsPermanentlyDeletingTask(true)
+
+    try {
+      const didRefreshColumns = await onDelete(task)
+      if (!didRefreshColumns) {
+        setIsDeleteConfirming(false)
+        setDidDeleteTask(true)
+        setEditRecoveryError('Task permanently deleted. Refresh columns to see the latest board state.')
+      }
+    } catch (error) {
+      await reload()
+      setIsDeleteConfirming(false)
+      setEditRecoveryError(toReadableTaskMutationError(error, 'Unable to permanently delete task. Please try again.'))
+    } finally {
+      taskDeleteRequestPendingRef.current = false
+      setIsPermanentlyDeletingTask(false)
+    }
+  }
+
   const drawerRefreshError = didAttemptColumnRefresh ? columnRefreshError : ''
 
   return (
     <div className="project-drawer-backdrop task-details-drawer-backdrop" role="presentation" onMouseDown={(event) => {
-      if (event.target === event.currentTarget && !isSaving) onClose()
+      if (event.target === event.currentTarget && !isSaving && !isTaskActionPending) onClose()
     }}>
       <aside className="project-details-drawer board-details-drawer task-details-drawer" role="dialog" aria-modal="true" aria-labelledby="task-details-title">
         <header className="project-drawer-header task-details-drawer-header">
           <div>
             <h2 id="task-details-title">{isTaskEditing ? 'Edit task' : task?.title ?? 'Loading task...'}</h2>
           </div>
-          <button type="button" className="project-drawer-close" aria-label="Close task details" disabled={isSaving} onClick={onClose}>
+          <button type="button" className="project-drawer-close" aria-label="Close task details" disabled={isSaving || isTaskActionPending} onClick={onClose}>
             <CloseModalIcon />
           </button>
         </header>
@@ -1780,14 +2007,18 @@ function TaskDetailsDrawer({
                     <CancelActionIcon />
                   </button>
                 </>
-              ) : (
+              ) : task.isActive !== false ? (
+                <>
+                {isCurrentColumnActive ? (
                 <button
                   key="start-task-edit"
                   type="button"
                   className="project-side-action"
                   aria-label="Edit task"
                   title="Edit task"
+                  disabled={isTaskActionPending || isColumnRefreshRequired || didUpdateTaskState || didDeleteTask}
                   onClick={(event) => {
+                    if (isTaskActionPending || isColumnRefreshRequired || didUpdateTaskState || didDeleteTask) return
                     event.preventDefault()
                     event.stopPropagation()
                     onEditStart()
@@ -1800,10 +2031,38 @@ function TaskDetailsDrawer({
                 >
                   <EditColumnIcon />
                 </button>
+                ) : null}
+                <button type="button" className="project-side-action lifecycle-action-deactivate" aria-label="Deactivate task" title="Deactivate task" disabled={isTaskActionPending || isColumnRefreshRequired} onClick={() => void handleTaskActiveState()}>
+                  <LifecycleIcon action="deactivate" />
+                </button>
+                </>
+              ) : (
+                <>
+                  <button type="button" className="project-side-action lifecycle-action-reactivate" aria-label="Reactivate task" title={taskReactivationUnavailableMessage || 'Reactivate task'} disabled={isTaskActionPending || isColumnRefreshRequired || Boolean(taskReactivationUnavailableMessage)} onClick={() => void handleTaskActiveState()}>
+                    <LifecycleIcon action="reactivate" />
+                  </button>
+                  <button type="button" className="project-side-action project-side-action-danger" aria-label="Permanently delete task" title="Permanently delete task" disabled={isTaskActionPending || isColumnRefreshRequired} onClick={() => setIsDeleteConfirming(true)}>
+                    <DeleteColumnIcon />
+                  </button>
+                </>
               )}
             </nav>
           ) : null}
           <div className={`task-details-drawer-content${canEdit ? ' has-action-rail' : ''}`}>
+            {task && isDeleteConfirming ? (
+              <section className="form-error" role="alertdialog" aria-label="Permanently delete task">
+                <p>Permanently delete <strong>{task.title}</strong>? This process is irreversible.</p>
+                <div className="form-actions">
+                  <button type="button" className="danger-button" disabled={isTaskActionPending} onClick={() => void handleTaskDelete()}>
+                    {isPermanentlyDeletingTask ? 'Deleting...' : 'Delete permanently'}
+                  </button>
+                  <button type="button" className="cancel-button" disabled={isTaskActionPending} onClick={() => setIsDeleteConfirming(false)}>Cancel</button>
+                </div>
+              </section>
+            ) : null}
+            {taskReactivationUnavailableMessage ? (
+              <p className="member-action-hint" role="note">{taskReactivationUnavailableMessage}</p>
+            ) : null}
             {drawerRefreshError || editRecoveryError || isColumnRefreshRequired ? (
               <div className={`form-error${isEditConflict ? ' board-action-error' : ''}`} role="alert">
                 {isEditConflict ? (
@@ -1899,7 +2158,7 @@ function BoardTaskCard({
 
   return (
     <article
-      className={`board-task-card${isDragging ? ' is-dragging' : ''}`}
+      className={`board-task-card${isDragging ? ' is-dragging' : ''}${task.isActive === false ? ' is-inactive' : ''}`}
       aria-label={task.title}
       draggable={canMove}
       onDragEnd={onDragEnd}
@@ -1908,7 +2167,10 @@ function BoardTaskCard({
       <button type="button" className="board-task-card-open" aria-label={`Open ${task.title} details`} onClick={() => onOpen(task.id)}>
         <div className="board-task-card-header">
           <h3>{task.title}</h3>
-          <span className={`board-task-due-state ${dueDateStateClass}`}>{dueDateState}</span>
+          <div className="board-task-card-badges">
+            {task.isActive === false ? <span className="member-badge">Inactive</span> : null}
+            <span className={`board-task-due-state ${dueDateStateClass}`}>{dueDateState}</span>
+          </div>
         </div>
 
         <div className="board-task-card-details" aria-label={`${task.title} task details`}>
@@ -1957,6 +2219,7 @@ export function BoardPage() {
   const [isRefreshingColumns, setIsRefreshingColumns] = useState(false)
   const [isSavingColumn, setIsSavingColumn] = useState(false)
   const [isDeletingColumn, setIsDeletingColumn] = useState(false)
+  const [isUpdatingColumnLifecycle, setIsUpdatingColumnLifecycle] = useState(false)
   const [isStatusManagementOpen, setIsStatusManagementOpen] = useState(false)
   const [editingStatus, setEditingStatus] = useState<BoardStatus | null>(null)
   const [addedStatusId, setAddedStatusId] = useState<string | null>(null)
@@ -1965,10 +2228,12 @@ export function BoardPage() {
   const [removingDeletedStatusId, setRemovingDeletedStatusId] = useState<string | null>(null)
   const [statusActionError, setStatusActionError] = useState('')
   const [statusActionMessage, setStatusActionMessage] = useState('')
+  const [isStatusRefreshRequired, setIsStatusRefreshRequired] = useState(false)
   const [deleteStatusError, setDeleteStatusError] = useState('')
   const [isRefreshingStatuses, setIsRefreshingStatuses] = useState(false)
   const [isSavingStatus, setIsSavingStatus] = useState(false)
   const [isDeletingStatus, setIsDeletingStatus] = useState(false)
+  const [isUpdatingStatusLifecycle, setIsUpdatingStatusLifecycle] = useState(false)
   const [taskFormColumnId, setTaskFormColumnId] = useState<string | null>(null)
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null)
   const [isSavingTask, setIsSavingTask] = useState(false)
@@ -1987,6 +2252,8 @@ export function BoardPage() {
   const addedColumnTimeoutRef = useRef<number | null>(null)
   const draggingColumnIdRef = useRef<string | null>(null)
   const draggingTaskRef = useRef<BoardTask | null>(null)
+  const columnLifecycleRequestPendingRef = useRef(false)
+  const statusLifecycleRequestPendingRef = useRef(false)
   const edgeScrollFrameRef = useRef<number | null>(null)
   const edgeScrollDelayRef = useRef<number | null>(null)
   const edgeScrollDelayDirectionRef = useRef<'left' | 'right' | null>(null)
@@ -2026,6 +2293,7 @@ export function BoardPage() {
   const canManageColumns = canManageBoardResources(board)
   const canManageStatuses = canManageColumns
   const canCreateTasks = canCreateBoardTasks(board)
+  const taskActionsUnavailableMessage = getTaskActionsUnavailableMessage(board)
 
   const clearAddedColumnTimeout = useCallback(() => {
     if (addedColumnTimeoutRef.current !== null) {
@@ -2037,6 +2305,20 @@ export function BoardPage() {
   useEffect(() => {
     return clearAddedColumnTimeout
   }, [clearAddedColumnTimeout])
+
+  useEffect(() => {
+    if (!isColumnRefreshRequired) {
+      return undefined
+    }
+
+    const closeStaleFormsTimeout = window.setTimeout(() => {
+      setColumnFormMode(null)
+      setEditingColumn(null)
+      setTaskFormColumnId(null)
+    }, 0)
+
+    return () => window.clearTimeout(closeStaleFormsTimeout)
+  }, [isColumnRefreshRequired])
 
   const showAddedColumnTransition = useCallback((columnId: string | null) => {
     clearAddedColumnTimeout()
@@ -2188,6 +2470,10 @@ export function BoardPage() {
   }, [reloadColumns, reloadStatuses, reloadWorkspaceSummary])
 
   function openCreateColumnModal() {
+    if (isColumnRefreshRequired) {
+      return
+    }
+
     if (!canManageColumns) {
       setColumnActionError('Columns cannot be modified for this board.')
       return
@@ -2223,6 +2509,10 @@ export function BoardPage() {
   }
 
   async function handleColumnFormSubmit(name: string) {
+    if (isColumnRefreshRequired) {
+      return
+    }
+
     if (!boardId || !canManageColumns || !columnFormMode) {
       setColumnActionError('Columns cannot be modified for this board.')
       return
@@ -2297,6 +2587,12 @@ export function BoardPage() {
       return
     }
 
+    if (column.isActive !== false) {
+      setColumnActionMessage('')
+      setColumnActionError('Deactivate the column before permanently deleting it.')
+      return
+    }
+
     if (column.tasks.length > 0) {
       setColumnActionMessage('')
       setColumnActionError('Column contains tasks.')
@@ -2309,6 +2605,65 @@ export function BoardPage() {
     setIsColumnRefreshRequired(false)
     setDeleteColumnError('')
     setDeletingColumn(column)
+  }
+
+  async function handleColumnActiveState(column: BoardColumnWithTasks) {
+    if (
+      !boardId
+      || !canManageColumns
+      || isColumnRefreshRequired
+      || columnLifecycleRequestPendingRef.current
+    ) return
+
+    const actionPastTense = column.isActive === false ? 'reactivated' : 'deactivated'
+    columnLifecycleRequestPendingRef.current = true
+    setIsUpdatingColumnLifecycle(true)
+
+    try {
+      try {
+        await updateBoardColumnActiveState(boardId, column.id, column.isActive === false, column.version)
+      } catch (error) {
+        setColumnActionMessage('')
+        const errorMessage = toReadableColumnMutationError(error, 'Unable to change column state. Please try again.')
+        const recovery = getColumnMutationRecovery(error)
+
+        if (recovery === 'workspace') {
+          const didRecover = await reloadWorkspaceSummary()
+          setColumnActionError(didRecover ? errorMessage : '')
+          setIsColumnRefreshRequired(false)
+          return
+        }
+
+        if (recovery === 'columns') {
+          try {
+            await reloadColumns()
+            setColumnActionError(errorMessage)
+            setIsColumnRefreshRequired(false)
+          } catch {
+            setColumnActionError(`${errorMessage} Refresh columns before trying again.`)
+            setIsColumnRefreshRequired(true)
+          }
+          return
+        }
+
+        setColumnActionError(errorMessage)
+        return
+      }
+
+      try {
+        await reloadColumns()
+        setColumnActionError('')
+        setColumnActionMessage(`Column ${actionPastTense}.`)
+        setIsColumnRefreshRequired(false)
+      } catch {
+        setColumnActionMessage('')
+        setColumnActionError(`Column ${actionPastTense}. Refresh columns to see the latest board state.`)
+        setIsColumnRefreshRequired(true)
+      }
+    } finally {
+      columnLifecycleRequestPendingRef.current = false
+      setIsUpdatingColumnLifecycle(false)
+    }
   }
 
   async function handleDeleteColumnConfirm() {
@@ -2359,6 +2714,19 @@ export function BoardPage() {
         return
       }
 
+      if (
+        recovery === 'columns'
+        && error instanceof ApiError
+        && error.message.trim().replace(/\.$/, '').toLowerCase() === 'column must be inactive before it can be permanently deleted'
+        && didRecover
+      ) {
+        setDeletingColumn(null)
+        setDeleteColumnError('')
+        setColumnActionError(errorMessage)
+        setIsColumnRefreshRequired(false)
+        return
+      }
+
       setDeleteColumnError(errorMessage)
     } finally {
       setIsDeletingColumn(false)
@@ -2406,6 +2774,10 @@ export function BoardPage() {
   }
 
   function openCreateTaskModal(columnId?: string) {
+    if (isColumnRefreshRequired) {
+      return
+    }
+
     if (!canCreateTasks) {
       setColumnActionError('Tasks cannot be modified for this board.')
       return
@@ -2442,6 +2814,10 @@ export function BoardPage() {
   }
 
   async function handleTaskFormSubmit(values: TaskFormValues, taskToEdit?: BoardTaskDetails) {
+    if (isColumnRefreshRequired) {
+      return
+    }
+
     if (!boardId || !canCreateTasks) {
       setColumnActionError('Tasks cannot be modified for this board.')
       return
@@ -2656,6 +3032,10 @@ export function BoardPage() {
 
       if (recovery === 'columns' || recovery === 'statuses') {
         setColumnActionError(didRecover ? errorMessage : '')
+
+        if (taskToEdit) {
+          throw new InactiveTaskFormStateError(errorMessage)
+        }
       }
 
       throw error
@@ -2676,7 +3056,7 @@ export function BoardPage() {
   }
 
   function closeStatusManagementModal() {
-    if (isSavingStatus || isDeletingStatus) {
+    if (isSavingStatus || isDeletingStatus || isRefreshingStatuses || isUpdatingStatusLifecycle || isStatusRefreshRequired) {
       return
     }
 
@@ -2710,6 +3090,12 @@ export function BoardPage() {
     if (!canManageStatuses) {
       setStatusActionMessage('')
       setStatusActionError('Statuses cannot be modified for this board.')
+      return
+    }
+
+    if (status.isActive !== false) {
+      setStatusActionMessage('')
+      setStatusActionError('Deactivate the status before permanently deleting it.')
       return
     }
 
@@ -2773,6 +3159,7 @@ export function BoardPage() {
           setStatusActionError('')
           setStatusActionMessage('')
           setColumnActionError(didRecover ? toReadableStatusMutationError(refreshError, 'Unable to refresh board state. Please try again.') : '')
+          setIsStatusRefreshRequired(false)
           return
         }
 
@@ -2781,6 +3168,7 @@ export function BoardPage() {
         setDeleteStatusError('')
         setStatusActionMessage('')
         setStatusActionError(`${successMessage} Refresh statuses to see the latest board state.`)
+        setIsStatusRefreshRequired(true)
         return
       }
 
@@ -2789,6 +3177,7 @@ export function BoardPage() {
       setDeleteStatusError('')
       setStatusActionError('')
       setStatusActionMessage(successMessage)
+      setIsStatusRefreshRequired(false)
       setAddedStatusId(createdStatusId)
       if (createdStatusId) {
         window.setTimeout(() => {
@@ -2807,6 +3196,7 @@ export function BoardPage() {
         setStatusActionError('')
         setStatusActionMessage('')
         setColumnActionError(didRecover ? errorMessage : '')
+        setIsStatusRefreshRequired(false)
         return
       }
 
@@ -2847,6 +3237,7 @@ export function BoardPage() {
       setDeleteStatusError('')
       setStatusActionError('')
       setStatusActionMessage('Status deleted.')
+      setIsStatusRefreshRequired(false)
     } catch (error) {
       const errorMessage = toReadableStatusMutationError(error, 'Unable to delete status. Please try again.')
       const recovery = getStatusMutationRecovery(error)
@@ -2859,6 +3250,7 @@ export function BoardPage() {
         setRemovingDeletedStatusId(null)
         setDeleteStatusError('')
         setColumnActionError(didRecover ? errorMessage : '')
+        setIsStatusRefreshRequired(false)
         return
       }
 
@@ -2868,12 +3260,171 @@ export function BoardPage() {
         setRemovingDeletedStatusId(null)
         setDeleteStatusError('')
         setStatusActionError('Status deleted. Refresh statuses to see the latest board state.')
+        setIsStatusRefreshRequired(true)
+        return
+      }
+
+      if (
+        recovery === 'statuses'
+        && error instanceof ApiError
+        && error.message.trim().replace(/\.$/, '').toLowerCase() === 'status must be inactive before it can be permanently deleted'
+        && didRecover
+      ) {
+        setDeletingStatus(null)
+        setDeleteStatusError('')
+        setStatusActionError(errorMessage)
+        setIsStatusRefreshRequired(false)
         return
       }
 
       setDeleteStatusError(didRecover ? errorMessage : '')
+      if (didRecover) {
+        setIsStatusRefreshRequired(false)
+      }
     } finally {
       setIsDeletingStatus(false)
+    }
+  }
+
+  async function handleTaskActiveState(task: BoardTaskDetails) {
+    if (!boardId || !canCreateTasks || isColumnRefreshRequired) return false
+    try {
+      await updateBoardTaskActiveState(boardId, task.id, task.isActive === false, task.version)
+    } catch (error) {
+      if (getTaskMutationRecovery(error) === 'workspace') {
+        await reloadWorkspaceSummary()
+        setIsColumnRefreshRequired(false)
+      } else if (isTaskConcurrencyError(error) || getTaskMutationRecovery(error) === 'columns') {
+        try {
+          await reloadColumns()
+          setIsColumnRefreshRequired(false)
+        } catch {
+          setColumnActionMessage('')
+          setColumnActionError('Unable to refresh columns after the task state conflict. Refresh columns before trying again.')
+          setIsColumnRefreshRequired(true)
+        }
+      } else if (getTaskMutationRecovery(error) === 'statuses') {
+        try {
+          await reloadStatuses()
+          setIsStatusRefreshRequired(false)
+        } catch {
+          setStatusActionMessage('')
+          setStatusActionError('Unable to refresh statuses after the task state conflict. Refresh statuses before trying again.')
+          setIsStatusRefreshRequired(true)
+        }
+      }
+
+      throw error
+    }
+    const actionPastTense = task.isActive === false ? 'reactivated' : 'deactivated'
+
+    try {
+      await reloadColumns()
+      setSelectedTaskId(task.id)
+      setColumnActionError('')
+      setColumnActionMessage(`Task ${actionPastTense}.`)
+      setIsColumnRefreshRequired(false)
+      return true
+    } catch {
+      setColumnActionMessage('')
+      setColumnActionError(`Task ${actionPastTense}. Refresh columns to see the latest board state.`)
+      setIsColumnRefreshRequired(true)
+      return false
+    }
+  }
+
+  async function handlePermanentTaskDelete(task: BoardTaskDetails) {
+    if (!boardId || !canCreateTasks || task.isActive !== false) return false
+    try {
+      await deleteBoardTask(boardId, task.id, task.version)
+    } catch (error) {
+      if (isTaskDeleteConflict(error)) {
+        try {
+          await reloadColumns()
+          setIsColumnRefreshRequired(false)
+        } catch {
+          setColumnActionMessage('')
+          setColumnActionError('Unable to refresh columns after the task deletion conflict. Refresh columns before trying again.')
+          setIsColumnRefreshRequired(true)
+        }
+      }
+
+      throw error
+    }
+
+    try {
+      await reloadColumns()
+      setSelectedTaskId(null)
+      setColumnActionError('')
+      setColumnActionMessage('Task permanently deleted.')
+      setIsColumnRefreshRequired(false)
+      return true
+    } catch {
+      setColumnActionMessage('')
+      setColumnActionError('Task permanently deleted. Refresh columns to see the latest board state.')
+      setIsColumnRefreshRequired(true)
+      return false
+    }
+  }
+
+  async function handleStatusActiveState(status: BoardStatus) {
+    if (
+      !boardId
+      || !canManageStatuses
+      || isStatusRefreshRequired
+      || editingStatus
+      || deletingStatus
+      || statusLifecycleRequestPendingRef.current
+    ) return
+
+    const actionPastTense = status.isActive === false ? 'reactivated' : 'deactivated'
+    statusLifecycleRequestPendingRef.current = true
+    setIsUpdatingStatusLifecycle(true)
+
+    try {
+      try {
+        await updateBoardStatusActiveState(boardId, status.id, status.isActive === false, status.version)
+      } catch (error) {
+        setStatusActionMessage('')
+        const errorMessage = toReadableStatusMutationError(error, 'Unable to change status state. Please try again.')
+        const recovery = getStatusMutationRecovery(error)
+
+        if (recovery === 'workspace') {
+          const didRecover = await reloadWorkspaceSummary()
+          setStatusActionError(didRecover ? errorMessage : '')
+          setIsStatusRefreshRequired(false)
+          return
+        }
+
+        if (recovery === 'statuses') {
+          try {
+            await reloadStatuses()
+            setStatusActionError(errorMessage)
+            setIsStatusRefreshRequired(false)
+          } catch {
+            setStatusActionError(`${errorMessage} Refresh statuses before trying again.`)
+            setIsStatusRefreshRequired(true)
+          }
+          return
+        }
+
+        setStatusActionError(errorMessage)
+        return
+      }
+
+      try {
+        await reloadStatuses()
+        setStatusActionError('')
+        setStatusActionMessage(`Status ${actionPastTense}.`)
+        setIsStatusRefreshRequired(false)
+      } catch {
+        setStatusActionMessage('')
+        setStatusActionError(`Status ${actionPastTense}. Refresh statuses to see the latest board state.`)
+        setIsStatusRefreshRequired(true)
+      }
+    } finally {
+      statusLifecycleRequestPendingRef.current = false
+      setIsUpdatingStatusLifecycle(false)
     }
   }
 
@@ -2887,6 +3438,7 @@ export function BoardPage() {
     try {
       await reloadStatuses()
       setStatusActionError('')
+      setIsStatusRefreshRequired(false)
     } catch (refreshError) {
       const recovery = getStatusMutationRecovery(refreshError)
       if (recovery === 'workspace') {
@@ -2894,6 +3446,7 @@ export function BoardPage() {
         setIsStatusManagementOpen(false)
         setStatusActionError('')
         setColumnActionError(didRecover ? toReadableStatusMutationError(refreshError, 'Unable to refresh board state. Please try again.') : '')
+        setIsStatusRefreshRequired(false)
         return
       }
 
@@ -2905,7 +3458,7 @@ export function BoardPage() {
 
   function handleTaskDragStart(event: DragEvent<HTMLElement>, task: BoardTask) {
     event.stopPropagation()
-    if (!canCreateTasks || movingTaskId) {
+    if (!canCreateTasks || isColumnRefreshRequired || movingTaskId || task.isActive === false) {
       event.preventDefault()
       return
     }
@@ -2964,6 +3517,14 @@ export function BoardPage() {
 
     event.preventDefault()
     event.stopPropagation()
+    if (targetColumn.isActive === false) {
+      event.dataTransfer.dropEffect = 'none'
+      setTaskDropColumnId(null)
+      setColumnActionMessage('')
+      setColumnActionError(`Task cannot be moved to ${targetColumn.name} because the column is inactive.`)
+      return
+    }
+
     event.dataTransfer.dropEffect = 'move'
     updateColumnEdgeScroll(event.clientX)
     setTaskDropColumnId(draggedTask.columnId === targetColumn.id ? null : targetColumn.id)
@@ -2973,12 +3534,17 @@ export function BoardPage() {
     const draggedTask = draggingTaskRef.current
     event.stopPropagation()
 
-    if (!boardId || !canCreateTasks || !draggedTask || movingTaskId) {
+    if (!boardId || !canCreateTasks || isColumnRefreshRequired || !draggedTask || movingTaskId) {
       handleTaskDragEnd()
       return
     }
 
     event.preventDefault()
+    if (targetColumn.isActive === false) {
+      setColumnActionError(`Task cannot be moved to ${targetColumn.name} because the column is inactive.`)
+      handleTaskDragEnd()
+      return
+    }
     if (draggedTask.columnId === targetColumn.id || !columns.some(column => column.id === targetColumn.id)) {
       handleTaskDragEnd()
       return
@@ -3031,7 +3597,7 @@ export function BoardPage() {
   }
 
   function handleColumnDragStart(event: DragEvent<HTMLElement>, column: BoardColumnWithTasks) {
-    if (!canManageColumns || reorderingColumnId) {
+    if (!canManageColumns || isColumnRefreshRequired || reorderingColumnId) {
       event.preventDefault()
       return
     }
@@ -3072,7 +3638,8 @@ export function BoardPage() {
   }
 
   async function handleColumnDrop(event: DragEvent<HTMLElement>, targetColumn: BoardColumnWithTasks) {
-    if (!boardId || !canManageColumns || reorderingColumnId) {
+    if (!boardId || !canManageColumns || isColumnRefreshRequired || reorderingColumnId) {
+      handleColumnDragEnd()
       return
     }
 
@@ -3305,6 +3872,7 @@ export function BoardPage() {
                 {canManageColumns ? (
                   <ExpandingActionButton
                     className="board-column-add-action board-primary-action"
+                    disabled={isColumnRefreshRequired}
                     displayLabel="Add Column"
                     label="Add column"
                     onClick={openCreateColumnModal}
@@ -3325,6 +3893,7 @@ export function BoardPage() {
                 {canCreateTasks ? (
                   <ExpandingActionButton
                     className="board-column-add-action board-primary-action"
+                    disabled={isColumnRefreshRequired}
                     displayLabel="Add Task"
                     label="Add task"
                     onClick={() => openCreateTaskModal()}
@@ -3356,6 +3925,12 @@ export function BoardPage() {
       {columnActionMessage ? (
         <p className="toast-notification board-column-notification" role="status">
           {columnActionMessage}
+        </p>
+      ) : null}
+
+      {taskActionsUnavailableMessage ? (
+        <p className="member-action-hint board-task-action-hint" role="note">
+          {taskActionsUnavailableMessage}
         </p>
       ) : null}
 
@@ -3428,6 +4003,7 @@ export function BoardPage() {
                 draggingColumnId === column.id ? 'is-dragging' : '',
                 dragOverColumnId === column.id ? 'is-drop-target' : '',
                 taskDropColumnId === column.id ? 'is-task-drop-target' : '',
+                column.isActive === false ? 'is-inactive' : '',
                 reorderingColumnId === column.id ? 'is-reordering' : '',
               ].filter(Boolean).join(' ')
 
@@ -3436,7 +4012,7 @@ export function BoardPage() {
                   className={laneClassName}
                   key={column.id}
                   aria-labelledby={`board-column-${column.id}`}
-                  draggable={canManageColumns && !reorderingColumnId && !draggingTaskId}
+                  draggable={canManageColumns && !isColumnRefreshRequired && !reorderingColumnId && !draggingTaskId}
                   onDragStart={(event) => handleColumnDragStart(event, column)}
                   onDragOver={(event) => {
                     if (draggingTaskRef.current) {
@@ -3464,27 +4040,25 @@ export function BoardPage() {
                 >
                   <header className="board-column-header">
                     <h2 id={`board-column-${column.id}`}>{column.name}</h2>
-                    <span>{tasks.length} task{tasks.length === 1 ? '' : 's'}</span>
-                    {canManageColumns ? (
-                      <div className="board-column-actions" aria-label={`${column.name} column actions`}>
-                        <ColumnIconButton label="Edit" onClick={() => openEditColumnModal(column)}>
-                          <EditColumnIcon />
-                        </ColumnIconButton>
-                        <ColumnIconButton
-                          className="board-column-icon-action-danger"
-                          label="Delete"
-                          onClick={() => openDeleteColumnConfirmation(column)}
-                        >
-                          <DeleteColumnIcon />
-                        </ColumnIconButton>
-                      </div>
-                    ) : null}
+                    <span className="member-badge">{column.isActive === false ? 'Inactive' : 'Active'}</span>
+                    <div className="board-column-meta-actions">
+                      <span>{tasks.length} task{tasks.length === 1 ? '' : 's'}</span>
+                      {canManageColumns ? (
+                        <ColumnActionsMenu
+                          column={column}
+                          disabled={isUpdatingColumnLifecycle || isColumnRefreshRequired}
+                          onActiveState={() => void handleColumnActiveState(column)}
+                          onDelete={() => openDeleteColumnConfirmation(column)}
+                          onEdit={() => openEditColumnModal(column)}
+                        />
+                      ) : null}
+                    </div>
                   </header>
                   <div className="board-task-list" aria-label={`${column.name} tasks`}>
                     {tasks.length > 0 ? (
                       tasks.map(task => (
                         <BoardTaskCard
-                          canMove={canCreateTasks && !movingTaskId}
+                          canMove={canCreateTasks && !isColumnRefreshRequired && task.isActive !== false && !movingTaskId}
                           isDragging={draggingTaskId === task.id}
                           key={task.id}
                           onDragEnd={handleTaskDragEnd}
@@ -3497,12 +4071,13 @@ export function BoardPage() {
                     ) : (
                       <EmptyColumnTasks />
                     )}
-                    {canCreateTasks ? (
+                    {canCreateTasks && column.isActive !== false ? (
                       <button
                         type="button"
                         className="board-task-add-button"
                         aria-label={`Add task to ${column.name}`}
                         title={`Add task to ${column.name}`}
+                        disabled={isColumnRefreshRequired}
                         onClick={() => openCreateTaskModal(column.id)}
                       >
                         <AddTaskIcon />
@@ -3541,7 +4116,7 @@ export function BoardPage() {
               </div>
             </div>
             <p>
-              Delete <strong>{deletingColumn.name}</strong>? This is only allowed when the column contains no tasks.
+              Permanently delete <strong>{deletingColumn.name}</strong>? This process is irreversible and is only allowed when the inactive column contains no tasks.
             </p>
             {deleteColumnError ? (
               <p className="form-error" role="alert">
@@ -3589,6 +4164,8 @@ export function BoardPage() {
             }
             setColumnActionMessage('')
           }}
+          onActiveState={handleTaskActiveState}
+          onDelete={handlePermanentTaskDelete}
           onRefreshColumns={handleRefreshColumnsRequest}
           onSubmit={(task, values) => handleTaskFormSubmit(values, task)}
           projectId={projectId ?? ''}
@@ -3609,13 +4186,16 @@ export function BoardPage() {
           editingStatus={editingStatus}
           isDeleting={isDeletingStatus}
           isRefreshing={isRefreshingStatuses}
+          isRefreshRequired={isStatusRefreshRequired}
           isSaving={isSavingStatus}
+          isUpdatingLifecycle={isUpdatingStatusLifecycle}
           removingDeletedStatusId={removingDeletedStatusId}
           onCancelDelete={closeDeleteStatusConfirmation}
           onCancelEdit={() => setEditingStatus(null)}
           onClose={closeStatusManagementModal}
           onConfirmDelete={handleDeleteStatusConfirm}
           onDelete={openDeleteStatusConfirmation}
+          onActiveState={handleStatusActiveState}
           onEdit={startEditStatus}
           onRefresh={handleRefreshStatusesRequest}
           onSubmit={handleStatusFormSubmit}

@@ -11,5 +11,6 @@ namespace KanbanCore.Application.Features.Tasks.GetList
         string? AssigneeUserName,
         int Order,
         DateTime DueDate,
-        uint Version);
+        uint Version,
+        bool IsActive = true);
 }

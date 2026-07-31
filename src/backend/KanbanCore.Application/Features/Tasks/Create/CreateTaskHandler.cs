@@ -41,7 +41,7 @@ namespace KanbanCore.Application.Features.Tasks.Create
                 _currentUser.UserId,
                 ct);
 
-            EnsureBoardCanAcceptTask(board, request.StatusId, title);
+            EnsureBoardCanAcceptTask(board, request.ColumnId, request.StatusId, title);
             await EnsureAssigneeCanBeAssignedAsync(board, assigneeUserId, ct);
             var assigneeIdentity = await GetAssigneeIdentityAsync(assigneeUserId, ct);
 
@@ -122,7 +122,7 @@ namespace KanbanCore.Application.Features.Tasks.Create
             return dueDate;
         }
 
-        private static void EnsureBoardCanAcceptTask(Board? board, Guid statusId, string title)
+        private static void EnsureBoardCanAcceptTask(Board? board, Guid columnId, Guid statusId, string title)
         {
             if (board is null)
                 throw new NotFoundException("Column not found.");
@@ -133,8 +133,15 @@ namespace KanbanCore.Application.Features.Tasks.Create
             if (!board.IsActive)
                 throw new ConflictException("Board is inactive.");
 
-            if (board.Statuses.All(status => status.Id != statusId))
+            var column = board.Columns.Single(column => column.Id == columnId);
+            if (!column.IsActive)
+                throw new ConflictException("Column is inactive.");
+
+            var status = board.Statuses.SingleOrDefault(status => status.Id == statusId);
+            if (status is null)
                 throw new NotFoundException("Status not found.");
+            if (!status.IsActive)
+                throw new ConflictException("Status is inactive.");
 
             var normalizedTitle = NameNormalizer.Normalize(title);
             if (board.TaskItems.Any(task => task.NormalizedTitle == normalizedTitle))

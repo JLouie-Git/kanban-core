@@ -58,6 +58,26 @@ export function canCreateBoardTasks(board: BoardManagementState | null | undefin
   return Boolean((board?.isOwner || board?.isActiveMember) && board?.isProjectActive && board?.isActive)
 }
 
+export function getTaskActionsUnavailableMessage(board: BoardManagementState | null | undefined) {
+  if (!board) {
+    return ''
+  }
+
+  if (!board.isProjectActive) {
+    return 'Task actions are unavailable because this project is inactive.'
+  }
+
+  if (!board.isActive) {
+    return 'Task actions are unavailable because this board is inactive.'
+  }
+
+  if (!board.isOwner && !board.isActiveMember) {
+    return 'This board is read-only. You can view tasks, but you cannot create, edit, move, or delete them.'
+  }
+
+  return ''
+}
+
 export function formatDateInputValue(value: string | null | undefined) {
   return value ? value.slice(0, 10) : ''
 }

@@ -49,6 +49,10 @@ namespace KanbanCore.Infrastructure.Repositories
                 .AsNoTracking()
                 .AnyAsync(column => column.BoardId == boardId && column.Id == columnId, ct);
 
+        public Task<bool> ColumnIsInactiveForBoardAsync(Guid boardId, Guid columnId, CancellationToken ct)
+            => _kanbanDbContext.Columns.AsNoTracking()
+                .AnyAsync(column => column.BoardId == boardId && column.Id == columnId && !column.IsActive, ct);
+
         public async Task DeleteAndCompactAsync(Column column, uint version, CancellationToken ct)
         {
             await using var transaction = await _kanbanDbContext.Database.BeginTransactionAsync(ct);
@@ -143,7 +147,8 @@ namespace KanbanCore.Infrastructure.Repositories
                         c.BoardId,
                         c.Name,
                         c.Order,
-                        c.Version))
+                        c.Version,
+                        c.IsActive))
                     .ToList())
                 .FirstOrDefaultAsync(ct);
         }

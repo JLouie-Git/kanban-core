@@ -2975,6 +2975,18 @@ h1 {
   transform: translateY(-2px);
 }
 
+.board-task-action-hint {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-bg-soft);
+}
+
+.board-task-card.is-inactive,
+.board-column-lane.is-inactive {
+  opacity: 0.76;
+}
+
 .board-column-lane.is-adding {
   animation: board-column-lane-enter 280ms var(--motion-ease);
 }
@@ -3031,12 +3043,65 @@ h1 {
   white-space: nowrap;
 }
 
+.board-column-meta-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: flex-end;
+}
+
 .board-column-actions {
+  position: relative;
   display: flex;
   gap: 6px;
   align-items: center;
   justify-content: flex-end;
   min-width: 0;
+}
+
+.board-column-action-menu {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 6px);
+  right: 0;
+  display: grid;
+  width: max-content;
+  min-width: 150px;
+  gap: 3px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-bg);
+  box-shadow: 0 16px 36px rgb(0 0 0 / 0.28);
+}
+
+.board-column-action-menu button {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: 9px;
+  align-items: center;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 6px;
+  color: var(--text);
+  text-align: left;
+  background: transparent;
+}
+
+.board-column-action-menu button:hover,
+.board-column-action-menu button:focus-visible {
+  color: var(--heading);
+  background: var(--panel-bg-soft);
+}
+
+.board-column-action-menu .board-action-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.board-column-action-menu-danger {
+  color: var(--danger) !important;
 }
 
 .board-column-icon-action {
@@ -3131,6 +3196,19 @@ h1 {
   stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+
+.lifecycle-action-deactivate .lifecycle-action-icon {
+  color: #f0a000;
+}
+
+.lifecycle-action-reactivate .lifecycle-action-icon {
+  color: #45c7a1;
+}
+
+.lifecycle-action-icon {
+  width: 18px;
+  height: 18px;
 }
 
 .board-action-label {
@@ -3835,6 +3913,13 @@ h1 {
   font-size: 0.95rem;
   line-height: 1.35;
   overflow-wrap: anywhere;
+}
+
+.board-task-card-badges {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
 }
 
 .board-task-due-state {

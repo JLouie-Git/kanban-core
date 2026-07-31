@@ -11,15 +11,21 @@ namespace KanbanCore.Application.Features.Tasks.Update
         private readonly ICurrentUser _currentUser;
         private readonly IUserService _userService;
         private readonly ITaskRepository _taskRepository;
+        private readonly IColumnRepository _columnRepository;
+        private readonly IStatusRepository _statusRepository;
 
         public UpdateTaskHandler(
             ICurrentUser currentUser,
             IUserService userService,
-            ITaskRepository taskRepository)
+            ITaskRepository taskRepository,
+            IColumnRepository columnRepository,
+            IStatusRepository statusRepository)
         {
             _currentUser = currentUser;
             _userService = userService;
             _taskRepository = taskRepository;
+            _columnRepository = columnRepository;
+            _statusRepository = statusRepository;
         }
 
         public async Task HandleAsync(
@@ -110,10 +116,16 @@ namespace KanbanCore.Application.Features.Tasks.Update
 
             if (!task.Board.IsActive)
                 throw new ConflictException("Board is inactive.");
+            if (!task.IsActive)
+                throw new ConflictException("Task is inactive.");
+            if (await _columnRepository.ColumnIsInactiveForBoardAsync(task.BoardId, task.ColumnId, ct))
+                throw new ConflictException("Column is inactive.");
 
             var statusExists = await _taskRepository.StatusExistsForBoardAsync(task.BoardId, statusId, ct);
             if (!statusExists)
                 throw new NotFoundException("Status not found.");
+            if (await _statusRepository.StatusIsInactiveForBoardAsync(task.BoardId, statusId, ct))
+                throw new ConflictException("Status is inactive.");
 
             var titleExists = await _taskRepository.TaskTitleExistsAsync(task.BoardId, title, task.Id, ct);
             if (titleExists)

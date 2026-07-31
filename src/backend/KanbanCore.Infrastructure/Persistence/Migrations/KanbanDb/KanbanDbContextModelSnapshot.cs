@@ -88,6 +88,11 @@ namespace KanbanCore.Infrastructure.Persistence.Migrations.KanbanDb
                     b.Property<Guid>("BoardId")
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true);
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(25)
@@ -228,6 +233,11 @@ namespace KanbanCore.Infrastructure.Persistence.Migrations.KanbanDb
                     b.Property<Guid>("BoardId")
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true);
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(25)
@@ -266,6 +276,11 @@ namespace KanbanCore.Infrastructure.Persistence.Migrations.KanbanDb
 
                     b.Property<Guid>("ColumnId")
                         .HasColumnType("uuid");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true);
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");

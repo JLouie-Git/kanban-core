@@ -17,6 +17,7 @@ export type BoardColumn = {
   name: string
   order: number
   version: number
+  isActive: boolean
 }
 
 export type BoardStatus = {
@@ -24,6 +25,7 @@ export type BoardStatus = {
   boardId: string
   name: string
   version: number
+  isActive: boolean
 }
 
 export type BoardTask = {
@@ -38,6 +40,7 @@ export type BoardTask = {
   order: number
   dueDate: string
   version: number
+  isActive: boolean
 }
 
 export type BoardTaskDetails = BoardTask & {
@@ -146,6 +149,10 @@ export async function deleteBoardColumn(boardId: string, columnId: string, versi
   return apiClient.delete<void>(`/boards/${boardId}/columns/${columnId}?version=${version}`)
 }
 
+export async function updateBoardColumnActiveState(boardId: string, columnId: string, isActive: boolean, version: number) {
+  return apiClient.patch<void>(`/boards/${boardId}/columns/${columnId}/active-state`, { isActive, version })
+}
+
 export async function getBoardStatuses(boardId: string) {
   return apiClient.get<BoardStatus[]>(`/boards/${boardId}/statuses`)
 }
@@ -160,6 +167,10 @@ export async function updateBoardStatus(boardId: string, statusId: string, reque
 
 export async function deleteBoardStatus(boardId: string, statusId: string, version: number) {
   return apiClient.delete<void>(`/boards/${boardId}/statuses/${statusId}?version=${version}`)
+}
+
+export async function updateBoardStatusActiveState(boardId: string, statusId: string, isActive: boolean, version: number) {
+  return apiClient.patch<void>(`/boards/${boardId}/statuses/${statusId}/active-state`, { isActive, version })
 }
 
 export async function getBoardTasks(boardId: string, columnId: string) {
@@ -184,6 +195,14 @@ export async function updateBoardTask(boardId: string, taskId: string, request: 
 
 export async function moveBoardTask(boardId: string, taskId: string, request: MoveTaskRequest) {
   return apiClient.patch<void>(`/boards/${boardId}/tasks/${taskId}/position`, request)
+}
+
+export async function updateBoardTaskActiveState(boardId: string, taskId: string, isActive: boolean, version: number) {
+  return apiClient.patch<void>(`/boards/${boardId}/tasks/${taskId}/active-state`, { isActive, version })
+}
+
+export async function deleteBoardTask(boardId: string, taskId: string, version: number) {
+  return apiClient.delete<void>(`/boards/${boardId}/tasks/${taskId}?version=${version}`)
 }
 
 export async function getBoardWorkspace(projectId: string, boardId: string): Promise<BoardWorkspace> {

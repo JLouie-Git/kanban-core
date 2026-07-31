@@ -18,6 +18,7 @@ namespace KanbanCore.Domain.Entities
         public DateTime DueDate { get; private set; }
         public DateTime CreatedAt { get; private set; }
         public DateTime UpdatedAt { get; private set; }
+        public bool IsActive { get; private set; }
 
         public uint Version { get; private set; }
 
@@ -57,6 +58,7 @@ namespace KanbanCore.Domain.Entities
             DueDate = dueDate;
             CreatedAt = DateTime.UtcNow;
             UpdatedAt = DateTime.UtcNow;
+            IsActive = true;
         }
 
         public void UpdateDetails(string title, string? description, string? assigneeUserId, Guid statusId, DateTime dueDate)
@@ -95,6 +97,12 @@ namespace KanbanCore.Domain.Entities
                 return;
 
             Order = order;
+            Touch();
+        }
+
+        public void SetActiveState(bool isActive)
+        {
+            IsActive = isActive;
             Touch();
         }
 

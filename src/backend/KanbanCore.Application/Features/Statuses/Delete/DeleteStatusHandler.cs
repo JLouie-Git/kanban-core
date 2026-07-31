@@ -33,6 +33,8 @@ namespace KanbanCore.Application.Features.Statuses.Delete
 
             if (!status.Board.IsActive)
                 throw new ConflictException("Board is inactive.");
+            if (status.IsActive)
+                throw new ConflictException("Status must be inactive before it can be permanently deleted.");
 
             var hasTasks = await _statusRepository.StatusHasTasksAsync(boardId, statusId, ct);
             if (hasTasks)

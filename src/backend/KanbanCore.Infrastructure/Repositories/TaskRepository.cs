@@ -70,7 +70,8 @@ namespace KanbanCore.Infrastructure.Repositories
                     t.DueDate,
                     t.CreatedAt,
                     t.UpdatedAt,
-                    t.Version))
+                    t.Version,
+                    t.IsActive))
                 .FirstOrDefaultAsync(ct);
 
             if (task?.AssigneeUserId is null)
@@ -114,7 +115,8 @@ namespace KanbanCore.Infrastructure.Repositories
                         null,
                         t.Order,
                         t.DueDate,
-                        t.Version))
+                        t.Version,
+                        t.IsActive))
                     .ToList())
                 .FirstOrDefaultAsync(ct);
 

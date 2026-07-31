@@ -6,6 +6,8 @@ import { clearAuthSession, loadAuthSession } from '@app/auth/authStorage'
 import { getRefreshDelay } from '@app/auth/refreshSchedule'
 import { AppActions } from '@app/app/App'
 import { AppRoutes } from '@app/routes/AppRoutes'
+import { getTaskMutationRecovery } from '@app/boards/boardTaskRecovery'
+import { ApiError } from '@app/lib/api'
 
 function renderRoute(path: string) {
   return render(
@@ -303,6 +305,7 @@ function boardColumnsResponse(overrides: unknown[] = [
     name: 'Todo',
     order: 1,
     version: 1,
+    isActive: true,
   },
   {
     id: 'column-doing',
@@ -310,9 +313,17 @@ function boardColumnsResponse(overrides: unknown[] = [
     name: 'Doing',
     order: 2,
     version: 1,
+    isActive: true,
   },
-]) {
-  return jsonResponse(overrides)
+], isActiveOverride?: boolean) {
+  return jsonResponse(overrides.map((column) => (
+    column !== null
+      && typeof column === 'object'
+      && !Array.isArray(column)
+      && (isActiveOverride !== undefined || !('isActive' in column))
+      ? { ...column, isActive: isActiveOverride ?? true }
+      : column
+  )))
 }
 
 function boardStatusesResponse(overrides: unknown[] = [
@@ -321,15 +332,24 @@ function boardStatusesResponse(overrides: unknown[] = [
     boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
     name: 'Open',
     version: 1,
+    isActive: true,
   },
   {
     id: 'status-progress',
     boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
     name: 'In Progress',
     version: 1,
+    isActive: true,
   },
-]) {
-  return jsonResponse(overrides)
+], isActiveOverride?: boolean) {
+  return jsonResponse(overrides.map((status) => (
+    status !== null
+      && typeof status === 'object'
+      && !Array.isArray(status)
+      && (isActiveOverride !== undefined || !('isActive' in status))
+      ? { ...status, isActive: isActiveOverride ?? true }
+      : status
+  )))
 }
 
 function boardTasksResponse(overrides: unknown[] = [
@@ -345,6 +365,7 @@ function boardTasksResponse(overrides: unknown[] = [
     order: 1,
     dueDate: '2026-05-15T00:00:00Z',
     version: 3,
+    isActive: true,
   },
 ]) {
   return jsonResponse(overrides)
@@ -366,6 +387,7 @@ function boardTaskDetailsResponse(overrides: Record<string, unknown> = {}) {
     createdAt: '2026-05-01T00:00:00Z',
     updatedAt: '2026-05-10T00:00:00Z',
     version: 3,
+    isActive: true,
     ...overrides,
   })
 }
@@ -566,6 +588,18 @@ function mockUnauthenticatedRefresh() {
 }
 
 describe('KanbanCore routing', () => {
+  it.each([
+    ['Task is inactive.', 'columns'],
+    ['Column is inactive.', 'columns'],
+    ['Status is inactive.', 'statuses'],
+  ] as const)('classifies inactive task-form conflict %s for %s recovery', (message, expectedRecovery) => {
+    expect(getTaskMutationRecovery(new ApiError({
+      status: 409,
+      statusText: 'Conflict',
+      message,
+    }))).toBe(expectedRecovery)
+  })
+
   beforeEach(() => {
     clearAuthSession()
     vi.unstubAllGlobals()
@@ -2885,6 +2919,1158 @@ describe('KanbanCore routing', () => {
     expect(screen.queryByRole('dialog', { name: /draft launch plan/i })).not.toBeInTheDocument()
   })
 
+  it('/projects/:projectId/boards/:boardId keeps deletion recovery visible when refreshing columns fails', async () => {
+    const inactiveTask = {
+      id: 'task-one',
+      boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+      columnId: 'column-todo',
+      statusId: 'status-open',
+      title: 'Draft launch plan',
+      assigneeUserId: 'owner-user',
+      assigneeDisplayName: 'Ada Owner',
+      assigneeUserName: 'ada-owner',
+      order: 1,
+      dueDate: '2026-05-15T00:00:00Z',
+      version: 3,
+      isActive: false,
+    }
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse([inactiveTask]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({ isActive: false }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Columns could not be loaded.' },
+        { status: 500, statusText: 'Internal Server Error' },
+      ))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    await screen.findByText(/no tasks in this column yet/i)
+    fireEvent.click(screen.getByRole('button', { name: /open draft launch plan details/i }))
+    const drawer = await screen.findByRole('dialog', { name: /draft launch plan/i })
+    fireEvent.click(within(drawer).getByRole('button', { name: /permanently delete task/i }))
+    const confirmation = within(drawer).getByRole('alertdialog', { name: /permanently delete task/i })
+    fireEvent.click(within(confirmation).getByRole('button', { name: /delete permanently/i }))
+
+    expect(await within(drawer).findByRole('alert')).toHaveTextContent(
+      /task permanently deleted\. refresh columns to see the latest board state/i,
+    )
+    expect(screen.getByRole('article', { name: /draft launch plan/i })).toBeInTheDocument()
+
+    fireEvent.click(within(drawer).getByRole('button', { name: /refresh columns/i }))
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: /draft launch plan/i })).not.toBeInTheDocument()
+    })
+    expect(screen.queryByRole('article', { name: /draft launch plan/i })).not.toBeInTheDocument()
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/api/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/tasks/task-one?version=3',
+      expect.objectContaining({ method: 'DELETE' }),
+    )
+  })
+
+  it('/projects/:projectId/boards/:boardId reports column lifecycle success when its refresh fails', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Columns could not be loaded.' },
+        { status: 500, statusText: 'Internal Server Error' },
+      ))
+      .mockResolvedValueOnce(boardTaskDetailsResponse())
+      .mockResolvedValueOnce(boardColumnsResponse([
+        {
+          id: 'column-todo',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: 'Todo',
+          order: 1,
+          version: 2,
+          isActive: false,
+        },
+        {
+          id: 'column-doing',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: 'Doing',
+          order: 2,
+          version: 1,
+          isActive: true,
+        },
+      ]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    const todoColumn = (await screen.findByRole('heading', { name: /^todo$/i })).closest('section')
+    expect(todoColumn).not.toBeNull()
+    fireEvent.click(within(todoColumn as HTMLElement).getByRole('button', { name: /more actions for todo/i }))
+    fireEvent.click(within(todoColumn as HTMLElement).getByRole('menuitem', { name: /deactivate/i }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /column deactivated\. refresh columns to see the latest board state/i,
+    )
+    screen.getAllByRole('button', { name: /add task/i }).forEach(button => {
+      expect(button).toBeDisabled()
+    })
+    screen.getAllByRole('button', { name: /add column/i }).forEach(button => {
+      expect(button).toBeDisabled()
+    })
+    expect(todoColumn).toHaveAttribute('draggable', 'false')
+    expect(screen.getByRole('article', { name: /draft launch plan/i })).toHaveAttribute('draggable', 'false')
+    fireEvent.click(screen.getByRole('button', { name: /open draft launch plan details/i }))
+    const taskDrawer = await screen.findByRole('dialog', { name: /draft launch plan/i })
+    expect(within(taskDrawer).getByRole('button', { name: /edit task/i })).toBeDisabled()
+    fireEvent.click(within(taskDrawer).getByRole('button', { name: /close task details/i }))
+
+    fireEvent.click(screen.getByRole('button', { name: /refresh columns/i }))
+
+    await waitFor(() => {
+      expect(within(todoColumn as HTMLElement).getByText(/^inactive$/i)).toBeInTheDocument()
+    })
+    expect(screen.getAllByRole('button', { name: /add column/i })[0]).toBeEnabled()
+    expect(todoColumn).toHaveAttribute('draggable', 'true')
+    expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/columns/column-todo/active-state'))).toHaveLength(1)
+  })
+
+  it('/projects/:projectId/boards/:boardId closes an open task form when columns become stale', async () => {
+    let resolveColumnRefresh!: (response: Response) => void
+    const columnRefresh = new Promise<Response>((resolve) => {
+      resolveColumnRefresh = resolve
+    })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockReturnValueOnce(columnRefresh)
+      .mockResolvedValueOnce(activeProjectMembersResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    const todoColumn = (await screen.findByRole('heading', { name: /^todo$/i })).closest('section')
+    expect(todoColumn).not.toBeNull()
+    fireEvent.click(within(todoColumn as HTMLElement).getByRole('button', { name: /more actions for todo/i }))
+    fireEvent.click(within(todoColumn as HTMLElement).getByRole('menuitem', { name: /deactivate/i }))
+
+    await waitFor(() => {
+      expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/columns'))).toHaveLength(2)
+    })
+    fireEvent.click(screen.getAllByRole('button', { name: /^add task$/i })[0])
+    expect(await screen.findByRole('dialog', { name: /create task/i })).toBeInTheDocument()
+
+    await act(async () => {
+      resolveColumnRefresh(jsonResponse(
+        { error: 'Columns could not be loaded.' },
+        { status: 500, statusText: 'Internal Server Error' },
+      ))
+      await columnRefresh
+    })
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /column deactivated\. refresh columns to see the latest board state/i,
+    )
+    expect(screen.queryByRole('dialog', { name: /create task/i })).not.toBeInTheDocument()
+    expect(fetcher.mock.calls.filter(([url, options]) => (
+      String(url).endsWith('/tasks') && options?.method === 'POST'
+    ))).toHaveLength(0)
+  })
+
+  it('/projects/:projectId/boards/:boardId reports status lifecycle success when its refresh fails', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Statuses could not be loaded.' },
+        { status: 500, statusText: 'Internal Server Error' },
+      ))
+      .mockResolvedValueOnce(boardStatusesResponse([
+        {
+          id: 'status-open',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: 'Open',
+          version: 2,
+          isActive: false,
+        },
+        {
+          id: 'status-progress',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: 'In Progress',
+          version: 1,
+          isActive: true,
+        },
+      ]))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    await screen.findByRole('heading', { name: /delivery board/i })
+    fireEvent.click(screen.getByRole('button', { name: /manage statuses/i }))
+    const dialog = screen.getByRole('dialog', { name: /board statuses/i })
+    const openItem = within(dialog).getByText(/^open$/i).closest('article')
+    expect(openItem).not.toBeNull()
+    fireEvent.click(within(openItem as HTMLElement).getByRole('button', { name: /deactivate/i }))
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      /status deactivated\. refresh statuses to see the latest board state/i,
+    )
+    const closeStatusManagement = within(dialog).getByRole('button', { name: /close status management/i })
+    expect(closeStatusManagement).toBeDisabled()
+    fireEvent.click(closeStatusManagement)
+    expect(screen.getByRole('dialog', { name: /board statuses/i })).toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole('button', { name: /refresh statuses/i }))
+
+    await waitFor(() => {
+      expect(within(openItem as HTMLElement).getByText(/^inactive$/i)).toBeInTheDocument()
+    })
+    expect(closeStatusManagement).toBeEnabled()
+    expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/statuses/status-open/active-state'))).toHaveLength(1)
+  })
+
+  it('/projects/:projectId/boards/:boardId refreshes task details after lifecycle partial success', async () => {
+    const inactiveTask = {
+      id: 'task-one',
+      boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+      columnId: 'column-todo',
+      statusId: 'status-open',
+      title: 'Draft launch plan',
+      assigneeUserId: 'owner-user',
+      assigneeDisplayName: 'Ada Owner',
+      assigneeUserName: 'ada-owner',
+      order: 1,
+      dueDate: '2026-05-15T00:00:00Z',
+      version: 4,
+      isActive: false,
+    }
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTaskDetailsResponse())
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Columns could not be loaded.' },
+        { status: 500, statusText: 'Internal Server Error' },
+      ))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardTasksResponse([inactiveTask]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({ isActive: false, version: 4 }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    await screen.findByText(/no tasks in this column yet/i)
+    fireEvent.click(screen.getByRole('button', { name: /open draft launch plan details/i }))
+    const drawer = await screen.findByRole('dialog', { name: /draft launch plan/i })
+    fireEvent.click(within(drawer).getByRole('button', { name: /deactivate task/i }))
+
+    expect(await within(drawer).findByRole('alert')).toHaveTextContent(
+      /task deactivated\. refresh columns to see the latest board state/i,
+    )
+    expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/tasks/task-one'))).toHaveLength(1)
+
+    fireEvent.click(within(drawer).getByRole('button', { name: /refresh columns/i }))
+
+    expect(await within(drawer).findByRole('button', { name: /reactivate task/i })).toBeInTheDocument()
+    expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/tasks/task-one'))).toHaveLength(2)
+    expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/tasks/task-one/active-state'))).toHaveLength(1)
+  })
+
+  it.each([
+    'Column was modified by another user.',
+    'Column is already inactive.',
+  ])('/projects/:projectId/boards/:boardId refreshes a stale column after a lifecycle conflict: %s', async (conflictMessage) => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: conflictMessage },
+        { status: 409, statusText: 'Conflict' },
+      ))
+      .mockResolvedValueOnce(boardColumnsResponse([
+        {
+          id: 'column-todo',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: 'Todo',
+          order: 1,
+          version: 2,
+          isActive: false,
+        },
+        {
+          id: 'column-doing',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: 'Doing',
+          order: 2,
+          version: 1,
+          isActive: true,
+        },
+      ]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    const todoColumn = (await screen.findByRole('heading', { name: /^todo$/i })).closest('section')
+    expect(todoColumn).not.toBeNull()
+    fireEvent.click(within(todoColumn as HTMLElement).getByRole('button', { name: /more actions for todo/i }))
+    fireEvent.click(within(todoColumn as HTMLElement).getByRole('menuitem', { name: /deactivate/i }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(conflictMessage)
+    expect(within(todoColumn as HTMLElement).getByText(/^inactive$/i)).toBeInTheDocument()
+    expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/columns/column-todo/active-state'))).toHaveLength(1)
+  })
+
+  it.each([
+    'Status was modified by another user.',
+    'Status is already inactive.',
+  ])('/projects/:projectId/boards/:boardId refreshes a stale status after a lifecycle conflict: %s', async (conflictMessage) => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: conflictMessage },
+        { status: 409, statusText: 'Conflict' },
+      ))
+      .mockResolvedValueOnce(boardStatusesResponse([
+        {
+          id: 'status-open',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: 'Open',
+          version: 2,
+          isActive: false,
+        },
+        {
+          id: 'status-progress',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: 'In Progress',
+          version: 1,
+          isActive: true,
+        },
+      ]))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    await screen.findByRole('heading', { name: /delivery board/i })
+    fireEvent.click(screen.getByRole('button', { name: /manage statuses/i }))
+    const dialog = screen.getByRole('dialog', { name: /board statuses/i })
+    const openItem = within(dialog).getByText(/^open$/i).closest('article')
+    expect(openItem).not.toBeNull()
+    fireEvent.click(within(openItem as HTMLElement).getByRole('button', { name: /deactivate/i }))
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(conflictMessage)
+    expect(within(openItem as HTMLElement).getByText(/^inactive$/i)).toBeInTheDocument()
+    expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/statuses/status-open/active-state'))).toHaveLength(1)
+  })
+
+  it('/projects/:projectId/boards/:boardId refreshes stale task state after a lifecycle conflict', async () => {
+    const inactiveTask = {
+      id: 'task-one',
+      boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+      columnId: 'column-todo',
+      statusId: 'status-open',
+      title: 'Draft launch plan',
+      assigneeUserId: 'owner-user',
+      assigneeDisplayName: 'Ada Owner',
+      assigneeUserName: 'ada-owner',
+      order: 1,
+      dueDate: '2026-05-15T00:00:00Z',
+      version: 4,
+      isActive: false,
+    }
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTaskDetailsResponse())
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Task was modified by another user.' },
+        { status: 409, statusText: 'Conflict' },
+      ))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardTasksResponse([inactiveTask]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({ version: 4, isActive: false }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    fireEvent.click(await screen.findByRole('button', { name: /open draft launch plan details/i }))
+    const drawer = await screen.findByRole('dialog', { name: /draft launch plan/i })
+    fireEvent.click(within(drawer).getByRole('button', { name: /deactivate task/i }))
+
+    expect(await within(drawer).findByRole('alert')).toHaveTextContent(/task was modified by another user/i)
+    expect(await within(drawer).findByRole('button', { name: /reactivate task/i })).toBeInTheDocument()
+    expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/tasks/task-one/active-state'))).toHaveLength(1)
+  })
+
+  it('/projects/:projectId/boards/:boardId requires manual column refresh when lifecycle conflict recovery fails', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Column was modified by another user.' },
+        { status: 409, statusText: 'Conflict' },
+      ))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Columns could not be loaded.' },
+        { status: 500, statusText: 'Internal Server Error' },
+      ))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    const todoColumn = (await screen.findByRole('heading', { name: /^todo$/i })).closest('section')
+    expect(todoColumn).not.toBeNull()
+    fireEvent.click(within(todoColumn as HTMLElement).getByRole('button', { name: /more actions for todo/i }))
+    fireEvent.click(within(todoColumn as HTMLElement).getByRole('menuitem', { name: /deactivate/i }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(/column was modified by another user/i)
+    expect(alert).toHaveTextContent(/refresh columns before trying again/i)
+    expect(screen.getByRole('button', { name: /^refresh columns$/i })).toBeInTheDocument()
+    screen.getAllByRole('button', { name: /add (column|task)/i }).forEach(button => {
+      expect(button).toBeDisabled()
+    })
+    expect(todoColumn).toHaveAttribute('draggable', 'false')
+  })
+
+  it('/projects/:projectId/boards/:boardId locks status management when lifecycle conflict recovery fails', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Status was modified by another user.' },
+        { status: 409, statusText: 'Conflict' },
+      ))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Statuses could not be loaded.' },
+        { status: 500, statusText: 'Internal Server Error' },
+      ))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    await screen.findByRole('heading', { name: /delivery board/i })
+    fireEvent.click(screen.getByRole('button', { name: /manage statuses/i }))
+    const dialog = screen.getByRole('dialog', { name: /board statuses/i })
+    const openItem = within(dialog).getByText(/^open$/i).closest('article')
+    expect(openItem).not.toBeNull()
+    fireEvent.click(within(openItem as HTMLElement).getByRole('button', { name: /deactivate/i }))
+
+    const alert = await within(dialog).findByRole('alert')
+    expect(alert).toHaveTextContent(/status was modified by another user/i)
+    expect(alert).toHaveTextContent(/refresh statuses before trying again/i)
+    expect(within(dialog).getByRole('button', { name: /^refresh statuses$/i })).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: /close status management/i })).toBeDisabled()
+    expect(within(openItem as HTMLElement).getByRole('button', { name: /deactivate/i })).toBeDisabled()
+  })
+
+  it('/projects/:projectId/boards/:boardId requires manual column refresh when task lifecycle conflict recovery fails', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTaskDetailsResponse())
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Task was modified by another user.' },
+        { status: 409, statusText: 'Conflict' },
+      ))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Columns could not be loaded.' },
+        { status: 500, statusText: 'Internal Server Error' },
+      ))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({ version: 4, isActive: false }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    fireEvent.click(await screen.findByRole('button', { name: /open draft launch plan details/i }))
+    const drawer = await screen.findByRole('dialog', { name: /draft launch plan/i })
+    fireEvent.click(within(drawer).getByRole('button', { name: /deactivate task/i }))
+
+    const alert = await within(drawer).findByRole('alert')
+    expect(alert).toHaveTextContent(/task was modified by another user/i)
+    expect(within(drawer).getByRole('button', { name: /^refresh columns$/i })).toBeInTheDocument()
+    expect(await within(drawer).findByRole('button', { name: /reactivate task/i })).toBeDisabled()
+    expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/tasks/task-one/active-state'))).toHaveLength(1)
+  })
+
+  it('/projects/:projectId/boards/:boardId submits a column lifecycle change only once while pending', async () => {
+    let resolveLifecycleRequest!: (response: Response) => void
+    const lifecycleRequest = new Promise<Response>((resolve) => {
+      resolveLifecycleRequest = resolve
+    })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockReturnValueOnce(lifecycleRequest)
+      .mockResolvedValueOnce(boardColumnsResponse([
+        {
+          id: 'column-todo',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: 'Todo',
+          order: 1,
+          version: 2,
+          isActive: false,
+        },
+        {
+          id: 'column-doing',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: 'Doing',
+          order: 2,
+          version: 1,
+          isActive: true,
+        },
+      ]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    const todoColumn = (await screen.findByRole('heading', { name: /^todo$/i })).closest('section')
+    expect(todoColumn).not.toBeNull()
+    const moreActionsButton = within(todoColumn as HTMLElement).getByRole('button', { name: /more actions for todo/i })
+    fireEvent.click(moreActionsButton)
+    fireEvent.click(within(todoColumn as HTMLElement).getByRole('menuitem', { name: /deactivate/i }))
+
+    await waitFor(() => expect(moreActionsButton).toBeDisabled())
+    fireEvent.click(moreActionsButton)
+    expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/columns/column-todo/active-state'))).toHaveLength(1)
+
+    await act(async () => {
+      resolveLifecycleRequest(new Response(null, { status: 204 }))
+      await lifecycleRequest
+    })
+
+    expect(await screen.findByText(/column deactivated/i)).toBeInTheDocument()
+  })
+
+  it('/projects/:projectId/boards/:boardId submits a status lifecycle change only once while pending', async () => {
+    let resolveLifecycleRequest!: (response: Response) => void
+    const lifecycleRequest = new Promise<Response>((resolve) => {
+      resolveLifecycleRequest = resolve
+    })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockReturnValueOnce(lifecycleRequest)
+      .mockResolvedValueOnce(boardStatusesResponse([
+        {
+          id: 'status-open',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: 'Open',
+          version: 2,
+          isActive: false,
+        },
+        {
+          id: 'status-progress',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: 'In Progress',
+          version: 1,
+          isActive: true,
+        },
+      ]))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    await screen.findByRole('heading', { name: /delivery board/i })
+    fireEvent.click(screen.getByRole('button', { name: /manage statuses/i }))
+    const dialog = screen.getByRole('dialog', { name: /board statuses/i })
+    const openItem = within(dialog).getByText(/^open$/i).closest('article')
+    expect(openItem).not.toBeNull()
+    const deactivateButton = within(openItem as HTMLElement).getByRole('button', { name: /deactivate/i })
+    fireEvent.click(deactivateButton)
+
+    await waitFor(() => expect(deactivateButton).toBeDisabled())
+    expect(within(openItem as HTMLElement).getByRole('button', { name: /^edit$/i })).toBeDisabled()
+    fireEvent.click(deactivateButton)
+    expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/statuses/status-open/active-state'))).toHaveLength(1)
+
+    await act(async () => {
+      resolveLifecycleRequest(new Response(null, { status: 204 }))
+      await lifecycleRequest
+    })
+
+    expect(await within(dialog).findByText(/status deactivated/i)).toBeInTheDocument()
+  })
+
+  it('/projects/:projectId/boards/:boardId blocks status lifecycle changes while edit or delete state is open', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse([
+        {
+          id: 'status-open',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: 'Open',
+          version: 1,
+          isActive: true,
+        },
+        {
+          id: 'status-progress',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: 'In Progress',
+          version: 2,
+          isActive: false,
+        },
+      ]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    await screen.findByRole('heading', { name: /delivery board/i })
+    fireEvent.click(screen.getByRole('button', { name: /manage statuses/i }))
+    const dialog = screen.getByRole('dialog', { name: /board statuses/i })
+    const openItem = within(dialog).getByText(/^open$/i).closest('article')
+    const progressItem = within(dialog).getByText(/^in progress$/i).closest('article')
+    expect(openItem).not.toBeNull()
+    expect(progressItem).not.toBeNull()
+
+    fireEvent.click(within(openItem as HTMLElement).getByRole('button', { name: /^edit$/i }))
+    expect(within(openItem as HTMLElement).getByRole('button', { name: /deactivate/i })).toBeDisabled()
+    expect(within(progressItem as HTMLElement).getByRole('button', { name: /reactivate/i })).toBeDisabled()
+
+    fireEvent.click(within(dialog).getByRole('button', { name: /cancel edit/i }))
+    fireEvent.click(within(progressItem as HTMLElement).getByRole('button', { name: /^delete$/i }))
+    expect(within(openItem as HTMLElement).getByRole('button', { name: /deactivate/i })).toBeDisabled()
+    expect(within(progressItem as HTMLElement).getByRole('button', { name: /reactivate/i })).toBeDisabled()
+    expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/active-state'))).toHaveLength(0)
+  })
+
+  it('/projects/:projectId/boards/:boardId submits a task lifecycle change only once while pending', async () => {
+    let resolveLifecycleRequest!: (response: Response) => void
+    const lifecycleRequest = new Promise<Response>((resolve) => {
+      resolveLifecycleRequest = resolve
+    })
+    const inactiveTask = {
+      id: 'task-one',
+      boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+      columnId: 'column-todo',
+      statusId: 'status-open',
+      title: 'Draft launch plan',
+      assigneeUserId: 'owner-user',
+      assigneeDisplayName: 'Ada Owner',
+      assigneeUserName: 'ada-owner',
+      order: 1,
+      dueDate: '2026-05-15T00:00:00Z',
+      version: 4,
+      isActive: false,
+    }
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTaskDetailsResponse())
+      .mockReturnValueOnce(lifecycleRequest)
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardTasksResponse([inactiveTask]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({ isActive: false, version: 4 }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    await screen.findByText(/no tasks in this column yet/i)
+    fireEvent.click(screen.getByRole('button', { name: /open draft launch plan details/i }))
+    const drawer = await screen.findByRole('dialog', { name: /draft launch plan/i })
+    const deactivateButton = within(drawer).getByRole('button', { name: /deactivate task/i })
+    fireEvent.click(deactivateButton)
+
+    await waitFor(() => expect(deactivateButton).toBeDisabled())
+    expect(within(drawer).getByRole('button', { name: /edit task/i })).toBeDisabled()
+    fireEvent.click(deactivateButton)
+    expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/tasks/task-one/active-state'))).toHaveLength(1)
+
+    await act(async () => {
+      resolveLifecycleRequest(new Response(null, { status: 204 }))
+      await lifecycleRequest
+    })
+
+    expect(await within(drawer).findByRole('button', { name: /reactivate task/i })).toBeInTheDocument()
+  })
+
+  it('/projects/:projectId/boards/:boardId locks task deletion confirmation while reactivation is pending', async () => {
+    let resolveLifecycleRequest!: (response: Response) => void
+    const lifecycleRequest = new Promise<Response>((resolve) => {
+      resolveLifecycleRequest = resolve
+    })
+    const inactiveTask = {
+      id: 'task-one',
+      boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+      columnId: 'column-todo',
+      statusId: 'status-open',
+      title: 'Draft launch plan',
+      assigneeUserId: 'owner-user',
+      assigneeDisplayName: 'Ada Owner',
+      assigneeUserName: 'ada-owner',
+      order: 1,
+      dueDate: '2026-05-15T00:00:00Z',
+      version: 3,
+      isActive: false,
+    }
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse([inactiveTask]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({ isActive: false }))
+      .mockReturnValueOnce(lifecycleRequest)
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardTasksResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({ isActive: true, version: 4 }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    await screen.findByText(/no tasks in this column yet/i)
+    fireEvent.click(screen.getByRole('button', { name: /open draft launch plan details/i }))
+    const drawer = await screen.findByRole('dialog', { name: /draft launch plan/i })
+    fireEvent.click(within(drawer).getByRole('button', { name: /permanently delete task/i }))
+    const confirmation = within(drawer).getByRole('alertdialog', { name: /permanently delete task/i })
+    fireEvent.click(within(drawer).getByRole('button', { name: /reactivate task/i }))
+
+    await waitFor(() => {
+      expect(within(confirmation).getByRole('button', { name: /delete permanently/i })).toBeDisabled()
+      expect(within(confirmation).getByRole('button', { name: /^cancel$/i })).toBeDisabled()
+    })
+    expect(fetcher.mock.calls.filter(([url]) => String(url).includes('/tasks/task-one?version='))).toHaveLength(0)
+
+    await act(async () => {
+      resolveLifecycleRequest(new Response(null, { status: 204 }))
+      await lifecycleRequest
+    })
+
+    expect(await within(drawer).findByRole('button', { name: /deactivate task/i })).toBeInTheDocument()
+  })
+
+  it('/projects/:projectId/boards/:boardId explains inactive parents that block task reactivation', async () => {
+    const inactiveTask = {
+      id: 'task-one',
+      boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+      columnId: 'column-todo',
+      statusId: 'status-open',
+      title: 'Draft launch plan',
+      assigneeUserId: 'owner-user',
+      assigneeDisplayName: 'Ada Owner',
+      assigneeUserName: 'ada-owner',
+      order: 1,
+      dueDate: '2026-05-15T00:00:00Z',
+      version: 3,
+      isActive: false,
+    }
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse(undefined, false))
+      .mockResolvedValueOnce(boardTasksResponse([inactiveTask]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({ isActive: false }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    await screen.findByText(/no tasks in this column yet/i)
+    fireEvent.click(screen.getByRole('button', { name: /open draft launch plan details/i }))
+    const drawer = await screen.findByRole('dialog', { name: /draft launch plan/i })
+
+    expect(within(drawer).getByRole('button', { name: /reactivate task/i })).toBeDisabled()
+    expect(within(drawer).getByRole('note')).toHaveTextContent(
+      /task cannot be reactivated until its status is active/i,
+    )
+    expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/tasks/task-one/active-state'))).toHaveLength(0)
+  })
+
+  it('/projects/:projectId/boards/:boardId refreshes a stale column after rejected task reactivation', async () => {
+    const inactiveTask = {
+      id: 'task-one',
+      boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+      columnId: 'column-todo',
+      statusId: 'status-open',
+      title: 'Draft launch plan',
+      assigneeUserId: 'owner-user',
+      assigneeDisplayName: 'Ada Owner',
+      assigneeUserName: 'ada-owner',
+      order: 1,
+      dueDate: '2026-05-15T00:00:00Z',
+      version: 3,
+      isActive: false,
+    }
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse([inactiveTask]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({ isActive: false }))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Task cannot be reactivated while its column is inactive.' },
+        { status: 409, statusText: 'Conflict' },
+      ))
+      .mockResolvedValueOnce(boardColumnsResponse([
+        {
+          id: 'column-todo',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: 'Todo',
+          order: 1,
+          version: 2,
+          isActive: false,
+        },
+        {
+          id: 'column-doing',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: 'Doing',
+          order: 2,
+          version: 1,
+          isActive: true,
+        },
+      ]))
+      .mockResolvedValueOnce(boardTasksResponse([inactiveTask]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({ isActive: false }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    fireEvent.click(await screen.findByRole('button', { name: /open draft launch plan details/i }))
+    const drawer = await screen.findByRole('dialog', { name: /draft launch plan/i })
+    fireEvent.click(within(drawer).getByRole('button', { name: /reactivate task/i }))
+
+    expect(await within(drawer).findByRole('alert')).toHaveTextContent(
+      /task cannot be reactivated while its column is inactive/i,
+    )
+    expect(within(drawer).getByRole('button', { name: /reactivate task/i })).toBeDisabled()
+    expect(within(drawer).getByRole('note')).toHaveTextContent(/column is active/i)
+    expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/tasks/task-one/active-state'))).toHaveLength(1)
+  })
+
+  it('/projects/:projectId/boards/:boardId refreshes a stale status after rejected task reactivation', async () => {
+    const inactiveTask = {
+      id: 'task-one',
+      boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+      columnId: 'column-todo',
+      statusId: 'status-open',
+      title: 'Draft launch plan',
+      assigneeUserId: 'owner-user',
+      assigneeDisplayName: 'Ada Owner',
+      assigneeUserName: 'ada-owner',
+      order: 1,
+      dueDate: '2026-05-15T00:00:00Z',
+      version: 3,
+      isActive: false,
+    }
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse([inactiveTask]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({ isActive: false }))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Task cannot be reactivated while its status is inactive.' },
+        { status: 409, statusText: 'Conflict' },
+      ))
+      .mockResolvedValueOnce(boardStatusesResponse(undefined, false))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({ isActive: false }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    fireEvent.click(await screen.findByRole('button', { name: /open draft launch plan details/i }))
+    const drawer = await screen.findByRole('dialog', { name: /draft launch plan/i })
+    fireEvent.click(within(drawer).getByRole('button', { name: /reactivate task/i }))
+
+    expect(await within(drawer).findByRole('alert')).toHaveTextContent(
+      /task cannot be reactivated while its status is inactive/i,
+    )
+    expect(within(drawer).getByRole('button', { name: /reactivate task/i })).toBeDisabled()
+    expect(within(drawer).getByRole('note')).toHaveTextContent(/status is active/i)
+    expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/tasks/task-one/active-state'))).toHaveLength(1)
+  })
+
+  it.each([
+    {
+      conflictMessage: 'Task must be inactive before it can be permanently deleted.',
+      refreshedIsActive: true,
+      refreshedVersion: 4,
+    },
+    {
+      conflictMessage: 'Task was modified by another user.',
+      refreshedIsActive: false,
+      refreshedVersion: 4,
+    },
+  ])('/projects/:projectId/boards/:boardId refreshes task state after rejected permanent deletion: $conflictMessage', async ({
+    conflictMessage,
+    refreshedIsActive,
+    refreshedVersion,
+  }) => {
+    const inactiveTask = {
+      id: 'task-one',
+      boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+      columnId: 'column-todo',
+      statusId: 'status-open',
+      title: 'Draft launch plan',
+      assigneeUserId: 'owner-user',
+      assigneeDisplayName: 'Ada Owner',
+      assigneeUserName: 'ada-owner',
+      order: 1,
+      dueDate: '2026-05-15T00:00:00Z',
+      version: 3,
+      isActive: false,
+    }
+    const refreshedTask = {
+      ...inactiveTask,
+      version: refreshedVersion,
+      isActive: refreshedIsActive,
+    }
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse([inactiveTask]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({ isActive: false }))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: conflictMessage },
+        { status: 409, statusText: 'Conflict' },
+      ))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardTasksResponse([refreshedTask]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({
+        isActive: refreshedIsActive,
+        version: refreshedVersion,
+      }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    fireEvent.click(await screen.findByRole('button', { name: /open draft launch plan details/i }))
+    const drawer = await screen.findByRole('dialog', { name: /draft launch plan/i })
+    fireEvent.click(within(drawer).getByRole('button', { name: /permanently delete task/i }))
+    fireEvent.click(within(drawer).getByRole('button', { name: /delete permanently/i }))
+
+    expect(await within(drawer).findByRole('alert')).toHaveTextContent(conflictMessage)
+    expect(within(drawer).queryByRole('alertdialog', { name: /permanently delete task/i })).not.toBeInTheDocument()
+
+    if (refreshedIsActive) {
+      expect(within(drawer).getByRole('button', { name: /deactivate task/i })).toBeInTheDocument()
+      expect(within(drawer).queryByRole('button', { name: /permanently delete task/i })).not.toBeInTheDocument()
+    } else {
+      fireEvent.click(within(drawer).getByRole('button', { name: /permanently delete task/i }))
+      fireEvent.click(within(drawer).getByRole('button', { name: /delete permanently/i }))
+      await waitFor(() => {
+        expect(fetcher.mock.calls.filter(([url]) => String(url).includes('/tasks/task-one?version=4'))).toHaveLength(1)
+      })
+    }
+  })
+
+  it('/projects/:projectId/boards/:boardId submits permanent task deletion only once while pending', async () => {
+    let resolveDeleteRequest!: (response: Response) => void
+    const deleteRequest = new Promise<Response>((resolve) => {
+      resolveDeleteRequest = resolve
+    })
+    const inactiveTask = {
+      id: 'task-one',
+      boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+      columnId: 'column-todo',
+      statusId: 'status-open',
+      title: 'Draft launch plan',
+      assigneeUserId: 'owner-user',
+      assigneeDisplayName: 'Ada Owner',
+      assigneeUserName: 'ada-owner',
+      order: 1,
+      dueDate: '2026-05-15T00:00:00Z',
+      version: 3,
+      isActive: false,
+    }
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse([inactiveTask]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({ isActive: false }))
+      .mockReturnValueOnce(deleteRequest)
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    await screen.findByText(/no tasks in this column yet/i)
+    fireEvent.click(screen.getByRole('button', { name: /open draft launch plan details/i }))
+    const drawer = await screen.findByRole('dialog', { name: /draft launch plan/i })
+    fireEvent.click(within(drawer).getByRole('button', { name: /permanently delete task/i }))
+    const confirmation = within(drawer).getByRole('alertdialog', { name: /permanently delete task/i })
+    const deleteButton = within(confirmation).getByRole('button', { name: /delete permanently/i })
+    fireEvent.click(deleteButton)
+
+    expect(await within(confirmation).findByRole('button', { name: /deleting/i })).toBeDisabled()
+    fireEvent.click(within(confirmation).getByRole('button', { name: /deleting/i }))
+    expect(fetcher.mock.calls.filter(([url]) => String(url).includes('/tasks/task-one?version=3'))).toHaveLength(1)
+
+    await act(async () => {
+      resolveDeleteRequest(new Response(null, { status: 204 }))
+      await deleteRequest
+    })
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: /draft launch plan/i })).not.toBeInTheDocument()
+    })
+  })
+
+  it('/projects/:projectId/boards/:boardId explains why an inactive column cannot accept a task drop', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
+      .mockResolvedValueOnce(boardColumnsResponse([
+        {
+          id: 'column-todo',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: 'Todo',
+          order: 1,
+          version: 1,
+          isActive: true,
+        },
+        {
+          id: 'column-doing',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: 'Doing',
+          order: 2,
+          version: 2,
+          isActive: false,
+        },
+      ]))
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    await screen.findByText(/no tasks in this column yet/i)
+    const taskCard = screen.getByRole('article', { name: /draft launch plan/i })
+    const doingLane = screen.getByRole('region', { name: /doing/i })
+    const dataTransfer = {
+      dropEffect: '',
+      effectAllowed: '',
+      getData: vi.fn(() => 'task-one'),
+      setData: vi.fn(),
+    }
+
+    fireEvent.dragStart(taskCard, { dataTransfer })
+    fireEvent.dragOver(doingLane, { dataTransfer })
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /task cannot be moved to doing because the column is inactive/i,
+    )
+    expect(dataTransfer.dropEffect).toBe('none')
+    expect(doingLane).not.toHaveClass('is-task-drop-target')
+    expect(fetcher.mock.calls.filter(([, options]) => options?.method === 'PATCH')).toHaveLength(0)
+  })
+
   it('/projects/:projectId/boards/:boardId moves a task to another column by drag and drop', async () => {
     const movedTask = {
       id: 'task-one',
@@ -3008,6 +4194,91 @@ describe('KanbanCore routing', () => {
       }),
     )
     expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/tasks/task-one'))).toHaveLength(0)
+  })
+
+  it('/projects/:projectId/boards/:boardId lets members move tasks away from an inactive status', async () => {
+    const statuses = [
+      {
+        id: 'status-open',
+        boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+        name: 'Open',
+        version: 2,
+        isActive: false,
+      },
+      {
+        id: 'status-progress',
+        boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+        name: 'In Progress',
+        version: 1,
+        isActive: true,
+      },
+    ]
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse(statuses))
+      .mockResolvedValueOnce(boardTasksResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({ dueDate: '2099-01-01T09:30:00.000Z' }))
+      .mockResolvedValueOnce(activeProjectMembersResponse())
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardTasksResponse([{
+        id: 'task-one',
+        boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+        columnId: 'column-todo',
+        statusId: 'status-progress',
+        title: 'Draft launch plan',
+        assigneeUserId: 'owner-user',
+        assigneeDisplayName: 'Ada Owner',
+        assigneeUserName: 'ada-owner',
+        order: 1,
+        dueDate: '2099-01-01T09:30:00.000Z',
+        version: 4,
+        isActive: true,
+      }]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({
+        statusId: 'status-progress',
+        dueDate: '2099-01-01T09:30:00.000Z',
+        version: 4,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    await screen.findByText(/no tasks in this column yet/i)
+    fireEvent.click(screen.getByRole('button', { name: /open draft launch plan details/i }))
+    const drawer = await screen.findByRole('dialog', { name: /draft launch plan/i })
+    expect(within(drawer).getByText(/^open$/i)).toBeInTheDocument()
+    fireEvent.click(within(drawer).getByRole('button', { name: /edit task/i }))
+
+    const editDrawer = await screen.findByRole('dialog', { name: /edit task/i })
+    const statusDropdown = within(editDrawer).getByLabelText(/status/i)
+    expect(statusDropdown).toHaveTextContent(/in progress/i)
+    fireEvent.click(statusDropdown)
+    expect(within(editDrawer).queryByRole('option', { name: /^open$/i })).not.toBeInTheDocument()
+    expect(within(editDrawer).getByRole('option', { name: /^in progress$/i })).toBeInTheDocument()
+    fireEvent.click(within(editDrawer).getByRole('option', { name: /^in progress$/i }))
+    fireEvent.click(within(editDrawer).getByRole('button', { name: /confirm task changes/i }))
+
+    expect(await screen.findByText(/^task updated\.$/i)).toBeInTheDocument()
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/api/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/tasks/task-one',
+      expect.objectContaining({
+        method: 'PUT',
+        body: JSON.stringify({
+          assigneeUserId: 'owner-user',
+          description: 'Coordinate the complete launch plan across product and operations.',
+          dueDate: '2099-01-01T09:30:00.000Z',
+          statusId: 'status-progress',
+          title: 'Draft launch plan',
+          version: 3,
+        }),
+      }),
+    )
   })
 
   it('/projects/:projectId/boards/:boardId offers task editing to active members from the details drawer', async () => {
@@ -3372,9 +4643,7 @@ describe('KanbanCore routing', () => {
     expect(within(editDrawer).getByRole('button', { name: /confirm task changes/i })).toBeDisabled()
     fireEvent.click(within(editDrawer).getByRole('button', { name: /cancel task changes/i }))
     expect(within(editDrawer).getByRole('button', { name: /refresh columns/i })).toBeInTheDocument()
-    fireEvent.click(within(editDrawer).getByRole('button', { name: /edit task/i }))
-    expect(within(editDrawer).getByRole('button', { name: /refresh columns/i })).toBeInTheDocument()
-    fireEvent.click(within(editDrawer).getByRole('button', { name: /cancel task changes/i }))
+    expect(within(editDrawer).getByRole('button', { name: /edit task/i })).toBeDisabled()
     fireEvent.click(within(editDrawer).getByRole('button', { name: /close task details/i }))
     expect(screen.getByRole('button', { name: /refresh columns/i })).toBeInTheDocument()
   })
@@ -4377,7 +5646,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
       .mockResolvedValueOnce(boardColumnsResponse())
-      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardStatusesResponse(undefined, false))
       .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(jsonResponse({
@@ -4392,18 +5661,21 @@ describe('KanbanCore routing', () => {
           boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
           name: 'Open',
           version: 1,
+          isActive: false,
         },
         {
           id: 'status-progress',
           boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
           name: 'In Progress',
           version: 1,
+          isActive: false,
         },
         {
           id: 'status-review',
           boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
           name: 'Review',
           version: 1,
+          isActive: false,
         },
       ]))
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
@@ -4413,18 +5685,21 @@ describe('KanbanCore routing', () => {
           boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
           name: 'Open',
           version: 1,
+          isActive: false,
         },
         {
           id: 'status-progress',
           boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
           name: 'In Progress',
           version: 1,
+          isActive: false,
         },
         {
           id: 'status-review',
           boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
           name: 'Ready for Review',
           version: 2,
+          isActive: false,
         },
       ]))
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
@@ -4434,12 +5709,14 @@ describe('KanbanCore routing', () => {
           boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
           name: 'Open',
           version: 1,
+          isActive: false,
         },
         {
           id: 'status-review',
           boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
           name: 'Ready for Review',
           version: 2,
+          isActive: false,
         },
       ]))
     vi.stubGlobal('fetch', fetcher)
@@ -4574,7 +5851,7 @@ describe('KanbanCore routing', () => {
           name: 'Only Status',
           version: 1,
         },
-      ]))
+      ], false))
       .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
@@ -4599,6 +5876,51 @@ describe('KanbanCore routing', () => {
     expect(within(dialog).getByText(/no statuses configured/i)).toBeInTheDocument()
     expect(within(dialog).getByRole('heading', { name: /add status/i })).toBeInTheDocument()
     expect(within(dialog).getByLabelText(/status name/i)).toBeInTheDocument()
+  })
+
+  it('/projects/:projectId/boards/:boardId locks status recovery when delete succeeds but refresh fails', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse([
+        {
+          id: 'status-only',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: 'Only Status',
+          version: 1,
+        },
+      ], false))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Statuses could not be loaded.' },
+        { status: 500, statusText: 'Internal Server Error' },
+      ))
+      .mockResolvedValueOnce(boardStatusesResponse([]))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    await screen.findByRole('heading', { name: /delivery board/i })
+    fireEvent.click(screen.getByRole('button', { name: /manage statuses/i }))
+    const dialog = screen.getByRole('dialog', { name: /board statuses/i })
+    const onlyItem = within(dialog).getByText(/^only status$/i).closest('article')
+    expect(onlyItem).not.toBeNull()
+    fireEvent.click(within(onlyItem as HTMLElement).getByRole('button', { name: /^delete$/i }))
+    fireEvent.click(within(onlyItem as HTMLElement).getByRole('button', { name: /delete status/i }))
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      /status deleted\. refresh statuses to see the latest board state/i,
+    )
+    expect(within(dialog).getByRole('button', { name: /close status management/i })).toBeDisabled()
+
+    fireEvent.click(within(dialog).getByRole('button', { name: /^refresh statuses$/i }))
+
+    expect(await within(dialog).findByText(/no statuses configured/i)).toBeInTheDocument()
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: /close status management/i })).toBeEnabled())
   })
 
   it('/projects/:projectId/boards/:boardId shows duplicate status name validation inside the modal', async () => {
@@ -4646,14 +5968,14 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
       .mockResolvedValueOnce(boardColumnsResponse())
-      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardStatusesResponse(undefined, false))
       .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(jsonResponse(
         { error: 'Status contains tasks.' },
         { status: 409, statusText: 'Conflict' },
       ))
-      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardStatusesResponse(undefined, false))
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
@@ -4739,17 +6061,13 @@ describe('KanbanCore routing', () => {
     await waitFor(() => expect(within(dialog).queryByLabelText(/status name/i)).not.toBeInTheDocument())
     expect(within(dialog).queryByText(/^review$/i)).not.toBeInTheDocument()
 
-    fireEvent.click(within(dialog).getByRole('button', { name: /close status management/i }))
-    expect(screen.queryByRole('dialog', { name: /board statuses/i })).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: /manage statuses/i }))
-    const reopenedDialog = screen.getByRole('dialog', { name: /board statuses/i })
-    expect(within(reopenedDialog).getByRole('alert')).toHaveTextContent(/status created/i)
-    expect(within(reopenedDialog).getByRole('button', { name: /^refresh statuses$/i })).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: /close status management/i })).toBeDisabled()
 
-    fireEvent.click(within(reopenedDialog).getByRole('button', { name: /^refresh statuses$/i }))
+    fireEvent.click(within(dialog).getByRole('button', { name: /^refresh statuses$/i }))
 
-    expect(await within(reopenedDialog).findByText(/^review$/i)).toBeInTheDocument()
-    await waitFor(() => expect(within(reopenedDialog).queryByRole('alert')).not.toBeInTheDocument())
+    expect(await within(dialog).findByText(/^review$/i)).toBeInTheDocument()
+    await waitFor(() => expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument())
+    expect(within(dialog).getByRole('button', { name: /close status management/i })).toBeEnabled()
   })
 
   it('/projects/:projectId/boards/:boardId surfaces a status edit refresh failure without showing stale save failure', async () => {
@@ -4806,6 +6124,7 @@ describe('KanbanCore routing', () => {
     expect(within(dialog).queryByText(/unable to update status/i)).not.toBeInTheDocument()
     expect(within(dialog).queryByLabelText(/status name/i)).not.toBeInTheDocument()
     expect(within(dialog).getByText(/^open$/i)).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: /close status management/i })).toBeDisabled()
 
     fireEvent.click(within(dialog).getByRole('button', { name: /^refresh statuses$/i }))
 
@@ -5058,7 +6377,7 @@ describe('KanbanCore routing', () => {
       )
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
-      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardColumnsResponse(undefined, false))
       .mockResolvedValueOnce(boardStatusesResponse())
       .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(boardTasksResponse([]))
@@ -5070,6 +6389,7 @@ describe('KanbanCore routing', () => {
           name: 'Ready',
           order: 1,
           version: 2,
+          isActive: false,
         },
         {
           id: 'column-doing',
@@ -5077,6 +6397,7 @@ describe('KanbanCore routing', () => {
           name: 'Doing',
           order: 2,
           version: 1,
+          isActive: false,
         },
       ]))
       .mockResolvedValueOnce(boardTasksResponse([]))
@@ -5089,6 +6410,7 @@ describe('KanbanCore routing', () => {
           name: 'Doing',
           order: 1,
           version: 2,
+          isActive: false,
         },
         {
           id: 'column-todo',
@@ -5096,6 +6418,7 @@ describe('KanbanCore routing', () => {
           name: 'Ready',
           order: 2,
           version: 3,
+          isActive: false,
         },
       ]))
       .mockResolvedValueOnce(boardTasksResponse([]))
@@ -5118,7 +6441,8 @@ describe('KanbanCore routing', () => {
     const board = await screen.findByRole('region', { name: /board columns/i })
     const todoColumn = within(board).getByRole('heading', { name: /^todo$/i }).closest('section')
     expect(todoColumn).not.toBeNull()
-    fireEvent.click(within(todoColumn as HTMLElement).getByRole('button', { name: /^edit$/i }))
+    fireEvent.click(within(todoColumn as HTMLElement).getByRole('button', { name: /more actions for todo/i }))
+    fireEvent.click(within(todoColumn as HTMLElement).getByRole('menuitem', { name: /^edit$/i }))
     const dialog = screen.getByRole('dialog', { name: /edit column/i })
     fireEvent.change(within(dialog).getByLabelText(/column name/i), {
       target: { value: 'Ready' },
@@ -5147,7 +6471,8 @@ describe('KanbanCore routing', () => {
 
     const doingColumn = screen.getByRole('heading', { name: /^doing$/i }).closest('section')
     expect(doingColumn).not.toBeNull()
-    fireEvent.click(within(doingColumn as HTMLElement).getByRole('button', { name: /^delete$/i }))
+    fireEvent.click(within(doingColumn as HTMLElement).getByRole('button', { name: /more actions for doing/i }))
+    fireEvent.click(within(doingColumn as HTMLElement).getByRole('menuitem', { name: /^delete$/i }))
     const confirmation = screen.getByRole('alertdialog', { name: /delete column/i })
     fireEvent.click(within(confirmation).getByRole('button', { name: /^delete$/i }))
 
@@ -5185,7 +6510,7 @@ describe('KanbanCore routing', () => {
       )
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
-      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardColumnsResponse(undefined, false))
       .mockResolvedValueOnce(boardStatusesResponse())
       .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(boardTasksResponse([]))
@@ -5211,7 +6536,8 @@ describe('KanbanCore routing', () => {
     const board = await screen.findByRole('region', { name: /board columns/i })
     const doingColumn = within(board).getByRole('heading', { name: /^doing$/i }).closest('section')
     expect(doingColumn).not.toBeNull()
-    fireEvent.click(within(doingColumn as HTMLElement).getByRole('button', { name: /^delete$/i }))
+    fireEvent.click(within(doingColumn as HTMLElement).getByRole('button', { name: /more actions for doing/i }))
+    fireEvent.click(within(doingColumn as HTMLElement).getByRole('menuitem', { name: /^delete$/i }))
     const confirmation = screen.getByRole('alertdialog', { name: /delete column/i })
     fireEvent.click(within(confirmation).getByRole('button', { name: /^delete$/i }))
 
@@ -5359,7 +6685,7 @@ describe('KanbanCore routing', () => {
       )
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
-      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardColumnsResponse(undefined, false))
       .mockResolvedValueOnce(boardStatusesResponse())
       .mockResolvedValueOnce(boardTasksResponse())
       .mockResolvedValueOnce(boardTasksResponse([]))
@@ -5370,7 +6696,8 @@ describe('KanbanCore routing', () => {
     const board = await screen.findByRole('region', { name: /board columns/i })
     const todoColumn = within(board).getByRole('heading', { name: /^todo$/i }).closest('section')
     expect(todoColumn).not.toBeNull()
-    fireEvent.click(within(todoColumn as HTMLElement).getByRole('button', { name: /^delete$/i }))
+    fireEvent.click(within(todoColumn as HTMLElement).getByRole('button', { name: /more actions for todo/i }))
+    fireEvent.click(within(todoColumn as HTMLElement).getByRole('menuitem', { name: /^delete$/i }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/column contains tasks/i)
     expect(screen.queryByRole('alertdialog', { name: /delete column/i })).not.toBeInTheDocument()
@@ -5386,7 +6713,7 @@ describe('KanbanCore routing', () => {
       )
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
-      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardColumnsResponse(undefined, false))
       .mockResolvedValueOnce(boardStatusesResponse())
       .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(boardTasksResponse([]))
@@ -5404,13 +6731,82 @@ describe('KanbanCore routing', () => {
     const board = await screen.findByRole('region', { name: /board columns/i })
     const todoColumn = within(board).getByRole('heading', { name: /^todo$/i }).closest('section')
     expect(todoColumn).not.toBeNull()
-    fireEvent.click(within(todoColumn as HTMLElement).getByRole('button', { name: /^delete$/i }))
+    fireEvent.click(within(todoColumn as HTMLElement).getByRole('button', { name: /more actions for todo/i }))
+    fireEvent.click(within(todoColumn as HTMLElement).getByRole('menuitem', { name: /^delete$/i }))
     const confirmation = screen.getByRole('alertdialog', { name: /delete column/i })
     fireEvent.click(within(confirmation).getByRole('button', { name: /^delete$/i }))
 
     expect(await within(confirmation).findByRole('alert')).toHaveTextContent(/column contains tasks/i)
     expect(screen.getByRole('alertdialog', { name: /delete column/i })).toBeInTheDocument()
     expect(screen.queryByText(/column deleted/i)).not.toBeInTheDocument()
+  })
+
+  it('/projects/:projectId/boards/:boardId refreshes a column reactivated after delete confirmation opens', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
+      .mockResolvedValueOnce(boardColumnsResponse(undefined, false))
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Column must be inactive before it can be permanently deleted.' },
+        { status: 409, statusText: 'Conflict' },
+      ))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    const todoColumn = (await screen.findByRole('heading', { name: /^todo$/i })).closest('section')
+    expect(todoColumn).not.toBeNull()
+    fireEvent.click(within(todoColumn as HTMLElement).getByRole('button', { name: /more actions for todo/i }))
+    fireEvent.click(within(todoColumn as HTMLElement).getByRole('menuitem', { name: /^delete$/i }))
+    const confirmation = screen.getByRole('alertdialog', { name: /delete column/i })
+    fireEvent.click(within(confirmation).getByRole('button', { name: /^delete$/i }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/column must be inactive/i)
+    expect(screen.queryByRole('alertdialog', { name: /delete column/i })).not.toBeInTheDocument()
+    const refreshedTodoColumn = screen.getByRole('heading', { name: /^todo$/i }).closest('section')
+    expect(refreshedTodoColumn).not.toBeNull()
+    expect(within(refreshedTodoColumn as HTMLElement).getByText(/^active$/i)).toBeInTheDocument()
+  })
+
+  it('/projects/:projectId/boards/:boardId refreshes a status reactivated after delete confirmation opens', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse(undefined, false))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(jsonResponse(
+        { error: 'Status must be inactive before it can be permanently deleted.' },
+        { status: 409, statusText: 'Conflict' },
+      ))
+      .mockResolvedValueOnce(boardStatusesResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+
+    await screen.findByRole('heading', { name: /delivery board/i })
+    fireEvent.click(screen.getByRole('button', { name: /manage statuses/i }))
+    const dialog = screen.getByRole('dialog', { name: /board statuses/i })
+    const openItem = within(dialog).getByText(/^open$/i).closest('article')
+    expect(openItem).not.toBeNull()
+    fireEvent.click(within(openItem as HTMLElement).getByRole('button', { name: /^delete$/i }))
+    const confirmation = within(openItem as HTMLElement).getByRole('alertdialog', { name: /are you sure/i })
+    fireEvent.click(within(confirmation).getByRole('button', { name: /delete status/i }))
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(/status must be inactive/i)
+    expect(within(dialog).queryByRole('alertdialog', { name: /are you sure/i })).not.toBeInTheDocument()
+    const refreshedOpenItem = within(dialog).getByText(/^open$/i).closest('article')
+    expect(refreshedOpenItem).not.toBeNull()
+    expect(within(refreshedOpenItem as HTMLElement).getByText(/^active$/i)).toBeInTheDocument()
   })
 
   it('/projects/:projectId/boards/:boardId refreshes workspace state after an inactive board column delete conflict', async () => {
@@ -5423,7 +6819,7 @@ describe('KanbanCore routing', () => {
       )
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
-      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardColumnsResponse(undefined, false))
       .mockResolvedValueOnce(boardStatusesResponse())
       .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(boardTasksResponse([]))
@@ -5443,13 +6839,14 @@ describe('KanbanCore routing', () => {
     const board = await screen.findByRole('region', { name: /board columns/i })
     const todoColumn = within(board).getByRole('heading', { name: /^todo$/i }).closest('section')
     expect(todoColumn).not.toBeNull()
-    fireEvent.click(within(todoColumn as HTMLElement).getByRole('button', { name: /^delete$/i }))
+    fireEvent.click(within(todoColumn as HTMLElement).getByRole('button', { name: /more actions for todo/i }))
+    fireEvent.click(within(todoColumn as HTMLElement).getByRole('menuitem', { name: /^delete$/i }))
     const confirmation = screen.getByRole('alertdialog', { name: /delete column/i })
     fireEvent.click(within(confirmation).getByRole('button', { name: /^delete$/i }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/board is inactive/i)
     expect(screen.queryByRole('alertdialog', { name: /delete column/i })).not.toBeInTheDocument()
-    expect(screen.getByText(/^inactive$/i)).toBeInTheDocument()
+    expect(screen.getAllByText(/^inactive$/i).length).toBeGreaterThan(0)
     expect(screen.queryByRole('button', { name: /add column/i })).not.toBeInTheDocument()
     expect(within(screen.getByRole('region', { name: /board columns/i })).queryByRole('button', { name: /^delete$/i }))
       .not.toBeInTheDocument()
@@ -5466,7 +6863,7 @@ describe('KanbanCore routing', () => {
       )
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
-      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardColumnsResponse(undefined, false))
       .mockResolvedValueOnce(boardStatusesResponse())
       .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(boardTasksResponse([]))
@@ -5482,7 +6879,8 @@ describe('KanbanCore routing', () => {
     const board = await screen.findByRole('region', { name: /board columns/i })
     const todoColumn = within(board).getByRole('heading', { name: /^todo$/i }).closest('section')
     expect(todoColumn).not.toBeNull()
-    fireEvent.click(within(todoColumn as HTMLElement).getByRole('button', { name: /^delete$/i }))
+    fireEvent.click(within(todoColumn as HTMLElement).getByRole('button', { name: /more actions for todo/i }))
+    fireEvent.click(within(todoColumn as HTMLElement).getByRole('menuitem', { name: /^delete$/i }))
     const confirmation = screen.getByRole('alertdialog', { name: /delete column/i })
     fireEvent.click(within(confirmation).getByRole('button', { name: /^delete$/i }))
 
@@ -5507,7 +6905,7 @@ describe('KanbanCore routing', () => {
       )
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
-      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardColumnsResponse(undefined, false))
       .mockResolvedValueOnce(boardStatusesResponse())
       .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(boardTasksResponse([]))
@@ -5526,7 +6924,8 @@ describe('KanbanCore routing', () => {
     const board = await screen.findByRole('region', { name: /board columns/i })
     const todoColumn = within(board).getByRole('heading', { name: /^todo$/i }).closest('section')
     expect(todoColumn).not.toBeNull()
-    fireEvent.click(within(todoColumn as HTMLElement).getByRole('button', { name: /^delete$/i }))
+    fireEvent.click(within(todoColumn as HTMLElement).getByRole('button', { name: /more actions for todo/i }))
+    fireEvent.click(within(todoColumn as HTMLElement).getByRole('menuitem', { name: /^delete$/i }))
     const confirmation = screen.getByRole('alertdialog', { name: /delete column/i })
     fireEvent.click(within(confirmation).getByRole('button', { name: /^delete$/i }))
 
