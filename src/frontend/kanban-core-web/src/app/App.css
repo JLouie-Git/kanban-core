@@ -3943,15 +3943,23 @@ h1 {
 }
 
 .board-task-due-state.is-overdue {
-  border-color: #d96c75;
-  color: #ffb2b8;
-  background: rgba(217, 108, 117, 0.12);
+  border-color: var(--danger);
+  color: var(--danger);
+  background: var(--danger-soft);
 }
 
 .board-task-due-state.is-on-track {
-  border-color: rgba(63, 174, 143, 0.55);
-  color: #9be0cc;
-  background: rgba(63, 174, 143, 0.12);
+  border-color: var(--success);
+  color: var(--success);
+  background: var(--success-soft);
+}
+
+[data-theme='light'] .board-task-due-state.is-overdue {
+  color: var(--danger-hover);
+}
+
+[data-theme='light'] .board-task-due-state.is-on-track {
+  color: var(--success-hover);
 }
 
 .board-task-card-details {
