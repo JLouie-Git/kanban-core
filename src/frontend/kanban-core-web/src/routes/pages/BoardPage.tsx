@@ -2181,12 +2181,18 @@ function BoardTaskCard({
   )
 }
 
-function EmptyColumnTasks({ canAddTask }: { canAddTask: boolean }) {
+function EmptyColumnTasks({ canAddTask, isColumnActive }: { canAddTask: boolean; isColumnActive: boolean }) {
+  const guidance = !isColumnActive
+    ? ' This column is inactive and cannot accept tasks.'
+    : canAddTask
+      ? ' Add a task or move one here to continue the workflow.'
+      : ' Tasks moved into this stage will appear here.'
+
   return (
     <div className="board-task-empty-state" role="status">
       <p>
         <strong>No tasks in this column yet.</strong>
-        <span>{canAddTask ? ' Add a task or move one here to continue the workflow.' : ' Tasks moved into this stage will appear here.'}</span>
+        <span>{guidance}</span>
       </p>
     </div>
   )
@@ -4056,7 +4062,10 @@ export function BoardPage() {
                         />
                       ))
                     ) : (
-                      <EmptyColumnTasks canAddTask={canCreateTasks && column.isActive !== false} />
+                      <EmptyColumnTasks
+                        canAddTask={canCreateTasks && column.isActive !== false}
+                        isColumnActive={column.isActive !== false}
+                      />
                     )}
                     {canCreateTasks && column.isActive !== false ? (
                       <button

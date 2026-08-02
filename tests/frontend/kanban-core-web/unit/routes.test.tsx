@@ -4059,6 +4059,8 @@ describe('KanbanCore routing', () => {
     await screen.findByText(/no tasks in this column yet/i)
     const taskCard = screen.getByRole('article', { name: /draft launch plan/i })
     const doingLane = screen.getByRole('region', { name: /doing/i })
+    expect(within(doingLane).getByText(/this column is inactive and cannot accept tasks/i)).toBeInTheDocument()
+    expect(within(doingLane).queryByText(/tasks moved into this stage will appear here/i)).not.toBeInTheDocument()
     const dataTransfer = {
       dropEffect: '',
       effectAllowed: '',
