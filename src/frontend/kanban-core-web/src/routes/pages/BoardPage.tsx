@@ -2167,8 +2167,7 @@ function BoardTaskCard({
             <span className="board-task-status-badge">{statusName}</span>
             <span className={`board-task-due-state ${dueDateStateClass}`}>
               <DueDateIcon />
-              <span>{formatScheduleDate(task.dueDate)}</span>
-              <span className="sr-only">({dueDateState})</span>
+              <span>{dueDateState} · {formatScheduleDate(task.dueDate)}</span>
             </span>
           </div>
 
