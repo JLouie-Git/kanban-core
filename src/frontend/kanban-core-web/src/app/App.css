@@ -3933,13 +3933,21 @@ h1 {
   border-radius: 999px;
   font-size: 0.7rem;
   font-weight: 900;
-  white-space: nowrap;
 }
 
 .board-task-status-badge {
+  min-width: 0;
+  max-width: 100%;
   border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
   color: var(--heading);
   background: color-mix(in srgb, var(--accent) 14%, transparent);
+  overflow-wrap: anywhere;
+  text-align: center;
+  white-space: normal;
+}
+
+.board-task-due-state {
+  white-space: nowrap;
 }
 
 .board-task-due-state.is-overdue {
