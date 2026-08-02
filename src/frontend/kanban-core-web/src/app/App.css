@@ -3918,13 +3918,14 @@ h1 {
 .board-task-card-badges {
   display: flex;
   flex-wrap: wrap;
-  justify-content: flex-end;
   gap: 6px;
 }
 
+.board-task-status-badge,
 .board-task-due-state {
   display: inline-flex;
   min-height: 24px;
+  gap: 5px;
   align-items: center;
   justify-content: center;
   padding: 0 8px;
@@ -3933,6 +3934,12 @@ h1 {
   font-size: 0.7rem;
   font-weight: 900;
   white-space: nowrap;
+}
+
+.board-task-status-badge {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  color: var(--heading);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
 }
 
 .board-task-due-state.is-overdue {
@@ -4033,6 +4040,16 @@ h1 {
   background: rgb(255 255 255 / 0.03);
   font-size: 0.9rem;
   line-height: 1.45;
+}
+
+.board-task-empty-state strong,
+.board-task-empty-state span {
+  display: block;
+}
+
+.board-task-empty-state strong {
+  margin-bottom: 3px;
+  color: var(--text);
 }
 
 .board-column-preview {
