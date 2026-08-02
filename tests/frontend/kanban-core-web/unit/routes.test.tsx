@@ -2860,11 +2860,17 @@ describe('KanbanCore routing', () => {
     expect(within(todoColumn).getByRole('heading', { name: /^todo$/i })).toBeInTheDocument()
     expect(within(doingColumn).getByRole('heading', { name: /^doing$/i })).toBeInTheDocument()
     expect(within(doneColumn).getByRole('heading', { name: /^done$/i })).toBeInTheDocument()
-    expect(within(todoColumn).getByRole('article', { name: /draft launch plan/i })).toHaveTextContent(/open/i)
+    const todoTask = within(todoColumn).getByRole('article', { name: /draft launch plan/i })
+    const expectedDueDate = new Date('2026-05-15T00:00:00Z').toLocaleDateString(undefined, { timeZone: 'UTC' })
+    expect(todoTask).toHaveTextContent(/open/i)
+    expect(todoTask).toHaveTextContent(expectedDueDate)
+    expect(todoTask).toHaveTextContent(/overdue/i)
+    expect(within(todoTask).getByLabelText(/task status and schedule/i)).toBeInTheDocument()
     expect(within(todoColumn).queryByRole('article', { name: /review launch checklist/i })).not.toBeInTheDocument()
     expect(within(doingColumn).getByRole('article', { name: /review launch checklist/i })).toHaveTextContent(/in progress/i)
     expect(within(doingColumn).queryByRole('article', { name: /draft launch plan/i })).not.toBeInTheDocument()
     expect(within(doneColumn).getByText(/no tasks in this column yet/i)).toBeInTheDocument()
+    expect(within(doneColumn).getByText(/tasks moved into this stage will appear here/i)).toBeInTheDocument()
     expect(within(doneColumn).queryByRole('article')).not.toBeInTheDocument()
     expect(document.querySelector('.board-column-edge-indicator')).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: /back to project/i })).toHaveAttribute(
@@ -4053,6 +4059,8 @@ describe('KanbanCore routing', () => {
     await screen.findByText(/no tasks in this column yet/i)
     const taskCard = screen.getByRole('article', { name: /draft launch plan/i })
     const doingLane = screen.getByRole('region', { name: /doing/i })
+    expect(within(doingLane).getByText(/this column is inactive and cannot accept tasks/i)).toBeInTheDocument()
+    expect(within(doingLane).queryByText(/tasks moved into this stage will appear here/i)).not.toBeInTheDocument()
     const dataTransfer = {
       dropEffect: '',
       effectAllowed: '',
