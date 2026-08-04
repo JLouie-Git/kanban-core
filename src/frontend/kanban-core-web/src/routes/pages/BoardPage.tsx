@@ -2253,6 +2253,11 @@ export function BoardPage() {
   const edgeScrollDirectionRef = useRef<'left' | 'right' | null>(null)
   const edgeScrollSpeedRef = useRef(0)
   const workspaceRouteKey = `${projectId ?? ''}:${boardId ?? ''}`
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' })
+  }, [workspaceRouteKey])
+
   const handleWorkspaceLoaded = useCallback((nextWorkspace: BoardWorkspace) => {
     setWorkspaceColumns({
       routeKey: workspaceRouteKey,

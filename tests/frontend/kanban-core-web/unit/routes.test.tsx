@@ -2722,6 +2722,8 @@ describe('KanbanCore routing', () => {
   })
 
   it('/projects/:id links project boards to the board workspace page', async () => {
+    const scrollTo = vi.fn()
+    vi.stubGlobal('scrollTo', scrollTo)
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
         jsonResponse({
@@ -2765,6 +2767,7 @@ describe('KanbanCore routing', () => {
     expect(screen.getByLabelText(/current path/i)).toHaveTextContent(
       '/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
     )
+    expect(scrollTo).toHaveBeenCalledWith({ top: 0, left: 0, behavior: 'auto' })
     expect(await screen.findByRole('heading', { name: /^todo$/i })).toBeInTheDocument()
   })
 
