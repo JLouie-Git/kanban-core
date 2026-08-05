@@ -2899,6 +2899,10 @@ describe('KanbanCore routing', () => {
   })
 
   it('/projects/:projectId/boards/:boardId opens full task details once without exposing edit to read-only users', async () => {
+    const longDescription = Array.from(
+      { length: 20 },
+      (_, index) => `Release workstream ${index + 1} includes planning, implementation, validation, and stakeholder sign-off.`,
+    ).join(' ')
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
       .mockResolvedValueOnce(profileResponse())
@@ -2907,7 +2911,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(boardStatusesResponse())
       .mockResolvedValueOnce(boardTasksResponse())
       .mockResolvedValueOnce(boardTasksResponse([]))
-      .mockResolvedValueOnce(boardTaskDetailsResponse())
+      .mockResolvedValueOnce(boardTaskDetailsResponse({ description: longDescription }))
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
@@ -2917,7 +2921,7 @@ describe('KanbanCore routing', () => {
     fireEvent.click(await screen.findByRole('button', { name: /open draft launch plan details/i }))
     const drawer = await screen.findByRole('dialog', { name: /draft launch plan/i })
 
-    expect(within(drawer).getByText(/coordinate the complete launch plan/i)).toBeInTheDocument()
+    expect(within(drawer).getByText(longDescription)).toBeInTheDocument()
     expect(within(drawer).getByText(/^todo$/i)).toBeInTheDocument()
     expect(within(drawer).getByText(/ada owner/i)).toBeInTheDocument()
     expect(within(drawer).getByText(/comments, activity, and history/i)).toBeInTheDocument()

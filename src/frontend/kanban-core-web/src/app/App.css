@@ -2431,6 +2431,7 @@ h1 {
 .board-drawer-body {
   position: relative;
   display: grid;
+  grid-template-rows: minmax(0, 1fr);
   min-height: 0;
 }
 
@@ -3859,6 +3860,7 @@ h1 {
 .task-details-drawer-content {
   display: grid;
   align-content: start;
+  min-height: 0;
   min-width: 0;
   gap: 16px;
   overflow-y: auto;
