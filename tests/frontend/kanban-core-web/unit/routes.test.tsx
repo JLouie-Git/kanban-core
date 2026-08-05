@@ -2925,6 +2925,7 @@ describe('KanbanCore routing', () => {
     expect(within(drawer).getByText(/^todo$/i)).toBeInTheDocument()
     expect(within(drawer).getByText(/ada owner/i)).toBeInTheDocument()
     expect(within(drawer).getByText(/comments, activity, and history/i)).toBeInTheDocument()
+    expect(getComputedStyle(drawer.querySelector('.task-details-drawer-content')!).gridAutoRows).toBe('max-content')
     expect(within(drawer).queryByRole('button', { name: /edit task/i })).not.toBeInTheDocument()
     expect(drawer.querySelector('.task-details-drawer-content')).not.toHaveClass('has-action-rail')
     expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/tasks/task-one'))).toHaveLength(1)

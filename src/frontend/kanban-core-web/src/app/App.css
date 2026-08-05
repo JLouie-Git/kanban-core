@@ -3860,6 +3860,7 @@ h1 {
 .task-details-drawer-content {
   display: grid;
   align-content: start;
+  grid-auto-rows: max-content;
   min-height: 0;
   min-width: 0;
   gap: 16px;
