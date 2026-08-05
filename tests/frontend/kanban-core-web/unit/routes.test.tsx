@@ -2798,6 +2798,7 @@ describe('KanbanCore routing', () => {
   })
 
   it('/projects/:projectId/boards/:boardId shows columns and tasks in a full board workspace', async () => {
+    const longStatusName = 'Ready for final stakeholder validation and approval'
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
         jsonResponse({
@@ -2830,7 +2831,22 @@ describe('KanbanCore routing', () => {
           version: 1,
         },
       ]))
-      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardStatusesResponse([
+        {
+          id: 'status-open',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: longStatusName,
+          version: 1,
+          isActive: true,
+        },
+        {
+          id: 'status-progress',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: 'In Progress',
+          version: 1,
+          isActive: true,
+        },
+      ]))
       .mockResolvedValueOnce(boardTasksResponse())
       .mockResolvedValueOnce(boardTasksResponse([
         {
@@ -2865,9 +2881,18 @@ describe('KanbanCore routing', () => {
     expect(within(doneColumn).getByRole('heading', { name: /^done$/i })).toBeInTheDocument()
     const todoTask = within(todoColumn).getByRole('article', { name: /draft launch plan/i })
     const expectedDueDate = new Date('2026-05-15T00:00:00Z').toLocaleDateString(undefined, { timeZone: 'UTC' })
-    expect(todoTask).toHaveTextContent(/open/i)
+    const statusBadge = within(todoTask).getByTitle(longStatusName)
+    expect(statusBadge).toHaveTextContent(longStatusName)
+    expect(getComputedStyle(statusBadge)).toMatchObject({
+      justifySelf: 'start',
+      overflow: 'hidden',
+      textOverflow: 'ellipsis',
+      whiteSpace: 'nowrap',
+      width: 'fit-content',
+    })
     expect(todoTask).toHaveTextContent(expectedDueDate)
-    expect(todoTask).toHaveTextContent(/overdue/i)
+    expect(todoTask).not.toHaveTextContent(/overdue/i)
+    expect(within(todoTask).getByLabelText(`Overdue, due ${expectedDueDate}`)).toBeInTheDocument()
     expect(within(todoTask).getByLabelText(/task status and schedule/i)).toBeInTheDocument()
     expect(within(todoColumn).queryByRole('article', { name: /review launch checklist/i })).not.toBeInTheDocument()
     expect(within(doingColumn).getByRole('article', { name: /review launch checklist/i })).toHaveTextContent(/in progress/i)

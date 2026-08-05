@@ -2145,6 +2145,7 @@ function BoardTaskCard({
 }) {
   const dueDateState = getDueDateState(task.dueDate)
   const dueDateStateClass = dueDateState === 'Overdue' ? 'is-overdue' : 'is-on-track'
+  const formattedDueDate = formatScheduleDate(task.dueDate)
   const assigneeText = getTaskAssigneeLabel(task)
   const statusName = getTaskStatusName(task, statuses)
 
@@ -2164,10 +2165,13 @@ function BoardTaskCard({
 
         <div className="board-task-card-details" aria-label={`${task.title} task details`}>
           <div className="board-task-card-badges" aria-label="Task status and schedule">
-            <span className="board-task-status-badge">{statusName}</span>
-            <span className={`board-task-due-state ${dueDateStateClass}`}>
+            <span className="board-task-status-badge" title={statusName}>{statusName}</span>
+            <span
+              className={`board-task-due-state ${dueDateStateClass}`}
+              aria-label={`${dueDateState}, due ${formattedDueDate}`}
+            >
               <DueDateIcon />
-              <span>{dueDateState} · {formatScheduleDate(task.dueDate)}</span>
+              <span>{formattedDueDate}</span>
             </span>
           </div>
 

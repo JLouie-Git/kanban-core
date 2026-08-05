@@ -3919,8 +3919,9 @@ h1 {
 }
 
 .board-task-card-badges {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  min-width: 0;
   gap: 6px;
 }
 
@@ -3939,14 +3940,18 @@ h1 {
 }
 
 .board-task-status-badge {
+  width: fit-content;
   min-width: 0;
   max-width: 100%;
+  justify-self: start;
   border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
   color: var(--heading);
   background: color-mix(in srgb, var(--accent) 14%, transparent);
-  overflow-wrap: anywhere;
-  text-align: center;
-  white-space: normal;
+  justify-content: flex-start;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .board-task-due-state {
@@ -5188,6 +5193,11 @@ h1 {
 }
 
 @media (max-width: 560px) {
+  .board-task-card-badges {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+  }
+
   .app-actions {
     display: grid;
     grid-template-columns: 1fr;
