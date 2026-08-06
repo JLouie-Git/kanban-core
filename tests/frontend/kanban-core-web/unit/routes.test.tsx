@@ -2893,7 +2893,7 @@ describe('KanbanCore routing', () => {
     expect(todoTask).toHaveTextContent(expectedDueDate)
     expect(todoTask).not.toHaveTextContent(/overdue/i)
     expect(within(todoTask).getByRole('button', {
-      name: `Open Draft launch plan details. Overdue, due ${expectedDueDate}.`,
+      name: `Open Draft launch plan details. Status: ${longStatusName}. Overdue, due ${expectedDueDate}.`,
     })).toBeInTheDocument()
     expect(todoTask.querySelector('.board-task-due-marker')).toHaveTextContent('!')
     expect(within(todoTask).getByLabelText(/task status and schedule/i)).toBeInTheDocument()
