@@ -2145,6 +2145,7 @@ function BoardTaskCard({
 }) {
   const dueDateState = getDueDateState(task.dueDate)
   const dueDateStateClass = dueDateState === 'Overdue' ? 'is-overdue' : 'is-on-track'
+  const dueDateStateMarker = dueDateState === 'Overdue' ? '!' : '✓'
   const formattedDueDate = formatScheduleDate(task.dueDate)
   const accessibleLabel = `Open ${task.title} details. ${dueDateState}, due ${formattedDueDate}.`
   const assigneeText = getTaskAssigneeLabel(task)
@@ -2169,6 +2170,7 @@ function BoardTaskCard({
             <span className="board-task-status-badge" title={statusName}>{statusName}</span>
             <span className={`board-task-due-state ${dueDateStateClass}`}>
               <DueDateIcon />
+              <span className="board-task-due-marker" aria-hidden="true">{dueDateStateMarker}</span>
               <span>{formattedDueDate}</span>
             </span>
           </div>
