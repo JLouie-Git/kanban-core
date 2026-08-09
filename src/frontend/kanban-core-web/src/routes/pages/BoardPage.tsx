@@ -2145,8 +2145,11 @@ function BoardTaskCard({
 }) {
   const dueDateState = getDueDateState(task.dueDate)
   const dueDateStateClass = dueDateState === 'Overdue' ? 'is-overdue' : 'is-on-track'
+  const dueDateStateMarker = dueDateState === 'Overdue' ? '!' : '✓'
+  const formattedDueDate = formatScheduleDate(task.dueDate)
   const assigneeText = getTaskAssigneeLabel(task)
   const statusName = getTaskStatusName(task, statuses)
+  const accessibleLabel = `Open ${task.title} details. Status: ${statusName}. ${dueDateState}, due ${formattedDueDate}.`
 
   return (
     <article
@@ -2156,7 +2159,7 @@ function BoardTaskCard({
       onDragEnd={onDragEnd}
       onDragStart={(event) => onDragStart(event, task)}
     >
-      <button type="button" className="board-task-card-open" aria-label={`Open ${task.title} details`} onClick={() => onOpen(task.id)}>
+      <button type="button" className="board-task-card-open" aria-label={accessibleLabel} onClick={() => onOpen(task.id)}>
         <div className="board-task-card-header">
           <h3>{task.title}</h3>
           {task.isActive === false ? <span className="member-badge">Inactive</span> : null}
@@ -2164,10 +2167,11 @@ function BoardTaskCard({
 
         <div className="board-task-card-details" aria-label={`${task.title} task details`}>
           <div className="board-task-card-badges" aria-label="Task status and schedule">
-            <span className="board-task-status-badge">{statusName}</span>
+            <span className="board-task-status-badge" title={statusName}>{statusName}</span>
             <span className={`board-task-due-state ${dueDateStateClass}`}>
               <DueDateIcon />
-              <span>{dueDateState} · {formatScheduleDate(task.dueDate)}</span>
+              <span className="board-task-due-marker" aria-hidden="true">{dueDateStateMarker}</span>
+              <span>{formattedDueDate}</span>
             </span>
           </div>
 
@@ -2253,6 +2257,11 @@ export function BoardPage() {
   const edgeScrollDirectionRef = useRef<'left' | 'right' | null>(null)
   const edgeScrollSpeedRef = useRef(0)
   const workspaceRouteKey = `${projectId ?? ''}:${boardId ?? ''}`
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' })
+  }, [workspaceRouteKey])
+
   const handleWorkspaceLoaded = useCallback((nextWorkspace: BoardWorkspace) => {
     setWorkspaceColumns({
       routeKey: workspaceRouteKey,

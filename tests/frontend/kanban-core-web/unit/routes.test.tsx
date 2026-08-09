@@ -2722,6 +2722,8 @@ describe('KanbanCore routing', () => {
   })
 
   it('/projects/:id links project boards to the board workspace page', async () => {
+    const scrollTo = vi.fn()
+    vi.stubGlobal('scrollTo', scrollTo)
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
         jsonResponse({
@@ -2765,6 +2767,7 @@ describe('KanbanCore routing', () => {
     expect(screen.getByLabelText(/current path/i)).toHaveTextContent(
       '/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
     )
+    expect(scrollTo).toHaveBeenCalledWith({ top: 0, left: 0, behavior: 'auto' })
     expect(await screen.findByRole('heading', { name: /^todo$/i })).toBeInTheDocument()
   })
 
@@ -2795,6 +2798,7 @@ describe('KanbanCore routing', () => {
   })
 
   it('/projects/:projectId/boards/:boardId shows columns and tasks in a full board workspace', async () => {
+    const longStatusName = 'Ready for final stakeholder validation and approval'
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
         jsonResponse({
@@ -2827,7 +2831,22 @@ describe('KanbanCore routing', () => {
           version: 1,
         },
       ]))
-      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardStatusesResponse([
+        {
+          id: 'status-open',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: longStatusName,
+          version: 1,
+          isActive: true,
+        },
+        {
+          id: 'status-progress',
+          boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          name: 'In Progress',
+          version: 1,
+          isActive: true,
+        },
+      ]))
       .mockResolvedValueOnce(boardTasksResponse())
       .mockResolvedValueOnce(boardTasksResponse([
         {
@@ -2838,7 +2857,7 @@ describe('KanbanCore routing', () => {
           title: 'Review launch checklist',
           assigneeUserId: null,
           order: 1,
-          dueDate: '2026-05-20T00:00:00Z',
+          dueDate: '2099-05-20T00:00:00Z',
         },
       ]))
       .mockResolvedValueOnce(boardTasksResponse([]))
@@ -2862,12 +2881,26 @@ describe('KanbanCore routing', () => {
     expect(within(doneColumn).getByRole('heading', { name: /^done$/i })).toBeInTheDocument()
     const todoTask = within(todoColumn).getByRole('article', { name: /draft launch plan/i })
     const expectedDueDate = new Date('2026-05-15T00:00:00Z').toLocaleDateString(undefined, { timeZone: 'UTC' })
-    expect(todoTask).toHaveTextContent(/open/i)
+    const statusBadge = within(todoTask).getByTitle(longStatusName)
+    expect(statusBadge).toHaveTextContent(longStatusName)
+    expect(getComputedStyle(statusBadge)).toMatchObject({
+      justifySelf: 'start',
+      overflow: 'hidden',
+      textOverflow: 'ellipsis',
+      whiteSpace: 'nowrap',
+      width: 'fit-content',
+    })
     expect(todoTask).toHaveTextContent(expectedDueDate)
-    expect(todoTask).toHaveTextContent(/overdue/i)
+    expect(todoTask).not.toHaveTextContent(/overdue/i)
+    expect(within(todoTask).getByRole('button', {
+      name: `Open Draft launch plan details. Status: ${longStatusName}. Overdue, due ${expectedDueDate}.`,
+    })).toBeInTheDocument()
+    expect(todoTask.querySelector('.board-task-due-marker')).toHaveTextContent('!')
     expect(within(todoTask).getByLabelText(/task status and schedule/i)).toBeInTheDocument()
     expect(within(todoColumn).queryByRole('article', { name: /review launch checklist/i })).not.toBeInTheDocument()
-    expect(within(doingColumn).getByRole('article', { name: /review launch checklist/i })).toHaveTextContent(/in progress/i)
+    const doingTask = within(doingColumn).getByRole('article', { name: /review launch checklist/i })
+    expect(doingTask).toHaveTextContent(/in progress/i)
+    expect(doingTask.querySelector('.board-task-due-marker')).toHaveTextContent('✓')
     expect(within(doingColumn).queryByRole('article', { name: /draft launch plan/i })).not.toBeInTheDocument()
     expect(within(doneColumn).getByText(/no tasks in this column yet/i)).toBeInTheDocument()
     expect(within(doneColumn).getByText(/tasks moved into this stage will appear here/i)).toBeInTheDocument()
@@ -2896,6 +2929,10 @@ describe('KanbanCore routing', () => {
   })
 
   it('/projects/:projectId/boards/:boardId opens full task details once without exposing edit to read-only users', async () => {
+    const longDescription = Array.from(
+      { length: 20 },
+      (_, index) => `Release workstream ${index + 1} includes planning, implementation, validation, and stakeholder sign-off.`,
+    ).join(' ')
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
       .mockResolvedValueOnce(profileResponse())
@@ -2904,7 +2941,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(boardStatusesResponse())
       .mockResolvedValueOnce(boardTasksResponse())
       .mockResolvedValueOnce(boardTasksResponse([]))
-      .mockResolvedValueOnce(boardTaskDetailsResponse())
+      .mockResolvedValueOnce(boardTaskDetailsResponse({ description: longDescription }))
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
@@ -2914,10 +2951,11 @@ describe('KanbanCore routing', () => {
     fireEvent.click(await screen.findByRole('button', { name: /open draft launch plan details/i }))
     const drawer = await screen.findByRole('dialog', { name: /draft launch plan/i })
 
-    expect(within(drawer).getByText(/coordinate the complete launch plan/i)).toBeInTheDocument()
+    expect(within(drawer).getByText(longDescription)).toBeInTheDocument()
     expect(within(drawer).getByText(/^todo$/i)).toBeInTheDocument()
     expect(within(drawer).getByText(/ada owner/i)).toBeInTheDocument()
     expect(within(drawer).getByText(/comments, activity, and history/i)).toBeInTheDocument()
+    expect(getComputedStyle(drawer.querySelector('.task-details-drawer-content')!).gridAutoRows).toBe('max-content')
     expect(within(drawer).queryByRole('button', { name: /edit task/i })).not.toBeInTheDocument()
     expect(drawer.querySelector('.task-details-drawer-content')).not.toHaveClass('has-action-rail')
     expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/tasks/task-one'))).toHaveLength(1)
