@@ -1,4 +1,5 @@
-import { clearAuthSession, loadAuthSession } from '../auth/authStorage'
+import { loadAuthSession } from '../auth/authStorage'
+import { handleUnauthorized } from '../auth/authUnauthorized'
 import { createApiClient } from '../lib/api'
 import { env } from '../lib/env'
 import { toPageResult, type PageResult, type PagedApiResponse } from '../lib/pagination'
@@ -35,7 +36,7 @@ export type AdminUserLookupPageResult = PageResult<AdminUserLookup>
 const adminApiClient = createApiClient({
   baseUrl: env.apiRootUrl,
   tokenProvider: () => loadAuthSession()?.token,
-  onUnauthorized: clearAuthSession,
+  onUnauthorized: handleUnauthorized,
 })
 
 export async function getAdminUsers({

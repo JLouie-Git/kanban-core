@@ -1,5 +1,6 @@
 import { env } from './env'
-import { clearAuthSession, loadAuthSession } from '../auth/authStorage'
+import { loadAuthSession } from '../auth/authStorage'
+import { handleUnauthorized } from '../auth/authUnauthorized'
 
 type TokenProvider = () => string | null | undefined | Promise<string | null | undefined>
 
@@ -11,7 +12,7 @@ export type ApiClientOptions = {
   baseUrl?: string
   fetch?: typeof fetch
   tokenProvider?: TokenProvider
-  onUnauthorized?: () => void
+  onUnauthorized?: (path: string) => void
 }
 
 type ApiErrorDetails = {
@@ -135,7 +136,7 @@ export function createApiClient(options: ApiClientOptions = {}) {
 
     if (!response.ok) {
       if (response.status === 401) {
-        options.onUnauthorized?.()
+        options.onUnauthorized?.(path)
       }
 
       throw new ApiError({
@@ -166,5 +167,5 @@ export function createApiClient(options: ApiClientOptions = {}) {
 
 export const apiClient = createApiClient({
   tokenProvider: () => loadAuthSession()?.token,
-  onUnauthorized: clearAuthSession,
+  onUnauthorized: handleUnauthorized,
 })

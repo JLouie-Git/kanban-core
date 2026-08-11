@@ -1,6 +1,7 @@
 import { createApiClient } from '../lib/api'
 import { env } from '../lib/env'
-import { clearAuthSession, loadAuthSession, type AuthUser } from './authStorage'
+import { loadAuthSession, type AuthUser } from './authStorage'
+import { handleUnauthorized } from './authUnauthorized'
 
 export type LoginCredentials = {
   identifier: string
@@ -41,7 +42,11 @@ export type ChangePasswordRequest = {
 const authApiClient = createApiClient({
   baseUrl: env.apiRootUrl,
   tokenProvider: () => loadAuthSession()?.token,
-  onUnauthorized: clearAuthSession,
+  onUnauthorized: (path) => {
+    if (path !== '/auth/login' && path !== '/auth/register') {
+      handleUnauthorized()
+    }
+  },
 })
 
 let refreshInFlight: Promise<AuthResponse> | null = null

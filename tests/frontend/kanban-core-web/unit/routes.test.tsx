@@ -13073,6 +13073,45 @@ describe('KanbanCore routing', () => {
     )
   })
 
+  it('redirects to login when a protected API request returns 401', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { error: 'Account is inactive.' },
+          { status: 401, statusText: 'Unauthorized' },
+        ),
+      )
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/profile')
+
+    fireEvent.click(await screen.findByRole('button', { name: /^change password$/i }))
+    const passwordDialog = screen.getByRole('dialog', { name: /^change password$/i })
+
+    fireEvent.change(within(passwordDialog).getByLabelText(/^current password$/i), {
+      target: { value: 'CurrentPassword123!' },
+    })
+    fireEvent.change(within(passwordDialog).getByLabelText(/^new password$/i), {
+      target: { value: 'NewPassword123!' },
+    })
+    fireEvent.change(within(passwordDialog).getByLabelText(/^confirm new password$/i), {
+      target: { value: 'NewPassword123!' },
+    })
+    fireEvent.click(within(passwordDialog).getByRole('button', { name: /update password/i }))
+
+    expect(
+      await screen.findByRole('heading', { name: /sign in to kanbancore/i }),
+    ).toBeInTheDocument()
+    expect(loadAuthSession()).toBeNull()
+  })
+
   it('/profile redirects unauthenticated users to login', async () => {
     renderRoute('/profile')
 
