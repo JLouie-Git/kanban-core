@@ -45,6 +45,24 @@ const authApiClient = createApiClient({
 })
 
 let refreshInFlight: Promise<AuthResponse> | null = null
+const REFRESH_ROTATION_LOCK = 'kanban-core-refresh-token-rotation'
+
+function rotateRefreshToken() {
+  return authApiClient.post<AuthResponse>('/auth/refresh', undefined, {
+    credentials: 'include',
+  })
+}
+
+function rotateRefreshTokenAcrossTabs() {
+  if (typeof navigator === 'undefined' || !navigator.locks) {
+    return rotateRefreshToken()
+  }
+
+  return navigator.locks.request(
+    REFRESH_ROTATION_LOCK,
+    rotateRefreshToken,
+  )
+}
 
 export async function login(credentials: LoginCredentials) {
   return authApiClient.post<AuthResponse>('/auth/login', {
@@ -74,9 +92,7 @@ export async function changeMyPassword(request: ChangePasswordRequest) {
 }
 
 export async function refresh() {
-  refreshInFlight ??= authApiClient.post<AuthResponse>('/auth/refresh', undefined, {
-    credentials: 'include',
-  }).finally(() => {
+  refreshInFlight ??= rotateRefreshTokenAcrossTabs().finally(() => {
     refreshInFlight = null
   })
 

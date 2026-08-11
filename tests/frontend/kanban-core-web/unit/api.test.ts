@@ -310,4 +310,30 @@ describe('auth API', () => {
       expect.objectContaining({ credentials: 'include', method: 'POST' }),
     )
   })
+
+  it('serializes refresh-token rotation across browser tabs', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse({
+      token: 'rotated-access-token',
+      expiresAt: '2099-01-01T00:00:00.000Z',
+    }))
+    const request = vi.fn(async (
+      _name: string,
+      callback: () => Promise<unknown>,
+    ) => callback())
+
+    vi.stubGlobal('fetch', fetcher)
+    vi.stubGlobal('navigator', {
+      ...navigator,
+      locks: { request },
+    })
+
+    await refresh()
+
+    expect(request).toHaveBeenCalledTimes(1)
+    expect(request).toHaveBeenCalledWith(
+      'kanban-core-refresh-token-rotation',
+      expect.any(Function),
+    )
+    expect(fetcher).toHaveBeenCalledTimes(1)
+  })
 })
