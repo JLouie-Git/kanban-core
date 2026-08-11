@@ -13,6 +13,19 @@ npm run dev
 The dev server starts at the local URL printed by Vite, usually
 `http://localhost:5173/`.
 
+API requests use the same origin by default through `/api`, `/auth`, `/me`, and
+`/admin`. The Vite development server proxies those paths to the local backend
+at `http://localhost:5102`.
+
+For a deployment where the API is hosted on a different origin, set
+`VITE_API_BASE_URL` to the API base URL before building. The value should include
+the `/api` suffix, for example:
+
+```powershell
+$env:VITE_API_BASE_URL = 'https://api.example.com/api'
+npm run build
+```
+
 ## Scripts
 
 - `npm run dev` starts the local Vite development server.

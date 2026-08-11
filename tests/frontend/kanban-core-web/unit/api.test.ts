@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { refresh } from '@app/auth/authApi'
 import { ApiError, createApiClient } from '@app/lib/api'
+import { resolveApiBaseUrl } from '@app/lib/env'
 
 function jsonResponse(body: unknown, init: ResponseInit = {}) {
   return new Response(JSON.stringify(body), {
@@ -17,7 +18,17 @@ afterEach(() => {
 })
 
 describe('api client', () => {
-  it('uses the default local API base URL when no override is provided', async () => {
+  it('uses a deployable same-origin API base URL when no override is provided', () => {
+    expect(resolveApiBaseUrl()).toBe('/api')
+    expect(resolveApiBaseUrl('   ')).toBe('/api')
+  })
+
+  it('normalizes an explicitly configured API base URL', () => {
+    expect(resolveApiBaseUrl(' https://api.example.com/api/ '))
+      .toBe('https://api.example.com/api')
+  })
+
+  it('uses the API base URL configured for tests', async () => {
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
       jsonResponse({ ok: true }),
     )
