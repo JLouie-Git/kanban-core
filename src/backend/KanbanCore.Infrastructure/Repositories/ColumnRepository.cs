@@ -55,33 +55,40 @@ namespace KanbanCore.Infrastructure.Repositories
 
         public async Task DeleteAndCompactAsync(Column column, uint version, CancellationToken ct)
         {
-            await using var transaction = await _kanbanDbContext.Database.BeginTransactionAsync(ct);
+            var strategy = _kanbanDbContext.Database.CreateExecutionStrategy();
+            await strategy.ExecuteAsync(async () =>
+            {
+                await using var transaction = await _kanbanDbContext.Database.BeginTransactionAsync(ct);
 
-            SetOriginalXmin(column, version);
-            var deletedOrder = column.Order;
-            var boardId = column.BoardId;
+                SetOriginalXmin(column, version);
+                var deletedOrder = column.Order;
+                var boardId = column.BoardId;
 
-            _kanbanDbContext.Columns.Remove(column);
-            await SaveChangesAsync(ct);
+                _kanbanDbContext.Columns.Remove(column);
+                await SaveChangesAsync(ct);
 
-            var columnsToCompact = await _kanbanDbContext.Columns
-                .Where(c => c.BoardId == boardId && c.Order > deletedOrder)
-                .OrderBy(c => c.Order)
-                .ThenBy(c => c.Id)
-                .ToListAsync(ct);
+                var columnsToCompact = await _kanbanDbContext.Columns
+                    .Where(c => c.BoardId == boardId && c.Order > deletedOrder)
+                    .OrderBy(c => c.Order)
+                    .ThenBy(c => c.Id)
+                    .ToListAsync(ct);
 
-            foreach (var remainingColumn in columnsToCompact)
-                remainingColumn.SetOrder(remainingColumn.Order - 1);
+                foreach (var remainingColumn in columnsToCompact)
+                    remainingColumn.SetOrder(remainingColumn.Order - 1);
 
-            await SaveChangesAsync(ct);
-            await transaction.CommitAsync(ct);
+                await SaveChangesAsync(ct);
+                await transaction.CommitAsync(ct);
+            });
         }
 
         public async Task ReorderAsync(Column column, int order, uint version, CancellationToken ct)
         {
-            await using var transaction = await _kanbanDbContext.Database.BeginTransactionAsync(ct);
+            var strategy = _kanbanDbContext.Database.CreateExecutionStrategy();
+            await strategy.ExecuteAsync(async () =>
+            {
+                await using var transaction = await _kanbanDbContext.Database.BeginTransactionAsync(ct);
 
-            SetOriginalXmin(column, version);
+                SetOriginalXmin(column, version);
 
             var columns = await _kanbanDbContext.Columns
                 .Where(c => c.BoardId == column.BoardId)
@@ -92,8 +99,8 @@ namespace KanbanCore.Infrastructure.Repositories
             var targetOrder = Math.Min(order, columns.Count);
             var originalOrder = column.Order;
 
-            if (targetOrder == originalOrder)
-                return;
+                if (targetOrder == originalOrder)
+                    return;
 
             column.SetOrder(0);
             await SaveChangesAsync(ct);
@@ -123,9 +130,10 @@ namespace KanbanCore.Infrastructure.Repositories
                 }
             }
 
-            column.SetOrder(targetOrder);
-            await SaveChangesAsync(ct);
-            await transaction.CommitAsync(ct);
+                column.SetOrder(targetOrder);
+                await SaveChangesAsync(ct);
+                await transaction.CommitAsync(ct);
+            });
         }
 
         public async Task<IReadOnlyList<ColumnListItemReadModel>?> GetColumnsForBoardForUserAsync(

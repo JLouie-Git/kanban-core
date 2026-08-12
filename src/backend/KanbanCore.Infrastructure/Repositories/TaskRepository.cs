@@ -207,9 +207,8 @@ namespace KanbanCore.Infrastructure.Repositories
         {
             try
             {
-                await using var transaction = _kanbanDbContext.Database.IsRelational()
-                    ? await _kanbanDbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct)
-                    : null;
+                await ExecuteSerializableTransactionAsync(async () =>
+                {
 
                 var columnTasks = await _kanbanDbContext.TaskItems
                     .Where(existingTask =>
@@ -234,8 +233,7 @@ namespace KanbanCore.Infrastructure.Repositories
                 await _kanbanDbContext.TaskItems.AddAsync(task, ct);
                 await SaveChangesAsync(ct);
 
-                if (transaction is not null)
-                    await transaction.CommitAsync(ct);
+                }, ct);
             }
             catch (PostgresException ex) when (IsSerializationFailure(ex))
             {
@@ -253,9 +251,8 @@ namespace KanbanCore.Infrastructure.Repositories
         {
             try
             {
-                await using var transaction = _kanbanDbContext.Database.IsRelational()
-                    ? await _kanbanDbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct)
-                    : null;
+                await ExecuteSerializableTransactionAsync(async () =>
+                {
 
                 SetOriginalXmin(task, version);
 
@@ -266,8 +263,7 @@ namespace KanbanCore.Infrastructure.Repositories
 
                 await SaveChangesAsync(ct);
 
-                if (transaction is not null)
-                    await transaction.CommitAsync(ct);
+                }, ct);
             }
             catch (PostgresException ex) when (IsSerializationFailure(ex))
             {
@@ -283,9 +279,8 @@ namespace KanbanCore.Infrastructure.Repositories
         {
             try
             {
-                await using var transaction = _kanbanDbContext.Database.IsRelational()
-                    ? await _kanbanDbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct)
-                    : null;
+                await ExecuteSerializableTransactionAsync(async () =>
+                {
 
                 SetOriginalXmin(task, version);
 
@@ -313,14 +308,33 @@ namespace KanbanCore.Infrastructure.Repositories
 
                 await SaveChangesAsync(ct);
 
-                if (transaction is not null)
-                    await transaction.CommitAsync(ct);
+                }, ct);
             }
             catch (PostgresException ex) when (IsSerializationFailure(ex))
             {
                 DetachChangedTasks();
                 throw new ConcurrencyException("Task order was modified by another user.");
             }
+        }
+
+        private async Task ExecuteSerializableTransactionAsync(
+            Func<Task> operation,
+            CancellationToken ct)
+        {
+            if (!_kanbanDbContext.Database.IsRelational())
+            {
+                await operation();
+                return;
+            }
+
+            var strategy = _kanbanDbContext.Database.CreateExecutionStrategy();
+            await strategy.ExecuteAsync(async () =>
+            {
+                await using var transaction = await _kanbanDbContext.Database
+                    .BeginTransactionAsync(IsolationLevel.Serializable, ct);
+                await operation();
+                await transaction.CommitAsync(ct);
+            });
         }
 
         public void SetOriginalXmin(TaskItem task, uint version)
