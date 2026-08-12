@@ -437,6 +437,21 @@ namespace KanbanCore.Infrastructure.Services
             if (!user.IsActive)
                 return;
 
+            var activeOwnedProjectNames = await _kanbanDbContext.Projects
+                .AsNoTracking()
+                .Where(project => project.OwnerUserId == userId && project.IsActive)
+                .Select(project => project.Name)
+                .ToListAsync(ct);
+
+            if (activeOwnedProjectNames.Count > 0)
+            {
+                var projectNames = string.Join(
+                    Environment.NewLine,
+                    activeOwnedProjectNames.Select(FormatProjectNameForConflictMessage));
+                throw new ConflictException(
+                    $"Cannot deactivate user because they own active projects. Transfer ownership first for:{Environment.NewLine}{projectNames}");
+            }
+
             var isAdmin = await IsAdminAsync(userId, ct);
             if (isAdmin)
             {
@@ -449,6 +464,13 @@ namespace KanbanCore.Infrastructure.Services
 
             await _appDbContext.SaveChangesAsync(ct);
         }
+
+        private static string FormatProjectNameForConflictMessage(string projectName)
+            => projectName
+                .Replace("\r\n", " ")
+                .Replace('\r', ' ')
+                .Replace('\n', ' ')
+                .Trim();
 
         private async Task RevokeActiveRefreshTokensAsync(string userId, CancellationToken ct)
         {

@@ -4,11 +4,13 @@ using KanbanCore.Application.Persistence;
 using KanbanCore.Infrastructure.Persistence;
 using KanbanCore.Infrastructure.Services;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Common.Enums;
 using KanbanCore.Domain.Entities;
 using KanbanCore.Domain.Constants;
 using Npgsql;
+using System.Data;
 
 namespace KanbanCore.Infrastructure.Repositories
 {
@@ -317,16 +319,32 @@ namespace KanbanCore.Infrastructure.Repositories
                 var previousOwnerId = project.OwnerUserId;
                 await EnsureMembershipLimitGuardExistsAsync(previousOwnerId, ct);
 
-                await using var transaction = await _kanbanDbContext.Database.BeginTransactionAsync(ct);
+                if (_kanbanDbContext.Database.IsRelational())
+                {
+                    _appDbContext.Database.SetDbConnection(
+                        _kanbanDbContext.Database.GetDbConnection());
+                }
 
-                await LockExistingMembershipLimitGuardForUserAsync(previousOwnerId, ct);
+                await using var transaction = await _kanbanDbContext.Database.BeginTransactionAsync(
+                    IsolationLevel.Serializable,
+                    ct);
 
-                var currentProjects = await GetJoinedProjectCountsAsync(previousOwnerId, ct);
-                var projectedProjectsAfterDemotion = currentProjects + (project.IsActive ? 1 : 0);
-                var deactivateDemotedOwners = projectedProjectsAfterDemotion > maxProjects;
+                if (_appDbContext.Database.IsRelational())
+                {
+                    await _appDbContext.Database.UseTransactionAsync(
+                        transaction.GetDbTransaction(),
+                        ct);
+                }
 
                 try
                 {
+                    await ThrowIfTargetUserIsInactiveAsync(newOwnerId, ct);
+                    await LockExistingMembershipLimitGuardForUserAsync(previousOwnerId, ct);
+
+                    var currentProjects = await GetJoinedProjectCountsAsync(previousOwnerId, ct);
+                    var projectedProjectsAfterDemotion = currentProjects + (project.IsActive ? 1 : 0);
+                    var deactivateDemotedOwners = projectedProjectsAfterDemotion > maxProjects;
+
                     if (transferAsAdmin)
                         project.TransferOwnershipAsAdmin(newOwnerId, deactivateDemotedOwners);
                     else
@@ -340,7 +358,28 @@ namespace KanbanCore.Infrastructure.Repositories
                     RestoreProjectMutationSnapshot(projectSnapshot);
                     throw;
                 }
+                finally
+                {
+                    if (_appDbContext.Database.IsRelational())
+                    {
+                        await _appDbContext.Database.UseTransactionAsync(null, ct);
+                    }
+                }
             });
+        }
+
+        private async Task ThrowIfTargetUserIsInactiveAsync(
+            string userId,
+            CancellationToken ct)
+        {
+            var isActive = await _appDbContext.Users
+                .AsNoTracking()
+                .Where(user => user.Id == userId)
+                .Select(user => user.IsActive)
+                .SingleOrDefaultAsync(ct);
+
+            if (!isActive)
+                throw new InvalidOperationException("Target user is inactive.");
         }
 
         public async Task ReactivateProjectWithMemberLimitAsync(
