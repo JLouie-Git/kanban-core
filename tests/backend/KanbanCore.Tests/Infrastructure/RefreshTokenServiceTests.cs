@@ -64,10 +64,53 @@ namespace KanbanCore.Tests.Infrastructure
                 x.RevokedAt == null &&
                 x.ExpiresAt > DateTime.UtcNow);
 
-            activeTokens.Should().Be(1);
+            activeTokens.Should().Be(0);
             jwt.Verify(
                 x => x.CreateTokenAsync(user.Id, user.Email, user.UserName, It.IsAny<IEnumerable<string>>()),
                 Times.Once);
+        }
+
+        [Fact]
+        public async Task RotateAsync_ShouldRevokeEntireReplacementChain_WhenAncestorIsReplayed()
+        {
+            var user = new ApplicationUser
+            {
+                Id = "user-family",
+                Email = "family@test.com",
+                UserName = "family-user"
+            };
+            _db.Users.Add(user);
+            await _db.SaveChangesAsync();
+
+            var userManager = CreateUserManagerMock();
+            userManager.Setup(x => x.FindByIdAsync(user.Id)).ReturnsAsync(user);
+            userManager.Setup(x => x.GetRolesAsync(user)).ReturnsAsync(["User"]);
+
+            var jwt = new Mock<IJwtTokenService>();
+            jwt.Setup(x => x.CreateTokenAsync(user.Id, user.Email, user.UserName, It.IsAny<IEnumerable<string>>()))
+                .ReturnsAsync(new AuthResponse("access-token", DateTime.UtcNow.AddMinutes(5)));
+
+            var service = new RefreshTokenService(_db, jwt.Object, userManager.Object);
+            var originalToken = await service.CreateAsync(user.Id);
+            var independentSessionToken = await service.CreateAsync(user.Id);
+            var firstRotation = await service.RotateAsync(originalToken);
+            var secondRotation = await service.RotateAsync(firstRotation.RefreshToken!);
+
+            var replay = () => service.RotateAsync(originalToken);
+
+            await replay.Should().ThrowAsync<UnauthorizedAccessException>()
+                .WithMessage("Invalid refresh token.");
+            var activeTokens = await _db.RefreshTokens.CountAsync(token =>
+                token.UserId == user.Id &&
+                token.RevokedAt == null &&
+                token.ExpiresAt > DateTime.UtcNow);
+            activeTokens.Should().Be(1);
+
+            var rotateLatest = () => service.RotateAsync(secondRotation.RefreshToken!);
+            await rotateLatest.Should().ThrowAsync<UnauthorizedAccessException>()
+                .WithMessage("Invalid refresh token.");
+            (await service.RotateAsync(independentSessionToken)).RefreshToken
+                .Should().NotBeNullOrWhiteSpace();
         }
 
         public void Dispose()
