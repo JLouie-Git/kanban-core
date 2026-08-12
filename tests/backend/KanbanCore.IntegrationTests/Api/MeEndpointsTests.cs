@@ -48,6 +48,11 @@ namespace KanbanCore.IntegrationTests.Api
 
             changePassword.StatusCode.Should().Be(HttpStatusCode.NoContent);
 
+            using var refreshRequest = new HttpRequestMessage(HttpMethod.Post, "/auth/refresh");
+            refreshRequest.Headers.Add("Origin", "https://localhost");
+            var refreshWithPrePasswordChangeCookie = await client.SendAsync(refreshRequest);
+            refreshWithPrePasswordChangeCookie.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
             var login = await LoginAsync(client, user.Username, ChangedPassword);
             login.Token.Should().NotBeNullOrWhiteSpace();
         }

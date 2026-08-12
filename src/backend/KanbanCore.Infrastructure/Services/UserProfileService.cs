@@ -8,6 +8,7 @@ using KanbanCore.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
+using System.Data;
 
 namespace KanbanCore.Infrastructure.Services
 {
@@ -127,9 +128,57 @@ namespace KanbanCore.Infrastructure.Services
                 throw new ArgumentException("New password must be different from the current password.");
 
             ct.ThrowIfCancellationRequested();
-            var result = await _userManager.ChangePasswordAsync(userProfile, request.CurrentPassword, request.NewPassword);
+
+            if (_dbContext.Database.IsRelational())
+            {
+                var strategy = _dbContext.Database.CreateExecutionStrategy();
+                await strategy.ExecuteAsync(async () =>
+                {
+                    _dbContext.ChangeTracker.Clear();
+                    await using var transaction = await _dbContext.Database.BeginTransactionAsync(
+                        IsolationLevel.Serializable,
+                        ct);
+
+                    var transactionalUser = await _userManager.FindByIdAsync(userId)
+                        ?? throw new NotFoundException("User not found.");
+
+                    await ChangePasswordAndRevokeRefreshTokensAsync(transactionalUser, request, ct);
+                    await transaction.CommitAsync(ct);
+                });
+                return;
+            }
+
+            await ChangePasswordAndRevokeRefreshTokensAsync(userProfile, request, ct);
+        }
+
+        private async Task ChangePasswordAndRevokeRefreshTokensAsync(
+            ApplicationUser user,
+            ChangeMyPasswordRequest request,
+            CancellationToken ct)
+        {
+            var result = await _userManager.ChangePasswordAsync(
+                user,
+                request.CurrentPassword,
+                request.NewPassword);
+
             if (!result.Succeeded)
                 throw new InvalidOperationException(string.Join(", ", result.Errors.Select(e => e.Description)));
+
+            var now = DateTime.UtcNow;
+            var activeRefreshTokens = await _dbContext.RefreshTokens
+                .Where(token =>
+                    token.UserId == user.Id &&
+                    token.RevokedAt == null &&
+                    token.ExpiresAt > now)
+                .ToListAsync(ct);
+
+            if (activeRefreshTokens.Count == 0)
+                return;
+
+            foreach (var refreshToken in activeRefreshTokens)
+                refreshToken.RevokedAt = now;
+
+            await _dbContext.SaveChangesAsync(ct);
         }
 
         public async Task<IList<string>> GetUserRolesAsync(string userId)

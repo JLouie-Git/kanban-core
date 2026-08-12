@@ -432,6 +432,15 @@ namespace KanbanCore.IntegrationTests.Services
                 createResult.Succeeded.Should().BeTrue();
 
                 userId = user.Id;
+                db.RefreshTokens.Add(new RefreshToken
+                {
+                    Id = Guid.NewGuid(),
+                    UserId = userId,
+                    TokenHash = "password-change-refresh-token",
+                    CreatedAt = DateTime.UtcNow.AddDays(-1),
+                    ExpiresAt = DateTime.UtcNow.AddDays(1)
+                });
+                await db.SaveChangesAsync();
             }
 
             await using (var verifyDb = CreateAppDbContext())
@@ -451,6 +460,9 @@ namespace KanbanCore.IntegrationTests.Services
 
                 (await userManager.CheckPasswordAsync(user!, "OldPassword123!")).Should().BeFalse();
                 (await userManager.CheckPasswordAsync(user!, "NewPassword123!")).Should().BeTrue();
+                var refreshToken = await verifyDb.RefreshTokens
+                    .SingleAsync(token => token.UserId == userId);
+                refreshToken.RevokedAt.Should().NotBeNull();
             }
         }
 
