@@ -15,18 +15,22 @@ namespace KanbanCore.Infrastructure.Services
 
         public async Task<T> ExecuteAsync<T>(
             Func<CancellationToken, Task<T>> operation,
+            Func<CancellationToken, Task<bool>> verifySucceeded,
             CancellationToken ct = default)
         {
             var strategy = _db.Database.CreateExecutionStrategy();
+            T? operationResult = default;
 
-            return await strategy.ExecuteAsync(async () =>
-            {
-                await using var transaction = await _db.Database.BeginTransactionAsync(ct);
-                var result = await operation(ct);
-                await transaction.CommitAsync(ct);
+            await strategy.ExecuteInTransactionAsync(
+                async transactionCt =>
+                {
+                    operationResult = await operation(transactionCt);
+                    return true;
+                },
+                verifySucceeded,
+                ct);
 
-                return result;
-            });
+            return operationResult!;
         }
     }
 }

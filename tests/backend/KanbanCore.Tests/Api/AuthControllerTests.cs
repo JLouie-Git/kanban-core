@@ -444,8 +444,9 @@ namespace KanbanCore.Tests.Api
             transaction
                 .Setup(x => x.ExecuteAsync(
                     It.IsAny<Func<CancellationToken, Task<RegisterSessionResult>>>(),
+                    It.IsAny<Func<CancellationToken, Task<bool>>>(),
                     It.IsAny<CancellationToken>()))
-                .Returns((Func<CancellationToken, Task<RegisterSessionResult>> operation, CancellationToken ct) =>
+                .Returns((Func<CancellationToken, Task<RegisterSessionResult>> operation, Func<CancellationToken, Task<bool>> _, CancellationToken ct) =>
                     operation(ct));
 
             return transaction.Object;

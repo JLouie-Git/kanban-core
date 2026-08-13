@@ -251,14 +251,65 @@ namespace KanbanCore.Tests.Application.Auth
             _refreshTokenService.Verify(x => x.CreateAsync(userId, It.IsAny<CancellationToken>()), Times.Once);
         }
 
+        [Fact]
+        public async Task HandlerAsync_ShouldVerifyCommittedRegistration_WithoutRepeatingCreation()
+        {
+            var request = new RegisterRequest("test@test.com", "validuser", "Password123!");
+            const string userId = "user-123";
+            var roles = new List<string> { "User" };
+            var response = new AuthResponse("fake-token", DateTime.UtcNow);
+            var transaction = new Mock<IAuthTransaction>();
+
+            _authService.SetupSequence(x => x.EmailExistAsync(request.Email))
+                .ReturnsAsync(false)
+                .ReturnsAsync(true);
+            _authService.SetupSequence(x => x.UsernameExistAsync(request.Username))
+                .ReturnsAsync(false)
+                .ReturnsAsync(true);
+            _authService.Setup(x => x.CreateUserWithDefaultRoleAsync(request)).ReturnsAsync(userId);
+            _userProfileService.Setup(x => x.GetUserRolesAsync(userId)).ReturnsAsync(roles);
+            _jwt.Setup(x => x.CreateTokenAsync(userId, request.Email, request.Username, roles))
+                .ReturnsAsync(response);
+            _refreshTokenService.Setup(x => x.CreateAsync(userId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync("refresh-token");
+            transaction
+                .Setup(x => x.ExecuteAsync(
+                    It.IsAny<Func<CancellationToken, Task<RegisterSessionResult>>>(),
+                    It.IsAny<Func<CancellationToken, Task<bool>>>(),
+                    It.IsAny<CancellationToken>()))
+                .Returns(async (
+                    Func<CancellationToken, Task<RegisterSessionResult>> operation,
+                    Func<CancellationToken, Task<bool>> verifySucceeded,
+                    CancellationToken ct) =>
+                {
+                    var result = await operation(ct);
+                    (await verifySucceeded(ct)).Should().BeTrue();
+                    return result;
+                });
+
+            var handler = new RegisterHandler(
+                _authService.Object,
+                _userProfileService.Object,
+                _jwt.Object,
+                transaction.Object,
+                _refreshTokenService.Object);
+
+            var result = await handler.HandlerAsync(request);
+
+            result.Should().Be(new RegisterSessionResult(response, "refresh-token"));
+            _authService.Verify(x => x.CreateUserWithDefaultRoleAsync(request), Times.Once);
+            _refreshTokenService.Verify(x => x.CreateAsync(userId, It.IsAny<CancellationToken>()), Times.Once);
+        }
+
         private static IAuthTransaction CreateAuthTransaction()
         {
             var transaction = new Mock<IAuthTransaction>();
             transaction
                 .Setup(x => x.ExecuteAsync(
                     It.IsAny<Func<CancellationToken, Task<RegisterSessionResult>>>(),
+                    It.IsAny<Func<CancellationToken, Task<bool>>>(),
                     It.IsAny<CancellationToken>()))
-                .Returns((Func<CancellationToken, Task<RegisterSessionResult>> operation, CancellationToken ct) =>
+                .Returns((Func<CancellationToken, Task<RegisterSessionResult>> operation, Func<CancellationToken, Task<bool>> _, CancellationToken ct) =>
                     operation(ct));
 
             return transaction.Object;

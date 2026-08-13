@@ -60,7 +60,10 @@ namespace KanbanCore.Application.Features.Auth.Register
                 var refreshToken = await _refreshTokenService.CreateAsync(userId, transactionCt);
 
                 return new RegisterSessionResult(auth, refreshToken);
-            }, ct);
+            }, async verificationCt =>
+                await _authService.EmailExistAsync(email) &&
+                await _authService.UsernameExistAsync(username),
+                ct);
         }
     }
 }
