@@ -47,22 +47,22 @@ namespace KanbanCore.Application.Features.Auth.Register
                 throw new IdentityConflictException("Unable to complete registration.");
 
             var cleanedRequest = new RegisterRequest(email, username, request.Password);
+            string? createdUserId = null;
 
             return await _authTransaction.ExecuteAsync(async transactionCt =>
             {
-                var userId = await _authService.CreateUserWithDefaultRoleAsync(cleanedRequest);
-                var userRoles = await _userProfileService.GetUserRolesAsync(userId);
+                createdUserId = await _authService.CreateUserWithDefaultRoleAsync(cleanedRequest);
+                var userRoles = await _userProfileService.GetUserRolesAsync(createdUserId);
                 var auth = await _jwt.CreateTokenAsync(
-                    userId,
+                    createdUserId,
                     cleanedRequest.Email,
                     cleanedRequest.Username,
                     userRoles);
-                var refreshToken = await _refreshTokenService.CreateAsync(userId, transactionCt);
+                var refreshToken = await _refreshTokenService.CreateAsync(createdUserId, transactionCt);
 
                 return new RegisterSessionResult(auth, refreshToken);
-            }, async verificationCt =>
-                await _authService.EmailExistAsync(email) &&
-                await _authService.UsernameExistAsync(username),
+            }, async verificationCt => createdUserId is not null &&
+                await _authService.RegisteredUserMatchesAsync(createdUserId, email, username),
                 ct);
         }
     }

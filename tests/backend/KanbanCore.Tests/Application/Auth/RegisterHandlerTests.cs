@@ -260,11 +260,9 @@ namespace KanbanCore.Tests.Application.Auth
             var response = new AuthResponse("fake-token", DateTime.UtcNow);
             var transaction = new Mock<IAuthTransaction>();
 
-            _authService.SetupSequence(x => x.EmailExistAsync(request.Email))
-                .ReturnsAsync(false)
-                .ReturnsAsync(true);
-            _authService.SetupSequence(x => x.UsernameExistAsync(request.Username))
-                .ReturnsAsync(false)
+            _authService.Setup(x => x.EmailExistAsync(request.Email)).ReturnsAsync(false);
+            _authService.Setup(x => x.UsernameExistAsync(request.Username)).ReturnsAsync(false);
+            _authService.Setup(x => x.RegisteredUserMatchesAsync(userId, request.Email, request.Username))
                 .ReturnsAsync(true);
             _authService.Setup(x => x.CreateUserWithDefaultRoleAsync(request)).ReturnsAsync(userId);
             _userProfileService.Setup(x => x.GetUserRolesAsync(userId)).ReturnsAsync(roles);
@@ -297,6 +295,9 @@ namespace KanbanCore.Tests.Application.Auth
             var result = await handler.HandlerAsync(request);
 
             result.Should().Be(new RegisterSessionResult(response, "refresh-token"));
+            _authService.Verify(
+                x => x.RegisteredUserMatchesAsync(userId, request.Email, request.Username),
+                Times.Once);
             _authService.Verify(x => x.CreateUserWithDefaultRoleAsync(request), Times.Once);
             _refreshTokenService.Verify(x => x.CreateAsync(userId, It.IsAny<CancellationToken>()), Times.Once);
         }
