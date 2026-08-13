@@ -76,46 +76,55 @@ namespace KanbanCore.Infrastructure.Services
             var nextHash = HashToken(nextRawToken);
 
             var strategy = _db.Database.CreateExecutionStrategy();
-            var rotation = await strategy.ExecuteAsync(async () =>
-            {
-                _db.ChangeTracker.Clear();
-                await using var transaction = await _db.Database.BeginTransactionAsync(ct);
-                var claimedRows = await _db.RefreshTokens
-                    .Where(x =>
-                        x.TokenHash == tokenHash &&
-                        x.RevokedAt == null &&
-                        x.ExpiresAt > now)
-                    .ExecuteUpdateAsync(setters => setters
-                        .SetProperty(x => x.RevokedAt, now)
-                        .SetProperty(x => x.ReplacedByTokenHash, nextHash), ct);
-
-                if (claimedRows != 1)
-                    return new RotationAttempt(null, ClaimFailed: true);
-
-                _db.RefreshTokens.Add(new RefreshToken
+            RotationAttempt? rotation = null;
+            await strategy.ExecuteInTransactionAsync(
+                async transactionCt =>
                 {
-                    Id = Guid.NewGuid(),
-                    UserId = user.Id,
-                    TokenHash = nextHash,
-                    CreatedAt = now,
-                    ExpiresAt = now.Add(RefreshTokenLifetime)
-                });
+                    _db.ChangeTracker.Clear();
+                    var claimedRows = await _db.RefreshTokens
+                        .Where(x =>
+                            x.TokenHash == tokenHash &&
+                            x.RevokedAt == null &&
+                            x.ExpiresAt > now)
+                        .ExecuteUpdateAsync(setters => setters
+                            .SetProperty(x => x.RevokedAt, now)
+                            .SetProperty(x => x.ReplacedByTokenHash, nextHash), transactionCt);
 
-                var roles = await _userManager.GetRolesAsync(user);
-                var auth = await _jwt.CreateTokenAsync(user.Id, user.Email!, user.UserName!, roles);
+                    if (claimedRows != 1)
+                    {
+                        rotation = new RotationAttempt(null, ClaimFailed: true);
+                        return true;
+                    }
 
-                await _db.SaveChangesAsync(ct);
-                await transaction.CommitAsync(ct);
+                    _db.RefreshTokens.Add(new RefreshToken
+                    {
+                        Id = Guid.NewGuid(),
+                        UserId = user.Id,
+                        TokenHash = nextHash,
+                        CreatedAt = now,
+                        ExpiresAt = now.Add(RefreshTokenLifetime)
+                    });
 
-                return new RotationAttempt(
-                    auth with { RefreshToken = nextRawToken },
-                    ClaimFailed: false);
-            });
+                    var roles = await _userManager.GetRolesAsync(user);
+                    var auth = await _jwt.CreateTokenAsync(user.Id, user.Email!, user.UserName!, roles);
 
-            if (rotation.Auth is not null)
+                    await _db.SaveChangesAsync(transactionCt);
+                    rotation = new RotationAttempt(
+                        auth with { RefreshToken = nextRawToken },
+                        ClaimFailed: false);
+                    return true;
+                },
+                async verificationCt => await RotationWasCommittedAsync(
+                    tokenHash,
+                    nextHash,
+                    user.Id,
+                    verificationCt),
+                ct);
+
+            if (rotation?.Auth is not null)
                 return rotation.Auth;
 
-            if (rotation.ClaimFailed)
+            if (rotation?.ClaimFailed == true)
             {
                 _db.ChangeTracker.Clear();
                 var replayedToken = await _db.RefreshTokens
@@ -128,6 +137,21 @@ namespace KanbanCore.Infrastructure.Services
 
             throw new UnauthorizedAccessException("Invalid refresh token.");
         }
+
+        private Task<bool> RotationWasCommittedAsync(
+            string tokenHash,
+            string replacementHash,
+            string userId,
+            CancellationToken ct)
+            => _db.RefreshTokens
+                .AsNoTracking()
+                .AnyAsync(token =>
+                    token.TokenHash == tokenHash &&
+                    token.ReplacedByTokenHash == replacementHash &&
+                    _db.RefreshTokens.Any(replacement =>
+                        replacement.TokenHash == replacementHash &&
+                        replacement.UserId == userId),
+                    ct);
 
         private sealed record RotationAttempt(AuthResponse? Auth, bool ClaimFailed);
 
