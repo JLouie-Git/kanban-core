@@ -56,15 +56,24 @@ namespace KanbanCore.Infrastructure.Repositories
         public async Task DeleteAndCompactAsync(Column column, uint version, CancellationToken ct)
         {
             var strategy = _kanbanDbContext.Database.CreateExecutionStrategy();
+            var attempt = 0;
             await strategy.ExecuteAsync(async () =>
             {
+                var isRetry = attempt++ > 0;
+                if (isRetry)
+                    _kanbanDbContext.ChangeTracker.Clear();
+
                 await using var transaction = await _kanbanDbContext.Database.BeginTransactionAsync(ct);
 
-                SetOriginalXmin(column, version);
-                var deletedOrder = column.Order;
-                var boardId = column.BoardId;
+                var columnForAttempt = isRetry
+                    ? await LoadColumnForRetryAsync(column.Id, ct)
+                    : column;
 
-                _kanbanDbContext.Columns.Remove(column);
+                SetOriginalXmin(columnForAttempt, version);
+                var deletedOrder = columnForAttempt.Order;
+                var boardId = columnForAttempt.BoardId;
+
+                _kanbanDbContext.Columns.Remove(columnForAttempt);
                 await SaveChangesAsync(ct);
 
                 var columnsToCompact = await _kanbanDbContext.Columns
@@ -84,56 +93,71 @@ namespace KanbanCore.Infrastructure.Repositories
         public async Task ReorderAsync(Column column, int order, uint version, CancellationToken ct)
         {
             var strategy = _kanbanDbContext.Database.CreateExecutionStrategy();
+            var attempt = 0;
             await strategy.ExecuteAsync(async () =>
             {
+                var isRetry = attempt++ > 0;
+                if (isRetry)
+                    _kanbanDbContext.ChangeTracker.Clear();
+
                 await using var transaction = await _kanbanDbContext.Database.BeginTransactionAsync(ct);
 
-                SetOriginalXmin(column, version);
+                var columnForAttempt = isRetry
+                    ? await LoadColumnForRetryAsync(column.Id, ct)
+                    : column;
 
-            var columns = await _kanbanDbContext.Columns
-                .Where(c => c.BoardId == column.BoardId)
-                .OrderBy(c => c.Order)
-                .ThenBy(c => c.Id)
-                .ToListAsync(ct);
+                SetOriginalXmin(columnForAttempt, version);
 
-            var targetOrder = Math.Min(order, columns.Count);
-            var originalOrder = column.Order;
+                var columns = await _kanbanDbContext.Columns
+                    .Where(c => c.BoardId == columnForAttempt.BoardId)
+                    .OrderBy(c => c.Order)
+                    .ThenBy(c => c.Id)
+                    .ToListAsync(ct);
+
+                var targetOrder = Math.Min(order, columns.Count);
+                var originalOrder = columnForAttempt.Order;
 
                 if (targetOrder == originalOrder)
                     return;
 
-            column.SetOrder(0);
-            await SaveChangesAsync(ct);
+                columnForAttempt.SetOrder(0);
+                await SaveChangesAsync(ct);
 
-            if (targetOrder < originalOrder)
-            {
-                var columnsToShift = columns
-                    .Where(c => c.Id != column.Id && c.Order >= targetOrder && c.Order < originalOrder)
-                    .OrderByDescending(c => c.Order);
-
-                foreach (var shiftedColumn in columnsToShift)
+                if (targetOrder < originalOrder)
                 {
-                    shiftedColumn.SetOrder(shiftedColumn.Order + 1);
-                    await SaveChangesAsync(ct);
-                }
-            }
-            else
-            {
-                var columnsToShift = columns
-                    .Where(c => c.Id != column.Id && c.Order > originalOrder && c.Order <= targetOrder)
-                    .OrderBy(c => c.Order);
+                    var columnsToShift = columns
+                        .Where(c => c.Id != columnForAttempt.Id && c.Order >= targetOrder && c.Order < originalOrder)
+                        .OrderByDescending(c => c.Order);
 
-                foreach (var shiftedColumn in columnsToShift)
+                    foreach (var shiftedColumn in columnsToShift)
+                    {
+                        shiftedColumn.SetOrder(shiftedColumn.Order + 1);
+                        await SaveChangesAsync(ct);
+                    }
+                }
+                else
                 {
-                    shiftedColumn.SetOrder(shiftedColumn.Order - 1);
-                    await SaveChangesAsync(ct);
-                }
-            }
+                    var columnsToShift = columns
+                        .Where(c => c.Id != columnForAttempt.Id && c.Order > originalOrder && c.Order <= targetOrder)
+                        .OrderBy(c => c.Order);
 
-                column.SetOrder(targetOrder);
+                    foreach (var shiftedColumn in columnsToShift)
+                    {
+                        shiftedColumn.SetOrder(shiftedColumn.Order - 1);
+                        await SaveChangesAsync(ct);
+                    }
+                }
+
+                columnForAttempt.SetOrder(targetOrder);
                 await SaveChangesAsync(ct);
                 await transaction.CommitAsync(ct);
             });
+        }
+
+        private async Task<Column> LoadColumnForRetryAsync(Guid columnId, CancellationToken ct)
+        {
+            return await _kanbanDbContext.Columns
+                .SingleAsync(column => column.Id == columnId, ct);
         }
 
         public async Task<IReadOnlyList<ColumnListItemReadModel>?> GetColumnsForBoardForUserAsync(
