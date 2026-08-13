@@ -57,37 +57,43 @@ namespace KanbanCore.Infrastructure.Repositories
         {
             var strategy = _kanbanDbContext.Database.CreateExecutionStrategy();
             var attempt = 0;
-            await strategy.ExecuteAsync(async () =>
-            {
-                var isRetry = attempt++ > 0;
-                if (isRetry)
+            await strategy.ExecuteInTransactionAsync(
+                async transactionCt =>
+                {
+                    var isRetry = attempt++ > 0;
+                    if (isRetry)
+                        _kanbanDbContext.ChangeTracker.Clear();
+
+                    var columnForAttempt = isRetry
+                        ? await LoadColumnForRetryAsync(column.Id, transactionCt)
+                        : column;
+
+                    SetOriginalXmin(columnForAttempt, version);
+                    var deletedOrder = columnForAttempt.Order;
+                    var boardId = columnForAttempt.BoardId;
+
+                    _kanbanDbContext.Columns.Remove(columnForAttempt);
+                    await SaveChangesAsync(transactionCt);
+
+                    var columnsToCompact = await _kanbanDbContext.Columns
+                        .Where(c => c.BoardId == boardId && c.Order > deletedOrder)
+                        .OrderBy(c => c.Order)
+                        .ThenBy(c => c.Id)
+                        .ToListAsync(transactionCt);
+
+                    foreach (var remainingColumn in columnsToCompact)
+                        remainingColumn.SetOrder(remainingColumn.Order - 1);
+
+                    await SaveChangesAsync(transactionCt);
+                },
+                async verificationCt =>
+                {
                     _kanbanDbContext.ChangeTracker.Clear();
-
-                await using var transaction = await _kanbanDbContext.Database.BeginTransactionAsync(ct);
-
-                var columnForAttempt = isRetry
-                    ? await LoadColumnForRetryAsync(column.Id, ct)
-                    : column;
-
-                SetOriginalXmin(columnForAttempt, version);
-                var deletedOrder = columnForAttempt.Order;
-                var boardId = columnForAttempt.BoardId;
-
-                _kanbanDbContext.Columns.Remove(columnForAttempt);
-                await SaveChangesAsync(ct);
-
-                var columnsToCompact = await _kanbanDbContext.Columns
-                    .Where(c => c.BoardId == boardId && c.Order > deletedOrder)
-                    .OrderBy(c => c.Order)
-                    .ThenBy(c => c.Id)
-                    .ToListAsync(ct);
-
-                foreach (var remainingColumn in columnsToCompact)
-                    remainingColumn.SetOrder(remainingColumn.Order - 1);
-
-                await SaveChangesAsync(ct);
-                await transaction.CommitAsync(ct);
-            });
+                    return !await _kanbanDbContext.Columns
+                        .AsNoTracking()
+                        .AnyAsync(existingColumn => existingColumn.Id == column.Id, verificationCt);
+                },
+                ct);
         }
 
         public async Task ReorderAsync(Column column, int order, uint version, CancellationToken ct)
