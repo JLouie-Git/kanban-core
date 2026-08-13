@@ -132,23 +132,55 @@ namespace KanbanCore.Infrastructure.Services
             if (_dbContext.Database.IsRelational())
             {
                 var strategy = _dbContext.Database.CreateExecutionStrategy();
-                await strategy.ExecuteAsync(async () =>
-                {
-                    _dbContext.ChangeTracker.Clear();
-                    await using var transaction = await _dbContext.Database.BeginTransactionAsync(
+                await ExecutionStrategyExtensions.ExecuteInTransactionAsync<
+                    (string UserId, ChangeMyPasswordRequest Request),
+                    bool>(
+                    strategy,
+                    (UserId: userId, Request: request),
+                    async (state, transactionCt) =>
+                    {
+                        _dbContext.ChangeTracker.Clear();
+                        var transactionalUser = await _userManager.FindByIdAsync(state.UserId)
+                            ?? throw new NotFoundException("User not found.");
+
+                        await ChangePasswordAndRevokeRefreshTokensAsync(
+                            transactionalUser,
+                            state.Request,
+                            transactionCt);
+                        return true;
+                    },
+                    async (state, verificationCt) => await PasswordChangeWasCommittedAsync(
+                        state.UserId,
+                        state.Request.NewPassword,
+                        verificationCt),
+                    (context, transactionCt) => context.Database.BeginTransactionAsync(
                         IsolationLevel.Serializable,
-                        ct);
-
-                    var transactionalUser = await _userManager.FindByIdAsync(userId)
-                        ?? throw new NotFoundException("User not found.");
-
-                    await ChangePasswordAndRevokeRefreshTokensAsync(transactionalUser, request, ct);
-                    await transaction.CommitAsync(ct);
-                });
+                        transactionCt),
+                    ct);
                 return;
             }
 
             await ChangePasswordAndRevokeRefreshTokensAsync(userProfile, request, ct);
+        }
+
+        private async Task<bool> PasswordChangeWasCommittedAsync(
+            string userId,
+            string newPassword,
+            CancellationToken ct)
+        {
+            _dbContext.ChangeTracker.Clear();
+            var user = await _userManager.FindByIdAsync(userId);
+            if (user is null || !await _userManager.CheckPasswordAsync(user, newPassword))
+                return false;
+
+            var now = DateTime.UtcNow;
+            return !await _dbContext.RefreshTokens
+                .AsNoTracking()
+                .AnyAsync(token =>
+                    token.UserId == userId &&
+                    token.RevokedAt == null &&
+                    token.ExpiresAt > now,
+                    ct);
         }
 
         private async Task ChangePasswordAndRevokeRefreshTokensAsync(
