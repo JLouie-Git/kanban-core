@@ -14,6 +14,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
+using System.Net;
 using System.Text;
 using System.Text.Json;
 
@@ -75,6 +76,28 @@ public partial class Program
             options.ForwardedHeaders = ForwardedHeaders.XForwardedFor |
                 ForwardedHeaders.XForwardedProto;
             options.ForwardLimit = 1;
+
+            foreach (var configuredProxy in builder.Configuration
+                .GetSection("ForwardedHeaders:KnownProxies")
+                .Get<string[]>() ?? [])
+            {
+                if (!IPAddress.TryParse(configuredProxy, out var proxyAddress))
+                    throw new InvalidOperationException(
+                        $"ForwardedHeaders:KnownProxies contains an invalid IP address: '{configuredProxy}'.");
+
+                options.KnownProxies.Add(proxyAddress);
+            }
+
+            foreach (var configuredNetwork in builder.Configuration
+                .GetSection("ForwardedHeaders:KnownNetworks")
+                .Get<string[]>() ?? [])
+            {
+                if (!System.Net.IPNetwork.TryParse(configuredNetwork, out var network))
+                    throw new InvalidOperationException(
+                        $"ForwardedHeaders:KnownNetworks contains an invalid CIDR network: '{configuredNetwork}'.");
+
+                options.KnownIPNetworks.Add(network);
+            }
         });
         builder.Services.AddCors(options =>
         {

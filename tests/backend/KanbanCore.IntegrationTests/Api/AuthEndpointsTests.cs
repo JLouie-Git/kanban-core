@@ -1,6 +1,9 @@
 using FluentAssertions;
 using System.Net;
 using System.Net.Http.Json;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using KanbanCore.Application.Features.Auth.Common;
 using KanbanCore.Application.Features.Auth.Login;
 using KanbanCore.Application.Features.Auth.Register;
@@ -64,6 +67,27 @@ namespace KanbanCore.IntegrationTests.Api
             using var response = await client.SendAsync(request);
 
             response.StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        [Fact]
+        public void ForwardedHeaders_ShouldLoadConfiguredNonLoopbackProxiesAndNetworks()
+        {
+            var configuration = new Dictionary<string, string?>
+            {
+                ["ForwardedHeaders:KnownProxies:0"] = "10.20.30.40",
+                ["ForwardedHeaders:KnownNetworks:0"] = "172.16.0.0/12"
+            };
+            using var factory = new KanbanApiFactory(
+                ConnectionString,
+                environmentName: "Production",
+                configuration);
+
+            var options = factory.Services
+                .GetRequiredService<IOptions<ForwardedHeadersOptions>>()
+                .Value;
+
+            options.KnownProxies.Should().Contain(IPAddress.Parse("10.20.30.40"));
+            options.KnownIPNetworks.Should().Contain(System.Net.IPNetwork.Parse("172.16.0.0/12"));
         }
     }
 }
