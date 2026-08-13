@@ -236,7 +236,12 @@ namespace KanbanCore.Infrastructure.Repositories
 
                     await _kanbanDbContext.TaskItems.AddAsync(task, ct);
                     await SaveChangesAsync(ct);
-                }, ct);
+                },
+                verificationCt => TaskPersistenceMatchesAsync(
+                    task.Id,
+                    shouldExist: true,
+                    verificationCt),
+                ct);
             }
             catch (PostgresException ex) when (IsSerializationFailure(ex))
             {
@@ -269,7 +274,7 @@ namespace KanbanCore.Infrastructure.Repositories
 
                     await SaveChangesAsync(ct);
 
-                }, ct);
+                }, verifySucceeded: null, ct);
             }
             catch (PostgresException ex) when (IsSerializationFailure(ex))
             {
@@ -317,7 +322,12 @@ namespace KanbanCore.Infrastructure.Repositories
 
                     await SaveChangesAsync(ct);
 
-                }, ct);
+                },
+                verificationCt => TaskPersistenceMatchesAsync(
+                    task.Id,
+                    shouldExist: false,
+                    verificationCt),
+                ct);
             }
             catch (PostgresException ex) when (IsSerializationFailure(ex))
             {
@@ -328,6 +338,7 @@ namespace KanbanCore.Infrastructure.Repositories
 
         private async Task ExecuteSerializableTransactionAsync(
             Func<bool, Task> operation,
+            Func<CancellationToken, Task<bool>>? verifySucceeded,
             CancellationToken ct)
         {
             if (!_kanbanDbContext.Database.IsRelational())
@@ -338,17 +349,58 @@ namespace KanbanCore.Infrastructure.Repositories
 
             var strategy = _kanbanDbContext.Database.CreateExecutionStrategy();
             var attempt = 0;
-            await strategy.ExecuteAsync(async () =>
-            {
-                var isRetry = attempt++ > 0;
-                if (isRetry)
-                    _kanbanDbContext.ChangeTracker.Clear();
 
-                await using var transaction = await _kanbanDbContext.Database
-                    .BeginTransactionAsync(IsolationLevel.Serializable, ct);
-                await operation(isRetry);
-                await transaction.CommitAsync(ct);
-            });
+            if (verifySucceeded is null)
+            {
+                await strategy.ExecuteAsync(async () =>
+                {
+                    var isRetry = attempt++ > 0;
+                    if (isRetry)
+                        _kanbanDbContext.ChangeTracker.Clear();
+
+                    await using var transaction = await _kanbanDbContext.Database
+                        .BeginTransactionAsync(IsolationLevel.Serializable, ct);
+                    await operation(isRetry);
+                    await transaction.CommitAsync(ct);
+                });
+                return;
+            }
+
+            await ExecutionStrategyExtensions.ExecuteInTransactionAsync<
+                (Func<bool, Task> Operation, Func<CancellationToken, Task<bool>> VerifySucceeded),
+                bool>(
+                strategy,
+                (operation, verifySucceeded),
+                async (state, _) =>
+                {
+                    var isRetry = attempt++ > 0;
+                    if (isRetry)
+                        _kanbanDbContext.ChangeTracker.Clear();
+
+                    await state.Operation(isRetry);
+                    return true;
+                },
+                async (state, verificationCt) =>
+                {
+                    _kanbanDbContext.ChangeTracker.Clear();
+                    return await state.VerifySucceeded(verificationCt);
+                },
+                (context, transactionCt) => context.Database.BeginTransactionAsync(
+                    IsolationLevel.Serializable,
+                    transactionCt),
+                ct);
+        }
+
+        private async Task<bool> TaskPersistenceMatchesAsync(
+            Guid taskId,
+            bool shouldExist,
+            CancellationToken ct)
+        {
+            var exists = await _kanbanDbContext.TaskItems
+                .AsNoTracking()
+                .AnyAsync(task => task.Id == taskId, ct);
+
+            return exists == shouldExist;
         }
 
         private async Task<TaskItem> LoadTaskForRetryAsync(Guid taskId, CancellationToken ct)
