@@ -449,31 +449,59 @@ namespace KanbanCore.Infrastructure.Repositories
             var strategy = _kanbanDbContext.Database.CreateExecutionStrategy();
             var attempt = 0;
 
-            return await strategy.ExecuteAsync(async () =>
-            {
-                var projectForAttempt = await GetProjectForAttemptAsync(project, attempt++ > 0, ct);
-                await EnsureMembershipLimitGuardExistsAsync(userId, ct);
+            return await strategy.ExecuteInTransactionAsync(
+                async transactionCt =>
+                {
+                    var projectForAttempt = await GetProjectForAttemptAsync(
+                        project,
+                        attempt++ > 0,
+                        transactionCt);
+                    await EnsureMembershipLimitGuardExistsAsync(userId, transactionCt);
 
-                await using var transaction = await _kanbanDbContext.Database.BeginTransactionAsync(ct);
+                    await LockExistingMembershipLimitGuardForUserAsync(userId, transactionCt);
+                    await ThrowIfProjectMembershipIsAlreadyActiveAsync(
+                        projectForAttempt.Id,
+                        userId,
+                        transactionCt);
 
-                await LockExistingMembershipLimitGuardForUserAsync(userId, ct);
-                await ThrowIfProjectMembershipIsAlreadyActiveAsync(projectForAttempt.Id, userId, ct);
+                    var currentProjects = await GetJoinedProjectCountsAsync(userId, transactionCt);
+                    if (currentProjects >= maxProjects)
+                        return false;
 
-                var currentProjects = await GetJoinedProjectCountsAsync(userId, ct);
-                if (currentProjects >= maxProjects)
-                    return false;
+                    try
+                    {
+                        ApplyMembershipChange(projectForAttempt, userId, change);
+                        await SaveChangesAsync(transactionCt);
+                    }
+                    catch
+                    {
+                        RollBackPendingMembershipChange(projectForAttempt, userId, change);
+                        throw;
+                    }
 
-                try {
-                    ApplyMembershipChange(projectForAttempt, userId, change);
-                    await SaveChangesAsync(ct);
-                    await transaction.CommitAsync(ct);
-                } catch {
-                    RollBackPendingMembershipChange(projectForAttempt, userId, change);
-                    throw;
-                }
+                    return true;
+                },
+                async verificationCt => await MembershipChangeWasCommittedAsync(
+                    project.Id,
+                    userId,
+                    verificationCt),
+                ct);
+        }
 
-                return true;
-            });
+        private async Task<bool> MembershipChangeWasCommittedAsync(
+            Guid projectId,
+            string userId,
+            CancellationToken ct)
+        {
+            _kanbanDbContext.ChangeTracker.Clear();
+
+            return await _kanbanDbContext.ProjectMembers
+                .AsNoTracking()
+                .AnyAsync(member =>
+                    member.ProjectId == projectId &&
+                    member.UserId == userId &&
+                    member.IsActive,
+                    ct);
         }
 
         private async Task<Project> GetProjectForAttemptAsync(
