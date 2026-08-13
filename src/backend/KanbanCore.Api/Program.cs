@@ -9,6 +9,7 @@ using KanbanCore.Infrastructure.Persistence.Seeder;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.IdentityModel.Tokens;
@@ -69,6 +70,12 @@ public partial class Program
         });
 
         builder.Services.AddAuthorization();
+        builder.Services.Configure<ForwardedHeadersOptions>(options =>
+        {
+            options.ForwardedHeaders = ForwardedHeaders.XForwardedFor |
+                ForwardedHeaders.XForwardedProto;
+            options.ForwardLimit = 1;
+        });
         builder.Services.AddCors(options =>
         {
             var allowedOrigins = builder.Configuration
@@ -190,6 +197,7 @@ public partial class Program
             });
         });
 
+        app.UseForwardedHeaders();
         app.UseCors(CorsPolicyName);
         app.UseHttpsRedirection();
         app.UseAuthentication();

@@ -1,4 +1,6 @@
 using FluentAssertions;
+using System.Net;
+using System.Net.Http.Json;
 using KanbanCore.Application.Features.Auth.Common;
 using KanbanCore.Application.Features.Auth.Login;
 using KanbanCore.Application.Features.Auth.Register;
@@ -37,6 +39,31 @@ namespace KanbanCore.IntegrationTests.Api
                 new LoginRequest(username, Password));
 
             login.Token.Should().NotBeNullOrWhiteSpace();
+        }
+
+        [Fact]
+        public async Task Register_ShouldHonorForwardedHttpsScheme_ForSameOriginDeployment()
+        {
+            await using var factory = new KanbanApiFactory(ConnectionString, environmentName: "Production");
+            using var client = factory.CreateClient(new()
+            {
+                AllowAutoRedirect = false,
+                BaseAddress = new Uri("http://localhost")
+            });
+            var unique = Guid.NewGuid().ToString("N");
+            using var request = new HttpRequestMessage(HttpMethod.Post, "/auth/register")
+            {
+                Content = JsonContent.Create(new RegisterRequest(
+                    $"proxy-{unique}@example.test",
+                    $"proxy-{unique}"[..16],
+                    Password))
+            };
+            request.Headers.Add("Origin", "https://localhost");
+            request.Headers.Add("X-Forwarded-Proto", "https");
+
+            using var response = await client.SendAsync(request);
+
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
         }
     }
 }
