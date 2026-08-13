@@ -630,6 +630,7 @@ namespace KanbanCore.IntegrationTests.Repository
             Guid projectId;
 
             await using (var kanbanDb = CreateKanbanDbContext())
+            await using (var appDb = CreateAppDbContext())
             {
                 var project = new Project("Transfer Project", "Description", ownerId);
                 project.AddMember(newOwnerId);
@@ -643,6 +644,8 @@ namespace KanbanCore.IntegrationTests.Repository
                 }
 
                 await kanbanDb.SaveChangesAsync();
+                appDb.Users.Add(CreateUser(newOwnerId));
+                await appDb.SaveChangesAsync();
                 projectId = project.Id;
             }
 
@@ -681,6 +684,7 @@ namespace KanbanCore.IntegrationTests.Repository
             Guid projectId;
 
             await using (var kanbanDb = CreateKanbanDbContext())
+            await using (var appDb = CreateAppDbContext())
             {
                 var project = new Project("Transfer Boundary Project", "Description", ownerId);
                 project.AddMember(newOwnerId);
@@ -694,6 +698,8 @@ namespace KanbanCore.IntegrationTests.Repository
                 }
 
                 await kanbanDb.SaveChangesAsync();
+                appDb.Users.Add(CreateUser(newOwnerId));
+                await appDb.SaveChangesAsync();
                 projectId = project.Id;
             }
 
@@ -731,11 +737,14 @@ namespace KanbanCore.IntegrationTests.Repository
             Guid projectId;
 
             await using (var kanbanDb = CreateKanbanDbContext())
+            await using (var appDb = CreateAppDbContext())
             {
                 var project = new Project("Admin Transfer Project", "Description", ownerId);
                 kanbanDb.Projects.Add(project);
 
                 await kanbanDb.SaveChangesAsync();
+                appDb.Users.Add(CreateUser(newOwnerId));
+                await appDb.SaveChangesAsync();
                 projectId = project.Id;
             }
 
@@ -772,6 +781,51 @@ namespace KanbanCore.IntegrationTests.Repository
 
                 persistedProject.OwnerUserId.Should().Be(newOwnerId);
                 persistedProject.Members.Should().ContainSingle(m => m.UserId == newOwnerId);
+            }
+        }
+
+        [Fact]
+        public async Task TransferOwnershipWithDemotedOwnerLimitAsync_ShouldRejectTargetDeactivatedBeforeTransactionalRecheck()
+        {
+            const string ownerId = "Transactional-Recheck-Owner";
+            const string newOwnerId = "Transactional-Recheck-Target";
+            Guid projectId;
+
+            await using (var kanbanDb = CreateKanbanDbContext())
+            await using (var appDb = CreateAppDbContext())
+            {
+                var project = new Project("Transactional Recheck Project", "Description", ownerId);
+                project.AddMember(newOwnerId);
+                var target = CreateUser(newOwnerId);
+                target.Deactivate();
+
+                kanbanDb.Projects.Add(project);
+                appDb.Users.Add(target);
+                await kanbanDb.SaveChangesAsync();
+                await appDb.SaveChangesAsync();
+                projectId = project.Id;
+            }
+
+            await using (var verifyDb = CreateKanbanDbContext())
+            await using (var verifyAppDb = CreateAppDbContext())
+            {
+                var project = await verifyDb.Projects
+                    .Include(p => p.Members)
+                    .SingleAsync(p => p.Id == projectId);
+                var repository = new ProjectMemberRepository(verifyDb, verifyAppDb);
+
+                var act = () => repository.TransferOwnershipWithDemotedOwnerLimitAsync(
+                    project,
+                    newOwnerId,
+                    transferAsAdmin: false,
+                    Constants.MaxProjects,
+                    CancellationToken.None);
+
+                await act.Should().ThrowAsync<InvalidOperationException>()
+                    .WithMessage("Target user is inactive.");
+                project.OwnerUserId.Should().Be(ownerId);
+                project.Members.Single(member => member.UserId == ownerId)
+                    .ProjectRole.Should().Be("Owner");
             }
         }
 

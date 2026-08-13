@@ -4,6 +4,7 @@ namespace KanbanCore.Application.Common.Abstractions
     {
         Task<T> ExecuteAsync<T>(
             Func<CancellationToken, Task<T>> operation,
+            Func<CancellationToken, Task<bool>> verifySucceeded,
             CancellationToken ct = default);
     }
 }

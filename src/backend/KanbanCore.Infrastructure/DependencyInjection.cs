@@ -22,12 +22,14 @@ namespace KanbanCore.Infrastructure
             services.AddDbContext<AppDbContext>(opt => opt.UseNpgsql(conn, x =>
             {
                 x.MigrationsHistoryTable("__EFMigrationHistory_Identity");
+                x.EnableRetryOnFailure();
             }));
 
             // Kanban DbContext
             services.AddDbContext<KanbanDbContext>(opt => opt.UseNpgsql(conn, x => 
             {
                 x.MigrationsHistoryTable("__EFMigrationHistory_Kanban");
+                x.EnableRetryOnFailure();
             }));
 
             services.AddIdentityCore<ApplicationUser>(options =>

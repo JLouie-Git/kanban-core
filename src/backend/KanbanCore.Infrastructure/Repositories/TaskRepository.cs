@@ -205,37 +205,43 @@ namespace KanbanCore.Infrastructure.Repositories
 
         public async Task AddAtOrderAsync(TaskItem task, CancellationToken ct)
         {
+            var requestedOrder = task.Order;
+
             try
             {
-                await using var transaction = _kanbanDbContext.Database.IsRelational()
-                    ? await _kanbanDbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct)
-                    : null;
-
-                var columnTasks = await _kanbanDbContext.TaskItems
-                    .Where(existingTask =>
-                        existingTask.BoardId == task.BoardId &&
-                        existingTask.ColumnId == task.ColumnId)
-                    .OrderBy(task => task.Order)
-                    .ThenBy(task => task.Id)
-                    .ToListAsync(ct);
-
-                var targetOrder = Math.Min(task.Order, columnTasks.Count + 1);
-
-                foreach (var existingTask in columnTasks
-                    .Where(existingTask => existingTask.Order >= targetOrder)
-                    .OrderByDescending(existingTask => existingTask.Order))
+                await ExecuteSerializableTransactionAsync(async isRetry =>
                 {
-                    existingTask.SetOrder(existingTask.Order + 1);
+                    if (isRetry)
+                        task.SetOrder(requestedOrder);
+
+                    var columnTasks = await _kanbanDbContext.TaskItems
+                        .Where(existingTask =>
+                            existingTask.BoardId == task.BoardId &&
+                            existingTask.ColumnId == task.ColumnId)
+                        .OrderBy(task => task.Order)
+                        .ThenBy(task => task.Id)
+                        .ToListAsync(ct);
+
+                    var targetOrder = Math.Min(task.Order, columnTasks.Count + 1);
+
+                    foreach (var existingTask in columnTasks
+                        .Where(existingTask => existingTask.Order >= targetOrder)
+                        .OrderByDescending(existingTask => existingTask.Order))
+                    {
+                        existingTask.SetOrder(existingTask.Order + 1);
+                        await SaveChangesAsync(ct);
+                    }
+
+                    task.SetOrder(targetOrder);
+
+                    await _kanbanDbContext.TaskItems.AddAsync(task, ct);
                     await SaveChangesAsync(ct);
-                }
-
-                task.SetOrder(targetOrder);
-
-                await _kanbanDbContext.TaskItems.AddAsync(task, ct);
-                await SaveChangesAsync(ct);
-
-                if (transaction is not null)
-                    await transaction.CommitAsync(ct);
+                },
+                verificationCt => TaskPersistenceMatchesAsync(
+                    task.Id,
+                    shouldExist: true,
+                    verificationCt),
+                ct);
             }
             catch (PostgresException ex) when (IsSerializationFailure(ex))
             {
@@ -253,21 +259,22 @@ namespace KanbanCore.Infrastructure.Repositories
         {
             try
             {
-                await using var transaction = _kanbanDbContext.Database.IsRelational()
-                    ? await _kanbanDbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct)
-                    : null;
+                await ExecuteSerializableTransactionAsync(async isRetry =>
+                {
+                    var taskForAttempt = isRetry
+                        ? await LoadTaskForRetryAsync(task.Id, ct)
+                        : task;
 
-                SetOriginalXmin(task, version);
+                    SetOriginalXmin(taskForAttempt, version);
 
-                if (task.ColumnId == targetColumnId)
-                    await ReorderWithinColumnAsync(task, order, ct);
-                else
-                    await MoveAcrossColumnsAsync(task, targetColumnId, order, ct);
+                    if (taskForAttempt.ColumnId == targetColumnId)
+                        await ReorderWithinColumnAsync(taskForAttempt, order, ct);
+                    else
+                        await MoveAcrossColumnsAsync(taskForAttempt, targetColumnId, order, ct);
 
-                await SaveChangesAsync(ct);
+                    await SaveChangesAsync(ct);
 
-                if (transaction is not null)
-                    await transaction.CommitAsync(ct);
+                }, verifySucceeded: null, ct);
             }
             catch (PostgresException ex) when (IsSerializationFailure(ex))
             {
@@ -283,44 +290,123 @@ namespace KanbanCore.Infrastructure.Repositories
         {
             try
             {
-                await using var transaction = _kanbanDbContext.Database.IsRelational()
-                    ? await _kanbanDbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct)
-                    : null;
-
-                SetOriginalXmin(task, version);
-
-                var boardId = task.BoardId;
-                var columnId = task.ColumnId;
-                var deletedOrder = task.Order;
-
-                _kanbanDbContext.TaskItems.Remove(task);
-                await SaveChangesAsync(ct);
-
-                var remainingTasks = await _kanbanDbContext.TaskItems
-                    .Where(existingTask =>
-                        existingTask.BoardId == boardId &&
-                        existingTask.ColumnId == columnId &&
-                        existingTask.Order > deletedOrder)
-                    .OrderBy(existingTask => existingTask.Order)
-                    .ThenBy(existingTask => existingTask.Id)
-                    .ToListAsync(ct);
-
-                foreach (var remainingTask in remainingTasks)
+                await ExecuteSerializableTransactionAsync(async isRetry =>
                 {
-                    remainingTask.SetOrder(remainingTask.Order - 1);
+                    var taskForAttempt = isRetry
+                        ? await LoadTaskForRetryAsync(task.Id, ct)
+                        : task;
+
+                    SetOriginalXmin(taskForAttempt, version);
+
+                    var boardId = taskForAttempt.BoardId;
+                    var columnId = taskForAttempt.ColumnId;
+                    var deletedOrder = taskForAttempt.Order;
+
+                    _kanbanDbContext.TaskItems.Remove(taskForAttempt);
                     await SaveChangesAsync(ct);
-                }
 
-                await SaveChangesAsync(ct);
+                    var remainingTasks = await _kanbanDbContext.TaskItems
+                        .Where(existingTask =>
+                            existingTask.BoardId == boardId &&
+                            existingTask.ColumnId == columnId &&
+                            existingTask.Order > deletedOrder)
+                        .OrderBy(existingTask => existingTask.Order)
+                        .ThenBy(existingTask => existingTask.Id)
+                        .ToListAsync(ct);
 
-                if (transaction is not null)
-                    await transaction.CommitAsync(ct);
+                    foreach (var remainingTask in remainingTasks)
+                    {
+                        remainingTask.SetOrder(remainingTask.Order - 1);
+                        await SaveChangesAsync(ct);
+                    }
+
+                    await SaveChangesAsync(ct);
+
+                },
+                verificationCt => TaskPersistenceMatchesAsync(
+                    task.Id,
+                    shouldExist: false,
+                    verificationCt),
+                ct);
             }
             catch (PostgresException ex) when (IsSerializationFailure(ex))
             {
                 DetachChangedTasks();
                 throw new ConcurrencyException("Task order was modified by another user.");
             }
+        }
+
+        private async Task ExecuteSerializableTransactionAsync(
+            Func<bool, Task> operation,
+            Func<CancellationToken, Task<bool>>? verifySucceeded,
+            CancellationToken ct)
+        {
+            if (!_kanbanDbContext.Database.IsRelational())
+            {
+                await operation(false);
+                return;
+            }
+
+            var strategy = _kanbanDbContext.Database.CreateExecutionStrategy();
+            var attempt = 0;
+
+            if (verifySucceeded is null)
+            {
+                await strategy.ExecuteAsync(async () =>
+                {
+                    var isRetry = attempt++ > 0;
+                    if (isRetry)
+                        _kanbanDbContext.ChangeTracker.Clear();
+
+                    await using var transaction = await _kanbanDbContext.Database
+                        .BeginTransactionAsync(IsolationLevel.Serializable, ct);
+                    await operation(isRetry);
+                    await transaction.CommitAsync(ct);
+                });
+                return;
+            }
+
+            await ExecutionStrategyExtensions.ExecuteInTransactionAsync<
+                (Func<bool, Task> Operation, Func<CancellationToken, Task<bool>> VerifySucceeded),
+                bool>(
+                strategy,
+                (operation, verifySucceeded),
+                async (state, _) =>
+                {
+                    var isRetry = attempt++ > 0;
+                    if (isRetry)
+                        _kanbanDbContext.ChangeTracker.Clear();
+
+                    await state.Operation(isRetry);
+                    return true;
+                },
+                async (state, verificationCt) =>
+                {
+                    _kanbanDbContext.ChangeTracker.Clear();
+                    return await state.VerifySucceeded(verificationCt);
+                },
+                (context, transactionCt) => context.Database.BeginTransactionAsync(
+                    IsolationLevel.Serializable,
+                    transactionCt),
+                ct);
+        }
+
+        private async Task<bool> TaskPersistenceMatchesAsync(
+            Guid taskId,
+            bool shouldExist,
+            CancellationToken ct)
+        {
+            var exists = await _kanbanDbContext.TaskItems
+                .AsNoTracking()
+                .AnyAsync(task => task.Id == taskId, ct);
+
+            return exists == shouldExist;
+        }
+
+        private async Task<TaskItem> LoadTaskForRetryAsync(Guid taskId, CancellationToken ct)
+        {
+            return await _kanbanDbContext.TaskItems
+                .SingleAsync(task => task.Id == taskId, ct);
         }
 
         public void SetOriginalXmin(TaskItem task, uint version)

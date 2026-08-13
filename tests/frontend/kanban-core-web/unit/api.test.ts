@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { refresh } from '@app/auth/authApi'
+import { isUnauthorizedForCurrentSession } from '@app/auth/authUnauthorized'
 import { ApiError, createApiClient } from '@app/lib/api'
+import { resolveApiBaseUrl } from '@app/lib/env'
 
 function jsonResponse(body: unknown, init: ResponseInit = {}) {
   return new Response(JSON.stringify(body), {
@@ -17,7 +19,22 @@ afterEach(() => {
 })
 
 describe('api client', () => {
-  it('uses the default local API base URL when no override is provided', async () => {
+  it('ignores unauthorized responses issued by a superseded session', () => {
+    expect(isUnauthorizedForCurrentSession('old-token', 'new-token')).toBe(false)
+    expect(isUnauthorizedForCurrentSession('current-token', 'current-token')).toBe(true)
+  })
+
+  it('uses a deployable same-origin API base URL when no override is provided', () => {
+    expect(resolveApiBaseUrl()).toBe('/api')
+    expect(resolveApiBaseUrl('   ')).toBe('/api')
+  })
+
+  it('normalizes an explicitly configured API base URL', () => {
+    expect(resolveApiBaseUrl(' https://api.example.com/api/ '))
+      .toBe('https://api.example.com/api')
+  })
+
+  it('uses the API base URL configured for tests', async () => {
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
       jsonResponse({ ok: true }),
     )
@@ -309,5 +326,58 @@ describe('auth API', () => {
       'https://localhost:7195/auth/refresh',
       expect.objectContaining({ credentials: 'include', method: 'POST' }),
     )
+  })
+
+  it('reports the token that issued an unauthorized request', async () => {
+    let resolveRequest!: (response: Response) => void
+    const fetcher = vi.fn<typeof fetch>().mockReturnValue(
+      new Promise<Response>((resolve) => {
+        resolveRequest = resolve
+      }),
+    )
+    const onUnauthorized = vi.fn()
+    let currentToken = 'old-access-token'
+    const client = createApiClient({
+      baseUrl: 'http://localhost:5000/api',
+      fetch: fetcher,
+      tokenProvider: () => currentToken,
+      onUnauthorized,
+    })
+
+    const oldRequest = client.get('/boards')
+    currentToken = 'new-access-token'
+    resolveRequest(new Response(null, {
+      status: 401,
+      statusText: 'Unauthorized',
+    }))
+
+    await expect(oldRequest).rejects.toMatchObject({ status: 401 })
+    expect(onUnauthorized).toHaveBeenCalledWith('/boards', 'old-access-token')
+  })
+
+  it('serializes refresh-token rotation across browser tabs', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse({
+      token: 'rotated-access-token',
+      expiresAt: '2099-01-01T00:00:00.000Z',
+    }))
+    const request = vi.fn(async (
+      _name: string,
+      callback: () => Promise<unknown>,
+    ) => callback())
+
+    vi.stubGlobal('fetch', fetcher)
+    vi.stubGlobal('navigator', {
+      ...navigator,
+      locks: { request },
+    })
+
+    await refresh()
+
+    expect(request).toHaveBeenCalledTimes(1)
+    expect(request).toHaveBeenCalledWith(
+      'kanban-core-refresh-token-rotation',
+      expect.any(Function),
+    )
+    expect(fetcher).toHaveBeenCalledTimes(1)
   })
 })

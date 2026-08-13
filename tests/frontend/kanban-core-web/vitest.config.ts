@@ -46,6 +46,9 @@ const reactJsxDevRuntime = fileURLToPath(
 
 export default {
   root: appRoot,
+  define: {
+    'import.meta.env.VITE_API_BASE_URL': JSON.stringify('https://localhost:7195/api'),
+  },
   resolve: {
     alias: {
       '@app': appSrc,

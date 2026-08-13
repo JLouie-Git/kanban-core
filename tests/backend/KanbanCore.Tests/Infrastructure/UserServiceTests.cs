@@ -418,9 +418,7 @@ namespace KanbanCore.Tests.Infrastructure
             var memberProject = new Project("Member Project", "Description", "owner-user");
             memberProject.AddMember("target-user");
 
-            var ownedProject = new Project("Owned Project", "Description", "target-user");
-
-            kanbanDb.Projects.AddRange(memberProject, ownedProject);
+            kanbanDb.Projects.Add(memberProject);
             await appDb.SaveChangesAsync();
             await kanbanDb.SaveChangesAsync();
 
@@ -429,11 +427,34 @@ namespace KanbanCore.Tests.Infrastructure
             await service.DeactivateUserAsync("target-user", CancellationToken.None);
 
             var revokedMembership = memberProject.Members.Single(m => m.UserId == "target-user");
-            var ownerMembership = ownedProject.Members.Single(m => m.UserId == "target-user");
 
             revokedMembership.IsActive.Should().BeFalse();
             revokedMembership.LeftAt.Should().NotBeNull();
-            ownerMembership.IsActive.Should().BeTrue();
+        }
+
+        [Fact]
+        public async Task DeactivateUserAsync_ShouldRejectActiveProjectOwnerInsideAuthoritativeWorkflow()
+        {
+            var appOptions = NewAppOptions();
+            var kanbanOptions = NewKanbanOptions();
+
+            await using var appDb = new AppDbContext(appOptions);
+            await using var kanbanDb = new KanbanDbContext(kanbanOptions);
+
+            var user = CreateUser("target-user", "target@test.com", "target", "Target User");
+            var ownedProject = new Project("Owned Project", "Description", "target-user");
+            appDb.Users.Add(user);
+            kanbanDb.Projects.Add(ownedProject);
+            await appDb.SaveChangesAsync();
+            await kanbanDb.SaveChangesAsync();
+
+            var service = new UserService(kanbanDb, appDb);
+
+            var act = () => service.DeactivateUserAsync("target-user", CancellationToken.None);
+
+            await act.Should().ThrowAsync<ConflictException>()
+                .WithMessage("*Owned Project*");
+            user.IsActive.Should().BeTrue();
         }
 
         [Fact]

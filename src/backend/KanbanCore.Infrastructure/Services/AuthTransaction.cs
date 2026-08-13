@@ -1,5 +1,6 @@
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
 
 namespace KanbanCore.Infrastructure.Services
 {
@@ -14,13 +15,27 @@ namespace KanbanCore.Infrastructure.Services
 
         public async Task<T> ExecuteAsync<T>(
             Func<CancellationToken, Task<T>> operation,
+            Func<CancellationToken, Task<bool>> verifySucceeded,
             CancellationToken ct = default)
         {
-            await using var transaction = await _db.Database.BeginTransactionAsync(ct);
-            var result = await operation(ct);
-            await transaction.CommitAsync(ct);
+            var strategy = _db.Database.CreateExecutionStrategy();
+            T? operationResult = default;
 
-            return result;
+            await strategy.ExecuteInTransactionAsync(
+                async transactionCt =>
+                {
+                    _db.ChangeTracker.Clear();
+                    operationResult = await operation(transactionCt);
+                    return true;
+                },
+                async verificationCt =>
+                {
+                    _db.ChangeTracker.Clear();
+                    return await verifySucceeded(verificationCt);
+                },
+                ct);
+
+            return operationResult!;
         }
     }
 }

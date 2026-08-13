@@ -7,6 +7,7 @@ using KanbanCore.Infrastructure.Identity;
 using KanbanCore.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using System.Data;
 
 namespace KanbanCore.Infrastructure.Services
 {
@@ -56,6 +57,12 @@ namespace KanbanCore.Infrastructure.Services
                 .AsNoTracking()
                 .FirstOrDefaultAsync(x => x.TokenHash == tokenHash, ct);
 
+            if (existing?.ReplacedByTokenHash is not null)
+            {
+                await RevokeReplacementChainAsync(existing, now, ct);
+                throw new UnauthorizedAccessException("Invalid refresh token.");
+            }
+
             if (existing is null || existing.RevokedAt is not null || existing.ExpiresAt <= now)
                 throw new UnauthorizedAccessException("Invalid refresh token.");
 
@@ -68,35 +75,122 @@ namespace KanbanCore.Infrastructure.Services
             var nextRawToken = CreateRawToken();
             var nextHash = HashToken(nextRawToken);
 
-            await using var transaction = await _db.Database.BeginTransactionAsync(ct);
-            var claimedRows = await _db.RefreshTokens
-                .Where(x =>
-                    x.TokenHash == tokenHash &&
-                    x.RevokedAt == null &&
-                    x.ExpiresAt > now)
-                .ExecuteUpdateAsync(setters => setters
-                    .SetProperty(x => x.RevokedAt, now)
-                    .SetProperty(x => x.ReplacedByTokenHash, nextHash), ct);
+            var strategy = _db.Database.CreateExecutionStrategy();
+            RotationAttempt? rotation = null;
+            await strategy.ExecuteInTransactionAsync(
+                async transactionCt =>
+                {
+                    _db.ChangeTracker.Clear();
+                    var claimedRows = await _db.RefreshTokens
+                        .Where(x =>
+                            x.TokenHash == tokenHash &&
+                            x.RevokedAt == null &&
+                            x.ExpiresAt > now)
+                        .ExecuteUpdateAsync(setters => setters
+                            .SetProperty(x => x.RevokedAt, now)
+                            .SetProperty(x => x.ReplacedByTokenHash, nextHash), transactionCt);
 
-            if (claimedRows != 1)
-                throw new UnauthorizedAccessException("Invalid refresh token.");
+                    if (claimedRows != 1)
+                    {
+                        rotation = new RotationAttempt(null, ClaimFailed: true);
+                        return true;
+                    }
 
-            _db.RefreshTokens.Add(new RefreshToken
+                    _db.RefreshTokens.Add(new RefreshToken
+                    {
+                        Id = Guid.NewGuid(),
+                        UserId = user.Id,
+                        TokenHash = nextHash,
+                        CreatedAt = now,
+                        ExpiresAt = now.Add(RefreshTokenLifetime)
+                    });
+
+                    var roles = await _userManager.GetRolesAsync(user);
+                    var auth = await _jwt.CreateTokenAsync(user.Id, user.Email!, user.UserName!, roles);
+
+                    await _db.SaveChangesAsync(transactionCt);
+                    rotation = new RotationAttempt(
+                        auth with { RefreshToken = nextRawToken },
+                        ClaimFailed: false);
+                    return true;
+                },
+                async verificationCt => await RotationWasCommittedAsync(
+                    tokenHash,
+                    nextHash,
+                    user.Id,
+                    verificationCt),
+                ct);
+
+            if (rotation?.Auth is not null)
+                return rotation.Auth;
+
+            if (rotation?.ClaimFailed == true)
             {
-                Id = Guid.NewGuid(),
-                UserId = user.Id,
-                TokenHash = nextHash,
-                CreatedAt = now,
-                ExpiresAt = now.Add(RefreshTokenLifetime)
+                _db.ChangeTracker.Clear();
+                var replayedToken = await _db.RefreshTokens
+                    .AsNoTracking()
+                    .SingleOrDefaultAsync(x => x.TokenHash == tokenHash, ct);
+
+                if (replayedToken?.ReplacedByTokenHash is not null)
+                    await RevokeReplacementChainAsync(replayedToken, DateTime.UtcNow, ct);
+            }
+
+            throw new UnauthorizedAccessException("Invalid refresh token.");
+        }
+
+        private Task<bool> RotationWasCommittedAsync(
+            string tokenHash,
+            string replacementHash,
+            string userId,
+            CancellationToken ct)
+            => _db.RefreshTokens
+                .AsNoTracking()
+                .AnyAsync(token =>
+                    token.TokenHash == tokenHash &&
+                    token.ReplacedByTokenHash == replacementHash &&
+                    _db.RefreshTokens.Any(replacement =>
+                        replacement.TokenHash == replacementHash &&
+                        replacement.UserId == userId),
+                    ct);
+
+        private sealed record RotationAttempt(AuthResponse? Auth, bool ClaimFailed);
+
+        private async Task RevokeReplacementChainAsync(
+            RefreshToken replayedToken,
+            DateTime revokedAt,
+            CancellationToken ct)
+        {
+            var strategy = _db.Database.CreateExecutionStrategy();
+            await strategy.ExecuteAsync(async () =>
+            {
+                _db.ChangeTracker.Clear();
+                await using var transaction = await _db.Database.BeginTransactionAsync(
+                    IsolationLevel.Serializable,
+                    ct);
+
+                var nextHash = replayedToken.ReplacedByTokenHash;
+                var visitedHashes = new HashSet<string>(StringComparer.Ordinal);
+
+                while (nextHash is not null && visitedHashes.Add(nextHash))
+                {
+                    var replacement = await _db.RefreshTokens
+                        .SingleOrDefaultAsync(token =>
+                            token.TokenHash == nextHash &&
+                            token.UserId == replayedToken.UserId,
+                            ct);
+
+                    if (replacement is null)
+                        break;
+
+                    if (replacement.RevokedAt is null)
+                        replacement.RevokedAt = revokedAt;
+
+                    nextHash = replacement.ReplacedByTokenHash;
+                }
+
+                await _db.SaveChangesAsync(ct);
+                await transaction.CommitAsync(ct);
             });
-
-            var roles = await _userManager.GetRolesAsync(user);
-            var auth = await _jwt.CreateTokenAsync(user.Id, user.Email!, user.UserName!, roles);
-
-            await _db.SaveChangesAsync(ct);
-            await transaction.CommitAsync(ct);
-
-            return auth with { RefreshToken = nextRawToken };
         }
 
         public async Task RevokeAsync(string refreshToken, CancellationToken ct = default)
