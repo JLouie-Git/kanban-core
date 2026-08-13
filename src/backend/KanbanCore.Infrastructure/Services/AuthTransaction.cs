@@ -24,10 +24,15 @@ namespace KanbanCore.Infrastructure.Services
             await strategy.ExecuteInTransactionAsync(
                 async transactionCt =>
                 {
+                    _db.ChangeTracker.Clear();
                     operationResult = await operation(transactionCt);
                     return true;
                 },
-                verifySucceeded,
+                async verificationCt =>
+                {
+                    _db.ChangeTracker.Clear();
+                    return await verifySucceeded(verificationCt);
+                },
                 ct);
 
             return operationResult!;
