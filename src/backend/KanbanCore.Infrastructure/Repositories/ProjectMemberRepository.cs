@@ -389,12 +389,18 @@ namespace KanbanCore.Infrastructure.Repositories
             int maxProjects,
             CancellationToken ct)
         {
+            var requestedVersion = _kanbanDbContext.Entry(project)
+                .Property(currentProject => currentProject.Version)
+                .OriginalValue;
             var strategy = _kanbanDbContext.Database.CreateExecutionStrategy();
             var attempt = 0;
 
             await strategy.ExecuteAsync(async () =>
             {
                 var projectForAttempt = await GetProjectForAttemptAsync(project, attempt++ > 0, ct);
+                _kanbanDbContext.Entry(projectForAttempt)
+                    .Property(currentProject => currentProject.Version)
+                    .OriginalValue = requestedVersion;
                 var projectSnapshot = ProjectMutationSnapshot.Capture(projectForAttempt);
 
                 var activeNonOwnerUserIds = projectForAttempt.Members
