@@ -13030,7 +13030,7 @@ describe('KanbanCore routing', () => {
       .toBe('P')
   })
 
-  it('/profile shows change-password success feedback and keeps the session after update', async () => {
+  it('/profile signs out immediately after a successful password change', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
         jsonResponse({
@@ -13039,6 +13039,7 @@ describe('KanbanCore routing', () => {
         }),
       )
       .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
     vi.stubGlobal('fetch', fetcher)
 
@@ -13058,9 +13059,10 @@ describe('KanbanCore routing', () => {
     })
     fireEvent.click(within(passwordDialog).getByRole('button', { name: /update password/i }))
 
-    expect(await screen.findByRole('status')).toHaveTextContent(/password updated/i)
-    expect(loadAuthSession()?.token).toBe('refreshed-token')
-    expect(within(passwordDialog).getByLabelText(/^current password$/i)).toHaveValue('')
+    expect(
+      await screen.findByRole('heading', { name: /sign in to kanbancore/i }),
+    ).toBeInTheDocument()
+    expect(loadAuthSession()).toBeNull()
     expect(fetcher).toHaveBeenCalledWith(
       'https://localhost:7195/me/change-password',
       expect.objectContaining({
@@ -13068,6 +13070,13 @@ describe('KanbanCore routing', () => {
           currentPassword: 'CurrentPassword123!',
           newPassword: 'NewPassword123!',
         }),
+        method: 'POST',
+      }),
+    )
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/auth/logout',
+      expect.objectContaining({
+        credentials: 'include',
         method: 'POST',
       }),
     )
