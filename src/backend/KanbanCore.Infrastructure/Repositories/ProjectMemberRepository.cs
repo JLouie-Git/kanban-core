@@ -314,60 +314,76 @@ namespace KanbanCore.Infrastructure.Repositories
             var strategy = _kanbanDbContext.Database.CreateExecutionStrategy();
             var attempt = 0;
 
-            await strategy.ExecuteAsync(async () =>
+            if (_kanbanDbContext.Database.IsRelational())
             {
-                var projectForAttempt = await GetProjectForAttemptAsync(project, attempt++ > 0, ct);
-                var projectSnapshot = ProjectMutationSnapshot.Capture(projectForAttempt);
-                var previousOwnerId = projectForAttempt.OwnerUserId;
-                await EnsureMembershipLimitGuardExistsAsync(previousOwnerId, ct);
+                _appDbContext.Database.SetDbConnection(
+                    _kanbanDbContext.Database.GetDbConnection());
+            }
 
-                if (_kanbanDbContext.Database.IsRelational())
+            await ExecutionStrategyExtensions.ExecuteInTransactionAsync<
+                (Project Project, string NewOwnerId),
+                bool>(
+                strategy,
+                (project, newOwnerId),
+                async (state, transactionCt) =>
                 {
-                    _appDbContext.Database.SetDbConnection(
-                        _kanbanDbContext.Database.GetDbConnection());
-                }
+                    var projectForAttempt = await GetProjectForAttemptAsync(
+                        state.Project,
+                        attempt++ > 0,
+                        transactionCt);
+                    var projectSnapshot = ProjectMutationSnapshot.Capture(projectForAttempt);
+                    var previousOwnerId = projectForAttempt.OwnerUserId;
+                    await EnsureMembershipLimitGuardExistsAsync(previousOwnerId, transactionCt);
 
-                await using var transaction = await _kanbanDbContext.Database.BeginTransactionAsync(
-                    IsolationLevel.Serializable,
-                    ct);
-
-                if (_appDbContext.Database.IsRelational())
-                {
-                    await _appDbContext.Database.UseTransactionAsync(
-                        transaction.GetDbTransaction(),
-                        ct);
-                }
-
-                try
-                {
-                    await ThrowIfTargetUserIsInactiveAsync(newOwnerId, ct);
-                    await LockExistingMembershipLimitGuardForUserAsync(previousOwnerId, ct);
-
-                    var currentProjects = await GetJoinedProjectCountsAsync(previousOwnerId, ct);
-                    var projectedProjectsAfterDemotion = currentProjects + (projectForAttempt.IsActive ? 1 : 0);
-                    var deactivateDemotedOwners = projectedProjectsAfterDemotion > maxProjects;
-
-                    if (transferAsAdmin)
-                        projectForAttempt.TransferOwnershipAsAdmin(newOwnerId, deactivateDemotedOwners);
-                    else
-                        projectForAttempt.TransferOwnership(newOwnerId, deactivateDemotedOwners);
-
-                    await SaveChangesAsync(ct);
-                    await transaction.CommitAsync(ct);
-                }
-                catch
-                {
-                    RestoreProjectMutationSnapshot(projectSnapshot);
-                    throw;
-                }
-                finally
-                {
                     if (_appDbContext.Database.IsRelational())
                     {
-                        await _appDbContext.Database.UseTransactionAsync(null, ct);
+                        await _appDbContext.Database.UseTransactionAsync(
+                            _kanbanDbContext.Database.CurrentTransaction!.GetDbTransaction(),
+                            transactionCt);
                     }
-                }
-            });
+
+                    try
+                    {
+                        await ThrowIfTargetUserIsInactiveAsync(state.NewOwnerId, transactionCt);
+                        await LockExistingMembershipLimitGuardForUserAsync(previousOwnerId, transactionCt);
+
+                        var currentProjects = await GetJoinedProjectCountsAsync(previousOwnerId, transactionCt);
+                        var projectedProjectsAfterDemotion = currentProjects + (projectForAttempt.IsActive ? 1 : 0);
+                        var deactivateDemotedOwners = projectedProjectsAfterDemotion > maxProjects;
+
+                        if (transferAsAdmin)
+                            projectForAttempt.TransferOwnershipAsAdmin(state.NewOwnerId, deactivateDemotedOwners);
+                        else
+                            projectForAttempt.TransferOwnership(state.NewOwnerId, deactivateDemotedOwners);
+
+                        await SaveChangesAsync(transactionCt);
+                        return true;
+                    }
+                    catch
+                    {
+                        RestoreProjectMutationSnapshot(projectSnapshot);
+                        throw;
+                    }
+                    finally
+                    {
+                        if (_appDbContext.Database.IsRelational())
+                            await _appDbContext.Database.UseTransactionAsync(null, transactionCt);
+                    }
+                },
+                async (state, verificationCt) =>
+                {
+                    _kanbanDbContext.ChangeTracker.Clear();
+                    return await _kanbanDbContext.Projects
+                        .AsNoTracking()
+                        .AnyAsync(currentProject =>
+                            currentProject.Id == state.Project.Id &&
+                            currentProject.OwnerUserId == state.NewOwnerId,
+                            verificationCt);
+                },
+                (context, transactionCt) => context.Database.BeginTransactionAsync(
+                    IsolationLevel.Serializable,
+                    transactionCt),
+                ct);
         }
 
         private async Task ThrowIfTargetUserIsInactiveAsync(
