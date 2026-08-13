@@ -312,11 +312,13 @@ namespace KanbanCore.Infrastructure.Repositories
             CancellationToken ct)
         {
             var strategy = _kanbanDbContext.Database.CreateExecutionStrategy();
+            var attempt = 0;
 
             await strategy.ExecuteAsync(async () =>
             {
-                var projectSnapshot = ProjectMutationSnapshot.Capture(project);
-                var previousOwnerId = project.OwnerUserId;
+                var projectForAttempt = await GetProjectForAttemptAsync(project, attempt++ > 0, ct);
+                var projectSnapshot = ProjectMutationSnapshot.Capture(projectForAttempt);
+                var previousOwnerId = projectForAttempt.OwnerUserId;
                 await EnsureMembershipLimitGuardExistsAsync(previousOwnerId, ct);
 
                 if (_kanbanDbContext.Database.IsRelational())
@@ -342,13 +344,13 @@ namespace KanbanCore.Infrastructure.Repositories
                     await LockExistingMembershipLimitGuardForUserAsync(previousOwnerId, ct);
 
                     var currentProjects = await GetJoinedProjectCountsAsync(previousOwnerId, ct);
-                    var projectedProjectsAfterDemotion = currentProjects + (project.IsActive ? 1 : 0);
+                    var projectedProjectsAfterDemotion = currentProjects + (projectForAttempt.IsActive ? 1 : 0);
                     var deactivateDemotedOwners = projectedProjectsAfterDemotion > maxProjects;
 
                     if (transferAsAdmin)
-                        project.TransferOwnershipAsAdmin(newOwnerId, deactivateDemotedOwners);
+                        projectForAttempt.TransferOwnershipAsAdmin(newOwnerId, deactivateDemotedOwners);
                     else
-                        project.TransferOwnership(newOwnerId, deactivateDemotedOwners);
+                        projectForAttempt.TransferOwnership(newOwnerId, deactivateDemotedOwners);
 
                     await SaveChangesAsync(ct);
                     await transaction.CommitAsync(ct);
@@ -388,13 +390,15 @@ namespace KanbanCore.Infrastructure.Repositories
             CancellationToken ct)
         {
             var strategy = _kanbanDbContext.Database.CreateExecutionStrategy();
+            var attempt = 0;
 
             await strategy.ExecuteAsync(async () =>
             {
-                var projectSnapshot = ProjectMutationSnapshot.Capture(project);
+                var projectForAttempt = await GetProjectForAttemptAsync(project, attempt++ > 0, ct);
+                var projectSnapshot = ProjectMutationSnapshot.Capture(projectForAttempt);
 
-                var activeNonOwnerUserIds = project.Members
-                    .Where(m => m.IsActive && m.UserId != project.OwnerUserId)
+                var activeNonOwnerUserIds = projectForAttempt.Members
+                    .Where(m => m.IsActive && m.UserId != projectForAttempt.OwnerUserId)
                     .Select(m => m.UserId)
                     .Distinct()
                     .OrderBy(userId => userId)
@@ -412,12 +416,12 @@ namespace KanbanCore.Infrastructure.Repositories
                 {
                     var currentProjects = await GetJoinedProjectCountsAsync(userId, ct);
                     if (currentProjects >= maxProjects)
-                        project.RemoveMember(userId);
+                        projectForAttempt.RemoveMember(userId);
                 }
 
                 try
                 {
-                    project.Activate();
+                    projectForAttempt.Activate();
                     await SaveChangesAsync(ct);
                     await transaction.CommitAsync(ct);
                 }
@@ -437,31 +441,48 @@ namespace KanbanCore.Infrastructure.Repositories
             CancellationToken ct)
         {
             var strategy = _kanbanDbContext.Database.CreateExecutionStrategy();
+            var attempt = 0;
 
             return await strategy.ExecuteAsync(async () =>
             {
+                var projectForAttempt = await GetProjectForAttemptAsync(project, attempt++ > 0, ct);
                 await EnsureMembershipLimitGuardExistsAsync(userId, ct);
 
                 await using var transaction = await _kanbanDbContext.Database.BeginTransactionAsync(ct);
 
                 await LockExistingMembershipLimitGuardForUserAsync(userId, ct);
-                await ThrowIfProjectMembershipIsAlreadyActiveAsync(project.Id, userId, ct);
+                await ThrowIfProjectMembershipIsAlreadyActiveAsync(projectForAttempt.Id, userId, ct);
 
                 var currentProjects = await GetJoinedProjectCountsAsync(userId, ct);
                 if (currentProjects >= maxProjects)
                     return false;
 
                 try {
-                    ApplyMembershipChange(project, userId, change);
+                    ApplyMembershipChange(projectForAttempt, userId, change);
                     await SaveChangesAsync(ct);
                     await transaction.CommitAsync(ct);
                 } catch {
-                    RollBackPendingMembershipChange(project, userId, change);
+                    RollBackPendingMembershipChange(projectForAttempt, userId, change);
                     throw;
                 }
 
                 return true;
             });
+        }
+
+        private async Task<Project> GetProjectForAttemptAsync(
+            Project project,
+            bool isRetry,
+            CancellationToken ct)
+        {
+            if (!isRetry)
+                return project;
+
+            _kanbanDbContext.ChangeTracker.Clear();
+
+            return await _kanbanDbContext.Projects
+                .Include(currentProject => currentProject.Members)
+                .SingleAsync(currentProject => currentProject.Id == project.Id, ct);
         }
 
         private async Task ThrowIfProjectMembershipIsAlreadyActiveAsync(
