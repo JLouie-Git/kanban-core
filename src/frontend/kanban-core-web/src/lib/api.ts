@@ -12,7 +12,7 @@ export type ApiClientOptions = {
   baseUrl?: string
   fetch?: typeof fetch
   tokenProvider?: TokenProvider
-  onUnauthorized?: (path: string) => void
+  onUnauthorized?: (path: string, issuedToken: string | null) => void
 }
 
 type ApiErrorDetails = {
@@ -136,7 +136,7 @@ export function createApiClient(options: ApiClientOptions = {}) {
 
     if (!response.ok) {
       if (response.status === 401) {
-        options.onUnauthorized?.(path)
+        options.onUnauthorized?.(path, token ?? null)
       }
 
       throw new ApiError({

@@ -26,7 +26,10 @@ import {
   type AuthUser,
   type AuthSession,
 } from './authStorage'
-import { subscribeToUnauthorized } from './authUnauthorized'
+import {
+  isUnauthorizedForCurrentSession,
+  subscribeToUnauthorized,
+} from './authUnauthorized'
 import {
   ACCESS_TOKEN_REFRESH_MAX_RETRY_MS,
   ACCESS_TOKEN_REFRESH_RETRY_MS,
@@ -157,7 +160,11 @@ export function AuthProvider({ children }: AuthProviderProps) {
     }
   }, [clearSession])
 
-  useEffect(() => subscribeToUnauthorized(clearSession), [clearSession])
+  useEffect(() => subscribeToUnauthorized((issuedToken) => {
+    if (isUnauthorizedForCurrentSession(issuedToken, sessionRef.current?.token)) {
+      clearSession()
+    }
+  }), [clearSession])
 
   useEffect(() => {
     let isCurrent = true

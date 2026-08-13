@@ -42,9 +42,9 @@ export type ChangePasswordRequest = {
 const authApiClient = createApiClient({
   baseUrl: env.apiRootUrl,
   tokenProvider: () => loadAuthSession()?.token,
-  onUnauthorized: (path) => {
+  onUnauthorized: (path, issuedToken) => {
     if (path !== '/auth/login' && path !== '/auth/register') {
-      handleUnauthorized()
+      handleUnauthorized(path, issuedToken)
     }
   },
 })
