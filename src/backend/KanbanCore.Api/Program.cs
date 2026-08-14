@@ -83,7 +83,7 @@ public partial class Program
             {
                 if (!IPAddress.TryParse(configuredProxy, out var proxyAddress))
                     throw new InvalidOperationException(
-                        $"ForwardedHeaders:KnownProxies contains an invalid IP address: '{configuredProxy}'.");
+                        "ForwardedHeaders:KnownProxies contains an invalid IP address.");
 
                 options.KnownProxies.Add(proxyAddress);
             }
@@ -94,7 +94,7 @@ public partial class Program
             {
                 if (!System.Net.IPNetwork.TryParse(configuredNetwork, out var network))
                     throw new InvalidOperationException(
-                        $"ForwardedHeaders:KnownNetworks contains an invalid CIDR network: '{configuredNetwork}'.");
+                        "ForwardedHeaders:KnownNetworks contains an invalid CIDR network.");
 
                 options.KnownIPNetworks.Add(network);
             }
