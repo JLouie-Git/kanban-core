@@ -90,6 +90,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
   const [sessionGeneration, setSessionGeneration] = useState(0)
   const sessionRef = useRef<AuthSession | null>(session)
   const authGeneration = useRef(sessionGeneration)
+  const pendingLogout = useRef<Promise<void> | null>(null)
 
   const advanceAuthGeneration = useCallback(() => {
     const nextGeneration = authGeneration.current + 1
@@ -154,8 +155,25 @@ export function AuthProvider({ children }: AuthProviderProps) {
 
   const logout = useCallback(async () => {
     clearSession()
-    await logoutRequest()
+    const previousLogout = pendingLogout.current
+    const cleanup = (async () => {
+      await previousLogout?.catch(() => undefined)
+      await logoutRequest()
+    })()
+    pendingLogout.current = cleanup
+
+    try {
+      await cleanup
+    } finally {
+      if (pendingLogout.current === cleanup) {
+        pendingLogout.current = null
+      }
+    }
   }, [clearSession])
+
+  const waitForPendingLogout = useCallback(async () => {
+    await pendingLogout.current?.catch(() => undefined)
+  }, [])
 
   useEffect(() => subscribeToUnauthorized((issuedToken) => {
     if (isUnauthorizedForCurrentSession(issuedToken, sessionRef.current?.token)) {
@@ -279,6 +297,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
 
   const login = useCallback(async (credentials: LoginCredentials) => {
     try {
+      await waitForPendingLogout()
       const authResponse = await loginRequest(credentials)
       const tokenSession = persistAuthenticatedSession(createTokenSession(authResponse))
       const nextSessionGeneration = advanceAuthGeneration()
@@ -303,10 +322,12 @@ export function AuthProvider({ children }: AuthProviderProps) {
     applyProfileToAuthenticatedSession,
     clearFormAuthFailure,
     setSession,
+    waitForPendingLogout,
   ])
 
   const register = useCallback(async (credentials: RegisterCredentials) => {
     try {
+      await waitForPendingLogout()
       const authResponse = await registerRequest(credentials)
       const tokenSession = persistAuthenticatedSession(createTokenSession(authResponse))
       const nextSessionGeneration = advanceAuthGeneration()
@@ -331,6 +352,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     applyProfileToAuthenticatedSession,
     clearFormAuthFailure,
     setSession,
+    waitForPendingLogout,
   ])
 
   const value = useMemo<AuthContextValue>(

@@ -13747,6 +13747,51 @@ describe('KanbanCore routing', () => {
     )
   })
 
+  it('waits for pending logout cleanup before starting a new login', async () => {
+    let resolveLogout!: (response: Response) => void
+    const logoutPromise = new Promise<Response>((resolve) => {
+      resolveLogout = resolve
+    })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockReturnValueOnce(logoutPromise)
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'new-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/profile')
+
+    fireEvent.click(await screen.findByRole('button', { name: /sign out/i }))
+    await screen.findByRole('heading', { name: /sign in to kanbancore/i })
+
+    fireEvent.change(screen.getByLabelText(/email or username/i), {
+      target: { value: 'kanban-user' },
+    })
+    fireEvent.change(screen.getByLabelText(/^password$/i), {
+      target: { value: 'Password123!' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /^sign in$/i }))
+
+    expect(fetcher).toHaveBeenCalledTimes(3)
+
+    resolveLogout(new Response(null, { status: 204 }))
+
+    expect(await screen.findByRole('heading', { name: /^profile$/i }))
+      .toBeInTheDocument()
+    expect(loadAuthSession()?.token).toBe('new-token')
+  })
+
   it('ignores late login profile responses after logout', async () => {
     let resolveProfile!: (response: Response) => void
     const profilePromise = new Promise<Response>((resolve) => {
