@@ -13829,6 +13829,60 @@ describe('KanbanCore routing', () => {
     expect(loadAuthSession()?.token).toBe('new-token')
   })
 
+  it('rejects and cleans up a login superseded by a password change in another tab', async () => {
+    let resolveLogin!: (response: Response) => void
+    const loginPromise = new Promise<Response>((resolve) => {
+      resolveLogin = resolve
+    })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { error: 'Invalid refresh token.' },
+          { status: 401, statusText: 'Unauthorized' },
+        ),
+      )
+      .mockReturnValueOnce(loginPromise)
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    vi.stubGlobal('fetch', fetcher)
+    vi.stubGlobal('BroadcastChannel', undefined)
+
+    renderRoute('/login')
+
+    fireEvent.change(screen.getByLabelText(/email or username/i), {
+      target: { value: 'kanban-user' },
+    })
+    fireEvent.change(screen.getByLabelText(/^password$/i), {
+      target: { value: 'Password123!' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /^sign in$/i }))
+
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2))
+
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', {
+        key: 'kanban-core-password-change-sign-out',
+        newValue: 'another-tab-password-change',
+      }))
+    })
+
+    await act(async () => {
+      resolveLogin(jsonResponse({
+        token: 'superseded-token',
+        expiresAt: '2099-01-01T00:00:00.000Z',
+      }))
+      await loginPromise
+    })
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /sign-in was canceled because your session changed/i,
+    )
+    expect(loadAuthSession()).toBeNull()
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/auth/logout',
+      expect.objectContaining({ credentials: 'include', method: 'POST' }),
+    )
+  })
+
   it('ignores late login profile responses after logout', async () => {
     let resolveProfile!: (response: Response) => void
     const profilePromise = new Promise<Response>((resolve) => {

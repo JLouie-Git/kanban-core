@@ -43,6 +43,8 @@ type AuthProviderProps = {
   children: ReactNode
 }
 
+class SupersededAuthenticationError extends Error {}
+
 function toReadableAuthError(error: unknown, fallback: string) {
   if (error instanceof ApiError) {
     return fallback
@@ -160,8 +162,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     applyProfileToAuthenticatedSession(sessionGeneration, profile),
   [applyProfileToAuthenticatedSession])
 
-  const logout = useCallback(async () => {
-    clearSession()
+  const cleanupRefreshCookie = useCallback(async () => {
     const previousLogout = pendingLogout.current
     const cleanup = (async () => {
       await previousLogout?.catch(() => undefined)
@@ -176,7 +177,12 @@ export function AuthProvider({ children }: AuthProviderProps) {
         pendingLogout.current = null
       }
     }
-  }, [clearSession])
+  }, [])
+
+  const logout = useCallback(async () => {
+    clearSession()
+    await cleanupRefreshCookie()
+  }, [cleanupRefreshCookie, clearSession])
 
   const waitForPendingLogout = useCallback(async () => {
     await pendingLogout.current?.catch(() => undefined)
@@ -308,9 +314,20 @@ export function AuthProvider({ children }: AuthProviderProps) {
   }, [clearSession, session, setSession, status])
 
   const login = useCallback(async (credentials: LoginCredentials) => {
+    let requestGeneration: number | null = null
+
     try {
       await waitForPendingLogout()
+      requestGeneration = authGeneration.current
       const authResponse = await loginRequest(credentials)
+
+      if (authGeneration.current !== requestGeneration) {
+        await cleanupRefreshCookie().catch(() => undefined)
+        throw new SupersededAuthenticationError(
+          'Sign-in was canceled because your session changed. Please try again.',
+        )
+      }
+
       const tokenSession = persistAuthenticatedSession(createTokenSession(authResponse))
       const nextSessionGeneration = advanceAuthGeneration()
       setSession(tokenSession)
@@ -323,7 +340,14 @@ export function AuthProvider({ children }: AuthProviderProps) {
         setIsProfileLoading(false)
       }
     } catch (error) {
-      clearFormAuthFailure()
+      if (requestGeneration === null || authGeneration.current === requestGeneration) {
+        clearFormAuthFailure()
+      }
+
+      if (error instanceof SupersededAuthenticationError) {
+        throw error
+      }
+
       throw new Error(
         toReadableAuthError(error, 'Unable to sign in with those credentials.'),
         { cause: error },
@@ -333,14 +357,26 @@ export function AuthProvider({ children }: AuthProviderProps) {
     advanceAuthGeneration,
     applyProfileToAuthenticatedSession,
     clearFormAuthFailure,
+    cleanupRefreshCookie,
     setSession,
     waitForPendingLogout,
   ])
 
   const register = useCallback(async (credentials: RegisterCredentials) => {
+    let requestGeneration: number | null = null
+
     try {
       await waitForPendingLogout()
+      requestGeneration = authGeneration.current
       const authResponse = await registerRequest(credentials)
+
+      if (authGeneration.current !== requestGeneration) {
+        await cleanupRefreshCookie().catch(() => undefined)
+        throw new SupersededAuthenticationError(
+          'Registration was canceled because your session changed. Please try again.',
+        )
+      }
+
       const tokenSession = persistAuthenticatedSession(createTokenSession(authResponse))
       const nextSessionGeneration = advanceAuthGeneration()
       setSession(tokenSession)
@@ -353,7 +389,14 @@ export function AuthProvider({ children }: AuthProviderProps) {
         setIsProfileLoading(false)
       }
     } catch (error) {
-      clearFormAuthFailure()
+      if (requestGeneration === null || authGeneration.current === requestGeneration) {
+        clearFormAuthFailure()
+      }
+
+      if (error instanceof SupersededAuthenticationError) {
+        throw error
+      }
+
       throw new Error(
         toReadableAuthError(error, 'Unable to create that account.'),
         { cause: error },
@@ -363,6 +406,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     advanceAuthGeneration,
     applyProfileToAuthenticatedSession,
     clearFormAuthFailure,
+    cleanupRefreshCookie,
     setSession,
     waitForPendingLogout,
   ])
