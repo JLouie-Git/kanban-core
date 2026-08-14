@@ -27,6 +27,7 @@ import {
   type AuthUser,
   type AuthSession,
 } from './authStorage'
+import { subscribeToPasswordChangeSignOut } from './authSessionEvents'
 import {
   isUnauthorizedForCurrentSession,
   subscribeToUnauthorized,
@@ -186,6 +187,11 @@ export function AuthProvider({ children }: AuthProviderProps) {
       clearSession()
     }
   }), [clearSession])
+
+  useEffect(
+    () => subscribeToPasswordChangeSignOut(clearLocalSession),
+    [clearLocalSession],
+  )
 
   useEffect(() => {
     let isCurrent = true

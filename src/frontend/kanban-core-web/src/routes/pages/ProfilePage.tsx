@@ -8,6 +8,7 @@ import {
   type ProfileResponse,
   type UpdateProfileRequest,
 } from '../../auth/authApi'
+import { broadcastPasswordChangeSignOut } from '../../auth/authSessionEvents'
 import { useAuth } from '../../auth/useAuth'
 import { ErrorState, LoadingState } from '../../components/StateComponents'
 
@@ -462,6 +463,7 @@ export function ProfilePage() {
         currentPassword: passwordForm.currentPassword,
         newPassword: passwordForm.newPassword,
       })
+      broadcastPasswordChangeSignOut()
       clearLocalSession()
       navigate('/login', { replace: true })
     } catch (error) {

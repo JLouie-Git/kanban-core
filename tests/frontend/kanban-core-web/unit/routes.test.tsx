@@ -602,12 +602,14 @@ describe('KanbanCore routing', () => {
 
   beforeEach(() => {
     clearAuthSession()
+    window.localStorage.removeItem('kanban-core-password-change-sign-out')
     vi.unstubAllGlobals()
     mockUnauthenticatedRefresh()
   })
 
   afterEach(() => {
     clearAuthSession()
+    window.localStorage.removeItem('kanban-core-password-change-sign-out')
     vi.useRealTimers()
     vi.unstubAllGlobals()
   })
@@ -13041,6 +13043,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
     vi.stubGlobal('fetch', fetcher)
+    vi.stubGlobal('BroadcastChannel', undefined)
 
     renderRoute('/profile')
 
@@ -13062,6 +13065,9 @@ describe('KanbanCore routing', () => {
       await screen.findByRole('heading', { name: /sign in to kanbancore/i }),
     ).toBeInTheDocument()
     expect(loadAuthSession()).toBeNull()
+    expect(
+      window.localStorage.getItem('kanban-core-password-change-sign-out'),
+    ).not.toBeNull()
     expect(fetcher).toHaveBeenCalledWith(
       'https://localhost:7195/me/change-password',
       expect.objectContaining({
@@ -13076,6 +13082,37 @@ describe('KanbanCore routing', () => {
       'https://localhost:7195/auth/logout',
       expect.anything(),
     )
+  })
+
+  it('/profile clears the local session after a password change in another tab', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+    vi.stubGlobal('fetch', fetcher)
+    vi.stubGlobal('BroadcastChannel', undefined)
+
+    renderRoute('/profile')
+
+    expect(await screen.findByRole('heading', { name: /profile/i }))
+      .toBeInTheDocument()
+
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', {
+        key: 'kanban-core-password-change-sign-out',
+        newValue: 'another-tab-password-change',
+      }))
+    })
+
+    expect(
+      await screen.findByRole('heading', { name: /sign in to kanbancore/i }),
+    ).toBeInTheDocument()
+    expect(loadAuthSession()).toBeNull()
+    expect(fetcher).toHaveBeenCalledTimes(2)
   })
 
   it('redirects to login when a protected API request returns 401', async () => {
