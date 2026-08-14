@@ -74,7 +74,8 @@ public partial class Program
         builder.Services.Configure<ForwardedHeadersOptions>(options =>
         {
             options.ForwardedHeaders = ForwardedHeaders.XForwardedFor |
-                ForwardedHeaders.XForwardedProto;
+                ForwardedHeaders.XForwardedProto |
+                ForwardedHeaders.XForwardedHost;
             options.ForwardLimit = 1;
 
             foreach (var configuredProxy in builder.Configuration

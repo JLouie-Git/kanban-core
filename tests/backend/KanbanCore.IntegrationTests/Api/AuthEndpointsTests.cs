@@ -45,13 +45,13 @@ namespace KanbanCore.IntegrationTests.Api
         }
 
         [Fact]
-        public async Task Register_ShouldHonorForwardedHttpsScheme_ForSameOriginDeployment()
+        public async Task Register_ShouldHonorForwardedSchemeAndHost_ForSameOriginDeployment()
         {
             await using var factory = new KanbanApiFactory(ConnectionString, environmentName: "Production");
             using var client = factory.CreateClient(new()
             {
                 AllowAutoRedirect = false,
-                BaseAddress = new Uri("http://localhost")
+                BaseAddress = new Uri("http://internal-api")
             });
             var unique = Guid.NewGuid().ToString("N");
             using var request = new HttpRequestMessage(HttpMethod.Post, "/auth/register")
@@ -61,8 +61,9 @@ namespace KanbanCore.IntegrationTests.Api
                     $"proxy-{unique}"[..16],
                     Password))
             };
-            request.Headers.Add("Origin", "https://localhost");
+            request.Headers.Add("Origin", "https://kanban.example.test");
             request.Headers.Add("X-Forwarded-Proto", "https");
+            request.Headers.Add("X-Forwarded-Host", "kanban.example.test");
 
             using var response = await client.SendAsync(request);
 
