@@ -462,7 +462,7 @@ export function ProfilePage() {
         currentPassword: passwordForm.currentPassword,
         newPassword: passwordForm.newPassword,
       })
-      await logout().catch(() => undefined)
+      void logout().catch(() => undefined)
       navigate('/login', { replace: true })
     } catch (error) {
       setPasswordSaveErrors(toReadablePasswordErrors(error))

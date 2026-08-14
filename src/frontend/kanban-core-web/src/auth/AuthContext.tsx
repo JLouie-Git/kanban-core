@@ -153,11 +153,8 @@ export function AuthProvider({ children }: AuthProviderProps) {
   [applyProfileToAuthenticatedSession])
 
   const logout = useCallback(async () => {
-    try {
-      await logoutRequest()
-    } finally {
-      clearSession()
-    }
+    clearSession()
+    await logoutRequest()
   }, [clearSession])
 
   useEffect(() => subscribeToUnauthorized((issuedToken) => {

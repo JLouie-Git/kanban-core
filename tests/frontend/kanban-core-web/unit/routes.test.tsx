@@ -13031,6 +13031,7 @@ describe('KanbanCore routing', () => {
   })
 
   it('/profile signs out immediately after a successful password change', async () => {
+    const stalledLogout = new Promise<Response>(() => undefined)
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
         jsonResponse({
@@ -13040,7 +13041,7 @@ describe('KanbanCore routing', () => {
       )
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
-      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockReturnValueOnce(stalledLogout)
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/profile')
