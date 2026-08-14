@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { refresh } from '@app/auth/authApi'
+import { login, logout, refresh } from '@app/auth/authApi'
 import { isUnauthorizedForCurrentSession } from '@app/auth/authUnauthorized'
 import { ApiError, createApiClient } from '@app/lib/api'
 import { resolveApiBaseUrl } from '@app/lib/env'
@@ -379,5 +379,45 @@ describe('auth API', () => {
       expect.any(Function),
     )
     expect(fetcher).toHaveBeenCalledTimes(1)
+  })
+
+  it('serializes logout before login across browser tabs', async () => {
+    let resolveLogout!: (response: Response) => void
+    const fetcher = vi.fn<typeof fetch>()
+      .mockReturnValueOnce(new Promise<Response>((resolve) => {
+        resolveLogout = resolve
+      }))
+      .mockResolvedValueOnce(jsonResponse({
+        token: 'new-access-token',
+        expiresAt: '2099-01-01T00:00:00.000Z',
+      }))
+    let lockTail = Promise.resolve<unknown>(undefined)
+    const request = vi.fn(<T>(
+      _name: string,
+      callback: () => Promise<T>,
+    ) => {
+      const result = lockTail.then(callback)
+      lockTail = result.catch(() => undefined)
+      return result
+    })
+
+    vi.stubGlobal('fetch', fetcher)
+    vi.stubGlobal('navigator', {
+      ...navigator,
+      locks: { request },
+    })
+
+    const pendingLogout = logout()
+    const pendingLogin = login({
+      identifier: 'kanban-user',
+      password: 'Password123!',
+    })
+
+    await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1))
+    resolveLogout(new Response(null, { status: 204 }))
+
+    await pendingLogout
+    await expect(pendingLogin).resolves.toMatchObject({ token: 'new-access-token' })
+    expect(fetcher).toHaveBeenCalledTimes(2)
   })
 })

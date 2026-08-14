@@ -50,7 +50,7 @@ const authApiClient = createApiClient({
 })
 
 let refreshInFlight: Promise<AuthResponse> | null = null
-const REFRESH_ROTATION_LOCK = 'kanban-core-refresh-token-rotation'
+const REFRESH_TOKEN_COOKIE_LOCK = 'kanban-core-refresh-token-rotation'
 
 function rotateRefreshToken() {
   return authApiClient.post<AuthResponse>('/auth/refresh', undefined, {
@@ -58,30 +58,32 @@ function rotateRefreshToken() {
   })
 }
 
-function rotateRefreshTokenAcrossTabs() {
+function coordinateRefreshCookieMutation<T>(operation: () => Promise<T>) {
   if (typeof navigator === 'undefined' || !navigator.locks) {
-    return rotateRefreshToken()
+    return operation()
   }
 
   return navigator.locks.request(
-    REFRESH_ROTATION_LOCK,
-    rotateRefreshToken,
+    REFRESH_TOKEN_COOKIE_LOCK,
+    operation,
   )
 }
 
 export async function login(credentials: LoginCredentials) {
-  return authApiClient.post<AuthResponse>('/auth/login', {
-    identifier: credentials.identifier,
-    password: credentials.password,
-  }, { credentials: 'include' })
+  return coordinateRefreshCookieMutation(() =>
+    authApiClient.post<AuthResponse>('/auth/login', {
+      identifier: credentials.identifier,
+      password: credentials.password,
+    }, { credentials: 'include' }))
 }
 
 export async function register(credentials: RegisterCredentials) {
-  return authApiClient.post<AuthResponse>('/auth/register', {
-    email: credentials.email,
-    username: credentials.username,
-    password: credentials.password,
-  }, { credentials: 'include' })
+  return coordinateRefreshCookieMutation(() =>
+    authApiClient.post<AuthResponse>('/auth/register', {
+      email: credentials.email,
+      username: credentials.username,
+      password: credentials.password,
+    }, { credentials: 'include' }))
 }
 
 export async function getMyProfile() {
@@ -97,7 +99,7 @@ export async function changeMyPassword(request: ChangePasswordRequest) {
 }
 
 export async function refresh() {
-  refreshInFlight ??= rotateRefreshTokenAcrossTabs().finally(() => {
+  refreshInFlight ??= coordinateRefreshCookieMutation(rotateRefreshToken).finally(() => {
     refreshInFlight = null
   })
 
@@ -105,7 +107,8 @@ export async function refresh() {
 }
 
 export async function logout() {
-  return authApiClient.post<void>('/auth/logout', undefined, {
-    credentials: 'include',
-  })
+  return coordinateRefreshCookieMutation(() =>
+    authApiClient.post<void>('/auth/logout', undefined, {
+      credentials: 'include',
+    }))
 }
