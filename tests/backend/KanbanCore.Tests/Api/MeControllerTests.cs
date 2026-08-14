@@ -5,6 +5,7 @@ using KanbanCore.Application.Features.Me.ChangePassword;
 using KanbanCore.Application.Features.Me.GetMyProfile;
 using KanbanCore.Application.Features.Me.Update;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Moq;
 
@@ -98,11 +99,16 @@ namespace KanbanCore.Tests.Api
                 .Returns(Task.CompletedTask);
 
             var handler = new ChangeMyPasswordHandler(currentUser.Object, userProfileService.Object);
+            var httpContext = new DefaultHttpContext();
+            var refreshTokenCookie = new KanbanCore.Api.Auth.RefreshTokenCookie(
+                new HttpContextAccessor { HttpContext = httpContext });
             var controller = new MeController();
 
-            var result = await controller.ChangePassword(handler, request, ct);
+            var result = await controller.ChangePassword(handler, refreshTokenCookie, request, ct);
 
             result.Should().BeOfType<NoContentResult>();
+            httpContext.Response.Headers.SetCookie.ToString()
+                .Should().Contain("kanban_core_refresh_token=");
             userProfileService.Verify(x => x.ChangeMyPasswordAsync(request, userId, ct), Times.Once);
         }
 

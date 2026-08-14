@@ -222,7 +222,7 @@ export function ProfilePage() {
   const {
     isProfileLoading: isAuthProfileLoading,
     profile: authProfile,
-    logout,
+    clearLocalSession,
     session,
     sessionGeneration,
     setProfile: setAuthProfile,
@@ -462,7 +462,7 @@ export function ProfilePage() {
         currentPassword: passwordForm.currentPassword,
         newPassword: passwordForm.newPassword,
       })
-      void logout().catch(() => undefined)
+      clearLocalSession()
       navigate('/login', { replace: true })
     } catch (error) {
       setPasswordSaveErrors(toReadablePasswordErrors(error))

@@ -345,10 +345,12 @@ export function AuthProvider({ children }: AuthProviderProps) {
       login,
       register,
       setProfile,
+      clearLocalSession: clearSession,
       logout,
     }),
     [
       isProfileLoading,
+      clearSession,
       login,
       logout,
       profile,

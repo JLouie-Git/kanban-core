@@ -15,6 +15,7 @@ export type AuthContextValue = {
   login: (credentials: LoginCredentials) => Promise<void>
   register: (credentials: RegisterCredentials) => Promise<void>
   setProfile: (profile: ProfileResponse, sessionGeneration: number) => boolean
+  clearLocalSession: () => void
   logout: () => Promise<void>
 }
 
