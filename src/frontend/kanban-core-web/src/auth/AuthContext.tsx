@@ -14,6 +14,7 @@ import {
   logout as logoutRequest,
   refresh as refreshRequest,
   register as registerRequest,
+  SupersededAuthenticationError,
   type AuthResponse,
   type LoginCredentials,
   type ProfileResponse,
@@ -42,8 +43,6 @@ import { sessionHasRole } from './roles'
 type AuthProviderProps = {
   children: ReactNode
 }
-
-class SupersededAuthenticationError extends Error {}
 
 function toReadableAuthError(error: unknown, fallback: string) {
   if (error instanceof ApiError) {
@@ -319,14 +318,10 @@ export function AuthProvider({ children }: AuthProviderProps) {
     try {
       await waitForPendingLogout()
       requestGeneration = authGeneration.current
-      const authResponse = await loginRequest(credentials)
-
-      if (authGeneration.current !== requestGeneration) {
-        await cleanupRefreshCookie().catch(() => undefined)
-        throw new SupersededAuthenticationError(
-          'Sign-in was canceled because your session changed. Please try again.',
-        )
-      }
+      const authResponse = await loginRequest(
+        credentials,
+        () => authGeneration.current === requestGeneration,
+      )
 
       const tokenSession = persistAuthenticatedSession(createTokenSession(authResponse))
       const nextSessionGeneration = advanceAuthGeneration()
@@ -357,7 +352,6 @@ export function AuthProvider({ children }: AuthProviderProps) {
     advanceAuthGeneration,
     applyProfileToAuthenticatedSession,
     clearFormAuthFailure,
-    cleanupRefreshCookie,
     setSession,
     waitForPendingLogout,
   ])
@@ -368,14 +362,10 @@ export function AuthProvider({ children }: AuthProviderProps) {
     try {
       await waitForPendingLogout()
       requestGeneration = authGeneration.current
-      const authResponse = await registerRequest(credentials)
-
-      if (authGeneration.current !== requestGeneration) {
-        await cleanupRefreshCookie().catch(() => undefined)
-        throw new SupersededAuthenticationError(
-          'Registration was canceled because your session changed. Please try again.',
-        )
-      }
+      const authResponse = await registerRequest(
+        credentials,
+        () => authGeneration.current === requestGeneration,
+      )
 
       const tokenSession = persistAuthenticatedSession(createTokenSession(authResponse))
       const nextSessionGeneration = advanceAuthGeneration()
@@ -406,7 +396,6 @@ export function AuthProvider({ children }: AuthProviderProps) {
     advanceAuthGeneration,
     applyProfileToAuthenticatedSession,
     clearFormAuthFailure,
-    cleanupRefreshCookie,
     setSession,
     waitForPendingLogout,
   ])

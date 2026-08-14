@@ -39,6 +39,8 @@ export type ChangePasswordRequest = {
   newPassword: string
 }
 
+export class SupersededAuthenticationError extends Error {}
+
 const authApiClient = createApiClient({
   baseUrl: env.apiRootUrl,
   tokenProvider: () => loadAuthSession()?.token,
@@ -70,23 +72,29 @@ function coordinateRefreshCookieMutation<T>(operation: () => Promise<T>) {
   )
 }
 
-export async function login(credentials: LoginCredentials) {
-  const pendingRefresh = refreshBeforeNextAuthentication
-  if (pendingRefresh) {
-    await pendingRefresh.catch(() => undefined)
-    if (refreshBeforeNextAuthentication === pendingRefresh) {
-      refreshBeforeNextAuthentication = null
-    }
-  }
-
-  return coordinateRefreshCookieMutation(() =>
-    authApiClient.post<AuthResponse>('/auth/login', {
-      identifier: credentials.identifier,
-      password: credentials.password,
-    }, { credentials: 'include' }))
+function clearRefreshCookie() {
+  return authApiClient.post<void>('/auth/logout', undefined, {
+    credentials: 'include',
+  })
 }
 
-export async function register(credentials: RegisterCredentials) {
+async function acceptAuthenticationResponse(
+  response: AuthResponse,
+  isAuthenticationCurrent: () => boolean,
+  canceledMessage: string,
+) {
+  if (isAuthenticationCurrent()) {
+    return response
+  }
+
+  await clearRefreshCookie().catch(() => undefined)
+  throw new SupersededAuthenticationError(canceledMessage)
+}
+
+export async function login(
+  credentials: LoginCredentials,
+  isAuthenticationCurrent: () => boolean = () => true,
+) {
   const pendingRefresh = refreshBeforeNextAuthentication
   if (pendingRefresh) {
     await pendingRefresh.catch(() => undefined)
@@ -95,12 +103,45 @@ export async function register(credentials: RegisterCredentials) {
     }
   }
 
-  return coordinateRefreshCookieMutation(() =>
-    authApiClient.post<AuthResponse>('/auth/register', {
+  return coordinateRefreshCookieMutation(async () => {
+    const response = await authApiClient.post<AuthResponse>('/auth/login', {
+      identifier: credentials.identifier,
+      password: credentials.password,
+    }, { credentials: 'include' })
+
+    return acceptAuthenticationResponse(
+      response,
+      isAuthenticationCurrent,
+      'Sign-in was canceled because your session changed. Please try again.',
+    )
+  })
+}
+
+export async function register(
+  credentials: RegisterCredentials,
+  isAuthenticationCurrent: () => boolean = () => true,
+) {
+  const pendingRefresh = refreshBeforeNextAuthentication
+  if (pendingRefresh) {
+    await pendingRefresh.catch(() => undefined)
+    if (refreshBeforeNextAuthentication === pendingRefresh) {
+      refreshBeforeNextAuthentication = null
+    }
+  }
+
+  return coordinateRefreshCookieMutation(async () => {
+    const response = await authApiClient.post<AuthResponse>('/auth/register', {
       email: credentials.email,
       username: credentials.username,
       password: credentials.password,
-    }, { credentials: 'include' }))
+    }, { credentials: 'include' })
+
+    return acceptAuthenticationResponse(
+      response,
+      isAuthenticationCurrent,
+      'Registration was canceled because your session changed. Please try again.',
+    )
+  })
 }
 
 export async function getMyProfile() {
@@ -128,8 +169,5 @@ export function blockAuthenticationUntilCurrentRefreshSettles() {
 }
 
 export async function logout() {
-  return coordinateRefreshCookieMutation(() =>
-    authApiClient.post<void>('/auth/logout', undefined, {
-      credentials: 'include',
-    }))
+  return coordinateRefreshCookieMutation(clearRefreshCookie)
 }

@@ -4,6 +4,7 @@ import {
   login,
   logout,
   refresh,
+  SupersededAuthenticationError,
 } from '@app/auth/authApi'
 import { isUnauthorizedForCurrentSession } from '@app/auth/authUnauthorized'
 import { ApiError, createApiClient } from '@app/lib/api'
@@ -424,6 +425,53 @@ describe('auth API', () => {
     await pendingLogout
     await expect(pendingLogin).resolves.toMatchObject({ token: 'new-access-token' })
     expect(fetcher).toHaveBeenCalledTimes(2)
+  })
+
+  it('cleans a superseded login before a queued login receives the refresh-cookie lock', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({
+        token: 'superseded-access-token',
+        expiresAt: '2099-01-01T00:00:00.000Z',
+      }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(jsonResponse({
+        token: 'new-access-token',
+        expiresAt: '2099-01-01T00:00:00.000Z',
+      }))
+    let lockTail = Promise.resolve<unknown>(undefined)
+    const request = vi.fn(<T>(
+      _name: string,
+      callback: () => Promise<T>,
+    ) => {
+      const result = lockTail.then(callback)
+      lockTail = result.catch(() => undefined)
+      return result
+    })
+
+    vi.stubGlobal('fetch', fetcher)
+    vi.stubGlobal('navigator', {
+      ...navigator,
+      locks: { request },
+    })
+
+    const supersededLogin = login({
+      identifier: 'kanban-user',
+      password: 'OldPassword123!',
+    }, () => false)
+    const supersededExpectation = expect(supersededLogin)
+      .rejects.toBeInstanceOf(SupersededAuthenticationError)
+    const queuedLogin = login({
+      identifier: 'kanban-user',
+      password: 'NewPassword123!',
+    })
+
+    await supersededExpectation
+    await expect(queuedLogin).resolves.toMatchObject({ token: 'new-access-token' })
+    expect(fetcher.mock.calls.map(([url]) => url)).toEqual([
+      'https://localhost:7195/auth/login',
+      'https://localhost:7195/auth/logout',
+      'https://localhost:7195/auth/login',
+    ])
   })
 
   it('waits for an in-flight refresh before login without browser locks', async () => {
