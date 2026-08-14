@@ -8,6 +8,7 @@ import {
 } from 'react'
 import { ApiError } from '../lib/api'
 import {
+  blockAuthenticationUntilCurrentRefreshSettles,
   getMyProfile,
   login as loginRequest,
   logout as logoutRequest,
@@ -119,6 +120,11 @@ export function AuthProvider({ children }: AuthProviderProps) {
   const clearSession = useCallback(() => {
     clearSessionState(true)
   }, [clearSessionState])
+
+  const clearLocalSession = useCallback(() => {
+    blockAuthenticationUntilCurrentRefreshSettles()
+    clearSession()
+  }, [clearSession])
 
   const clearFormAuthFailure = useCallback(() => {
     clearSessionState(false)
@@ -367,12 +373,12 @@ export function AuthProvider({ children }: AuthProviderProps) {
       login,
       register,
       setProfile,
-      clearLocalSession: clearSession,
+      clearLocalSession,
       logout,
     }),
     [
       isProfileLoading,
-      clearSession,
+      clearLocalSession,
       login,
       logout,
       profile,

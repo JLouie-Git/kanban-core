@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { login, logout, refresh } from '@app/auth/authApi'
+import {
+  blockAuthenticationUntilCurrentRefreshSettles,
+  login,
+  logout,
+  refresh,
+} from '@app/auth/authApi'
 import { isUnauthorizedForCurrentSession } from '@app/auth/authUnauthorized'
 import { ApiError, createApiClient } from '@app/lib/api'
 import { resolveApiBaseUrl } from '@app/lib/env'
@@ -417,6 +422,41 @@ describe('auth API', () => {
     resolveLogout(new Response(null, { status: 204 }))
 
     await pendingLogout
+    await expect(pendingLogin).resolves.toMatchObject({ token: 'new-access-token' })
+    expect(fetcher).toHaveBeenCalledTimes(2)
+  })
+
+  it('waits for an in-flight refresh before login without browser locks', async () => {
+    let resolveRefresh!: (response: Response) => void
+    const fetcher = vi.fn<typeof fetch>()
+      .mockReturnValueOnce(new Promise<Response>((resolve) => {
+        resolveRefresh = resolve
+      }))
+      .mockResolvedValueOnce(jsonResponse({
+        token: 'new-access-token',
+        expiresAt: '2099-01-01T00:00:00.000Z',
+      }))
+
+    vi.stubGlobal('fetch', fetcher)
+    vi.stubGlobal('navigator', {
+      ...navigator,
+      locks: undefined,
+    })
+
+    const pendingRefresh = refresh()
+    blockAuthenticationUntilCurrentRefreshSettles()
+    const pendingLogin = login({
+      identifier: 'kanban-user',
+      password: 'Password123!',
+    })
+
+    await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1))
+    resolveRefresh(jsonResponse({
+      token: 'revoked-refresh-access-token',
+      expiresAt: '2099-01-01T00:00:00.000Z',
+    }))
+
+    await pendingRefresh
     await expect(pendingLogin).resolves.toMatchObject({ token: 'new-access-token' })
     expect(fetcher).toHaveBeenCalledTimes(2)
   })

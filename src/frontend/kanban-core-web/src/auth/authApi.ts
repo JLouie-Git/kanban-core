@@ -50,6 +50,7 @@ const authApiClient = createApiClient({
 })
 
 let refreshInFlight: Promise<AuthResponse> | null = null
+let refreshBeforeNextAuthentication: Promise<AuthResponse> | null = null
 const REFRESH_TOKEN_COOKIE_LOCK = 'kanban-core-refresh-token-rotation'
 
 function rotateRefreshToken() {
@@ -70,6 +71,14 @@ function coordinateRefreshCookieMutation<T>(operation: () => Promise<T>) {
 }
 
 export async function login(credentials: LoginCredentials) {
+  const pendingRefresh = refreshBeforeNextAuthentication
+  if (pendingRefresh) {
+    await pendingRefresh.catch(() => undefined)
+    if (refreshBeforeNextAuthentication === pendingRefresh) {
+      refreshBeforeNextAuthentication = null
+    }
+  }
+
   return coordinateRefreshCookieMutation(() =>
     authApiClient.post<AuthResponse>('/auth/login', {
       identifier: credentials.identifier,
@@ -78,6 +87,14 @@ export async function login(credentials: LoginCredentials) {
 }
 
 export async function register(credentials: RegisterCredentials) {
+  const pendingRefresh = refreshBeforeNextAuthentication
+  if (pendingRefresh) {
+    await pendingRefresh.catch(() => undefined)
+    if (refreshBeforeNextAuthentication === pendingRefresh) {
+      refreshBeforeNextAuthentication = null
+    }
+  }
+
   return coordinateRefreshCookieMutation(() =>
     authApiClient.post<AuthResponse>('/auth/register', {
       email: credentials.email,
@@ -104,6 +121,10 @@ export async function refresh() {
   })
 
   return refreshInFlight
+}
+
+export function blockAuthenticationUntilCurrentRefreshSettles() {
+  refreshBeforeNextAuthentication = refreshInFlight
 }
 
 export async function logout() {
