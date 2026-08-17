@@ -3,7 +3,6 @@ import { AdminLayout } from './layouts/AdminLayout'
 import { AuthenticatedLayout } from './layouts/AuthenticatedLayout'
 import { PublicLayout } from './layouts/PublicLayout'
 import {
-  AdminHomePage,
   AdminProjectDetailsPage,
   AdminProjectsPage,
   AdminUsersPage,
@@ -35,7 +34,7 @@ export function AppRoutes() {
         <Route path="/projects/:projectId/boards/:boardId" element={<BoardPage />} />
         <Route path="/projects/:projectId" element={<ProjectDetailsPage />} />
         <Route path="/administration" element={<AdminLayout />}>
-          <Route index element={<AdminHomePage />} />
+          <Route index element={<Navigate to="users" replace />} />
           <Route path="users" element={<AdminUsersPage />} />
           <Route path="projects" element={<AdminProjectsPage />} />
           <Route path="projects/:projectId" element={<AdminProjectDetailsPage />} />

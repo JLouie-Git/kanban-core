@@ -705,7 +705,8 @@ describe('KanbanCore routing', () => {
       '/projects',
     )
     expect(screen.queryByRole('link', { name: /^admin$/i })).not.toBeInTheDocument()
-    expect(screen.getByText(/boards/i)).toBeInTheDocument()
+    expect(within(screen.getByRole('navigation', { name: /primary navigation/i }))
+      .queryByText(/^boards$/i)).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: /sign out/i })).toBeInTheDocument()
   })
 
@@ -733,12 +734,36 @@ describe('KanbanCore routing', () => {
     const primaryNav = screen.getByRole('navigation', { name: /primary navigation/i })
     expect(screen.getByRole('link', { name: /^admin$/i })).toHaveAttribute(
       'href',
-      '/administration',
+      '/administration/users',
     )
+    const adminNav = screen.getByRole('navigation', { name: /admin navigation/i })
+    expect(within(adminNav).queryByRole('link', { name: /^overview$/i }))
+      .not.toBeInTheDocument()
     expect(within(primaryNav).getByRole('link', { name: /^projects$/i })).toHaveAttribute(
       'href',
       '/projects',
     )
+  })
+
+  it('redirects the admin root away from the placeholder dashboard', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: jwtWithClaims({ role: 'Admin' }),
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(adminUsersResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRouteWithPathProbe('/administration')
+
+    expect(await screen.findByRole('heading', { name: /^users$/i }))
+      .toBeInTheDocument()
+    expect(screen.getByLabelText(/current path/i))
+      .toHaveTextContent('/administration/users')
+    expect(screen.queryByText(/mock dashboard data/i)).not.toBeInTheDocument()
   })
 
   it('/administration/users lists, searches, and filters users', async () => {
@@ -1922,7 +1947,7 @@ describe('KanbanCore routing', () => {
       .toBeInTheDocument()
     expect(screen.getByRole('link', { name: /^admin$/i })).toHaveAttribute(
       'href',
-      '/administration',
+      '/administration/users',
     )
   })
 
