@@ -602,12 +602,14 @@ describe('KanbanCore routing', () => {
 
   beforeEach(() => {
     clearAuthSession()
+    window.localStorage.removeItem('kanban-core-password-change-sign-out')
     vi.unstubAllGlobals()
     mockUnauthenticatedRefresh()
   })
 
   afterEach(() => {
     clearAuthSession()
+    window.localStorage.removeItem('kanban-core-password-change-sign-out')
     vi.useRealTimers()
     vi.unstubAllGlobals()
   })
@@ -703,7 +705,8 @@ describe('KanbanCore routing', () => {
       '/projects',
     )
     expect(screen.queryByRole('link', { name: /^admin$/i })).not.toBeInTheDocument()
-    expect(screen.getByText(/boards/i)).toBeInTheDocument()
+    expect(within(screen.getByRole('navigation', { name: /primary navigation/i }))
+      .queryByText(/^boards$/i)).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: /sign out/i })).toBeInTheDocument()
   })
 
@@ -731,12 +734,36 @@ describe('KanbanCore routing', () => {
     const primaryNav = screen.getByRole('navigation', { name: /primary navigation/i })
     expect(screen.getByRole('link', { name: /^admin$/i })).toHaveAttribute(
       'href',
-      '/administration',
+      '/administration/users',
     )
+    const adminNav = screen.getByRole('navigation', { name: /admin navigation/i })
+    expect(within(adminNav).queryByRole('link', { name: /^overview$/i }))
+      .not.toBeInTheDocument()
     expect(within(primaryNav).getByRole('link', { name: /^projects$/i })).toHaveAttribute(
       'href',
       '/projects',
     )
+  })
+
+  it('redirects the admin root away from the placeholder dashboard', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: jwtWithClaims({ role: 'Admin' }),
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(adminUsersResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRouteWithPathProbe('/administration')
+
+    expect(await screen.findByRole('heading', { name: /^users$/i }))
+      .toBeInTheDocument()
+    expect(screen.getByLabelText(/current path/i))
+      .toHaveTextContent('/administration/users')
+    expect(screen.queryByText(/mock dashboard data/i)).not.toBeInTheDocument()
   })
 
   it('/administration/users lists, searches, and filters users', async () => {
@@ -1920,7 +1947,7 @@ describe('KanbanCore routing', () => {
       .toBeInTheDocument()
     expect(screen.getByRole('link', { name: /^admin$/i })).toHaveAttribute(
       'href',
-      '/administration',
+      '/administration/users',
     )
   })
 
@@ -13030,7 +13057,7 @@ describe('KanbanCore routing', () => {
       .toBe('P')
   })
 
-  it('/profile shows change-password success feedback and keeps the session after update', async () => {
+  it('/profile signs out immediately after a successful password change', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
         jsonResponse({
@@ -13041,6 +13068,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
     vi.stubGlobal('fetch', fetcher)
+    vi.stubGlobal('BroadcastChannel', undefined)
 
     renderRoute('/profile')
 
@@ -13058,9 +13086,13 @@ describe('KanbanCore routing', () => {
     })
     fireEvent.click(within(passwordDialog).getByRole('button', { name: /update password/i }))
 
-    expect(await screen.findByRole('status')).toHaveTextContent(/password updated/i)
-    expect(loadAuthSession()?.token).toBe('refreshed-token')
-    expect(within(passwordDialog).getByLabelText(/^current password$/i)).toHaveValue('')
+    expect(
+      await screen.findByRole('heading', { name: /sign in to kanbancore/i }),
+    ).toBeInTheDocument()
+    expect(loadAuthSession()).toBeNull()
+    expect(
+      window.localStorage.getItem('kanban-core-password-change-sign-out'),
+    ).not.toBeNull()
     expect(fetcher).toHaveBeenCalledWith(
       'https://localhost:7195/me/change-password',
       expect.objectContaining({
@@ -13071,6 +13103,41 @@ describe('KanbanCore routing', () => {
         method: 'POST',
       }),
     )
+    expect(fetcher).not.toHaveBeenCalledWith(
+      'https://localhost:7195/auth/logout',
+      expect.anything(),
+    )
+  })
+
+  it('/profile clears the local session after a password change in another tab', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+    vi.stubGlobal('fetch', fetcher)
+    vi.stubGlobal('BroadcastChannel', undefined)
+
+    renderRoute('/profile')
+
+    expect(await screen.findByRole('heading', { name: /profile/i }))
+      .toBeInTheDocument()
+
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', {
+        key: 'kanban-core-password-change-sign-out',
+        newValue: 'another-tab-password-change',
+      }))
+    })
+
+    expect(
+      await screen.findByRole('heading', { name: /sign in to kanbancore/i }),
+    ).toBeInTheDocument()
+    expect(loadAuthSession()).toBeNull()
+    expect(fetcher).toHaveBeenCalledTimes(2)
   })
 
   it('redirects to login when a protected API request returns 401', async () => {
@@ -13735,6 +13802,105 @@ describe('KanbanCore routing', () => {
     expect(
       await screen.findByRole('heading', { name: /sign in to kanbancore/i }),
     ).toBeInTheDocument()
+    expect(loadAuthSession()).toBeNull()
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/auth/logout',
+      expect.objectContaining({ credentials: 'include', method: 'POST' }),
+    )
+  })
+
+  it('waits for pending logout cleanup before starting a new login', async () => {
+    let resolveLogout!: (response: Response) => void
+    const logoutPromise = new Promise<Response>((resolve) => {
+      resolveLogout = resolve
+    })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'refreshed-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+      .mockReturnValueOnce(logoutPromise)
+      .mockResolvedValueOnce(
+        jsonResponse({
+          token: 'new-token',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+      )
+      .mockResolvedValueOnce(profileResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/profile')
+
+    fireEvent.click(await screen.findByRole('button', { name: /sign out/i }))
+    await screen.findByRole('heading', { name: /sign in to kanbancore/i })
+
+    fireEvent.change(screen.getByLabelText(/email or username/i), {
+      target: { value: 'kanban-user' },
+    })
+    fireEvent.change(screen.getByLabelText(/^password$/i), {
+      target: { value: 'Password123!' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /^sign in$/i }))
+
+    expect(fetcher).toHaveBeenCalledTimes(3)
+
+    resolveLogout(new Response(null, { status: 204 }))
+
+    expect(await screen.findByRole('heading', { name: /^profile$/i }))
+      .toBeInTheDocument()
+    expect(loadAuthSession()?.token).toBe('new-token')
+  })
+
+  it('rejects and cleans up a login superseded by a password change in another tab', async () => {
+    let resolveLogin!: (response: Response) => void
+    const loginPromise = new Promise<Response>((resolve) => {
+      resolveLogin = resolve
+    })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { error: 'Invalid refresh token.' },
+          { status: 401, statusText: 'Unauthorized' },
+        ),
+      )
+      .mockReturnValueOnce(loginPromise)
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    vi.stubGlobal('fetch', fetcher)
+    vi.stubGlobal('BroadcastChannel', undefined)
+
+    renderRoute('/login')
+
+    fireEvent.change(screen.getByLabelText(/email or username/i), {
+      target: { value: 'kanban-user' },
+    })
+    fireEvent.change(screen.getByLabelText(/^password$/i), {
+      target: { value: 'Password123!' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /^sign in$/i }))
+
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2))
+
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', {
+        key: 'kanban-core-password-change-sign-out',
+        newValue: 'another-tab-password-change',
+      }))
+    })
+
+    await act(async () => {
+      resolveLogin(jsonResponse({
+        token: 'superseded-token',
+        expiresAt: '2099-01-01T00:00:00.000Z',
+      }))
+      await loginPromise
+    })
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /sign-in was canceled because your session changed/i,
+    )
     expect(loadAuthSession()).toBeNull()
     expect(fetcher).toHaveBeenCalledWith(
       'https://localhost:7195/auth/logout',

@@ -8,11 +8,13 @@ import {
 } from 'react'
 import { ApiError } from '../lib/api'
 import {
+  blockAuthenticationUntilCurrentRefreshSettles,
   getMyProfile,
   login as loginRequest,
   logout as logoutRequest,
   refresh as refreshRequest,
   register as registerRequest,
+  SupersededAuthenticationError,
   type AuthResponse,
   type LoginCredentials,
   type ProfileResponse,
@@ -26,6 +28,7 @@ import {
   type AuthUser,
   type AuthSession,
 } from './authStorage'
+import { subscribeToPasswordChangeSignOut } from './authSessionEvents'
 import {
   isUnauthorizedForCurrentSession,
   subscribeToUnauthorized,
@@ -90,6 +93,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
   const [sessionGeneration, setSessionGeneration] = useState(0)
   const sessionRef = useRef<AuthSession | null>(session)
   const authGeneration = useRef(sessionGeneration)
+  const pendingLogout = useRef<Promise<void> | null>(null)
 
   const advanceAuthGeneration = useCallback(() => {
     const nextGeneration = authGeneration.current + 1
@@ -118,6 +122,11 @@ export function AuthProvider({ children }: AuthProviderProps) {
   const clearSession = useCallback(() => {
     clearSessionState(true)
   }, [clearSessionState])
+
+  const clearLocalSession = useCallback(() => {
+    blockAuthenticationUntilCurrentRefreshSettles()
+    clearSession()
+  }, [clearSession])
 
   const clearFormAuthFailure = useCallback(() => {
     clearSessionState(false)
@@ -152,19 +161,42 @@ export function AuthProvider({ children }: AuthProviderProps) {
     applyProfileToAuthenticatedSession(sessionGeneration, profile),
   [applyProfileToAuthenticatedSession])
 
-  const logout = useCallback(async () => {
-    try {
+  const cleanupRefreshCookie = useCallback(async () => {
+    const previousLogout = pendingLogout.current
+    const cleanup = (async () => {
+      await previousLogout?.catch(() => undefined)
       await logoutRequest()
+    })()
+    pendingLogout.current = cleanup
+
+    try {
+      await cleanup
     } finally {
-      clearSession()
+      if (pendingLogout.current === cleanup) {
+        pendingLogout.current = null
+      }
     }
-  }, [clearSession])
+  }, [])
+
+  const logout = useCallback(async () => {
+    clearSession()
+    await cleanupRefreshCookie()
+  }, [cleanupRefreshCookie, clearSession])
+
+  const waitForPendingLogout = useCallback(async () => {
+    await pendingLogout.current?.catch(() => undefined)
+  }, [])
 
   useEffect(() => subscribeToUnauthorized((issuedToken) => {
     if (isUnauthorizedForCurrentSession(issuedToken, sessionRef.current?.token)) {
       clearSession()
     }
   }), [clearSession])
+
+  useEffect(
+    () => subscribeToPasswordChangeSignOut(clearLocalSession),
+    [clearLocalSession],
+  )
 
   useEffect(() => {
     let isCurrent = true
@@ -281,8 +313,16 @@ export function AuthProvider({ children }: AuthProviderProps) {
   }, [clearSession, session, setSession, status])
 
   const login = useCallback(async (credentials: LoginCredentials) => {
+    let requestGeneration: number | null = null
+
     try {
-      const authResponse = await loginRequest(credentials)
+      await waitForPendingLogout()
+      requestGeneration = authGeneration.current
+      const authResponse = await loginRequest(
+        credentials,
+        () => authGeneration.current === requestGeneration,
+      )
+
       const tokenSession = persistAuthenticatedSession(createTokenSession(authResponse))
       const nextSessionGeneration = advanceAuthGeneration()
       setSession(tokenSession)
@@ -295,7 +335,14 @@ export function AuthProvider({ children }: AuthProviderProps) {
         setIsProfileLoading(false)
       }
     } catch (error) {
-      clearFormAuthFailure()
+      if (requestGeneration === null || authGeneration.current === requestGeneration) {
+        clearFormAuthFailure()
+      }
+
+      if (error instanceof SupersededAuthenticationError) {
+        throw error
+      }
+
       throw new Error(
         toReadableAuthError(error, 'Unable to sign in with those credentials.'),
         { cause: error },
@@ -306,11 +353,20 @@ export function AuthProvider({ children }: AuthProviderProps) {
     applyProfileToAuthenticatedSession,
     clearFormAuthFailure,
     setSession,
+    waitForPendingLogout,
   ])
 
   const register = useCallback(async (credentials: RegisterCredentials) => {
+    let requestGeneration: number | null = null
+
     try {
-      const authResponse = await registerRequest(credentials)
+      await waitForPendingLogout()
+      requestGeneration = authGeneration.current
+      const authResponse = await registerRequest(
+        credentials,
+        () => authGeneration.current === requestGeneration,
+      )
+
       const tokenSession = persistAuthenticatedSession(createTokenSession(authResponse))
       const nextSessionGeneration = advanceAuthGeneration()
       setSession(tokenSession)
@@ -323,7 +379,14 @@ export function AuthProvider({ children }: AuthProviderProps) {
         setIsProfileLoading(false)
       }
     } catch (error) {
-      clearFormAuthFailure()
+      if (requestGeneration === null || authGeneration.current === requestGeneration) {
+        clearFormAuthFailure()
+      }
+
+      if (error instanceof SupersededAuthenticationError) {
+        throw error
+      }
+
       throw new Error(
         toReadableAuthError(error, 'Unable to create that account.'),
         { cause: error },
@@ -334,6 +397,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     applyProfileToAuthenticatedSession,
     clearFormAuthFailure,
     setSession,
+    waitForPendingLogout,
   ])
 
   const value = useMemo<AuthContextValue>(
@@ -348,10 +412,12 @@ export function AuthProvider({ children }: AuthProviderProps) {
       login,
       register,
       setProfile,
+      clearLocalSession,
       logout,
     }),
     [
       isProfileLoading,
+      clearLocalSession,
       login,
       logout,
       profile,

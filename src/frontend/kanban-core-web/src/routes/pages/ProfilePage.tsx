@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { ApiError } from '../../lib/api'
 import {
   changeMyPassword,
@@ -7,6 +8,7 @@ import {
   type ProfileResponse,
   type UpdateProfileRequest,
 } from '../../auth/authApi'
+import { broadcastPasswordChangeSignOut } from '../../auth/authSessionEvents'
 import { useAuth } from '../../auth/useAuth'
 import { ErrorState, LoadingState } from '../../components/StateComponents'
 
@@ -217,9 +219,11 @@ function withTimeout<T>(operation: Promise<T>, timeoutMs: number): Promise<T> {
 }
 
 export function ProfilePage() {
+  const navigate = useNavigate()
   const {
     isProfileLoading: isAuthProfileLoading,
     profile: authProfile,
+    clearLocalSession,
     session,
     sessionGeneration,
     setProfile: setAuthProfile,
@@ -459,8 +463,9 @@ export function ProfilePage() {
         currentPassword: passwordForm.currentPassword,
         newPassword: passwordForm.newPassword,
       })
-      setPasswordForm(emptyPasswordForm)
-      setPasswordSuccessMessage('Password updated.')
+      broadcastPasswordChangeSignOut()
+      clearLocalSession()
+      navigate('/login', { replace: true })
     } catch (error) {
       setPasswordSaveErrors(toReadablePasswordErrors(error))
     } finally {

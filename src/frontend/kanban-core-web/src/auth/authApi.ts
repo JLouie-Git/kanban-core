@@ -39,6 +39,8 @@ export type ChangePasswordRequest = {
   newPassword: string
 }
 
+export class SupersededAuthenticationError extends Error {}
+
 const authApiClient = createApiClient({
   baseUrl: env.apiRootUrl,
   tokenProvider: () => loadAuthSession()?.token,
@@ -50,7 +52,8 @@ const authApiClient = createApiClient({
 })
 
 let refreshInFlight: Promise<AuthResponse> | null = null
-const REFRESH_ROTATION_LOCK = 'kanban-core-refresh-token-rotation'
+let refreshBeforeNextAuthentication: Promise<AuthResponse> | null = null
+const REFRESH_TOKEN_COOKIE_LOCK = 'kanban-core-refresh-token-rotation'
 
 function rotateRefreshToken() {
   return authApiClient.post<AuthResponse>('/auth/refresh', undefined, {
@@ -58,30 +61,87 @@ function rotateRefreshToken() {
   })
 }
 
-function rotateRefreshTokenAcrossTabs() {
+function coordinateRefreshCookieMutation<T>(operation: () => Promise<T>) {
   if (typeof navigator === 'undefined' || !navigator.locks) {
-    return rotateRefreshToken()
+    return operation()
   }
 
   return navigator.locks.request(
-    REFRESH_ROTATION_LOCK,
-    rotateRefreshToken,
+    REFRESH_TOKEN_COOKIE_LOCK,
+    operation,
   )
 }
 
-export async function login(credentials: LoginCredentials) {
-  return authApiClient.post<AuthResponse>('/auth/login', {
-    identifier: credentials.identifier,
-    password: credentials.password,
-  }, { credentials: 'include' })
+function clearRefreshCookie() {
+  return authApiClient.post<void>('/auth/logout', undefined, {
+    credentials: 'include',
+  })
 }
 
-export async function register(credentials: RegisterCredentials) {
-  return authApiClient.post<AuthResponse>('/auth/register', {
-    email: credentials.email,
-    username: credentials.username,
-    password: credentials.password,
-  }, { credentials: 'include' })
+async function acceptAuthenticationResponse(
+  response: AuthResponse,
+  isAuthenticationCurrent: () => boolean,
+  canceledMessage: string,
+) {
+  if (isAuthenticationCurrent()) {
+    return response
+  }
+
+  await clearRefreshCookie().catch(() => undefined)
+  throw new SupersededAuthenticationError(canceledMessage)
+}
+
+export async function login(
+  credentials: LoginCredentials,
+  isAuthenticationCurrent: () => boolean = () => true,
+) {
+  const pendingRefresh = refreshBeforeNextAuthentication
+  if (pendingRefresh) {
+    await pendingRefresh.catch(() => undefined)
+    if (refreshBeforeNextAuthentication === pendingRefresh) {
+      refreshBeforeNextAuthentication = null
+    }
+  }
+
+  return coordinateRefreshCookieMutation(async () => {
+    const response = await authApiClient.post<AuthResponse>('/auth/login', {
+      identifier: credentials.identifier,
+      password: credentials.password,
+    }, { credentials: 'include' })
+
+    return acceptAuthenticationResponse(
+      response,
+      isAuthenticationCurrent,
+      'Sign-in was canceled because your session changed. Please try again.',
+    )
+  })
+}
+
+export async function register(
+  credentials: RegisterCredentials,
+  isAuthenticationCurrent: () => boolean = () => true,
+) {
+  const pendingRefresh = refreshBeforeNextAuthentication
+  if (pendingRefresh) {
+    await pendingRefresh.catch(() => undefined)
+    if (refreshBeforeNextAuthentication === pendingRefresh) {
+      refreshBeforeNextAuthentication = null
+    }
+  }
+
+  return coordinateRefreshCookieMutation(async () => {
+    const response = await authApiClient.post<AuthResponse>('/auth/register', {
+      email: credentials.email,
+      username: credentials.username,
+      password: credentials.password,
+    }, { credentials: 'include' })
+
+    return acceptAuthenticationResponse(
+      response,
+      isAuthenticationCurrent,
+      'Registration was canceled because your session changed. Please try again.',
+    )
+  })
 }
 
 export async function getMyProfile() {
@@ -97,15 +157,17 @@ export async function changeMyPassword(request: ChangePasswordRequest) {
 }
 
 export async function refresh() {
-  refreshInFlight ??= rotateRefreshTokenAcrossTabs().finally(() => {
+  refreshInFlight ??= coordinateRefreshCookieMutation(rotateRefreshToken).finally(() => {
     refreshInFlight = null
   })
 
   return refreshInFlight
 }
 
+export function blockAuthenticationUntilCurrentRefreshSettles() {
+  refreshBeforeNextAuthentication = refreshInFlight
+}
+
 export async function logout() {
-  return authApiClient.post<void>('/auth/logout', undefined, {
-    credentials: 'include',
-  })
+  return coordinateRefreshCookieMutation(clearRefreshCookie)
 }
