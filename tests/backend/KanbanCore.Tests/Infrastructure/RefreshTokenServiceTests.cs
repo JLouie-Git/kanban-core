@@ -36,7 +36,8 @@ namespace KanbanCore.Tests.Infrastructure
             {
                 Id = "user-1",
                 Email = "user@test.com",
-                UserName = "test-user"
+                UserName = "test-user",
+                SecurityStamp = "security-stamp"
             };
             _db.Users.Add(user);
             await _db.SaveChangesAsync();
@@ -77,7 +78,8 @@ namespace KanbanCore.Tests.Infrastructure
             {
                 Id = "user-family",
                 Email = "family@test.com",
-                UserName = "family-user"
+                UserName = "family-user",
+                SecurityStamp = "security-stamp"
             };
             _db.Users.Add(user);
             await _db.SaveChangesAsync();
@@ -111,6 +113,41 @@ namespace KanbanCore.Tests.Infrastructure
                 .WithMessage("Invalid refresh token.");
             (await service.RotateAsync(independentSessionToken)).RefreshToken
                 .Should().NotBeNullOrWhiteSpace();
+        }
+
+        [Fact]
+        public async Task RotateAsync_ShouldRejectTokenIssuedFromPrePasswordChangeSecurityStamp()
+        {
+            var user = new ApplicationUser
+            {
+                Id = "password-race-user",
+                Email = "password-race@test.com",
+                UserName = "password-race-user",
+                SecurityStamp = "new-security-stamp"
+            };
+            _db.Users.Add(user);
+            await _db.SaveChangesAsync();
+
+            var userManager = CreateUserManagerMock();
+            userManager.Setup(x => x.FindByIdAsync(user.Id)).ReturnsAsync(user);
+            var jwt = new Mock<IJwtTokenService>();
+            var service = new RefreshTokenService(_db, jwt.Object, userManager.Object);
+
+            var refreshToken = await service.CreateAsync(
+                user.Id,
+                "old-security-stamp");
+
+            var rotate = () => service.RotateAsync(refreshToken);
+
+            await rotate.Should().ThrowAsync<UnauthorizedAccessException>()
+                .WithMessage("Invalid refresh token.");
+            jwt.Verify(
+                x => x.CreateTokenAsync(
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<IEnumerable<string>>()),
+                Times.Never);
         }
 
         public void Dispose()

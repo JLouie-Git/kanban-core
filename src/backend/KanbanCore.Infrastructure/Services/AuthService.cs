@@ -73,7 +73,11 @@ namespace KanbanCore.Infrastructure.Services
             if (!ok || !user.IsActive)
                 throw new InvalidCredentialsException("Invalid credentials.");
 
-            return new LoginUserInfo(user.Id, user.Email!, user.UserName!);
+            return new LoginUserInfo(
+                user.Id,
+                user.Email!,
+                user.UserName!,
+                user.SecurityStamp!);
         }
 
         public async Task<bool> UsernameExistAsync(string username)

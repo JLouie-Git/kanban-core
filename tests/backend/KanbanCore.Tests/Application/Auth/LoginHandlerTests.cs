@@ -61,7 +61,11 @@ namespace KanbanCore.Tests.Application.Auth
         [Fact]
         public async Task HandleAsync_ShouldTrimIdentifier_BeforeVerifyingCredentials()
         {
-            var loginUserInfo = new LoginUserInfo("user-id", "test@user.com", "testuser");
+            var loginUserInfo = new LoginUserInfo(
+                "user-id",
+                "test@user.com",
+                "testuser",
+                "security-stamp");
             var roles = new List<string> { "User" };
 
             var request = new LoginRequest("  testuser  ", "Password123!");
@@ -83,7 +87,7 @@ namespace KanbanCore.Tests.Application.Auth
 
             var result = await _handler.HandleAsync(request);
 
-            result.Should().BeSameAs(response);
+            result.Should().Be(response with { SecurityStamp = "security-stamp" });
 
             _authService.Verify(x => x.VerifyLoginCredentialsAsync(
                 It.Is<LoginRequest>(x => 
@@ -104,7 +108,11 @@ namespace KanbanCore.Tests.Application.Auth
         [Fact]
         public async Task HandleAsync_ShouldReturnTokenResponse_WhenCredentialsAreValid()
         {
-            var loginUserInfo = new LoginUserInfo("user-id", "test@user.com", "testuser");
+            var loginUserInfo = new LoginUserInfo(
+                "user-id",
+                "test@user.com",
+                "testuser",
+                "security-stamp");
             var request = new LoginRequest("testuser", "Password123!");
             var roles = new List<string> { "Admin", "User" };
 
@@ -125,7 +133,8 @@ namespace KanbanCore.Tests.Application.Auth
 
             var result = await _handler.HandleAsync(request);
 
-            result.Should().BeEquivalentTo(expectedResponse);
+            result.Should().BeEquivalentTo(
+                expectedResponse with { SecurityStamp = "security-stamp" });
 
             _authService.Verify(x => x.VerifyLoginCredentialsAsync(request), Times.Once);
             _userProfileService.Verify(x => x.GetUserRolesAsync(loginUserInfo.Id), Times.Once);
