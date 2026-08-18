@@ -1,3 +1,4 @@
+using KanbanCore.Infrastructure.Identity;
 using KanbanCore.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -17,8 +18,14 @@ namespace KanbanCore.Infrastructure.Services
         public async Task<int> CleanupAsync(CancellationToken ct = default)
         {
             var now = _timeProvider.GetUtcNow().UtcDateTime;
+            var ancestorCutoff = now.Subtract(RefreshTokenService.RefreshTokenLifetime);
+            var deletedCount = await DeleteTokensAsync(
+                _db.RefreshTokens.Where(token => token.ExpiresAt <= ancestorCutoff),
+                ct);
+
             var tokens = await _db.RefreshTokens
                 .AsNoTracking()
+                .Where(token => token.ExpiresAt > ancestorCutoff)
                 .Select(token => new TokenLink(
                     token.Id,
                     token.UserId,
@@ -54,17 +61,24 @@ namespace KanbanCore.Infrastructure.Services
                 .ToArray();
 
             if (staleTokenIds.Length == 0)
-                return 0;
+                return deletedCount;
 
             var staleTokenQuery = _db.RefreshTokens
                 .Where(token => staleTokenIds.Contains(token.Id));
 
+            return deletedCount + await DeleteTokensAsync(staleTokenQuery, ct);
+        }
+
+        private async Task<int> DeleteTokensAsync(
+            IQueryable<RefreshToken> tokenQuery,
+            CancellationToken ct)
+        {
             if (_db.Database.IsRelational())
             {
-                return await staleTokenQuery.ExecuteDeleteAsync(ct);
+                return await tokenQuery.ExecuteDeleteAsync(ct);
             }
 
-            var staleTokens = await staleTokenQuery.ToListAsync(ct);
+            var staleTokens = await tokenQuery.ToListAsync(ct);
 
             if (staleTokens.Count == 0)
                 return 0;

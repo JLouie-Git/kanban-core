@@ -13,7 +13,7 @@ namespace KanbanCore.Infrastructure.Services
 {
     public sealed class RefreshTokenService : IRefreshTokenService
     {
-        private static readonly TimeSpan RefreshTokenLifetime = TimeSpan.FromDays(14);
+        internal static readonly TimeSpan RefreshTokenLifetime = TimeSpan.FromDays(14);
         private readonly AppDbContext _db;
         private readonly IJwtTokenService _jwt;
         private readonly UserManager<ApplicationUser> _userManager;

@@ -18,7 +18,7 @@ namespace KanbanCore.Tests.Infrastructure
         }
 
         [Fact]
-        public async Task CleanupAsync_ShouldDeleteOnlyExpiredTokensOutsideLiveReplacementChains()
+        public async Task CleanupAsync_ShouldRetainRecentAncestorsButDeleteThoseBeyondAbsoluteCutoff()
         {
             var now = new DateTimeOffset(2026, 7, 7, 10, 0, 0, TimeSpan.Zero);
             var timeProvider = new FixedTimeProvider(now);
@@ -48,9 +48,9 @@ namespace KanbanCore.Tests.Infrastructure
                     UserId = "user-1",
                     TokenHash = "expired-predecessor",
                     ReplacedByTokenHash = "expired-middle-token",
-                    CreatedAt = now.AddDays(-16).UtcDateTime,
-                    ExpiresAt = now.AddDays(-1).UtcDateTime,
-                    RevokedAt = now.AddDays(-8).UtcDateTime
+                    CreatedAt = now.AddDays(-30).UtcDateTime,
+                    ExpiresAt = now.AddDays(-15).UtcDateTime,
+                    RevokedAt = now.AddDays(-20).UtcDateTime
                 },
                 new RefreshToken
                 {
@@ -94,7 +94,7 @@ namespace KanbanCore.Tests.Infrastructure
 
             var deletedCount = await service.CleanupAsync();
 
-            deletedCount.Should().Be(1);
+            deletedCount.Should().Be(2);
             var tokenHashes = await db.RefreshTokens
                 .AsNoTracking()
                 .Select(token => token.TokenHash)
@@ -103,7 +103,6 @@ namespace KanbanCore.Tests.Infrastructure
                 "active-token",
                 "recently-revoked-token",
                 "old-revoked-token",
-                "expired-predecessor",
                 "expired-middle-token",
                 "active-replacement");
         }
