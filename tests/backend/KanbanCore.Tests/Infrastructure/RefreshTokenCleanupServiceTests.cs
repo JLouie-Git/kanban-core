@@ -18,7 +18,7 @@ namespace KanbanCore.Tests.Infrastructure
         }
 
         [Fact]
-        public async Task CleanupAsync_ShouldDeleteExpiredAndOldRevokedRefreshTokens()
+        public async Task CleanupAsync_ShouldRetainRecentAncestorsButDeleteThoseBeyondAbsoluteCutoff()
         {
             var now = new DateTimeOffset(2026, 7, 7, 10, 0, 0, TimeSpan.Zero);
             var timeProvider = new FixedTimeProvider(now);
@@ -41,6 +41,34 @@ namespace KanbanCore.Tests.Infrastructure
                     TokenHash = "expired-token",
                     CreatedAt = now.AddDays(-16).UtcDateTime,
                     ExpiresAt = now.AddDays(-1).UtcDateTime
+                },
+                new RefreshToken
+                {
+                    Id = Guid.NewGuid(),
+                    UserId = "user-1",
+                    TokenHash = "expired-predecessor",
+                    ReplacedByTokenHash = "expired-middle-token",
+                    CreatedAt = now.AddDays(-30).UtcDateTime,
+                    ExpiresAt = now.AddDays(-15).UtcDateTime,
+                    RevokedAt = now.AddDays(-20).UtcDateTime
+                },
+                new RefreshToken
+                {
+                    Id = Guid.NewGuid(),
+                    UserId = "user-1",
+                    TokenHash = "expired-middle-token",
+                    ReplacedByTokenHash = "active-replacement",
+                    CreatedAt = now.AddDays(-15).UtcDateTime,
+                    ExpiresAt = now.AddHours(-1).UtcDateTime,
+                    RevokedAt = now.AddDays(-1).UtcDateTime
+                },
+                new RefreshToken
+                {
+                    Id = Guid.NewGuid(),
+                    UserId = "user-1",
+                    TokenHash = "active-replacement",
+                    CreatedAt = now.AddDays(-1).UtcDateTime,
+                    ExpiresAt = now.AddDays(13).UtcDateTime
                 },
                 new RefreshToken
                 {
@@ -71,7 +99,12 @@ namespace KanbanCore.Tests.Infrastructure
                 .AsNoTracking()
                 .Select(token => token.TokenHash)
                 .ToListAsync();
-            tokenHashes.Should().BeEquivalentTo("active-token", "recently-revoked-token");
+            tokenHashes.Should().BeEquivalentTo(
+                "active-token",
+                "recently-revoked-token",
+                "old-revoked-token",
+                "expired-middle-token",
+                "active-replacement");
         }
 
         [Fact]

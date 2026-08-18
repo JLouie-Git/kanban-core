@@ -111,7 +111,7 @@ namespace KanbanCore.Tests.Api
             var handler = new LoginHandler(authService.Object, userProfileService.Object, jwtTokenService.Object);
             var request = new LoginRequest("testuser", "Password123!");
             var response = new AuthResponse(CreateToken("user-1"), DateTime.UtcNow.AddMinutes(15));
-            var user = new LoginUserInfo("user-1", "test@test.com", "testuser");
+            var user = new LoginUserInfo("user-1", "test@test.com", "testuser", "security-stamp");
 
             authService.Setup(x => x.VerifyLoginCredentialsAsync(request)).ReturnsAsync(user);
             userProfileService.Setup(x => x.GetUserRolesAsync("user-1")).ReturnsAsync(["User"]);
@@ -121,7 +121,10 @@ namespace KanbanCore.Tests.Api
                     "testuser",
                     It.IsAny<IEnumerable<string>>()))
                 .ReturnsAsync(response);
-            refreshTokenService.Setup(x => x.CreateAsync("user-1", It.IsAny<CancellationToken>()))
+            refreshTokenService.Setup(x => x.CreateAsync(
+                    "user-1",
+                    "security-stamp",
+                    It.IsAny<CancellationToken>()))
                 .ReturnsAsync("refresh-token");
 
             var controller = CreateController();
@@ -137,7 +140,7 @@ namespace KanbanCore.Tests.Api
                 CancellationToken.None);
 
             var okResult = result.Result.Should().BeOfType<OkObjectResult>().Subject;
-            okResult.Value.Should().Be(response);
+            okResult.Value.Should().Be(response with { SecurityStamp = "security-stamp" });
         }
 
         [Fact]

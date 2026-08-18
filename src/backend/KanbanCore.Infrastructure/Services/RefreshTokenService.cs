@@ -13,7 +13,7 @@ namespace KanbanCore.Infrastructure.Services
 {
     public sealed class RefreshTokenService : IRefreshTokenService
     {
-        private static readonly TimeSpan RefreshTokenLifetime = TimeSpan.FromDays(14);
+        internal static readonly TimeSpan RefreshTokenLifetime = TimeSpan.FromDays(14);
         private readonly AppDbContext _db;
         private readonly IJwtTokenService _jwt;
         private readonly UserManager<ApplicationUser> _userManager;
@@ -30,12 +30,24 @@ namespace KanbanCore.Infrastructure.Services
 
         public async Task<string> CreateAsync(string userId, CancellationToken ct = default)
         {
+            var user = await _userManager.FindByIdAsync(userId)
+                ?? throw new UnauthorizedAccessException("Invalid user.");
+
+            return await CreateAsync(userId, user.SecurityStamp!, ct);
+        }
+
+        public async Task<string> CreateAsync(
+            string userId,
+            string securityStamp,
+            CancellationToken ct = default)
+        {
             var rawToken = CreateRawToken();
             var token = new RefreshToken
             {
                 Id = Guid.NewGuid(),
                 UserId = userId,
                 TokenHash = HashToken(rawToken),
+                SecurityStamp = securityStamp,
                 CreatedAt = DateTime.UtcNow,
                 ExpiresAt = DateTime.UtcNow.Add(RefreshTokenLifetime)
             };
@@ -72,6 +84,12 @@ namespace KanbanCore.Infrastructure.Services
             if (!user.IsActive)
                 throw new UnauthorizedAccessException("User account is inactive.");
 
+            if (existing.SecurityStamp is null ||
+                !string.Equals(existing.SecurityStamp, user.SecurityStamp, StringComparison.Ordinal))
+            {
+                throw new UnauthorizedAccessException("Invalid refresh token.");
+            }
+
             var nextRawToken = CreateRawToken();
             var nextHash = HashToken(nextRawToken);
 
@@ -101,6 +119,7 @@ namespace KanbanCore.Infrastructure.Services
                         Id = Guid.NewGuid(),
                         UserId = user.Id,
                         TokenHash = nextHash,
+                        SecurityStamp = existing.SecurityStamp,
                         CreatedAt = now,
                         ExpiresAt = now.Add(RefreshTokenLifetime)
                     });

@@ -45,7 +45,10 @@ namespace KanbanCore.Api.Controllers
                 return StatusCode(StatusCodes.Status403Forbidden);
 
             var token = await handler.HandleAsync(request);
-            var refreshToken = await refreshTokenService.CreateAsync(currentUser.GetUserId(token), ct);
+            var refreshToken = await refreshTokenService.CreateAsync(
+                currentUser.GetUserId(token),
+                token.SecurityStamp!,
+                ct);
             refreshTokenCookie.Set(refreshToken);
 
             return Ok(token);

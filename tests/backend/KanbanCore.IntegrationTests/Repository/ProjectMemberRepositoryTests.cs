@@ -242,6 +242,64 @@ namespace KanbanCore.IntegrationTests.Repository
         }
 
         [Fact]
+        public async Task AddMemberIfWithinProjectLimitAsync_ShouldReloadProject_WhenPreviousBulkOperationDetachedIt()
+        {
+            const string firstMemberId = "Detached-Bulk-First-User";
+            const string secondMemberId = "Detached-Bulk-Second-User";
+            Guid projectId;
+
+            await using (var kanbanDb = CreateKanbanDbContext())
+            await using (var appDb = CreateAppDbContext())
+            {
+                var project = new Project(
+                    "Detached Bulk Project",
+                    "Description",
+                    "Detached-Bulk-Owner");
+                kanbanDb.Projects.Add(project);
+                appDb.Users.AddRange(
+                    CreateUser(firstMemberId),
+                    CreateUser(secondMemberId));
+                await kanbanDb.SaveChangesAsync();
+                await appDb.SaveChangesAsync();
+                projectId = project.Id;
+            }
+
+            await using (var kanbanDb = CreateKanbanDbContext())
+            await using (var appDb = CreateAppDbContext())
+            {
+                var project = await kanbanDb.Projects
+                    .Include(currentProject => currentProject.Members)
+                    .SingleAsync(currentProject => currentProject.Id == projectId);
+                var repository = new ProjectMemberRepository(kanbanDb, appDb);
+
+                (await repository.AddMemberIfWithinProjectLimitAsync(
+                    project,
+                    firstMemberId,
+                    Constants.MaxProjects,
+                    CancellationToken.None)).Should().BeTrue();
+
+                kanbanDb.ChangeTracker.Clear();
+                kanbanDb.Entry(project).State.Should().Be(EntityState.Detached);
+
+                (await repository.AddMemberIfWithinProjectLimitAsync(
+                    project,
+                    secondMemberId,
+                    Constants.MaxProjects,
+                    CancellationToken.None)).Should().BeTrue();
+            }
+
+            await using var verifyDb = CreateKanbanDbContext();
+            var persistedMemberIds = await verifyDb.ProjectMembers
+                .Where(member =>
+                    member.ProjectId == projectId &&
+                    member.IsActive &&
+                    (member.UserId == firstMemberId || member.UserId == secondMemberId))
+                .Select(member => member.UserId)
+                .ToListAsync();
+            persistedMemberIds.Should().BeEquivalentTo(firstMemberId, secondMemberId);
+        }
+
+        [Fact]
         public async Task GetProjectMembersAsync_ShouldReturnOnlyActiveMembers()
         {
             Guid projectId;
