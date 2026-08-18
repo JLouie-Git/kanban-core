@@ -525,8 +525,11 @@ namespace KanbanCore.Infrastructure.Repositories
             bool isRetry,
             CancellationToken ct)
         {
-            if (!isRetry)
+            if (!isRetry &&
+                _kanbanDbContext.Entry(project).State != EntityState.Detached)
+            {
                 return project;
+            }
 
             _kanbanDbContext.ChangeTracker.Clear();
 
