@@ -108,6 +108,12 @@ namespace KanbanCore.IntegrationTests.Repository
                 targetProjectIds.Add(targetProject2.Id);
             }
 
+            await using (var appDb = CreateAppDbContext())
+            {
+                appDb.Users.Add(CreateUser(userId));
+                await appDb.SaveChangesAsync();
+            }
+
             await using var db1 = CreateKanbanDbContext();
             await using var db2 = CreateKanbanDbContext();
             await using var appDb1 = CreateAppDbContext();
@@ -155,6 +161,12 @@ namespace KanbanCore.IntegrationTests.Repository
 
                 targetProjectIds.Add(targetProject1.Id);
                 targetProjectIds.Add(targetProject2.Id);
+            }
+
+            await using (var appDb = CreateAppDbContext())
+            {
+                appDb.Users.Add(CreateUser(userId));
+                await appDb.SaveChangesAsync();
             }
 
             await using var db1 = CreateKanbanDbContext();
@@ -213,6 +225,12 @@ namespace KanbanCore.IntegrationTests.Repository
                 await db.SaveChangesAsync();
 
                 targetProjectId = targetProject.Id;
+            }
+
+            await using (var appDb = CreateAppDbContext())
+            {
+                appDb.Users.Add(CreateUser(userId));
+                await appDb.SaveChangesAsync();
             }
 
             await using var db1 = CreateKanbanDbContext();
@@ -297,6 +315,53 @@ namespace KanbanCore.IntegrationTests.Repository
                 .Select(member => member.UserId)
                 .ToListAsync();
             persistedMemberIds.Should().BeEquivalentTo(firstMemberId, secondMemberId);
+        }
+
+        [Fact]
+        public async Task AddMemberIfWithinProjectLimitAsync_ShouldRejectInactiveUserInsideTransaction()
+        {
+            const string inactiveUserId = "Inactive-Membership-Target";
+            Guid projectId;
+
+            await using (var kanbanDb = CreateKanbanDbContext())
+            await using (var appDb = CreateAppDbContext())
+            {
+                var project = new Project(
+                    "Inactive Target Project",
+                    "Description",
+                    "Inactive-Target-Owner");
+                var inactiveUser = CreateUser(inactiveUserId);
+                inactiveUser.Deactivate();
+                kanbanDb.Projects.Add(project);
+                appDb.Users.Add(inactiveUser);
+                await kanbanDb.SaveChangesAsync();
+                await appDb.SaveChangesAsync();
+                projectId = project.Id;
+            }
+
+            await using (var kanbanDb = CreateKanbanDbContext())
+            await using (var appDb = CreateAppDbContext())
+            {
+                var project = await kanbanDb.Projects
+                    .Include(currentProject => currentProject.Members)
+                    .SingleAsync(currentProject => currentProject.Id == projectId);
+                var repository = new ProjectMemberRepository(kanbanDb, appDb);
+
+                var addMember = () => repository.AddMemberIfWithinProjectLimitAsync(
+                    project,
+                    inactiveUserId,
+                    Constants.MaxProjects,
+                    CancellationToken.None);
+
+                await addMember.Should().ThrowAsync<InvalidOperationException>()
+                    .WithMessage("Target user is inactive.");
+            }
+
+            await using var verifyDb = CreateKanbanDbContext();
+            (await verifyDb.ProjectMembers.AnyAsync(member =>
+                member.ProjectId == projectId &&
+                member.UserId == inactiveUserId &&
+                member.IsActive)).Should().BeFalse();
         }
 
         [Fact]
