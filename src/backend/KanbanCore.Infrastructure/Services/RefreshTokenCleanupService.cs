@@ -5,8 +5,6 @@ namespace KanbanCore.Infrastructure.Services
 {
     public sealed class RefreshTokenCleanupService
     {
-        public static readonly TimeSpan RevokedTokenRetention = TimeSpan.FromDays(7);
-
         private readonly AppDbContext _db;
         private readonly TimeProvider _timeProvider;
 
@@ -19,11 +17,47 @@ namespace KanbanCore.Infrastructure.Services
         public async Task<int> CleanupAsync(CancellationToken ct = default)
         {
             var now = _timeProvider.GetUtcNow().UtcDateTime;
-            var revokedBefore = now.Subtract(RevokedTokenRetention);
+            var tokens = await _db.RefreshTokens
+                .AsNoTracking()
+                .Select(token => new TokenLink(
+                    token.Id,
+                    token.UserId,
+                    token.TokenHash,
+                    token.ReplacedByTokenHash,
+                    token.ExpiresAt))
+                .ToListAsync(ct);
+
+            var predecessorsByReplacement = tokens
+                .Where(token => token.ReplacedByTokenHash is not null)
+                .ToLookup(
+                    token => (token.UserId, TokenHash: token.ReplacedByTokenHash!),
+                    token => token);
+            var retainedTokenIds = tokens
+                .Where(token => token.ExpiresAt > now)
+                .Select(token => token.Id)
+                .ToHashSet();
+            var pendingTokens = new Queue<TokenLink>(
+                tokens.Where(token => retainedTokenIds.Contains(token.Id)));
+
+            while (pendingTokens.TryDequeue(out var token))
+            {
+                foreach (var predecessor in predecessorsByReplacement[(token.UserId, token.TokenHash)])
+                {
+                    if (retainedTokenIds.Add(predecessor.Id))
+                        pendingTokens.Enqueue(predecessor);
+                }
+            }
+
+            var staleTokenIds = tokens
+                .Where(token => token.ExpiresAt <= now && !retainedTokenIds.Contains(token.Id))
+                .Select(token => token.Id)
+                .ToArray();
+
+            if (staleTokenIds.Length == 0)
+                return 0;
+
             var staleTokenQuery = _db.RefreshTokens
-                .Where(token =>
-                    token.ExpiresAt <= now ||
-                    (token.RevokedAt != null && token.RevokedAt <= revokedBefore));
+                .Where(token => staleTokenIds.Contains(token.Id));
 
             if (_db.Database.IsRelational())
             {
@@ -40,5 +74,12 @@ namespace KanbanCore.Infrastructure.Services
 
             return staleTokens.Count;
         }
+
+        private sealed record TokenLink(
+            Guid Id,
+            string UserId,
+            string TokenHash,
+            string? ReplacedByTokenHash,
+            DateTime ExpiresAt);
     }
 }

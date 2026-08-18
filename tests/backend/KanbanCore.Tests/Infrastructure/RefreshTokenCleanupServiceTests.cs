@@ -18,7 +18,7 @@ namespace KanbanCore.Tests.Infrastructure
         }
 
         [Fact]
-        public async Task CleanupAsync_ShouldDeleteExpiredAndOldRevokedRefreshTokens()
+        public async Task CleanupAsync_ShouldDeleteOnlyExpiredTokensOutsideLiveReplacementChains()
         {
             var now = new DateTimeOffset(2026, 7, 7, 10, 0, 0, TimeSpan.Zero);
             var timeProvider = new FixedTimeProvider(now);
@@ -46,6 +46,34 @@ namespace KanbanCore.Tests.Infrastructure
                 {
                     Id = Guid.NewGuid(),
                     UserId = "user-1",
+                    TokenHash = "expired-predecessor",
+                    ReplacedByTokenHash = "expired-middle-token",
+                    CreatedAt = now.AddDays(-16).UtcDateTime,
+                    ExpiresAt = now.AddDays(-1).UtcDateTime,
+                    RevokedAt = now.AddDays(-8).UtcDateTime
+                },
+                new RefreshToken
+                {
+                    Id = Guid.NewGuid(),
+                    UserId = "user-1",
+                    TokenHash = "expired-middle-token",
+                    ReplacedByTokenHash = "active-replacement",
+                    CreatedAt = now.AddDays(-15).UtcDateTime,
+                    ExpiresAt = now.AddHours(-1).UtcDateTime,
+                    RevokedAt = now.AddDays(-1).UtcDateTime
+                },
+                new RefreshToken
+                {
+                    Id = Guid.NewGuid(),
+                    UserId = "user-1",
+                    TokenHash = "active-replacement",
+                    CreatedAt = now.AddDays(-1).UtcDateTime,
+                    ExpiresAt = now.AddDays(13).UtcDateTime
+                },
+                new RefreshToken
+                {
+                    Id = Guid.NewGuid(),
+                    UserId = "user-1",
                     TokenHash = "recently-revoked-token",
                     CreatedAt = now.AddDays(-1).UtcDateTime,
                     ExpiresAt = now.AddDays(1).UtcDateTime,
@@ -66,12 +94,18 @@ namespace KanbanCore.Tests.Infrastructure
 
             var deletedCount = await service.CleanupAsync();
 
-            deletedCount.Should().Be(2);
+            deletedCount.Should().Be(1);
             var tokenHashes = await db.RefreshTokens
                 .AsNoTracking()
                 .Select(token => token.TokenHash)
                 .ToListAsync();
-            tokenHashes.Should().BeEquivalentTo("active-token", "recently-revoked-token");
+            tokenHashes.Should().BeEquivalentTo(
+                "active-token",
+                "recently-revoked-token",
+                "old-revoked-token",
+                "expired-predecessor",
+                "expired-middle-token",
+                "active-replacement");
         }
 
         [Fact]
