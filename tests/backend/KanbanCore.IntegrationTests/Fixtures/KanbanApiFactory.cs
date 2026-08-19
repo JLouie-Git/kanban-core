@@ -14,11 +14,16 @@ namespace KanbanCore.IntegrationTests.Fixtures
         private const string DefaultAdminPassword = "Admin:12345!";
         private readonly string _connectionString;
         private readonly string _environmentName;
+        private readonly IReadOnlyDictionary<string, string?> _configurationOverrides;
 
-        public KanbanApiFactory(string connectionString, string environmentName = "Development")
+        public KanbanApiFactory(
+            string connectionString,
+            string environmentName = "Development",
+            IReadOnlyDictionary<string, string?>? configurationOverrides = null)
         {
             _connectionString = connectionString;
             _environmentName = environmentName;
+            _configurationOverrides = configurationOverrides ?? new Dictionary<string, string?>();
 
             Environment.SetEnvironmentVariable("ConnectionStrings__DefaultConnection", _connectionString);
             Environment.SetEnvironmentVariable("Jwt__Key", JwtKey);
@@ -36,7 +41,7 @@ namespace KanbanCore.IntegrationTests.Fixtures
             builder.UseEnvironment(_environmentName);
             builder.ConfigureAppConfiguration(config =>
             {
-                config.AddInMemoryCollection(new Dictionary<string, string?>
+                var testConfiguration = new Dictionary<string, string?>
                 {
                     ["ConnectionStrings:DefaultConnection"] = _connectionString,
                     ["Jwt:Key"] = JwtKey,
@@ -47,7 +52,12 @@ namespace KanbanCore.IntegrationTests.Fixtures
                     ["Seeding:DefaultAdmin:Username"] = DefaultAdminUsername,
                     ["Seeding:DefaultAdmin:Email"] = DefaultAdminEmail,
                     ["Seeding:DefaultAdmin:Password"] = DefaultAdminPassword
-                });
+                };
+
+                foreach (var (key, value) in _configurationOverrides)
+                    testConfiguration[key] = value;
+
+                config.AddInMemoryCollection(testConfiguration);
             });
         }
     }

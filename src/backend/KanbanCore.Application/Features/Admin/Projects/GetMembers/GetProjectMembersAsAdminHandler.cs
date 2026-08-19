@@ -1,4 +1,5 @@
-﻿using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Common.Constants;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Common.Validations;
@@ -22,9 +23,11 @@ namespace KanbanCore.Application.Features.Admin.Projects.GetMembers
             _projectMemberRepository = projectMemberRepository;
         }
 
-        public async Task<PagedResponse<ProjectMemberDto>> HandleAsync(Guid projectId, PaginationRequest paginationRequest, CancellationToken ct)
+        public async Task<PagedResponse<ProjectMemberDto>> HandleAsync(Guid projectId, GetProjectMembersAsAdminRequest request, CancellationToken ct)
         {
             var requestor = _currentUser.UserId;
+            var isActive = MemberStatusFilterConstants.ToIsActiveFilter(request.Status);
+            var paginationRequest = new PaginationRequest(request.Page, request.PageSize);
 
             PaginationValidator.Validate(paginationRequest);
 
@@ -39,16 +42,33 @@ namespace KanbanCore.Application.Features.Admin.Projects.GetMembers
             if (!projectStatus.Exists)
                 throw new NotFoundException("Project not found.");
 
-            if (!projectStatus.IsActive)
-                throw new ConflictException("Project is inactive.");
-
-            return await _projectMemberRepository.GetProjectMembersAsync(
+            var members = await _projectMemberRepository.GetProjectMembersForAdminAsync(
                 projectId,
                 paginationRequest.Page,
                 paginationRequest.PageSize,
-                includeInactive: isAdmin,
+                isActive,
+                request.Search,
                 ct
             );
+
+            var items = members.Items
+                .Select(member => new ProjectMemberDto(
+                    member.UserId,
+                    member.DisplayName,
+                    member.UserName,
+                    member.Email,
+                    member.ProjectRole,
+                    member.JoinedAt,
+                    member.LeftAt,
+                    member.IsActive))
+                .ToList();
+
+            return new PagedResponse<ProjectMemberDto>(
+                items,
+                members.Page,
+                members.PageSize,
+                members.TotalCount,
+                members.TotalPages);
         }
     }
 }

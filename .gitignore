@@ -17,6 +17,9 @@
 # Mono auto generated files
 mono_crash.*
 
+# AI instruction files
+[Aa][Gg][Ee][Nn][Tt][Ss].md
+
 # Build results
 [Dd]ebug/
 [Dd]ebugPublic/

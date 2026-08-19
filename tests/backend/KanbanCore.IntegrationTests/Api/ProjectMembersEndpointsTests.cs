@@ -40,7 +40,7 @@ namespace KanbanCore.IntegrationTests.Api
                 $"/api/projects/{project.Id}/members/available-users?search={candidate.Username}&page=1&pageSize=20");
 
             available.Should().NotBeNull();
-            available!.Items.Should().Contain(x => x.UserId == candidate.UserId);
+            available!.Items.Should().Contain(x => x.Id == candidate.UserId);
 
             var add = await client.PostAsJsonAsync(
                 $"/api/projects/{project.Id}/members",
@@ -52,7 +52,7 @@ namespace KanbanCore.IntegrationTests.Api
                 $"/api/projects/{project.Id}/members?page=1&pageSize=20");
 
             members.Should().NotBeNull();
-            members!.Items.Should().Contain(x => x.UserId == member.UserId && x.IsActive);
+            members!.Items.Should().Contain(x => x.UserId == member.UserId && x.ProjectRole == "Member" && x.LeftAt == null && x.IsActive);
 
             var remove = await client.DeleteAsync($"/api/projects/{project.Id}/members/{member.UserId}");
             remove.StatusCode.Should().Be(HttpStatusCode.NoContent);

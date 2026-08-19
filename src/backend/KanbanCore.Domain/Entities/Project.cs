@@ -143,11 +143,12 @@ namespace KanbanCore.Domain.Entities
             member.ChangeRole(normalizedRole);
         }
 
-        public void TransferOwnership(string targetUserId)
+        public void TransferOwnership(string targetUserId, bool deactivateDemotedOwners = false)
         {
+            var allowInactiveTargetMember = !IsActive;
             var (newOwner, ownersToDemote) = PrepareOwnershipTransfer(
                 targetUserId,
-                allowInactiveTargetMember: false);
+                allowInactiveTargetMember);
 
             EnsureOwnerMembershipsCanBeDemoted(ownersToDemote);
 
@@ -156,21 +157,43 @@ namespace KanbanCore.Domain.Entities
                 newOwner,
                 ownersToDemote,
                 allowInactiveOwnerDemotion: false,
-                reactivateInactiveTargetMember: false);
+                reactivateInactiveTargetMember: allowInactiveTargetMember,
+                allowInactiveTargetRoleChange: false);
+
+            if (deactivateDemotedOwners || !IsActive)
+                DeactivateDemotedOwners(ownersToDemote);
         }
 
-        public void TransferOwnershipAsAdmin(string targetUserId)
+        public void TransferOwnershipAsAdmin(string targetUserId, bool deactivateDemotedOwners = false)
         {
-            var (newOwner, ownersToDemote) = PrepareOwnershipTransfer(
-                targetUserId,
-                allowInactiveTargetMember: true);
+            DomainGuard.AgainstNullOrWhiteSpace(targetUserId, nameof(targetUserId), "Target user ID is required.");
+
+            if (targetUserId == OwnerUserId)
+                throw new InvalidOperationException("Target user is already the project owner.");
+
+            var newOwner = Members.FirstOrDefault(m => m.UserId == targetUserId);
+            if (newOwner is null)
+            {
+                newOwner = new ProjectMember(Id, targetUserId, ProjectRoles.Member);
+                Members.Add(newOwner);
+            }
+
+            var ownersToDemote = Members
+                .Where(m =>
+                    m.UserId != targetUserId &&
+                    string.Equals(m.ProjectRole, ProjectRoles.Owner, StringComparison.OrdinalIgnoreCase))
+                .ToList();
 
             ApplyOwnershipTransfer(
                 targetUserId,
                 newOwner,
                 ownersToDemote,
                 allowInactiveOwnerDemotion: true,
-                reactivateInactiveTargetMember: true);
+                reactivateInactiveTargetMember: true,
+                allowInactiveTargetRoleChange: !IsActive);
+
+            if (deactivateDemotedOwners || !IsActive)
+                DeactivateDemotedOwners(ownersToDemote);
         }
 
         public void RemoveMember(string targetUserId)
@@ -251,7 +274,8 @@ namespace KanbanCore.Domain.Entities
             ProjectMember newOwner,
             IReadOnlyCollection<ProjectMember> ownersToDemote,
             bool allowInactiveOwnerDemotion,
-            bool reactivateInactiveTargetMember)
+            bool reactivateInactiveTargetMember,
+            bool allowInactiveTargetRoleChange)
         {
             OwnerUserId = targetUserId;
 
@@ -266,8 +290,20 @@ namespace KanbanCore.Domain.Entities
             if (reactivateInactiveTargetMember && !newOwner.IsActive)
                 newOwner.Rejoin();
 
-            newOwner.ChangeRole(ProjectRoles.Owner);
+            if (allowInactiveTargetRoleChange && !newOwner.IsActive)
+                newOwner.ChangeRoleForAdminRecovery(ProjectRoles.Owner);
+            else
+                newOwner.ChangeRole(ProjectRoles.Owner);
+
             Touch();
+        }
+
+        private static void DeactivateDemotedOwners(IReadOnlyCollection<ProjectMember> ownersToDemote)
+        {
+            foreach (var owner in ownersToDemote.Where(m => m.IsActive))
+            {
+                owner.Leave();
+            }
         }
 
         private ProjectMember GetRequiredMember(string userId, string notFoundMessage)

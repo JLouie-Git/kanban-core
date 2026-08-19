@@ -1,5 +1,6 @@
 using FluentAssertions;
 using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Common.Constants;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Admin.Users.GetAll;
@@ -16,14 +17,14 @@ namespace KanbanCore.Tests.Application.AdminUsers
         {
             var currentUser = new Mock<ICurrentUser>();
             var userService = new Mock<IUserService>();
-            var pagination = new PaginationRequest(2, 5);
+            var request = new GetAllUsersRequest("target", UserStatusFilterConstants.Active, 2, 5);
             var response = new PagedResponse<UserDetailsDto>(
                 new List<UserDetailsDto>
                 {
-                    new("target-user", "target@test.com", "target", "Target User", DateTime.UtcNow, DateTime.UtcNow, true)
+                    new("target-user", "target@test.com", "target", "Target User", DateTime.UtcNow, DateTime.UtcNow, null, true)
                 },
-                pagination.Page,
-                pagination.PageSize,
+                request.Page,
+                request.PageSize,
                 1,
                 1);
 
@@ -32,15 +33,15 @@ namespace KanbanCore.Tests.Application.AdminUsers
                 .ReturnsAsync(true);
             userService.Setup(x => x.IsAdminAsync(AdminUserId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(true);
-            userService.Setup(x => x.GetAllUsersAsync(AdminUserId, pagination.Page, pagination.PageSize, It.IsAny<CancellationToken>()))
+            userService.Setup(x => x.GetAllUsersAsync(request.Search, true, request.Page, request.PageSize, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(response);
 
             var handler = new GetAllUsersHandler(currentUser.Object, userService.Object);
 
-            var result = await handler.HandleAsync(pagination, CancellationToken.None);
+            var result = await handler.HandleAsync(request, CancellationToken.None);
 
             result.Should().BeSameAs(response);
-            userService.Verify(x => x.GetAllUsersAsync(AdminUserId, pagination.Page, pagination.PageSize, It.IsAny<CancellationToken>()), Times.Once);
+            userService.Verify(x => x.GetAllUsersAsync(request.Search, true, request.Page, request.PageSize, It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Fact]
@@ -48,7 +49,7 @@ namespace KanbanCore.Tests.Application.AdminUsers
         {
             var currentUser = new Mock<ICurrentUser>();
             var userService = new Mock<IUserService>();
-            var pagination = new PaginationRequest(1, 10);
+            var request = new GetAllUsersRequest(Page: 1, PageSize: 10);
 
             currentUser.Setup(x => x.UserId).Returns(AdminUserId);
             userService.Setup(x => x.IsActiveUserAsync(AdminUserId, It.IsAny<CancellationToken>()))
@@ -56,7 +57,7 @@ namespace KanbanCore.Tests.Application.AdminUsers
 
             var handler = new GetAllUsersHandler(currentUser.Object, userService.Object);
 
-            var act = () => handler.HandleAsync(pagination, CancellationToken.None);
+            var act = () => handler.HandleAsync(request, CancellationToken.None);
 
             await act.Should().ThrowAsync<ForbiddenException>()
                 .WithMessage("Unauthorized access.");

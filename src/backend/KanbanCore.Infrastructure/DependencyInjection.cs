@@ -22,12 +22,14 @@ namespace KanbanCore.Infrastructure
             services.AddDbContext<AppDbContext>(opt => opt.UseNpgsql(conn, x =>
             {
                 x.MigrationsHistoryTable("__EFMigrationHistory_Identity");
+                x.EnableRetryOnFailure();
             }));
 
             // Kanban DbContext
             services.AddDbContext<KanbanDbContext>(opt => opt.UseNpgsql(conn, x => 
             {
                 x.MigrationsHistoryTable("__EFMigrationHistory_Kanban");
+                x.EnableRetryOnFailure();
             }));
 
             services.AddIdentityCore<ApplicationUser>(options =>
@@ -51,6 +53,9 @@ namespace KanbanCore.Infrastructure
             // Identity related services
             services.AddScoped<IUserProfileService, UserProfileService>();
             services.AddScoped<IAuthService, AuthService>();
+            services.AddScoped<IAuthTransaction, AuthTransaction>();
+            services.AddScoped<IRefreshTokenService, RefreshTokenService>();
+            services.AddScoped<RefreshTokenCleanupService>();
             services.AddScoped<IUserService, UserService>();
 
             // Repository registration

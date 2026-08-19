@@ -1,4 +1,5 @@
-﻿using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Common.Constants;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Common.Validations;
@@ -19,9 +20,17 @@ namespace KanbanCore.Application.Features.Admin.Projects.GetAll
             _projectRepository = projectRepository;
         }
 
-        public async Task<PagedResponse<ProjectDetailsDto>> HandleAsync(PaginationRequest paginationRequest, CancellationToken ct)
+        public async Task<PagedResponse<ProjectDetailsDto>> HandleAsync(GetAllProjectsRequest request, CancellationToken ct)
         {
             var requestor = _currentUser.UserId;
+            var paginationRequest = new PaginationRequest(request.Page, request.PageSize);
+            var isActive = request.Status.Trim().ToLowerInvariant() switch
+            {
+                ProjectStatusFilterConstants.All or "" => (bool?)null,
+                ProjectStatusFilterConstants.Active => true,
+                ProjectStatusFilterConstants.Inactive => false,
+                _ => throw new InvalidInputException("Project status filter must be all, active, or inactive.")
+            };
 
             PaginationValidator.Validate(paginationRequest);
 
@@ -30,6 +39,9 @@ namespace KanbanCore.Application.Features.Admin.Projects.GetAll
                 throw new ForbiddenException("Unauthorized access.");
 
             return await _projectRepository.GetAllProjectsAsync(
+                request.Search,
+                isActive,
+                request.OwnerId,
                 paginationRequest.Page,
                 paginationRequest.PageSize,
                 ct

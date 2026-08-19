@@ -43,6 +43,8 @@ namespace KanbanCore.Application.Features.Tasks.Position
 
             if (!task.Board.IsActive)
                 throw new ConflictException("Board is inactive.");
+            if (!task.IsActive)
+                throw new ConflictException("Task is inactive.");
 
             var targetColumnExists = await _columnRepository.ColumnExistsForBoardAsync(
                 task.BoardId,
@@ -50,6 +52,8 @@ namespace KanbanCore.Application.Features.Tasks.Position
                 ct);
             if (!targetColumnExists)
                 throw new NotFoundException("Column not found.");
+            if (await _columnRepository.ColumnIsInactiveForBoardAsync(task.BoardId, request.TargetColumnId, ct))
+                throw new ConflictException("Target column is inactive.");
 
             await _taskRepository.MoveToPositionAsync(
                 task,

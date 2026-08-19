@@ -111,6 +111,7 @@ namespace KanbanCore.Tests.Application.Tasks
             var column = new Column(board.Id, "Backlog", 1);
             var status = new Status(board.Id, "Open");
             var task = new TaskItem(board.Id, column.Id, status.Id, "Task", 1, DateTime.UtcNow.AddDays(1));
+            task.SetActiveState(false);
 
             typeof(Board).GetProperty(nameof(Board.Project))!.SetValue(board, project);
             typeof(TaskItem).GetProperty(nameof(TaskItem.Board))!.SetValue(task, board);

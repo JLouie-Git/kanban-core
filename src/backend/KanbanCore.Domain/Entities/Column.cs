@@ -11,6 +11,7 @@ namespace KanbanCore.Domain.Entities
         public string Name { get; private set; } = default!;
         public string NormalizedName { get; private set; } = default!;
         public int Order { get; private set; }
+        public bool IsActive { get; private set; }
 
         public uint Version { get; private set; }
 
@@ -29,6 +30,7 @@ namespace KanbanCore.Domain.Entities
             Name = name;
             NormalizedName = NameNormalizer.Normalize(name);
             Order = order;
+            IsActive = true;
         }
 
         public void Rename(string name)
@@ -42,6 +44,8 @@ namespace KanbanCore.Domain.Entities
         {
             Order = order;
         }
+
+        public void SetActiveState(bool isActive) => IsActive = isActive;
 
         private static void ValidateName(string name)
         {

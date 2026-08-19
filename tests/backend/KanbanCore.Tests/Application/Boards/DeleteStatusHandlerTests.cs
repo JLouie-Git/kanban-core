@@ -146,6 +146,7 @@ namespace KanbanCore.Tests.Application.Boards
             var project = new Project("Project", "Description", OwnerId);
             var board = new Board(project.Id, "Board");
             var status = new Status(board.Id, "Open");
+            status.SetActiveState(false);
 
             typeof(Board).GetProperty(nameof(Board.Project))!.SetValue(board, project);
             typeof(Status).GetProperty(nameof(Status.Board))!.SetValue(status, board);

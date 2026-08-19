@@ -1,6 +1,7 @@
 using FluentAssertions;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
+using KanbanCore.Application.Features.Admin.Users.GetAll;
 using KanbanCore.Application.Features.ProjectMembers.Common;
 using KanbanCore.Application.Features.Tasks.Create;
 using KanbanCore.Application.Persistence;
@@ -92,13 +93,24 @@ namespace KanbanCore.Tests.Application
             var columnId = Guid.NewGuid();
             var statusId = Guid.NewGuid();
             var assigneeUserId = "assignee-id";
-            var dueDate = new DateTime(2026, 05, 01, 1, 30, 0, DateTimeKind.Utc);
+            var dueDate = DateTime.UtcNow.Date.AddDays(1).AddHours(1).AddMinutes(30);
             var board = CreateBoardContext(columnId, statusId, assigneeUserId);
 
             var userService = new Mock<IUserService>();
             userService
                 .Setup(service => service.GetUserStatusAsync(assigneeUserId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new ExistingUserStatusDto(assigneeUserId, true, false));
+                .ReturnsAsync(new ExistingUserStatusDto(assigneeUserId, true, true));
+            userService
+                .Setup(service => service.GetUserDetailsAsync(assigneeUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new UserDetailsDto(
+                    assigneeUserId,
+                    "assignee@example.test",
+                    "assignee-user",
+                    "Assignee Display",
+                    DateTime.UtcNow,
+                    DateTime.UtcNow,
+                    null,
+                    true));
             var repository = new Mock<ITaskRepository>();
             repository
                 .Setup(repo => repo.GetBoardForTaskCreateAsync(
@@ -129,9 +141,25 @@ namespace KanbanCore.Tests.Application
             response.Title.Should().Be("Task");
             response.Description.Should().Be("Description");
             response.AssigneeUserId.Should().Be(assigneeUserId);
+            response.AssigneeDisplayName.Should().Be("Assignee Display");
+            response.AssigneeUserName.Should().Be("assignee-user");
             response.DueDate.Should().Be(dueDate);
             userService.VerifyAll();
             repository.VerifyAll();
+        }
+
+        [Fact]
+        public async Task HandleAsync_ShouldRejectPastDueDate()
+        {
+            var handler = new CreateTaskHandler(new TestCurrentUser(), Mock.Of<IUserService>(), Mock.Of<ITaskRepository>());
+            var dueDate = DateTime.UtcNow.Date.AddDays(-1);
+            var request = new CreateTaskRequest(Guid.NewGuid(), "Task", null, null, 1, Guid.NewGuid(), dueDate);
+
+            var act = async () => await handler.HandleAsync(Guid.NewGuid(), request, CancellationToken.None);
+
+            await act.Should()
+                .ThrowAsync<ArgumentException>()
+                .WithMessage("DueDate cannot be earlier than today.*");
         }
 
         [Fact]

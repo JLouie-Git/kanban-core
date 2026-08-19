@@ -73,7 +73,11 @@ namespace KanbanCore.Infrastructure.Services
             if (!ok || !user.IsActive)
                 throw new InvalidCredentialsException("Invalid credentials.");
 
-            return new LoginUserInfo(user.Id, user.Email!, user.UserName!);
+            return new LoginUserInfo(
+                user.Id,
+                user.Email!,
+                user.UserName!,
+                user.SecurityStamp!);
         }
 
         public async Task<bool> UsernameExistAsync(string username)
@@ -92,6 +96,15 @@ namespace KanbanCore.Infrastructure.Services
                 return true;
             else
                 return false;
+        }
+
+        public async Task<bool> RegisteredUserMatchesAsync(string userId, string email, string username)
+        {
+            var user = await _userManager.FindByIdAsync(userId);
+
+            return user is not null &&
+                string.Equals(user.Email, email, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(user.UserName, username, StringComparison.OrdinalIgnoreCase);
         }
 
         private async Task RollbackUserCreationAsync(ApplicationUser user)

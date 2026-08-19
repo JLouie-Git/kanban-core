@@ -1,4 +1,5 @@
-﻿using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Common.Constants;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Persistence;
 
@@ -9,12 +10,18 @@ namespace KanbanCore.Application.Features.Admin.Projects.Transfer
         private readonly ICurrentUser _currentUser;
         private readonly IUserService _userService;
         private readonly IProjectRepository _projectRepository;
+        private readonly IProjectMemberRepository _projectMemberRepository;
 
-        public TransferProjectOwnershipHandler(ICurrentUser currentUser, IUserService userService, IProjectRepository projectRepository)
+        public TransferProjectOwnershipHandler(
+            ICurrentUser currentUser,
+            IUserService userService,
+            IProjectRepository projectRepository,
+            IProjectMemberRepository projectMemberRepository)
         {
             _currentUser = currentUser;
             _userService = userService;
             _projectRepository = projectRepository;
+            _projectMemberRepository = projectMemberRepository;
         }
 
         public async Task HandleAsync(Guid projectId, string userId, CancellationToken ct)
@@ -36,9 +43,6 @@ namespace KanbanCore.Application.Features.Admin.Projects.Transfer
             if (project is null)
                 throw new NotFoundException("Project not found.");
 
-            if (!project.IsActive)
-                throw new ConflictException("Project is inactive.");
-
             var targetUserStatus = await _userService.GetUserStatusAsync(trimmedUserId, ct);
             if (targetUserStatus is null)
                 throw new NotFoundException("User not found.");
@@ -46,11 +50,12 @@ namespace KanbanCore.Application.Features.Admin.Projects.Transfer
             if (!targetUserStatus.IsActive)
                 throw new InvalidOperationException("Target user is inactive.");
 
-            if (targetUserStatus.IsAdmin)
-                throw new InvalidOperationException("Admin users cannot own projects.");
-
-            project.TransferOwnershipAsAdmin(trimmedUserId);
-            await _projectRepository.SaveChangesAsync(ct);
+            await _projectMemberRepository.TransferOwnershipWithDemotedOwnerLimitAsync(
+                project,
+                trimmedUserId,
+                transferAsAdmin: true,
+                Constants.MaxProjects,
+                ct);
         }
     }
 }

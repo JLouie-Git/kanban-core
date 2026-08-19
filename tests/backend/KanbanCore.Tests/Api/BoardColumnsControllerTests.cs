@@ -21,10 +21,17 @@ namespace KanbanCore.Tests.Api
         public async Task GetList_ShouldReturnOk_WhenHandlerReturnsColumns()
         {
             var boardId = Guid.NewGuid();
+            var boardReadAccessService = new Mock<IBoardReadAccessService>();
             var columnRepository = new Mock<IColumnRepository>();
             var currentUser = new Mock<ICurrentUser>();
 
             currentUser.Setup(x => x.UserId).Returns(OwnerId);
+            boardReadAccessService.Setup(x => x.EnsureCanReadBoardAsync(
+                    boardId,
+                    OwnerId,
+                    "Board not found.",
+                    It.IsAny<CancellationToken>()))
+                .Returns(Task.CompletedTask);
             columnRepository.Setup(x => x.GetColumnsForBoardForUserAsync(boardId, OwnerId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new List<ColumnListItemReadModel>
                 {
@@ -32,7 +39,10 @@ namespace KanbanCore.Tests.Api
                     new(Guid.NewGuid(), boardId, "Done", 2, 12)
                 });
 
-            var handler = new GetColumnsHandler(columnRepository.Object, currentUser.Object);
+            var handler = new GetColumnsHandler(
+                boardReadAccessService.Object,
+                columnRepository.Object,
+                currentUser.Object);
             var controller = new ColumnsController();
 
             var result = await controller.GetList(boardId, handler, CancellationToken.None);

@@ -41,8 +41,9 @@ namespace KanbanCore.Application.Features.Tasks.Create
                 _currentUser.UserId,
                 ct);
 
-            EnsureBoardCanAcceptTask(board, request.StatusId, title);
+            EnsureBoardCanAcceptTask(board, request.ColumnId, request.StatusId, title);
             await EnsureAssigneeCanBeAssignedAsync(board, assigneeUserId, ct);
+            var assigneeIdentity = await GetAssigneeIdentityAsync(assigneeUserId, ct);
 
             var task = new TaskItem(
                 board!.Id,
@@ -64,6 +65,8 @@ namespace KanbanCore.Application.Features.Tasks.Create
                 task.Title,
                 task.Description,
                 task.AssigneeUserId,
+                assigneeIdentity.DisplayName,
+                assigneeIdentity.UserName,
                 task.Order,
                 task.DueDate,
                 task.CreatedAt,
@@ -112,10 +115,14 @@ namespace KanbanCore.Application.Features.Tasks.Create
             if (request.DueDate.Value.Kind != DateTimeKind.Utc)
                 throw new ArgumentException("DueDate must be UTC.", nameof(request.DueDate));
 
-            return request.DueDate.Value;
+            var dueDate = request.DueDate.Value;
+            if (dueDate.Date < DateTime.UtcNow.Date)
+                throw new ArgumentException("DueDate cannot be earlier than today.", nameof(request.DueDate));
+
+            return dueDate;
         }
 
-        private static void EnsureBoardCanAcceptTask(Board? board, Guid statusId, string title)
+        private static void EnsureBoardCanAcceptTask(Board? board, Guid columnId, Guid statusId, string title)
         {
             if (board is null)
                 throw new NotFoundException("Column not found.");
@@ -126,8 +133,15 @@ namespace KanbanCore.Application.Features.Tasks.Create
             if (!board.IsActive)
                 throw new ConflictException("Board is inactive.");
 
-            if (board.Statuses.All(status => status.Id != statusId))
+            var column = board.Columns.Single(column => column.Id == columnId);
+            if (!column.IsActive)
+                throw new ConflictException("Column is inactive.");
+
+            var status = board.Statuses.SingleOrDefault(status => status.Id == statusId);
+            if (status is null)
                 throw new NotFoundException("Status not found.");
+            if (!status.IsActive)
+                throw new ConflictException("Status is inactive.");
 
             var normalizedTitle = NameNormalizer.Normalize(title);
             if (board.TaskItems.Any(task => task.NormalizedTitle == normalizedTitle))
@@ -146,14 +160,22 @@ namespace KanbanCore.Application.Features.Tasks.Create
             if (!assigneeStatus.IsActive)
                 throw new ConflictException("Assignee is inactive.");
 
-            if (assigneeStatus.IsAdmin)
-                throw new ConflictException("Admin users cannot be assigned tasks.");
-
             var isActiveProjectMember = board!.Project.Members
                 .Any(member => member.UserId == assigneeUserId && member.IsActive);
 
             if (!isActiveProjectMember)
                 throw new ConflictException("Assignee must be an active project member.");
+        }
+
+        private async Task<(string? DisplayName, string? UserName)> GetAssigneeIdentityAsync(
+            string? assigneeUserId,
+            CancellationToken ct)
+        {
+            if (assigneeUserId is null)
+                return (null, null);
+
+            var assignee = await _userService.GetUserDetailsAsync(assigneeUserId, ct);
+            return (assignee.DisplayName, assignee.UserName);
         }
     }
 }

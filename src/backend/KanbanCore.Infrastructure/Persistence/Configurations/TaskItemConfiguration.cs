@@ -47,6 +47,8 @@ namespace KanbanCore.Infrastructure.Persistence.Configurations
             b.Property(t => t.UpdatedAt)
                 .IsRequired();
 
+            b.Property(t => t.IsActive).HasDefaultValue(true).IsRequired();
+
             b.Property(t => t.Version)
                 .HasColumnName("xmin")
                 .HasColumnType("xid")

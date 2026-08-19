@@ -33,10 +33,12 @@ namespace KanbanCore.Api.Controllers
         [HttpPost("change-password")]
         public async Task<ActionResult> ChangePassword(
             [FromServices] ChangeMyPasswordHandler handler,
+            [FromServices] Auth.RefreshTokenCookie refreshTokenCookie,
             [FromBody] ChangeMyPasswordRequest request,
             CancellationToken ct)
         {
             await handler.HandleAsync(request, ct);
+            refreshTokenCookie.Clear();
             return NoContent();
         }
     }

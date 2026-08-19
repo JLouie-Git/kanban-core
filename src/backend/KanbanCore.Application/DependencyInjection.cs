@@ -4,10 +4,14 @@ using KanbanCore.Application.Common.Services;
 using KanbanCore.Application.Features.Boards.Create;
 using KanbanCore.Application.Features.Boards.Deactivate;
 using KanbanCore.Application.Features.Boards.GetDetails;
+using KanbanCore.Application.Features.Boards.GetDrawerDetails;
 using KanbanCore.Application.Features.Boards.GetList;
+using KanbanCore.Application.Features.Boards.GetProjectList;
+using KanbanCore.Application.Features.Boards.GetWorkspaceSummary;
 using KanbanCore.Application.Features.Boards.Reactivate;
 using KanbanCore.Application.Features.Boards.Update;
 using KanbanCore.Application.Features.Columns.Create;
+using KanbanCore.Application.Features.Columns.ActiveState;
 using KanbanCore.Application.Features.Columns.Delete;
 using KanbanCore.Application.Features.Columns.GetList;
 using KanbanCore.Application.Features.Columns.Reorder;
@@ -26,12 +30,18 @@ using KanbanCore.Application.Features.Projects.Deactivate;
 using KanbanCore.Application.Features.Projects.GetDetails;
 using KanbanCore.Application.Features.Projects.GetMine;
 using KanbanCore.Application.Features.Projects.Reactivate;
+using KanbanCore.Application.Features.Projects.Transfer;
 using KanbanCore.Application.Features.Projects.Update;
 using KanbanCore.Application.Features.Statuses.Create;
+using KanbanCore.Application.Features.Statuses.ActiveState;
 using KanbanCore.Application.Features.Statuses.Delete;
 using Microsoft.Extensions.DependencyInjection;
 using KanbanCore.Application.Features.Admin.Projects.GetAll;
+using KanbanCore.Application.Features.Admin.Projects.GetDetails;
+using KanbanCore.Application.Features.Admin.Projects.Lookup;
 using KanbanCore.Application.Features.Admin.Users.GetAll;
+using KanbanCore.Application.Features.Admin.Users.GetDetails;
+using KanbanCore.Application.Features.Admin.Users.Lookup;
 using KanbanCore.Application.Features.Admin.Users.Reactivate;
 using KanbanCore.Application.Features.Admin.Users.Deactivate;
 using KanbanCore.Application.Features.Admin.Projects.Transfer;
@@ -41,6 +51,7 @@ using KanbanCore.Application.Features.Admin.Projects.Reactivate;
 using KanbanCore.Application.Features.Statuses.GetList;
 using KanbanCore.Application.Features.Statuses.Update;
 using KanbanCore.Application.Features.Tasks.Create;
+using KanbanCore.Application.Features.Tasks.ActiveState;
 using KanbanCore.Application.Features.Tasks.Delete;
 using KanbanCore.Application.Features.Tasks.GetDetails;
 using KanbanCore.Application.Features.Tasks.GetList;
@@ -60,11 +71,16 @@ namespace KanbanCore.Application
             services.AddScoped<UpdateProjectHandler>();
             services.AddScoped<DeactivateProjectHandler>();
             services.AddScoped<ReactivateProjectHandler>();
+            services.AddScoped<TransferProjectOwnerHandler>();
+            services.AddScoped<GetProjectOwnerTransferCandidatesHandler>();
 
             // Board
             services.AddScoped<CreateBoardHandler>();
             services.AddScoped<GetBoardDetailsHandler>();
+            services.AddScoped<GetBoardDrawerDetailsHandler>();
+            services.AddScoped<GetBoardWorkspaceSummaryHandler>();
             services.AddScoped<GetBoardsHandler>();
+            services.AddScoped<GetProjectBoardsHandler>();
             services.AddScoped<UpdateBoardHandler>();
             services.AddScoped<DeactivateBoardHandler>();
             services.AddScoped<ReactivateBoardHandler>();
@@ -75,12 +91,14 @@ namespace KanbanCore.Application
             services.AddScoped<GetColumnsHandler>();
             services.AddScoped<ReorderColumnHandler>();
             services.AddScoped<UpdateColumnHandler>();
+            services.AddScoped<UpdateColumnActiveStateHandler>();
 
             // Statuses
             services.AddScoped<CreateStatusHandler>();
             services.AddScoped<DeleteStatusHandler>();
             services.AddScoped<GetStatusesHandler>();
             services.AddScoped<UpdateStatusHandler>();
+            services.AddScoped<UpdateStatusActiveStateHandler>();
 
             // Tasks
             services.AddScoped<CreateTaskHandler>();
@@ -89,6 +107,7 @@ namespace KanbanCore.Application
             services.AddScoped<GetTasksHandler>();
             services.AddScoped<UpdateTaskPositionHandler>();
             services.AddScoped<UpdateTaskHandler>();
+            services.AddScoped<UpdateTaskActiveStateHandler>();
 
             // User
             services.AddScoped<GetMyProfileHandler>();
@@ -109,16 +128,21 @@ namespace KanbanCore.Application
 
             // Admin-Users
             services.AddScoped<GetAllUsersHandler>();
+            services.AddScoped<GetUserLookupHandler>();
+            services.AddScoped<GetUserDetailsHandler>();
             services.AddScoped<DeactivateUserHandler>();
             services.AddScoped<ReactivateUserHandler>();
 
             // Admin-Projects
             services.AddScoped<GetAllProjectsHandler>();
+            services.AddScoped<GetProjectLookupHandler>();
+            services.AddScoped<GetProjectDetailsAsAdminHandler>();
             services.AddScoped<GetProjectMembersAsAdminHandler>();
             services.AddScoped<TransferProjectOwnershipHandler>();
             services.AddScoped<ReactivateProjectAsAdminHandler>();
 
             services.AddScoped<IProjectAccessService, ProjectAccessService>();
+            services.AddScoped<IBoardReadAccessService, BoardReadAccessService>();
 
             return services;
         }

@@ -11,15 +11,21 @@ namespace KanbanCore.Application.Features.Tasks.Update
         private readonly ICurrentUser _currentUser;
         private readonly IUserService _userService;
         private readonly ITaskRepository _taskRepository;
+        private readonly IColumnRepository _columnRepository;
+        private readonly IStatusRepository _statusRepository;
 
         public UpdateTaskHandler(
             ICurrentUser currentUser,
             IUserService userService,
-            ITaskRepository taskRepository)
+            ITaskRepository taskRepository,
+            IColumnRepository columnRepository,
+            IStatusRepository statusRepository)
         {
             _currentUser = currentUser;
             _userService = userService;
             _taskRepository = taskRepository;
+            _columnRepository = columnRepository;
+            _statusRepository = statusRepository;
         }
 
         public async Task HandleAsync(
@@ -33,7 +39,7 @@ namespace KanbanCore.Application.Features.Tasks.Update
             var title = NormalizeTitle(request.Title);
             var description = NormalizeOptionalText(request.Description);
             var assigneeUserId = NormalizeOptionalText(request.AssigneeUserId);
-            var dueDateUtc = NormalizeAndValidateRequest(request);
+            var dueDateUtc = NormalizeRequest(request);
 
             var task = await _taskRepository.GetTaskForUpdateAsync(
                 boardId,
@@ -42,6 +48,7 @@ namespace KanbanCore.Application.Features.Tasks.Update
                 ct);
 
             await EnsureTaskCanBeUpdatedAsync(task, request.StatusId, title, ct);
+            EnsureDueDateIsNotNewlyPast(task!, dueDateUtc);
             await EnsureAssigneeCanBeAssignedAsync(task!, assigneeUserId, ct);
 
             if (NoChangesDetected(task!, title, description, assigneeUserId, request.StatusId, dueDateUtc))
@@ -81,7 +88,7 @@ namespace KanbanCore.Application.Features.Tasks.Update
             return string.IsNullOrWhiteSpace(normalizedValue) ? null : normalizedValue;
         }
 
-        private static DateTime NormalizeAndValidateRequest(UpdateTaskRequest request)
+        private static DateTime NormalizeRequest(UpdateTaskRequest request)
         {
             if (request.StatusId == Guid.Empty)
                 throw new ArgumentException("Status ID is required.", nameof(request.StatusId));
@@ -109,19 +116,31 @@ namespace KanbanCore.Application.Features.Tasks.Update
 
             if (!task.Board.IsActive)
                 throw new ConflictException("Board is inactive.");
+            if (!task.IsActive)
+                throw new ConflictException("Task is inactive.");
+            if (await _columnRepository.ColumnIsInactiveForBoardAsync(task.BoardId, task.ColumnId, ct))
+                throw new ConflictException("Column is inactive.");
 
             var statusExists = await _taskRepository.StatusExistsForBoardAsync(task.BoardId, statusId, ct);
             if (!statusExists)
                 throw new NotFoundException("Status not found.");
+            if (await _statusRepository.StatusIsInactiveForBoardAsync(task.BoardId, statusId, ct))
+                throw new ConflictException("Status is inactive.");
 
             var titleExists = await _taskRepository.TaskTitleExistsAsync(task.BoardId, title, task.Id, ct);
             if (titleExists)
                 throw new ConflictException("Task title already exists.");
         }
 
+        private static void EnsureDueDateIsNotNewlyPast(TaskItem task, DateTime dueDate)
+        {
+            if (dueDate.Date < DateTime.UtcNow.Date && dueDate.Date != task.DueDate.Date)
+                throw new ArgumentException("DueDate cannot be earlier than today.", nameof(UpdateTaskRequest.DueDate));
+        }
+
         private async Task EnsureAssigneeCanBeAssignedAsync(TaskItem task, string? assigneeUserId, CancellationToken ct)
         {
-            if (assigneeUserId is null)
+            if (assigneeUserId is null || assigneeUserId == task.AssigneeUserId)
                 return;
 
             var assigneeStatus = await _userService.GetUserStatusAsync(assigneeUserId, ct);
@@ -130,9 +149,6 @@ namespace KanbanCore.Application.Features.Tasks.Update
 
             if (!assigneeStatus.IsActive)
                 throw new ConflictException("Assignee is inactive.");
-
-            if (assigneeStatus.IsAdmin)
-                throw new ConflictException("Admin users cannot be assigned tasks.");
 
             var isActiveProjectMember = await _taskRepository.ActiveProjectMemberExistsAsync(
                 task.Board.ProjectId,

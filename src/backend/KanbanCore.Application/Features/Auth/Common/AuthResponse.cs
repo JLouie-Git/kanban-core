@@ -1,4 +1,10 @@
-﻿namespace KanbanCore.Application.Features.Auth.Common
+using System.Text.Json.Serialization;
+
+namespace KanbanCore.Application.Features.Auth.Common
 {
-    public sealed record AuthResponse(string Token, DateTime ExpiresAt);
+    public sealed record AuthResponse(
+        string Token,
+        DateTime ExpiresAt,
+        [property: JsonIgnore] string? RefreshToken = null,
+        [property: JsonIgnore] string? SecurityStamp = null);
 }

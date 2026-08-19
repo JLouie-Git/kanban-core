@@ -1,5 +1,7 @@
 ﻿using FluentAssertions;
+using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
+using KanbanCore.Application.Features.Auth.Common;
 using KanbanCore.Application.Features.Me.ChangePassword;
 using KanbanCore.Application.Features.Me.Update;
 using KanbanCore.Infrastructure.Identity;
@@ -18,6 +20,51 @@ namespace KanbanCore.IntegrationTests.Services
     public sealed class UserProfileServiceTests : IntegrationTestBase
     {
         public UserProfileServiceTests(PostgresContainerFixture postgres) : base(postgres) { }
+
+        [Fact]
+        public async Task RefreshTokenReplay_ShouldRevokeActiveReplacementChain()
+        {
+            await using var db = CreateAppDbContext();
+            var userManager = CreateUserManager(db);
+            var user = new ApplicationUser
+            {
+                UserName = "refresh-family-user",
+                Email = "refresh-family@example.com"
+            };
+            user.SetDisplayName("Refresh Family User");
+            (await userManager.CreateAsync(user, "Password123!"))
+                .Succeeded.Should().BeTrue();
+
+            var service = new RefreshTokenService(db, new StubJwtTokenService(), userManager);
+
+            var original = await service.CreateAsync(user.Id);
+            var firstRotation = await service.RotateAsync(original);
+            var secondRotation = await service.RotateAsync(firstRotation.RefreshToken!);
+
+            var replay = () => service.RotateAsync(original);
+            await replay.Should().ThrowAsync<UnauthorizedAccessException>()
+                .WithMessage("Invalid refresh token.");
+
+            var rotateLatest = () => service.RotateAsync(secondRotation.RefreshToken!);
+            await rotateLatest.Should().ThrowAsync<UnauthorizedAccessException>()
+                .WithMessage("Invalid refresh token.");
+            (await db.RefreshTokens.CountAsync(token =>
+                token.UserId == user.Id &&
+                token.RevokedAt == null &&
+                token.ExpiresAt > DateTime.UtcNow)).Should().Be(0);
+        }
+
+        private sealed class StubJwtTokenService : IJwtTokenService
+        {
+            public Task<AuthResponse> CreateTokenAsync(
+                string userId,
+                string email,
+                string userName,
+                IEnumerable<string> roles)
+                => Task.FromResult(new AuthResponse(
+                    "access-token",
+                    DateTime.UtcNow.AddMinutes(5)));
+        }
 
         [Fact]
         public async Task GetByIdAsync_Should_Return_Profile()
@@ -432,6 +479,15 @@ namespace KanbanCore.IntegrationTests.Services
                 createResult.Succeeded.Should().BeTrue();
 
                 userId = user.Id;
+                db.RefreshTokens.Add(new RefreshToken
+                {
+                    Id = Guid.NewGuid(),
+                    UserId = userId,
+                    TokenHash = "password-change-refresh-token",
+                    CreatedAt = DateTime.UtcNow.AddDays(-1),
+                    ExpiresAt = DateTime.UtcNow.AddDays(1)
+                });
+                await db.SaveChangesAsync();
             }
 
             await using (var verifyDb = CreateAppDbContext())
@@ -451,6 +507,9 @@ namespace KanbanCore.IntegrationTests.Services
 
                 (await userManager.CheckPasswordAsync(user!, "OldPassword123!")).Should().BeFalse();
                 (await userManager.CheckPasswordAsync(user!, "NewPassword123!")).Should().BeTrue();
+                var refreshToken = await verifyDb.RefreshTokens
+                    .SingleAsync(token => token.UserId == userId);
+                refreshToken.RevokedAt.Should().NotBeNull();
             }
         }
 

@@ -44,6 +44,8 @@ namespace KanbanCore.Application.Features.Boards.Update
             if (board is null)
                 throw new NotFoundException("Board not found.");
 
+            EnsureBoardStartDateIsNotNewlyOutsideLeeway(board, request.StartDate);
+
             if (HasNoChanges(board, name, description, request.StartDate, request.EndDate))
                 throw new InvalidInputException("No changes detected.");
 
@@ -64,6 +66,22 @@ namespace KanbanCore.Application.Features.Boards.Update
                 board.Description == description &&
                 board.StartDate == startDate &&
                 board.EndDate == endDate;
+        }
+
+        private static void EnsureBoardStartDateIsNotNewlyOutsideLeeway(Board board, DateTime? startDate)
+        {
+            var oldestAllowedStartDate = DateTime.UtcNow.Date.AddMonths(-1);
+
+            if (IsNewDateOutsideLeeway(startDate, board.StartDate, oldestAllowedStartDate))
+                throw new ArgumentException("StartDate cannot be more than one month before today.", nameof(UpdateBoardRequest.StartDate));
+        }
+
+        private static bool IsNewDateOutsideLeeway(DateTime? requestedDate, DateTime? currentDate, DateTime oldestAllowedDate)
+        {
+            if (!requestedDate.HasValue || requestedDate.Value.Date >= oldestAllowedDate)
+                return false;
+
+            return !currentDate.HasValue || requestedDate.Value.Date != currentDate.Value.Date;
         }
     }
 }

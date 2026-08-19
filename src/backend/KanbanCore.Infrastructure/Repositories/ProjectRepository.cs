@@ -1,11 +1,14 @@
 ﻿using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Admin.Projects.GetAll;
+using KanbanCore.Application.Features.Admin.Projects.Lookup;
 using KanbanCore.Application.Features.Admin.Users.Deactivate;
+using KanbanCore.Application.Features.Projects.GetMine;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
 using KanbanCore.Domain.Services;
 using KanbanCore.Infrastructure.Persistence;
+using KanbanCore.Infrastructure.Services;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
@@ -55,20 +58,48 @@ namespace KanbanCore.Infrastructure.Repositories
             }
         }
 
-        public async Task<IReadOnlyList<Project>> GetMyProjectOverviewsAsync(string userId, CancellationToken ct)
+        public async Task<PagedResponse<ProjectListItemReadModel>> GetMyProjectOverviewsAsync(
+            string userId,
+            int page,
+            int pageSize,
+            CancellationToken ct)
         {
-            // Owned OR a member
-            return await _kanbanDbContext.Projects
+            var baseQuery = _kanbanDbContext.Projects
                 .AsNoTracking()
-                .Where(p => p.OwnerUserId == userId || p.Members.Any(m => m.UserId == userId))
-                .OrderByDescending(p => p.UpdatedAt)
+                .Where(p => p.OwnerUserId == userId || p.Members.Any(m => m.UserId == userId));
+
+            var totalCount = await baseQuery.CountAsync(ct);
+            var totalPages = (int)Math.Ceiling((double)totalCount / pageSize);
+
+            var items = await baseQuery
+                .OrderByDescending(p => p.IsActive)
+                .ThenByDescending(p => p.UpdatedAt)
+                .ThenBy(p => p.Id)
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
+                .Select(p => new ProjectListItemReadModel(
+                    p.Id,
+                    p.Name,
+                    p.Description,
+                    p.IsActive,
+                    p.UpdatedAt,
+                    p.Boards.Count,
+                    p.Members.Count(m => m.IsActive)))
                 .ToListAsync(ct);
+
+            return new PagedResponse<ProjectListItemReadModel>(
+                items,
+                page,
+                pageSize,
+                totalCount,
+                totalPages);
         }
 
         public async Task<Project?> GetProjectOverviewForUserAsync(Guid projectId, string userId, CancellationToken ct)
         {
             return await _kanbanDbContext.Projects
                 .AsNoTracking()
+                .Include(p => p.Members.Where(m => m.UserId == userId))
                 .Where(p => p.Id == projectId &&
                     (p.OwnerUserId == userId || p.Members.Any(m => m.UserId == userId)))
                 .FirstOrDefaultAsync(ct);
@@ -138,24 +169,62 @@ namespace KanbanCore.Infrastructure.Repositories
                 .FirstOrDefaultAsync(ct);
         }
 
-        public async Task<PagedResponse<ProjectDetailsDto>> GetAllProjectsAsync(int page, int pageSize, CancellationToken ct)
+        public async Task<PagedResponse<ProjectDetailsDto>> GetAllProjectsAsync(string? search, bool? isActive, string? ownerId, int page, int pageSize, CancellationToken ct)
         {
             var projectsQuery = _kanbanDbContext.Projects
                 .AsNoTracking();
+
+            if (isActive.HasValue)
+                projectsQuery = projectsQuery.Where(p => p.IsActive == isActive.Value);
+
+            var trimmedOwnerId = ownerId?.Trim();
+            if (!string.IsNullOrWhiteSpace(trimmedOwnerId))
+                projectsQuery = projectsQuery.Where(p => p.OwnerUserId == trimmedOwnerId);
+
+            var trimmedSearch = search?.Trim();
+            if (!string.IsNullOrWhiteSpace(trimmedSearch))
+            {
+                var normalizedSearch = NameNormalizer.Normalize(trimmedSearch);
+                var normalizedUserSearch = UserSearchNormalizer.Normalize(trimmedSearch);
+                var matchingOwnerIds = await _appDbContext.Users
+                    .AsNoTracking()
+                    .Where(u =>
+                        (u.DisplayName != null && u.DisplayName.ToUpper().Contains(normalizedUserSearch)) ||
+                        (u.NormalizedUserName != null && u.NormalizedUserName.Contains(normalizedUserSearch)) ||
+                        (u.NormalizedEmail != null && u.NormalizedEmail.Contains(normalizedUserSearch)))
+                    .Select(u => u.Id)
+                    .ToListAsync(ct);
+
+                projectsQuery = projectsQuery.Where(p =>
+                    p.NormalizedName.Contains(normalizedSearch) ||
+                    p.Description.ToUpper().Contains(normalizedUserSearch) ||
+                    p.OwnerUserId.ToUpper().Contains(normalizedUserSearch) ||
+                    matchingOwnerIds.Contains(p.OwnerUserId));
+            }
 
             var totalCount = await projectsQuery.CountAsync(ct);
             var totalPages = (int)Math.Ceiling((double)totalCount / pageSize);
 
             var projectsList = await projectsQuery
-                .OrderBy(p => p.Name)
-                .ThenBy(p => p.OwnerUserId)
+                .OrderByDescending(p => p.IsActive)
+                .ThenByDescending(p => p.UpdatedAt)
+                .ThenBy(p => p.Id)
                 .Skip((page - 1) * pageSize)
                 .Take(pageSize)
                 .Select(p => new {
                     p.Id,
                     p.Name,
+                    p.Description,
                     p.OwnerUserId,
-                    p.IsActive
+                    p.IsActive,
+                    p.StartDate,
+                    p.EndDate,
+                    p.CreatedAt,
+                    p.UpdatedAt,
+                    p.DeactivatedAt,
+                    BoardCount = p.Boards.Count,
+                    MemberCount = p.Members.Count,
+                    ActiveMemberCount = p.Members.Count(m => m.IsActive)
                 })
                 .ToListAsync(ct);
 
@@ -184,12 +253,21 @@ namespace KanbanCore.Infrastructure.Repositories
                     return new ProjectDetailsDto(
                         ProjectId: p.Id,
                         ProjectName: p.Name,
+                        Description: p.Description,
                         OwnerId: p.OwnerUserId,
                         OwnerEmail: owner?.Email,
                         OwnerUserName: owner?.UserName,
                         OwnerDisplayName: owner?.DisplayName,
                         IsActive: p.IsActive,
-                        OwnerIsActive: owner?.IsActive
+                        OwnerIsActive: owner?.IsActive,
+                        StartDate: p.StartDate,
+                        EndDate: p.EndDate,
+                        CreatedAt: p.CreatedAt,
+                        UpdatedAt: p.UpdatedAt,
+                        DeactivatedAt: p.DeactivatedAt,
+                        BoardCount: p.BoardCount,
+                        MemberCount: p.MemberCount,
+                        ActiveMemberCount: p.ActiveMemberCount
                     );
                 })
                 .ToList();
@@ -201,6 +279,102 @@ namespace KanbanCore.Infrastructure.Repositories
                 TotalCount: totalCount,
                 TotalPages: totalPages
             );
+        }
+
+        public async Task<PagedResponse<ProjectLookupDto>> GetProjectLookupAsync(
+            string? search,
+            int page,
+            int pageSize,
+            CancellationToken ct)
+        {
+            var projectsQuery = _kanbanDbContext.Projects
+                .AsNoTracking()
+                .Where(p => p.IsActive);
+
+            var trimmedSearch = search?.Trim();
+            if (!string.IsNullOrWhiteSpace(trimmedSearch))
+            {
+                var normalizedSearch = NameNormalizer.Normalize(trimmedSearch);
+                projectsQuery = projectsQuery.Where(p => p.NormalizedName.Contains(normalizedSearch));
+            }
+
+            var totalCount = await projectsQuery.CountAsync(ct);
+            var totalPages = (int)Math.Ceiling((double)totalCount / pageSize);
+
+            var items = await projectsQuery
+                .OrderBy(p => p.Name)
+                .ThenBy(p => p.Id)
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
+                .Select(p => new ProjectLookupDto(
+                    p.Id,
+                    p.Name))
+                .ToListAsync(ct);
+
+            return new PagedResponse<ProjectLookupDto>(
+                items,
+                page,
+                pageSize,
+                totalCount,
+                totalPages);
+        }
+
+        public async Task<ProjectDetailsDto?> GetProjectDetailsAsAdminAsync(Guid projectId, CancellationToken ct)
+        {
+            var project = await _kanbanDbContext.Projects
+                .AsNoTracking()
+                .Where(p => p.Id == projectId)
+                .Select(p => new
+                {
+                    p.Id,
+                    p.Name,
+                    p.Description,
+                    p.OwnerUserId,
+                    p.IsActive,
+                    p.StartDate,
+                    p.EndDate,
+                    p.CreatedAt,
+                    p.UpdatedAt,
+                    p.DeactivatedAt,
+                    BoardCount = p.Boards.Count,
+                    MemberCount = p.Members.Count,
+                    ActiveMemberCount = p.Members.Count(m => m.IsActive)
+                })
+                .FirstOrDefaultAsync(ct);
+
+            if (project is null)
+                return null;
+
+            var owner = await _appDbContext.Users
+                .AsNoTracking()
+                .Where(u => u.Id == project.OwnerUserId)
+                .Select(u => new
+                {
+                    u.Email,
+                    u.UserName,
+                    u.DisplayName,
+                    u.IsActive
+                })
+                .FirstOrDefaultAsync(ct);
+
+            return new ProjectDetailsDto(
+                ProjectId: project.Id,
+                ProjectName: project.Name,
+                Description: project.Description,
+                OwnerId: project.OwnerUserId,
+                OwnerEmail: owner?.Email,
+                OwnerUserName: owner?.UserName,
+                OwnerDisplayName: owner?.DisplayName,
+                IsActive: project.IsActive,
+                OwnerIsActive: owner?.IsActive,
+                StartDate: project.StartDate,
+                EndDate: project.EndDate,
+                CreatedAt: project.CreatedAt,
+                UpdatedAt: project.UpdatedAt,
+                DeactivatedAt: project.DeactivatedAt,
+                BoardCount: project.BoardCount,
+                MemberCount: project.MemberCount,
+                ActiveMemberCount: project.ActiveMemberCount);
         }
 
         public async Task<Project?> GetProjectWithMembersAsync(Guid projectId, CancellationToken ct)

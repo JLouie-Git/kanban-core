@@ -648,6 +648,65 @@ namespace KanbanCore.Tests.Infrastructure
         }
 
         [Fact]
+        public async Task ChangeMyPassword_RevokesAllActiveRefreshTokens_WhenRequestIsValid()
+        {
+            var options = NewInMemoryOptions();
+            await using var dbContext = new AppDbContext(options);
+
+            var passwordHasher = new PasswordHasher<ApplicationUser>();
+            var userManagerMock = CreateUserManagerMock(passwordHasher);
+            var user = CreateUser();
+            user.PasswordHash = passwordHasher.HashPassword(user, "OldPass123!");
+            var now = DateTime.UtcNow;
+
+            dbContext.RefreshTokens.AddRange(
+                new RefreshToken
+                {
+                    Id = Guid.NewGuid(),
+                    UserId = user.Id,
+                    TokenHash = "active-token-1",
+                    CreatedAt = now.AddDays(-1),
+                    ExpiresAt = now.AddDays(1)
+                },
+                new RefreshToken
+                {
+                    Id = Guid.NewGuid(),
+                    UserId = user.Id,
+                    TokenHash = "active-token-2",
+                    CreatedAt = now.AddDays(-1),
+                    ExpiresAt = now.AddDays(1)
+                },
+                new RefreshToken
+                {
+                    Id = Guid.NewGuid(),
+                    UserId = "other-user",
+                    TokenHash = "other-token",
+                    CreatedAt = now.AddDays(-1),
+                    ExpiresAt = now.AddDays(1)
+                });
+            await dbContext.SaveChangesAsync();
+
+            userManagerMock.Setup(x => x.FindByIdAsync(user.Id)).ReturnsAsync(user);
+            userManagerMock.Setup(x => x.CheckPasswordAsync(user, "OldPass123!")).ReturnsAsync(true);
+            userManagerMock.Setup(x => x.ChangePasswordAsync(user, "OldPass123!", "NewPass123!"))
+                .ReturnsAsync(IdentityResult.Success);
+
+            var service = new UserProfileService(userManagerMock.Object, dbContext);
+
+            await service.ChangeMyPasswordAsync(
+                new ChangeMyPasswordRequest("OldPass123!", "NewPass123!"),
+                user.Id,
+                CancellationToken.None);
+
+            var tokens = await dbContext.RefreshTokens
+                .AsNoTracking()
+                .ToDictionaryAsync(token => token.TokenHash);
+            tokens["active-token-1"].RevokedAt.Should().NotBeNull();
+            tokens["active-token-2"].RevokedAt.Should().NotBeNull();
+            tokens["other-token"].RevokedAt.Should().BeNull();
+        }
+
+        [Fact]
         public async Task GetUserRolesAsync_ShouldThrow_WhenUserNotFound()
         {
             var options = NewInMemoryOptions();

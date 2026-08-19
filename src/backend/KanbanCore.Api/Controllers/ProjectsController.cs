@@ -1,4 +1,5 @@
 ﻿using KanbanCore.Application.Features.Projects.Create;
+using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Projects.GetDetails;
 using KanbanCore.Application.Features.Projects.GetMine;
 using KanbanCore.Application.Features.Projects.Update;
@@ -6,6 +7,7 @@ using KanbanCore.Application.Features.Projects.Deactivate;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using KanbanCore.Application.Features.Projects.Reactivate;
+using KanbanCore.Application.Features.Projects.Transfer;
 
 namespace KanbanCore.Api.Controllers
 {
@@ -25,11 +27,12 @@ namespace KanbanCore.Api.Controllers
         }
 
         [HttpGet]
-        public async Task<ActionResult<List<GetMyProjectResponse>>> GetMine(
+        public async Task<ActionResult<PagedResponse<GetMyProjectResponse>>> GetMine(
             [FromServices] GetMyProjectHandler handler,
+            [FromQuery] PaginationRequest pagination,
             CancellationToken ct)
         {
-            var result = await handler.HandleAsync(ct);
+            var result = await handler.HandleAsync(pagination, ct);
             return Ok(result);
         }
 
@@ -80,6 +83,28 @@ namespace KanbanCore.Api.Controllers
 
             await handler.HandleAsync(projectId, version.Value, ct);
             return NoContent();
+        }
+
+        [HttpPost("{projectId:guid}/transfer-owner")]
+        public async Task<ActionResult> TransferOwner(
+            [FromRoute] Guid projectId,
+            [FromBody] TransferProjectOwnerRequest request,
+            [FromServices] TransferProjectOwnerHandler handler,
+            CancellationToken ct)
+        {
+            await handler.HandleAsync(projectId, request, ct);
+            return NoContent();
+        }
+
+        [HttpGet("{projectId:guid}/transfer-owner/candidates")]
+        public async Task<ActionResult<PagedResponse<KanbanCore.Application.Features.ProjectMembers.GetAvailableUsers.AvailableUserDto>>> GetTransferOwnerCandidates(
+            [FromRoute] Guid projectId,
+            [FromServices] GetProjectOwnerTransferCandidatesHandler handler,
+            [FromQuery] GetProjectOwnerTransferCandidatesRequest request,
+            CancellationToken ct)
+        {
+            var result = await handler.HandleAsync(projectId, request, ct);
+            return Ok(result);
         }
     }
 }

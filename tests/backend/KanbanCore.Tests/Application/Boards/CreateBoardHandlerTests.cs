@@ -124,8 +124,9 @@ namespace KanbanCore.Tests.Application.Boards
         public async Task HandleAsync_ShouldAllowEndDateEarlierTime_WhenCalendarDateIsSame()
         {
             var project = new Project("Project", "Description", OwnerId);
-            var start = new DateTime(2026, 4, 18, 23, 0, 0, DateTimeKind.Utc);
-            var end = new DateTime(2026, 4, 18, 1, 0, 0, DateTimeKind.Utc);
+            var date = DateTime.UtcNow.Date.AddDays(2);
+            var start = date.AddHours(23);
+            var end = date.AddHours(1);
             var request = new CreateBoardRequest("Board", null, start, end);
 
             _projectRepository.Setup(x => x.GetByIdForOwnedProjectAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
@@ -141,6 +142,29 @@ namespace KanbanCore.Tests.Application.Boards
 
             result.StartDate.Should().Be(start);
             result.EndDate.Should().Be(end);
+        }
+
+        [Fact]
+        public async Task HandleAsync_ShouldRejectBoardStartDateOlderThanOneMonth()
+        {
+            var project = new Project("Project", "Description", OwnerId);
+            var request = new CreateBoardRequest(
+                "Board",
+                null,
+                DateTime.UtcNow.Date.AddMonths(-1).AddDays(-1),
+                DateTime.UtcNow.Date.AddDays(1));
+
+            _projectRepository.Setup(x => x.GetByIdForOwnedProjectAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(project);
+            _boardRepository.Setup(x => x.BoardNameExistsAsync(project.Id, "Board", It.IsAny<CancellationToken>()))
+                .ReturnsAsync(false);
+
+            var act = async () => await _handler.HandleAsync(project.Id, request, CancellationToken.None);
+
+            await act.Should()
+                .ThrowAsync<ArgumentException>()
+                .WithMessage("StartDate cannot be more than one month before today.*");
+            _boardRepository.Verify(x => x.AddAsync(It.IsAny<Board>(), It.IsAny<CancellationToken>()), Times.Never);
         }
     }
 }

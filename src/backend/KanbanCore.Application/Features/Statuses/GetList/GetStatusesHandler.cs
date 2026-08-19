@@ -6,13 +6,16 @@ namespace KanbanCore.Application.Features.Statuses.GetList
 {
     public sealed class GetStatusesHandler
     {
+        private readonly IBoardReadAccessService _boardReadAccessService;
         private readonly IStatusRepository _statusRepository;
         private readonly ICurrentUser _currentUser;
 
         public GetStatusesHandler(
+            IBoardReadAccessService boardReadAccessService,
             IStatusRepository statusRepository,
             ICurrentUser currentUser)
         {
+            _boardReadAccessService = boardReadAccessService;
             _statusRepository = statusRepository;
             _currentUser = currentUser;
         }
@@ -23,6 +26,12 @@ namespace KanbanCore.Application.Features.Statuses.GetList
         {
             if (boardId == Guid.Empty)
                 throw new ArgumentException("Board ID is required.", nameof(boardId));
+
+            await _boardReadAccessService.EnsureCanReadBoardAsync(
+                boardId,
+                _currentUser.UserId,
+                "Board not found.",
+                ct);
 
             var statuses = await _statusRepository.GetStatusesForBoardForUserAsync(
                 boardId,
@@ -37,7 +46,8 @@ namespace KanbanCore.Application.Features.Statuses.GetList
                     status.Id,
                     status.BoardId,
                     status.Name,
-                    status.Version))
+                    status.Version,
+                    status.IsActive))
                 .ToList();
         }
     }

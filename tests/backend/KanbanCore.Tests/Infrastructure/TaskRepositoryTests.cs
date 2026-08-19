@@ -1,6 +1,7 @@
 using FluentAssertions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Domain.Entities;
+using KanbanCore.Infrastructure.Identity;
 using KanbanCore.Infrastructure.Persistence;
 using KanbanCore.Infrastructure.Repositories;
 using KanbanCore.Tests.Common;
@@ -15,6 +16,7 @@ namespace KanbanCore.Tests.Infrastructure
         private const string MemberId = "member-user";
         private const string InactiveMemberId = "inactive-member-user";
         private const string OutsiderId = "outsider-user";
+        private const string AdminId = "admin-user";
 
         private static DbContextOptions<KanbanDbContext> NewInMemoryOptions()
         {
@@ -24,6 +26,17 @@ namespace KanbanCore.Tests.Infrastructure
                 .ConfigureWarnings(warnings => warnings.Ignore(InMemoryEventId.TransactionIgnoredWarning))
                 .Options;
         }
+
+        private static DbContextOptions<AppDbContext> NewInMemoryAppOptions()
+        {
+            return new DbContextOptionsBuilder<AppDbContext>()
+                .UseInMemoryDatabase(databaseName: $"task-identity-tests-{Guid.NewGuid()}")
+                .EnableSensitiveDataLogging()
+                .Options;
+        }
+
+        private static TaskRepository NewRepository(KanbanDbContext ctx)
+            => new(ctx, new AppDbContext(NewInMemoryAppOptions()));
 
         [Fact]
         public async Task AddAtOrderAsync_ShouldInsertTaskAtRequestedOrder_AndKeepOrdersContiguous()
@@ -45,7 +58,7 @@ namespace KanbanCore.Tests.Infrastructure
             ctx.TaskItems.AddRange(first, second);
             await ctx.SaveChangesAsync();
 
-            var repo = new TaskRepository(ctx);
+            var repo = NewRepository(ctx);
             var created = new TaskItem(
                 board.Id,
                 column.Id,
@@ -87,7 +100,7 @@ namespace KanbanCore.Tests.Infrastructure
             ctx.TaskItems.Add(first);
             await ctx.SaveChangesAsync();
 
-            var repo = new TaskRepository(ctx);
+            var repo = NewRepository(ctx);
             var created = new TaskItem(
                 board.Id,
                 column.Id,
@@ -124,7 +137,7 @@ namespace KanbanCore.Tests.Infrastructure
             await ctx.SaveChangesAsync();
             var fourthUpdatedAt = fourth.UpdatedAt;
 
-            var repo = new TaskRepository(ctx);
+            var repo = NewRepository(ctx);
 
             await repo.MoveToPositionAsync(third, column.Id, 1, third.Version, CancellationToken.None);
 
@@ -163,7 +176,7 @@ namespace KanbanCore.Tests.Infrastructure
             ctx.TaskItems.AddRange(backlogFirst, moved, backlogThird, doingFirst, doingSecond);
             await ctx.SaveChangesAsync();
 
-            var repo = new TaskRepository(ctx);
+            var repo = NewRepository(ctx);
 
             await repo.MoveToPositionAsync(moved, doing.Id, 2, moved.Version, CancellationToken.None);
 
@@ -208,7 +221,7 @@ namespace KanbanCore.Tests.Infrastructure
             ctx.TaskItems.AddRange(moved, doingFirst);
             await ctx.SaveChangesAsync();
 
-            var repo = new TaskRepository(ctx);
+            var repo = NewRepository(ctx);
 
             await repo.MoveToPositionAsync(moved, doing.Id, 99, moved.Version, CancellationToken.None);
 
@@ -247,7 +260,7 @@ namespace KanbanCore.Tests.Infrastructure
             ctx.TaskItems.AddRange(first, deleted, third, otherColumn);
             await ctx.SaveChangesAsync();
 
-            var repo = new TaskRepository(ctx);
+            var repo = NewRepository(ctx);
 
             await repo.DeleteAndCompactAsync(deleted, deleted.Version, CancellationToken.None);
 
@@ -289,7 +302,7 @@ namespace KanbanCore.Tests.Infrastructure
             ctx.Statuses.Add(status);
             await ctx.SaveChangesAsync();
 
-            var repo = new TaskRepository(ctx);
+            var repo = NewRepository(ctx);
 
             var result = await repo.GetBoardForTaskCreateAsync(
                 board.Id,
@@ -321,7 +334,7 @@ namespace KanbanCore.Tests.Infrastructure
             ctx.Statuses.Add(status);
             await ctx.SaveChangesAsync();
 
-            var repo = new TaskRepository(ctx);
+            var repo = NewRepository(ctx);
 
             var result = await repo.GetBoardForTaskCreateAsync(
                 board.Id,
@@ -333,10 +346,39 @@ namespace KanbanCore.Tests.Infrastructure
         }
 
         [Fact]
+        public async Task GetBoardForTaskCreateAsync_ShouldReturnNull_ForUnrelatedAdminUser()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            var project = new Project("Project", "Description", OwnerId);
+            var board = new Board(project.Id, "Board");
+            var column = new Column(board.Id, "Backlog", 1);
+            var status = new Status(board.Id, "Open");
+
+            ctx.Projects.Add(project);
+            ctx.Boards.Add(board);
+            ctx.Columns.Add(column);
+            ctx.Statuses.Add(status);
+            await ctx.SaveChangesAsync();
+
+            var repo = NewRepository(ctx);
+
+            var result = await repo.GetBoardForTaskCreateAsync(
+                board.Id,
+                column.Id,
+                AdminId,
+                CancellationToken.None);
+
+            result.Should().BeNull();
+        }
+
+        [Fact]
         public async Task GetTasksForColumnForUserAsync_ShouldReturnColumnTasksInOrder_ForOwnerAndActiveMemberOnly()
         {
             var options = NewInMemoryOptions();
             await using var ctx = new KanbanDbContext(options);
+            await using var appCtx = new AppDbContext(NewInMemoryAppOptions());
 
             var project = new Project("Project", "Description", OwnerId);
             project.AddMember(MemberId);
@@ -349,18 +391,27 @@ namespace KanbanCore.Tests.Infrastructure
             var status = new Status(board.Id, "Open");
 
             var third = new TaskItem(board.Id, backlog.Id, status.Id, "Third", 3, DateTime.UtcNow.AddDays(3));
-            var first = new TaskItem(board.Id, backlog.Id, status.Id, "First", 1, DateTime.UtcNow.AddDays(1));
+            var first = new TaskItem(board.Id, backlog.Id, status.Id, "First", 1, DateTime.UtcNow.AddDays(1), assigneeUserId: MemberId);
             var second = new TaskItem(board.Id, backlog.Id, status.Id, "Second", 2, DateTime.UtcNow.AddDays(2));
             var otherColumn = new TaskItem(board.Id, doing.Id, status.Id, "Other Column", 1, DateTime.UtcNow.AddDays(1));
+            var memberUser = new ApplicationUser
+            {
+                Id = MemberId,
+                UserName = "member-user-name",
+                Email = "member@example.test"
+            };
+            memberUser.SetDisplayName("Member Display");
 
             ctx.Projects.Add(project);
             ctx.Boards.Add(board);
             ctx.Columns.AddRange(backlog, doing);
             ctx.Statuses.Add(status);
             ctx.TaskItems.AddRange(third, first, second, otherColumn);
+            appCtx.Users.Add(memberUser);
             await ctx.SaveChangesAsync();
+            await appCtx.SaveChangesAsync();
 
-            var repo = new TaskRepository(ctx);
+            var repo = new TaskRepository(ctx, appCtx);
 
             var ownerTasks = await repo.GetTasksForColumnForUserAsync(
                 board.Id,
@@ -372,6 +423,9 @@ namespace KanbanCore.Tests.Infrastructure
             ownerTasks!.Select(task => task.Title).Should().Equal("First", "Second", "Third");
             ownerTasks.Select(task => task.Order).Should().Equal(1, 2, 3);
             ownerTasks.Should().OnlyContain(task => task.ColumnId == backlog.Id);
+            ownerTasks[0].AssigneeUserId.Should().Be(MemberId);
+            ownerTasks[0].AssigneeDisplayName.Should().Be("Member Display");
+            ownerTasks[0].AssigneeUserName.Should().Be("member-user-name");
 
             var memberTasks = await repo.GetTasksForColumnForUserAsync(
                 board.Id,
@@ -403,7 +457,7 @@ namespace KanbanCore.Tests.Infrastructure
             await using var ctx = new UniqueViolationThrowingKanbanDbContext(
                 options,
                 "IX_Tasks_BoardId_NormalizedTitle");
-            var repo = new TaskRepository(ctx);
+            var repo = NewRepository(ctx);
 
             var act = async () => await repo.SaveChangesAsync(CancellationToken.None);
 
@@ -417,7 +471,7 @@ namespace KanbanCore.Tests.Infrastructure
         {
             var options = NewInMemoryOptions();
             await using var ctx = new ConcurrencyThrowingKanbanDbContext(options);
-            var repo = new TaskRepository(ctx);
+            var repo = NewRepository(ctx);
 
             var act = async () => await repo.SaveChangesAsync(CancellationToken.None);
 
@@ -446,7 +500,7 @@ namespace KanbanCore.Tests.Infrastructure
             }
 
             await using var ctx = new SerializationFailureThrowingKanbanDbContext(options);
-            var repo = new TaskRepository(ctx);
+            var repo = NewRepository(ctx);
             var task = new TaskItem(
                 board.Id,
                 column.Id,
@@ -484,7 +538,7 @@ namespace KanbanCore.Tests.Infrastructure
             }
 
             await using var ctx = new SerializationFailureThrowingKanbanDbContext(options);
-            var repo = new TaskRepository(ctx);
+            var repo = NewRepository(ctx);
             var persistedTask = await ctx.TaskItems.SingleAsync(t => t.Id == task.Id);
 
             var act = async () => await repo.MoveToPositionAsync(
@@ -521,7 +575,7 @@ namespace KanbanCore.Tests.Infrastructure
             }
 
             await using var ctx = new SerializationFailureThrowingKanbanDbContext(options);
-            var repo = new TaskRepository(ctx);
+            var repo = NewRepository(ctx);
             var persistedTask = await ctx.TaskItems.SingleAsync(t => t.Id == task.Id);
 
             var act = async () => await repo.DeleteAndCompactAsync(

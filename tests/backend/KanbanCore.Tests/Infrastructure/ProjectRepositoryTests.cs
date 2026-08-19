@@ -133,9 +133,12 @@ namespace KanbanCore.Tests.Infrastructure
             await ctx.SaveChangesAsync();
 
             var repo = new ProjectRepository(ctx, _appDbContext);
-            var result = await repo.GetMyProjectOverviewsAsync(_ownerId, CancellationToken.None);
+            var result = await repo.GetMyProjectOverviewsAsync(_ownerId, 1, 20, CancellationToken.None);
 
-            result.Should().HaveCount(2);
+            result.Items.Should().HaveCount(2);
+            result.Page.Should().Be(1);
+            result.PageSize.Should().Be(20);
+            result.TotalCount.Should().Be(2);
         }
 
         [Fact]
@@ -154,9 +157,70 @@ namespace KanbanCore.Tests.Infrastructure
             await ctx.SaveChangesAsync();
 
             var repo = new ProjectRepository(ctx, _appDbContext);
-            var result = await repo.GetMyProjectOverviewsAsync(_otherId, CancellationToken.None);
+            var result = await repo.GetMyProjectOverviewsAsync(_otherId, 1, 20, CancellationToken.None);
 
-            result.Should().HaveCount(2);
+            result.Items.Should().HaveCount(2);
+            result.TotalCount.Should().Be(2);
+        }
+
+        [Fact]
+        public async Task GetMyProjectReadOnlyAsync_ShouldApplyPagination()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            var p1 = new Project("Test Project 1", "Description 1", _ownerId);
+            var p2 = new Project("Test Project 2", "Description 2", _ownerId);
+            var p3 = new Project("Test Project 3", "Description 3", _ownerId);
+
+            ctx.Projects.AddRange(p1, p2, p3);
+            await ctx.SaveChangesAsync();
+
+            var repo = new ProjectRepository(ctx, _appDbContext);
+            var result = await repo.GetMyProjectOverviewsAsync(_ownerId, 2, 1, CancellationToken.None);
+
+            result.Items.Should().HaveCount(1);
+            result.Page.Should().Be(2);
+            result.PageSize.Should().Be(1);
+            result.TotalCount.Should().Be(3);
+            result.TotalPages.Should().Be(3);
+        }
+
+        [Fact]
+        public async Task GetMyProjectReadOnlyAsync_ShouldOrderActiveProjectsFirstThenByLastUpdate()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            var oldActiveProject = new Project("Old Active Project", "Description 1", _ownerId);
+            var newestInactiveProject = new Project("Newest Inactive Project", "Description 2", _ownerId);
+            var newestActiveProject = new Project("Newest Active Project", "Description 3", _ownerId);
+
+            ctx.Projects.AddRange(oldActiveProject, newestInactiveProject, newestActiveProject);
+            await ctx.SaveChangesAsync();
+
+            await Task.Delay(10);
+            newestInactiveProject.UpdateInfo(
+                newestInactiveProject.Name,
+                newestInactiveProject.Description,
+                newestInactiveProject.StartDate,
+                newestInactiveProject.EndDate);
+            newestInactiveProject.Deactivate();
+            await Task.Delay(10);
+            newestActiveProject.UpdateInfo(
+                newestActiveProject.Name,
+                newestActiveProject.Description,
+                newestActiveProject.StartDate,
+                newestActiveProject.EndDate);
+            await ctx.SaveChangesAsync();
+
+            var repo = new ProjectRepository(ctx, _appDbContext);
+            var result = await repo.GetMyProjectOverviewsAsync(_ownerId, 1, 20, CancellationToken.None);
+
+            result.Items.Select(project => project.Id).Should().Equal(
+                newestActiveProject.Id,
+                oldActiveProject.Id,
+                newestInactiveProject.Id);
         }
 
         [Fact]
@@ -337,12 +401,136 @@ namespace KanbanCore.Tests.Infrastructure
 
             var repo = new ProjectRepository(ctx, _appDbContext);
 
-            var result = await repo.GetAllProjectsAsync(1, 10, CancellationToken.None);
+            var result = await repo.GetAllProjectsAsync(null, null, null, 1, 10, CancellationToken.None);
 
             var item = result.Items.Should().ContainSingle().Subject;
             item.OwnerIsActive.Should().BeFalse();
             item.OwnerEmail.Should().Be("owner@test.com");
             item.OwnerDisplayName.Should().Be("Owner User");
+        }
+
+        [Fact]
+        public async Task GetAllProjectsAsync_ShouldFilterBySearchAndStatus()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+            var owner = new ApplicationUser
+            {
+                Id = _ownerId,
+                UserName = "project-owner",
+                Email = "owner@test.com"
+            };
+            owner.SetDisplayName("Project Owner");
+
+            var activeProject = new Project("Launch Roadmap", "Public launch work", _ownerId);
+            var inactiveProject = new Project("Archive Cleanup", "Old work", _ownerId);
+            inactiveProject.Deactivate();
+            var otherProject = new Project("Billing", "Finance work", _ownerId);
+
+            _appDbContext.Users.Add(owner);
+            ctx.Projects.AddRange(activeProject, inactiveProject, otherProject);
+            await _appDbContext.SaveChangesAsync();
+            await ctx.SaveChangesAsync();
+
+            var repo = new ProjectRepository(ctx, _appDbContext);
+
+            var result = await repo.GetAllProjectsAsync("owner", true, null, 1, 10, CancellationToken.None);
+
+            result.Items.Should().HaveCount(2);
+            result.Items.Should().Contain(x => x.ProjectId == activeProject.Id);
+            result.Items.Should().Contain(x => x.ProjectId == otherProject.Id);
+            result.Items.Should().NotContain(x => x.ProjectId == inactiveProject.Id);
+        }
+
+        [Fact]
+        public async Task GetAllProjectsAsync_ShouldSearchOwnerDisplayNameWithUnicodeCasing()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+            var ownerId = "unicode-owner";
+            var owner = new ApplicationUser
+            {
+                Id = ownerId,
+                UserName = "elodie-owner",
+                NormalizedUserName = "ELODIE-OWNER",
+                Email = "elodie@test.com",
+                NormalizedEmail = "ELODIE@TEST.COM"
+            };
+            owner.SetDisplayName("Élodie Owner");
+            var project = new Project("Launch Roadmap", "Public launch work", ownerId);
+
+            _appDbContext.Users.Add(owner);
+            ctx.Projects.Add(project);
+            await _appDbContext.SaveChangesAsync();
+            await ctx.SaveChangesAsync();
+
+            var repo = new ProjectRepository(ctx, _appDbContext);
+
+            var result = await repo.GetAllProjectsAsync("élodie", null, null, 1, 10, CancellationToken.None);
+
+            result.Items.Should().ContainSingle(x => x.ProjectId == project.Id);
+        }
+
+        [Fact]
+        public async Task GetAllProjectsAsync_ShouldFilterByExactOwnerId()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+            var targetOwner = new ApplicationUser
+            {
+                Id = _ownerId,
+                UserName = "target-owner",
+                Email = "target@test.com"
+            };
+            targetOwner.SetDisplayName("Target Owner");
+            var otherOwner = new ApplicationUser
+            {
+                Id = _otherId,
+                UserName = "other-owner",
+                Email = "other@test.com"
+            };
+            otherOwner.SetDisplayName("Other Owner");
+            var targetProject = new Project("Target Project", "Description", _ownerId);
+            var otherProject = new Project("Other Project", "Description", _otherId);
+
+            _appDbContext.Users.AddRange(targetOwner, otherOwner);
+            ctx.Projects.AddRange(targetProject, otherProject);
+            await _appDbContext.SaveChangesAsync();
+            await ctx.SaveChangesAsync();
+
+            var repo = new ProjectRepository(ctx, _appDbContext);
+
+            var result = await repo.GetAllProjectsAsync(null, null, _ownerId, 1, 10, CancellationToken.None);
+
+            result.Items.Should().ContainSingle(x => x.ProjectId == targetProject.Id);
+            result.Items.Should().NotContain(x => x.ProjectId == otherProject.Id);
+        }
+
+        [Fact]
+        public async Task GetProjectLookupAsync_ShouldReturnActiveProjectsMatchingSearch()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            var activeProject = new Project("Launch Roadmap", "Description", _ownerId);
+            var inactiveProject = new Project("Launch Archive", "Description", _ownerId);
+            inactiveProject.Deactivate();
+            var otherProject = new Project("Billing", "Description", _ownerId);
+
+            ctx.Projects.AddRange(activeProject, inactiveProject, otherProject);
+            await ctx.SaveChangesAsync();
+
+            var repo = new ProjectRepository(ctx, _appDbContext);
+
+            var result = await repo.GetProjectLookupAsync("launch", 1, 10, CancellationToken.None);
+
+            result.Items.Should().ContainSingle();
+            result.Items.Single().Should().BeEquivalentTo(new
+            {
+                Id = activeProject.Id,
+                Name = "Launch Roadmap"
+            });
+            result.TotalCount.Should().Be(1);
         }
 
         [Fact]

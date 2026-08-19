@@ -6,13 +6,16 @@ namespace KanbanCore.Application.Features.Tasks.GetList
 {
     public sealed class GetTasksHandler
     {
+        private readonly IBoardReadAccessService _boardReadAccessService;
         private readonly ICurrentUser _currentUser;
         private readonly ITaskRepository _taskRepository;
 
         public GetTasksHandler(
+            IBoardReadAccessService boardReadAccessService,
             ICurrentUser currentUser,
             ITaskRepository taskRepository)
         {
+            _boardReadAccessService = boardReadAccessService;
             _currentUser = currentUser;
             _taskRepository = taskRepository;
         }
@@ -27,6 +30,12 @@ namespace KanbanCore.Application.Features.Tasks.GetList
 
             if (columnId == Guid.Empty)
                 throw new ArgumentException("Column ID is required.", nameof(columnId));
+
+            await _boardReadAccessService.EnsureCanReadBoardAsync(
+                boardId,
+                _currentUser.UserId,
+                "Column not found.",
+                ct);
 
             var tasks = await _taskRepository.GetTasksForColumnForUserAsync(
                 boardId,
@@ -45,8 +54,12 @@ namespace KanbanCore.Application.Features.Tasks.GetList
                     task.StatusId,
                     task.Title,
                     task.AssigneeUserId,
+                    task.AssigneeDisplayName,
+                    task.AssigneeUserName,
                     task.Order,
-                    task.DueDate))
+                    task.DueDate,
+                    task.Version,
+                    task.IsActive))
                 .ToList();
         }
     }

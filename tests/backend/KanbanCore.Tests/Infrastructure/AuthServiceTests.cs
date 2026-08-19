@@ -450,5 +450,45 @@ namespace KanbanCore.Tests.Infrastructure
             result.Should().BeFalse();
             userManagerMock.Verify(x => x.FindByEmailAsync("missing@test.com"), Times.Once);
         }
+
+        [Fact]
+        public async Task RegisteredUserMatchesAsync_ShouldRequireBothIdentifiersOnCreatedUser()
+        {
+            var userManagerMock = CreateUserManagerMock();
+            var roleManagerMock = CreateRoleManagerMock();
+            var createdUser = CreateUser("requested@test.com", "different-user");
+            createdUser.Id = "created-user";
+
+            userManagerMock.Setup(x => x.FindByIdAsync(createdUser.Id)).ReturnsAsync(createdUser);
+
+            var service = new AuthService(userManagerMock.Object, roleManagerMock.Object);
+
+            var result = await service.RegisteredUserMatchesAsync(
+                createdUser.Id,
+                "requested@test.com",
+                "requested-user");
+
+            result.Should().BeFalse();
+        }
+
+        [Fact]
+        public async Task RegisteredUserMatchesAsync_ShouldReturnTrue_WhenCreatedUserMatchesRequest()
+        {
+            var userManagerMock = CreateUserManagerMock();
+            var roleManagerMock = CreateRoleManagerMock();
+            var createdUser = CreateUser("requested@test.com", "requested-user");
+            createdUser.Id = "created-user";
+
+            userManagerMock.Setup(x => x.FindByIdAsync(createdUser.Id)).ReturnsAsync(createdUser);
+
+            var service = new AuthService(userManagerMock.Object, roleManagerMock.Object);
+
+            var result = await service.RegisteredUserMatchesAsync(
+                createdUser.Id,
+                "REQUESTED@test.com",
+                "REQUESTED-user");
+
+            result.Should().BeTrue();
+        }
     }
 }

@@ -1,4 +1,4 @@
-﻿using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Persistence;
 
@@ -8,11 +8,16 @@ namespace KanbanCore.Application.Features.Projects.GetDetails
     {
         private readonly IProjectRepository _repository;
         private readonly ICurrentUser _currentUser;
+        private readonly IUserProfileService _userProfileService;
 
-        public GetProjectDetailsHandler(IProjectRepository repository, ICurrentUser currentUser)
+        public GetProjectDetailsHandler(
+            IProjectRepository repository,
+            ICurrentUser currentUser,
+            IUserProfileService userProfileService)
         {
             _repository = repository;
             _currentUser = currentUser;
+            _userProfileService = userProfileService;
         }
 
         public async Task<GetProjectDetailsResponse> HandleAsync(Guid projectId, CancellationToken ct)
@@ -27,16 +32,46 @@ namespace KanbanCore.Application.Features.Projects.GetDetails
             if (project is null)
                 throw new NotFoundException("Project not found.");
 
+            var owner = await TryGetOwnerAsync(project.OwnerUserId, ct);
+            var isActiveMember = project.Members.Any(member =>
+                member.UserId == userId &&
+                member.IsActive);
+
             return new GetProjectDetailsResponse(
-                project.Name, 
-                project.Description, 
-                project.IsActive, 
-                project.StartDate, 
-                project.EndDate, 
-                project.CreatedAt, 
+                project.Name,
+                project.Description,
+                project.IsActive,
+                project.OwnerUserId == userId,
+                isActiveMember,
+                project.StartDate,
+                project.EndDate,
+                project.CreatedAt,
                 project.UpdatedAt,
                 project.DeactivatedAt,
+                owner,
                 project.Version);
+        }
+
+        private async Task<ProjectOwnerResponse> TryGetOwnerAsync(string ownerUserId, CancellationToken ct)
+        {
+            try
+            {
+                var owner = await _userProfileService.GetByIdAsync(ownerUserId, ct);
+
+                return new ProjectOwnerResponse(
+                    ownerUserId,
+                    owner.DisplayName,
+                    owner.UserName,
+                    owner.Email);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                return new ProjectOwnerResponse(
+                    ownerUserId,
+                    DisplayName: null,
+                    UserName: null,
+                    Email: null);
+            }
         }
     }
 }

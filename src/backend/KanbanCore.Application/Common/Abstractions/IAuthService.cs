@@ -12,5 +12,7 @@ namespace KanbanCore.Application.Common.Abstractions
         Task<bool> UsernameExistAsync(string username);
 
         Task<bool> EmailExistAsync(string email);
+
+        Task<bool> RegisteredUserMatchesAsync(string userId, string email, string username);
     }
 }

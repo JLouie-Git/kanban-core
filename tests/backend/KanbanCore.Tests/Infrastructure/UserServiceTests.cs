@@ -44,7 +44,8 @@ namespace KanbanCore.Tests.Infrastructure
             string email,
             string username,
             string displayName,
-            bool isActive = true)
+            bool isActive = true,
+            DateTime? updatedAt = null)
         {
             var user = new ApplicationUser
             {
@@ -62,11 +63,47 @@ namespace KanbanCore.Tests.Infrastructure
                 user.Deactivate();
             }
 
+            if (updatedAt.HasValue)
+            {
+                typeof(ApplicationUser)
+                    .GetProperty(nameof(ApplicationUser.UpdatedAt))!
+                    .SetValue(user, updatedAt.Value);
+            }
+
             return user;
         }
 
         [Fact]
-        public async Task GetAllUsersAsync_ShouldExcludeRequestor_AndReturnPagedUsers()
+        public async Task GetAllUsersAsync_ShouldReturnPagedUsers()
+        {
+            var appOptions = NewAppOptions();
+            var kanbanOptions = NewKanbanOptions();
+
+            await using var appDb = new AppDbContext(appOptions);
+            await using var kanbanDb = new KanbanDbContext(kanbanOptions);
+            var now = DateTime.UtcNow;
+
+            appDb.Users.AddRange(
+                CreateUser("admin-user", "admin@test.com", "admin", "Admin User", updatedAt: now.AddMinutes(-10)),
+                CreateUser("user-b", "bravo@test.com", "bravo", "Bravo User", updatedAt: now.AddMinutes(-5)),
+                CreateUser("user-a", "alpha@test.com", "alpha", "Alpha User", isActive: false, updatedAt: now),
+                CreateUser("user-c", "charlie@test.com", "charlie", "Charlie User", updatedAt: now.AddMinutes(-5)));
+            await appDb.SaveChangesAsync();
+
+            var service = new UserService(kanbanDb, appDb);
+
+            var result = await service.GetAllUsersAsync(null, null, 1, 2, CancellationToken.None);
+
+            result.Page.Should().Be(1);
+            result.PageSize.Should().Be(2);
+            result.TotalCount.Should().Be(4);
+            result.TotalPages.Should().Be(2);
+            result.Items.Select(x => x.UserId).Should().Equal("user-b", "user-c");
+            result.Items.Select(x => x.IsActive).Should().Equal(true, true);
+        }
+
+        [Fact]
+        public async Task GetAllUsersAsync_ShouldSearchAndFilterByStatus()
         {
             var appOptions = NewAppOptions();
             var kanbanOptions = NewKanbanOptions();
@@ -83,14 +120,109 @@ namespace KanbanCore.Tests.Infrastructure
 
             var service = new UserService(kanbanDb, appDb);
 
-            var result = await service.GetAllUsersAsync("admin-user", 1, 2, CancellationToken.None);
+            var result = await service.GetAllUsersAsync("alpha", false, 1, 10, CancellationToken.None);
 
-            result.Page.Should().Be(1);
-            result.PageSize.Should().Be(2);
-            result.TotalCount.Should().Be(3);
-            result.TotalPages.Should().Be(2);
-            result.Items.Select(x => x.UserId).Should().Equal("user-a", "user-b");
-            result.Items.Select(x => x.IsActive).Should().Equal(false, true);
+            result.TotalCount.Should().Be(1);
+            result.Items.Single().UserId.Should().Be("user-a");
+        }
+
+        [Fact]
+        public async Task GetAllUsersAsync_ShouldSearchDisplayNameWithUnicodeCasing()
+        {
+            var appOptions = NewAppOptions();
+            var kanbanOptions = NewKanbanOptions();
+
+            await using var appDb = new AppDbContext(appOptions);
+            await using var kanbanDb = new KanbanDbContext(kanbanOptions);
+
+            appDb.Users.AddRange(
+                CreateUser("elodie-user", "elodie@test.com", "elodie", "Élodie User"),
+                CreateUser("other-user", "other@test.com", "other", "Other User"));
+            await appDb.SaveChangesAsync();
+
+            var service = new UserService(kanbanDb, appDb);
+
+            var result = await service.GetAllUsersAsync("élodie", null, 1, 10, CancellationToken.None);
+
+            result.TotalCount.Should().Be(1);
+            result.Items.Single().UserId.Should().Be("elodie-user");
+        }
+
+        [Fact]
+        public async Task GetAllUsersAsync_ShouldIncludeProjectAndMembershipCounts()
+        {
+            var appOptions = NewAppOptions();
+            var kanbanOptions = NewKanbanOptions();
+
+            await using var appDb = new AppDbContext(appOptions);
+            await using var kanbanDb = new KanbanDbContext(kanbanOptions);
+
+            appDb.Users.Add(CreateUser("target-user", "target@test.com", "target", "Target User"));
+            await appDb.SaveChangesAsync();
+
+            var activeOwnedProject = new Project("Active Owned", "Description", "target-user");
+            var inactiveOwnedProject = new Project("Inactive Owned", "Description", "target-user");
+            inactiveOwnedProject.Deactivate();
+
+            var activeMembershipProject = new Project("Active Membership", "Description", "owner-1");
+            activeMembershipProject.AddMember("target-user");
+
+            var inactiveMembershipProject = new Project("Inactive Membership", "Description", "owner-2");
+            inactiveMembershipProject.AddMember("target-user");
+            inactiveMembershipProject.RemoveMember("target-user");
+
+            var deactivatedMembershipProject = new Project("Deactivated Membership", "Description", "owner-3");
+            deactivatedMembershipProject.AddMember("target-user");
+            deactivatedMembershipProject.Deactivate();
+
+            kanbanDb.Projects.AddRange(
+                activeOwnedProject,
+                inactiveOwnedProject,
+                activeMembershipProject,
+                inactiveMembershipProject,
+                deactivatedMembershipProject);
+            await kanbanDb.SaveChangesAsync();
+
+            var service = new UserService(kanbanDb, appDb);
+
+            var result = await service.GetAllUsersAsync(null, null, 1, 10, CancellationToken.None);
+            var user = result.Items.Single();
+
+            user.OwnedProjectCount.Should().Be(2);
+            user.ActiveOwnedProjectCount.Should().Be(1);
+            user.InactiveOwnedProjectCount.Should().Be(1);
+            user.ActiveMembershipCount.Should().Be(1);
+            user.InactiveMembershipCount.Should().Be(2);
+            user.DeactivatedProjectsCount.Should().Be(2);
+        }
+
+        [Fact]
+        public async Task GetUserLookupAsync_ShouldReturnActiveUsersMatchingSearch()
+        {
+            var appOptions = NewAppOptions();
+            var kanbanOptions = NewKanbanOptions();
+
+            await using var appDb = new AppDbContext(appOptions);
+            await using var kanbanDb = new KanbanDbContext(kanbanOptions);
+
+            appDb.Users.AddRange(
+                CreateUser("active-target", "target@test.com", "target", "Target User"),
+                CreateUser("inactive-target", "inactive-target@test.com", "inactive-target", "Inactive Target", isActive: false),
+                CreateUser("other-user", "other@test.com", "other", "Other User"));
+            await appDb.SaveChangesAsync();
+
+            var service = new UserService(kanbanDb, appDb);
+
+            var result = await service.GetUserLookupAsync("target", 1, 10, CancellationToken.None);
+
+            result.Items.Should().ContainSingle();
+            result.Items.Single().Should().BeEquivalentTo(new
+            {
+                Id = "active-target",
+                DisplayName = "Target User",
+                Email = "target@test.com"
+            });
+            result.TotalCount.Should().Be(1);
         }
 
         [Fact]
@@ -208,6 +340,70 @@ namespace KanbanCore.Tests.Infrastructure
         }
 
         [Fact]
+        public async Task DeactivateUserAsync_ShouldRevokeActiveRefreshTokens()
+        {
+            var appOptions = NewAppOptions();
+            var kanbanOptions = NewKanbanOptions();
+
+            await using var appDb = new AppDbContext(appOptions);
+            await using var kanbanDb = new KanbanDbContext(kanbanOptions);
+
+            var now = DateTime.UtcNow;
+            var user = CreateUser("target-user", "target@test.com", "target", "Target User");
+            appDb.Users.AddRange(
+                user,
+                CreateUser("other-user", "other@test.com", "other", "Other User"));
+            appDb.RefreshTokens.AddRange(
+                new RefreshToken
+                {
+                    Id = Guid.NewGuid(),
+                    UserId = "target-user",
+                    TokenHash = "active-token",
+                    CreatedAt = now.AddDays(-1),
+                    ExpiresAt = now.AddDays(1)
+                },
+                new RefreshToken
+                {
+                    Id = Guid.NewGuid(),
+                    UserId = "target-user",
+                    TokenHash = "expired-token",
+                    CreatedAt = now.AddDays(-16),
+                    ExpiresAt = now.AddDays(-1)
+                },
+                new RefreshToken
+                {
+                    Id = Guid.NewGuid(),
+                    UserId = "target-user",
+                    TokenHash = "already-revoked-token",
+                    CreatedAt = now.AddDays(-1),
+                    ExpiresAt = now.AddDays(1),
+                    RevokedAt = now.AddHours(-1)
+                },
+                new RefreshToken
+                {
+                    Id = Guid.NewGuid(),
+                    UserId = "other-user",
+                    TokenHash = "other-active-token",
+                    CreatedAt = now.AddDays(-1),
+                    ExpiresAt = now.AddDays(1)
+                });
+            await appDb.SaveChangesAsync();
+
+            var service = new UserService(kanbanDb, appDb);
+
+            await service.DeactivateUserAsync("target-user", CancellationToken.None);
+
+            var tokens = await appDb.RefreshTokens
+                .AsNoTracking()
+                .ToDictionaryAsync(token => token.TokenHash);
+
+            tokens["active-token"].RevokedAt.Should().NotBeNull();
+            tokens["expired-token"].RevokedAt.Should().BeNull();
+            tokens["already-revoked-token"].RevokedAt.Should().Be(now.AddHours(-1));
+            tokens["other-active-token"].RevokedAt.Should().BeNull();
+        }
+
+        [Fact]
         public async Task DeactivateUserAsync_ShouldRevokeActiveNonOwnedProjectMemberships()
         {
             var appOptions = NewAppOptions();
@@ -222,9 +418,7 @@ namespace KanbanCore.Tests.Infrastructure
             var memberProject = new Project("Member Project", "Description", "owner-user");
             memberProject.AddMember("target-user");
 
-            var ownedProject = new Project("Owned Project", "Description", "target-user");
-
-            kanbanDb.Projects.AddRange(memberProject, ownedProject);
+            kanbanDb.Projects.Add(memberProject);
             await appDb.SaveChangesAsync();
             await kanbanDb.SaveChangesAsync();
 
@@ -233,11 +427,34 @@ namespace KanbanCore.Tests.Infrastructure
             await service.DeactivateUserAsync("target-user", CancellationToken.None);
 
             var revokedMembership = memberProject.Members.Single(m => m.UserId == "target-user");
-            var ownerMembership = ownedProject.Members.Single(m => m.UserId == "target-user");
 
             revokedMembership.IsActive.Should().BeFalse();
             revokedMembership.LeftAt.Should().NotBeNull();
-            ownerMembership.IsActive.Should().BeTrue();
+        }
+
+        [Fact]
+        public async Task DeactivateUserAsync_ShouldRejectActiveProjectOwnerInsideAuthoritativeWorkflow()
+        {
+            var appOptions = NewAppOptions();
+            var kanbanOptions = NewKanbanOptions();
+
+            await using var appDb = new AppDbContext(appOptions);
+            await using var kanbanDb = new KanbanDbContext(kanbanOptions);
+
+            var user = CreateUser("target-user", "target@test.com", "target", "Target User");
+            var ownedProject = new Project("Owned Project", "Description", "target-user");
+            appDb.Users.Add(user);
+            kanbanDb.Projects.Add(ownedProject);
+            await appDb.SaveChangesAsync();
+            await kanbanDb.SaveChangesAsync();
+
+            var service = new UserService(kanbanDb, appDb);
+
+            var act = () => service.DeactivateUserAsync("target-user", CancellationToken.None);
+
+            await act.Should().ThrowAsync<ConflictException>()
+                .WithMessage("*Owned Project*");
+            user.IsActive.Should().BeTrue();
         }
 
         [Fact]

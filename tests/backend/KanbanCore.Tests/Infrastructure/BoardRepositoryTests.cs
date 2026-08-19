@@ -302,9 +302,16 @@ namespace KanbanCore.Tests.Infrastructure
             var activeBoard = new Board(project.Id, "Active Board");
             var inactiveBoard = new Board(project.Id, "Inactive Board");
             inactiveBoard.Deactivate();
+            var column = new KanbanCore.Domain.Entities.Column(activeBoard.Id, "Backlog", 1);
+            var status = new Status(activeBoard.Id, "Todo");
+            var firstTask = new TaskItem(activeBoard.Id, column.Id, status.Id, "First task", 1, DateTime.UtcNow.AddDays(1));
+            var secondTask = new TaskItem(activeBoard.Id, column.Id, status.Id, "Second task", 2, DateTime.UtcNow.AddDays(2));
 
             ctx.Projects.Add(project);
             ctx.Boards.AddRange(activeBoard, inactiveBoard);
+            ctx.Columns.Add(column);
+            ctx.Statuses.Add(status);
+            ctx.TaskItems.AddRange(firstTask, secondTask);
             await ctx.SaveChangesAsync();
 
             var repo = new BoardRepository(ctx);
@@ -316,6 +323,9 @@ namespace KanbanCore.Tests.Infrastructure
             memberResult.Items.Select(b => b.Id).Should().BeEquivalentTo(new[] { activeBoard.Id, inactiveBoard.Id });
             ownerResult.Items.Should().Contain(b => !b.IsActive);
             memberResult.Items.Should().Contain(b => !b.IsActive);
+            ownerResult.Items.Single(b => b.Id == activeBoard.Id).TaskCount.Should().Be(2);
+            ownerResult.Items.Single(b => b.Id == inactiveBoard.Id).TaskCount.Should().Be(0);
+            memberResult.Items.Single(b => b.Id == activeBoard.Id).TaskCount.Should().Be(2);
             ownerResult.TotalCount.Should().Be(2);
             memberResult.TotalCount.Should().Be(2);
         }
@@ -432,6 +442,83 @@ namespace KanbanCore.Tests.Infrastructure
             result.PageSize.Should().Be(1);
             result.TotalCount.Should().Be(3);
             result.TotalPages.Should().Be(3);
+        }
+
+        [Fact]
+        public async Task GetProjectBoardListForUserAsync_ShouldReturnOnlyProjectBoardListFields()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            var project = new Project("Project", "Description", OwnerId);
+            var board = new Board(
+                project.Id,
+                "Sprint Board",
+                "Internal drawer description",
+                DateTime.UtcNow.Date.AddDays(-1),
+                DateTime.UtcNow.Date.AddDays(1));
+            var column = new KanbanCore.Domain.Entities.Column(board.Id, "Backlog", 1);
+            var status = new Status(board.Id, "Todo");
+            var task = new TaskItem(board.Id, column.Id, status.Id, "First task", 1, DateTime.UtcNow.AddDays(1));
+
+            ctx.Projects.Add(project);
+            ctx.Boards.Add(board);
+            ctx.Columns.Add(column);
+            ctx.Statuses.Add(status);
+            ctx.TaskItems.Add(task);
+            await ctx.SaveChangesAsync();
+
+            var repo = new BoardRepository(ctx);
+
+            var result = await repo.GetProjectBoardListForUserAsync(project.Id, OwnerId, 1, 20, CancellationToken.None);
+
+            result.Items.Should().ContainSingle();
+            result.Items[0].Should().BeEquivalentTo(new
+            {
+                board.Id,
+                board.Name,
+                board.StartDate,
+                board.EndDate,
+                board.IsActive,
+                TaskCount = 1
+            });
+        }
+
+        [Fact]
+        public async Task GetBoardDrawerDetailsForUserAsync_ShouldReturnOnlyDrawerFields()
+        {
+            var options = NewInMemoryOptions();
+            await using var ctx = new KanbanDbContext(options);
+
+            var project = new Project("Project", "Description", OwnerId);
+            var board = new Board(
+                project.Id,
+                "Sprint Board",
+                "Drawer description",
+                DateTime.UtcNow.Date.AddDays(-1),
+                DateTime.UtcNow.Date.AddDays(1));
+
+            ctx.Projects.Add(project);
+            ctx.Boards.Add(board);
+            await ctx.SaveChangesAsync();
+
+            var repo = new BoardRepository(ctx);
+
+            var result = await repo.GetBoardDrawerDetailsForUserAsync(project.Id, board.Id, OwnerId, CancellationToken.None);
+
+            result.Should().NotBeNull();
+            result!.Should().BeEquivalentTo(new
+            {
+                board.Id,
+                board.Name,
+                board.Description,
+                board.StartDate,
+                board.EndDate,
+                board.IsActive,
+                board.CreatedAt,
+                board.UpdatedAt,
+                board.Version
+            });
         }
 
         [Fact]

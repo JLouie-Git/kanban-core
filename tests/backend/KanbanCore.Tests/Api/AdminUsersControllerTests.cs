@@ -1,9 +1,11 @@
 using FluentAssertions;
 using KanbanCore.Api.Controllers;
 using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Common.Constants;
 using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Admin.Users.Deactivate;
 using KanbanCore.Application.Features.Admin.Users.GetAll;
+using KanbanCore.Application.Features.Admin.Users.Lookup;
 using KanbanCore.Application.Features.Admin.Users.Reactivate;
 using KanbanCore.Application.Features.ProjectMembers.Common;
 using KanbanCore.Application.Persistence;
@@ -21,11 +23,11 @@ namespace KanbanCore.Tests.Api
         [Fact]
         public async Task GetAll_ShouldReturnOk_WhenHandlerReturnsUsers()
         {
-            var pagination = new PaginationRequest(1, 10);
+            var request = new GetAllUsersRequest("target", UserStatusFilterConstants.All, 1, 10);
             var response = new PagedResponse<UserDetailsDto>(
                 new List<UserDetailsDto>
                 {
-                    new(TargetUserId, "target@test.com", "target", "Target User", DateTime.UtcNow, DateTime.UtcNow, true)
+                    new(TargetUserId, "target@test.com", "target", "Target User", DateTime.UtcNow, DateTime.UtcNow, null, true)
                 },
                 1,
                 10,
@@ -39,13 +41,46 @@ namespace KanbanCore.Tests.Api
                 .ReturnsAsync(true);
             userService.Setup(x => x.IsAdminAsync(AdminUserId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(true);
-            userService.Setup(x => x.GetAllUsersAsync(AdminUserId, pagination.Page, pagination.PageSize, It.IsAny<CancellationToken>()))
+            userService.Setup(x => x.GetAllUsersAsync(request.Search, null, request.Page, request.PageSize, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(response);
 
             var handler = new GetAllUsersHandler(currentUser.Object, userService.Object);
             var controller = new AdminUsersController();
 
-            var result = await controller.GetAll(pagination, handler, CancellationToken.None);
+            var result = await controller.GetAll(request, handler, CancellationToken.None);
+
+            var okResult = result.Result.Should().BeOfType<OkObjectResult>().Subject;
+            okResult.Value.Should().Be(response);
+        }
+
+        [Fact]
+        public async Task Lookup_ShouldReturnOk_WhenHandlerReturnsUsers()
+        {
+            var request = new GetUserLookupRequest("target", 1, 10);
+            var response = new PagedResponse<UserLookupDto>(
+                new List<UserLookupDto>
+                {
+                    new(TargetUserId, "Target User", "target@test.com")
+                },
+                1,
+                10,
+                1,
+                1);
+
+            var currentUser = new Mock<ICurrentUser>();
+            var userService = new Mock<IUserService>();
+            currentUser.Setup(x => x.UserId).Returns(AdminUserId);
+            userService.Setup(x => x.IsActiveUserAsync(AdminUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
+            userService.Setup(x => x.IsAdminAsync(AdminUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
+            userService.Setup(x => x.GetUserLookupAsync(request.Search, request.Page, request.PageSize, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(response);
+
+            var handler = new GetUserLookupHandler(currentUser.Object, userService.Object);
+            var controller = new AdminUsersController();
+
+            var result = await controller.Lookup(request, handler, CancellationToken.None);
 
             var okResult = result.Result.Should().BeOfType<OkObjectResult>().Subject;
             okResult.Value.Should().Be(response);

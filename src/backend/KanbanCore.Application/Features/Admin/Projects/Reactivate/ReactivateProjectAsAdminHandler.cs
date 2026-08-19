@@ -1,4 +1,5 @@
-﻿using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Common.Constants;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Persistence;
 
@@ -9,12 +10,18 @@ namespace KanbanCore.Application.Features.Admin.Projects.Reactivate
         private readonly ICurrentUser _currentUser;
         private readonly IUserService _userService;
         private readonly IProjectRepository _projectRepository;
+        private readonly IProjectMemberRepository _projectMemberRepository;
 
-        public ReactivateProjectAsAdminHandler(ICurrentUser currentUser, IUserService userService, IProjectRepository projectRepository)
+        public ReactivateProjectAsAdminHandler(
+            ICurrentUser currentUser,
+            IUserService userService,
+            IProjectRepository projectRepository,
+            IProjectMemberRepository projectMemberRepository)
         {
             _currentUser = currentUser;
             _userService = userService;
             _projectRepository = projectRepository;
+            _projectMemberRepository = projectMemberRepository;
         }
 
         public async Task HandleAsync(Guid projectId, CancellationToken ct)
@@ -28,15 +35,17 @@ namespace KanbanCore.Application.Features.Admin.Projects.Reactivate
                 !await _userService.IsAdminAsync(requestor, ct))
                 throw new ForbiddenException("Unauthorized access.");
 
-            var project = await _projectRepository.GetProjectOverviewAsync(projectId, ct);
+            var project = await _projectRepository.GetProjectWithMembersAsync(projectId, ct);
             if (project is null)
                 throw new NotFoundException("Project not found.");
 
             if (project.IsActive)
                 return;
 
-            project.Activate();
-            await _projectRepository.SaveChangesAsync(ct);
+            await _projectMemberRepository.ReactivateProjectWithMemberLimitAsync(
+                project,
+                Constants.MaxProjects,
+                ct);
         }
     }
 }

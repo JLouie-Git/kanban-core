@@ -242,7 +242,7 @@ Projects are owned by one user. The owner is automatically added as a project me
 - Owner: full control of the project, boards, columns, statuses, members, and tasks.
 - Active member: can read project workflow data and fully manage tasks.
 - Inactive member: no workflow access.
-- Admin application users: can perform admin endpoints, but are blocked from being added as normal project members or task assignees.
+- Admin application users: can perform admin endpoints and can also participate as normal users through ownership or active project membership.
 
 ### Membership Rules
 
@@ -250,9 +250,8 @@ Projects are owned by one user. The owner is automatically added as a project me
 - The project owner cannot be added as a regular member.
 - Inactive former members must be reactivated instead of re-added.
 - Inactive users cannot be added to projects.
-- Admin users cannot be added as project members.
 - A user can join at most 5 active projects.
-- Bulk add reports per-user statuses such as added, not found, inactive, already member, reactivate required, admin not allowed, and project limit reached.
+- Bulk add reports per-user statuses such as added, not found, inactive, already member, reactivate required, and project limit reached.
 
 ### Authorization Summary
 
@@ -260,7 +259,7 @@ Projects are owned by one user. The owner is automatically added as a project me
 - Column and status management: owner only.
 - Column/status/task read access: owner and active members.
 - Task create/update/move/delete: owner and active members.
-- Admin endpoints: admin role.
+- Admin endpoints: admin role. Admin role alone does not bypass normal project or workflow authorization.
 
 ## Kanban Workflow Rules
 
@@ -307,6 +306,8 @@ Main workflow routes:
 - `api/projects`
 - `api/projects/{projectId}/boards`
 - `api/projects/{projectId}/members`
+- `api/projects/{projectId}/members/available-users` returns active user selection results with `id`, `displayName`, and `email`.
+- `api/projects/{projectId}/transfer-owner/candidates` returns owner-transfer selection results with `id`, `displayName`, and `email`.
 - `api/boards/{boardId}/columns`
 - `api/boards/{boardId}/statuses`
 - `api/boards/{boardId}/tasks`
@@ -314,7 +315,9 @@ Main workflow routes:
 Admin routes:
 
 - `admin/users`
+- `admin/users/lookup` returns active user selection results with `id`, `displayName`, and `email`.
 - `admin/projects`
+- `admin/projects/lookup` returns active project selection results with `id` and `name`.
 
 Profile and auth routes:
 

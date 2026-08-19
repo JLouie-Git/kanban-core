@@ -7,11 +7,16 @@ namespace KanbanCore.Application.Features.Boards.GetDetails
     public sealed class GetBoardDetailsHandler
     {
         private readonly IBoardRepository _boardRepository;
+        private readonly IProjectRepository _projectRepository;
         private readonly ICurrentUser _currentUser;
 
-        public GetBoardDetailsHandler(IBoardRepository boardRepository, ICurrentUser currentUser)
+        public GetBoardDetailsHandler(
+            IBoardRepository boardRepository,
+            IProjectRepository projectRepository,
+            ICurrentUser currentUser)
         {
             _boardRepository = boardRepository;
+            _projectRepository = projectRepository;
             _currentUser = currentUser;
         }
 
@@ -27,6 +32,21 @@ namespace KanbanCore.Application.Features.Boards.GetDetails
                 throw new ArgumentException("Board ID is required.", nameof(boardId));
 
             var userId = _currentUser.UserId;
+            var canAccessProject = await _projectRepository.CanAccessProjectAsync(projectId, userId, ct);
+            if (!canAccessProject)
+                throw new NotFoundException("Board not found.");
+
+            var projectStatus = await _projectRepository.GetProjectStatusAsync(projectId, ct);
+            if (!projectStatus.Exists)
+                throw new NotFoundException("Board not found.");
+
+            if (!projectStatus.IsActive)
+            {
+                var isOwner = await _projectRepository.IsProjectOwnerAsync(projectId, userId, ct);
+                if (!isOwner)
+                    throw new ConflictException("Project is inactive.");
+            }
+
             var board = await _boardRepository.GetBoardDetailsForUserAsync(projectId, boardId, userId, ct);
 
             if (board is null)

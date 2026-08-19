@@ -33,6 +33,8 @@ namespace KanbanCore.Application.Features.Columns.Delete
 
             if (!column.Board.IsActive)
                 throw new ConflictException("Board is inactive.");
+            if (column.IsActive)
+                throw new ConflictException("Column must be inactive before it can be permanently deleted.");
 
             var hasTasks = await _columnRepository.ColumnHasTasksAsync(boardId, columnId, ct);
             if (hasTasks)
