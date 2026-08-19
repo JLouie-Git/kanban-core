@@ -479,7 +479,8 @@ Administrator routes require the application admin role.
 
 ## Responses, Pagination, And Errors
 
-- List and lookup endpoints accept pagination query parameters and return a shared paged-response contract.
+- These `GET` endpoints accept pagination query parameters and return the shared `PagedResponse` contract: `/api/projects`, `/api/projects/{projectId}/members`, `/api/projects/{projectId}/members/available-users`, `/api/projects/{projectId}/transfer-owner/candidates`, `/api/projects/{projectId}/boards`, `/api/projects/{projectId}/boards/project-list`, `/admin/users`, `/admin/users/lookup`, `/admin/projects`, `/admin/projects/lookup`, and `/admin/projects/{projectId}/members`.
+- Column and status lists return `IReadOnlyList<...>` without pagination. The task list also returns `IReadOnlyList<...>` and is filtered by its required `columnId` query parameter.
 - Successful mutations generally return `204 No Content`; create and read operations return their response DTOs.
 - Model-binding failures return `400 application/problem+json` with field-keyed validation messages.
 - Domain and application errors return `{ "error": "message" }` with an appropriate status.
