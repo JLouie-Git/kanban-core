@@ -47,7 +47,7 @@ erDiagram
     IDENTITY_USER ||--o| MEMBERSHIP_LIMIT_GUARD : serializes
     IDENTITY_USER o|--o{ TASK_ITEM : may_be_assigned
 
-    PROJECT ||--o{ PROJECT_MEMBER : contains
+    PROJECT ||--|{ PROJECT_MEMBER : contains
     PROJECT ||--o{ BOARD : contains
     BOARD ||--o{ COLUMN : contains
     BOARD ||--o{ STATUS : defines
