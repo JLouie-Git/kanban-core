@@ -314,8 +314,25 @@ namespace KanbanCore.Infrastructure.Repositories
             var strategy = _kanbanDbContext.Database.CreateExecutionStrategy();
             var attempt = 0;
 
-            await strategy.ExecuteAsync(
-                () => EnsureMembershipLimitGuardExistsAsync(project.OwnerUserId, ct));
+            var persistedOwnerId = await strategy.ExecuteAsync(() =>
+                _kanbanDbContext.Projects
+                    .AsNoTracking()
+                    .Where(currentProject => currentProject.Id == project.Id)
+                    .Select(currentProject => currentProject.OwnerUserId)
+                    .SingleAsync(ct));
+
+            var ownerIdsRequiringGuards = new[]
+            {
+                project.OwnerUserId,
+                persistedOwnerId,
+                newOwnerId
+            }.Distinct();
+
+            foreach (var ownerId in ownerIdsRequiringGuards)
+            {
+                await strategy.ExecuteAsync(
+                    () => EnsureMembershipLimitGuardExistsAsync(ownerId, ct));
+            }
 
             if (_kanbanDbContext.Database.IsRelational())
             {
@@ -336,6 +353,9 @@ namespace KanbanCore.Infrastructure.Repositories
                         transactionCt);
                     var projectSnapshot = ProjectMutationSnapshot.Capture(projectForAttempt);
                     var previousOwnerId = projectForAttempt.OwnerUserId;
+                    await EnsureMembershipLimitGuardExistsAsync(
+                        previousOwnerId,
+                        transactionCt);
 
                     if (_appDbContext.Database.IsRelational())
                     {
