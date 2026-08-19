@@ -314,6 +314,26 @@ namespace KanbanCore.Infrastructure.Repositories
             var strategy = _kanbanDbContext.Database.CreateExecutionStrategy();
             var attempt = 0;
 
+            var persistedOwnerId = await strategy.ExecuteAsync(() =>
+                _kanbanDbContext.Projects
+                    .AsNoTracking()
+                    .Where(currentProject => currentProject.Id == project.Id)
+                    .Select(currentProject => currentProject.OwnerUserId)
+                    .SingleAsync(ct));
+
+            var ownerIdsRequiringGuards = new[]
+            {
+                project.OwnerUserId,
+                persistedOwnerId,
+                newOwnerId
+            }.Distinct();
+
+            foreach (var ownerId in ownerIdsRequiringGuards)
+            {
+                await strategy.ExecuteAsync(
+                    () => EnsureMembershipLimitGuardExistsAsync(ownerId, ct));
+            }
+
             if (_kanbanDbContext.Database.IsRelational())
             {
                 _appDbContext.Database.SetDbConnection(
@@ -333,7 +353,9 @@ namespace KanbanCore.Infrastructure.Repositories
                         transactionCt);
                     var projectSnapshot = ProjectMutationSnapshot.Capture(projectForAttempt);
                     var previousOwnerId = projectForAttempt.OwnerUserId;
-                    await EnsureMembershipLimitGuardExistsAsync(previousOwnerId, transactionCt);
+                    await EnsureMembershipLimitGuardExistsAsync(
+                        previousOwnerId,
+                        transactionCt);
 
                     if (_appDbContext.Database.IsRelational())
                     {
@@ -465,42 +487,76 @@ namespace KanbanCore.Infrastructure.Repositories
             var strategy = _kanbanDbContext.Database.CreateExecutionStrategy();
             var attempt = 0;
 
-            return await strategy.ExecuteInTransactionAsync(
-                async transactionCt =>
+            await strategy.ExecuteAsync(
+                () => EnsureMembershipLimitGuardExistsAsync(userId, ct));
+
+            if (_kanbanDbContext.Database.IsRelational())
+            {
+                _appDbContext.Database.SetDbConnection(
+                    _kanbanDbContext.Database.GetDbConnection());
+            }
+
+            return await ExecutionStrategyExtensions.ExecuteInTransactionAsync<
+                (Project Project, string UserId, int MaxProjects, MembershipChange Change),
+                bool>(
+                strategy,
+                (project, userId, maxProjects, change),
+                async (state, transactionCt) =>
                 {
                     var projectForAttempt = await GetProjectForAttemptAsync(
-                        project,
+                        state.Project,
                         attempt++ > 0,
                         transactionCt);
-                    await EnsureMembershipLimitGuardExistsAsync(userId, transactionCt);
-
-                    await LockExistingMembershipLimitGuardForUserAsync(userId, transactionCt);
-                    await ThrowIfProjectMembershipIsAlreadyActiveAsync(
-                        projectForAttempt.Id,
-                        userId,
-                        transactionCt);
-
-                    var currentProjects = await GetJoinedProjectCountsAsync(userId, transactionCt);
-                    if (currentProjects >= maxProjects)
-                        return false;
+                    if (_appDbContext.Database.IsRelational())
+                    {
+                        await _appDbContext.Database.UseTransactionAsync(
+                            _kanbanDbContext.Database.CurrentTransaction!.GetDbTransaction(),
+                            transactionCt);
+                    }
 
                     try
                     {
-                        ApplyMembershipChange(projectForAttempt, userId, change);
+                        await ThrowIfTargetUserIsInactiveAsync(state.UserId, transactionCt);
+                        await LockExistingMembershipLimitGuardForUserAsync(
+                            state.UserId,
+                            transactionCt);
+                        await ThrowIfProjectMembershipIsAlreadyActiveAsync(
+                            projectForAttempt.Id,
+                            state.UserId,
+                            transactionCt);
+
+                        var currentProjects = await GetJoinedProjectCountsAsync(
+                            state.UserId,
+                            transactionCt);
+                        if (currentProjects >= state.MaxProjects)
+                            return false;
+
+                        ApplyMembershipChange(projectForAttempt, state.UserId, state.Change);
                         await SaveChangesAsync(transactionCt);
                     }
                     catch
                     {
-                        RollBackPendingMembershipChange(projectForAttempt, userId, change);
+                        RollBackPendingMembershipChange(
+                            projectForAttempt,
+                            state.UserId,
+                            state.Change);
                         throw;
+                    }
+                    finally
+                    {
+                        if (_appDbContext.Database.IsRelational())
+                            await _appDbContext.Database.UseTransactionAsync(null, transactionCt);
                     }
 
                     return true;
                 },
-                async verificationCt => await MembershipChangeWasCommittedAsync(
-                    project.Id,
-                    userId,
+                async (state, verificationCt) => await MembershipChangeWasCommittedAsync(
+                    state.Project.Id,
+                    state.UserId,
                     verificationCt),
+                (context, transactionCt) => context.Database.BeginTransactionAsync(
+                    IsolationLevel.Serializable,
+                    transactionCt),
                 ct);
         }
 
@@ -511,13 +567,20 @@ namespace KanbanCore.Infrastructure.Repositories
         {
             _kanbanDbContext.ChangeTracker.Clear();
 
-            return await _kanbanDbContext.ProjectMembers
+            var membershipIsActive = await _kanbanDbContext.ProjectMembers
                 .AsNoTracking()
                 .AnyAsync(member =>
                     member.ProjectId == projectId &&
                     member.UserId == userId &&
                     member.IsActive,
                     ct);
+
+            if (!membershipIsActive)
+                return false;
+
+            return await _appDbContext.Users
+                .AsNoTracking()
+                .AnyAsync(user => user.Id == userId && user.IsActive, ct);
         }
 
         private async Task<Project> GetProjectForAttemptAsync(

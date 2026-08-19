@@ -13477,6 +13477,82 @@ describe('KanbanCore routing', () => {
     expect(fetcher).toHaveBeenCalledTimes(4)
   })
 
+  it('clears and reloads the profile when refresh changes the token subject', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.setSystemTime(new Date('2026-05-10T00:00:00.000Z'))
+
+    let resolveNextProfile!: (response: Response) => void
+    const nextProfilePromise = new Promise<Response>((resolve) => {
+      resolveNextProfile = resolve
+    })
+    const aliceToken = jwtWithClaims({
+      sub: 'alice-user',
+      exp: Math.floor((Date.now() + 5 * 60_000) / 1000),
+    })
+    const bobToken = jwtWithClaims({
+      sub: 'bob-user',
+      exp: Math.floor((Date.now() + 10 * 60_000) / 1000),
+    })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { error: 'Invalid refresh token.' },
+          { status: 401, statusText: 'Unauthorized' },
+        ),
+      )
+      .mockResolvedValueOnce(jsonResponse({
+        token: aliceToken,
+        expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
+      }))
+      .mockResolvedValueOnce(profileResponse({
+        email: 'alice@example.com',
+        userName: 'alice',
+        displayName: 'Alice',
+      }))
+      .mockResolvedValueOnce(jsonResponse({
+        token: bobToken,
+        expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+      }))
+      .mockReturnValueOnce(nextProfilePromise)
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/login')
+
+    fireEvent.change(screen.getByLabelText(/email or username/i), {
+      target: { value: 'alice' },
+    })
+    fireEvent.change(screen.getByLabelText(/password/i), {
+      target: { value: 'Password123!' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /sign in/i }))
+
+    await waitFor(() => {
+      expect(loadAuthSession()?.user?.displayName).toBe('Alice')
+    })
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4 * 60_000)
+    })
+
+    await waitFor(() => {
+      expect(loadAuthSession()?.token).toBe(bobToken)
+    })
+    expect(loadAuthSession()?.user).toBeNull()
+
+    await act(async () => {
+      resolveNextProfile(profileResponse({
+        email: 'bob@example.com',
+        userName: 'bob',
+        displayName: 'Bob',
+      }))
+      await nextProfilePromise
+    })
+
+    await waitFor(() => {
+      expect(loadAuthSession()?.user?.displayName).toBe('Bob')
+    })
+  })
+
   it('uses a minimum refresh delay when token expiry is inside the skew window', () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-05-10T00:00:00.000Z'))

@@ -38,7 +38,7 @@ import {
   ACCESS_TOKEN_REFRESH_RETRY_MS,
   getRefreshDelay,
 } from './refreshSchedule'
-import { sessionHasRole } from './roles'
+import { getSessionUserId, sessionHasRole } from './roles'
 
 type AuthProviderProps = {
   children: ReactNode
@@ -283,8 +283,36 @@ export function AuthProvider({ children }: AuthProviderProps) {
           return
         }
 
+        const refreshedSession = createTokenSession(refreshedAuth)
+        const currentUserId = getSessionUserId(sessionRef.current ?? currentSession)
+        const refreshedUserId = getSessionUserId(refreshedSession)
+
+        if (
+          currentUserId !== null &&
+          refreshedUserId !== null &&
+          currentUserId !== refreshedUserId
+        ) {
+          const nextSessionGeneration = advanceAuthGeneration()
+          setProfileState(null)
+          setIsProfileLoading(true)
+          setSession(persistAuthenticatedSession(refreshedSession))
+          setStatus('authenticated')
+
+          try {
+            applyProfileToAuthenticatedSession(
+              nextSessionGeneration,
+              await loadProfile(),
+            )
+          } finally {
+            if (authGeneration.current === nextSessionGeneration) {
+              setIsProfileLoading(false)
+            }
+          }
+          return
+        }
+
         setSession(persistAuthenticatedSession({
-          ...createTokenSession(refreshedAuth),
+          ...refreshedSession,
           user: sessionRef.current?.user ?? currentSession.user,
         }))
         setStatus('authenticated')
@@ -310,7 +338,14 @@ export function AuthProvider({ children }: AuthProviderProps) {
         window.clearTimeout(refreshTimer)
       }
     }
-  }, [clearSession, session, setSession, status])
+  }, [
+    advanceAuthGeneration,
+    applyProfileToAuthenticatedSession,
+    clearSession,
+    session,
+    setSession,
+    status,
+  ])
 
   const login = useCallback(async (credentials: LoginCredentials) => {
     let requestGeneration: number | null = null
