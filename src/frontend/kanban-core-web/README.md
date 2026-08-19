@@ -1,6 +1,6 @@
-# KanbanCore Frontend
+# Kanban Core Frontend
 
-React and TypeScript frontend for KanbanCore, built with Vite.
+React and TypeScript frontend for Kanban Core, built with Vite. The complete frontend guide covers setup, routes, product workflows, authentication, UI conventions, testing, and deployment in [`docs/frontend/README.md`](../../../docs/frontend/README.md).
 
 ## Development
 
@@ -33,15 +33,19 @@ npm run build
 - `npm run preview` serves the production build locally.
 - `npm run lint` runs ESLint.
 - `npm run typecheck` runs the TypeScript project build.
+- `npm test` runs the Vitest suite in `tests/frontend/kanban-core-web`.
 
 ## Structure
 
 ```text
 src/
+  admin/        Administrator API clients and contracts
   app/          Application shell and app-level styling
+  auth/         Authentication state and session coordination
+  boards/       Board API clients and workflow helpers
   components/   Shared reusable UI components
-  features/     Feature-specific modules
   lib/          Shared utilities and integrations
+  projects/     Project API clients and membership components
   routes/       Route definitions and page-level modules
   styles/       Global styles and design tokens
 ```

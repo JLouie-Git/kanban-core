@@ -33,7 +33,8 @@ graph LR
 - `KanbanCore.Application`: use-case handlers, DTOs, repository abstractions, validation flow, application exceptions.
 - `KanbanCore.Domain`: entities, constants, domain guards, normalized naming, core state changes.
 - `KanbanCore.Infrastructure`: EF Core DbContexts, entity mappings, migrations, repositories, Identity, JWT, user services.
-- `KanbanCore.Tests`: unit and integration-style tests for API, application, domain, and infrastructure behavior.
+- `KanbanCore.Tests`: unit tests for API, application, domain, and infrastructure behavior.
+- `KanbanCore.IntegrationTests`: PostgreSQL-backed API and repository workflow tests using Testcontainers and Respawn.
 
 ### DbContexts
 
@@ -62,6 +63,14 @@ dotnet tool install --global dotnet-ef
 ```
 
 ### Start PostgreSQL With Docker
+
+Create a repository-root `.env` file or provide the equivalent environment variables:
+
+```dotenv
+POSTGRES_DB=kanbancore
+POSTGRES_USER=kanbancore
+POSTGRES_PASSWORD=<strong-local-password>
+```
 
 ```powershell
 docker compose up -d
@@ -112,6 +121,23 @@ dotnet user-secrets set "Seeding:DefaultAdmin:Email" "<admin-email>" --project s
 dotnet user-secrets set "Seeding:DefaultAdmin:Password" "<strong-admin-password>" --project src\backend\KanbanCore.Api
 ```
 
+### Configuration Reference
+
+| Key | Required | Purpose |
+|---|---|---|
+| `ConnectionStrings:DefaultConnection` | Yes | Shared PostgreSQL connection used by both DbContexts. |
+| `Jwt:Key` | Yes | HMAC signing key; keep it outside committed configuration. |
+| `Jwt:Issuer` | Yes | Expected JWT issuer. |
+| `Jwt:Audience` | Yes | Expected JWT audience. |
+| `Cors:AllowedOrigins` | Deployment-dependent | Exact frontend origins allowed to make credentialed cross-origin requests. |
+| `ForwardedHeaders:KnownProxies` | Proxy deployments | Trusted reverse-proxy IP addresses. |
+| `ForwardedHeaders:KnownNetworks` | Proxy deployments | Trusted reverse-proxy networks in CIDR notation. |
+| `Seeding:EnableTestUsers` | Development only | Enables development test-user seeding. |
+| `Seeding:DefaultAdmin:Enabled` | Optional | Enables configurable administrator seeding. |
+| `Seeding:DefaultAdmin:Username` | When enabled | Seed administrator username. |
+| `Seeding:DefaultAdmin:Email` | When enabled | Seed administrator email. |
+| `Seeding:DefaultAdmin:Password` | When enabled | Seed administrator password; store as a secret. |
+
 ### Apply Database Migrations
 
 Apply Identity migrations:
@@ -125,6 +151,19 @@ Apply Kanban migrations:
 ```powershell
 dotnet ef database update --context KanbanDbContext --project src\backend\KanbanCore.Infrastructure --startup-project src\backend\KanbanCore.Api
 ```
+
+### Configure A Reverse Proxy
+
+When HTTPS terminates at a reverse proxy, configure the proxy address or network so ASP.NET Core can safely use the forwarded public scheme and host:
+
+```json
+"ForwardedHeaders": {
+  "KnownProxies": ["192.0.2.10"],
+  "KnownNetworks": ["198.51.100.0/24"]
+}
+```
+
+The addresses above come from ranges reserved for documentation; replace them with the deployment's actual trusted proxy values. Forwarded headers are processed before CORS, HTTPS redirection, and authentication. Headers from untrusted addresses are ignored. `KnownNetworks` entries use CIDR notation, and forwarded processing is limited to one proxy hop.
 
 ## How To Run The API
 
@@ -147,11 +186,14 @@ Run tests:
 
 ```powershell
 dotnet test tests\backend\KanbanCore.Tests\KanbanCore.Tests.csproj
+dotnet test tests\backend\KanbanCore.IntegrationTests\KanbanCore.IntegrationTests.csproj
 ```
+
+The integration suite starts a disposable PostgreSQL container. Docker must be running.
 
 ## Auth Flow
 
-Authentication uses ASP.NET Core Identity for user storage and password verification, then issues JWT bearer tokens for API access.
+Authentication uses ASP.NET Core Identity for user storage and password verification. Successful registration, login, and refresh operations return a short-lived JWT access token, issue a refresh token through an HTTP-only cookie, and store only its hash server-side.
 
 ```mermaid
 sequenceDiagram
@@ -179,6 +221,8 @@ sequenceDiagram
 
 - `POST /auth/register`
 - `POST /auth/login`
+- `POST /auth/refresh`
+- `POST /auth/logout`
 - `GET /me`
 - `PUT /me`
 - `POST /me/change-password`
@@ -191,9 +235,26 @@ Authenticated requests use:
 Authorization: Bearer <token>
 ```
 
+### Refresh-Token Security
+
+- Refresh tokens are stored as hashes and rotated on every successful refresh.
+- Each token is bound to the Identity security stamp captured when credentials are verified. Password changes therefore invalidate tokens issued from the previous credential state, including tokens created during a concurrent login race.
+- Replaying an already-rotated token revokes its reachable replacement chain while replay evidence remains within the configured validity window.
+- Cleanup retains recent expired ancestors needed for replay detection, but applies an absolute cutoff so long-lived sessions cannot retain an unbounded token history.
+- Password changes revoke active refresh tokens and complete in the same transactional workflow as the Identity password update.
+
+Cookie-issuing endpoints validate the request origin. Same-origin deployments behind a trusted TLS-terminating proxy use the forwarded public scheme and host for this check.
+
 ### Active User Validation
 
 JWT validation includes an active-user check. A token for a deactivated user is rejected even if the token signature and expiry are valid.
+
+### Identity Rules
+
+- Usernames may contain letters, numbers, hyphens, periods, and underscores.
+- Email addresses must be unique.
+- Passwords require at least eight characters, uppercase and lowercase letters, a number, and a non-alphanumeric character.
+- Registration assigns the default application role; administrator access is role-based.
 
 ### Development Seed Users
 
@@ -253,6 +314,18 @@ Projects are owned by one user. The owner is automatically added as a project me
 - A user can join at most 5 active projects.
 - Bulk add reports per-user statuses such as added, not found, inactive, already member, reactivate required, and project limit reached.
 
+### Membership Transaction Safety
+
+Membership additions, rejoins, ownership transfers, and project reactivation enforce the project limit through per-user membership guards.
+
+- Guard rows are created through EF Core before serializable membership transactions begin, so concurrent first-time inserts cannot leave a transaction in PostgreSQL's aborted state.
+- Ownership transfer creates guards for the supplied owner, currently persisted owner, and transfer target. Each retry also verifies the owner loaded for that attempt before locking its guard.
+- Membership mutations recheck the target account's active state inside the transaction shared by `AppDbContext` and `KanbanDbContext`.
+- Retry attempts reload projects whose aggregates were detached by an earlier retry or ambiguous-commit verification.
+- If the database connection fails while confirming a membership transaction, the operation is treated as successful only after verifying that the requested membership was persisted and the target Identity account remains active.
+
+These checks prevent project-limit races, membership restoration after account deactivation, and bulk responses that report a membership which was not persisted.
+
 ### Authorization Summary
 
 - Project and board management: owner only.
@@ -262,6 +335,21 @@ Projects are owned by one user. The owner is automatically added as a project me
 - Admin endpoints: admin role. Admin role alone does not bypass normal project or workflow authorization.
 
 ## Kanban Workflow Rules
+
+### Field Constraints
+
+| Field | Rule |
+|---|---|
+| Project name | Required; maximum 128 characters. |
+| Project description | Required; maximum 1,024 characters. |
+| Board name | Required; maximum 100 characters. |
+| Board description | Optional; maximum 2,048 characters. |
+| Column name | Required; maximum 25 characters. |
+| Status name | Required; maximum 25 characters. |
+| Task title | Required; maximum 50 characters. |
+| Task description | Optional; maximum 5,000 characters. |
+| Project and board dates | A start date is required when an end date is supplied; the end cannot precede the start; API date-times must be UTC. |
+| Task due date | Required and expressed as UTC. |
 
 ### Columns
 
@@ -301,25 +389,109 @@ The database backs important invariants with unique indexes:
 
 ## API Surface
 
-Main workflow routes:
+All routes except registration, login, refresh, and logout require a bearer token. Resource-level authorization is applied by application handlers rather than inferred from authentication alone.
 
-- `api/projects`
-- `api/projects/{projectId}/boards`
-- `api/projects/{projectId}/members`
-- `api/projects/{projectId}/members/available-users` returns active user selection results with `id`, `displayName`, and `email`.
-- `api/projects/{projectId}/transfer-owner/candidates` returns owner-transfer selection results with `id`, `displayName`, and `email`.
-- `api/boards/{boardId}/columns`
-- `api/boards/{boardId}/statuses`
-- `api/boards/{boardId}/tasks`
+### Authentication And Profile
 
-Admin routes:
+| Method | Route | Purpose |
+|---|---|---|
+| `POST` | `/auth/register` | Create a user and authenticated session. |
+| `POST` | `/auth/login` | Authenticate by username or email. |
+| `POST` | `/auth/refresh` | Rotate the refresh cookie and return a new access token. |
+| `POST` | `/auth/logout` | Revoke the presented refresh token and clear its cookie. |
+| `GET` | `/me` | Get the current user's profile. |
+| `PUT` | `/me` | Update the current user's profile. |
+| `POST` | `/me/change-password` | Change password, revoke refresh sessions, and clear the current cookie. |
 
-- `admin/users`
-- `admin/users/lookup` returns active user selection results with `id`, `displayName`, and `email`.
-- `admin/projects`
-- `admin/projects/lookup` returns active project selection results with `id` and `name`.
+### Projects And Members
 
-Profile and auth routes:
+| Method | Route | Purpose |
+|---|---|---|
+| `POST` | `/api/projects` | Create a project owned by the current user. |
+| `GET` | `/api/projects` | Get the current user's paginated projects. |
+| `GET` | `/api/projects/{projectId}` | Get accessible project details. |
+| `PUT` | `/api/projects/{projectId}` | Update an owned project. |
+| `DELETE` | `/api/projects/{projectId}?version={version}` | Deactivate an owned project. |
+| `POST` | `/api/projects/{projectId}/reactivate?version={version}` | Reactivate an owned project. |
+| `POST` | `/api/projects/{projectId}/transfer-owner` | Transfer ownership to an eligible user. |
+| `GET` | `/api/projects/{projectId}/transfer-owner/candidates` | Search eligible ownership candidates. |
+| `GET` | `/api/projects/{projectId}/members` | Get project members. |
+| `GET` | `/api/projects/{projectId}/members/available-users` | Search active users eligible for selection. |
+| `POST` | `/api/projects/{projectId}/members` | Add one member. |
+| `POST` | `/api/projects/{projectId}/members/bulk` | Add multiple members with per-user results. |
+| `DELETE` | `/api/projects/{projectId}/members/{userId}` | Remove a member. |
+| `PATCH` | `/api/projects/{projectId}/members/{userId}/reactivate` | Reactivate a former member. |
 
-- `auth`
-- `me`
+### Boards
+
+| Method | Route | Purpose |
+|---|---|---|
+| `POST` | `/api/projects/{projectId}/boards` | Create a board. |
+| `GET` | `/api/projects/{projectId}/boards` | Get a paginated management list. |
+| `GET` | `/api/projects/{projectId}/boards/project-list` | Get the project-facing board list. |
+| `GET` | `/api/projects/{projectId}/boards/{boardId}` | Get board details. |
+| `GET` | `/api/projects/{projectId}/boards/{boardId}/drawer` | Get board drawer details. |
+| `GET` | `/api/projects/{projectId}/boards/{boardId}/workspace-summary` | Get board, project, and access summary data. |
+| `PATCH` | `/api/projects/{projectId}/boards/{boardId}` | Update a board. |
+| `DELETE` | `/api/projects/{projectId}/boards/{boardId}?version={version}` | Deactivate a board. |
+| `PATCH` | `/api/projects/{projectId}/boards/{boardId}/reactivate?version={version}` | Reactivate a board. |
+
+### Columns, Statuses, And Tasks
+
+| Method | Route | Purpose |
+|---|---|---|
+| `GET` | `/api/boards/{boardId}/columns` | List columns. |
+| `POST` | `/api/boards/{boardId}/columns` | Create a column. |
+| `PUT` | `/api/boards/{boardId}/columns/{columnId}` | Update a column. |
+| `DELETE` | `/api/boards/{boardId}/columns/{columnId}` | Delete a column. |
+| `PATCH` | `/api/boards/{boardId}/columns/{columnId}/order` | Reorder a column. |
+| `PATCH` | `/api/boards/{boardId}/columns/{columnId}/active-state` | Activate or deactivate a column. |
+| `GET` | `/api/boards/{boardId}/statuses` | List statuses. |
+| `POST` | `/api/boards/{boardId}/statuses` | Create a status. |
+| `PUT` | `/api/boards/{boardId}/statuses/{statusId}` | Update a status. |
+| `DELETE` | `/api/boards/{boardId}/statuses/{statusId}` | Delete a status. |
+| `PATCH` | `/api/boards/{boardId}/statuses/{statusId}/active-state` | Activate or deactivate a status. |
+| `GET` | `/api/boards/{boardId}/tasks` | List tasks. |
+| `POST` | `/api/boards/{boardId}/tasks` | Create a task. |
+| `GET` | `/api/boards/{boardId}/tasks/{taskId}` | Get task details. |
+| `PUT` | `/api/boards/{boardId}/tasks/{taskId}` | Update a task. |
+| `DELETE` | `/api/boards/{boardId}/tasks/{taskId}` | Delete a task. |
+| `PATCH` | `/api/boards/{boardId}/tasks/{taskId}/position` | Move or reorder a task. |
+| `PATCH` | `/api/boards/{boardId}/tasks/{taskId}/active-state` | Activate or deactivate a task. |
+
+### Administration
+
+Administrator routes require the application admin role.
+
+| Method | Route | Purpose |
+|---|---|---|
+| `GET` | `/admin/users` | Search, filter, and paginate users. |
+| `GET` | `/admin/users/lookup` | Get compact active-user selection results. |
+| `GET` | `/admin/users/{userId}` | Get user details. |
+| `DELETE` | `/admin/users/{userId}` | Deactivate a user and revoke active sessions. |
+| `PATCH` | `/admin/users/{userId}/reactivate` | Reactivate a user. |
+| `GET` | `/admin/projects` | Search, filter, and paginate projects. |
+| `GET` | `/admin/projects/lookup` | Get compact active-project selection results. |
+| `GET` | `/admin/projects/{projectId}` | Get project details as an administrator. |
+| `GET` | `/admin/projects/{projectId}/members` | Get project members as an administrator. |
+| `PATCH` | `/admin/projects/{projectId}/{userId}/ownership` | Transfer project ownership. |
+| `PATCH` | `/admin/projects/{projectId}/reactivate` | Reactivate a project. |
+
+## Responses, Pagination, And Errors
+
+- List and lookup endpoints accept pagination query parameters and return a shared paged-response contract.
+- Successful mutations generally return `204 No Content`; create and read operations return their response DTOs.
+- Model-binding failures return `400 application/problem+json` with field-keyed validation messages.
+- Domain and application errors return `{ "error": "message" }` with an appropriate status.
+- Common statuses are `400` for invalid input, `401` for invalid credentials or authentication, `403` for denied access, `404` for missing resources, and `409` for conflicts or stale versions.
+- Unexpected exceptions return a generic `500` message and do not expose server details.
+
+## Testing Strategy
+
+- Domain tests cover entity invariants and state transitions.
+- Application tests cover handler behavior, authorization, and validation orchestration.
+- API tests cover routing, status codes, authentication, origin validation, and response contracts.
+- Infrastructure tests cover Identity, refresh-token behavior, and repository outcomes.
+- PostgreSQL integration tests cover migrations, constraints, concurrency, retryable transactions, ambiguous-commit verification, and cross-context membership workflows.
+
+Prefer behavior-level integration coverage for workflows that depend on PostgreSQL locking, execution strategies, or both DbContexts.
