@@ -443,19 +443,19 @@ All routes except registration, login, refresh, and logout require a bearer toke
 | `GET` | `/api/boards/{boardId}/columns` | List columns. |
 | `POST` | `/api/boards/{boardId}/columns` | Create a column. |
 | `PUT` | `/api/boards/{boardId}/columns/{columnId}` | Update a column. |
-| `DELETE` | `/api/boards/{boardId}/columns/{columnId}` | Delete a column. |
+| `DELETE` | `/api/boards/{boardId}/columns/{columnId}?version={version}` | Delete a column. |
 | `PATCH` | `/api/boards/{boardId}/columns/{columnId}/order` | Reorder a column. |
 | `PATCH` | `/api/boards/{boardId}/columns/{columnId}/active-state` | Activate or deactivate a column. |
 | `GET` | `/api/boards/{boardId}/statuses` | List statuses. |
 | `POST` | `/api/boards/{boardId}/statuses` | Create a status. |
 | `PUT` | `/api/boards/{boardId}/statuses/{statusId}` | Update a status. |
-| `DELETE` | `/api/boards/{boardId}/statuses/{statusId}` | Delete a status. |
+| `DELETE` | `/api/boards/{boardId}/statuses/{statusId}?version={version}` | Delete a status. |
 | `PATCH` | `/api/boards/{boardId}/statuses/{statusId}/active-state` | Activate or deactivate a status. |
-| `GET` | `/api/boards/{boardId}/tasks` | List tasks. |
+| `GET` | `/api/boards/{boardId}/tasks?columnId={columnId}` | List tasks in a column. |
 | `POST` | `/api/boards/{boardId}/tasks` | Create a task. |
 | `GET` | `/api/boards/{boardId}/tasks/{taskId}` | Get task details. |
 | `PUT` | `/api/boards/{boardId}/tasks/{taskId}` | Update a task. |
-| `DELETE` | `/api/boards/{boardId}/tasks/{taskId}` | Delete a task. |
+| `DELETE` | `/api/boards/{boardId}/tasks/{taskId}?version={version}` | Delete a task. |
 | `PATCH` | `/api/boards/{boardId}/tasks/{taskId}/position` | Move or reorder a task. |
 | `PATCH` | `/api/boards/{boardId}/tasks/{taskId}/active-state` | Activate or deactivate a task. |
 
