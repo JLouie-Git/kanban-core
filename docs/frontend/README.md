@@ -109,7 +109,7 @@ The root route redirects authenticated users to `/profile`. `/administration` re
 - JWT access tokens are kept in memory and attached to authenticated API requests.
 - Refresh tokens remain in HTTP-only cookies and are never read by frontend code.
 - The app restores a session through `POST /auth/refresh`, then loads the current profile from `GET /me`.
-- Scheduled refreshes run before access-token expiry. Definitive `401` or `403` responses clear the local session; transient failures use bounded retries.
+- Scheduled refreshes run before access-token expiry. Definitive `401` or `403` responses clear the local session. Other failures retry indefinitely with exponential backoff capped at five minutes, stopping when refresh succeeds or the current session is replaced or cleared.
 - Login, registration, refresh, and logout serialize refresh-cookie mutations with the Web Locks API when available.
 - Authentication generations prevent late login, registration, refresh, or profile responses from restoring an older session.
 
