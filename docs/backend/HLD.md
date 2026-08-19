@@ -45,7 +45,7 @@ erDiagram
     IDENTITY_USER ||--o{ PROJECT : owns
     IDENTITY_USER ||--o{ PROJECT_MEMBER : joins
     IDENTITY_USER ||--o| MEMBERSHIP_LIMIT_GUARD : serializes
-    IDENTITY_USER ||--o{ TASK_ITEM : assigned
+    IDENTITY_USER o|--o{ TASK_ITEM : may_be_assigned
 
     PROJECT ||--o{ PROJECT_MEMBER : contains
     PROJECT ||--o{ BOARD : contains
@@ -123,7 +123,7 @@ erDiagram
         uuid BoardId FK
         uuid ColumnId FK
         uuid StatusId FK
-        string AssigneeUserId
+        string AssigneeUserId "nullable"
         string Title
         int Order
         datetime DueDate
