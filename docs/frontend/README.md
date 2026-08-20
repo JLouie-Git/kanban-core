@@ -131,7 +131,7 @@ This prevents the interface from displaying one user while API calls execute wit
 - Shared request helpers provide loading, error, empty, retry, pagination, and debounced-search behavior.
 - A `401` response triggers the centralized unauthorized flow instead of allowing individual pages to retain stale authentication state.
 - Mutation requests send entity `version` values required by backend optimistic concurrency checks.
-- A `409 Conflict` is treated as stale data: affected workflows block unsafe follow-up edits or reload authoritative server state.
+- A concurrency-related `409 Conflict` indicates stale data; affected workflows block unsafe follow-up edits or reload authoritative server state. Other `409` responses represent business conflicts, such as duplicate names or inactive resources, and are handled according to the server message and workflow.
 
 ## UI Conventions
 
