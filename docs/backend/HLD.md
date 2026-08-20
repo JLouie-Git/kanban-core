@@ -132,7 +132,7 @@ erDiagram
     }
 ```
 
-Identity and refresh tokens are managed by `AppDbContext`. Kanban aggregates and membership guards are managed by `KanbanDbContext`. Both contexts use the same PostgreSQL connection but separate EF migration-history tables. User identifiers in Kanban data are logical references to Identity because EF relationships do not cross DbContexts.
+Identity and refresh tokens are managed by `AppDbContext`. Kanban aggregates and membership guards are managed by `KanbanDbContext`. Both contexts target the same PostgreSQL database through the same configured connection string, but they normally create independent database connections and use separate EF migration-history tables. Workflows that require atomic changes across both contexts explicitly share a connection and transaction. User identifiers in Kanban data are logical references to Identity because EF relationships do not cross DbContexts.
 
 ## Request Flow
 
