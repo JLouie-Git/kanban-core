@@ -67,10 +67,10 @@ erDiagram
         uuid Id PK
         string UserId FK
         string TokenHash UK
-        string SecurityStamp
+        string SecurityStamp "nullable"
         datetime ExpiresAt
-        datetime RevokedAt
-        string ReplacedByTokenHash
+        datetime RevokedAt "nullable"
+        string ReplacedByTokenHash "nullable"
     }
 
     PROJECT {
