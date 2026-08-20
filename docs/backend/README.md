@@ -125,7 +125,7 @@ dotnet user-secrets set "Seeding:DefaultAdmin:Password" "<strong-admin-password>
 
 | Key | Required | Purpose |
 |---|---|---|
-| `ConnectionStrings:DefaultConnection` | Yes | Shared PostgreSQL connection used by both DbContexts. |
+| `ConnectionStrings:DefaultConnection` | Yes | PostgreSQL connection string configured for both DbContexts; each context normally creates its own database connection. |
 | `Jwt:Key` | Yes | HMAC signing key; keep it outside committed configuration. |
 | `Jwt:Issuer` | Yes | Expected JWT issuer. |
 | `Jwt:Audience` | Yes | Expected JWT audience. |
