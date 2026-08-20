@@ -349,7 +349,7 @@ These checks prevent project-limit races, membership restoration after account d
 | Task title | Required; maximum 50 characters. |
 | Task description | Optional; maximum 5,000 characters. |
 | Project dates | A start date is required when an end date is supplied; the end cannot precede the start; API date-times must be UTC. |
-| Board dates | Follow the same UTC and ordering rules as project dates. A new board's start date cannot be earlier than one calendar month before the current UTC date; an update cannot newly set a start date outside that leeway. |
+| Board dates | A start date is required when an end date is supplied, and both values must be UTC. Ordering compares calendar dates only: the end date cannot be on an earlier UTC day than the start date, while times within the same day are not ordered. A new board's start date cannot be earlier than one calendar month before the current UTC date; an update cannot newly set a start date outside that leeway. |
 | Task due date | Required and expressed as UTC. A new task's due date cannot be earlier than the current UTC date; an update cannot newly select a past calendar date. |
 
 ### Columns
