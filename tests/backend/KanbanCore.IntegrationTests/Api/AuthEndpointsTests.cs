@@ -90,5 +90,81 @@ namespace KanbanCore.IntegrationTests.Api
             options.KnownProxies.Should().Contain(IPAddress.Parse("10.20.30.40"));
             options.KnownIPNetworks.Should().Contain(System.Net.IPNetwork.Parse("172.16.0.0/12"));
         }
+
+        [Theory]
+        [InlineData("/auth/login", "Login")]
+        [InlineData("/auth/register", "Register")]
+        [InlineData("/auth/refresh", "Refresh")]
+        [InlineData("/auth/logout", "Logout")]
+        public async Task AuthEndpoint_ShouldReturnTooManyRequests_WhenClientExceedsPolicy(
+            string endpoint,
+            string policyName)
+        {
+            var configuration = new Dictionary<string, string?>
+            {
+                [$"RateLimiting:Auth:{policyName}:PermitLimit"] = "1",
+                [$"RateLimiting:Auth:{policyName}:WindowSeconds"] = "60"
+            };
+            await using var factory = new KanbanApiFactory(ConnectionString, configurationOverrides: configuration);
+            using var client = CreateClient(factory);
+
+            using var firstResponse = await SendEmptyAuthRequestAsync(client, endpoint);
+            using var limitedResponse = await SendEmptyAuthRequestAsync(client, endpoint);
+
+            firstResponse.StatusCode.Should().NotBe(HttpStatusCode.TooManyRequests);
+            limitedResponse.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+        }
+
+        [Fact]
+        public async Task UnrelatedEndpoint_ShouldNotBeLimited_WhenAuthPolicyIsExhausted()
+        {
+            var configuration = new Dictionary<string, string?>
+            {
+                ["RateLimiting:Auth:Login:PermitLimit"] = "1",
+                ["RateLimiting:Auth:Login:WindowSeconds"] = "60"
+            };
+            await using var factory = new KanbanApiFactory(ConnectionString, configurationOverrides: configuration);
+            using var client = CreateClient(factory);
+
+            using var firstLogin = await SendEmptyAuthRequestAsync(client, "/auth/login");
+            using var limitedLogin = await SendEmptyAuthRequestAsync(client, "/auth/login");
+            using var unrelatedResponse = await client.GetAsync("/api/projects");
+
+            limitedLogin.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+            unrelatedResponse.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        }
+
+        [Fact]
+        public async Task ChangePassword_ShouldReturnTooManyRequests_WhenUserExceedsPolicy()
+        {
+            var configuration = new Dictionary<string, string?>
+            {
+                ["RateLimiting:Auth:ChangePassword:PermitLimit"] = "1",
+                ["RateLimiting:Auth:ChangePassword:WindowSeconds"] = "60"
+            };
+            await using var factory = new KanbanApiFactory(ConnectionString, configurationOverrides: configuration);
+            using var client = CreateClient(factory);
+            var user = await RegisterAsync(client);
+            Authenticate(client, user.Token);
+
+            using var firstResponse = await SendEmptyAuthRequestAsync(client, "/me/change-password");
+            using var limitedResponse = await SendEmptyAuthRequestAsync(client, "/me/change-password");
+
+            firstResponse.StatusCode.Should().NotBe(HttpStatusCode.TooManyRequests);
+            limitedResponse.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+        }
+
+        private static async Task<HttpResponseMessage> SendEmptyAuthRequestAsync(
+            HttpClient client,
+            string endpoint)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, endpoint)
+            {
+                Content = JsonContent.Create(new { })
+            };
+            request.Headers.Add("Origin", "http://localhost:5173");
+
+            return await client.SendAsync(request);
+        }
     }
 }

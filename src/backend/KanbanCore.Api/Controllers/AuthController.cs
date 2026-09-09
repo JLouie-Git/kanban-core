@@ -5,6 +5,7 @@ using KanbanCore.Application.Features.Auth.Login;
 using KanbanCore.Application.Features.Auth.Register;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace KanbanCore.Api.Controllers
 {
@@ -14,6 +15,7 @@ namespace KanbanCore.Api.Controllers
     {
         [HttpPost("register")]
         [AllowAnonymous]
+        [EnableRateLimiting(AuthRateLimitPolicies.Register)]
         public async Task<ActionResult<AuthResponse>> Register(
             [FromServices] RegisterHandler handler,
             [FromServices] CookieAuthOriginValidator originValidator,
@@ -32,6 +34,7 @@ namespace KanbanCore.Api.Controllers
 
         [HttpPost("login")]
         [AllowAnonymous]
+        [EnableRateLimiting(AuthRateLimitPolicies.Login)]
         public async Task<ActionResult<AuthResponse>> Login(
             [FromServices] LoginHandler handler,
             [FromServices] IRefreshTokenService refreshTokenService,
@@ -56,6 +59,7 @@ namespace KanbanCore.Api.Controllers
 
         [HttpPost("refresh")]
         [AllowAnonymous]
+        [EnableRateLimiting(AuthRateLimitPolicies.Refresh)]
         public async Task<ActionResult<AuthResponse>> Refresh(
             [FromServices] IRefreshTokenService refreshTokenService,
             [FromServices] CookieAuthOriginValidator originValidator,
@@ -73,6 +77,7 @@ namespace KanbanCore.Api.Controllers
 
         [HttpPost("logout")]
         [AllowAnonymous]
+        [EnableRateLimiting(AuthRateLimitPolicies.Logout)]
         public async Task<ActionResult> Logout(
             [FromServices] IRefreshTokenService refreshTokenService,
             [FromServices] CookieAuthOriginValidator originValidator,
