@@ -112,7 +112,9 @@ namespace KanbanCore.IntegrationTests.Api
             using var limitedResponse = await SendEmptyAuthRequestAsync(client, endpoint);
 
             firstResponse.StatusCode.Should().NotBe(HttpStatusCode.TooManyRequests);
+            firstResponse.StatusCode.Should().NotBe(HttpStatusCode.InternalServerError);
             limitedResponse.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+            limitedResponse.Headers.RetryAfter.Should().NotBeNull();
         }
 
         [Fact]
@@ -144,14 +146,21 @@ namespace KanbanCore.IntegrationTests.Api
             };
             await using var factory = new KanbanApiFactory(ConnectionString, configurationOverrides: configuration);
             using var client = CreateClient(factory);
-            var user = await RegisterAsync(client);
-            Authenticate(client, user.Token);
+            var firstUser = await RegisterAsync(client);
+            var secondUser = await RegisterAsync(client);
+            Authenticate(client, firstUser.Token);
 
             using var firstResponse = await SendEmptyAuthRequestAsync(client, "/me/change-password");
             using var limitedResponse = await SendEmptyAuthRequestAsync(client, "/me/change-password");
+            Authenticate(client, secondUser.Token);
+            using var otherUserResponse = await SendEmptyAuthRequestAsync(client, "/me/change-password");
 
             firstResponse.StatusCode.Should().NotBe(HttpStatusCode.TooManyRequests);
+            firstResponse.StatusCode.Should().NotBe(HttpStatusCode.InternalServerError);
             limitedResponse.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+            limitedResponse.Headers.RetryAfter.Should().NotBeNull();
+            otherUserResponse.StatusCode.Should().NotBe(HttpStatusCode.TooManyRequests);
+            otherUserResponse.StatusCode.Should().NotBe(HttpStatusCode.InternalServerError);
         }
 
         private static async Task<HttpResponseMessage> SendEmptyAuthRequestAsync(

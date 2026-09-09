@@ -13,8 +13,10 @@ using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
+using System.Globalization;
 using System.Net;
 using System.Security.Claims;
 using System.Threading.RateLimiting;
@@ -74,24 +76,39 @@ public partial class Program
         });
 
         builder.Services.AddAuthorization();
-        var authRateLimits = builder.Configuration
-            .GetSection(AuthRateLimitOptions.SectionName)
-            .Get<AuthRateLimitOptions>() ?? new AuthRateLimitOptions();
-        ValidateAuthRateLimitOptions(authRateLimits);
+        builder.Services.AddOptions<AuthRateLimitOptions>()
+            .Bind(builder.Configuration.GetSection(AuthRateLimitOptions.SectionName))
+            .Validate(HasValidAuthRateLimitOptions,
+                $"{AuthRateLimitOptions.SectionName} must configure positive PermitLimit and WindowSeconds values.")
+            .ValidateOnStart();
 
         builder.Services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+            options.OnRejected = async (context, cancellationToken) =>
+            {
+                if (context.Lease.TryGetMetadata(
+                    MetadataName.RetryAfter,
+                    out var retryAfter))
+                {
+                    context.HttpContext.Response.Headers.RetryAfter = Math.Ceiling(
+                        retryAfter.TotalSeconds).ToString(CultureInfo.InvariantCulture);
+                }
+
+                await context.HttpContext.Response.WriteAsJsonAsync(
+                    new { error = "Too many requests. Please try again later." },
+                    cancellationToken);
+            };
             options.AddPolicy(AuthRateLimitPolicies.Login, context =>
-                CreateAuthRateLimiter(context, authRateLimits.Login));
+                CreateAuthRateLimiter(context, GetAuthRateLimitOptions(context).Login));
             options.AddPolicy(AuthRateLimitPolicies.Register, context =>
-                CreateAuthRateLimiter(context, authRateLimits.Register));
+                CreateAuthRateLimiter(context, GetAuthRateLimitOptions(context).Register));
             options.AddPolicy(AuthRateLimitPolicies.Refresh, context =>
-                CreateAuthRateLimiter(context, authRateLimits.Refresh));
+                CreateAuthRateLimiter(context, GetAuthRateLimitOptions(context).Refresh));
             options.AddPolicy(AuthRateLimitPolicies.Logout, context =>
-                CreateAuthRateLimiter(context, authRateLimits.Logout));
+                CreateAuthRateLimiter(context, GetAuthRateLimitOptions(context).Logout));
             options.AddPolicy(AuthRateLimitPolicies.ChangePassword, context =>
-                CreateUserRateLimiter(context, authRateLimits.ChangePassword));
+                CreateUserRateLimiter(context, GetAuthRateLimitOptions(context).ChangePassword));
         });
         builder.Services.Configure<ForwardedHeadersOptions>(options =>
         {
@@ -294,24 +311,25 @@ public partial class Program
             });
     }
 
-    private static void ValidateAuthRateLimitOptions(AuthRateLimitOptions options)
+    private static AuthRateLimitOptions GetAuthRateLimitOptions(HttpContext context)
     {
-        ValidateEndpointRateLimitOptions(nameof(options.Login), options.Login);
-        ValidateEndpointRateLimitOptions(nameof(options.Register), options.Register);
-        ValidateEndpointRateLimitOptions(nameof(options.Refresh), options.Refresh);
-        ValidateEndpointRateLimitOptions(nameof(options.Logout), options.Logout);
-        ValidateEndpointRateLimitOptions(nameof(options.ChangePassword), options.ChangePassword);
+        return context.RequestServices
+            .GetRequiredService<IOptions<AuthRateLimitOptions>>()
+            .Value;
     }
 
-    private static void ValidateEndpointRateLimitOptions(
-        string policyName,
-        AuthEndpointRateLimitOptions options)
+    private static bool HasValidAuthRateLimitOptions(AuthRateLimitOptions options)
     {
-        if (options.PermitLimit <= 0 || options.WindowSeconds <= 0)
-        {
-            throw new InvalidOperationException(
-                $"{AuthRateLimitOptions.SectionName}:{policyName} must configure positive PermitLimit and WindowSeconds values.");
-        }
+        return HasValidEndpointRateLimitOptions(options.Login) &&
+            HasValidEndpointRateLimitOptions(options.Register) &&
+            HasValidEndpointRateLimitOptions(options.Refresh) &&
+            HasValidEndpointRateLimitOptions(options.Logout) &&
+            HasValidEndpointRateLimitOptions(options.ChangePassword);
+    }
+
+    private static bool HasValidEndpointRateLimitOptions(AuthEndpointRateLimitOptions options)
+    {
+        return options.PermitLimit > 0 && options.WindowSeconds > 0;
     }
 
     private static IActionResult CreateInvalidModelStateResponse(ActionContext context)
