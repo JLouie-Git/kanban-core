@@ -1,8 +1,10 @@
 ﻿using KanbanCore.Application.Features.Me.ChangePassword;
+using KanbanCore.Api.Auth;
 using KanbanCore.Application.Features.Me.GetMyProfile;
 using KanbanCore.Application.Features.Me.Update;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace KanbanCore.Api.Controllers
 {
@@ -31,6 +33,7 @@ namespace KanbanCore.Api.Controllers
         }
 
         [HttpPost("change-password")]
+        [EnableRateLimiting(AuthRateLimitPolicies.ChangePassword)]
         public async Task<ActionResult> ChangePassword(
             [FromServices] ChangeMyPasswordHandler handler,
             [FromServices] Auth.RefreshTokenCookie refreshTokenCookie,
