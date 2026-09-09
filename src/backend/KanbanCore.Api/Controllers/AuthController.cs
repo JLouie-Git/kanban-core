@@ -77,7 +77,6 @@ namespace KanbanCore.Api.Controllers
 
         [HttpPost("logout")]
         [AllowAnonymous]
-        [EnableRateLimiting(AuthRateLimitPolicies.Logout)]
         public async Task<ActionResult> Logout(
             [FromServices] IRefreshTokenService refreshTokenService,
             [FromServices] CookieAuthOriginValidator originValidator,

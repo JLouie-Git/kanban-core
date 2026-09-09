@@ -22,12 +22,6 @@ public sealed class AuthRateLimitOptions
         WindowSeconds = 60
     };
 
-    public AuthEndpointRateLimitOptions Logout { get; init; } = new()
-    {
-        PermitLimit = 30,
-        WindowSeconds = 60
-    };
-
     public AuthEndpointRateLimitOptions ChangePassword { get; init; } = new()
     {
         PermitLimit = 5,

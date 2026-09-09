@@ -95,7 +95,6 @@ namespace KanbanCore.IntegrationTests.Api
         [InlineData("/auth/login", "Login")]
         [InlineData("/auth/register", "Register")]
         [InlineData("/auth/refresh", "Refresh")]
-        [InlineData("/auth/logout", "Logout")]
         public async Task AuthEndpoint_ShouldReturnTooManyRequests_WhenClientExceedsPolicy(
             string endpoint,
             string policyName)
@@ -134,6 +133,20 @@ namespace KanbanCore.IntegrationTests.Api
 
             limitedLogin.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
             unrelatedResponse.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        }
+
+        [Fact]
+        public async Task Logout_ShouldRemainAvailable_BeyondFormerRateLimit()
+        {
+            await using var factory = new KanbanApiFactory(ConnectionString);
+            using var client = CreateClient(factory);
+
+            for (var attempt = 0; attempt < 31; attempt++)
+            {
+                using var response = await SendEmptyAuthRequestAsync(client, "/auth/logout");
+
+                response.StatusCode.Should().Be(HttpStatusCode.NoContent);
+            }
         }
 
         [Fact]

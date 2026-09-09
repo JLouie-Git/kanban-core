@@ -105,8 +105,6 @@ public partial class Program
                 CreateAuthRateLimiter(context, GetAuthRateLimitOptions(context).Register));
             options.AddPolicy(AuthRateLimitPolicies.Refresh, context =>
                 CreateAuthRateLimiter(context, GetAuthRateLimitOptions(context).Refresh));
-            options.AddPolicy(AuthRateLimitPolicies.Logout, context =>
-                CreateAuthRateLimiter(context, GetAuthRateLimitOptions(context).Logout));
             options.AddPolicy(AuthRateLimitPolicies.ChangePassword, context =>
                 CreateUserRateLimiter(context, GetAuthRateLimitOptions(context).ChangePassword));
         });
@@ -323,7 +321,6 @@ public partial class Program
         return HasValidEndpointRateLimitOptions(options.Login) &&
             HasValidEndpointRateLimitOptions(options.Register) &&
             HasValidEndpointRateLimitOptions(options.Refresh) &&
-            HasValidEndpointRateLimitOptions(options.Logout) &&
             HasValidEndpointRateLimitOptions(options.ChangePassword);
     }
 
