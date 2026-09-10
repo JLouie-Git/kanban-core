@@ -66,12 +66,30 @@ namespace KanbanCore.Infrastructure.Services
             else
                 user = await _userManager.FindByNameAsync(request.Identifier);
 
-            if (user is null)
+            if (user is null || !user.IsActive ||
+                (_userManager.SupportsUserLockout && await _userManager.IsLockedOutAsync(user)))
                 throw new InvalidCredentialsException("Invalid credentials.");
 
             var ok = await _userManager.CheckPasswordAsync(user, request.Password);
-            if (!ok || !user.IsActive)
+            if (!ok)
+            {
+                if (_userManager.SupportsUserLockout && user.LockoutEnabled)
+                    await _userManager.AccessFailedAsync(user);
+
                 throw new InvalidCredentialsException("Invalid credentials.");
+            }
+
+            if (_userManager.SupportsUserLockout)
+            {
+                // Always save on success, even with a zero count: a concurrent lockout
+                // or account change must cause a concurrency failure, not issue a session.
+                user.AccessFailedCount = 0;
+                user.LockoutLevel = 0;
+                user.LockoutEnd = null;
+                var reset = await _userManager.UpdateAsync(user);
+                if (!reset.Succeeded)
+                    throw new InvalidCredentialsException("Invalid credentials.");
+            }
 
             return new LoginUserInfo(
                 user.Id,

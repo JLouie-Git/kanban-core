@@ -327,9 +327,8 @@ namespace KanbanCore.IntegrationTests.Services
 
         private static UserManager<ApplicationUser> CreateUserManager(AppDbContext dbContext)
         {
-            var store = new UserStore<ApplicationUser, IdentityRole, AppDbContext, string>(dbContext);
-
             var options = Options.Create(new IdentityOptions());
+            var store = new ApplicationUserStore(dbContext, Options.Create(new AccountLockoutOptions()), options);
             var passwordHasher = new PasswordHasher<ApplicationUser>();
 
             var userValidators = new List<IUserValidator<ApplicationUser>>

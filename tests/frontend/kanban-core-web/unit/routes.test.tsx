@@ -4794,7 +4794,10 @@ describe('KanbanCore routing', () => {
     fireEvent.click(within(drawer).getByRole('button', { name: /edit task/i }))
     const editDrawer = await screen.findByRole('dialog', { name: /edit task/i })
     fireEvent.change(within(editDrawer).getByLabelText(/task title/i), { target: { value: 'Updated launch plan' } })
-    fireEvent.click(within(editDrawer).getByRole('button', { name: /confirm task changes/i }))
+    // Finish the save and automatic drawer reload before consuming the manual refresh responses.
+    await act(async () => {
+      fireEvent.click(within(editDrawer).getByRole('button', { name: /confirm task changes/i }))
+    })
 
     expect(await within(editDrawer).findByRole('button', { name: /refresh columns/i })).toBeInTheDocument()
     fireEvent.click(within(editDrawer).getByRole('button', { name: /refresh columns/i }))
@@ -4846,7 +4849,10 @@ describe('KanbanCore routing', () => {
     fireEvent.click(within(drawer).getByRole('button', { name: /edit task/i }))
     const editDrawer = await screen.findByRole('dialog', { name: /edit task/i })
     fireEvent.change(within(editDrawer).getByLabelText(/task title/i), { target: { value: 'Updated launch plan' } })
-    fireEvent.click(within(editDrawer).getByRole('button', { name: /confirm task changes/i }))
+    // Finish the save and automatic drawer reload before consuming the manual refresh responses.
+    await act(async () => {
+      fireEvent.click(within(editDrawer).getByRole('button', { name: /confirm task changes/i }))
+    })
 
     expect(await within(editDrawer).findByRole('button', { name: /refresh columns/i })).toBeInTheDocument()
     fireEvent.click(within(editDrawer).getByRole('button', { name: /refresh columns/i }))

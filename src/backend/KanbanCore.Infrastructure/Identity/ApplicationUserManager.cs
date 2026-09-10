@@ -1,0 +1,107 @@
+using KanbanCore.Infrastructure.Persistence;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using System.Data.Common;
+
+namespace KanbanCore.Infrastructure.Identity;
+
+public sealed class ApplicationUserManager(
+    IUserStore<ApplicationUser> store,
+    IOptions<IdentityOptions> options,
+    IPasswordHasher<ApplicationUser> passwordHasher,
+    IEnumerable<IUserValidator<ApplicationUser>> userValidators,
+    IEnumerable<IPasswordValidator<ApplicationUser>> passwordValidators,
+    ILookupNormalizer normalizer,
+    IdentityErrorDescriber errors,
+    IServiceProvider services,
+    ILogger<UserManager<ApplicationUser>> logger,
+    AppDbContext context,
+    IHttpContextAccessor httpContextAccessor)
+    : UserManager<ApplicationUser>(store, options, passwordHasher, userValidators,
+        passwordValidators, normalizer, errors, services, logger)
+{
+    // Bound database work during sustained contention, including non-HTTP callers.
+    private const int MaximumFailedAttemptSaveAttempts = 5;
+    private static readonly TimeSpan FailedAttemptSaveTimeout = TimeSpan.FromSeconds(10);
+    private CancellationToken? _failedAttemptSaveToken;
+
+    protected override CancellationToken CancellationToken =>
+        _failedAttemptSaveToken ?? httpContextAccessor.HttpContext?.RequestAborted ?? CancellationToken.None;
+
+    public override async Task<IdentityResult> AccessFailedAsync(ApplicationUser user)
+    {
+        // Once a wrong password has been checked, disconnecting must not cancel
+        // its security-critical write. Bound the entire operation, including retries.
+        using var timeout = new CancellationTokenSource(FailedAttemptSaveTimeout);
+        _failedAttemptSaveToken = timeout.Token;
+        try {
+            return await SaveFailedAttemptAsync(user);
+        } catch (OperationCanceledException) {
+            // A timed-out write may have committed. Never replay its local changes.
+            context.Entry(user).State = EntityState.Detached;
+            throw;
+        } finally {
+            _failedAttemptSaveToken = null;
+        }
+    }
+
+    private async Task<IdentityResult> SaveFailedAttemptAsync(ApplicationUser user)
+    {
+        var securityStamp = user.SecurityStamp;
+        var concurrencyErrorCode = ErrorDescriber.ConcurrencyFailure().Code;
+        var writeStrategy = new FailedLoginWriteExecutionStrategy(context);
+
+        for (var attempt = 1; attempt <= MaximumFailedAttemptSaveAttempts; attempt++) {
+            CancellationToken.ThrowIfCancellationRequested();
+            IdentityResult result;
+            try {
+                // This outer strategy also prevents nested SaveChanges retries.
+                // A lost acknowledgement must remain an uncertain database failure,
+                // not become a concurrency failure when EF replays the UPDATE.
+                result = await writeStrategy.ExecuteAsync(() => base.AccessFailedAsync(user));
+            } catch (Exception exception) when (
+                exception is DbException { IsTransient: true } ||
+                exception is DbUpdateException { InnerException: DbException { IsTransient: true } })
+            {
+                // The write may already be committed. Do not increment again or
+                // leave uncertain local changes available for a later SaveChanges.
+                context.Entry(user).State = EntityState.Detached;
+                Logger.LogWarning(exception,
+                    "Failed-login write had an uncertain outcome; it will not be replayed.");
+                return IdentityResult.Failed(ErrorDescriber.DefaultError());
+            }
+
+            if (result.Succeeded || !result.Errors.Any() ||
+                !result.Errors.All(error => error.Code == concurrencyErrorCode))
+                return result;
+
+            // With database replay disabled, a concurrency failure means this UPDATE did not save.
+            // Discard its local count/expiry/level before retrying against current state.
+            // Do not retry ambiguous database/network failures here.
+            await context.Entry(user).ReloadAsync(CancellationToken);
+            if (context.Entry(user).State == EntityState.Detached ||
+                !user.IsActive || !user.LockoutEnabled ||
+                !string.Equals(user.SecurityStamp, securityStamp, StringComparison.Ordinal))
+                return result;
+
+            // Another attempt already locked the account. Never extend that lockout.
+            if (await IsLockedOutAsync(user))
+                return IdentityResult.Success;
+        }
+
+        Logger.LogWarning(
+            "Could not record a failed login after {AttemptCount} concurrent update conflicts.",
+            MaximumFailedAttemptSaveAttempts);
+        return IdentityResult.Failed(ErrorDescriber.ConcurrencyFailure());
+    }
+
+    private sealed class FailedLoginWriteExecutionStrategy(AppDbContext context)
+        : ExecutionStrategy(context, maxRetryCount: 0, maxRetryDelay: TimeSpan.Zero)
+    {
+        protected override bool ShouldRetryOn(Exception exception) => false;
+    }
+}
