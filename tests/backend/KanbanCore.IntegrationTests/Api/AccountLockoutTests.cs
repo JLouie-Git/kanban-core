@@ -14,6 +14,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using Npgsql;
 
 namespace KanbanCore.IntegrationTests.Api;
 
@@ -22,6 +23,88 @@ public sealed class AccountLockoutTests(PostgresContainerFixture postgres) : Api
 {
     private const string Username = "lockout-user";
     private const string Email = "lockout@example.test";
+
+    [Theory]
+    [InlineData(false, 2, 0, false)]
+    [InlineData(true, 2, 1, false)]
+    [InlineData(true, 1, 0, true)]
+    public async Task TransientFailure_ShouldNotReplayFailedLoginWrite(
+        bool afterWrite, int threshold, int expectedCount, bool expectedLocked)
+    {
+        var fault = new FailedLoginWriteFault(afterWrite);
+        await using var baseFactory = new KanbanApiFactory(ConnectionString, configurationOverrides:
+            new Dictionary<string, string?> { ["Authentication:Lockout:MaxFailedAccessAttempts"] = threshold.ToString() });
+        await using var factory = baseFactory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+            services.AddDbContext<AppDbContext>(options => options.AddInterceptors(fault))));
+        await SeedAsync(factory);
+        fault.Arm();
+        using var client = factory.CreateClient(new()
+        {
+            AllowAutoRedirect = false,
+            BaseAddress = new Uri("https://localhost")
+        });
+        client.DefaultRequestHeaders.Add("Origin", "https://localhost");
+
+        await AssertGenericFailureAsync(client, new(Username, "WrongPassword123!"));
+
+        fault.UpdateCommands.Should().Be(1, "an uncertain write must never be replayed");
+        var user = await ReadAsync(factory);
+        user.AccessFailedCount.Should().Be(expectedCount);
+        user.LockoutLevel.Should().Be(expectedLocked ? 1 : 0);
+        (user.LockoutEnd > DateTimeOffset.UtcNow).Should().Be(expectedLocked);
+        if (expectedLocked)
+            user.LockoutEnd.Should().BeCloseTo(fault.PersistedLockoutEnd!.Value, TimeSpan.FromMicroseconds(1));
+
+        // The fault applies only to the failed-login write. A subsequent request
+        // can still use the normal Identity path after the database recovers.
+        if (!expectedLocked)
+        {
+            await AttemptAsync(factory, correct: true);
+            (await ReadAsync(factory)).AccessFailedCount.Should().Be(0);
+        }
+    }
+
+    private sealed class FailedLoginWriteFault(bool afterWrite) : DbCommandInterceptor
+    {
+        public bool Armed { get; private set; }
+        public int UpdateCommands { get; private set; }
+        public DateTimeOffset? PersistedLockoutEnd { get; private set; }
+        public void Arm()
+        {
+            UpdateCommands = 0;
+            Armed = true;
+        }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains("UPDATE \"AspNetUsers\"", StringComparison.Ordinal))
+            {
+                UpdateCommands++;
+                if (Armed && !afterWrite)
+                {
+                    Armed = false;
+                    throw new NpgsqlException("Simulated connection failure before UPDATE.", new IOException());
+                }
+            }
+            return ValueTask.FromResult(result);
+        }
+
+        public override async ValueTask<DbDataReader> ReaderExecutedAsync(
+            DbCommand command, CommandExecutedEventData eventData, DbDataReader result,
+            CancellationToken cancellationToken = default)
+        {
+            if (Armed && afterWrite && command.CommandText.Contains("UPDATE \"AspNetUsers\"", StringComparison.Ordinal))
+            {
+                Armed = false;
+                PersistedLockoutEnd = eventData.Context!.ChangeTracker.Entries<ApplicationUser>().Single().Entity.LockoutEnd;
+                await result.DisposeAsync();
+                throw new NpgsqlException("Simulated lost acknowledgement after UPDATE.", new IOException());
+            }
+            return result;
+        }
+    }
 
     [Fact]
     public async Task PersistentConcurrencyConflicts_ShouldStop_AndRejectLoginWithoutSavingPartialState()
