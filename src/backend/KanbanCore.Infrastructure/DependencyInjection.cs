@@ -49,6 +49,7 @@ namespace KanbanCore.Infrastructure
                     identity.Lockout.DefaultLockoutTimeSpan = configured.Value.InitialDuration;
                 });
 
+            services.AddHttpContextAccessor();
             services.AddIdentityCore<ApplicationUser>(options =>
             {
                 options.Password.RequiredLength = 8;
@@ -63,6 +64,7 @@ namespace KanbanCore.Infrastructure
                 .AddRoles<IdentityRole>()
                 .AddEntityFrameworkStores<AppDbContext>()
                 .AddUserStore<ApplicationUserStore>()
+                .AddUserManager<ApplicationUserManager>()
                 .AddDefaultTokenProviders();
 
             // JWT service impl
