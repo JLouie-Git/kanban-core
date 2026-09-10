@@ -26,28 +26,44 @@ public sealed class ApplicationUserManager(
 {
     // Bound database work during sustained contention, including non-HTTP callers.
     private const int MaximumFailedAttemptSaveAttempts = 5;
+    private static readonly TimeSpan FailedAttemptSaveTimeout = TimeSpan.FromSeconds(10);
+    private CancellationToken? _failedAttemptSaveToken;
 
     protected override CancellationToken CancellationToken =>
-        httpContextAccessor.HttpContext?.RequestAborted ?? CancellationToken.None;
+        _failedAttemptSaveToken ?? httpContextAccessor.HttpContext?.RequestAborted ?? CancellationToken.None;
 
     public override async Task<IdentityResult> AccessFailedAsync(ApplicationUser user)
+    {
+        // Once a wrong password has been checked, disconnecting must not cancel
+        // its security-critical write. Bound the entire operation, including retries.
+        using var timeout = new CancellationTokenSource(FailedAttemptSaveTimeout);
+        _failedAttemptSaveToken = timeout.Token;
+        try {
+            return await SaveFailedAttemptAsync(user);
+        } catch (OperationCanceledException) {
+            // A timed-out write may have committed. Never replay its local changes.
+            context.Entry(user).State = EntityState.Detached;
+            throw;
+        } finally {
+            _failedAttemptSaveToken = null;
+        }
+    }
+
+    private async Task<IdentityResult> SaveFailedAttemptAsync(ApplicationUser user)
     {
         var securityStamp = user.SecurityStamp;
         var concurrencyErrorCode = ErrorDescriber.ConcurrencyFailure().Code;
         var writeStrategy = new FailedLoginWriteExecutionStrategy(context);
 
-        for (var attempt = 1; attempt <= MaximumFailedAttemptSaveAttempts; attempt++)
-        {
+        for (var attempt = 1; attempt <= MaximumFailedAttemptSaveAttempts; attempt++) {
             CancellationToken.ThrowIfCancellationRequested();
             IdentityResult result;
-            try
-            {
+            try {
                 // This outer strategy also prevents nested SaveChanges retries.
                 // A lost acknowledgement must remain an uncertain database failure,
                 // not become a concurrency failure when EF replays the UPDATE.
                 result = await writeStrategy.ExecuteAsync(() => base.AccessFailedAsync(user));
-            }
-            catch (Exception exception) when (
+            } catch (Exception exception) when (
                 exception is DbException { IsTransient: true } ||
                 exception is DbUpdateException { InnerException: DbException { IsTransient: true } })
             {

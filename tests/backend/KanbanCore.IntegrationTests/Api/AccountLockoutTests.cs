@@ -9,6 +9,7 @@ using KanbanCore.Infrastructure.Identity;
 using KanbanCore.Infrastructure.Persistence;
 using KanbanCore.IntegrationTests.Fixtures;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -23,6 +24,70 @@ public sealed class AccountLockoutTests(PostgresContainerFixture postgres) : Api
 {
     private const string Username = "lockout-user";
     private const string Email = "lockout@example.test";
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ClientDisconnect_ShouldNotCancelFailedAttemptPersistence(bool disconnectDuringSave)
+    {
+        using var requestAborted = new CancellationTokenSource();
+        var disconnect = new DisconnectDuringSave(requestAborted);
+        await using var baseFactory = CreateFactory();
+        await using var factory = baseFactory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+            services.AddDbContext<AppDbContext>(options => options.AddInterceptors(disconnect))));
+        await SeedAsync(factory);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var manager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var user = (await manager.FindByNameAsync(Username))!;
+            var accessor = scope.ServiceProvider.GetRequiredService<IHttpContextAccessor>();
+            accessor.HttpContext = new DefaultHttpContext { RequestAborted = requestAborted.Token };
+            try
+            {
+                if (disconnectDuringSave)
+                    disconnect.Armed = true;
+                else
+                    requestAborted.Cancel();
+
+                (await manager.AccessFailedAsync(user)).Succeeded.Should().BeTrue();
+                (await manager.AccessFailedAsync(user)).Succeeded.Should().BeTrue();
+                requestAborted.IsCancellationRequested.Should().BeTrue();
+
+                // Other Identity operations must still observe request cancellation.
+                Func<Task> lookup = () => manager.FindByNameAsync(Username);
+                await lookup.Should().ThrowAsync<OperationCanceledException>();
+            }
+            finally
+            {
+                accessor.HttpContext = null;
+            }
+        }
+
+        var persisted = await ReadAsync(factory);
+        persisted.AccessFailedCount.Should().Be(0);
+        persisted.LockoutLevel.Should().Be(1);
+        persisted.LockoutEnd.Should().BeAfter(DateTimeOffset.UtcNow);
+    }
+
+    private sealed class DisconnectDuringSave(CancellationTokenSource requestAborted) : SaveChangesInterceptor
+    {
+        public bool Armed { get; set; }
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (Armed)
+            {
+                Armed = false;
+                requestAborted.Cancel();
+                cancellationToken.CanBeCanceled.Should().BeTrue();
+                cancellationToken.IsCancellationRequested.Should().BeFalse();
+            }
+            return ValueTask.FromResult(result);
+        }
+    }
 
     [Theory]
     [InlineData(false, 2, 0, false)]
