@@ -12,6 +12,41 @@ namespace KanbanCore.Tests.Infrastructure
 {
     public class AuthServiceTests
     {
+        [Fact]
+        public async Task VerifyLoginCredentialsAsync_ShouldReject_WhenSuccessfulResetCannotBePersisted()
+        {
+            var manager = CreateUserManagerMock();
+            var user = CreateUser();
+            manager.Setup(x => x.SupportsUserLockout).Returns(true);
+            manager.Setup(x => x.FindByNameAsync(user.UserName!)).ReturnsAsync(user);
+            manager.Setup(x => x.CheckPasswordAsync(user, "Password123!")).ReturnsAsync(true);
+            manager.Setup(x => x.UpdateAsync(user)).ReturnsAsync(IdentityResult.Failed(
+                new IdentityError { Code = "ConcurrencyFailure" }));
+            var service = new AuthService(manager.Object, CreateRoleManagerMock().Object);
+
+            Func<Task> attempt = async () => await service.VerifyLoginCredentialsAsync(new(user.UserName!, "Password123!"));
+
+            await attempt.Should().ThrowAsync<InvalidCredentialsException>().WithMessage("Invalid credentials.");
+            manager.Verify(x => x.UpdateAsync(user), Times.Once);
+        }
+
+        [Fact]
+        public async Task VerifyLoginCredentialsAsync_ShouldRejectLockedUser_WithoutCheckingPasswordOrExtendingLockout()
+        {
+            var manager = CreateUserManagerMock();
+            var user = CreateUser();
+            manager.Setup(x => x.SupportsUserLockout).Returns(true);
+            manager.Setup(x => x.FindByNameAsync(user.UserName!)).ReturnsAsync(user);
+            manager.Setup(x => x.IsLockedOutAsync(user)).ReturnsAsync(true);
+            var service = new AuthService(manager.Object, CreateRoleManagerMock().Object);
+
+            Func<Task> attempt = async () => await service.VerifyLoginCredentialsAsync(new(user.UserName!, "Password123!"));
+
+            await attempt.Should().ThrowAsync<InvalidCredentialsException>().WithMessage("Invalid credentials.");
+            manager.Verify(x => x.CheckPasswordAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>()), Times.Never);
+            manager.Verify(x => x.AccessFailedAsync(It.IsAny<ApplicationUser>()), Times.Never);
+        }
+
         private static Mock<UserManager<ApplicationUser>> CreateUserManagerMock()
         {
             var store = new Mock<IUserStore<ApplicationUser>>();

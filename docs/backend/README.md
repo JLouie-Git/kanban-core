@@ -193,7 +193,49 @@ The integration suite starts a disposable PostgreSQL container. Docker must be r
 
 ## Auth Flow
 
-Authentication uses ASP.NET Core Identity for user storage and password verification. Successful registration, login, and refresh operations return a short-lived JWT access token, issue a refresh token through an HTTP-only cookie, and store only its hash server-side.
+Authentication uses ASP.NET Core Identity for user storage and password verification.
+
+Successful registration, login, and refresh operations:
+
+- Return a short-lived JWT access token.
+- Issue a refresh token through an HTTP-only cookie.
+- Store only the refresh token's hash on the server.
+
+**Lockout configuration**
+
+Account lockout protects individual accounts and works alongside endpoint rate limits. Settings belong under `Authentication:Lockout`:
+
+- `MaxFailedAccessAttempts`: failed passwords allowed before lockout. Default: `5`.
+- `InitialDuration`: duration of the first lockout. Default: `00:05:00` (5 minutes).
+- `MaximumDuration`: longest duration of any single lockout. Default: `00:30:00` (30 minutes).
+- Use TimeSpan format for durations, such as `01:00:00` for one hour.
+- The failure threshold and initial duration must be positive.
+- The maximum duration must be at least the initial duration and no greater than 365 days.
+- Invalid settings prevent the application from starting.
+- Environment variables use double underscores. For example, `Authentication__Lockout__MaximumDuration=01:00:00` sets the maximum to one hour.
+
+**Lockout behavior**
+
+- With the defaults, the fifth wrong password triggers a 5-minute lockout.
+- After it expires, another five wrong passwords trigger a 10-minute lockout.
+- Further lockouts increase to 20 minutes, then stay at 30 minutes until a successful login resets the escalation.
+- Attempts during a lockout are rejected, even with the correct password. They do not extend the lockout.
+- Expiration allows another login attempt. It does not reset the escalation level.
+- A successful login clears failed attempts and escalation history. The next lockout starts at the initial duration again.
+- Username and email login share the same account counter.
+- Missing accounts, inactive accounts, locked accounts, and wrong passwords receive the same generic invalid-credentials response.
+- Accounts with `LockoutEnabled` set to `false` are exempt from account lockout.
+- Lockout does not revoke existing sessions.
+
+**State storage and concurrent updates**
+
+- `LockoutLevel` stores the escalation level across requests and application restarts.
+- Identity's existing columns store the failed-attempt count and lockout expiry.
+- Escalation and expiry are saved together. Identity checks whether another request has changed the account before saving.
+- A successful password check must save the reset before a session can be issued.
+- If another request changes the account at the same time, the login may be rejected. The client can retry.
+
+An attacker who knows an account identifier can deliberately trigger lockouts to temporarily block its owner. Each lockout lasts no longer than the configured maximum duration, but further failed attempts after expiration can trigger another lockout.
 
 ```mermaid
 sequenceDiagram

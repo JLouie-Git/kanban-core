@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace KanbanCore.Infrastructure
 {
@@ -32,6 +33,22 @@ namespace KanbanCore.Infrastructure
                 x.EnableRetryOnFailure();
             }));
 
+            services.AddOptions<AccountLockoutOptions>()
+                .Bind(config.GetSection(AccountLockoutOptions.SectionName))
+                .Validate(o => o.MaxFailedAccessAttempts > 0, "Lockout failure threshold must be positive.")
+                .Validate(o => o.InitialDuration > TimeSpan.Zero &&
+                    o.MaximumDuration >= o.InitialDuration && o.MaximumDuration <= TimeSpan.FromDays(365),
+                    "Lockout durations must be positive, maximum >= initial, and maximum <= 365 days.")
+                .ValidateOnStart();
+
+            services.AddOptions<IdentityOptions>()
+                .Configure<IOptions<AccountLockoutOptions>>((identity, configured) =>
+                {
+                    identity.Lockout.AllowedForNewUsers = true;
+                    identity.Lockout.MaxFailedAccessAttempts = configured.Value.MaxFailedAccessAttempts;
+                    identity.Lockout.DefaultLockoutTimeSpan = configured.Value.InitialDuration;
+                });
+
             services.AddIdentityCore<ApplicationUser>(options =>
             {
                 options.Password.RequiredLength = 8;
@@ -45,6 +62,7 @@ namespace KanbanCore.Infrastructure
             })
                 .AddRoles<IdentityRole>()
                 .AddEntityFrameworkStores<AppDbContext>()
+                .AddUserStore<ApplicationUserStore>()
                 .AddDefaultTokenProviders();
 
             // JWT service impl

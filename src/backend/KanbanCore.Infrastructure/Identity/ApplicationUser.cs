@@ -8,6 +8,7 @@ namespace KanbanCore.Infrastructure.Identity
 
         public string? DisplayName { get; private set; }
         public bool IsActive { get; private set; } = true;
+        public int LockoutLevel { get; set; }
 
         public DateTime CreatedAt { get; private set; } = DateTime.UtcNow;
         public DateTime UpdatedAt { get; private set; } = DateTime.UtcNow;
