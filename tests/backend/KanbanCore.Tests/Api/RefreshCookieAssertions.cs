@@ -6,7 +6,8 @@ namespace KanbanCore.Tests.Api
 {
     internal static class RefreshCookieAssertions
     {
-        public static void AssertOptions(HttpContext context, string expectedValue = "refresh-token")
+        public static void AssertOptions(
+            HttpContext context, string expectedValue = "refresh-token", string expectedPath = "/auth")
         {
             var cookies = context.Response.Headers.SetCookie
                 .Select(header => SetCookieHeaderValue.Parse(header!)).ToArray();
@@ -18,10 +19,10 @@ namespace KanbanCore.Tests.Api
             legacyCookie.HttpOnly.Should().BeTrue();
             legacyCookie.Secure.Should().BeTrue();
             legacyCookie.SameSite.Should().Be(Microsoft.Net.Http.Headers.SameSiteMode.None);
-            var cookie = cookies.Should().ContainSingle(c => c.Path == "/auth").Subject;
+            var cookie = cookies.Should().ContainSingle(c => c.Path == expectedPath).Subject;
             cookie.Name.ToString().Should().Be("kanban_core_refresh_token");
             cookie.Value.ToString().Should().Be(expectedValue);
-            cookie.Path.ToString().Should().Be("/auth");
+            cookie.Path.ToString().Should().Be(expectedPath);
             cookie.HttpOnly.Should().BeTrue();
             cookie.Secure.Should().BeTrue();
             cookie.SameSite.Should().Be(Microsoft.Net.Http.Headers.SameSiteMode.None);

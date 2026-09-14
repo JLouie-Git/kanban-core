@@ -43,11 +43,11 @@ namespace KanbanCore.Api.Auth
             HttpContext.Response.Cookies.Delete(Name, options);
         }
 
-        private static CookieOptions CreateOptions()
+        private CookieOptions CreateOptions()
         {
             return new CookieOptions
             {
-                Path = "/auth",
+                Path = HttpContext.Request.PathBase.Add("/auth").ToUriComponent(),
                 HttpOnly = true,
                 Secure = true,
                 SameSite = SameSiteMode.None

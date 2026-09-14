@@ -94,6 +94,88 @@ namespace KanbanCore.IntegrationTests.Api
             login.Token.Should().NotBeNullOrWhiteSpace();
         }
 
+        [Theory]
+        [InlineData("/auth/logout")]
+        [InlineData("/me/change-password")]
+        public async Task AuthEndpoints_ShouldRefreshAndClearCookiesBehindPrefixedProxy(string cleanupRoute)
+        {
+            await using var factory = new KanbanApiFactory(ConnectionString);
+            using var client = factory.CreateClient(new()
+            {
+                BaseAddress = new Uri("https://localhost"),
+                HandleCookies = false,
+                AllowAutoRedirect = false
+            });
+            client.DefaultRequestHeaders.Add("Origin", "https://localhost");
+            client.DefaultRequestHeaders.Add("X-Forwarded-Prefix", "/kanban");
+            var cookies = new CookieContainer();
+            cookies.SetCookies(client.BaseAddress!, "kanban_core_refresh_token=legacy-token; path=/; secure; httponly");
+            var unique = Guid.NewGuid().ToString("N");
+            var username = $"prefix-{unique}"[..16];
+
+            async Task<HttpResponseMessage> SendThroughProxy(string route, object? payload = null)
+            {
+                // The proxy strips /kanban before forwarding the request to the API.
+                var externalUri = new Uri(client.BaseAddress!, "/kanban" + route);
+                using var request = new HttpRequestMessage(HttpMethod.Post, route);
+                if (payload is not null)
+                    request.Content = JsonContent.Create(payload);
+                var cookieHeader = cookies.GetCookieHeader(externalUri);
+                if (cookieHeader.Length > 0)
+                    request.Headers.Add("Cookie", cookieHeader);
+                var response = await client.SendAsync(request);
+                if (response.Headers.TryGetValues("Set-Cookie", out var headers))
+                    foreach (var header in headers)
+                        cookies.SetCookies(externalUri, header);
+                return response;
+            }
+
+            using var register = await SendThroughProxy("/auth/register",
+                new RegisterRequest($"prefix-{unique}@example.test", username, Password));
+            register.StatusCode.Should().Be(HttpStatusCode.OK);
+            using var login = await SendThroughProxy("/auth/login", new LoginRequest(username, Password));
+            login.StatusCode.Should().Be(HttpStatusCode.OK);
+            cookies.GetCookieHeader(new Uri(client.BaseAddress!, "/kanban/auth/refresh")).Should().NotBeEmpty();
+            cookies.GetCookieHeader(new Uri(client.BaseAddress!, "/kanban/api/projects")).Should().BeEmpty();
+            cookies.GetCookieHeader(new Uri(client.BaseAddress!, "/auth/refresh")).Should().BeEmpty();
+
+            using var refresh = await SendThroughProxy("/auth/refresh");
+            refresh.StatusCode.Should().Be(HttpStatusCode.OK);
+            var auth = await refresh.Content.ReadFromJsonAsync<AuthResponse>();
+            Authenticate(client, auth!.Token);
+            using var cleanup = await SendThroughProxy(cleanupRoute, cleanupRoute == "/me/change-password"
+                ? new KanbanCore.Application.Features.Me.ChangePassword.ChangeMyPasswordRequest(Password, ChangedPassword)
+                : null);
+            cleanup.StatusCode.Should().Be(HttpStatusCode.NoContent);
+            cookies.GetCookieHeader(new Uri(client.BaseAddress!, "/kanban/auth/refresh")).Should().BeEmpty();
+        }
+
+        [Theory]
+        [InlineData("10.20.30.40", "/kanban/auth")]
+        [InlineData("203.0.113.25", "/auth")]
+        public async Task ForwardedPrefix_ShouldOnlyBeUsedFromTrustedProxy(string remoteIp, string expectedCookiePath)
+        {
+            await using var factory = new KanbanApiFactory(ConnectionString,
+                configurationOverrides: new Dictionary<string, string?>
+                {
+                    ["ForwardedHeaders:KnownProxies:0"] = "10.20.30.40"
+                });
+            var response = await factory.Server.SendAsync(context =>
+            {
+                context.Connection.RemoteIpAddress = IPAddress.Parse(remoteIp);
+                context.Request.Scheme = "https";
+                context.Request.Host = new Microsoft.AspNetCore.Http.HostString("localhost");
+                context.Request.Method = "POST";
+                context.Request.Path = "/auth/logout";
+                context.Request.Headers.Origin = "https://localhost";
+                context.Request.Headers["X-Forwarded-Prefix"] = "/kanban";
+            });
+
+            response.Response.StatusCode.Should().Be(204);
+            var cookies = response.Response.Headers.SetCookie.Select(header => SetCookieHeaderValue.Parse(header!));
+            cookies.Should().ContainSingle(cookie => cookie.Path == expectedCookiePath);
+        }
+
         [Fact]
         public async Task Register_ShouldHonorForwardedSchemeAndHost_ForSameOriginDeployment()
         {

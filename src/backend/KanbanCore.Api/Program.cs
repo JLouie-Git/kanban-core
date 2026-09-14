@@ -113,7 +113,8 @@ public partial class Program
         {
             options.ForwardedHeaders = ForwardedHeaders.XForwardedFor |
                 ForwardedHeaders.XForwardedProto |
-                ForwardedHeaders.XForwardedHost;
+                ForwardedHeaders.XForwardedHost |
+                ForwardedHeaders.XForwardedPrefix;
             options.ForwardLimit = 1;
 
             foreach (var configuredProxy in builder.Configuration

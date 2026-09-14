@@ -165,6 +165,10 @@ When HTTPS terminates at a reverse proxy, configure the proxy address or network
 
 The addresses above come from ranges reserved for documentation; replace them with the deployment's actual trusted proxy values. Forwarded headers are processed before CORS, HTTPS redirection, and authentication. Headers from untrusted addresses are ignored. `KnownNetworks` entries use CIDR notation, and forwarded processing is limited to one proxy hop.
 
+- For a frontend API URL such as `https://example.test/kanban/api`, forward `/kanban/auth/*` to the API's `/auth/*` routes and `/kanban/api/*` to `/api/*`.
+- When stripping `/kanban`, the trusted proxy must supply `X-Forwarded-Prefix: /kanban`. ASP.NET Core uses it to set `Request.PathBase`, which determines the refresh-cookie path.
+- Configure the proxy to overwrite forwarded headers from clients. A hosting integration that already sets `Request.PathBase` also supports prefixed cookies.
+
 ## How To Run The API
 
 ```powershell
@@ -207,8 +211,8 @@ Successful registration, login, and refresh operations:
 - The default is `14` days. Valid values are whole days from `1` to `365`.
 - Invalid values prevent the application from starting.
 - Override the value through appsettings or `Authentication__RefreshToken__LifetimeDays`, then restart the API.
-- The cookie retains `Path=/auth`, `HttpOnly`, `Secure`, and `SameSite=None`.
-- Issuance and authentication cleanup also expire legacy refresh cookies at `Path=/`; new refresh tokens are only issued at `/auth`.
+- The cookie path is the external path base plus `/auth`: `/auth` at the root, or `/kanban/auth` for a `/kanban` deployment. `HttpOnly`, `Secure`, and `SameSite=None` are preserved.
+- Issuance and authentication cleanup use the same prefixed cookie path and also expire legacy refresh cookies at `Path=/`.
 - Existing tokens keep their stored expiration. New tokens and cookies use the configured lifetime.
 - Cleanup also uses this duration as its expired-ancestor retention window. Reducing it shortens replay-history retention.
 - No database migration is required.
