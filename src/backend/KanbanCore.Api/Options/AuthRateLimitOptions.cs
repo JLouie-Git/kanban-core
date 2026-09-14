@@ -1,4 +1,4 @@
-namespace KanbanCore.Api.Auth;
+namespace KanbanCore.Api.Options;
 
 public sealed class AuthRateLimitOptions
 {

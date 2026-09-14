@@ -1,4 +1,5 @@
-﻿using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Infrastructure.Options;
+using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Infrastructure.Identity;
 using KanbanCore.Infrastructure.Persistence;
@@ -32,6 +33,12 @@ namespace KanbanCore.Infrastructure
                 x.MigrationsHistoryTable("__EFMigrationHistory_Kanban");
                 x.EnableRetryOnFailure();
             }));
+
+            services.AddOptions<RefreshTokenOptions>()
+                .Bind(config.GetSection(RefreshTokenOptions.SectionName))
+                .Validate(o => o.LifetimeDays > 0 && o.LifetimeDays <= 365,
+                    "Refresh token lifetime must be between 1 and 365 days.")
+                .ValidateOnStart();
 
             services.AddOptions<AccountLockoutOptions>()
                 .Bind(config.GetSection(AccountLockoutOptions.SectionName))

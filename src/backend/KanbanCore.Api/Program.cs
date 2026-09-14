@@ -1,5 +1,6 @@
 using KanbanCore.Api.Auth;
 using KanbanCore.Api.Seeding;
+using KanbanCore.Api.Options;
 using KanbanCore.Application;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
@@ -112,7 +113,8 @@ public partial class Program
         {
             options.ForwardedHeaders = ForwardedHeaders.XForwardedFor |
                 ForwardedHeaders.XForwardedProto |
-                ForwardedHeaders.XForwardedHost;
+                ForwardedHeaders.XForwardedHost |
+                ForwardedHeaders.XForwardedPrefix;
             options.ForwardLimit = 1;
 
             foreach (var configuredProxy in builder.Configuration

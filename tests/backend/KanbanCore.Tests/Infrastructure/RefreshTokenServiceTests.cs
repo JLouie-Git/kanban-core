@@ -1,3 +1,4 @@
+using KanbanCore.Infrastructure.Options;
 using FluentAssertions;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Features.Auth.Common;
@@ -7,6 +8,7 @@ using KanbanCore.Infrastructure.Services;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Moq;
 
 namespace KanbanCore.Tests.Infrastructure
@@ -50,7 +52,8 @@ namespace KanbanCore.Tests.Infrastructure
             jwt.Setup(x => x.CreateTokenAsync(user.Id, user.Email, user.UserName, It.IsAny<IEnumerable<string>>()))
                 .ReturnsAsync(new AuthResponse("access-token", DateTime.UtcNow.AddMinutes(5)));
 
-            var service = new RefreshTokenService(_db, jwt.Object, userManager.Object);
+            var service = new RefreshTokenService(_db, jwt.Object, userManager.Object,
+                Options.Create(new RefreshTokenOptions()));
             var refreshToken = await service.CreateAsync(user.Id);
 
             var firstRotation = await service.RotateAsync(refreshToken);
@@ -92,7 +95,8 @@ namespace KanbanCore.Tests.Infrastructure
             jwt.Setup(x => x.CreateTokenAsync(user.Id, user.Email, user.UserName, It.IsAny<IEnumerable<string>>()))
                 .ReturnsAsync(new AuthResponse("access-token", DateTime.UtcNow.AddMinutes(5)));
 
-            var service = new RefreshTokenService(_db, jwt.Object, userManager.Object);
+            var service = new RefreshTokenService(_db, jwt.Object, userManager.Object,
+                Options.Create(new RefreshTokenOptions()));
             var originalToken = await service.CreateAsync(user.Id);
             var independentSessionToken = await service.CreateAsync(user.Id);
             var firstRotation = await service.RotateAsync(originalToken);
@@ -131,7 +135,8 @@ namespace KanbanCore.Tests.Infrastructure
             var userManager = CreateUserManagerMock();
             userManager.Setup(x => x.FindByIdAsync(user.Id)).ReturnsAsync(user);
             var jwt = new Mock<IJwtTokenService>();
-            var service = new RefreshTokenService(_db, jwt.Object, userManager.Object);
+            var service = new RefreshTokenService(_db, jwt.Object, userManager.Object,
+                Options.Create(new RefreshTokenOptions()));
 
             var refreshToken = await service.CreateAsync(
                 user.Id,
