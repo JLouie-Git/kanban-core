@@ -48,7 +48,12 @@ namespace KanbanCore.IntegrationTests.Api
 
             foreach (var response in new[] { register, login, refresh })
             {
-                var cookie = SetCookieHeaderValue.Parse(response.Headers.GetValues("Set-Cookie").Single());
+                var cookies = response.Headers.GetValues("Set-Cookie")
+                    .Select(header => SetCookieHeaderValue.Parse(header)).ToArray();
+                var legacyCookie = cookies.Should().ContainSingle(c => c.Path == "/").Subject;
+                legacyCookie.Value.ToString().Should().BeEmpty();
+                legacyCookie.Expires.Should().Be(DateTimeOffset.UnixEpoch);
+                var cookie = cookies.Should().ContainSingle(c => c.Path == "/auth").Subject;
                 cookie.Expires.Should().BeCloseTo(expectedExpiration, TimeSpan.FromSeconds(30));
                 cookie.Path.ToString().Should().Be("/auth");
                 cookie.HttpOnly.Should().BeTrue();

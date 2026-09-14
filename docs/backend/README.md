@@ -208,6 +208,7 @@ Successful registration, login, and refresh operations:
 - Invalid values prevent the application from starting.
 - Override the value through appsettings or `Authentication__RefreshToken__LifetimeDays`, then restart the API.
 - The cookie retains `Path=/auth`, `HttpOnly`, `Secure`, and `SameSite=None`.
+- Issuance and authentication cleanup also expire legacy refresh cookies at `Path=/`; new refresh tokens are only issued at `/auth`.
 - Existing tokens keep their stored expiration. New tokens and cookies use the configured lifetime.
 - Cleanup also uses this duration as its expired-ancestor retention window. Reducing it shortens replay-history retention.
 - No database migration is required.

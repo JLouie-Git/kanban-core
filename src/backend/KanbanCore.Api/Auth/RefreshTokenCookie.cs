@@ -23,6 +23,7 @@ namespace KanbanCore.Api.Auth
 
         public void Set(string refreshToken)
         {
+            ClearLegacyCookie();
             var options = CreateOptions();
             options.Expires = DateTimeOffset.UtcNow.AddDays(_options.LifetimeDays);
             HttpContext.Response.Cookies.Append(Name, refreshToken, options);
@@ -30,7 +31,16 @@ namespace KanbanCore.Api.Auth
 
         public void Clear()
         {
+            ClearLegacyCookie();
             HttpContext.Response.Cookies.Delete(Name, CreateOptions());
+        }
+
+        private void ClearLegacyCookie()
+        {
+            // Cookies issued before /auth scoping must be expired at their original path.
+            var options = CreateOptions();
+            options.Path = "/";
+            HttpContext.Response.Cookies.Delete(Name, options);
         }
 
         private static CookieOptions CreateOptions()
