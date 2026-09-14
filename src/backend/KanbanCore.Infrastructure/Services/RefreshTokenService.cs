@@ -1,3 +1,4 @@
+using KanbanCore.Infrastructure.Options;
 using System.Security.Cryptography;
 using System.Text;
 using KanbanCore.Application.Common.Abstractions;
@@ -7,13 +8,14 @@ using KanbanCore.Infrastructure.Identity;
 using KanbanCore.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using System.Data;
 
 namespace KanbanCore.Infrastructure.Services
 {
     public sealed class RefreshTokenService : IRefreshTokenService
     {
-        internal static readonly TimeSpan RefreshTokenLifetime = TimeSpan.FromDays(14);
+        private readonly TimeSpan _refreshTokenLifetime;
         private readonly AppDbContext _db;
         private readonly IJwtTokenService _jwt;
         private readonly UserManager<ApplicationUser> _userManager;
@@ -21,11 +23,13 @@ namespace KanbanCore.Infrastructure.Services
         public RefreshTokenService(
             AppDbContext db,
             IJwtTokenService jwt,
-            UserManager<ApplicationUser> userManager)
+            UserManager<ApplicationUser> userManager,
+            IOptions<RefreshTokenOptions> options)
         {
             _db = db;
             _jwt = jwt;
             _userManager = userManager;
+            _refreshTokenLifetime = TimeSpan.FromDays(options.Value.LifetimeDays);
         }
 
         public async Task<string> CreateAsync(string userId, CancellationToken ct = default)
@@ -49,7 +53,7 @@ namespace KanbanCore.Infrastructure.Services
                 TokenHash = HashToken(rawToken),
                 SecurityStamp = securityStamp,
                 CreatedAt = DateTime.UtcNow,
-                ExpiresAt = DateTime.UtcNow.Add(RefreshTokenLifetime)
+                ExpiresAt = DateTime.UtcNow.Add(_refreshTokenLifetime)
             };
 
             _db.RefreshTokens.Add(token);
@@ -121,7 +125,7 @@ namespace KanbanCore.Infrastructure.Services
                         TokenHash = nextHash,
                         SecurityStamp = existing.SecurityStamp,
                         CreatedAt = now,
-                        ExpiresAt = now.Add(RefreshTokenLifetime)
+                        ExpiresAt = now.Add(_refreshTokenLifetime)
                     });
 
                     var roles = await _userManager.GetRolesAsync(user);

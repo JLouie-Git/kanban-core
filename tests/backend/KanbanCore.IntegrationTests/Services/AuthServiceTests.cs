@@ -1,4 +1,5 @@
-﻿using FluentAssertions;
+using KanbanCore.Infrastructure.Options;
+using FluentAssertions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.Auth.Login;
 using KanbanCore.Application.Features.Auth.Register;

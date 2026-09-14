@@ -1,4 +1,5 @@
-﻿using FluentAssertions;
+using KanbanCore.Infrastructure.Options;
+using FluentAssertions;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.Auth.Common;
@@ -35,7 +36,8 @@ namespace KanbanCore.IntegrationTests.Services
             (await userManager.CreateAsync(user, "Password123!"))
                 .Succeeded.Should().BeTrue();
 
-            var service = new RefreshTokenService(db, new StubJwtTokenService(), userManager);
+            var service = new RefreshTokenService(db, new StubJwtTokenService(), userManager,
+                Options.Create(new RefreshTokenOptions()));
 
             var original = await service.CreateAsync(user.Id);
             var firstRotation = await service.RotateAsync(original);

@@ -8,6 +8,9 @@ using KanbanCore.Application.Features.Auth.Common;
 using KanbanCore.Application.Features.Auth.Login;
 using KanbanCore.Application.Features.Auth.Register;
 using KanbanCore.IntegrationTests.Fixtures;
+using KanbanCore.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Net.Http.Headers;
 
 namespace KanbanCore.IntegrationTests.Api
 {
@@ -17,6 +20,48 @@ namespace KanbanCore.IntegrationTests.Api
         public AuthEndpointsTests(PostgresContainerFixture postgres)
             : base(postgres)
         {
+        }
+
+        [Theory]
+        [InlineData(7)]
+        [InlineData(30)]
+        public async Task AuthEndpoints_ShouldUseConfiguredLifetimeForCookiesAndStoredTokens(int lifetimeDays)
+        {
+            await using var factory = new KanbanApiFactory(ConnectionString,
+                configurationOverrides: new Dictionary<string, string?>
+                {
+                    ["Authentication:RefreshToken:LifetimeDays"] = lifetimeDays.ToString()
+                });
+            using var client = CreateClient(factory);
+            client.DefaultRequestHeaders.Add("Origin", "http://localhost:5173");
+            var unique = Guid.NewGuid().ToString("N");
+            var username = $"lifetime-{unique}"[..16];
+            var expectedExpiration = DateTimeOffset.UtcNow.AddDays(lifetimeDays);
+
+            using var register = await client.PostAsJsonAsync("/auth/register",
+                new RegisterRequest($"lifetime-{unique}@example.test", username, Password));
+            register.StatusCode.Should().Be(HttpStatusCode.OK);
+            using var login = await client.PostAsJsonAsync("/auth/login", new LoginRequest(username, Password));
+            login.StatusCode.Should().Be(HttpStatusCode.OK);
+            using var refresh = await client.PostAsync("/auth/refresh", null);
+            refresh.StatusCode.Should().Be(HttpStatusCode.OK);
+
+            foreach (var response in new[] { register, login, refresh })
+            {
+                var cookie = SetCookieHeaderValue.Parse(response.Headers.GetValues("Set-Cookie").Single());
+                cookie.Expires.Should().BeCloseTo(expectedExpiration, TimeSpan.FromSeconds(30));
+                cookie.Path.ToString().Should().Be("/auth");
+                cookie.HttpOnly.Should().BeTrue();
+                cookie.Secure.Should().BeTrue();
+                cookie.SameSite.Should().Be(SameSiteMode.None);
+            }
+
+            using var scope = factory.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var tokens = await db.RefreshTokens.AsNoTracking().ToListAsync();
+            tokens.Should().HaveCount(3);
+            tokens.Should().AllSatisfy(token =>
+                token.ExpiresAt.Should().BeCloseTo(expectedExpiration.UtcDateTime, TimeSpan.FromSeconds(30)));
         }
 
         [Fact]

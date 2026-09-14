@@ -1,3 +1,6 @@
+using KanbanCore.Infrastructure.Options;
+using Microsoft.Extensions.Options;
+
 namespace KanbanCore.Api.Auth
 {
     public sealed class RefreshTokenCookie
@@ -5,10 +8,12 @@ namespace KanbanCore.Api.Auth
         public const string Name = "kanban_core_refresh_token";
 
         private readonly IHttpContextAccessor _http;
+        private readonly RefreshTokenOptions _options;
 
-        public RefreshTokenCookie(IHttpContextAccessor http)
+        public RefreshTokenCookie(IHttpContextAccessor http, IOptions<RefreshTokenOptions> options)
         {
             _http = http;
+            _options = options.Value;
         }
 
         public string? Read()
@@ -18,23 +23,25 @@ namespace KanbanCore.Api.Auth
 
         public void Set(string refreshToken)
         {
-            HttpContext.Response.Cookies.Append(Name, refreshToken, new CookieOptions
-            {
-                HttpOnly = true,
-                Secure = true,
-                SameSite = SameSiteMode.None,
-                Expires = DateTimeOffset.UtcNow.AddDays(14)
-            });
+            var options = CreateOptions();
+            options.Expires = DateTimeOffset.UtcNow.AddDays(_options.LifetimeDays);
+            HttpContext.Response.Cookies.Append(Name, refreshToken, options);
         }
 
         public void Clear()
         {
-            HttpContext.Response.Cookies.Delete(Name, new CookieOptions
+            HttpContext.Response.Cookies.Delete(Name, CreateOptions());
+        }
+
+        private static CookieOptions CreateOptions()
+        {
+            return new CookieOptions
             {
+                Path = "/auth",
                 HttpOnly = true,
                 Secure = true,
                 SameSite = SameSiteMode.None
-            });
+            };
         }
 
         private HttpContext HttpContext =>

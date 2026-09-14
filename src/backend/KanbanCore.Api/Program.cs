@@ -1,5 +1,6 @@
 using KanbanCore.Api.Auth;
 using KanbanCore.Api.Seeding;
+using KanbanCore.Api.Options;
 using KanbanCore.Application;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;

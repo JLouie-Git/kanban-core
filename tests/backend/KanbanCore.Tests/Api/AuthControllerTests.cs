@@ -1,3 +1,4 @@
+using KanbanCore.Infrastructure.Options;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using FluentAssertions;
@@ -10,6 +11,7 @@ using KanbanCore.Application.Features.Auth.Register;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Options;
 using Moq;
 
 namespace KanbanCore.Tests.Api
@@ -56,6 +58,7 @@ namespace KanbanCore.Tests.Api
 
             var okResult = result.Result.Should().BeOfType<OkObjectResult>().Subject;
             okResult.Value.Should().Be(response);
+            RefreshCookieAssertions.AssertOptions(controller.HttpContext);
         }
 
         [Fact]
@@ -141,6 +144,7 @@ namespace KanbanCore.Tests.Api
 
             var okResult = result.Result.Should().BeOfType<OkObjectResult>().Subject;
             okResult.Value.Should().Be(response with { SecurityStamp = "security-stamp" });
+            RefreshCookieAssertions.AssertOptions(controller.HttpContext);
         }
 
         [Fact]
@@ -332,6 +336,7 @@ namespace KanbanCore.Tests.Api
 
             var okResult = result.Result.Should().BeOfType<OkObjectResult>().Subject;
             okResult.Value.Should().Be(response);
+            RefreshCookieAssertions.AssertOptions(controller.HttpContext, "new-refresh-token");
         }
 
         [Fact]
@@ -378,6 +383,7 @@ namespace KanbanCore.Tests.Api
                 .Should().Contain("kanban_core_refresh_token=");
             controller.Response.Headers.SetCookie.ToString()
                 .Should().Contain("expires=Thu, 01 Jan 1970");
+            RefreshCookieAssertions.AssertOptions(controller.HttpContext, string.Empty);
         }
 
         [Fact]
@@ -424,7 +430,7 @@ namespace KanbanCore.Tests.Api
             return new RefreshTokenCookie(new HttpContextAccessor
             {
                 HttpContext = controller.HttpContext
-            });
+            }, Options.Create(new RefreshTokenOptions()));
         }
 
         private static RegisterHandler CreateRegisterHandler(

@@ -1,3 +1,4 @@
+using KanbanCore.Infrastructure.Options;
 using KanbanCore.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;

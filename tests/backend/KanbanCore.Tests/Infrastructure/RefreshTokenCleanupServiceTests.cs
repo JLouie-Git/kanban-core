@@ -1,5 +1,7 @@
+using KanbanCore.Infrastructure.Options;
 using FluentAssertions;
 using KanbanCore.Api.Auth;
+using Microsoft.Extensions.Options;
 using KanbanCore.Infrastructure.Identity;
 using KanbanCore.Infrastructure.Persistence;
 using KanbanCore.Infrastructure.Services;
@@ -17,8 +19,11 @@ namespace KanbanCore.Tests.Infrastructure
                 .Options;
         }
 
-        [Fact]
-        public async Task CleanupAsync_ShouldRetainRecentAncestorsButDeleteThoseBeyondAbsoluteCutoff()
+        [Theory]
+        [InlineData(14, 2)]
+        [InlineData(30, 1)]
+        public async Task CleanupAsync_ShouldRetainRecentAncestorsButDeleteThoseBeyondAbsoluteCutoff(
+            int lifetimeDays, int expectedDeletedCount)
         {
             var now = new DateTimeOffset(2026, 7, 7, 10, 0, 0, TimeSpan.Zero);
             var timeProvider = new FixedTimeProvider(now);
@@ -90,21 +95,27 @@ namespace KanbanCore.Tests.Infrastructure
                 });
             await db.SaveChangesAsync();
 
-            var service = new RefreshTokenCleanupService(db, timeProvider);
+            var service = new RefreshTokenCleanupService(db, timeProvider,
+                Options.Create(new RefreshTokenOptions { LifetimeDays = lifetimeDays }));
 
             var deletedCount = await service.CleanupAsync();
 
-            deletedCount.Should().Be(2);
+            deletedCount.Should().Be(expectedDeletedCount);
             var tokenHashes = await db.RefreshTokens
                 .AsNoTracking()
                 .Select(token => token.TokenHash)
                 .ToListAsync();
-            tokenHashes.Should().BeEquivalentTo(
+            var expectedTokenHashes = new List<string>
+            {
                 "active-token",
                 "recently-revoked-token",
                 "old-revoked-token",
                 "expired-middle-token",
-                "active-replacement");
+                "active-replacement"
+            };
+            if (lifetimeDays == 30)
+                expectedTokenHashes.Add("expired-predecessor");
+            tokenHashes.Should().BeEquivalentTo(expectedTokenHashes);
         }
 
         [Fact]

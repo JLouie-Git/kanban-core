@@ -1,4 +1,4 @@
-namespace KanbanCore.Infrastructure.Identity;
+namespace KanbanCore.Infrastructure.Options;
 
 public sealed class AccountLockoutOptions
 {

@@ -201,6 +201,17 @@ Successful registration, login, and refresh operations:
 - Issue a refresh token through an HTTP-only cookie.
 - Store only the refresh token's hash on the server.
 
+**Refresh-token lifetime**
+
+- `Authentication:RefreshToken:LifetimeDays` controls the refresh cookie and server-side token lifetime, including rotated tokens.
+- The default is `14` days. Valid values are whole days from `1` to `365`.
+- Invalid values prevent the application from starting.
+- Override the value through appsettings or `Authentication__RefreshToken__LifetimeDays`, then restart the API.
+- The cookie retains `Path=/auth`, `HttpOnly`, `Secure`, and `SameSite=None`.
+- Existing tokens keep their stored expiration. New tokens and cookies use the configured lifetime.
+- Cleanup also uses this duration as its expired-ancestor retention window. Reducing it shortens replay-history retention.
+- No database migration is required.
+
 **Lockout configuration**
 
 Account lockout protects individual accounts and works alongside endpoint rate limits. Settings belong under `Authentication:Lockout`:
