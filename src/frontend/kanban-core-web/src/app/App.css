@@ -1416,6 +1416,7 @@ h1 {
     linear-gradient(135deg, rgb(22 34 55 / 0.98), rgb(16 24 39 / 0.98));
 }
 
+[data-theme='light'] .admin-user-list .member-list-item,
 [data-theme='light'] .project-members-section .member-list-item {
   background:
     radial-gradient(circle at 8% 20%, var(--app-bg-accent), transparent 32%),
@@ -1423,6 +1424,9 @@ h1 {
   box-shadow: 0 16px 42px var(--shadow);
 }
 
+[data-theme='light'] .admin-user-list .member-list-item:hover,
+[data-theme='light'] .admin-user-list .member-list-item:focus-within,
+[data-theme='light'] .admin-user-list .member-list-item-selected,
 [data-theme='light'] .project-members-section .member-list-item:hover,
 [data-theme='light'] .project-members-section .member-list-item:focus-within,
 [data-theme='light'] .project-members-section .member-list-item-selected {
@@ -1434,15 +1438,19 @@ h1 {
     0 18px 46px var(--shadow);
 }
 
+[data-theme='light'] .admin-user-list .member-avatar,
 [data-theme='light'] .project-members-section .member-list .member-avatar,
 [data-theme='light'] .project-members-section .member-drawer-avatar {
   background: linear-gradient(135deg, var(--accent-strong), var(--success-hover));
 }
 
+[data-theme='light'] .admin-user-list .is-inactive-member .member-avatar,
 [data-theme='light'] .project-members-section .member-list .is-inactive-member .member-avatar {
   background: var(--accent-strong);
 }
 
+[data-theme='light'] .admin-user-list .member-status-active,
+[data-theme='light'] .admin-user-list .member-action-icon-button,
 [data-theme='light'] .project-members-section .member-drawer-title-row .member-status-active,
 [data-theme='light'] .project-members-section .member-list .member-status-active,
 [data-theme='light'] .project-members-section .member-list .member-action-icon-button {
@@ -1451,6 +1459,7 @@ h1 {
   background: var(--success-soft);
 }
 
+[data-theme='light'] .admin-user-list .member-status-inactive,
 [data-theme='light'] .project-members-section .member-drawer-title-row .member-status-inactive,
 [data-theme='light'] .project-members-section .member-list .member-status-inactive,
 [data-theme='light'] .project-members-section .member-list .member-action-icon-danger {
@@ -1471,6 +1480,7 @@ h1 {
   background: var(--app-bg-accent);
 }
 
+[data-theme='light'] .admin-user-list .member-action-icon-button:hover,
 [data-theme='light'] .project-members-section .member-list .member-action-icon-button:hover {
   color: var(--button-text);
   background: var(--success-hover);
@@ -1478,6 +1488,17 @@ h1 {
 
 [data-theme='light'] .project-members-section .member-list .member-action-icon-danger:hover {
   background: var(--danger-hover);
+}
+
+[data-theme='light'] .admin-user-list .member-action-icon-warning {
+  border-color: var(--warning-hover);
+  color: var(--warning-hover);
+  background: var(--warning-soft);
+}
+
+[data-theme='light'] .admin-user-list .member-action-icon-warning:hover {
+  color: var(--button-text);
+  background: var(--warning-hover);
 }
 
 .member-profile {
