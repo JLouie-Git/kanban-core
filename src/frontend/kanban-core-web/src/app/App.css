@@ -782,6 +782,46 @@
   background: color-mix(in srgb, var(--success) 26%, transparent);
 }
 
+[data-theme='light'] .project-side-actions .project-side-action-page-nav {
+  border-color: var(--button-bg);
+  color: var(--button-bg);
+}
+
+[data-theme='light'] .project-side-actions .project-side-action-page-nav:hover {
+  border-color: var(--button-bg-hover);
+  color: var(--button-bg-hover);
+}
+
+[data-theme='light'] .project-side-actions .project-side-action-success {
+  border-color: var(--success-hover);
+  color: var(--success-hover);
+}
+
+[data-theme='light'] .project-side-actions .project-side-action-success:hover {
+  color: var(--button-text);
+  background: var(--success-hover);
+}
+
+[data-theme='light'] .project-side-actions .project-side-action-warning {
+  border-color: var(--warning-hover);
+  color: var(--warning-hover);
+}
+
+[data-theme='light'] .project-side-actions .project-side-action-warning:hover {
+  color: var(--button-text);
+  background: var(--warning-hover);
+}
+
+[data-theme='light'] .project-side-actions .project-side-action-danger {
+  border-color: var(--danger-hover);
+  color: var(--danger-hover);
+}
+
+[data-theme='light'] .project-side-actions .project-side-action-danger:hover {
+  color: var(--button-text);
+  background: var(--danger-hover);
+}
+
 .project-side-action-icon {
   width: 21px;
   height: 21px;
@@ -1376,6 +1416,102 @@ h1 {
     linear-gradient(135deg, rgb(22 34 55 / 0.98), rgb(16 24 39 / 0.98));
 }
 
+[data-theme='light'] .admin-project-list .member-list-item,
+[data-theme='light'] .admin-user-list .member-list-item,
+[data-theme='light'] .project-members-section .member-list-item {
+  background:
+    radial-gradient(circle at 8% 20%, var(--app-bg-accent), transparent 32%),
+    var(--panel-bg-soft);
+  box-shadow: 0 16px 42px var(--shadow);
+}
+
+[data-theme='light'] .admin-project-list .member-list-item:hover,
+[data-theme='light'] .admin-project-list .member-list-item:focus-within,
+[data-theme='light'] .admin-user-list .member-list-item:hover,
+[data-theme='light'] .admin-user-list .member-list-item:focus-within,
+[data-theme='light'] .admin-user-list .member-list-item-selected,
+[data-theme='light'] .project-members-section .member-list-item:hover,
+[data-theme='light'] .project-members-section .member-list-item:focus-within,
+[data-theme='light'] .project-members-section .member-list-item-selected {
+  background:
+    radial-gradient(circle at 8% 20%, var(--app-bg-accent), transparent 32%),
+    var(--panel-bg-soft);
+  box-shadow:
+    inset 4px 0 0 var(--accent),
+    0 18px 46px var(--shadow);
+}
+
+[data-theme='light'] .admin-user-drawer .member-drawer-avatar,
+[data-theme='light'] .admin-project-drawer .member-drawer-avatar,
+[data-theme='light'] .admin-project-list .member-avatar,
+[data-theme='light'] .admin-user-list .member-avatar,
+[data-theme='light'] .project-members-section .member-list .member-avatar,
+[data-theme='light'] .project-members-section .member-drawer-avatar {
+  background: linear-gradient(135deg, var(--accent-strong), var(--success-hover));
+}
+
+[data-theme='light'] .admin-project-list .is-inactive-member .member-avatar,
+[data-theme='light'] .admin-user-list .is-inactive-member .member-avatar,
+[data-theme='light'] .project-members-section .member-list .is-inactive-member .member-avatar {
+  background: var(--accent-strong);
+}
+
+[data-theme='light'] .admin-project-drawer .member-status-active,
+[data-theme='light'] .admin-project-list .member-status-active,
+[data-theme='light'] .admin-user-list .member-status-active,
+[data-theme='light'] .admin-user-list .member-action-icon-button,
+[data-theme='light'] .project-members-section .member-drawer-title-row .member-status-active,
+[data-theme='light'] .project-members-section .member-list .member-status-active,
+[data-theme='light'] .project-members-section .member-list .member-action-icon-button {
+  border-color: var(--success-hover);
+  color: var(--success-hover);
+  background: var(--success-soft);
+}
+
+[data-theme='light'] .admin-project-drawer .member-status-inactive,
+[data-theme='light'] .admin-project-list .member-status-inactive,
+[data-theme='light'] .admin-user-list .member-status-inactive,
+[data-theme='light'] .project-members-section .member-drawer-title-row .member-status-inactive,
+[data-theme='light'] .project-members-section .member-list .member-status-inactive,
+[data-theme='light'] .project-members-section .member-list .member-action-icon-danger {
+  border-color: var(--danger-hover);
+  color: var(--danger-hover);
+  background: var(--danger-soft);
+}
+
+[data-theme='light'] .project-members-section .member-list .member-role-owner {
+  border-color: var(--warning-hover);
+  color: var(--warning-hover);
+  background: var(--warning-soft);
+}
+
+[data-theme='light'] .project-members-section .member-list .member-role-member {
+  border-color: var(--accent);
+  color: var(--accent-strong);
+  background: var(--app-bg-accent);
+}
+
+[data-theme='light'] .admin-user-list .member-action-icon-button:hover,
+[data-theme='light'] .project-members-section .member-list .member-action-icon-button:hover {
+  color: var(--button-text);
+  background: var(--success-hover);
+}
+
+[data-theme='light'] .project-members-section .member-list .member-action-icon-danger:hover {
+  background: var(--danger-hover);
+}
+
+[data-theme='light'] .admin-user-list .member-action-icon-warning {
+  border-color: var(--warning-hover);
+  color: var(--warning-hover);
+  background: var(--warning-soft);
+}
+
+[data-theme='light'] .admin-user-list .member-action-icon-warning:hover {
+  color: var(--button-text);
+  background: var(--warning-hover);
+}
+
 .member-profile {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
@@ -1758,6 +1894,17 @@ h1 {
   background: rgb(66 191 143 / 0.18);
 }
 
+[data-theme='light'] .ownership-transfer-icon-button {
+  border-color: var(--success-hover);
+  color: var(--success-hover);
+  background: var(--success-soft);
+}
+
+[data-theme='light'] .ownership-transfer-icon-button:hover {
+  color: var(--button-text);
+  background: var(--success-hover);
+}
+
 .ownership-transfer-icon-button:disabled {
   cursor: wait;
   opacity: 0.72;
@@ -1897,6 +2044,22 @@ h1 {
 .member-staged-reactivate-button:disabled {
   cursor: wait;
   opacity: 0.72;
+}
+
+[data-theme='light'] .member-staged-reactivate-button {
+  border-color: var(--success-hover);
+  color: var(--success-hover);
+}
+
+[data-theme='light'] .member-staged-reactivate-button:hover {
+  color: var(--button-text);
+  background: var(--success-hover);
+}
+
+[data-theme='light'] .member-staged-error {
+  border-color: var(--danger-hover);
+  color: var(--danger-hover);
+  background: var(--danger-soft);
 }
 
 .member-item-actions {
@@ -2074,6 +2237,11 @@ h1 {
   letter-spacing: 0;
 }
 
+[data-theme='light'] .project-icon-placeholder {
+  border-color: var(--accent);
+  color: var(--accent-strong);
+}
+
 .project-card-title-shell {
   min-width: 0;
 }
@@ -2173,6 +2341,20 @@ h1 {
 .status-pill.active {
   border-color: #2fbc9c;
   background: rgb(47 188 156 / 0.16);
+}
+
+[data-theme='light'] .project-card-main .status-pill,
+[data-theme='light'] .project-drawer-title-row .status-pill {
+  border-color: var(--danger-hover);
+  color: var(--danger-hover);
+  background: var(--danger-soft);
+}
+
+[data-theme='light'] .project-card-main .status-pill.active,
+[data-theme='light'] .project-drawer-title-row .status-pill.active {
+  border-color: var(--success-hover);
+  color: var(--success-hover);
+  background: var(--success-soft);
 }
 
 .project-details-link {
@@ -2437,6 +2619,41 @@ h1 {
 .board-drawer-action-rail .board-rail-cancel-action:hover {
   border-color: var(--border-strong);
   color: var(--text);
+}
+
+[data-theme='light'] .board-drawer-action-rail .board-rail-confirm-action,
+[data-theme='light'] .board-drawer-action-rail .project-side-action-success {
+  border-color: var(--success-hover);
+  color: var(--success-hover);
+  background: var(--success-soft);
+}
+
+[data-theme='light'] .board-drawer-action-rail .board-rail-confirm-action:hover,
+[data-theme='light'] .board-drawer-action-rail .project-side-action-success:hover {
+  color: var(--button-text);
+  background: var(--success-hover);
+}
+
+[data-theme='light'] .board-drawer-action-rail .project-side-action-warning {
+  border-color: var(--warning-hover);
+  color: var(--warning-hover);
+  background: var(--warning-soft);
+}
+
+[data-theme='light'] .board-drawer-action-rail .project-side-action-warning:hover {
+  color: var(--button-text);
+  background: var(--warning-hover);
+}
+
+[data-theme='light'] .board-drawer-action-rail .project-side-action-danger {
+  border-color: var(--danger-hover);
+  color: var(--danger-hover);
+  background: var(--danger-soft);
+}
+
+[data-theme='light'] .board-drawer-action-rail .project-side-action-danger:hover {
+  color: var(--button-text);
+  background: var(--danger-hover);
 }
 
 .board-drawer-form {
@@ -2987,6 +3204,14 @@ h1 {
   color: #45c7a1;
 }
 
+[data-theme='light'] .lifecycle-action-deactivate .lifecycle-action-icon {
+  color: var(--warning-hover);
+}
+
+[data-theme='light'] .lifecycle-action-reactivate .lifecycle-action-icon {
+  color: var(--success-hover);
+}
+
 .lifecycle-action-icon {
   width: 18px;
   height: 18px;
@@ -3257,6 +3482,11 @@ h1 {
 
 .task-assignee-option-error {
   color: #ffb2b8;
+}
+
+[data-theme='light'] .field-error,
+[data-theme='light'] .task-assignee-option-error {
+  color: var(--danger-hover);
 }
 
 .status-management-title {
@@ -4217,6 +4447,57 @@ h1 {
   border-color: #e56f83;
   color: #ffffff;
   background: rgb(229 111 131 / 0.15);
+}
+
+[data-theme='light'] .project-board-list-item {
+  background:
+    radial-gradient(circle at 8% 20%, var(--success-soft), transparent 32%),
+    var(--panel-bg-soft);
+  box-shadow: 0 16px 42px var(--shadow);
+}
+
+[data-theme='light'] .board-details-drawer .board-icon-placeholder,
+[data-theme='light'] .project-board-list .board-icon-placeholder {
+  border-color: var(--success-hover);
+  color: var(--success-hover);
+  background: var(--success-soft);
+}
+
+[data-theme='light'] .project-board-list .board-summary-button:hover .board-name,
+[data-theme='light'] .project-board-list .board-summary-button:focus-visible .board-name {
+  color: var(--success-hover);
+}
+
+[data-theme='light'] .board-active-active {
+  border-color: var(--success-hover);
+  color: var(--success-hover);
+  background: var(--success-soft);
+}
+
+[data-theme='light'] .board-active-inactive {
+  border-color: var(--danger-hover);
+  color: var(--danger-hover);
+  background: var(--danger-soft);
+}
+
+[data-theme='light'] .project-board-list .project-side-action-warning {
+  border-color: var(--warning-hover);
+  color: var(--warning-hover);
+}
+
+[data-theme='light'] .project-board-list .project-side-action-warning:hover {
+  color: var(--button-text);
+  background: var(--warning-hover);
+}
+
+[data-theme='light'] .project-board-list .project-side-action-success {
+  border-color: var(--success-hover);
+  color: var(--success-hover);
+}
+
+[data-theme='light'] .project-board-list .project-side-action-success:hover {
+  color: var(--button-text);
+  background: var(--success-hover);
 }
 
 .project-description {
