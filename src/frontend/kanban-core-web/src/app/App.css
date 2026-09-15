@@ -4380,6 +4380,7 @@ h1 {
   box-shadow: 0 16px 42px var(--shadow);
 }
 
+[data-theme='light'] .board-details-drawer .board-icon-placeholder,
 [data-theme='light'] .project-board-list .board-icon-placeholder {
   border-color: var(--success-hover);
   color: var(--success-hover);
