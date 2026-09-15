@@ -988,7 +988,7 @@ export function AdminUsersPage() {
                   {canReactivateSelectedUser ? (
                     <button
                       type="button"
-                      className="success-button"
+                      className="primary-action-button"
                       aria-label="Reactivate user"
                       disabled={isUpdatingUser}
                       onClick={() => {

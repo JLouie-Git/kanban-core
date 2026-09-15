@@ -2645,6 +2645,17 @@ h1 {
   background: var(--warning-hover);
 }
 
+[data-theme='light'] .board-drawer-action-rail .project-side-action-danger {
+  border-color: var(--danger-hover);
+  color: var(--danger-hover);
+  background: var(--danger-soft);
+}
+
+[data-theme='light'] .board-drawer-action-rail .project-side-action-danger:hover {
+  color: var(--button-text);
+  background: var(--danger-hover);
+}
+
 .board-drawer-form {
   display: grid;
   min-width: 0;
