@@ -1894,6 +1894,17 @@ h1 {
   background: rgb(66 191 143 / 0.18);
 }
 
+[data-theme='light'] .ownership-transfer-icon-button {
+  border-color: var(--success-hover);
+  color: var(--success-hover);
+  background: var(--success-soft);
+}
+
+[data-theme='light'] .ownership-transfer-icon-button:hover {
+  color: var(--button-text);
+  background: var(--success-hover);
+}
+
 .ownership-transfer-icon-button:disabled {
   cursor: wait;
   opacity: 0.72;
