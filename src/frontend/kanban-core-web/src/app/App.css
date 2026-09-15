@@ -1376,6 +1376,67 @@ h1 {
     linear-gradient(135deg, rgb(22 34 55 / 0.98), rgb(16 24 39 / 0.98));
 }
 
+[data-theme='light'] .project-members-section .member-list-item {
+  background:
+    radial-gradient(circle at 8% 20%, var(--app-bg-accent), transparent 32%),
+    var(--panel-bg-soft);
+  box-shadow: 0 16px 42px var(--shadow);
+}
+
+[data-theme='light'] .project-members-section .member-list-item:hover,
+[data-theme='light'] .project-members-section .member-list-item:focus-within,
+[data-theme='light'] .project-members-section .member-list-item-selected {
+  background:
+    radial-gradient(circle at 8% 20%, var(--app-bg-accent), transparent 32%),
+    var(--panel-bg-soft);
+  box-shadow:
+    inset 4px 0 0 var(--accent),
+    0 18px 46px var(--shadow);
+}
+
+[data-theme='light'] .project-members-section .member-list .member-avatar {
+  background: linear-gradient(135deg, var(--accent-strong), var(--success-hover));
+}
+
+[data-theme='light'] .project-members-section .member-list .is-inactive-member .member-avatar {
+  background: var(--accent-strong);
+}
+
+[data-theme='light'] .project-members-section .member-list .member-status-active,
+[data-theme='light'] .project-members-section .member-list .member-action-icon-button {
+  border-color: var(--success-hover);
+  color: var(--success-hover);
+  background: var(--success-soft);
+}
+
+[data-theme='light'] .project-members-section .member-list .member-status-inactive,
+[data-theme='light'] .project-members-section .member-list .member-action-icon-danger {
+  border-color: var(--danger-hover);
+  color: var(--danger-hover);
+  background: var(--danger-soft);
+}
+
+[data-theme='light'] .project-members-section .member-list .member-role-owner {
+  border-color: var(--warning-hover);
+  color: var(--warning-hover);
+  background: var(--warning-soft);
+}
+
+[data-theme='light'] .project-members-section .member-list .member-role-member {
+  border-color: var(--accent);
+  color: var(--accent-strong);
+  background: var(--app-bg-accent);
+}
+
+[data-theme='light'] .project-members-section .member-list .member-action-icon-button:hover {
+  color: var(--button-text);
+  background: var(--success-hover);
+}
+
+[data-theme='light'] .project-members-section .member-list .member-action-icon-danger:hover {
+  background: var(--danger-hover);
+}
+
 .member-profile {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
