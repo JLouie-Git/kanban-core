@@ -152,7 +152,18 @@ Apply Kanban migrations:
 dotnet ef database update --context KanbanDbContext --project src\backend\KanbanCore.Infrastructure --startup-project src\backend\KanbanCore.Api
 ```
 
-### Configure A Reverse Proxy
+### Production Hosts And HTTPS
+
+- Set `ASPNETCORE_ENVIRONMENT=Production` and deployment configuration `AllowedHosts=api.example.com;kanban.example.com` using the deployment's actual hostnames. The committed default is empty: Production refuses to start without explicit hosts. Wildcards, URLs, and ports are rejected. Development retains its wildcard; integration fixtures configure their own hosts.
+- The application redirects HTTP to HTTPS before CORS or authentication, using public port 443 by default. Set `HttpsRedirection__HttpsPort` for a different public TLS port. This setting does not create a TLS listener: configure a certificate and HTTPS listener in Kestrel or terminate TLS at the trusted public proxy.
+- The application owns HSTS by default (`max-age=2592000`, 30 days), without subdomain inclusion or preload. Do not add another HSTS header at the proxy. If the proxy already owns HSTS, set `Hsts__ManagedByProxy=true` and configure it to emit HSTS on public HTTPS responses, including errors. This setting delegates enforcement; the application cannot verify the proxy's policy.
+- The public edge must accept only configured hostnames and redirect or reject HTTP before forwarding it. Restrict backend network access to the trusted proxy. Preserve the public `Host` header and overwrite `X-Forwarded-Host` and `X-Forwarded-Proto` with validated public values. Both the incoming Host and the effective forwarded host must be allowed; unknown hosts return 400.
+- Configure the trusted proxy IP/network below so forwarded HTTPS avoids redirect loops. Do not enable blanket forwarded-header trust. Development and other non-Production environments retain their existing HTTPS behavior and do not emit application HSTS.
+- Before rollout, verify an allowed HTTPS request succeeds with exactly one HSTS header, HTTP redirects or is rejected, unknown hosts fail, and spoofed forwarded headers from an untrusted source cannot bypass HTTPS. Ensure health probes use an allowed hostname and HTTPS (or the trusted proxy).
+
+See Microsoft's [HTTPS and HSTS guidance](https://learn.microsoft.com/en-us/aspnet/core/security/enforcing-ssl?view=aspnetcore-10.0) and [trusted proxy configuration](https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/proxy-load-balancer?view=aspnetcore-10.0).
+
+### Trusted Proxy Addresses
 
 When HTTPS terminates at a reverse proxy, configure the proxy address or network so ASP.NET Core can safely use the forwarded public scheme and host:
 

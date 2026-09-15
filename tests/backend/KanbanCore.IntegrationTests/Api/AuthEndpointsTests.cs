@@ -179,7 +179,11 @@ namespace KanbanCore.IntegrationTests.Api
         [Fact]
         public async Task Register_ShouldHonorForwardedSchemeAndHost_ForSameOriginDeployment()
         {
-            await using var factory = new KanbanApiFactory(ConnectionString, environmentName: "Production");
+            await using var factory = new KanbanApiFactory(ConnectionString, environmentName: "Production",
+                configurationOverrides: new Dictionary<string, string?>
+                {
+                    ["AllowedHosts"] = "internal-api;kanban.example.test"
+                });
             using var client = factory.CreateClient(new()
             {
                 AllowAutoRedirect = false,

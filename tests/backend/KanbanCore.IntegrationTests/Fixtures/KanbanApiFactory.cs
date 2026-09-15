@@ -43,6 +43,7 @@ namespace KanbanCore.IntegrationTests.Fixtures
             {
                 var testConfiguration = new Dictionary<string, string?>
                 {
+                    ["AllowedHosts"] = _environmentName == "Production" ? "localhost" : "*",
                     ["ConnectionStrings:DefaultConnection"] = _connectionString,
                     ["Jwt:Key"] = JwtKey,
                     ["Jwt:Issuer"] = JwtIssuer,

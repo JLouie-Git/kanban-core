@@ -33,6 +33,9 @@ public partial class Program
     {
         var builder = WebApplication.CreateBuilder(args);
 
+        if (builder.Environment.IsProduction())
+            builder.Services.AddProductionTransport(builder.Configuration);
+
         // Check for JWT
         var jwtSection = builder.Configuration.GetSection("Jwt");
         var jwtKey = jwtSection["Key"];
@@ -261,8 +264,11 @@ public partial class Program
         });
 
         app.UseForwardedHeaders();
+        if (app.Environment.IsProduction())
+            app.UseProductionTransport(app.Configuration);
         app.UseCors(CorsPolicyName);
-        app.UseHttpsRedirection();
+        if (!app.Environment.IsProduction())
+            app.UseHttpsRedirection();
         app.UseAuthentication();
         app.UseRateLimiter();
         app.UseAuthorization();
