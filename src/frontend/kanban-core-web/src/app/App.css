@@ -2074,6 +2074,11 @@ h1 {
   letter-spacing: 0;
 }
 
+[data-theme='light'] .project-icon-placeholder {
+  border-color: var(--accent);
+  color: var(--accent-strong);
+}
+
 .project-card-title-shell {
   min-width: 0;
 }
@@ -2173,6 +2178,20 @@ h1 {
 .status-pill.active {
   border-color: #2fbc9c;
   background: rgb(47 188 156 / 0.16);
+}
+
+[data-theme='light'] .project-card-main .status-pill,
+[data-theme='light'] .project-drawer-title-row .status-pill {
+  border-color: var(--danger-hover);
+  color: var(--danger-hover);
+  background: var(--danger-soft);
+}
+
+[data-theme='light'] .project-card-main .status-pill.active,
+[data-theme='light'] .project-drawer-title-row .status-pill.active {
+  border-color: var(--success-hover);
+  color: var(--success-hover);
+  background: var(--success-soft);
 }
 
 .project-details-link {
