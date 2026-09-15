@@ -3193,6 +3193,14 @@ h1 {
   color: #45c7a1;
 }
 
+[data-theme='light'] .lifecycle-action-deactivate .lifecycle-action-icon {
+  color: var(--warning-hover);
+}
+
+[data-theme='light'] .lifecycle-action-reactivate .lifecycle-action-icon {
+  color: var(--success-hover);
+}
+
 .lifecycle-action-icon {
   width: 18px;
   height: 18px;
