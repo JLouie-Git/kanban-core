@@ -1385,7 +1385,7 @@ export function AdminProjectsPage() {
           }}
         >
           <aside
-            className="project-details-drawer"
+            className="project-details-drawer admin-project-drawer"
             aria-labelledby="admin-project-drawer-title"
             aria-modal="true"
             role="dialog"
