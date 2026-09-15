@@ -782,6 +782,46 @@
   background: color-mix(in srgb, var(--success) 26%, transparent);
 }
 
+[data-theme='light'] .project-side-actions .project-side-action-page-nav {
+  border-color: var(--button-bg);
+  color: var(--button-bg);
+}
+
+[data-theme='light'] .project-side-actions .project-side-action-page-nav:hover {
+  border-color: var(--button-bg-hover);
+  color: var(--button-bg-hover);
+}
+
+[data-theme='light'] .project-side-actions .project-side-action-success {
+  border-color: var(--success-hover);
+  color: var(--success-hover);
+}
+
+[data-theme='light'] .project-side-actions .project-side-action-success:hover {
+  color: var(--button-text);
+  background: var(--success-hover);
+}
+
+[data-theme='light'] .project-side-actions .project-side-action-warning {
+  border-color: var(--warning-hover);
+  color: var(--warning-hover);
+}
+
+[data-theme='light'] .project-side-actions .project-side-action-warning:hover {
+  color: var(--button-text);
+  background: var(--warning-hover);
+}
+
+[data-theme='light'] .project-side-actions .project-side-action-danger {
+  border-color: var(--danger-hover);
+  color: var(--danger-hover);
+}
+
+[data-theme='light'] .project-side-actions .project-side-action-danger:hover {
+  color: var(--button-text);
+  background: var(--danger-hover);
+}
+
 .project-side-action-icon {
   width: 21px;
   height: 21px;
