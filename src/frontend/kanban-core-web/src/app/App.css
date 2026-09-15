@@ -1416,6 +1416,7 @@ h1 {
     linear-gradient(135deg, rgb(22 34 55 / 0.98), rgb(16 24 39 / 0.98));
 }
 
+[data-theme='light'] .admin-project-list .member-list-item,
 [data-theme='light'] .admin-user-list .member-list-item,
 [data-theme='light'] .project-members-section .member-list-item {
   background:
@@ -1424,6 +1425,8 @@ h1 {
   box-shadow: 0 16px 42px var(--shadow);
 }
 
+[data-theme='light'] .admin-project-list .member-list-item:hover,
+[data-theme='light'] .admin-project-list .member-list-item:focus-within,
 [data-theme='light'] .admin-user-list .member-list-item:hover,
 [data-theme='light'] .admin-user-list .member-list-item:focus-within,
 [data-theme='light'] .admin-user-list .member-list-item-selected,
@@ -1438,17 +1441,20 @@ h1 {
     0 18px 46px var(--shadow);
 }
 
+[data-theme='light'] .admin-project-list .member-avatar,
 [data-theme='light'] .admin-user-list .member-avatar,
 [data-theme='light'] .project-members-section .member-list .member-avatar,
 [data-theme='light'] .project-members-section .member-drawer-avatar {
   background: linear-gradient(135deg, var(--accent-strong), var(--success-hover));
 }
 
+[data-theme='light'] .admin-project-list .is-inactive-member .member-avatar,
 [data-theme='light'] .admin-user-list .is-inactive-member .member-avatar,
 [data-theme='light'] .project-members-section .member-list .is-inactive-member .member-avatar {
   background: var(--accent-strong);
 }
 
+[data-theme='light'] .admin-project-list .member-status-active,
 [data-theme='light'] .admin-user-list .member-status-active,
 [data-theme='light'] .admin-user-list .member-action-icon-button,
 [data-theme='light'] .project-members-section .member-drawer-title-row .member-status-active,
@@ -1459,6 +1465,7 @@ h1 {
   background: var(--success-soft);
 }
 
+[data-theme='light'] .admin-project-list .member-status-inactive,
 [data-theme='light'] .admin-user-list .member-status-inactive,
 [data-theme='light'] .project-members-section .member-drawer-title-row .member-status-inactive,
 [data-theme='light'] .project-members-section .member-list .member-status-inactive,
