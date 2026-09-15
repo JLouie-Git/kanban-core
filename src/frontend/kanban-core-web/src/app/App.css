@@ -4238,6 +4238,56 @@ h1 {
   background: rgb(229 111 131 / 0.15);
 }
 
+[data-theme='light'] .project-board-list-item {
+  background:
+    radial-gradient(circle at 8% 20%, var(--success-soft), transparent 32%),
+    var(--panel-bg-soft);
+  box-shadow: 0 16px 42px var(--shadow);
+}
+
+[data-theme='light'] .project-board-list .board-icon-placeholder {
+  border-color: var(--success-hover);
+  color: var(--success-hover);
+  background: var(--success-soft);
+}
+
+[data-theme='light'] .project-board-list .board-summary-button:hover .board-name,
+[data-theme='light'] .project-board-list .board-summary-button:focus-visible .board-name {
+  color: var(--success-hover);
+}
+
+[data-theme='light'] .project-board-list .board-active-active {
+  border-color: var(--success-hover);
+  color: var(--success-hover);
+  background: var(--success-soft);
+}
+
+[data-theme='light'] .project-board-list .board-active-inactive {
+  border-color: var(--danger-hover);
+  color: var(--danger-hover);
+  background: var(--danger-soft);
+}
+
+[data-theme='light'] .project-board-list .project-side-action-warning {
+  border-color: var(--warning-hover);
+  color: var(--warning-hover);
+}
+
+[data-theme='light'] .project-board-list .project-side-action-warning:hover {
+  color: var(--button-text);
+  background: var(--warning-hover);
+}
+
+[data-theme='light'] .project-board-list .project-side-action-success {
+  border-color: var(--success-hover);
+  color: var(--success-hover);
+}
+
+[data-theme='light'] .project-board-list .project-side-action-success:hover {
+  color: var(--button-text);
+  background: var(--success-hover);
+}
+
 .project-description {
   max-width: none;
   overflow-wrap: anywhere;
