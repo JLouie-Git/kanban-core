@@ -1441,6 +1441,7 @@ h1 {
     0 18px 46px var(--shadow);
 }
 
+[data-theme='light'] .admin-user-drawer .member-drawer-avatar,
 [data-theme='light'] .admin-project-drawer .member-drawer-avatar,
 [data-theme='light'] .admin-project-list .member-avatar,
 [data-theme='light'] .admin-user-list .member-avatar,
@@ -2034,6 +2035,22 @@ h1 {
   opacity: 0.72;
 }
 
+[data-theme='light'] .member-staged-reactivate-button {
+  border-color: var(--success-hover);
+  color: var(--success-hover);
+}
+
+[data-theme='light'] .member-staged-reactivate-button:hover {
+  color: var(--button-text);
+  background: var(--success-hover);
+}
+
+[data-theme='light'] .member-staged-error {
+  border-color: var(--danger-hover);
+  color: var(--danger-hover);
+  background: var(--danger-soft);
+}
+
 .member-item-actions {
   display: flex;
   flex-wrap: nowrap;
@@ -2591,6 +2608,30 @@ h1 {
 .board-drawer-action-rail .board-rail-cancel-action:hover {
   border-color: var(--border-strong);
   color: var(--text);
+}
+
+[data-theme='light'] .board-drawer-action-rail .board-rail-confirm-action,
+[data-theme='light'] .board-drawer-action-rail .project-side-action-success {
+  border-color: var(--success-hover);
+  color: var(--success-hover);
+  background: var(--success-soft);
+}
+
+[data-theme='light'] .board-drawer-action-rail .board-rail-confirm-action:hover,
+[data-theme='light'] .board-drawer-action-rail .project-side-action-success:hover {
+  color: var(--button-text);
+  background: var(--success-hover);
+}
+
+[data-theme='light'] .board-drawer-action-rail .project-side-action-warning {
+  border-color: var(--warning-hover);
+  color: var(--warning-hover);
+  background: var(--warning-soft);
+}
+
+[data-theme='light'] .board-drawer-action-rail .project-side-action-warning:hover {
+  color: var(--button-text);
+  background: var(--warning-hover);
 }
 
 .board-drawer-form {
@@ -3411,6 +3452,11 @@ h1 {
 
 .task-assignee-option-error {
   color: #ffb2b8;
+}
+
+[data-theme='light'] .field-error,
+[data-theme='light'] .task-assignee-option-error {
+  color: var(--danger-hover);
 }
 
 .status-management-title {
@@ -4392,13 +4438,13 @@ h1 {
   color: var(--success-hover);
 }
 
-[data-theme='light'] .project-board-list .board-active-active {
+[data-theme='light'] .board-active-active {
   border-color: var(--success-hover);
   color: var(--success-hover);
   background: var(--success-soft);
 }
 
-[data-theme='light'] .project-board-list .board-active-inactive {
+[data-theme='light'] .board-active-inactive {
   border-color: var(--danger-hover);
   color: var(--danger-hover);
   background: var(--danger-soft);

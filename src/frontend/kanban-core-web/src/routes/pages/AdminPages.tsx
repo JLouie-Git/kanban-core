@@ -859,7 +859,7 @@ export function AdminUsersPage() {
           }}
         >
           <aside
-            className="project-details-drawer"
+            className="project-details-drawer admin-user-drawer"
             aria-labelledby="admin-user-drawer-title"
             aria-modal="true"
             role="dialog"
