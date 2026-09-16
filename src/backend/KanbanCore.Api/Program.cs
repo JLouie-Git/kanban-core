@@ -230,6 +230,10 @@ public partial class Program
 
         app.UseExceptionHandler(errorApp =>
         {
+            // Exception handling clears response headers; restore the same HSTS policy.
+            if (app.Environment.IsProduction())
+                errorApp.UseProductionHsts(app.Configuration);
+
             errorApp.Run(async context =>
             {
                 var exception = context.Features.Get<IExceptionHandlerFeature>()?.Error;

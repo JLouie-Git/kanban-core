@@ -34,6 +34,15 @@ public class ProductionTransportTests
             })
             .Configure(app =>
             {
+                app.UseExceptionHandler(errorApp =>
+                {
+                    errorApp.UseProductionHsts(configuration);
+                    errorApp.Run(context =>
+                    {
+                        context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+                        return context.Response.WriteAsync("Handled error");
+                    });
+                });
                 app.Use(async (context, next) =>
                 {
                     context.Connection.RemoteIpAddress = IPAddress.Parse(
@@ -42,7 +51,9 @@ public class ProductionTransportTests
                 });
                 app.UseForwardedHeaders();
                 app.UseProductionTransport(configuration);
-                app.Run(context => context.Response.WriteAsync("OK"));
+                app.Run(context => context.Request.Path == "/error"
+                    ? throw new InvalidOperationException("Test error")
+                    : context.Response.WriteAsync("OK"));
             })).Start();
     }
 
@@ -75,6 +86,28 @@ public class ProductionTransportTests
         using var server = CreateServer(proxyHsts: proxyHsts);
         using var response = await server.GetTestClient().GetAsync("https://api.example.test/");
         response.StatusCode.Should().Be(HttpStatusCode.OK);
+        response.Headers.Contains("Strict-Transport-Security").Should().Be(!proxyHsts);
+        if (!proxyHsts)
+            response.Headers.GetValues("Strict-Transport-Security").Should().Equal("max-age=2592000");
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task HandledHttpsError_ShouldPreserveHstsOwnership(bool proxyHsts, bool forwardedHttps)
+    {
+        using var server = CreateServer(proxyHsts: proxyHsts);
+        var scheme = forwardedHttps ? "http" : "https";
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"{scheme}://api.example.test/error");
+        if (forwardedHttps)
+            request.Headers.Add("X-Forwarded-Proto", "https");
+
+        using var response = await server.GetTestClient().SendAsync(request);
+
+        response.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
+        (await response.Content.ReadAsStringAsync()).Should().Be("Handled error");
         response.Headers.Contains("Strict-Transport-Security").Should().Be(!proxyHsts);
         if (!proxyHsts)
             response.Headers.GetValues("Strict-Transport-Security").Should().Equal("max-age=2592000");

@@ -40,9 +40,16 @@ public static class ProductionTransportExtensions
     {
         // Recheck the effective public host after trusted forwarded headers are applied.
         app.UseHostFiltering();
+        app.UseProductionHsts(configuration);
+        app.UseHttpsRedirection();
+        return app;
+    }
+
+    public static IApplicationBuilder UseProductionHsts(
+        this IApplicationBuilder app, IConfiguration configuration)
+    {
         if (!configuration.GetValue<bool>("Hsts:ManagedByProxy"))
             app.UseHsts();
-        app.UseHttpsRedirection();
         return app;
     }
 }
