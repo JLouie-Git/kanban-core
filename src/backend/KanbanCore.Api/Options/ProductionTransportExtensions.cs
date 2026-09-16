@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.HostFiltering;
 using Microsoft.AspNetCore.HttpsPolicy;
+using System.Net;
 
 namespace KanbanCore.Api.Options;
 
@@ -19,9 +20,8 @@ public static class ProductionTransportExtensions
                 options.AllowEmptyHosts = false;
             })
             .Validate(options => options.AllowedHosts.Count > 0 &&
-                options.AllowedHosts.All(host => !host.Contains('*') &&
-                    Uri.CheckHostName(host) != UriHostNameType.Unknown),
-                "Production AllowedHosts must contain explicit hostnames separated by semicolons, without wildcards, schemes, or ports.")
+                options.AllowedHosts.All(IsExplicitHost),
+                "Production AllowedHosts must contain explicit hostnames separated by semicolons, without wildcards (including unspecified IP addresses), schemes, or ports.")
             .ValidateOnStart();
 
         services.AddOptions<HttpsRedirectionOptions>()
@@ -51,5 +51,16 @@ public static class ProductionTransportExtensions
         if (!configuration.GetValue<bool>("Hsts:ManagedByProxy"))
             app.UseHsts();
         return app;
+    }
+
+    private static bool IsExplicitHost(string host)
+    {
+        if (host.Contains('*') || Uri.CheckHostName(host) == UriHostNameType.Unknown)
+            return false;
+
+        // Host filtering treats unspecified IP addresses as allow-any-host wildcards.
+        // Parse IPs so equivalent IPv6 spellings receive the same validation.
+        return !IPAddress.TryParse(host, out var address) ||
+            (!address.Equals(IPAddress.Any) && !address.Equals(IPAddress.IPv6Any));
     }
 }

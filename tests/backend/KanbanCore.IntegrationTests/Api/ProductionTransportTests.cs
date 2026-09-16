@@ -79,6 +79,32 @@ public class ProductionTransportTests
     }
 
     [Theory]
+    [InlineData("0.0.0.0")]
+    [InlineData("[::]")]
+    [InlineData("::")]
+    [InlineData("[0:0:0:0:0:0:0:0]")]
+    [InlineData("0:0:0:0:0:0:0:0")]
+    public void WildcardIpHosts_ShouldFailAloneAndInMixedAllowlists(string wildcardHost)
+    {
+        foreach (var hosts in new[] { wildcardHost, $"api.example.test;{wildcardHost}", $"{wildcardHost};api.example.test" })
+        {
+            Action start = () => { using var server = CreateServer(hosts); };
+            start.Should().Throw<OptionsValidationException>();
+        }
+    }
+
+    [Theory]
+    [InlineData("api.example.test;second.example.test", "api.example.test")]
+    [InlineData("192.0.2.20", "192.0.2.20")]
+    [InlineData("[2001:db8::20]", "[2001:db8::20]")]
+    public async Task ExplicitHosts_ShouldRemainAllowed(string hosts, string requestHost)
+    {
+        using var server = CreateServer(hosts);
+        using var response = await server.GetTestClient().GetAsync($"https://{requestHost}/");
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task Hsts_ShouldHaveOneConfiguredOwner(bool proxyHsts)
