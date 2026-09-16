@@ -43,7 +43,6 @@ namespace KanbanCore.IntegrationTests.Fixtures
             {
                 var testConfiguration = new Dictionary<string, string?>
                 {
-                    ["AllowedHosts"] = _environmentName == "Production" ? "localhost" : "*",
                     ["ConnectionStrings:DefaultConnection"] = _connectionString,
                     ["Jwt:Key"] = JwtKey,
                     ["Jwt:Issuer"] = JwtIssuer,
@@ -54,6 +53,9 @@ namespace KanbanCore.IntegrationTests.Fixtures
                     ["Seeding:DefaultAdmin:Email"] = DefaultAdminEmail,
                     ["Seeding:DefaultAdmin:Password"] = DefaultAdminPassword
                 };
+
+                if (_environmentName == "Production")
+                    testConfiguration["AllowedHosts"] = "localhost";
 
                 foreach (var (key, value) in _configurationOverrides)
                     testConfiguration[key] = value;
