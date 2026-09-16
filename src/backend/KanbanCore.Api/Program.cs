@@ -33,6 +33,9 @@ public partial class Program
     {
         var builder = WebApplication.CreateBuilder(args);
 
+        if (builder.Environment.IsProduction())
+            builder.Services.AddProductionTransport(builder.Configuration);
+
         // Check for JWT
         var jwtSection = builder.Configuration.GetSection("Jwt");
         var jwtKey = jwtSection["Key"];
@@ -227,6 +230,10 @@ public partial class Program
 
         app.UseExceptionHandler(errorApp =>
         {
+            // Exception handling clears response headers; restore the same HSTS policy.
+            if (app.Environment.IsProduction())
+                errorApp.UseProductionHsts(app.Configuration);
+
             errorApp.Run(async context =>
             {
                 var exception = context.Features.Get<IExceptionHandlerFeature>()?.Error;
@@ -261,8 +268,11 @@ public partial class Program
         });
 
         app.UseForwardedHeaders();
+        if (app.Environment.IsProduction())
+            app.UseProductionTransport(app.Configuration);
         app.UseCors(CorsPolicyName);
-        app.UseHttpsRedirection();
+        if (!app.Environment.IsProduction())
+            app.UseHttpsRedirection();
         app.UseAuthentication();
         app.UseRateLimiter();
         app.UseAuthorization();

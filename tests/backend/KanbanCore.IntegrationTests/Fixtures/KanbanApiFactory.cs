@@ -54,6 +54,9 @@ namespace KanbanCore.IntegrationTests.Fixtures
                     ["Seeding:DefaultAdmin:Password"] = DefaultAdminPassword
                 };
 
+                if (_environmentName == "Production")
+                    testConfiguration["AllowedHosts"] = "localhost";
+
                 foreach (var (key, value) in _configurationOverrides)
                     testConfiguration[key] = value;
 
