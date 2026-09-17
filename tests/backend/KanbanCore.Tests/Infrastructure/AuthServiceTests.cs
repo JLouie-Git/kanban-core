@@ -1,4 +1,5 @@
-﻿using FluentAssertions;
+using KanbanCore.Application.Common.Abstractions;
+using FluentAssertions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.Auth.Login;
 using KanbanCore.Application.Features.Auth.Register;
@@ -13,6 +14,27 @@ namespace KanbanCore.Tests.Infrastructure
     public class AuthServiceTests
     {
         [Fact]
+        public async Task FailedPassword_ShouldRecordRejection_EvenWhenFailurePersistenceThrows()
+        {
+            var manager = CreateUserManagerMock();
+            var user = CreateUser();
+            var events = new Mock<ISecurityEventWriter>();
+            manager.Setup(x => x.FindByNameAsync(user.UserName!)).ReturnsAsync(user);
+            manager.Setup(x => x.SupportsUserLockout).Returns(true);
+            user.LockoutEnabled = true;
+            manager.Setup(x => x.CheckPasswordAsync(user, "secret-wrong-password")).ReturnsAsync(false);
+            manager.Setup(x => x.AccessFailedAsync(user)).ThrowsAsync(new OperationCanceledException());
+            var service = new AuthService(manager.Object, CreateRoleManagerMock().Object, events.Object);
+
+            var attempt = () => service.VerifyLoginCredentialsAsync(new(user.UserName!, "secret-wrong-password"));
+            await attempt.Should().ThrowAsync<OperationCanceledException>();
+
+            var expected = new SecurityEvent(SecurityAction.AuthenticationFailed, SecurityOutcome.Rejected, user.Id);
+            events.Verify(x => x.Write(expected), Times.Once);
+            events.VerifyNoOtherCalls();
+        }
+
+        [Fact]
         public async Task VerifyLoginCredentialsAsync_ShouldReject_WhenSuccessfulResetCannotBePersisted()
         {
             var manager = CreateUserManagerMock();
@@ -22,7 +44,7 @@ namespace KanbanCore.Tests.Infrastructure
             manager.Setup(x => x.CheckPasswordAsync(user, "Password123!")).ReturnsAsync(true);
             manager.Setup(x => x.UpdateAsync(user)).ReturnsAsync(IdentityResult.Failed(
                 new IdentityError { Code = "ConcurrencyFailure" }));
-            var service = new AuthService(manager.Object, CreateRoleManagerMock().Object);
+            var service = new AuthService(manager.Object, CreateRoleManagerMock().Object, Mock.Of<ISecurityEventWriter>());
 
             Func<Task> attempt = async () => await service.VerifyLoginCredentialsAsync(new(user.UserName!, "Password123!"));
 
@@ -38,7 +60,7 @@ namespace KanbanCore.Tests.Infrastructure
             manager.Setup(x => x.SupportsUserLockout).Returns(true);
             manager.Setup(x => x.FindByNameAsync(user.UserName!)).ReturnsAsync(user);
             manager.Setup(x => x.IsLockedOutAsync(user)).ReturnsAsync(true);
-            var service = new AuthService(manager.Object, CreateRoleManagerMock().Object);
+            var service = new AuthService(manager.Object, CreateRoleManagerMock().Object, Mock.Of<ISecurityEventWriter>());
 
             Func<Task> attempt = async () => await service.VerifyLoginCredentialsAsync(new(user.UserName!, "Password123!"));
 
@@ -115,7 +137,7 @@ namespace KanbanCore.Tests.Infrastructure
             userManagerMock.Setup(x => x.AddToRoleAsync(It.IsAny<ApplicationUser>(), ApplicationUserRoles.User))
                 .ReturnsAsync(IdentityResult.Success);
 
-            var service = new AuthService(userManagerMock.Object, roleManagerMock.Object);
+            var service = new AuthService(userManagerMock.Object, roleManagerMock.Object, Mock.Of<ISecurityEventWriter>());
             var result = await service.CreateUserWithDefaultRoleAsync(request);
 
             result.Should().NotBeNullOrWhiteSpace();
@@ -155,7 +177,7 @@ namespace KanbanCore.Tests.Infrastructure
             userManagerMock.Setup(x => x.AddToRoleAsync(It.IsAny<ApplicationUser>(), ApplicationUserRoles.User))
                 .ReturnsAsync(IdentityResult.Success);
 
-            var service = new AuthService(userManagerMock.Object, roleManagerMock.Object);
+            var service = new AuthService(userManagerMock.Object, roleManagerMock.Object, Mock.Of<ISecurityEventWriter>());
             var result = await service.CreateUserWithDefaultRoleAsync(request);
 
             result.Should().NotBeNullOrWhiteSpace();
@@ -185,7 +207,7 @@ namespace KanbanCore.Tests.Infrastructure
                     new IdentityError { Description = "Username is already taken." }
                 ));
 
-            var service = new AuthService(userManagerMock.Object, roleManagerMock.Object);
+            var service = new AuthService(userManagerMock.Object, roleManagerMock.Object, Mock.Of<ISecurityEventWriter>());
 
             var act = async () => await service.CreateUserWithDefaultRoleAsync(request);
 
@@ -214,7 +236,7 @@ namespace KanbanCore.Tests.Infrastructure
                     new IdentityError { Code = "DuplicateUserName", Description = "Username is already taken." }
                 ));
 
-            var service = new AuthService(userManagerMock.Object, roleManagerMock.Object);
+            var service = new AuthService(userManagerMock.Object, roleManagerMock.Object, Mock.Of<ISecurityEventWriter>());
 
             var act = async () => await service.CreateUserWithDefaultRoleAsync(request);
 
@@ -251,7 +273,7 @@ namespace KanbanCore.Tests.Infrastructure
             userManagerMock.Setup(x => x.DeleteAsync(It.IsAny<ApplicationUser>()))
                 .ReturnsAsync(IdentityResult.Success);
 
-            var service = new AuthService(userManagerMock.Object, roleManagerMock.Object);
+            var service = new AuthService(userManagerMock.Object, roleManagerMock.Object, Mock.Of<ISecurityEventWriter>());
 
             var act = async () => await service.CreateUserWithDefaultRoleAsync(request);
 
@@ -288,7 +310,7 @@ namespace KanbanCore.Tests.Infrastructure
             userManagerMock.Setup(x => x.DeleteAsync(It.IsAny<ApplicationUser>()))
                 .ReturnsAsync(IdentityResult.Success);
 
-            var service = new AuthService(userManagerMock.Object, roleManagerMock.Object);
+            var service = new AuthService(userManagerMock.Object, roleManagerMock.Object, Mock.Of<ISecurityEventWriter>());
 
             var act = async () => await service.CreateUserWithDefaultRoleAsync(request);
 
@@ -313,7 +335,7 @@ namespace KanbanCore.Tests.Infrastructure
             userManagerMock.Setup(x => x.CheckPasswordAsync(user, request.Password))
                 .ReturnsAsync(true);
 
-            var service = new AuthService(userManagerMock.Object, roleManagerMock.Object);
+            var service = new AuthService(userManagerMock.Object, roleManagerMock.Object, Mock.Of<ISecurityEventWriter>());
             var result = await service.VerifyLoginCredentialsAsync(request);
 
             result.Should().NotBeNull();
@@ -340,7 +362,7 @@ namespace KanbanCore.Tests.Infrastructure
             userManagerMock.Setup(x => x.CheckPasswordAsync(user, request.Password))
                 .ReturnsAsync(true);
 
-            var service = new AuthService(userManagerMock.Object, roleManagerMock.Object);
+            var service = new AuthService(userManagerMock.Object, roleManagerMock.Object, Mock.Of<ISecurityEventWriter>());
             var result = await service.VerifyLoginCredentialsAsync(request);
 
             result.Should().NotBeNull();
@@ -363,7 +385,7 @@ namespace KanbanCore.Tests.Infrastructure
             userManagerMock.Setup(x => x.FindByEmailAsync(request.Identifier))
                 .ReturnsAsync((ApplicationUser?)null);
 
-            var service = new AuthService(userManagerMock.Object, roleManagerMock.Object);
+            var service = new AuthService(userManagerMock.Object, roleManagerMock.Object, Mock.Of<ISecurityEventWriter>());
 
             var act = async () => await service.VerifyLoginCredentialsAsync(request);
 
@@ -386,7 +408,7 @@ namespace KanbanCore.Tests.Infrastructure
             userManagerMock.Setup(x => x.CheckPasswordAsync(user, request.Password))
                 .ReturnsAsync(false);
 
-            var service = new AuthService(userManagerMock.Object, roleManagerMock.Object);
+            var service = new AuthService(userManagerMock.Object, roleManagerMock.Object, Mock.Of<ISecurityEventWriter>());
 
             var act = async () => await service.VerifyLoginCredentialsAsync(request);
 
@@ -410,7 +432,7 @@ namespace KanbanCore.Tests.Infrastructure
             userManagerMock.Setup(x => x.CheckPasswordAsync(user, request.Password))
                 .ReturnsAsync(true);
 
-            var service = new AuthService(userManagerMock.Object, roleManagerMock.Object);
+            var service = new AuthService(userManagerMock.Object, roleManagerMock.Object, Mock.Of<ISecurityEventWriter>());
 
             var act = async () => await service.VerifyLoginCredentialsAsync(request);
 
@@ -429,7 +451,7 @@ namespace KanbanCore.Tests.Infrastructure
             userManagerMock.Setup(x => x.FindByNameAsync("existinguser"))
                 .ReturnsAsync(user);
 
-            var service = new AuthService(userManagerMock.Object, roleManagerMock.Object);
+            var service = new AuthService(userManagerMock.Object, roleManagerMock.Object, Mock.Of<ISecurityEventWriter>());
             var result = await service.UsernameExistAsync("existinguser");
 
             result.Should().BeTrue();
@@ -445,7 +467,7 @@ namespace KanbanCore.Tests.Infrastructure
             userManagerMock.Setup(x => x.FindByNameAsync("missinguser"))
                 .ReturnsAsync((ApplicationUser?)null);
 
-            var service = new AuthService(userManagerMock.Object, roleManagerMock.Object);
+            var service = new AuthService(userManagerMock.Object, roleManagerMock.Object, Mock.Of<ISecurityEventWriter>());
             var result = await service.UsernameExistAsync("missinguser");
 
             result.Should().BeFalse();
@@ -463,7 +485,7 @@ namespace KanbanCore.Tests.Infrastructure
             userManagerMock.Setup(x => x.FindByEmailAsync("existing@test.com"))
                 .ReturnsAsync(user);
 
-            var service = new AuthService(userManagerMock.Object, roleManagerMock.Object);
+            var service = new AuthService(userManagerMock.Object, roleManagerMock.Object, Mock.Of<ISecurityEventWriter>());
             var result = await service.EmailExistAsync("existing@test.com");
 
             result.Should().BeTrue();
@@ -479,7 +501,7 @@ namespace KanbanCore.Tests.Infrastructure
             userManagerMock.Setup(x => x.FindByEmailAsync("missing@test.com"))
                 .ReturnsAsync((ApplicationUser?)null);
 
-            var service = new AuthService(userManagerMock.Object, roleManagerMock.Object);
+            var service = new AuthService(userManagerMock.Object, roleManagerMock.Object, Mock.Of<ISecurityEventWriter>());
             var result = await service.EmailExistAsync("missing@test.com");
 
             result.Should().BeFalse();
@@ -496,7 +518,7 @@ namespace KanbanCore.Tests.Infrastructure
 
             userManagerMock.Setup(x => x.FindByIdAsync(createdUser.Id)).ReturnsAsync(createdUser);
 
-            var service = new AuthService(userManagerMock.Object, roleManagerMock.Object);
+            var service = new AuthService(userManagerMock.Object, roleManagerMock.Object, Mock.Of<ISecurityEventWriter>());
 
             var result = await service.RegisteredUserMatchesAsync(
                 createdUser.Id,
@@ -516,7 +538,7 @@ namespace KanbanCore.Tests.Infrastructure
 
             userManagerMock.Setup(x => x.FindByIdAsync(createdUser.Id)).ReturnsAsync(createdUser);
 
-            var service = new AuthService(userManagerMock.Object, roleManagerMock.Object);
+            var service = new AuthService(userManagerMock.Object, roleManagerMock.Object, Mock.Of<ISecurityEventWriter>());
 
             var result = await service.RegisteredUserMatchesAsync(
                 createdUser.Id,

@@ -45,7 +45,7 @@ namespace KanbanCore.Tests.Api
                 currentUser.Object,
                 userService.Object,
                 projectRepository.Object,
-                projectMemberRepository.Object);
+                projectMemberRepository.Object, Mock.Of<ISecurityEventWriter>());
             var controller = new AdminProjectsController();
 
             var result = await controller.ReactivateProject(project.Id, handler, CancellationToken.None);

@@ -2,6 +2,8 @@
 
 Kanban Core is an ASP.NET Core Web API for project-based Kanban boards. It includes authentication, project membership, boards, columns, statuses, tasks, ordering, movement, and optimistic concurrency support backed by PostgreSQL.
 
+---
+
 ## Tech Stack
 
 - .NET 10
@@ -11,6 +13,8 @@ Kanban Core is an ASP.NET Core Web API for project-based Kanban boards. It inclu
 - PostgreSQL 16
 - JWT bearer authentication
 - xUnit test suite
+
+---
 
 ## Architecture Overview
 
@@ -47,6 +51,8 @@ Each context has its own migration history table:
 
 - `__EFMigrationHistory_Identity`
 - `__EFMigrationHistory_Kanban`
+
+---
 
 ## Setup Instructions
 
@@ -180,6 +186,8 @@ The addresses above come from ranges reserved for documentation; replace them wi
 - When stripping `/kanban`, the trusted proxy must supply `X-Forwarded-Prefix: /kanban`. ASP.NET Core uses it to set `Request.PathBase`, which determines the refresh-cookie path.
 - Configure the proxy to overwrite forwarded headers from clients. A hosting integration that already sets `Request.PathBase` also supports prefixed cookies.
 
+---
+
 ## How To Run The API
 
 ```powershell
@@ -205,6 +213,8 @@ dotnet test tests\backend\KanbanCore.IntegrationTests\KanbanCore.IntegrationTest
 ```
 
 The integration suite starts a disposable PostgreSQL container. Docker must be running.
+
+---
 
 ## Auth Flow
 
@@ -304,6 +314,114 @@ Authenticated requests use:
 Authorization: Bearer <token>
 ```
 
+### Security event logging
+
+- Security events use the `KanbanCore.Security` category, stable event IDs (1000–1008), and structured `SecurityAction`, `Outcome`, `UserId`, `ActorUserId`, and `ResourceId` fields. Console output is JSON with UTC timestamps; keep this category at `Information` or lower to retain successful changes.
+- Each rejected credential check is recorded at Warning, allowing repeated failures to be grouped by internal user ID. Unknown accounts have a null user ID; submitted usernames and email addresses are deliberately omitted. Newly persisted lockouts include their threshold and expiry. Attempts against an already locked account produce rejection events without extending or re-recording the lockout.
+- Refresh replay detection is recorded at Warning before descendant revocation, including both the initial lookup and concurrent rotation paths. `Detected` describes the attempt, not a guarantee that cleanup completed. Its resource ID is the internal token-row ID, never the token or its hash.
+- Password changes, administrator user deactivation/reactivation, administrator project reactivation/ownership transfer, and owner-initiated ownership transfer are recorded after their persistence operation succeeds. Ownership events identify the recipient, actor, and project. Already-active project reactivation and already-inactive user deactivation requests use `NoChange`; rejected administrative/password operations do not emit success events. Administrative read-only queries are not logged as changes.
+- The event contract accepts identifiers and bounded metadata only. Never add request/response bodies, passwords, access/refresh tokens, token hashes, security stamps, cookies, authorization headers, or exception payloads to security events.
+- These are operational logs, not a transactional or tamper-evident audit ledger: process termination or logging-provider failure can lose events, and separate repeated requests can emit repeated events. Configure durable collection, access controls, retention, and alerting in the deployment's logging system. No database migration is required.
+
+#### Security event codes
+
+The numeric code is the logging `EventId`, defined by `SecurityAction` in [`ISecurityEventWriter.cs`](../../src/backend/KanbanCore.Application/Common/Abstractions/ISecurityEventWriter.cs). It identifies the action; `Outcome` describes its result. These codes are independent of HTTP status codes. Filter by category `KanbanCore.Security` and event ID when investigating an action.
+
+##### 1000 - Authentication failure
+
+- **Action:** `AuthenticationFailed`
+- **Level:** Warning
+- **Meaning:** Login was rejected because the account is unknown, inactive, or locked, the password is incorrect, or the successful-login lockout reset could not be persisted.
+- **When to emit:** For each rejection, not only when a threshold is reached. Record a wrong-password event before attempting to persist the failed-attempt counter.
+- **Outcome:** `Rejected`.
+- **Context fields:** `UserId` identifies the account when known; otherwise null. Never record the submitted login identifier.
+- **Investigation use:** Group by `UserId` and time window to investigate repeated failures. Unknown-account failures cannot be grouped by submitted username or email because those values are omitted.
+
+##### 1001 - Account lockout
+
+- **Action:** `AccountLockedOut`
+- **Level:** Warning
+- **Meaning:** Failed attempts triggered a new account lockout.
+- **When to emit:** Only after the lockout is persisted. Attempts against an already locked account produce `1000`, without re-recording the lockout.
+- **Outcome:** `Succeeded` means the lockout was persisted, not that login succeeded.
+- **Context fields:** `UserId` identifies the account; `FailedAttemptCount` is the configured lockout threshold; `LockoutEnd` is the lockout expiry.
+- **Investigation use:** Identify confirmed lockouts and correlate them with preceding authentication failures.
+
+##### 1002 - Refresh-token replay detection
+
+- **Action:** `RefreshTokenReplayDetected`
+- **Level:** Warning
+- **Meaning:** A previously rotated refresh token was presented again.
+- **When to emit:** Before attempting descendant revocation, including replay discovered after a concurrent rotation loses its claim. Do not use for an unknown, expired, or revoked token without replacement evidence.
+- **Outcome:** `Detected` means replay was observed; it does not confirm cleanup success.
+- **Context fields:** `UserId` identifies the token owner; `ResourceId` is the replayed token's internal database record ID. Never record the token or its hash.
+- **Investigation use:** Investigate reuse of a rotated token and correlate attempts by user and token-record ID.
+
+##### 1003 - Password change
+
+- **Action:** `PasswordChanged`
+- **Level:** Information
+- **Meaning:** The authenticated user's password-change workflow completed, including refresh-token revocation.
+- **When to emit:** After persistence. Do not emit for a rejected or failed password change.
+- **Outcome:** `Succeeded`.
+- **Context fields:** `UserId` and `ActorUserId` both identify the user changing their password.
+- **Investigation use:** Establish when the user changed their password without recording credential material.
+
+##### 1004 - Account deactivation
+
+- **Action:** `AccountDeactivated`
+- **Level:** Information
+- **Meaning:** An administrator's user-deactivation operation completed.
+- **When to emit:** After the deactivation service returns successfully.
+- **Outcome:** `Succeeded` when the target was active; `NoChange` when it was already inactive.
+- **Context fields:** `UserId` identifies the affected account; `ActorUserId` identifies the administrator.
+- **Investigation use:** Identify who requested account deactivation and whether the account was already inactive.
+
+##### 1005 - Account reactivation
+
+- **Action:** `AccountReactivated`
+- **Level:** Information
+- **Meaning:** An administrator reactivated an inactive user account.
+- **When to emit:** After persistence. An already-active target is rejected and does not produce this event.
+- **Outcome:** `Succeeded`.
+- **Context fields:** `UserId` identifies the affected account; `ActorUserId` identifies the administrator.
+- **Investigation use:** Identify who restored access to an account.
+
+##### 1006 - Administrator project reactivation
+
+- **Action:** `AdminProjectReactivated`
+- **Level:** Information
+- **Meaning:** An administrator's project-reactivation operation completed.
+- **When to emit:** After persistence, or when the project is already active. Do not use for owner-initiated reactivation.
+- **Outcome:** `Succeeded` after persistence; `NoChange` when the project is already active.
+- **Context fields:** `ActorUserId` identifies the administrator; `ResourceId` identifies the project.
+- **Investigation use:** Identify who requested project reactivation and whether the project was already active.
+
+##### 1007 - Administrator ownership transfer
+
+- **Action:** `AdminProjectOwnershipTransferred`
+- **Level:** Information
+- **Meaning:** Project ownership was transferred through the administrator workflow.
+- **When to emit:** After the transfer is persisted. Use this code for the administrator workflow even when the administrator can also act as a project owner.
+- **Outcome:** `Succeeded`.
+- **Context fields:** `UserId` identifies the new owner; `ActorUserId` identifies the acting administrator; `ResourceId` identifies the project.
+- **Investigation use:** Identify administrative ownership changes, their recipients, and the administrators responsible.
+
+##### 1008 - Project owner ownership transfer
+
+- **Action:** `ProjectOwnershipTransferred`
+- **Level:** Information
+- **Meaning:** A project owner transferred ownership through the owner workflow.
+- **When to emit:** After the transfer is persisted. Use `1007` for transfers through the administrator workflow.
+- **Outcome:** `Succeeded`.
+- **Context fields:** `UserId` identifies the new owner; `ActorUserId` identifies the acting owner; `ResourceId` identifies the project.
+- **Investigation use:** Trace ownership changes initiated by the project owner.
+
+#### Maintaining security events
+
+- In code, pass the named `SecurityAction` and `SecurityOutcome` values to `ISecurityEventWriter`; do not scatter numeric literals or construct ad hoc log messages. Keep success events outside retry callbacks so a retried persistence attempt does not emit duplicate success events.
+- Preserve existing numeric assignments because searches and alerts may depend on them. Add a new explicit code for a different action instead of reusing or renumbering an existing code, and update this reference and event-recording tests together.
+
 ### Refresh-Token Security
 
 - Refresh tokens are stored as hashes and rotated on every successful refresh.
@@ -328,6 +446,8 @@ JWT validation includes an active-user check. A token for a deactivated user is 
 ### Development Seed Users
 
 On startup, the API seeds application roles and may seed development users depending on environment configuration. Do not use seeded development credentials in production.
+
+---
 
 ## Concurrency
 
@@ -362,6 +482,8 @@ b.Property(t => t.Version)
 5. The API returns `409 Conflict`.
 
 This prevents lost updates without locking rows for the whole user workflow.
+
+---
 
 ## Project And Membership Rules
 
@@ -402,6 +524,8 @@ These checks prevent project-limit races, membership restoration after account d
 - Column/status/task read access: owner and active members.
 - Task create/update/move/delete: owner and active members.
 - Admin endpoints: admin role. Admin role alone does not bypass normal project or workflow authorization.
+
+---
 
 ## Kanban Workflow Rules
 
@@ -456,6 +580,8 @@ The database backs important invariants with unique indexes:
 - Statuses: unique normalized status name per board.
 - Tasks: unique normalized task title per board.
 - Tasks: unique order per column.
+
+---
 
 ## API Surface
 
@@ -547,6 +673,8 @@ Administrator routes require the application admin role.
 | `PATCH` | `/admin/projects/{projectId}/{userId}/ownership` | Transfer project ownership. |
 | `PATCH` | `/admin/projects/{projectId}/reactivate` | Reactivate a project. |
 
+---
+
 ## Responses, Pagination, And Errors
 
 - These `GET` endpoints accept pagination query parameters and return the shared `PagedResponse` contract: `/api/projects`, `/api/projects/{projectId}/members`, `/api/projects/{projectId}/members/available-users`, `/api/projects/{projectId}/transfer-owner/candidates`, `/api/projects/{projectId}/boards`, `/api/projects/{projectId}/boards/project-list`, `/admin/users`, `/admin/users/lookup`, `/admin/projects`, `/admin/projects/lookup`, and `/admin/projects/{projectId}/members`.
@@ -556,6 +684,8 @@ Administrator routes require the application admin role.
 - Domain and application errors return `{ "error": "message" }` with an appropriate status.
 - Common statuses are `400` for invalid input, `401` for invalid credentials or authentication, `403` for denied access, `404` for missing resources, and `409` for conflicts or stale versions.
 - Unexpected exceptions return a generic `500` message and do not expose server details.
+
+---
 
 ## Testing Strategy
 

@@ -53,7 +53,7 @@ namespace KanbanCore.Tests.Infrastructure
                 .ReturnsAsync(new AuthResponse("access-token", DateTime.UtcNow.AddMinutes(5)));
 
             var service = new RefreshTokenService(_db, jwt.Object, userManager.Object,
-                Options.Create(new RefreshTokenOptions()));
+                Options.Create(new RefreshTokenOptions()), Mock.Of<ISecurityEventWriter>());
             var refreshToken = await service.CreateAsync(user.Id);
 
             var firstRotation = await service.RotateAsync(refreshToken);
@@ -96,7 +96,7 @@ namespace KanbanCore.Tests.Infrastructure
                 .ReturnsAsync(new AuthResponse("access-token", DateTime.UtcNow.AddMinutes(5)));
 
             var service = new RefreshTokenService(_db, jwt.Object, userManager.Object,
-                Options.Create(new RefreshTokenOptions()));
+                Options.Create(new RefreshTokenOptions()), Mock.Of<ISecurityEventWriter>());
             var originalToken = await service.CreateAsync(user.Id);
             var independentSessionToken = await service.CreateAsync(user.Id);
             var firstRotation = await service.RotateAsync(originalToken);
@@ -136,7 +136,7 @@ namespace KanbanCore.Tests.Infrastructure
             userManager.Setup(x => x.FindByIdAsync(user.Id)).ReturnsAsync(user);
             var jwt = new Mock<IJwtTokenService>();
             var service = new RefreshTokenService(_db, jwt.Object, userManager.Object,
-                Options.Create(new RefreshTokenOptions()));
+                Options.Create(new RefreshTokenOptions()), Mock.Of<ISecurityEventWriter>());
 
             var refreshToken = await service.CreateAsync(
                 user.Id,

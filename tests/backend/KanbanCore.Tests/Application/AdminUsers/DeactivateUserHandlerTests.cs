@@ -33,7 +33,7 @@ namespace KanbanCore.Tests.Application.AdminUsers
             _handler = new DeactivateUserHandler(
                 _currentUser.Object,
                 _userService.Object,
-                _projectRepository.Object);
+                _projectRepository.Object, Mock.Of<ISecurityEventWriter>());
         }
 
         [Fact]

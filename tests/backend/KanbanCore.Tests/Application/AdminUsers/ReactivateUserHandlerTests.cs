@@ -23,7 +23,7 @@ namespace KanbanCore.Tests.Application.AdminUsers
 
             _currentUser.Setup(x => x.UserId).Returns(AdminUserId);
 
-            _handler = new ReactivateUserHandler(_currentUser.Object, _userService.Object);
+            _handler = new ReactivateUserHandler(_currentUser.Object, _userService.Object, Mock.Of<ISecurityEventWriter>());
         }
 
         [Fact]

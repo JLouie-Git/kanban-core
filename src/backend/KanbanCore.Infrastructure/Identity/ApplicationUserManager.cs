@@ -1,4 +1,5 @@
 using KanbanCore.Infrastructure.Persistence;
+using KanbanCore.Application.Common.Abstractions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -20,7 +21,8 @@ public sealed class ApplicationUserManager(
     IServiceProvider services,
     ILogger<UserManager<ApplicationUser>> logger,
     AppDbContext context,
-    IHttpContextAccessor httpContextAccessor)
+    IHttpContextAccessor httpContextAccessor,
+    ISecurityEventWriter securityEvents)
     : UserManager<ApplicationUser>(store, options, passwordHasher, userValidators,
         passwordValidators, normalizer, errors, services, logger)
 {
@@ -63,6 +65,10 @@ public sealed class ApplicationUserManager(
                 // A lost acknowledgement must remain an uncertain database failure,
                 // not become a concurrency failure when EF replays the UPDATE.
                 result = await writeStrategy.ExecuteAsync(() => base.AccessFailedAsync(user));
+                if (result.Succeeded && user.LockoutEnd > DateTimeOffset.UtcNow)
+                    securityEvents.Write(new(SecurityAction.AccountLockedOut, SecurityOutcome.Succeeded,
+                        user.Id, FailedAttemptCount: Options.Lockout.MaxFailedAccessAttempts,
+                        LockoutEnd: user.LockoutEnd));
             } catch (Exception exception) when (
                 exception is DbException { IsTransient: true } ||
                 exception is DbUpdateException { InnerException: DbException { IsTransient: true } })

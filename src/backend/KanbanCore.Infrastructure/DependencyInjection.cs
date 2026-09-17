@@ -78,6 +78,7 @@ namespace KanbanCore.Infrastructure
             services.AddScoped<IJwtTokenService, JwtTokenService>();
 
             // Identity related services
+            services.AddScoped<ISecurityEventWriter, SecurityEventLogger>();
             services.AddScoped<IUserProfileService, UserProfileService>();
             services.AddScoped<IAuthService, AuthService>();
             services.AddScoped<IAuthTransaction, AuthTransaction>();
