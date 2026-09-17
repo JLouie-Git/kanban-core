@@ -42,7 +42,7 @@ namespace KanbanCore.Application.Common.Abstractions
 
         Task<UserDetailsDto> GetUserDetailsAsync(string userId, CancellationToken ct);
 
-        Task DeactivateUserAsync(string userId, CancellationToken ct);
+        Task<bool> DeactivateUserAsync(string userId, CancellationToken ct);
 
         Task ReactivateUserAsync(string userId, CancellationToken ct);
     }

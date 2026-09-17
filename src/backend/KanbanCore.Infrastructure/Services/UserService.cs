@@ -346,14 +346,14 @@ namespace KanbanCore.Infrastructure.Services
                 totalPages);
         }
 
-        public async Task DeactivateUserAsync(string userId, CancellationToken ct)
+        public async Task<bool> DeactivateUserAsync(string userId, CancellationToken ct)
         {
             try
             {
                 if (_appDbContext.Database.IsRelational())
                 {
                     var executionStrategy = _appDbContext.Database.CreateExecutionStrategy();
-                    await executionStrategy.ExecuteAsync(async () =>
+                    return await executionStrategy.ExecuteAsync(async () =>
                     {
                         _appDbContext.ChangeTracker.Clear();
                         _kanbanDbContext.ChangeTracker.Clear();
@@ -376,11 +376,12 @@ namespace KanbanCore.Infrastructure.Services
 
                         try
                         {
-                            await DeactivateUserCoreAsync(userId, ct);
+                            var persistedChange = await DeactivateUserCoreAsync(userId, ct);
                             await RevokeActiveRefreshTokensAsync(userId, ct);
                             await RevokeActiveProjectMembershipsAsync(userId, ct);
 
                             await transaction.CommitAsync(ct);
+                            return persistedChange;
                         }
                         finally
                         {
@@ -390,13 +391,12 @@ namespace KanbanCore.Infrastructure.Services
                             }
                         }
                     });
-
-                    return;
                 }
 
-                await DeactivateUserCoreAsync(userId, ct);
+                var accountDeactivated = await DeactivateUserCoreAsync(userId, ct);
                 await RevokeActiveRefreshTokensAsync(userId, ct);
                 await RevokeActiveProjectMembershipsAsync(userId, ct);
+                return accountDeactivated;
             }
             catch (DbUpdateException ex) when (IsSerializationFailure(ex.InnerException))
             {
@@ -425,7 +425,7 @@ namespace KanbanCore.Infrastructure.Services
             await _appDbContext.SaveChangesAsync(ct);
         }
 
-        private async Task DeactivateUserCoreAsync(string userId, CancellationToken ct)
+        private async Task<bool> DeactivateUserCoreAsync(string userId, CancellationToken ct)
         {
             var user = await _appDbContext.Users
                 .Where(u => u.Id == userId)
@@ -435,7 +435,7 @@ namespace KanbanCore.Infrastructure.Services
                 throw new NotFoundException("User not found.");
 
             if (!user.IsActive)
-                return;
+                return false;
 
             var activeOwnedProjectNames = await _kanbanDbContext.Projects
                 .AsNoTracking()
@@ -463,6 +463,7 @@ namespace KanbanCore.Infrastructure.Services
             user.Deactivate();
 
             await _appDbContext.SaveChangesAsync(ct);
+            return true;
         }
 
         private static string FormatProjectNameForConflictMessage(string projectName)

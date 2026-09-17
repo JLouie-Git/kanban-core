@@ -4,6 +4,7 @@ namespace KanbanCore.Application.Common.Abstractions;
 // Never pass requests, credentials, token hashes, security stamps, headers, or exceptions.
 public interface ISecurityEventWriter
 {
+    // Provider failures must not interrupt the security operation being recorded.
     void Write(SecurityEvent securityEvent);
 }
 

@@ -158,7 +158,8 @@ namespace KanbanCore.IntegrationTests.Services
             {
                 var service = new UserService(actionKanbanDb, actionAppDb);
 
-                await service.DeactivateUserAsync("target-user", CancellationToken.None);
+                var accountDeactivated = await service.DeactivateUserAsync("target-user", CancellationToken.None);
+                accountDeactivated.Should().BeTrue();
             }
 
             await using (var verifyAppDb = CreateAppDbContext())
@@ -217,8 +218,34 @@ namespace KanbanCore.IntegrationTests.Services
             {
                 var service = new UserService(actionKanbanDb, actionAppDb);
 
-                await service.DeactivateUserAsync("inactive-admin", CancellationToken.None);
+                var accountDeactivated = await service.DeactivateUserAsync("inactive-admin", CancellationToken.None);
+                accountDeactivated.Should().BeFalse();
             }
+        }
+
+        [Fact]
+        public async Task DeactivateUserAsync_ShouldReportChange_WhenReactivatedAfterInitialStatusRead()
+        {
+            await using (var seedDb = CreateAppDbContext())
+                await SeedUserAsync(seedDb, "target-user", false);
+
+            await using var actionAppDb = CreateAppDbContext();
+            await using var actionKanbanDb = CreateKanbanDbContext();
+            var service = new UserService(actionKanbanDb, actionAppDb);
+            var initialStatus = await service.GetUserStatusAsync("target-user", CancellationToken.None);
+            initialStatus!.IsActive.Should().BeFalse();
+
+            // A separate request commits reactivation after the handler's status
+            // read, but before the authoritative deactivation transaction begins.
+            await using (var otherAppDb = CreateAppDbContext())
+            await using (var otherKanbanDb = CreateKanbanDbContext())
+                await new UserService(otherKanbanDb, otherAppDb).ReactivateUserAsync("target-user", CancellationToken.None);
+
+            var accountDeactivated = await service.DeactivateUserAsync("target-user", CancellationToken.None);
+
+            accountDeactivated.Should().BeTrue();
+            await using var verifyDb = CreateAppDbContext();
+            (await verifyDb.Users.SingleAsync(u => u.Id == "target-user")).IsActive.Should().BeFalse();
         }
 
         private static async Task SeedRoleAsync(AppDbContext db, string roleName, string roleId)

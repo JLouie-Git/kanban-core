@@ -322,6 +322,7 @@ Authorization: Bearer <token>
 - Password changes, administrator user deactivation/reactivation, administrator project reactivation/ownership transfer, and owner-initiated ownership transfer are recorded after their persistence operation succeeds. Ownership events identify the recipient, actor, and project. Already-active project reactivation and already-inactive user deactivation requests use `NoChange`; rejected administrative/password operations do not emit success events. Administrative read-only queries are not logged as changes.
 - The event contract accepts identifiers and bounded metadata only. Never add request/response bodies, passwords, access/refresh tokens, token hashes, security stamps, cookies, authorization headers, or exception payloads to security events.
 - These are operational logs, not a transactional or tamper-evident audit ledger: process termination or logging-provider failure can lose events, and separate repeated requests can emit repeated events. Configure durable collection, access controls, retention, and alerting in the deployment's logging system. No database migration is required.
+- Logging-provider exceptions are contained so failed-login persistence, replay revocation, and completed account changes are not interrupted. Provider exceptions are not logged through a fallback because their payloads may contain sensitive data or trigger recursive failures; monitor logging availability through the deployment's collection system.
 
 #### Security event codes
 
@@ -373,7 +374,7 @@ The numeric code is the logging `EventId`, defined by `SecurityAction` in [`ISec
 - **Level:** Information
 - **Meaning:** An administrator's user-deactivation operation completed.
 - **When to emit:** After the deactivation service returns successfully.
-- **Outcome:** `Succeeded` when the target was active; `NoChange` when it was already inactive.
+- **Outcome:** `Succeeded` when the deactivation transaction changed the account from active to inactive; `NoChange` when it found the account already inactive. The outcome comes from the persistence operation, not the handler's earlier status read.
 - **Context fields:** `UserId` identifies the affected account; `ActorUserId` identifies the administrator.
 - **Investigation use:** Identify who requested account deactivation and whether the account was already inactive.
 

@@ -17,6 +17,7 @@ namespace KanbanCore.Tests.Application.AdminUsers
         private readonly Mock<IUserService> _userService;
         private readonly Mock<IProjectRepository> _projectRepository;
         private readonly DeactivateUserHandler _handler;
+        private readonly Mock<ISecurityEventWriter> _securityEvents = new();
 
         public DeactivateUserHandlerTests()
         {
@@ -33,7 +34,27 @@ namespace KanbanCore.Tests.Application.AdminUsers
             _handler = new DeactivateUserHandler(
                 _currentUser.Object,
                 _userService.Object,
-                _projectRepository.Object, Mock.Of<ISecurityEventWriter>());
+                _projectRepository.Object, _securityEvents.Object);
+        }
+
+        [Theory]
+        [InlineData(false, true, SecurityOutcome.Succeeded)]
+        [InlineData(true, false, SecurityOutcome.NoChange)]
+        public async Task HandleAsync_ShouldUsePersistedOutcome_WhenInitialStatusIsStale(
+            bool initiallyActive, bool accountDeactivated, SecurityOutcome expectedOutcome)
+        {
+            _userService.Setup(x => x.IsActiveUserAsync(AdminUserId, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+            _userService.Setup(x => x.IsAdminAsync(AdminUserId, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+            _userService.Setup(x => x.GetUserStatusAsync(TargetUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ExistingUserStatusDto(TargetUserId, initiallyActive, false));
+            _userService.Setup(x => x.DeactivateUserAsync(TargetUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(accountDeactivated);
+
+            await _handler.HandleAsync(TargetUserId, CancellationToken.None);
+
+            var expected = new SecurityEvent(SecurityAction.AccountDeactivated, expectedOutcome, TargetUserId, AdminUserId);
+            _securityEvents.Verify(x => x.Write(expected), Times.Once);
+            _securityEvents.VerifyNoOtherCalls();
         }
 
         [Fact]
@@ -46,7 +67,7 @@ namespace KanbanCore.Tests.Application.AdminUsers
             _userService.Setup(x => x.GetUserStatusAsync(TargetUserId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new ExistingUserStatusDto(TargetUserId, true, false));
             _userService.Setup(x => x.DeactivateUserAsync(TargetUserId, It.IsAny<CancellationToken>()))
-                .Returns(Task.CompletedTask);
+                .ReturnsAsync(true);
 
             await _handler.HandleAsync(TargetUserId, CancellationToken.None);
 
@@ -125,7 +146,7 @@ namespace KanbanCore.Tests.Application.AdminUsers
             _userService.Setup(x => x.GetUserStatusAsync(TargetUserId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new ExistingUserStatusDto(TargetUserId, false, false));
             _userService.Setup(x => x.DeactivateUserAsync(TargetUserId, It.IsAny<CancellationToken>()))
-                .Returns(Task.CompletedTask);
+                .ReturnsAsync(false);
 
             await _handler.HandleAsync(TargetUserId, CancellationToken.None);
 

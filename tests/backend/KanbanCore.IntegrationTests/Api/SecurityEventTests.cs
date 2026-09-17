@@ -19,15 +19,17 @@ namespace KanbanCore.IntegrationTests.Api;
 [Collection(IntegrationTestCollection.Name)]
 public sealed class SecurityEventTests(PostgresContainerFixture postgres) : ApiEndpointTestBase(postgres)
 {
-    [Fact]
-    public async Task FailedLogins_ShouldRecordEveryRejectionAndOnePersistedLockout_WithoutCredentials()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FailedLogins_ShouldRecordEveryRejectionAndOnePersistedLockout_WithoutCredentials(bool providerFails)
     {
         await using var factory = new KanbanApiFactory(ConnectionString,
             configurationOverrides: new Dictionary<string, string?>
             {
                 ["Authentication:Lockout:MaxFailedAccessAttempts"] = "2"
             });
-        using var logs = Capture(factory);
+        using var logs = Capture(factory, providerFails);
         using var client = CreateClient(factory);
         var user = await RegisterAsync(client);
         client.DefaultRequestHeaders.Add("Origin", "https://localhost");
@@ -53,11 +55,13 @@ public sealed class SecurityEventTests(PostgresContainerFixture postgres) : ApiE
         logs.AssertNoSecrets(Password, wrongPassword, user.Token, user.Email, user.Username, "unknown-private-identifier");
     }
 
-    [Fact]
-    public async Task Replay_ShouldRecordInternalIdentifiersAndRevokeDescendants_WithoutTokenMaterial()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Replay_ShouldRecordInternalIdentifiersAndRevokeDescendants_WithoutTokenMaterial(bool providerFails)
     {
         await using var factory = new KanbanApiFactory(ConnectionString);
-        using var logs = Capture(factory);
+        using var logs = Capture(factory, providerFails);
         using var client = CreateClient(factory);
         var user = await RegisterAsync(client);
         using var scope = factory.Services.CreateScope();
@@ -83,11 +87,13 @@ public sealed class SecurityEventTests(PostgresContainerFixture postgres) : ApiE
             $"{KanbanCore.Api.Auth.RefreshTokenCookie.Name}={raw}", $"Bearer {user.Token}");
     }
 
-    [Fact]
-    public async Task PrivilegedChanges_ShouldRecordActorsTargetsAndResults_WithoutRequestSecrets()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PrivilegedChanges_ShouldRecordActorsTargetsAndResults_WithoutRequestSecrets(bool providerFails)
     {
         await using var factory = new KanbanApiFactory(ConnectionString);
-        using var logs = Capture(factory);
+        using var logs = Capture(factory, providerFails);
         using var ownerClient = CreateClient(factory);
         using var targetClient = CreateClient(factory);
         using var adminClient = CreateClient(factory);
@@ -141,17 +147,18 @@ public sealed class SecurityEventTests(PostgresContainerFixture postgres) : ApiE
         logs.AssertNoSecrets(Password, ChangedPassword, "wrong-secret", "Admin:12345!", owner.Token, target.Token, admin.Token, ownerAuth.Token, targetAuth.Token);
     }
 
-    private static SecurityLogs Capture(KanbanApiFactory factory)
+    private static SecurityLogs Capture(KanbanApiFactory factory, bool providerFails)
     {
-        var logs = new SecurityLogs();
+        var logs = new SecurityLogs(providerFails);
         factory.Services.GetRequiredService<ILoggerFactory>().AddProvider(logs);
         return logs;
     }
 
     private sealed record Entry(EventId Id, LogLevel Level, Dictionary<string, object?> Fields, string Message, Exception? Exception);
 
-    private sealed class SecurityLogs : ILoggerProvider
+    private sealed class SecurityLogs(bool providerFails) : ILoggerProvider
     {
+        private readonly bool _providerFails = providerFails;
         private readonly ConcurrentQueue<Entry> _entries = new();
         public ILogger CreateLogger(string categoryName) => new CaptureLogger(this, categoryName);
         public void Dispose() { }
@@ -188,8 +195,12 @@ public sealed class SecurityEventTests(PostgresContainerFixture postgres) : ApiE
             public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
             {
                 if (category == SecurityEventLogger.CategoryName)
+                {
                     owner._entries.Enqueue(new(eventId, logLevel,
                         ((IEnumerable<KeyValuePair<string, object?>>)state!).ToDictionary(p => p.Key, p => p.Value), formatter(state, exception), exception));
+                    if (owner._providerFails)
+                        throw new InvalidOperationException("Simulated security logging provider failure");
+                }
             }
         }
     }

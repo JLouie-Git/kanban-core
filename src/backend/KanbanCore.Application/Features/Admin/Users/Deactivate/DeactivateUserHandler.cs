@@ -53,9 +53,9 @@ namespace KanbanCore.Application.Features.Admin.Users.Deactivate
                 }
             }
 
-            await _userService.DeactivateUserAsync(trimmedUserId, ct);
+            var accountDeactivated = await _userService.DeactivateUserAsync(trimmedUserId, ct);
             _securityEvents.Write(new(SecurityAction.AccountDeactivated,
-                userStatus.IsActive ? SecurityOutcome.Succeeded : SecurityOutcome.NoChange,
+                accountDeactivated ? SecurityOutcome.Succeeded : SecurityOutcome.NoChange,
                 trimmedUserId, ActorUserId: requestor));
         }
 

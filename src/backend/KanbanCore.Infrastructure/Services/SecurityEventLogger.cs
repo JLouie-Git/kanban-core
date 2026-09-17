@@ -6,7 +6,6 @@ namespace KanbanCore.Infrastructure.Services;
 public sealed class SecurityEventLogger(ILoggerFactory loggerFactory) : ISecurityEventWriter
 {
     public const string CategoryName = "KanbanCore.Security";
-    private readonly ILogger _logger = loggerFactory.CreateLogger(CategoryName);
 
     public void Write(SecurityEvent securityEvent)
     {
@@ -14,14 +13,23 @@ public sealed class SecurityEventLogger(ILoggerFactory loggerFactory) : ISecurit
             or SecurityAction.AccountLockedOut or SecurityAction.RefreshTokenReplayDetected
             ? LogLevel.Warning : LogLevel.Information;
 
-        _logger.Log(level, new EventId((int)securityEvent.Action, securityEvent.Action.ToString()),
-            "Security event {SecurityAction} {Outcome}: UserId={UserId} ActorUserId={ActorUserId} ResourceId={ResourceId} FailedAttemptCount={FailedAttemptCount} LockoutEnd={LockoutEnd}",
-            securityEvent.Action.ToString(), 
-            securityEvent.Outcome.ToString(),
-            securityEvent.UserId, 
-            securityEvent.ActorUserId, 
-            securityEvent.ResourceId,
-            securityEvent.FailedAttemptCount, 
-            securityEvent.LockoutEnd);
+        try
+        {
+            loggerFactory.CreateLogger(CategoryName).Log(level, new EventId((int)securityEvent.Action, securityEvent.Action.ToString()),
+                "Security event {SecurityAction} {Outcome}: UserId={UserId} ActorUserId={ActorUserId} ResourceId={ResourceId} FailedAttemptCount={FailedAttemptCount} LockoutEnd={LockoutEnd}",
+                securityEvent.Action.ToString(),
+                securityEvent.Outcome.ToString(),
+                securityEvent.UserId,
+                securityEvent.ActorUserId,
+                securityEvent.ResourceId,
+                securityEvent.FailedAttemptCount,
+                securityEvent.LockoutEnd);
+        }
+        catch (Exception)
+        {
+            // Operational logging must not prevent lockout persistence, replay
+            // revocation, or completion of an already committed change.
+            // Don't log the provider exception: it may contain secrets or recurse.
+        }
     }
 }
