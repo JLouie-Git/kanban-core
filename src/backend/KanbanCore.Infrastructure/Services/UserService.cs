@@ -438,11 +438,15 @@ namespace KanbanCore.Infrastructure.Services
                 await RevokeActiveRefreshTokensAsync(userId, ct);
                 await RevokeActiveProjectMembershipsAsync(userId, ct);
 
-                // Stamp this transaction, including an already-inactive account,
-                // so commit verification cannot mistake another request's work for ours.
-                var user = _appDbContext.Users.Local.Single(u => u.Id == userId);
-                user.ConcurrencyStamp = operationStamp;
-                await _appDbContext.SaveChangesAsync(ct);
+                // Only an account transition owns new verification evidence.
+                // An already-inactive request must preserve an earlier request's stamp
+                // Its idempotent cleanup can be retried if commit is uncertain.
+                if (persistedChange)
+                {
+                    var user = _appDbContext.Users.Local.Single(u => u.Id == userId);
+                    user.ConcurrencyStamp = operationStamp;
+                    await _appDbContext.SaveChangesAsync(ct);
+                }
                 return persistedChange;
             }
             finally

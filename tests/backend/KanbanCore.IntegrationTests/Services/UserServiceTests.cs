@@ -280,14 +280,55 @@ namespace KanbanCore.IntegrationTests.Services
             var changed = await new UserService(kanbanDb, appDb).DeactivateUserAsync("target-user", CancellationToken.None);
 
             changed.Should().Be(initiallyActive);
-            failure.CommitAttempts.Should().Be(failureAfterCommit ? 1 : 2);
-            failure.CompletedCommits.Should().Be(1);
+            var commitVerified = failureAfterCommit && initiallyActive;
+            failure.CommitAttempts.Should().Be(commitVerified ? 1 : 2);
+            failure.CompletedCommits.Should().Be(failureAfterCommit && !initiallyActive ? 2 : 1);
             await using var verification = CreateAppDbContext();
             (await verification.Users.SingleAsync(u => u.Id == "target-user")).IsActive.Should().BeFalse();
             (await verification.RefreshTokens.SingleAsync()).RevokedAt.Should().NotBeNull();
         }
 
-        private sealed class CommitFailureInterceptor(bool failureAfterCommit) : DbTransactionInterceptor
+        [Fact]
+        public async Task DeactivateUserAsync_ShouldPreserveCommitEvidence_WhenAnotherRequestFindsAccountInactive()
+        {
+            await using (var seedDb = CreateAppDbContext())
+                await SeedUserAsync(seedDb, "target-user", true);
+
+            var secondRequestRan = false;
+            var failure = new CommitFailureInterceptor(failureAfterCommit: true, afterCommit: async () =>
+            {
+                await using var otherApp = CreateAppDbContext();
+                await using var otherKanban = CreateKanbanDbContext();
+                var originalStamp = await otherApp.Users.AsNoTracking()
+                    .Where(u => u.Id == "target-user").Select(u => u.ConcurrencyStamp).SingleAsync();
+
+                var otherChanged = await new UserService(otherKanban, otherApp)
+                    .DeactivateUserAsync("target-user", CancellationToken.None);
+
+                otherChanged.Should().BeFalse();
+                var retainedStamp = await otherApp.Users.AsNoTracking()
+                    .Where(u => u.Id == "target-user").Select(u => u.ConcurrencyStamp).SingleAsync();
+                retainedStamp.Should().Be(originalStamp);
+                secondRequestRan = true;
+            });
+            var options = new DbContextOptionsBuilder<AppDbContext>()
+                .UseNpgsql(ConnectionString, pg => pg.EnableRetryOnFailure())
+                .AddInterceptors(failure).Options;
+            await using var appDb = new AppDbContext(options);
+            await using var kanbanDb = CreateKanbanDbContext();
+
+            var changed = await new UserService(kanbanDb, appDb)
+                .DeactivateUserAsync("target-user", CancellationToken.None);
+
+            secondRequestRan.Should().BeTrue();
+            changed.Should().BeTrue();
+            failure.CommitAttempts.Should().Be(1);
+            failure.CompletedCommits.Should().Be(1);
+            await using var verification = CreateAppDbContext();
+            (await verification.Users.SingleAsync(u => u.Id == "target-user")).IsActive.Should().BeFalse();
+        }
+
+        private sealed class CommitFailureInterceptor(bool failureAfterCommit, Func<Task>? afterCommit = null) : DbTransactionInterceptor
         {
             private bool _armed = true;
             public int CommitAttempts { get; private set; }
@@ -306,7 +347,7 @@ namespace KanbanCore.IntegrationTests.Services
                 return ValueTask.FromResult(result);
             }
 
-            public override Task TransactionCommittedAsync(
+            public override async Task TransactionCommittedAsync(
                 DbTransaction transaction, TransactionEndEventData eventData,
                 CancellationToken cancellationToken = default)
             {
@@ -314,9 +355,10 @@ namespace KanbanCore.IntegrationTests.Services
                 if (_armed && failureAfterCommit)
                 {
                     _armed = false;
+                    if (afterCommit is not null)
+                        await afterCommit();
                     throw new NpgsqlException("Simulated lost commit acknowledgement.", new IOException());
                 }
-                return Task.CompletedTask;
             }
         }
 
