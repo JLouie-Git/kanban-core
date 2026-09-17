@@ -375,6 +375,7 @@ The numeric code is the logging `EventId`, defined by `SecurityAction` in [`ISec
 - **Meaning:** An administrator's user-deactivation operation completed.
 - **When to emit:** After the deactivation service returns successfully.
 - **Outcome:** `Succeeded` when the deactivation transaction changed the account from active to inactive; `NoChange` when it found the account already inactive. The outcome comes from the persistence operation, not the handler's earlier status read.
+- **Commit recovery:** If commit acknowledgement is lost, verify the operation's persisted concurrency stamp before retrying. A confirmed commit retains its original outcome, so a successful deactivation is not reclassified as `NoChange`. The stamp stays internal and is never included in security events.
 - **Context fields:** `UserId` identifies the affected account; `ActorUserId` identifies the administrator.
 - **Investigation use:** Identify who requested account deactivation and whether the account was already inactive.
 

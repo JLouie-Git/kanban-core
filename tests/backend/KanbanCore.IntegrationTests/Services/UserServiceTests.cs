@@ -7,6 +7,9 @@ using KanbanCore.Infrastructure.Services;
 using KanbanCore.IntegrationTests.Fixtures;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using System.Data.Common;
+using Npgsql;
 
 namespace KanbanCore.IntegrationTests.Services
 {
@@ -246,6 +249,75 @@ namespace KanbanCore.IntegrationTests.Services
             accountDeactivated.Should().BeTrue();
             await using var verifyDb = CreateAppDbContext();
             (await verifyDb.Users.SingleAsync(u => u.Id == "target-user")).IsActive.Should().BeFalse();
+        }
+
+        [Theory]
+        [InlineData(true, true)]
+        [InlineData(false, true)]
+        [InlineData(true, false)]
+        [InlineData(false, false)]
+        public async Task DeactivateUserAsync_ShouldPreserveOutcome_WhenCommitFails(
+            bool initiallyActive, bool failureAfterCommit)
+        {
+            await using (var seedDb = CreateAppDbContext())
+            {
+                await SeedUserAsync(seedDb, "target-user", initiallyActive);
+                seedDb.RefreshTokens.Add(new RefreshToken
+                {
+                    Id = Guid.NewGuid(), UserId = "target-user", TokenHash = "test-token-hash",
+                    CreatedAt = DateTime.UtcNow, ExpiresAt = DateTime.UtcNow.AddDays(1)
+                });
+                await seedDb.SaveChangesAsync();
+            }
+
+            var failure = new CommitFailureInterceptor(failureAfterCommit);
+            var options = new DbContextOptionsBuilder<AppDbContext>()
+                .UseNpgsql(ConnectionString, pg => pg.EnableRetryOnFailure())
+                .AddInterceptors(failure).Options;
+            await using var appDb = new AppDbContext(options);
+            await using var kanbanDb = CreateKanbanDbContext();
+
+            var changed = await new UserService(kanbanDb, appDb).DeactivateUserAsync("target-user", CancellationToken.None);
+
+            changed.Should().Be(initiallyActive);
+            failure.CommitAttempts.Should().Be(failureAfterCommit ? 1 : 2);
+            failure.CompletedCommits.Should().Be(1);
+            await using var verification = CreateAppDbContext();
+            (await verification.Users.SingleAsync(u => u.Id == "target-user")).IsActive.Should().BeFalse();
+            (await verification.RefreshTokens.SingleAsync()).RevokedAt.Should().NotBeNull();
+        }
+
+        private sealed class CommitFailureInterceptor(bool failureAfterCommit) : DbTransactionInterceptor
+        {
+            private bool _armed = true;
+            public int CommitAttempts { get; private set; }
+            public int CompletedCommits { get; private set; }
+
+            public override ValueTask<InterceptionResult> TransactionCommittingAsync(
+                DbTransaction transaction, TransactionEventData eventData, InterceptionResult result,
+                CancellationToken cancellationToken = default)
+            {
+                CommitAttempts++;
+                if (_armed && !failureAfterCommit)
+                {
+                    _armed = false;
+                    throw new NpgsqlException("Simulated failure before commit.", new IOException());
+                }
+                return ValueTask.FromResult(result);
+            }
+
+            public override Task TransactionCommittedAsync(
+                DbTransaction transaction, TransactionEndEventData eventData,
+                CancellationToken cancellationToken = default)
+            {
+                CompletedCommits++;
+                if (_armed && failureAfterCommit)
+                {
+                    _armed = false;
+                    throw new NpgsqlException("Simulated lost commit acknowledgement.", new IOException());
+                }
+                return Task.CompletedTask;
+            }
         }
 
         private static async Task SeedRoleAsync(AppDbContext db, string roleName, string roleId)
