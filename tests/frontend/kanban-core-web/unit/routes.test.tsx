@@ -2900,6 +2900,11 @@ describe('KanbanCore routing', () => {
     board.scrollLeft = 0
     fireEvent.wheel(board, { deltaY: 120 })
     expect(board.scrollLeft).toBe(120)
+    fireEvent.wheel(board, { deltaX: 40, deltaY: 120 })
+    expect(board.scrollLeft).toBe(160)
+    Object.defineProperty(board, 'scrollWidth', { configurable: true, value: 1000 })
+    fireEvent.wheel(board, { deltaY: 120 })
+    expect(board.scrollLeft).toBe(160)
     const todoColumn = within(board).getByRole('region', { name: /todo/i })
     const doingColumn = within(board).getByRole('region', { name: /doing/i })
     const doneColumn = within(board).getByRole('region', { name: /done/i })
