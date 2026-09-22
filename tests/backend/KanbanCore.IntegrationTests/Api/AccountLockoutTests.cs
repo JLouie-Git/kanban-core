@@ -150,17 +150,33 @@ public sealed class AccountLockoutTests(PostgresContainerFixture postgres) : Api
     }
 
     [Theory]
-    [InlineData(false, 2, 0, false)]
-    [InlineData(true, 2, 1, false)]
-    [InlineData(true, 1, 0, true)]
+    [InlineData(false, 2, 0, false, false, false)]
+    [InlineData(false, 1, 0, false, false, false)]
+    [InlineData(true, 2, 1, false, false, false)]
+    [InlineData(true, 1, 0, true, false, false)]
+    [InlineData(true, 1, 0, true, true, false)]
+    [InlineData(true, 1, 0, true, false, true)]
     public async Task TransientFailure_ShouldNotReplayFailedLoginWrite(
-        bool afterWrite, int threshold, int expectedCount, bool expectedLocked)
+        bool afterWrite, int threshold, int expectedCount, bool expectedLocked,
+        bool verificationFails, bool stampReplaced)
     {
-        var fault = new FailedLoginWriteFault(afterWrite);
+        var fault = new FailedLoginWriteFault(afterWrite, verificationFails, async () =>
+        {
+            if (stampReplaced)
+            {
+                await using var otherDb = CreateAppDbContext();
+                await otherDb.Users.Where(u => u.UserName == Username)
+                    .ExecuteUpdateAsync(setters => setters.SetProperty(u => u.ConcurrencyStamp, Guid.NewGuid().ToString()));
+            }
+        });
+        var events = new RecordedSecurityEvents();
         await using var baseFactory = new KanbanApiFactory(ConnectionString, configurationOverrides:
             new Dictionary<string, string?> { ["Authentication:Lockout:MaxFailedAccessAttempts"] = threshold.ToString() });
         await using var factory = baseFactory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
-            services.AddDbContext<AppDbContext>(options => options.AddInterceptors(fault))));
+        {
+            services.AddSingleton<ISecurityEventWriter>(events);
+            services.AddDbContext<AppDbContext>(options => options.AddInterceptors(fault));
+        }));
         await SeedAsync(factory);
         fault.Arm();
         using var client = factory.CreateClient(new()
@@ -178,7 +194,17 @@ public sealed class AccountLockoutTests(PostgresContainerFixture postgres) : Api
         user.LockoutLevel.Should().Be(expectedLocked ? 1 : 0);
         (user.LockoutEnd > DateTimeOffset.UtcNow).Should().Be(expectedLocked);
         if (expectedLocked)
+        {
             user.LockoutEnd.Should().BeCloseTo(fault.PersistedLockoutEnd!.Value, TimeSpan.FromMicroseconds(1));
+        }
+        if (expectedLocked && !verificationFails && !stampReplaced)
+        {
+            events.Events.Where(e => e.Action == SecurityAction.AccountLockedOut).Should().ContainSingle()
+                .Which.Should().Be(new SecurityEvent(SecurityAction.AccountLockedOut, SecurityOutcome.Succeeded,
+                    user.Id, FailedAttemptCount: threshold, LockoutEnd: user.LockoutEnd));
+        }
+        else
+            events.Events.Should().NotContain(e => e.Action == SecurityAction.AccountLockedOut);
 
         // The fault applies only to the failed-login write. A subsequent request
         // can still use the normal Identity path after the database recovers.
@@ -189,8 +215,9 @@ public sealed class AccountLockoutTests(PostgresContainerFixture postgres) : Api
         }
     }
 
-    private sealed class FailedLoginWriteFault(bool afterWrite) : DbCommandInterceptor
+    private sealed class FailedLoginWriteFault(bool afterWrite, bool verificationFails, Func<Task> afterUpdate) : DbCommandInterceptor
     {
+        private bool _failVerification;
         public bool Armed { get; private set; }
         public int UpdateCommands { get; private set; }
         public DateTimeOffset? PersistedLockoutEnd { get; private set; }
@@ -204,6 +231,11 @@ public sealed class AccountLockoutTests(PostgresContainerFixture postgres) : Api
             DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
             CancellationToken cancellationToken = default)
         {
+            if (_failVerification && command.CommandText.Contains("SELECT", StringComparison.Ordinal))
+            {
+                _failVerification = false;
+                throw new NpgsqlException("Simulated unavailable verification read.", new IOException());
+            }
             if (command.CommandText.Contains("UPDATE \"AspNetUsers\"", StringComparison.Ordinal))
             {
                 UpdateCommands++;
@@ -225,6 +257,8 @@ public sealed class AccountLockoutTests(PostgresContainerFixture postgres) : Api
                 Armed = false;
                 PersistedLockoutEnd = eventData.Context!.ChangeTracker.Entries<ApplicationUser>().Single().Entity.LockoutEnd;
                 await result.DisposeAsync();
+                await afterUpdate();
+                _failVerification = verificationFails;
                 throw new NpgsqlException("Simulated lost acknowledgement after UPDATE.", new IOException());
             }
             return result;

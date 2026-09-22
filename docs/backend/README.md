@@ -343,6 +343,7 @@ The numeric code is the logging `EventId`, defined by `SecurityAction` in [`ISec
 - **Level:** Warning
 - **Meaning:** Failed attempts triggered a new account lockout.
 - **When to emit:** Only after the lockout is persisted. Attempts against an already locked account produce `1000`, without re-recording the lockout.
+- **Lost acknowledgement:** If the failed-attempt write has an uncertain result, perform a bounded read to confirm this attempt's concurrency stamp and lockout state before emitting the event. Never replay the write. If verification fails or the stamp no longer matches, do not claim a confirmed lockout. The stamp remains internal and is not logged.
 - **Outcome:** `Succeeded` means the lockout was persisted, not that login succeeded.
 - **Context fields:** `UserId` identifies the account; `FailedAttemptCount` is the configured lockout threshold; `LockoutEnd` is the lockout expiry.
 - **Investigation use:** Identify confirmed lockouts and correlate them with preceding authentication failures.
