@@ -1,4 +1,5 @@
 using FluentAssertions;
+using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Domain.Entities;
 using KanbanCore.Infrastructure.Identity;
 using KanbanCore.Infrastructure.Identity.Constants;
@@ -187,7 +188,7 @@ namespace KanbanCore.IntegrationTests.Services
             {
                 var service = new UserService(actionKanbanDb, actionAppDb);
 
-                await service.ReactivateUserAsync("target-user", CancellationToken.None);
+                (await service.ReactivateUserAsync("target-user", CancellationToken.None)).Should().BeTrue();
             }
 
             await using (var verifyAppDb = CreateAppDbContext())
@@ -197,6 +198,40 @@ namespace KanbanCore.IntegrationTests.Services
                 user.IsActive.Should().BeTrue();
                 user.DeactivatedAt.Should().BeNull();
             }
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task ReactivateUserAsync_ShouldNotClaimAnotherRequestsTransition(bool trackInactiveUser)
+        {
+            await using (var seedDb = CreateAppDbContext())
+                await SeedUserAsync(seedDb, "target-user", false);
+
+            await using var firstApp = CreateAppDbContext();
+            await using var firstKanban = CreateKanbanDbContext();
+            await using var secondApp = CreateAppDbContext();
+            await using var secondKanban = CreateKanbanDbContext();
+            var first = new UserService(firstKanban, firstApp);
+            var second = new UserService(secondKanban, secondApp);
+            (await second.GetUserStatusAsync("target-user", CancellationToken.None))!.IsActive.Should().BeFalse();
+            if (trackInactiveUser)
+                await secondApp.Users.SingleAsync(u => u.Id == "target-user");
+
+            (await first.ReactivateUserAsync("target-user", CancellationToken.None)).Should().BeTrue();
+
+            if (trackInactiveUser)
+            {
+                var competingSave = () => second.ReactivateUserAsync("target-user", CancellationToken.None);
+                await competingSave.Should().ThrowAsync<ConcurrencyException>();
+            }
+            else
+            {
+                (await second.ReactivateUserAsync("target-user", CancellationToken.None)).Should().BeFalse();
+            }
+
+            await using var verification = CreateAppDbContext();
+            (await verification.Users.SingleAsync(u => u.Id == "target-user")).IsActive.Should().BeTrue();
         }
 
         [Fact]

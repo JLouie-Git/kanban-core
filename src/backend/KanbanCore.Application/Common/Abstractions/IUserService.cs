@@ -44,6 +44,6 @@ namespace KanbanCore.Application.Common.Abstractions
 
         Task<bool> DeactivateUserAsync(string userId, CancellationToken ct);
 
-        Task ReactivateUserAsync(string userId, CancellationToken ct);
+        Task<bool> ReactivateUserAsync(string userId, CancellationToken ct);
     }
 }

@@ -368,7 +368,7 @@ namespace KanbanCore.Infrastructure.Services
             }
         }
 
-        public async Task ReactivateUserAsync(string userId, CancellationToken ct)
+        public async Task<bool> ReactivateUserAsync(string userId, CancellationToken ct)
         {
             var user = await _appDbContext.Users
                 .Where(u => u.Id == userId)
@@ -378,11 +378,21 @@ namespace KanbanCore.Infrastructure.Services
                 throw new NotFoundException("User not found.");
 
             if (user.IsActive)
-                return;
+                return false;
 
             user.Reactivate();
+            // Reject a competing save that read the same inactive account.
+            user.ConcurrencyStamp = Guid.NewGuid().ToString();
 
-            await _appDbContext.SaveChangesAsync(ct);
+            try
+            {
+                await _appDbContext.SaveChangesAsync(ct);
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                throw new ConcurrencyException("User was modified by another request.");
+            }
+            return true;
         }
 
         private Task<bool> DeactivateUserInTransactionAsync(string userId, CancellationToken ct)
