@@ -27,6 +27,65 @@ public sealed class AccountLockoutTests(PostgresContainerFixture postgres) : Api
     private const string Email = "lockout@example.test";
 
     [Theory]
+    [InlineData(0)]
+    [InlineData(63)]
+    public async Task ExpiredBeforeSaveReturns_ShouldStillRecordPersistedLockout(int initialLevel)
+    {
+        var events = new RecordedSecurityEvents();
+        await using var baseFactory = new KanbanApiFactory(ConnectionString, configurationOverrides:
+            new Dictionary<string, string?>
+            {
+                ["Authentication:Lockout:MaxFailedAccessAttempts"] = "2",
+                ["Authentication:Lockout:InitialDuration"] = "00:00:00.001",
+                ["Authentication:Lockout:MaximumDuration"] = "00:00:00.001"
+            });
+        await using var factory = baseFactory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+        {
+            services.AddSingleton<ISecurityEventWriter>(events);
+            services.AddDbContext<AppDbContext>(options => options.AddInterceptors(new WaitForLockoutExpiry()));
+        }));
+        await SeedAsync(factory);
+        using var scope = factory.Services.CreateScope();
+        var manager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var user = (await manager.FindByNameAsync(Username))!;
+        user.LockoutLevel = initialLevel;
+        (await manager.UpdateAsync(user)).Succeeded.Should().BeTrue();
+
+        (await manager.AccessFailedAsync(user)).Succeeded.Should().BeTrue();
+        events.Events.Should().BeEmpty();
+        (await manager.AccessFailedAsync(user)).Succeeded.Should().BeTrue();
+
+        user.LockoutEnd.Should().BeOnOrBefore(DateTimeOffset.UtcNow);
+        var persisted = await ReadAsync(factory);
+        persisted.AccessFailedCount.Should().Be(0);
+        persisted.LockoutEnd.Should().BeCloseTo(user.LockoutEnd!.Value, TimeSpan.FromMicroseconds(1));
+        // The next below-threshold attempt must not re-log the previous expired lockout.
+        (await manager.AccessFailedAsync(user)).Succeeded.Should().BeTrue();
+        events.Events.Should().ContainSingle().Which.Should().Be(new SecurityEvent(SecurityAction.AccountLockedOut,
+            SecurityOutcome.Succeeded, user.Id, null, null, 2, user.LockoutEnd));
+    }
+
+    private sealed class RecordedSecurityEvents : ISecurityEventWriter
+    {
+        public List<SecurityEvent> Events { get; } = [];
+        public void Write(SecurityEvent securityEvent) => Events.Add(securityEvent);
+    }
+
+    private sealed class WaitForLockoutExpiry : SaveChangesInterceptor
+    {
+        public override async ValueTask<int> SavedChangesAsync(
+            SaveChangesCompletedEventData eventData, int result, CancellationToken cancellationToken = default)
+        {
+            var expiry = eventData.Context!.ChangeTracker.Entries<ApplicationUser>()
+                .Select(entry => entry.Entity.LockoutEnd).FirstOrDefault();
+            // Force the exact interleaving: persistence completes, then expiry, then logging.
+            while (expiry > DateTimeOffset.UtcNow)
+                await Task.Delay(TimeSpan.FromMilliseconds(1), cancellationToken);
+            return result;
+        }
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task ClientDisconnect_ShouldNotCancelFailedAttemptPersistence(bool disconnectDuringSave)

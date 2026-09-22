@@ -59,16 +59,26 @@ public sealed class ApplicationUserManager(
 
         for (var attempt = 1; attempt <= MaximumFailedAttemptSaveAttempts; attempt++) {
             CancellationToken.ThrowIfCancellationRequested();
+
             IdentityResult result;
+
+            // Identity increments the count for this failure next, so check one below the threshold.
+            var reachesLockoutThreshold = user.AccessFailedCount >= Options.Lockout.MaxFailedAccessAttempts - 1;
+            
             try {
                 // This outer strategy also prevents nested SaveChanges retries.
                 // A lost acknowledgement must remain an uncertain database failure,
                 // not become a concurrency failure when EF replays the UPDATE.
                 result = await writeStrategy.ExecuteAsync(() => base.AccessFailedAsync(user));
-                if (result.Succeeded && user.LockoutEnd > DateTimeOffset.UtcNow)
+
+                // Identity resets the failed count when this attempt creates a lockout.
+                // Its persisted expiry may already have elapsed when the save returns.
+                if (result.Succeeded && reachesLockoutThreshold &&
+                    user.AccessFailedCount == 0 && user.LockoutEnd is not null) {
                     securityEvents.Write(new(SecurityAction.AccountLockedOut, SecurityOutcome.Succeeded,
                         user.Id, FailedAttemptCount: Options.Lockout.MaxFailedAccessAttempts,
                         LockoutEnd: user.LockoutEnd));
+                }
             } catch (Exception exception) when (
                 exception is DbException { IsTransient: true } ||
                 exception is DbUpdateException { InnerException: DbException { IsTransient: true } })
