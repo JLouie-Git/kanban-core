@@ -236,7 +236,6 @@ Successful registration, login, and refresh operations:
 - Issuance and authentication cleanup use the same prefixed cookie path and also expire legacy refresh cookies at `Path=/`.
 - Existing tokens keep their stored expiration. New tokens and cookies use the configured lifetime.
 - Cleanup also uses this duration as its expired-ancestor retention window. Reducing it shortens replay-history retention.
-- No database migration is required.
 
 **Lockout configuration**
 
@@ -321,7 +320,7 @@ Authorization: Bearer <token>
 - Refresh replay detection is recorded at Warning before descendant revocation, including both the initial lookup and concurrent rotation paths. `Detected` describes the attempt, not a guarantee that cleanup completed. Its resource ID is the internal token-row ID, never the token or its hash.
 - Password changes, administrator user deactivation/reactivation, administrator project reactivation/ownership transfer, and owner-initiated ownership transfer are recorded after their persistence operation succeeds. Ownership events identify the recipient, actor, and project. Already-active project reactivation and already-inactive user deactivation requests use `NoChange`; rejected administrative/password operations do not emit success events. Administrative read-only queries are not logged as changes.
 - The event contract accepts identifiers and bounded metadata only. Never add request/response bodies, passwords, access/refresh tokens, token hashes, security stamps, cookies, authorization headers, or exception payloads to security events.
-- These are operational logs, not a transactional or tamper-evident audit ledger: process termination or logging-provider failure can lose events, and separate repeated requests can emit repeated events. Configure durable collection, access controls, retention, and alerting in the deployment's logging system. No database migration is required.
+- These are operational logs, not a transactional or tamper-evident audit ledger: process termination or logging-provider failure can lose events, and separate repeated requests can emit repeated events. Configure durable collection, access controls, retention, and alerting in the deployment's logging system.
 - Logging-provider exceptions are contained so failed-login persistence, replay revocation, and completed account changes are not interrupted. Provider exceptions are not logged through a fallback because their payloads may contain sensitive data or trigger recursive failures; monitor logging availability through the deployment's collection system.
 
 #### Security event codes
@@ -424,6 +423,7 @@ The numeric code is the logging `EventId`, defined by `SecurityAction` in [`ISec
 
 - In code, pass the named `SecurityAction` and `SecurityOutcome` values to `ISecurityEventWriter`; do not scatter numeric literals or construct ad hoc log messages. Keep success events outside retry callbacks so a retried persistence attempt does not emit duplicate success events.
 - Preserve existing numeric assignments because searches and alerts may depend on them. Add a new explicit code for a different action instead of reusing or renumbering an existing code, and update this reference and event-recording tests together.
+- Ownership-transfer commit recovery verifies both the target owner and the database-generated project version returned by this transaction's update. Another transaction setting the same owner cannot confirm this actor's transfer. A later project update invalidates that evidence, so recovery conservatively retries or reports a conflict rather than assuming success. This uses the project's `xmin` concurrency column.
 
 ### Refresh-Token Security
 

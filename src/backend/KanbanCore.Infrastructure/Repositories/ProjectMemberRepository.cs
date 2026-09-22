@@ -1,4 +1,4 @@
-﻿using KanbanCore.Application.Common.Pagination;
+using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.ProjectMembers.GetMembers;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Infrastructure.Persistence;
@@ -86,115 +86,6 @@ namespace KanbanCore.Infrastructure.Repositories
                     pm.ProjectRole != ProjectRoles.Owner);
 
             return GetProjectMembersFromQueryAsync(baseQuery, page, pageSize, isActive, search, ct, requireActiveUsers: true);
-        }
-
-        private async Task<PagedResponse<ProjectMemberReadModel>> GetProjectMembersFromQueryAsync(
-            IQueryable<ProjectMember> baseQuery,
-            int page,
-            int pageSize,
-            bool? isActive,
-            string? search,
-            CancellationToken ct,
-            bool requireActiveUsers = false)
-        {
-            baseQuery = ApplyStatusFilter(baseQuery, isActive);
-            search = search?.Trim();
-
-            if (requireActiveUsers)
-            {
-                var projectMemberUserIds = await baseQuery
-                    .Select(pm => pm.UserId)
-                    .Distinct()
-                    .ToListAsync(ct);
-
-                var activeUserIds = projectMemberUserIds.Count == 0
-                    ? new List<string>()
-                    : await _appDbContext.Users
-                        .AsNoTracking()
-                        .Where(u => projectMemberUserIds.Contains(u.Id) && u.IsActive)
-                        .Select(u => u.Id)
-                        .ToListAsync(ct);
-
-                baseQuery = baseQuery.Where(pm => activeUserIds.Contains(pm.UserId));
-            }
-
-            if (!string.IsNullOrWhiteSpace(search))
-            {
-                var normalizedSearch = UserSearchNormalizer.Normalize(search);
-                var projectMemberUserIds = await baseQuery
-                    .Select(pm => pm.UserId)
-                    .Distinct()
-                    .ToListAsync(ct);
-
-                var matchingUserIds = projectMemberUserIds.Count == 0
-                    ? new List<string>()
-                    : await _appDbContext.Users
-                        .AsNoTracking()
-                        .Where(u =>
-                            projectMemberUserIds.Contains(u.Id) &&
-                            ((u.DisplayName != null && u.DisplayName.ToUpper().Contains(normalizedSearch)) ||
-                            (u.NormalizedUserName != null && u.NormalizedUserName.Contains(normalizedSearch)) ||
-                            (u.NormalizedEmail != null && u.NormalizedEmail.Contains(normalizedSearch))))
-                        .Select(u => u.Id)
-                        .ToListAsync(ct);
-
-                baseQuery = baseQuery.Where(pm =>
-                    matchingUserIds.Contains(pm.UserId) ||
-                    pm.ProjectRole.ToUpper().Contains(normalizedSearch));
-            }
-
-            var totalCount = await baseQuery.CountAsync(ct);
-            var totalPages = (int)Math.Ceiling((double)totalCount / pageSize);
-
-            var members = await baseQuery
-                .OrderByDescending(pm => pm.IsActive)
-                .ThenByDescending(pm => pm.JoinedAt)
-                .ThenBy(pm => pm.UserId)
-                .Skip((page - 1) * pageSize)
-                .Take(pageSize)
-                .ToListAsync(ct);
-
-            var userIds = members
-                .Select(m => m.UserId)
-                .Distinct()
-                .ToList();
-
-            var users = await _appDbContext.Users
-                .AsNoTracking()
-                .Where(u => userIds.Contains(u.Id))
-                .Select(u => new
-                {
-                    u.Id,
-                    u.DisplayName,
-                    u.UserName,
-                    u.Email
-                })
-                .ToDictionaryAsync(u => u.Id, ct);
-
-            var items = members
-                .Select(pm =>
-                {
-                    users.TryGetValue(pm.UserId, out var user);
-                    return new ProjectMemberReadModel(
-                        pm.UserId,
-                        user?.DisplayName,
-                        user?.UserName ?? string.Empty,
-                        user?.Email ?? string.Empty,
-                        pm.ProjectRole,
-                        pm.JoinedAt,
-                        pm.LeftAt,
-                        pm.IsActive
-                    );
-                })
-                .ToList();
-
-            return new PagedResponse<ProjectMemberReadModel>(
-                items,
-                page,
-                pageSize,
-                totalCount,
-                totalPages
-            );
         }
 
         public async Task<Dictionary<string, int>> GetJoinedProjectCountsAsync(
@@ -312,7 +203,6 @@ namespace KanbanCore.Infrastructure.Repositories
             CancellationToken ct)
         {
             var strategy = _kanbanDbContext.Database.CreateExecutionStrategy();
-            var attempt = 0;
 
             var persistedOwnerId = await strategy.ExecuteAsync(() =>
                 _kanbanDbContext.Projects
@@ -340,86 +230,7 @@ namespace KanbanCore.Infrastructure.Repositories
                     _kanbanDbContext.Database.GetDbConnection());
             }
 
-            await ExecutionStrategyExtensions.ExecuteInTransactionAsync<
-                (Project Project, string NewOwnerId),
-                bool>(
-                strategy,
-                (project, newOwnerId),
-                async (state, transactionCt) =>
-                {
-                    var projectForAttempt = await GetProjectForAttemptAsync(
-                        state.Project,
-                        attempt++ > 0,
-                        transactionCt);
-                    var projectSnapshot = ProjectMutationSnapshot.Capture(projectForAttempt);
-                    var previousOwnerId = projectForAttempt.OwnerUserId;
-                    await EnsureMembershipLimitGuardExistsAsync(
-                        previousOwnerId,
-                        transactionCt);
-
-                    if (_appDbContext.Database.IsRelational())
-                    {
-                        await _appDbContext.Database.UseTransactionAsync(
-                            _kanbanDbContext.Database.CurrentTransaction!.GetDbTransaction(),
-                            transactionCt);
-                    }
-
-                    try
-                    {
-                        await ThrowIfTargetUserIsInactiveAsync(state.NewOwnerId, transactionCt);
-                        await LockExistingMembershipLimitGuardForUserAsync(previousOwnerId, transactionCt);
-
-                        var currentProjects = await GetJoinedProjectCountsAsync(previousOwnerId, transactionCt);
-                        var projectedProjectsAfterDemotion = currentProjects + (projectForAttempt.IsActive ? 1 : 0);
-                        var deactivateDemotedOwners = projectedProjectsAfterDemotion > maxProjects;
-
-                        if (transferAsAdmin)
-                            projectForAttempt.TransferOwnershipAsAdmin(state.NewOwnerId, deactivateDemotedOwners);
-                        else
-                            projectForAttempt.TransferOwnership(state.NewOwnerId, deactivateDemotedOwners);
-
-                        await SaveChangesAsync(transactionCt);
-                        return true;
-                    }
-                    catch
-                    {
-                        RestoreProjectMutationSnapshot(projectSnapshot);
-                        throw;
-                    }
-                    finally
-                    {
-                        if (_appDbContext.Database.IsRelational())
-                            await _appDbContext.Database.UseTransactionAsync(null, transactionCt);
-                    }
-                },
-                async (state, verificationCt) =>
-                {
-                    _kanbanDbContext.ChangeTracker.Clear();
-                    return await _kanbanDbContext.Projects
-                        .AsNoTracking()
-                        .AnyAsync(currentProject =>
-                            currentProject.Id == state.Project.Id &&
-                            currentProject.OwnerUserId == state.NewOwnerId,
-                            verificationCt);
-                },
-                (context, transactionCt) => context.Database.BeginTransactionAsync(
-                    IsolationLevel.Serializable,
-                    transactionCt),
-                ct);
-        }
-
-        private async Task ThrowIfTargetUserIsInactiveAsync(
-            string userId,
-            CancellationToken ct)
-        {
-            var isActive = await _appDbContext.Users
-                .AsNoTracking()
-                .Where(user => user.Id == userId)
-                .Select(user => user.IsActive)
-                .SingleOrDefaultAsync(ct);
-
-            if (!isActive)
-                throw new InvalidOperationException("Target user is inactive.");
+            await TransferOwnershipInTransactionAsync(strategy, project, newOwnerId, transferAsAdmin, maxProjects, ct);
         }
 
         public async Task ReactivateProjectWithMemberLimitAsync(
@@ -475,6 +286,219 @@ namespace KanbanCore.Infrastructure.Repositories
                     throw;
                 }
             });
+        }
+
+        private async Task<PagedResponse<ProjectMemberReadModel>> GetProjectMembersFromQueryAsync(
+            IQueryable<ProjectMember> baseQuery,
+            int page,
+            int pageSize,
+            bool? isActive,
+            string? search,
+            CancellationToken ct,
+            bool requireActiveUsers = false)
+        {
+            baseQuery = ApplyStatusFilter(baseQuery, isActive);
+            search = search?.Trim();
+
+            if (requireActiveUsers)
+            {
+                var projectMemberUserIds = await baseQuery
+                    .Select(pm => pm.UserId)
+                    .Distinct()
+                    .ToListAsync(ct);
+
+                var activeUserIds = projectMemberUserIds.Count == 0
+                    ? new List<string>()
+                    : await _appDbContext.Users
+                        .AsNoTracking()
+                        .Where(u => projectMemberUserIds.Contains(u.Id) && u.IsActive)
+                        .Select(u => u.Id)
+                        .ToListAsync(ct);
+
+                baseQuery = baseQuery.Where(pm => activeUserIds.Contains(pm.UserId));
+            }
+
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                var normalizedSearch = UserSearchNormalizer.Normalize(search);
+                var projectMemberUserIds = await baseQuery
+                    .Select(pm => pm.UserId)
+                    .Distinct()
+                    .ToListAsync(ct);
+
+                var matchingUserIds = projectMemberUserIds.Count == 0
+                    ? new List<string>()
+                    : await _appDbContext.Users
+                        .AsNoTracking()
+                        .Where(u =>
+                            projectMemberUserIds.Contains(u.Id) &&
+                            ((u.DisplayName != null && u.DisplayName.ToUpper().Contains(normalizedSearch)) ||
+                            (u.NormalizedUserName != null && u.NormalizedUserName.Contains(normalizedSearch)) ||
+                            (u.NormalizedEmail != null && u.NormalizedEmail.Contains(normalizedSearch))))
+                        .Select(u => u.Id)
+                        .ToListAsync(ct);
+
+                baseQuery = baseQuery.Where(pm =>
+                    matchingUserIds.Contains(pm.UserId) ||
+                    pm.ProjectRole.ToUpper().Contains(normalizedSearch));
+            }
+
+            var totalCount = await baseQuery.CountAsync(ct);
+            var totalPages = (int)Math.Ceiling((double)totalCount / pageSize);
+
+            var members = await baseQuery
+                .OrderByDescending(pm => pm.IsActive)
+                .ThenByDescending(pm => pm.JoinedAt)
+                .ThenBy(pm => pm.UserId)
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
+                .ToListAsync(ct);
+
+            var userIds = members
+                .Select(m => m.UserId)
+                .Distinct()
+                .ToList();
+
+            var users = await _appDbContext.Users
+                .AsNoTracking()
+                .Where(u => userIds.Contains(u.Id))
+                .Select(u => new
+                {
+                    u.Id,
+                    u.DisplayName,
+                    u.UserName,
+                    u.Email
+                })
+                .ToDictionaryAsync(u => u.Id, ct);
+
+            var items = members
+                .Select(pm =>
+                {
+                    users.TryGetValue(pm.UserId, out var user);
+                    return new ProjectMemberReadModel(
+                        pm.UserId,
+                        user?.DisplayName,
+                        user?.UserName ?? string.Empty,
+                        user?.Email ?? string.Empty,
+                        pm.ProjectRole,
+                        pm.JoinedAt,
+                        pm.LeftAt,
+                        pm.IsActive
+                    );
+                })
+                .ToList();
+
+            return new PagedResponse<ProjectMemberReadModel>(
+                items,
+                page,
+                pageSize,
+                totalCount,
+                totalPages
+            );
+        }
+
+        private async Task TransferOwnershipInTransactionAsync(
+            IExecutionStrategy strategy,
+            Project project,
+            string newOwnerId,
+            bool transferAsAdmin,
+            int maxProjects,
+            CancellationToken ct)
+        {
+            var attempt = 0;
+            uint? transferVersion = null;
+
+            async Task<bool> ExecuteTransferAsync((Project Project, string NewOwnerId) state, CancellationToken transactionCt)
+            {
+                transferVersion = null;
+                var projectForAttempt = await GetProjectForAttemptAsync(
+                    state.Project,
+                    attempt++ > 0,
+                    transactionCt);
+                var projectSnapshot = ProjectMutationSnapshot.Capture(projectForAttempt);
+                var previousOwnerId = projectForAttempt.OwnerUserId;
+                await EnsureMembershipLimitGuardExistsAsync(
+                    previousOwnerId,
+                    transactionCt);
+
+                if (_appDbContext.Database.IsRelational())
+                {
+                    await _appDbContext.Database.UseTransactionAsync(
+                        _kanbanDbContext.Database.CurrentTransaction!.GetDbTransaction(),
+                        transactionCt);
+                }
+
+                try
+                {
+                    await ThrowIfTargetUserIsInactiveAsync(state.NewOwnerId, transactionCt);
+                    await LockExistingMembershipLimitGuardForUserAsync(previousOwnerId, transactionCt);
+
+                    var currentProjects = await GetJoinedProjectCountsAsync(previousOwnerId, transactionCt);
+                    var projectedProjectsAfterDemotion = currentProjects + (projectForAttempt.IsActive ? 1 : 0);
+                    var deactivateDemotedOwners = projectedProjectsAfterDemotion > maxProjects;
+
+                    if (transferAsAdmin)
+                        projectForAttempt.TransferOwnershipAsAdmin(state.NewOwnerId, deactivateDemotedOwners);
+                    else
+                        projectForAttempt.TransferOwnership(state.NewOwnerId, deactivateDemotedOwners);
+
+                    await SaveChangesAsync(transactionCt);
+
+                    // If commit acknowledgement is lost, use the saved version to confirm that this transaction committed successfully.
+                    // Checking only the owner could wrongly attribute another administrator's transfer to this request.
+                    transferVersion = projectForAttempt.Version;
+                    return true;
+                }
+                catch
+                {
+                    RestoreProjectMutationSnapshot(projectSnapshot);
+                    throw;
+                }
+                finally
+                {
+                    if (_appDbContext.Database.IsRelational())
+                        await _appDbContext.Database.UseTransactionAsync(null, transactionCt);
+                }
+            }
+
+            async Task<bool> VerifyTransferCommittedAsync((Project Project, string NewOwnerId) state, CancellationToken verificationCt)
+            {
+                _kanbanDbContext.ChangeTracker.Clear();
+                if (transferVersion is null)
+                    return false;
+                return await _kanbanDbContext.Projects
+                    .AsNoTracking()
+                    .AnyAsync(currentProject =>
+                        currentProject.Id == state.Project.Id &&
+                        currentProject.OwnerUserId == state.NewOwnerId &&
+                        currentProject.Version == transferVersion.Value,
+                        verificationCt);
+            }
+
+            static Task<IDbContextTransaction> BeginSerializableTransactionAsync(DbContext context, CancellationToken transactionCt)
+                => context.Database.BeginTransactionAsync(IsolationLevel.Serializable, transactionCt);
+
+            await ExecutionStrategyExtensions.ExecuteInTransactionAsync<(Project Project, string NewOwnerId), bool>(
+                strategy: strategy,
+                state: (project, newOwnerId),
+                operation: ExecuteTransferAsync,
+                verifySucceeded: VerifyTransferCommittedAsync,
+                beginTransaction: BeginSerializableTransactionAsync,
+                cancellationToken: ct);
+        }
+
+        private async Task ThrowIfTargetUserIsInactiveAsync(
+            string userId,
+            CancellationToken ct)
+        {
+            var isActive = await _appDbContext.Users
+                .AsNoTracking()
+                .Where(user => user.Id == userId)
+                .Select(user => user.IsActive)
+                .SingleOrDefaultAsync(ct);
+
+            if (!isActive)
+                throw new InvalidOperationException("Target user is inactive.");
         }
 
         private async Task<bool> SaveMembershipChangeIfWithinProjectLimitAsync(
