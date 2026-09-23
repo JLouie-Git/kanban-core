@@ -397,7 +397,8 @@ The numeric code is the logging `EventId`, defined by `SecurityAction` in [`ISec
 - **Level:** Information
 - **Meaning:** An administrator's project-reactivation operation completed.
 - **When to emit:** After persistence, or when the project is already active. Do not use for owner-initiated reactivation.
-- **Outcome:** `Succeeded` after persistence; `NoChange` when the project is already active.
+- **Outcome:** `Succeeded` when this transaction persisted the activation; `NoChange` when the project is already active, including when a competing request activated it before a retry.
+- **Commit recovery:** Match the active state and database-generated version saved by this transaction before confirming an uncertain commit. Another administrator's activation cannot confirm this request's success.
 - **Context fields:** `ActorUserId` identifies the administrator; `ResourceId` identifies the project.
 - **Investigation use:** Identify who requested project reactivation and whether the project was already active.
 

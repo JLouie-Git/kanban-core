@@ -61,6 +61,51 @@ namespace KanbanCore.IntegrationTests.Repository
             persisted.Members.Single(m => m.UserId == "target-owner").ProjectRole.Should().Be("Owner");
         }
 
+        [Theory]
+        [InlineData(true, false)]
+        [InlineData(false, false)]
+        [InlineData(false, true)]
+        public async Task ProjectReactivation_ShouldReportOnlyItsOwnTransition(bool ownCommitSucceeded, bool competingActivation)
+        {
+            var project = new Project("Reactivation commit verification", "Description", "owner");
+            project.Deactivate();
+            await using (var seed = CreateKanbanDbContext())
+            {
+                seed.Projects.Add(project);
+                await seed.SaveChangesAsync();
+            }
+
+            uint? competingVersion = null;
+            var failure = new OwnershipCommitFailure(ownCommitSucceeded, async () =>
+            {
+                if (!competingActivation)
+                    return;
+                await using var otherDb = CreateKanbanDbContext();
+                await using var otherUsers = CreateAppDbContext();
+                var otherProject = await otherDb.Projects.Include(p => p.Members).SingleAsync(p => p.Id == project.Id);
+                (await new ProjectMemberRepository(otherDb, otherUsers).ReactivateProjectWithMemberLimitAsync(
+                    otherProject, Constants.MaxProjects, CancellationToken.None)).Should().BeTrue();
+                competingVersion = otherProject.Version;
+            });
+            var options = new DbContextOptionsBuilder<KanbanDbContext>()
+                .UseNpgsql(ConnectionString, pg => pg.EnableRetryOnFailure())
+                .AddInterceptors(failure).Options;
+            await using var db = new KanbanDbContext(options);
+            await using var appDb = CreateAppDbContext();
+            var loaded = await db.Projects.Include(p => p.Members).SingleAsync(p => p.Id == project.Id);
+
+            var changed = await new ProjectMemberRepository(db, appDb).ReactivateProjectWithMemberLimitAsync(
+                loaded, Constants.MaxProjects, CancellationToken.None);
+
+            changed.Should().Be(!competingActivation);
+            failure.FaultInjected.Should().BeTrue();
+            await using var verification = CreateKanbanDbContext();
+            var persisted = await verification.Projects.SingleAsync(p => p.Id == project.Id);
+            persisted.IsActive.Should().BeTrue();
+            if (competingActivation)
+                persisted.Version.Should().Be(competingVersion!.Value, "a no-change retry must not update the competing activation");
+        }
+
         private sealed class OwnershipCommitFailure(bool ownCommitSucceeded, Func<Task> competingTransfer) : DbTransactionInterceptor
         {
             public bool FaultInjected { get; private set; }

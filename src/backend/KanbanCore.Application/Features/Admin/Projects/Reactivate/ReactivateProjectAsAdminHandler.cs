@@ -49,11 +49,12 @@ namespace KanbanCore.Application.Features.Admin.Projects.Reactivate
                 return;
             }
 
-            await _projectMemberRepository.ReactivateProjectWithMemberLimitAsync(
+            var projectReactivated = await _projectMemberRepository.ReactivateProjectWithMemberLimitAsync(
                 project,
                 Constants.MaxProjects,
                 ct);
-            _securityEvents.Write(new(SecurityAction.AdminProjectReactivated, SecurityOutcome.Succeeded,
+            _securityEvents.Write(new(SecurityAction.AdminProjectReactivated,
+                projectReactivated ? SecurityOutcome.Succeeded : SecurityOutcome.NoChange,
                 ActorUserId: requestor, ResourceId: projectId));
         }
     }
