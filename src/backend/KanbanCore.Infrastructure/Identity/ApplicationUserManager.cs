@@ -29,6 +29,7 @@ public sealed class ApplicationUserManager(
     // Bound database work during sustained contention, including non-HTTP callers.
     private const int MaximumFailedAttemptSaveAttempts = 5;
     private static readonly TimeSpan FailedAttemptSaveTimeout = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan LockoutConfirmationTimeout = TimeSpan.FromSeconds(10);
     private CancellationToken? _failedAttemptSaveToken;
 
     protected override CancellationToken CancellationToken =>
@@ -80,6 +81,17 @@ public sealed class ApplicationUserManager(
                         user.Id, FailedAttemptCount: Options.Lockout.MaxFailedAccessAttempts,
                         LockoutEnd: user.LockoutEnd));
                 }
+            } catch (OperationCanceledException) {
+                // The lockout may have saved before the timeout.
+                // Match this update's stamp before logging it.
+                // Use a new token with its own timeout because the original token is cancelled.
+                context.Entry(user).State = EntityState.Detached;
+                if (reachesLockoutThreshold && user.AccessFailedCount == 0 && user.LockoutEnd is not null &&
+                    user.ConcurrencyStamp is not null && user.ConcurrencyStamp != previousConcurrencyStamp) {
+                    using var confirmationTimeout = new CancellationTokenSource(LockoutConfirmationTimeout);
+                    await RecordConfirmedLockoutAsync(user, writeStrategy, confirmationTimeout.Token);
+                }
+                throw;
             } catch (Exception exception) when (
                 exception is DbException { IsTransient: true } ||
                 exception is DbUpdateException { InnerException: DbException { IsTransient: true } })
@@ -89,7 +101,7 @@ public sealed class ApplicationUserManager(
                 context.Entry(user).State = EntityState.Detached;
                 if (reachesLockoutThreshold && user.AccessFailedCount == 0 && user.LockoutEnd is not null &&
                     user.ConcurrencyStamp is not null && user.ConcurrencyStamp != previousConcurrencyStamp)
-                    await RecordConfirmedLockoutAsync(user, writeStrategy);
+                    await RecordConfirmedLockoutAsync(user, writeStrategy, CancellationToken);
                 Logger.LogWarning(exception,
                     "Failed-login write had an uncertain outcome; it will not be replayed.");
                 return IdentityResult.Failed(ErrorDescriber.DefaultError());
@@ -119,7 +131,8 @@ public sealed class ApplicationUserManager(
         return IdentityResult.Failed(ErrorDescriber.ConcurrencyFailure());
     }
 
-    private async Task RecordConfirmedLockoutAsync(ApplicationUser attemptedUser, IExecutionStrategy strategy)
+    private async Task RecordConfirmedLockoutAsync(
+        ApplicationUser attemptedUser, IExecutionStrategy strategy, CancellationToken confirmationToken)
     {
         try
         {
@@ -131,7 +144,7 @@ public sealed class ApplicationUserManager(
                     user.ConcurrencyStamp == attemptedUser.ConcurrencyStamp &&
                     user.AccessFailedCount == 0 && user.LockoutLevel == attemptedUser.LockoutLevel)
                 .Select(user => user.LockoutEnd)
-                .SingleOrDefaultAsync(CancellationToken));
+                .SingleOrDefaultAsync(confirmationToken));
 
             if (persistedLockoutEnd is not null)
                 securityEvents.Write(new(SecurityAction.AccountLockedOut, SecurityOutcome.Succeeded,
@@ -140,8 +153,8 @@ public sealed class ApplicationUserManager(
         }
         catch (Exception exception) when (exception is DbException or DbUpdateException or OperationCanceledException)
         {
-            // Verification is bounded by the failed-attempt timeout. 
-            // An unavailable database leaves the outcome uncertain; never replay the write or claim success.
+            // The check has a time limit and continues if the client disconnects.
+            // If it fails, the write may still have saved: do not retry it or log a lockout.
         }
     }
 
