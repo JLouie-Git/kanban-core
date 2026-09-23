@@ -15,6 +15,7 @@ namespace KanbanCore.Infrastructure.Services
 {
     public sealed class RefreshTokenService : IRefreshTokenService
     {
+        private readonly ISecurityEventWriter _securityEvents;
         private readonly TimeSpan _refreshTokenLifetime;
         private readonly AppDbContext _db;
         private readonly IJwtTokenService _jwt;
@@ -24,8 +25,10 @@ namespace KanbanCore.Infrastructure.Services
             AppDbContext db,
             IJwtTokenService jwt,
             UserManager<ApplicationUser> userManager,
-            IOptions<RefreshTokenOptions> options)
+            IOptions<RefreshTokenOptions> options,
+            ISecurityEventWriter securityEvents)
         {
+            _securityEvents = securityEvents;
             _db = db;
             _jwt = jwt;
             _userManager = userManager;
@@ -183,6 +186,8 @@ namespace KanbanCore.Infrastructure.Services
             DateTime revokedAt,
             CancellationToken ct)
         {
+            _securityEvents.Write(new(SecurityAction.RefreshTokenReplayDetected, SecurityOutcome.Detected,
+                replayedToken.UserId, ResourceId: replayedToken.Id));
             var strategy = _db.Database.CreateExecutionStrategy();
             await strategy.ExecuteAsync(async () =>
             {

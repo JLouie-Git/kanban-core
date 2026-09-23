@@ -100,7 +100,7 @@ namespace KanbanCore.Tests.Api
             userProfileService.Setup(x => x.ChangeMyPasswordAsync(request, userId, ct))
                 .Returns(Task.CompletedTask);
 
-            var handler = new ChangeMyPasswordHandler(currentUser.Object, userProfileService.Object);
+            var handler = new ChangeMyPasswordHandler(currentUser.Object, userProfileService.Object, Mock.Of<ISecurityEventWriter>());
             var httpContext = new DefaultHttpContext();
             var refreshTokenCookie = new KanbanCore.Api.Auth.RefreshTokenCookie(
                 new HttpContextAccessor { HttpContext = httpContext },

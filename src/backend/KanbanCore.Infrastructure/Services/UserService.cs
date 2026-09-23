@@ -1,4 +1,4 @@
-﻿using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Constants;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Common.Pagination;
@@ -346,57 +346,17 @@ namespace KanbanCore.Infrastructure.Services
                 totalPages);
         }
 
-        public async Task DeactivateUserAsync(string userId, CancellationToken ct)
+        public async Task<bool> DeactivateUserAsync(string userId, CancellationToken ct)
         {
             try
             {
                 if (_appDbContext.Database.IsRelational())
-                {
-                    var executionStrategy = _appDbContext.Database.CreateExecutionStrategy();
-                    await executionStrategy.ExecuteAsync(async () =>
-                    {
-                        _appDbContext.ChangeTracker.Clear();
-                        _kanbanDbContext.ChangeTracker.Clear();
+                    return await DeactivateUserInTransactionAsync(userId, ct);
 
-                        if (_kanbanDbContext.Database.IsRelational())
-                        {
-                            _kanbanDbContext.Database.SetDbConnection(_appDbContext.Database.GetDbConnection());
-                        }
-
-                        await using var transaction = await _appDbContext.Database.BeginTransactionAsync(
-                            IsolationLevel.Serializable,
-                            ct);
-
-                        if (_kanbanDbContext.Database.IsRelational())
-                        {
-                            await _kanbanDbContext.Database.UseTransactionAsync(
-                                transaction.GetDbTransaction(),
-                                ct);
-                        }
-
-                        try
-                        {
-                            await DeactivateUserCoreAsync(userId, ct);
-                            await RevokeActiveRefreshTokensAsync(userId, ct);
-                            await RevokeActiveProjectMembershipsAsync(userId, ct);
-
-                            await transaction.CommitAsync(ct);
-                        }
-                        finally
-                        {
-                            if (_kanbanDbContext.Database.IsRelational())
-                            {
-                                await _kanbanDbContext.Database.UseTransactionAsync(null, ct);
-                            }
-                        }
-                    });
-
-                    return;
-                }
-
-                await DeactivateUserCoreAsync(userId, ct);
+                var accountDeactivated = await DeactivateUserCoreAsync(userId, ct);
                 await RevokeActiveRefreshTokensAsync(userId, ct);
                 await RevokeActiveProjectMembershipsAsync(userId, ct);
+                return accountDeactivated;
             }
             catch (DbUpdateException ex) when (IsSerializationFailure(ex.InnerException))
             {
@@ -408,7 +368,52 @@ namespace KanbanCore.Infrastructure.Services
             }
         }
 
-        public async Task ReactivateUserAsync(string userId, CancellationToken ct)
+        public async Task<bool> ReactivateUserAsync(string userId, CancellationToken ct)
+        {
+            try
+            {
+                var operationStamp = Guid.NewGuid().ToString();
+                return _appDbContext.Database.IsRelational()
+                    ? await ReactivateUserInTransactionAsync(userId, operationStamp, ct)
+                    : await ReactivateUserCoreAsync(userId, operationStamp, ct);
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                throw new ConcurrencyException("User was modified by another request.");
+            }
+        }
+
+        private Task<bool> ReactivateUserInTransactionAsync(string userId, string operationStamp, CancellationToken ct)
+        {
+            var strategy = _appDbContext.Database.CreateExecutionStrategy();
+            var attempt = 0;
+
+            Task<bool> ReactivateAccountAsync(string targetUserId, CancellationToken transactionCt)
+            {
+                // Discard changes from a rolled-back attempt before retrying.
+                if (attempt++ > 0)
+                    _appDbContext.ChangeTracker.Clear();
+                return ReactivateUserCoreAsync(targetUserId, operationStamp, transactionCt);
+            }
+
+            Task<bool> VerifyCommitAsync(string targetUserId, CancellationToken verificationCt)
+                => _appDbContext.Users.AsNoTracking().AnyAsync(user =>
+                    user.Id == targetUserId && user.ConcurrencyStamp == operationStamp && user.IsActive,
+                    verificationCt);
+
+            static Task<IDbContextTransaction> BeginTransactionAsync(DbContext context, CancellationToken transactionCt)
+                => context.Database.BeginTransactionAsync(transactionCt);
+
+            return ExecutionStrategyExtensions.ExecuteInTransactionAsync<string, bool>(
+                strategy: strategy,
+                state: userId,
+                operation: ReactivateAccountAsync,
+                verifySucceeded: VerifyCommitAsync,
+                beginTransaction: BeginTransactionAsync,
+                cancellationToken: ct);
+        }
+
+        private async Task<bool> ReactivateUserCoreAsync(string userId, string operationStamp, CancellationToken ct)
         {
             var user = await _appDbContext.Users
                 .Where(u => u.Id == userId)
@@ -418,14 +423,88 @@ namespace KanbanCore.Infrastructure.Services
                 throw new NotFoundException("User not found.");
 
             if (user.IsActive)
-                return;
+                return false;
 
             user.Reactivate();
+            // Reject a competing save that read the same inactive account.
+            user.ConcurrencyStamp = operationStamp;
 
             await _appDbContext.SaveChangesAsync(ct);
+            return true;
         }
 
-        private async Task DeactivateUserCoreAsync(string userId, CancellationToken ct)
+        private Task<bool> DeactivateUserInTransactionAsync(string userId, CancellationToken ct)
+        {
+            var executionStrategy = _appDbContext.Database.CreateExecutionStrategy();
+            var operationStamp = Guid.NewGuid().ToString();
+
+            if (_kanbanDbContext.Database.IsRelational())
+            {
+                var sharedConnection = _appDbContext.Database.GetDbConnection();
+                _kanbanDbContext.Database.SetDbConnection(sharedConnection);
+            }
+
+            Task<bool> DeactivateAccount(string targetUserId, CancellationToken transactionCt)
+                => ExecuteDeactivationAttemptAsync(targetUserId, operationStamp, transactionCt);
+
+            Task<bool> VerifyCommit(string targetUserId, CancellationToken verificationCt)
+                => _appDbContext.Users.AsNoTracking().AnyAsync(
+                    user => user.Id == targetUserId &&
+                        user.ConcurrencyStamp == operationStamp &&
+                        !user.IsActive,
+                    verificationCt);
+
+            static Task<IDbContextTransaction> BeginTransaction(DbContext context, CancellationToken transactionCt)
+                => context.Database.BeginTransactionAsync(IsolationLevel.Serializable, transactionCt);
+
+            return ExecutionStrategyExtensions.ExecuteInTransactionAsync<string, bool>(
+                strategy: executionStrategy,
+                state: userId,
+                operation: DeactivateAccount,
+                verifySucceeded: VerifyCommit,
+                beginTransaction: BeginTransaction,
+                cancellationToken: ct);
+        }
+
+        private async Task<bool> ExecuteDeactivationAttemptAsync(
+            string userId, string operationStamp, CancellationToken ct)
+        {
+            _appDbContext.ChangeTracker.Clear();
+            _kanbanDbContext.ChangeTracker.Clear();
+
+            if (_kanbanDbContext.Database.IsRelational())
+            {
+                // Include membership changes in the account-deactivation transaction.
+                var accountTransaction = _appDbContext.Database.CurrentTransaction!;
+                var sharedTransaction = accountTransaction.GetDbTransaction();
+                await _kanbanDbContext.Database.UseTransactionAsync(sharedTransaction, ct);
+            }
+
+            try
+            {
+                var persistedChange = await DeactivateUserCoreAsync(userId, ct);
+                await RevokeActiveRefreshTokensAsync(userId, ct);
+                await RevokeActiveProjectMembershipsAsync(userId, ct);
+
+                // Only an account transition owns new verification evidence.
+                // An already-inactive request must preserve an earlier request's stamp
+                // Its idempotent cleanup can be retried if commit is uncertain.
+                if (persistedChange)
+                {
+                    var user = _appDbContext.Users.Local.Single(u => u.Id == userId);
+                    user.ConcurrencyStamp = operationStamp;
+                    await _appDbContext.SaveChangesAsync(ct);
+                }
+                return persistedChange;
+            }
+            finally
+            {
+                if (_kanbanDbContext.Database.IsRelational())
+                    await _kanbanDbContext.Database.UseTransactionAsync(null, ct);
+            }
+        }
+
+        private async Task<bool> DeactivateUserCoreAsync(string userId, CancellationToken ct)
         {
             var user = await _appDbContext.Users
                 .Where(u => u.Id == userId)
@@ -435,7 +514,7 @@ namespace KanbanCore.Infrastructure.Services
                 throw new NotFoundException("User not found.");
 
             if (!user.IsActive)
-                return;
+                return false;
 
             var activeOwnedProjectNames = await _kanbanDbContext.Projects
                 .AsNoTracking()
@@ -463,6 +542,7 @@ namespace KanbanCore.Infrastructure.Services
             user.Deactivate();
 
             await _appDbContext.SaveChangesAsync(ct);
+            return true;
         }
 
         private static string FormatProjectNameForConflictMessage(string projectName)

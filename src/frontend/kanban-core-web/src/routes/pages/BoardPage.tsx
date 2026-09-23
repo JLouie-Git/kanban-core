@@ -3819,8 +3819,8 @@ export function BoardPage() {
     updateColumnEdgeScroll(event.clientX)
   }
 
-  useEffect(() => {
-    const boardElement = columnBoardRef.current
+  const attachColumnBoard = useCallback((boardElement: HTMLElement | null) => {
+    columnBoardRef.current = boardElement
     if (!boardElement) {
       return undefined
     }
@@ -3855,8 +3855,9 @@ export function BoardPage() {
 
     return () => {
       scrollContainer.removeEventListener('wheel', handleColumnBoardWheel)
+      columnBoardRef.current = null
     }
-  }, [columns.length])
+  }, [])
 
   useEffect(() => stopColumnEdgeScroll, [stopColumnEdgeScroll])
 
@@ -3988,7 +3989,7 @@ export function BoardPage() {
           ].filter(Boolean).join(' ')}
         >
           <section
-            ref={columnBoardRef}
+            ref={attachColumnBoard}
             className="board-column-board"
             aria-label="Board columns"
             onDragOver={handleColumnBoardDragOver}

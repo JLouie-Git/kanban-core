@@ -37,7 +37,7 @@ namespace KanbanCore.IntegrationTests.Services
                 .Succeeded.Should().BeTrue();
 
             var service = new RefreshTokenService(db, new StubJwtTokenService(), userManager,
-                Options.Create(new RefreshTokenOptions()));
+                Options.Create(new RefreshTokenOptions()), new SecurityEventLogger(Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance));
 
             var original = await service.CreateAsync(user.Id);
             var firstRotation = await service.RotateAsync(original);

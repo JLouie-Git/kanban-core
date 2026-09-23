@@ -1,4 +1,4 @@
-﻿using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.Auth.Login;
 using KanbanCore.Application.Features.Auth.Register;
@@ -10,11 +10,14 @@ namespace KanbanCore.Infrastructure.Services
 {
     public sealed class AuthService : IAuthService
     {
+        private readonly ISecurityEventWriter _securityEvents;
         private readonly UserManager<ApplicationUser> _userManager;
         private readonly RoleManager<IdentityRole> _roleManager;
 
-        public AuthService(UserManager<ApplicationUser> userManager, RoleManager<IdentityRole> roleManager)
+        public AuthService(UserManager<ApplicationUser> userManager, RoleManager<IdentityRole> roleManager,
+            ISecurityEventWriter securityEvents)
         {
+            _securityEvents = securityEvents;
             _userManager = userManager;
             _roleManager = roleManager;
         }
@@ -68,11 +71,16 @@ namespace KanbanCore.Infrastructure.Services
 
             if (user is null || !user.IsActive ||
                 (_userManager.SupportsUserLockout && await _userManager.IsLockedOutAsync(user)))
+            {
+                _securityEvents.Write(new(SecurityAction.AuthenticationFailed, SecurityOutcome.Rejected, user?.Id));
                 throw new InvalidCredentialsException("Invalid credentials.");
+            }
 
             var ok = await _userManager.CheckPasswordAsync(user, request.Password);
             if (!ok)
             {
+                // Record the checked failure even if its lockout update fails or times out.
+                _securityEvents.Write(new(SecurityAction.AuthenticationFailed, SecurityOutcome.Rejected, user.Id));
                 if (_userManager.SupportsUserLockout && user.LockoutEnabled)
                     await _userManager.AccessFailedAsync(user);
 
@@ -88,7 +96,10 @@ namespace KanbanCore.Infrastructure.Services
                 user.LockoutEnd = null;
                 var reset = await _userManager.UpdateAsync(user);
                 if (!reset.Succeeded)
+                {
+                    _securityEvents.Write(new(SecurityAction.AuthenticationFailed, SecurityOutcome.Rejected, user.Id));
                     throw new InvalidCredentialsException("Invalid credentials.");
+                }
             }
 
             return new LoginUserInfo(
