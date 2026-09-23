@@ -370,6 +370,51 @@ namespace KanbanCore.Infrastructure.Services
 
         public async Task<bool> ReactivateUserAsync(string userId, CancellationToken ct)
         {
+            try
+            {
+                var operationStamp = Guid.NewGuid().ToString();
+                return _appDbContext.Database.IsRelational()
+                    ? await ReactivateUserInTransactionAsync(userId, operationStamp, ct)
+                    : await ReactivateUserCoreAsync(userId, operationStamp, ct);
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                throw new ConcurrencyException("User was modified by another request.");
+            }
+        }
+
+        private Task<bool> ReactivateUserInTransactionAsync(string userId, string operationStamp, CancellationToken ct)
+        {
+            var strategy = _appDbContext.Database.CreateExecutionStrategy();
+            var attempt = 0;
+
+            Task<bool> ReactivateAccountAsync(string targetUserId, CancellationToken transactionCt)
+            {
+                // Discard changes from a rolled-back attempt before retrying.
+                if (attempt++ > 0)
+                    _appDbContext.ChangeTracker.Clear();
+                return ReactivateUserCoreAsync(targetUserId, operationStamp, transactionCt);
+            }
+
+            Task<bool> VerifyCommitAsync(string targetUserId, CancellationToken verificationCt)
+                => _appDbContext.Users.AsNoTracking().AnyAsync(user =>
+                    user.Id == targetUserId && user.ConcurrencyStamp == operationStamp && user.IsActive,
+                    verificationCt);
+
+            static Task<IDbContextTransaction> BeginTransactionAsync(DbContext context, CancellationToken transactionCt)
+                => context.Database.BeginTransactionAsync(transactionCt);
+
+            return ExecutionStrategyExtensions.ExecuteInTransactionAsync<string, bool>(
+                strategy: strategy,
+                state: userId,
+                operation: ReactivateAccountAsync,
+                verifySucceeded: VerifyCommitAsync,
+                beginTransaction: BeginTransactionAsync,
+                cancellationToken: ct);
+        }
+
+        private async Task<bool> ReactivateUserCoreAsync(string userId, string operationStamp, CancellationToken ct)
+        {
             var user = await _appDbContext.Users
                 .Where(u => u.Id == userId)
                 .FirstOrDefaultAsync(ct);
@@ -382,16 +427,9 @@ namespace KanbanCore.Infrastructure.Services
 
             user.Reactivate();
             // Reject a competing save that read the same inactive account.
-            user.ConcurrencyStamp = Guid.NewGuid().ToString();
+            user.ConcurrencyStamp = operationStamp;
 
-            try
-            {
-                await _appDbContext.SaveChangesAsync(ct);
-            }
-            catch (DbUpdateConcurrencyException)
-            {
-                throw new ConcurrencyException("User was modified by another request.");
-            }
+            await _appDbContext.SaveChangesAsync(ct);
             return true;
         }
 

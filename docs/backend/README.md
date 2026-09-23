@@ -385,6 +385,7 @@ The numeric code is the logging `EventId`, defined by `SecurityAction` in [`ISec
 - **Action:** `AccountReactivated`
 - **Level:** Information
 - **Meaning:** An administrator reactivated an inactive user account.
+- **Commit recovery:** Verify the operation-specific concurrency stamp and active state after an uncertain commit. A confirmed commit retains its original outcome; an already-active request leaves that stamp unchanged. A rolled-back attempt reloads the account before retrying.
 - **When to emit:** After the reactivation service returns successfully. A target already active at the handler's initial check is rejected without an event.
 - **Outcome:** `Succeeded` when this operation persisted the transition; `NoChange` when another request activated the account before the service read it. Competing saves of the same inactive account are rejected by optimistic concurrency and do not emit success events.
 - **Context fields:** `UserId` identifies the affected account; `ActorUserId` identifies the administrator.

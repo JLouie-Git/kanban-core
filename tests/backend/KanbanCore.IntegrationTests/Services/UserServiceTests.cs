@@ -363,6 +363,41 @@ namespace KanbanCore.IntegrationTests.Services
             (await verification.Users.SingleAsync(u => u.Id == "target-user")).IsActive.Should().BeFalse();
         }
 
+        [Theory]
+        [InlineData(false, false)]
+        [InlineData(false, true)]
+        [InlineData(true, false)]
+        [InlineData(true, true)]
+        public async Task ReactivateUserAsync_ShouldPreserveOutcome_AfterCommitFailure(bool initiallyActive, bool failureAfterCommit)
+        {
+            await using (var seedDb = CreateAppDbContext())
+                await SeedUserAsync(seedDb, "target-user", initiallyActive);
+
+            var failure = new CommitFailureInterceptor(failureAfterCommit, afterCommit: async () =>
+            {
+                // An idempotent request must not overwrite the original commit evidence.
+                await using var otherApp = CreateAppDbContext();
+                await using var otherKanban = CreateKanbanDbContext();
+                (await new UserService(otherKanban, otherApp).ReactivateUserAsync("target-user", CancellationToken.None))
+                    .Should().BeFalse();
+            });
+            var options = new DbContextOptionsBuilder<AppDbContext>()
+                .UseNpgsql(ConnectionString, pg => pg.EnableRetryOnFailure())
+                .AddInterceptors(failure).Options;
+            await using var appDb = new AppDbContext(options);
+            await using var kanbanDb = CreateKanbanDbContext();
+
+            var changed = await new UserService(kanbanDb, appDb).ReactivateUserAsync("target-user", CancellationToken.None);
+
+            changed.Should().Be(!initiallyActive);
+            failure.CommitAttempts.Should().Be(failureAfterCommit && !initiallyActive ? 1 : 2);
+            failure.CompletedCommits.Should().Be(failureAfterCommit && initiallyActive ? 2 : 1);
+            await using var verification = CreateAppDbContext();
+            var persisted = await verification.Users.SingleAsync(u => u.Id == "target-user");
+            persisted.IsActive.Should().BeTrue();
+            persisted.DeactivatedAt.Should().BeNull();
+        }
+
         private sealed class CommitFailureInterceptor(bool failureAfterCommit, Func<Task>? afterCommit = null) : DbTransactionInterceptor
         {
             private bool _armed = true;
