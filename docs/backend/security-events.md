@@ -136,4 +136,3 @@
 - Another transaction setting the same owner cannot confirm this actor's transfer.
 - A later project update invalidates the evidence.
 - Recovery then retries or reports a conflict instead of assuming success.
-

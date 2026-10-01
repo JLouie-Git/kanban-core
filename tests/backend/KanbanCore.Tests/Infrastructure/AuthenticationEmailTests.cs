@@ -6,6 +6,7 @@ using KanbanCore.Infrastructure.Services;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Moq;
 
@@ -158,6 +159,65 @@ public sealed class AuthenticationEmailTests
 
         delivery.Verify(x => x.SendAsync(It.IsAny<EmailMessage>(), It.IsAny<CancellationToken>()), Times.Once);
     }
+
+    [Fact]
+    public async Task Registration_ShouldAllowReplacementBeforeRegistrationWithoutSmtpSettings()
+    {
+        var delivery = new Mock<IEmailSender>();
+        delivery.Setup(x => x.SendAsync(It.IsAny<EmailMessage>(), It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+        var services = new ServiceCollection();
+        services.AddSingleton(delivery.Object);
+        services.AddAuthenticationEmail(CreateReplacementConfiguration(), false);
+        using var provider = services.BuildServiceProvider();
+        provider.GetRequiredService<IStartupValidator>().Validate();
+        using var scope = provider.CreateScope();
+
+        await scope.ServiceProvider.GetRequiredService<IAuthenticationEmailSender>()
+            .SendEmailVerificationAsync("member@example.test", "user", "token");
+
+        delivery.Verify(x => x.SendAsync(It.IsAny<EmailMessage>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Registration_ShouldAllowReplacementAfterRegistrationWithoutSmtpSettings()
+    {
+        var delivery = new Mock<IEmailSender>();
+        delivery.Setup(x => x.SendAsync(It.IsAny<EmailMessage>(), It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+        var services = new ServiceCollection();
+        services.AddAuthenticationEmail(CreateReplacementConfiguration(), false);
+        services.Replace(ServiceDescriptor.Singleton(delivery.Object));
+        using var provider = services.BuildServiceProvider();
+        provider.GetRequiredService<IStartupValidator>().Validate();
+        using var scope = provider.CreateScope();
+
+        await scope.ServiceProvider.GetRequiredService<IAuthenticationEmailSender>()
+            .SendPasswordRecoveryAsync("member@example.test", "user", "token");
+
+        delivery.Verify(x => x.SendAsync(It.IsAny<EmailMessage>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public void Registration_ShouldStillValidateLinksWithReplacementDelivery()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton(Mock.Of<IEmailSender>());
+        services.AddAuthenticationEmail(CreateReplacementConfiguration("http://app.example.test/verify"), false);
+        using var provider = services.BuildServiceProvider();
+
+        var validate = () => provider.GetRequiredService<IStartupValidator>().Validate();
+
+        validate.Should().Throw<OptionsValidationException>();
+    }
+
+    private static IConfiguration CreateReplacementConfiguration(
+        string verificationUrl = "https://app.example.test/verify") =>
+        new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Authentication:Email:VerificationUrl"] = verificationUrl,
+            ["Authentication:Email:PasswordRecoveryUrl"] = "https://app.example.test/recover"
+        }).Build();
 
     [Fact]
     public async Task Development_ShouldResolveDisabledDeliveryWithoutSmtpSettings()

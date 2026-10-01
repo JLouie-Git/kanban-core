@@ -14,28 +14,56 @@ public static class AuthenticationEmailDependencyInjection
     public static IServiceCollection AddAuthenticationEmail(this IServiceCollection services,
         IConfiguration configuration, bool isDevelopment)
     {
-        services.AddOptions<AuthenticationEmailOptions>()
-            .Bind(configuration.GetSection(AuthenticationEmailOptions.SectionName))
-            .Validate(o => o.Provider == AuthenticationEmailOptions.SmtpProvider ||
-                (isDevelopment && o.Provider == AuthenticationEmailOptions.DisabledProvider),
-                "Select Smtp email delivery; Disabled delivery is allowed only in Development.")
-            .Validate(o => IsValidLink(o.VerificationUrl, isDevelopment) &&
-                IsValidLink(o.PasswordRecoveryUrl, isDevelopment),
-                "Authentication email URLs must be absolute HTTPS URLs without credentials, queries or fragments; Development also permits HTTP loopback URLs.")
-            .Validate(o => o.Provider != AuthenticationEmailOptions.SmtpProvider ||
-                IsValidSmtp(o.Smtp, isDevelopment),
-                "SMTP requires a host, valid port and sender address, paired credentials, a positive timeout up to five minutes, and TLS outside Development.")
-            .ValidateOnStart();
-
-        services.TryAddScoped<IAuthenticationEmailSender, AuthenticationEmailSender>();
-        services.TryAddScoped<IEmailSender>(provider =>
+        var builtInDelivery = ServiceDescriptor.Scoped<IEmailSender>(provider =>
         {
             var options = provider.GetRequiredService<IOptions<AuthenticationEmailOptions>>();
             return options.Value.Provider == AuthenticationEmailOptions.DisabledProvider
                 ? new DisabledEmailSender()
                 : new SmtpEmailSender(options);
         });
+        services.TryAdd(builtInDelivery);
+
+        services.AddOptions<AuthenticationEmailOptions>()
+            .Bind(configuration.GetSection(AuthenticationEmailOptions.SectionName))
+            .Validate(o => HasValidProvider(o, services, builtInDelivery, isDevelopment),
+                "Select Smtp email delivery; Disabled delivery is allowed only in Development.")
+            .Validate(o => IsValidLink(o.VerificationUrl, isDevelopment) &&
+                IsValidLink(o.PasswordRecoveryUrl, isDevelopment),
+                "Authentication email URLs must be absolute HTTPS URLs without credentials, queries or fragments; Development also permits HTTP loopback URLs.")
+            .Validate(o => HasValidSmtpConfiguration(o, services, builtInDelivery, isDevelopment),
+                "SMTP requires a host, valid port and sender address, paired credentials, a positive timeout up to five minutes, and TLS outside Development.")
+            .ValidateOnStart();
+
+        services.TryAddScoped<IAuthenticationEmailSender, AuthenticationEmailSender>();
         return services;
+    }
+
+    private static bool UsesBuiltInDelivery(IServiceCollection services, ServiceDescriptor builtInDelivery)
+    {
+        // Check the final registration so replacements added after AddAuthenticationEmail are supported.
+        var delivery = services.LastOrDefault(descriptor =>
+            !descriptor.IsKeyedService && descriptor.ServiceType == typeof(IEmailSender));
+        return delivery == builtInDelivery;
+    }
+
+    private static bool HasValidProvider(AuthenticationEmailOptions options,
+        IServiceCollection services, ServiceDescriptor builtInDelivery, bool isDevelopment)
+    {
+        if (!UsesBuiltInDelivery(services, builtInDelivery))
+            return true;
+
+        return options.Provider == AuthenticationEmailOptions.SmtpProvider ||
+            (isDevelopment && options.Provider == AuthenticationEmailOptions.DisabledProvider);
+    }
+
+    private static bool HasValidSmtpConfiguration(AuthenticationEmailOptions options,
+        IServiceCollection services, ServiceDescriptor builtInDelivery, bool isDevelopment)
+    {
+        if (!UsesBuiltInDelivery(services, builtInDelivery) ||
+            options.Provider != AuthenticationEmailOptions.SmtpProvider)
+            return true;
+
+        return IsValidSmtp(options.Smtp, isDevelopment);
     }
 
     private static bool IsValidLink(string value, bool isDevelopment)

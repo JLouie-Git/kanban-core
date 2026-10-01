@@ -4,8 +4,8 @@
 - Callers supply the recipient, user ID, and raw Identity token.
 - Infrastructure builds a plain-text message using the configured endpoint URL.
 - Links contain URL-encoded `userId` and `token` query parameters.
-- The frontend decodes these parameters once.
-- It submits the original token to the corresponding API workflow.
+- Decode these parameters once when handling the link in the frontend.
+- Submit the original token to the corresponding API workflow.
 - Configure link URLs to match the frontend verification and password-recovery routes.
 
 ## Environment configuration
@@ -15,13 +15,14 @@
 - Recipients, bodies, and tokens are not logged.
 - For local inbox inspection, select `Smtp` and configure a local SMTP capture server.
 - TLS may be disabled only in Development.
-- Other environments must explicitly configure `Smtp` and HTTPS link endpoints.
+- Built-in delivery requires `Smtp` outside Development.
+- All delivery implementations require valid link URLs; outside Development, use HTTPS.
 
 Set these environment variables or equivalent deployment configuration:
 
 | Variable | Purpose |
 | --- | --- |
-| `Authentication__Email__Provider` | `Smtp` (or `Disabled` in Development) |
+| `Authentication__Email__Provider` | Built-in delivery: `Smtp` (or `Disabled` in Development) |
 | `Authentication__Email__VerificationUrl` | Full frontend verification endpoint URL |
 | `Authentication__Email__PasswordRecoveryUrl` | Full frontend recovery endpoint URL |
 | `Authentication__Email__Smtp__Host` | SMTP server hostname |
@@ -42,8 +43,11 @@ Set these environment variables or equivalent deployment configuration:
 ## Replacing delivery and testing
 
 - `IEmailSender` accepts an `EmailMessage` record and cancellation token.
-- `AddAuthenticationEmail` uses `TryAddScoped` to preserve existing registrations.
+- `AddAuthenticationEmail` uses `TryAdd` to preserve existing delivery registrations.
 - Register a replacement before calling it, or replace the service descriptor afterwards.
+- Replacements do not require the built-in provider selector or SMTP settings.
+- Link validation remains active when delivery is replaced.
+- Each replacement must validate its own provider settings and enforce its transport security.
 - `IAuthenticationEmailSender` can also be mocked directly by workflow tests.
 - The API integration fixture replaces email delivery.
 - Tests never contact SMTP, including tests using the Production environment.
@@ -59,3 +63,9 @@ Set these environment variables or equivalent deployment configuration:
 - An interrupted send may already have been accepted.
 - Account workflows must handle delivery failure after saving account state.
 - Avoid logging tokens or blindly retrying uncertain sends.
+
+## Current limitations
+
+- This service provides message composition and delivery only.
+- The application does not expose email-verification or password-recovery workflows.
+- The configured development link paths have no matching frontend pages.

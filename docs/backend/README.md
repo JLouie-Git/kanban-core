@@ -153,7 +153,7 @@ dotnet user-secrets set "Seeding:DefaultAdmin:Password" "<strong-admin-password>
 | `Jwt:Key` | Yes | HMAC signing key; keep it outside committed configuration. |
 | `Jwt:Issuer` | Yes | Expected JWT issuer. |
 | `Jwt:Audience` | Yes | Expected JWT audience. |
-| `Authentication:Email:Provider` | Yes | `Disabled` in Development; `Smtp` elsewhere. |
+| `Authentication:Email:Provider` | Built-in delivery | `Disabled` in Development; `Smtp` elsewhere. |
 | `Authentication:Email:VerificationUrl` | Yes | Full frontend verification URL. |
 | `Authentication:Email:PasswordRecoveryUrl` | Yes | Full frontend password-recovery URL. |
 | `Authentication:Email:Smtp` | When using SMTP | Host, sender, transport settings, and optional secret credentials. |
@@ -167,7 +167,8 @@ dotnet user-secrets set "Seeding:DefaultAdmin:Password" "<strong-admin-password>
 | `Seeding:DefaultAdmin:Password` | When enabled | Seed administrator password; store as a secret. |
 
 - Development settings include disabled email delivery and local link URLs.
-- Other environments require explicit SMTP settings and HTTPS link URLs before startup.
+- Built-in delivery outside Development requires SMTP settings before startup.
+- HTTPS link URLs are required outside Development, including with a replacement sender.
 - Keep SMTP credentials outside committed settings.
 - See [authentication email delivery](authentication-email.md) for the complete configuration table.
 
@@ -735,7 +736,7 @@ Prefer behavior-level integration coverage for workflows that depend on PostgreS
 | Symptom | Check or action |
 | --- | --- |
 | API fails with missing connection string or JWT settings | Configure the keys in the configuration reference. User secrets are loaded in Development. |
-| Startup rejects authentication email settings | Development can use `Disabled`; other environments require `Smtp` and HTTPS link URLs. See the [email guide](authentication-email.md). |
+| Startup rejects authentication email settings | Check link URLs and the selected provider's settings. Built-in delivery requires `Smtp` outside Development. See the [email guide](authentication-email.md). |
 | PostgreSQL connection fails | Start Docker and run `docker compose up -d`. Match the API connection string to the database credentials. |
 | Database tables or columns are missing | Apply migrations for both `AppDbContext` and `KanbanDbContext`. |
 | Integration tests cannot start their container | Start Docker Desktop and confirm `docker info` succeeds. |
