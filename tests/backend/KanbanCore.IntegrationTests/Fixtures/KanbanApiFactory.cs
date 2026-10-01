@@ -1,6 +1,10 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
+using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Infrastructure.Services;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace KanbanCore.IntegrationTests.Fixtures
 {
@@ -39,12 +43,19 @@ namespace KanbanCore.IntegrationTests.Fixtures
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             builder.UseEnvironment(_environmentName);
+            builder.ConfigureServices(services =>
+                services.Replace(ServiceDescriptor.Scoped<IEmailSender, DisabledEmailSender>()));
             builder.ConfigureAppConfiguration(config =>
             {
                 var testConfiguration = new Dictionary<string, string?>
                 {
                     ["ConnectionStrings:DefaultConnection"] = _connectionString,
                     ["Jwt:Key"] = JwtKey,
+                    ["Authentication:Email:Provider"] = "Smtp",
+                    ["Authentication:Email:VerificationUrl"] = "https://app.example.test/verify-email",
+                    ["Authentication:Email:PasswordRecoveryUrl"] = "https://app.example.test/reset-password",
+                    ["Authentication:Email:Smtp:Host"] = "smtp.example.test",
+                    ["Authentication:Email:Smtp:FromAddress"] = "accounts@example.test",
                     ["Jwt:Issuer"] = JwtIssuer,
                     ["Jwt:Audience"] = JwtAudience,
                     ["Seeding:EnableTestUsers"] = "false",
