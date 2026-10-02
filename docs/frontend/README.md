@@ -1,6 +1,10 @@
 # Kanban Core Frontend
 
-The frontend is a React and TypeScript single-page application built with Vite. It provides authenticated project collaboration, Kanban board management, personal profile management, and administrator workflows over the Kanban Core API.
+The frontend is a React and TypeScript single-page application built with Vite.
+
+- Provides authenticated project collaboration and Kanban board management.
+- Supports personal profile management and administrator workflows.
+- Uses the Kanban Core API.
 
 ## Tech Stack
 
@@ -40,26 +44,42 @@ tests/frontend/kanban-core-web/
 - npm
 - The Kanban Core API running locally
 
-Install dependencies and start the development server:
+1. Start the API using the [backend setup instructions](../backend/README.md#setup-instructions).
+2. Open the frontend workspace:
 
-```powershell
-cd src\frontend\kanban-core-web
-npm install
-npm run dev
-```
+   ```powershell
+   cd src\frontend\kanban-core-web
+   ```
 
-Vite uses `http://localhost:5173` and requires that port to be available. In development it proxies `/api`, `/auth`, `/me`, and `/admin` to `http://localhost:5102`.
+3. Install dependencies:
+
+   ```powershell
+   npm install
+   ```
+
+4. Start the development server:
+
+   ```powershell
+   npm run dev
+   ```
+
+- Vite uses `http://localhost:5173`; that port must be available.
+- Development proxies `/api`, `/auth`, `/me`, and `/admin` to `http://localhost:5102`.
 
 ## API Configuration
 
-API requests use same-origin paths by default. For a separately hosted API, set `VITE_API_BASE_URL` before building. The value must include the `/api` suffix because the API helper derives the sibling `/auth`, `/me`, and `/admin` roots from it.
+- API requests use same-origin paths by default.
+- For a separately hosted API, set `VITE_API_BASE_URL` before building.
+- Include the `/api` suffix in that URL.
+- The API helper derives sibling `/auth`, `/me`, and `/admin` roots from it.
 
 ```powershell
 $env:VITE_API_BASE_URL = 'https://api.example.com/api'
 npm run build
 ```
 
-Cross-origin deployments must also configure the backend CORS allowlist and HTTPS correctly because refresh authentication uses a secure, HTTP-only cookie.
+- Cross-origin deployments must configure the backend CORS allowlist and HTTPS.
+- Refresh authentication uses a secure, HTTP-only cookie.
 
 ## Application Routes
 
@@ -77,7 +97,10 @@ Cross-origin deployments must also configure the backend CORS allowlist and HTTP
 | `/administration/projects` | Administrator | Search and filter projects. |
 | `/administration/projects/:projectId` | Administrator | Inspect a project, its members, and transfer ownership. |
 
-The root route redirects authenticated users to `/profile`. `/administration` redirects to its users page, and unmatched routes show the not-found page. Authentication is enforced by `AuthenticatedLayout`; administrator pages additionally validate the admin role.
+- The root route redirects authenticated users to `/profile`.
+- `/administration` redirects to its users page.
+- Unmatched routes show the not-found page.
+- Protected routes require authentication; administrator pages also require the admin role.
 
 ## Product Workflows
 
@@ -109,7 +132,11 @@ The root route redirects authenticated users to `/profile`. `/administration` re
 - JWT access tokens are kept in memory and attached to authenticated API requests.
 - Refresh tokens remain in HTTP-only cookies and are never read by frontend code.
 - The app restores a session through `POST /auth/refresh`, then loads the current profile from `GET /me`.
-- Scheduled refreshes run before access-token expiry. Definitive `401` or `403` responses clear the local session. Other failures retry indefinitely with exponential backoff capped at five minutes, stopping when refresh succeeds or the current session is replaced or cleared.
+- Scheduled refreshes run before access-token expiry.
+- Definitive `401` or `403` refresh responses clear the local session.
+- Other refresh failures retry indefinitely with exponential backoff.
+- The retry delay is capped at five minutes.
+- Retries stop when refresh succeeds or the current session is replaced or cleared.
 - Login, registration, refresh, and logout serialize refresh-cookie mutations with the Web Locks API when available.
 - Authentication generations prevent late login, registration, refresh, or profile responses from restoring an older session.
 
@@ -119,19 +146,25 @@ All tabs share the origin-wide refresh cookie, although each tab keeps its own i
 
 - Password changes broadcast a local sign-out through `BroadcastChannel`, with a `localStorage` event fallback.
 - Logout cleanup finishes before a queued login or registration can replace the cookie.
-- If refresh returns a JWT for a different subject, the previous profile is cleared and `/me` loads the new account before associating profile data with the session.
+- If refresh returns a JWT for a different subject, the previous profile is cleared.
+- `/me` loads the new account before its profile is associated with the session.
 - Slow profile responses are ignored when their authentication generation is no longer current.
 
 This prevents the interface from displaying one user while API calls execute with another user's permissions.
 
 ## API And State Handling
 
-- `src/lib/api.ts` centralizes base-URL construction, bearer headers, JSON parsing, and typed API errors. Cookie-bearing authentication requests are handled by the auth API module.
-- Feature API modules define frontend contracts alongside their requests. These types must remain aligned with backend DTOs.
+- Shared API helpers centralize base URLs, bearer headers, JSON parsing, and typed errors.
+- The auth API module handles cookie-bearing authentication requests.
+- Feature API modules define frontend contracts alongside their requests.
+- These types must remain aligned with backend DTOs.
 - Shared request helpers provide loading, error, empty, retry, pagination, and debounced-search behavior.
 - A `401` response triggers the centralized unauthorized flow instead of allowing individual pages to retain stale authentication state.
 - Mutation requests send entity `version` values required by backend optimistic concurrency checks.
-- A concurrency-related `409 Conflict` indicates stale data; affected workflows block unsafe follow-up edits or reload authoritative server state. Other `409` responses represent business conflicts, such as duplicate names or inactive resources, and are handled according to the server message and workflow.
+- A concurrency-related `409 Conflict` indicates stale data.
+- Affected workflows block unsafe edits or reload authoritative server state.
+- Other `409` responses indicate business conflicts, such as duplicate names or inactive resources.
+- These conflicts follow the server message and the affected workflow.
 
 ## UI Conventions
 
@@ -162,7 +195,14 @@ npm run build
 | `npm run build` | Type-check and create the production bundle in `dist`. |
 | `npm run preview` | Serve the production bundle locally for final verification. |
 
-Tests cover routing, authentication races and cross-tab behavior, API contracts, project and administration workflows, board interactions, concurrency recovery, validation, and accessible UI states. Add or update tests in the external frontend test workspace when behavior changes.
+Tests cover:
+
+- Routing, authentication races, and cross-tab behavior.
+- API contracts, project workflows, and administration.
+- Board interactions and concurrency recovery.
+- Validation and accessible UI states.
+
+Update tests in the external frontend test workspace when behavior changes.
 
 ## Production Notes
 
@@ -171,3 +211,17 @@ Tests cover routing, authentication races and cross-tab behavior, API contracts,
 - A separately hosted API must allow the exact frontend origin and credentials.
 - The host must serve `index.html` as the fallback for client-side routes.
 - Run tests, lint, type-checking, and the production build before deployment.
+
+## Troubleshooting
+
+| Symptom | Check or action |
+| --- | --- |
+| Vite reports that port 5173 is in use | Stop the process occupying that port. The configured `strictPort` prevents automatic port changes. |
+| Development requests fail with a proxy connection error | Start the API on `http://localhost:5102` and confirm it is reachable. |
+| Deployed requests use the wrong API URL | Set `VITE_API_BASE_URL` with the `/api` suffix, then rebuild and redeploy. |
+| Browser reports a CORS error | Allow the exact frontend origin and credentials in backend CORS settings. |
+| Login succeeds but session restoration fails | Check whether the browser accepts and sends the refresh cookie. Verify HTTPS, origin, and cookie path settings. |
+| A direct link to a client-side route returns 404 | Configure the host to serve `index.html` as the route fallback. |
+| An update returns a concurrency-related `409` | Reload authoritative data before retrying the change. |
+
+- Do not include tokens, cookies, or authorization headers in diagnostic reports.

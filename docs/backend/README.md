@@ -1,6 +1,12 @@
 # Kanban Core
 
-Kanban Core is an ASP.NET Core Web API for project-based Kanban boards. It includes authentication, project membership, boards, columns, statuses, tasks, ordering, movement, and optimistic concurrency support backed by PostgreSQL.
+Kanban Core is an ASP.NET Core Web API for project-based Kanban boards.
+
+- Supports authentication, project membership, and Kanban workflows.
+- Manages boards, columns, statuses, tasks, ordering, and movement.
+- Uses PostgreSQL with optimistic concurrency.
+
+See [authentication email delivery](authentication-email.md) for provider configuration, link URLs, local development, and test replacements.
 
 ---
 
@@ -18,16 +24,19 @@ Kanban Core is an ASP.NET Core Web API for project-based Kanban boards. It inclu
 
 ## Architecture Overview
 
-The solution follows Clean Architecture. The API layer is thin, the application layer owns use cases, the domain layer owns business rules, and infrastructure owns external concerns such as EF Core, PostgreSQL, Identity, and JWT services.
+- The solution follows Clean Architecture.
+- API controllers delegate workflows to the Application layer.
+- Application owns use cases and abstractions; Domain owns business rules.
+- Infrastructure implements persistence, Identity, JWT, and email delivery.
+- The diagram shows project references. Arrows point from a project to its dependency.
 
 ```mermaid
 graph LR
-    C[Client] --> API[API]
-    API --> APP[Application]
+    API[API] --> APP[Application]
+    API --> INF[Infrastructure]
     APP --> DOM[Domain]
-    APP --> INF[Infrastructure]
+    INF --> APP
     INF --> DOM
-    INF --> DB[PostgreSQL]
 ```
 
 ### Projects
@@ -55,6 +64,14 @@ Each context has its own migration history table:
 ---
 
 ## Setup Instructions
+
+Run commands from the repository root. Follow these steps in order:
+
+1. Install the prerequisites.
+2. Start PostgreSQL with Docker.
+3. Configure development secrets.
+4. Apply migrations for both DbContexts.
+5. Start the API using the instructions below.
 
 ### Prerequisites
 
@@ -98,7 +115,8 @@ Host=localhost;Port=5432;Database=<database>;Username=<user>;Password=<password>
 
 ### Configure Development Secrets
 
-The API requires a connection string and JWT settings before it can start. Use user secrets from the API project:
+- The API requires a connection string and JWT settings before it can start.
+- Configure local credentials through the API project's user secrets:
 
 ```powershell
 dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Host=localhost;Port=5432;Database=<database>;Username=<user>;Password=<password>" --project src\backend\KanbanCore.Api
@@ -135,6 +153,10 @@ dotnet user-secrets set "Seeding:DefaultAdmin:Password" "<strong-admin-password>
 | `Jwt:Key` | Yes | HMAC signing key; keep it outside committed configuration. |
 | `Jwt:Issuer` | Yes | Expected JWT issuer. |
 | `Jwt:Audience` | Yes | Expected JWT audience. |
+| `Authentication:Email:Provider` | Built-in delivery | `Disabled` in Development; `Smtp` elsewhere. |
+| `Authentication:Email:VerificationUrl` | Yes | Full frontend verification URL. |
+| `Authentication:Email:PasswordRecoveryUrl` | Yes | Full frontend password-recovery URL. |
+| `Authentication:Email:Smtp` | When using SMTP | Host, sender, transport settings, and optional secret credentials. |
 | `Cors:AllowedOrigins` | Deployment-dependent | Exact frontend origins allowed to make credentialed cross-origin requests. |
 | `ForwardedHeaders:KnownProxies` | Proxy deployments | Trusted reverse-proxy IP addresses. |
 | `ForwardedHeaders:KnownNetworks` | Proxy deployments | Trusted reverse-proxy networks in CIDR notation. |
@@ -144,28 +166,68 @@ dotnet user-secrets set "Seeding:DefaultAdmin:Password" "<strong-admin-password>
 | `Seeding:DefaultAdmin:Email` | When enabled | Seed administrator email. |
 | `Seeding:DefaultAdmin:Password` | When enabled | Seed administrator password; store as a secret. |
 
+- Development settings include disabled email delivery and local link URLs.
+- Built-in delivery outside Development requires SMTP settings before startup.
+- HTTPS link URLs are required outside Development, including with a replacement sender.
+- Keep SMTP credentials outside committed settings.
+- See [authentication email delivery](authentication-email.md) for the complete configuration table.
+
 ### Apply Database Migrations
 
-Apply Identity migrations:
+1. Apply Identity migrations:
 
-```powershell
-dotnet ef database update --context AppDbContext --project src\backend\KanbanCore.Infrastructure --startup-project src\backend\KanbanCore.Api
-```
+   ```powershell
+   dotnet ef database update --context AppDbContext --project src\backend\KanbanCore.Infrastructure --startup-project src\backend\KanbanCore.Api
+   ```
 
-Apply Kanban migrations:
+2. Apply Kanban migrations:
 
-```powershell
-dotnet ef database update --context KanbanDbContext --project src\backend\KanbanCore.Infrastructure --startup-project src\backend\KanbanCore.Api
-```
+   ```powershell
+   dotnet ef database update --context KanbanDbContext --project src\backend\KanbanCore.Infrastructure --startup-project src\backend\KanbanCore.Api
+   ```
 
 ### Production Hosts And HTTPS
 
-- Set `ASPNETCORE_ENVIRONMENT=Production` and deployment configuration `AllowedHosts=api.example.com;kanban.example.com` using the deployment's actual hostnames. The shared default is `*` so Development, Staging, and custom environments remain usable without a host override. Production validation rejects that default and refuses to start without explicit hosts; wildcard IP addresses, URLs, and ports are also rejected. Production integration fixtures configure their own hosts.
-- The application redirects HTTP to HTTPS before CORS or authentication, using public port 443 by default. Set `HttpsRedirection__HttpsPort` for a different public TLS port. This setting does not create a TLS listener: configure a certificate and HTTPS listener in Kestrel or terminate TLS at the trusted public proxy.
-- The application owns HSTS by default (`max-age=2592000`, 30 days), without subdomain inclusion or preload. Do not add another HSTS header at the proxy. If the proxy already owns HSTS, set `Hsts__ManagedByProxy=true` and configure it to emit HSTS on public HTTPS responses, including errors. This setting delegates enforcement; the application cannot verify the proxy's policy.
-- The public edge must accept only configured hostnames and redirect or reject HTTP before forwarding it. Restrict backend network access to the trusted proxy. Preserve the public `Host` header and overwrite `X-Forwarded-Host` and `X-Forwarded-Proto` with validated public values. Both the incoming Host and the effective forwarded host must be allowed; unknown hosts return 400.
-- Configure the trusted proxy IP/network below so forwarded HTTPS avoids redirect loops. Do not enable blanket forwarded-header trust. Development and other non-Production environments retain their existing HTTPS behavior and do not emit application HSTS.
-- Before rollout, verify an allowed HTTPS request succeeds with exactly one HSTS header, HTTP redirects or is rejected, unknown hosts fail, and spoofed forwarded headers from an untrusted source cannot bypass HTTPS. Ensure health probes use an allowed hostname and HTTPS (or the trusted proxy).
+#### Hosts and TLS
+
+- Set `ASPNETCORE_ENVIRONMENT=Production`.
+- Set `AllowedHosts` to the deployment's actual hostnames, separated by semicolons.
+- Example: `AllowedHosts=api.example.com;kanban.example.com`.
+- Production rejects the shared `*` default, wildcard IP addresses, URLs, and ports.
+- Development, Staging, and custom environments allow the shared host default.
+- HTTP redirects to HTTPS before CORS or authentication.
+- The public HTTPS port defaults to 443; override it with `HttpsRedirection__HttpsPort`.
+- Configure a certificate and HTTPS listener in Kestrel, or terminate TLS at a trusted proxy.
+- The redirect-port setting does not create a TLS listener.
+
+#### HSTS
+
+- The application owns HSTS by default, with a 30-day lifetime (`max-age=2592000`).
+- Subdomain inclusion and preload are disabled.
+- Emit the header from only one owner: the application or the public proxy.
+- For proxy-owned HSTS, set `Hsts__ManagedByProxy=true`.
+- Configure that proxy to emit HSTS on public HTTPS responses, including errors.
+- The application cannot verify the proxy's HSTS policy.
+- Non-Production environments do not emit application HSTS.
+
+#### Public proxy
+
+- Accept only configured public hostnames.
+- Redirect or reject HTTP before forwarding requests.
+- Restrict backend network access to the trusted proxy.
+- Preserve the public `Host` header.
+- Overwrite `X-Forwarded-Host` and `X-Forwarded-Proto` with validated public values.
+- Both the incoming and effective forwarded host must be allowed; unknown hosts return 400.
+- Configure trusted proxy addresses below to avoid HTTPS redirect loops.
+- Do not enable blanket forwarded-header trust.
+
+#### Deployment checks
+
+1. Confirm allowed HTTPS requests succeed with exactly one HSTS header.
+2. Confirm HTTP redirects or is rejected.
+3. Confirm unknown hosts fail.
+4. Confirm spoofed forwarded headers from untrusted sources cannot bypass HTTPS.
+5. Configure health probes with an allowed hostname and HTTPS, directly or through the trusted proxy.
 
 See Microsoft's [HTTPS and HSTS guidance](https://learn.microsoft.com/en-us/aspnet/core/security/enforcing-ssl?view=aspnetcore-10.0) and [trusted proxy configuration](https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/proxy-load-balancer?view=aspnetcore-10.0).
 
@@ -180,7 +242,11 @@ When HTTPS terminates at a reverse proxy, configure the proxy address or network
 }
 ```
 
-The addresses above come from ranges reserved for documentation; replace them with the deployment's actual trusted proxy values. Forwarded headers are processed before CORS, HTTPS redirection, and authentication. Headers from untrusted addresses are ignored. `KnownNetworks` entries use CIDR notation, and forwarded processing is limited to one proxy hop.
+- Replace these documentation addresses with the deployment's actual trusted proxy values.
+- Forwarded headers are processed before CORS, HTTPS redirection, and authentication.
+- Headers from untrusted addresses are ignored.
+- `KnownNetworks` entries use CIDR notation.
+- Forwarded processing is limited to one proxy hop.
 
 - For a frontend API URL such as `https://example.test/kanban/api`, forward `/kanban/auth/*` to the API's `/auth/*` routes and `/kanban/api/*` to `/api/*`.
 - When stripping `/kanban`, the trusted proxy must supply `X-Forwarded-Prefix: /kanban`. ASP.NET Core uses it to set `Request.PathBase`, which determines the refresh-cookie path.
@@ -194,16 +260,10 @@ The addresses above come from ranges reserved for documentation; replace them wi
 dotnet run --project src\backend\KanbanCore.Api
 ```
 
-In development, Swagger UI is enabled. The console output will show the local HTTP/HTTPS URLs.
+- Development enables Swagger UI.
+- Console output shows the local HTTP/HTTPS URLs.
 
-Common development flow:
-
-```powershell
-docker compose up -d
-dotnet ef database update --context AppDbContext --project src\backend\KanbanCore.Infrastructure --startup-project src\backend\KanbanCore.Api
-dotnet ef database update --context KanbanDbContext --project src\backend\KanbanCore.Infrastructure --startup-project src\backend\KanbanCore.Api
-dotnet run --project src\backend\KanbanCore.Api
-```
+Complete the [setup instructions](#setup-instructions) before starting the API.
 
 Run tests:
 
@@ -232,7 +292,9 @@ Successful registration, login, and refresh operations:
 - The default is `14` days. Valid values are whole days from `1` to `365`.
 - Invalid values prevent the application from starting.
 - Override the value through appsettings or `Authentication__RefreshToken__LifetimeDays`, then restart the API.
-- The cookie path is the external path base plus `/auth`: `/auth` at the root, or `/kanban/auth` for a `/kanban` deployment. `HttpOnly`, `Secure`, and `SameSite=None` are preserved.
+- The cookie path is the external path base plus `/auth`.
+- Examples: `/auth` at the root, or `/kanban/auth` for a `/kanban` deployment.
+- Cookies retain `HttpOnly`, `Secure`, and `SameSite=None`.
 - Issuance and authentication cleanup use the same prefixed cookie path and also expire legacy refresh cookies at `Path=/`.
 - Existing tokens keep their stored expiration. New tokens and cookies use the configured lifetime.
 - Cleanup also uses this duration as its expired-ancestor retention window. Reducing it shortens replay-history retention.
@@ -271,7 +333,9 @@ Account lockout protects individual accounts and works alongside endpoint rate l
 - A successful password check must save the reset before a session can be issued.
 - If another request changes the account at the same time, the login may be rejected. The client can retry.
 
-An attacker who knows an account identifier can deliberately trigger lockouts to temporarily block its owner. Each lockout lasts no longer than the configured maximum duration, but further failed attempts after expiration can trigger another lockout.
+- An attacker who knows an account identifier can trigger lockouts to temporarily block its owner.
+- Each lockout lasts no longer than the configured maximum duration.
+- Further failed attempts after expiration can trigger another lockout.
 
 ```mermaid
 sequenceDiagram
@@ -315,123 +379,63 @@ Authorization: Bearer <token>
 
 ### Security event logging
 
-- Security events use the `KanbanCore.Security` category, stable event IDs (1000–1008), and structured `SecurityAction`, `Outcome`, `UserId`, `ActorUserId`, and `ResourceId` fields. Console output is JSON with UTC timestamps; keep this category at `Information` or lower to retain successful changes.
-- Each rejected credential check is recorded at Warning, allowing repeated failures to be grouped by internal user ID. Unknown accounts have a null user ID; submitted usernames and email addresses are deliberately omitted. Newly persisted lockouts include their threshold and expiry. Attempts against an already locked account produce rejection events without extending or re-recording the lockout.
-- Refresh replay detection is recorded at Warning before descendant revocation, including both the initial lookup and concurrent rotation paths. `Detected` describes the attempt, not a guarantee that cleanup completed. Its resource ID is the internal token-row ID, never the token or its hash.
-- Password changes, administrator user deactivation/reactivation, administrator project reactivation/ownership transfer, and owner-initiated ownership transfer are recorded after their persistence operation succeeds. Ownership events identify the recipient, actor, and project. Already-active project reactivation and already-inactive user deactivation requests use `NoChange`; rejected administrative/password operations do not emit success events. Administrative read-only queries are not logged as changes.
-- The event contract accepts identifiers and bounded metadata only. Never add request/response bodies, passwords, access/refresh tokens, token hashes, security stamps, cookies, authorization headers, or exception payloads to security events.
-- These are operational logs, not a transactional or tamper-evident audit ledger: process termination or logging-provider failure can lose events, and separate repeated requests can emit repeated events. Configure durable collection, access controls, retention, and alerting in the deployment's logging system.
-- Logging-provider exceptions are contained so failed-login persistence, replay revocation, and completed account changes are not interrupted. Provider exceptions are not logged through a fallback because their payloads may contain sensitive data or trigger recursive failures; monitor logging availability through the deployment's collection system.
+#### Collection and investigation
+
+- Security events use the `KanbanCore.Security` category and stable IDs from 1000 to 1008.
+- Structured fields include `SecurityAction`, `Outcome`, `UserId`, `ActorUserId`, and `ResourceId`.
+- Console output is JSON with UTC timestamps.
+- Keep this category at `Information` or lower to retain successful changes.
+- Rejected credential checks are recorded at Warning.
+- Group repeated failures by internal user ID; unknown accounts have a null user ID.
+- Submitted usernames and email addresses are omitted.
+- Persisted lockouts include their failure threshold and expiry.
+- Attempts against locked accounts do not extend or re-record the lockout.
+- Replay detection is recorded at Warning before descendant revocation.
+- Password and administrative changes are recorded after successful persistence.
+- Ownership events identify the recipient, actor, and project.
+- Rejected operations do not emit success events.
+- Administrative read-only queries are not logged as changes.
+
+#### Limits and sensitive data
+
+- Events contain identifiers and bounded metadata only.
+- Never include request/response bodies, passwords, tokens, token hashes, or security stamps.
+- Never include cookies, authorization headers, or exception payloads.
+- These operational logs are not a transactional or tamper-evident audit ledger.
+- Process termination or logging-provider failure can lose events.
+- Separate repeated requests can emit repeated events.
+- Configure durable collection, access controls, retention, and alerting in the deployment's logging system.
+- Logging-provider failures do not interrupt authentication or account changes.
+- No fallback logs provider exceptions, which may contain sensitive data or cause recursive failures.
+- Monitor logging availability through the deployment's collection system.
 
 #### Security event codes
 
-The numeric code is the logging `EventId`, defined by `SecurityAction` in [`ISecurityEventWriter.cs`](../../src/backend/KanbanCore.Application/Common/Abstractions/ISecurityEventWriter.cs). It identifies the action; `Outcome` describes its result. These codes are independent of HTTP status codes. Filter by category `KanbanCore.Security` and event ID when investigating an action.
+| Event ID | Action | Level |
+| --- | --- | --- |
+| 1000 | Authentication failure | Warning |
+| 1001 | Account lockout | Warning |
+| 1002 | Refresh-token replay detection | Warning |
+| 1003 | Password change | Information |
+| 1004 | Administrator account deactivation | Information |
+| 1005 | Administrator account reactivation | Information |
+| 1006 | Administrator project reactivation | Information |
+| 1007 | Administrator ownership transfer | Information |
+| 1008 | Project owner ownership transfer | Information |
 
-##### 1000 - Authentication failure
-
-- **Action:** `AuthenticationFailed`
-- **Level:** Warning
-- **Meaning:** Login was rejected because the account is unknown, inactive, or locked, the password is incorrect, or the successful-login lockout reset could not be persisted.
-- **When to emit:** For each rejection, not only when a threshold is reached. Record a wrong-password event before attempting to persist the failed-attempt counter.
-- **Outcome:** `Rejected`.
-- **Context fields:** `UserId` identifies the account when known; otherwise null. Never record the submitted login identifier.
-- **Investigation use:** Group by `UserId` and time window to investigate repeated failures. Unknown-account failures cannot be grouped by submitted username or email because those values are omitted.
-
-##### 1001 - Account lockout
-
-- **Action:** `AccountLockedOut`
-- **Level:** Warning
-- **Meaning:** Failed attempts triggered a new account lockout.
-- **When to emit:** Only after the lockout is persisted. Attempts against an already locked account produce `1000`, without re-recording the lockout.
-- **Lost acknowledgement:** If the failed-attempt write has an uncertain result, perform a bounded read to confirm this attempt's concurrency stamp and lockout state before emitting the event. Never replay the write. If verification fails or the stamp no longer matches, do not claim a confirmed lockout. The stamp remains internal and is not logged.
-- **Outcome:** `Succeeded` means the lockout was persisted, not that login succeeded.
-- **Context fields:** `UserId` identifies the account; `FailedAttemptCount` is the configured lockout threshold; `LockoutEnd` is the lockout expiry.
-- **Investigation use:** Identify confirmed lockouts and correlate them with preceding authentication failures.
-
-##### 1002 - Refresh-token replay detection
-
-- **Action:** `RefreshTokenReplayDetected`
-- **Level:** Warning
-- **Meaning:** A previously rotated refresh token was presented again.
-- **When to emit:** Before attempting descendant revocation, including replay discovered after a concurrent rotation loses its claim. Do not use for an unknown, expired, or revoked token without replacement evidence.
-- **Outcome:** `Detected` means replay was observed; it does not confirm cleanup success.
-- **Context fields:** `UserId` identifies the token owner; `ResourceId` is the replayed token's internal database record ID. Never record the token or its hash.
-- **Investigation use:** Investigate reuse of a rotated token and correlate attempts by user and token-record ID.
-
-##### 1003 - Password change
-
-- **Action:** `PasswordChanged`
-- **Level:** Information
-- **Meaning:** The authenticated user's password-change workflow completed, including refresh-token revocation.
-- **When to emit:** After persistence. Do not emit for a rejected or failed password change.
-- **Outcome:** `Succeeded`.
-- **Context fields:** `UserId` and `ActorUserId` both identify the user changing their password.
-- **Investigation use:** Establish when the user changed their password without recording credential material.
-
-##### 1004 - Account deactivation
-
-- **Action:** `AccountDeactivated`
-- **Level:** Information
-- **Meaning:** An administrator's user-deactivation operation completed.
-- **When to emit:** After the deactivation service returns successfully.
-- **Outcome:** `Succeeded` when the deactivation transaction changed the account from active to inactive; `NoChange` when it found the account already inactive. The outcome comes from the persistence operation, not the handler's earlier status read.
-- **Commit recovery:** If commit acknowledgement is lost, verify the operation's persisted concurrency stamp before retrying. A confirmed commit retains its original outcome, so a successful deactivation is not reclassified as `NoChange`. The stamp stays internal and is never included in security events.
-- **Repeated requests:** An already-inactive request preserves the existing stamp so it cannot erase another deactivation's verification evidence. Its token and membership cleanup still runs; uncertain cleanup commits are retried using the same idempotent operations.
-- **Context fields:** `UserId` identifies the affected account; `ActorUserId` identifies the administrator.
-- **Investigation use:** Identify who requested account deactivation and whether the account was already inactive.
-
-##### 1005 - Account reactivation
-
-- **Action:** `AccountReactivated`
-- **Level:** Information
-- **Meaning:** An administrator reactivated an inactive user account.
-- **Commit recovery:** Verify the operation-specific concurrency stamp and active state after an uncertain commit. A confirmed commit retains its original outcome; an already-active request leaves that stamp unchanged. A rolled-back attempt reloads the account before retrying.
-- **When to emit:** After the reactivation service returns successfully. A target already active at the handler's initial check is rejected without an event.
-- **Outcome:** `Succeeded` when this operation persisted the transition; `NoChange` when another request activated the account before the service read it. Competing saves of the same inactive account are rejected by optimistic concurrency and do not emit success events.
-- **Context fields:** `UserId` identifies the affected account; `ActorUserId` identifies the administrator.
-- **Investigation use:** Identify who restored access to an account.
-
-##### 1006 - Administrator project reactivation
-
-- **Action:** `AdminProjectReactivated`
-- **Level:** Information
-- **Meaning:** An administrator's project-reactivation operation completed.
-- **When to emit:** After persistence, or when the project is already active. Do not use for owner-initiated reactivation.
-- **Outcome:** `Succeeded` when this transaction persisted the activation; `NoChange` when the project is already active, including when a competing request activated it before a retry.
-- **Commit recovery:** Match the active state and database-generated version saved by this transaction before confirming an uncertain commit. Another administrator's activation cannot confirm this request's success.
-- **Context fields:** `ActorUserId` identifies the administrator; `ResourceId` identifies the project.
-- **Investigation use:** Identify who requested project reactivation and whether the project was already active.
-
-##### 1007 - Administrator ownership transfer
-
-- **Action:** `AdminProjectOwnershipTransferred`
-- **Level:** Information
-- **Meaning:** Project ownership was transferred through the administrator workflow.
-- **When to emit:** After the transfer is persisted. Use this code for the administrator workflow even when the administrator can also act as a project owner.
-- **Outcome:** `Succeeded`.
-- **Context fields:** `UserId` identifies the new owner; `ActorUserId` identifies the acting administrator; `ResourceId` identifies the project.
-- **Investigation use:** Identify administrative ownership changes, their recipients, and the administrators responsible.
-
-##### 1008 - Project owner ownership transfer
-
-- **Action:** `ProjectOwnershipTransferred`
-- **Level:** Information
-- **Meaning:** A project owner transferred ownership through the owner workflow.
-- **When to emit:** After the transfer is persisted. Use `1007` for transfers through the administrator workflow.
-- **Outcome:** `Succeeded`.
-- **Context fields:** `UserId` identifies the new owner; `ActorUserId` identifies the acting owner; `ResourceId` identifies the project.
-- **Investigation use:** Trace ownership changes initiated by the project owner.
-
-#### Maintaining security events
-
-- In code, pass the named `SecurityAction` and `SecurityOutcome` values to `ISecurityEventWriter`; do not scatter numeric literals or construct ad hoc log messages. Keep success events outside retry callbacks so a retried persistence attempt does not emit duplicate success events.
-- Preserve existing numeric assignments because searches and alerts may depend on them. Add a new explicit code for a different action instead of reusing or renumbering an existing code, and update this reference and event-recording tests together.
-- Ownership-transfer commit recovery verifies both the target owner and the database-generated project version returned by this transaction's update. Another transaction setting the same owner cannot confirm this actor's transfer. A later project update invalidates that evidence, so recovery conservatively retries or reports a conflict rather than assuming success. This uses the project's `xmin` concurrency column.
+- Event IDs identify actions; `Outcome` identifies the result.
+- These IDs are independent of HTTP status codes.
+- `Detected` confirms replay detection, not successful cleanup.
+- `NoChange` identifies an operation that found the resource already in the requested state.
+- Filter by category, event ID, user, actor, resource, and time when investigating changes.
+- See the [security event reference](security-events.md) for emission rules and commit-recovery details.
 
 ### Refresh-Token Security
 
 - Refresh tokens are stored as hashes and rotated on every successful refresh.
-- Each token is bound to the Identity security stamp captured when credentials are verified. Password changes therefore invalidate tokens issued from the previous credential state, including tokens created during a concurrent login race.
+- Each token is bound to the Identity security stamp captured during credential verification.
+- Password changes invalidate tokens issued from the previous credential state.
+- This includes tokens created during a concurrent login race.
 - Replaying an already-rotated token revokes its reachable replacement chain while replay evidence remains within the configured validity window.
 - Cleanup retains recent expired ancestors needed for replay detection, but applies an absolute cutoff so long-lived sessions cannot retain an unbounded token history.
 - Password changes revoke active refresh tokens and complete in the same transactional workflow as the Identity password update.
@@ -515,11 +519,14 @@ Projects are owned by one user. The owner is automatically added as a project me
 
 Membership additions, rejoins, ownership transfers, and project reactivation enforce the project limit through per-user membership guards.
 
-- Guard rows are created through EF Core before serializable membership transactions begin, so concurrent first-time inserts cannot leave a transaction in PostgreSQL's aborted state.
-- Ownership transfer creates guards for the supplied owner, currently persisted owner, and transfer target. Each retry also verifies the owner loaded for that attempt before locking its guard.
+- Guard rows are created before serializable membership transactions begin.
+- Concurrent first-time guard inserts cannot leave that transaction in PostgreSQL's aborted state.
+- Ownership transfer guards the supplied owner, persisted owner, and transfer target.
+- Each retry verifies the owner loaded for that attempt before locking its guard.
 - Membership mutations recheck the target account's active state inside the transaction shared by `AppDbContext` and `KanbanDbContext`.
 - Retry attempts reload projects whose aggregates were detached by an earlier retry or ambiguous-commit verification.
-- If the database connection fails while confirming a membership transaction, the operation is treated as successful only after verifying that the requested membership was persisted and the target Identity account remains active.
+- A failed confirmation read does not establish that a membership transaction succeeded.
+- Success requires verification of the requested membership and the target account's active state.
 
 These checks prevent project-limit races, membership restoration after account deactivation, and bulk responses that report a membership which was not persisted.
 
@@ -591,7 +598,8 @@ The database backs important invariants with unique indexes:
 
 ## API Surface
 
-All routes except registration, login, refresh, and logout require a bearer token. Resource-level authorization is applied by application handlers rather than inferred from authentication alone.
+- All routes except registration, login, refresh, and logout require a bearer token.
+- Application handlers enforce resource-level authorization in addition to authentication.
 
 ### Authentication And Profile
 
@@ -683,13 +691,33 @@ Administrator routes require the application admin role.
 
 ## Responses, Pagination, And Errors
 
-- These `GET` endpoints accept pagination query parameters and return the shared `PagedResponse` contract: `/api/projects`, `/api/projects/{projectId}/members`, `/api/projects/{projectId}/members/available-users`, `/api/projects/{projectId}/transfer-owner/candidates`, `/api/projects/{projectId}/boards`, `/api/projects/{projectId}/boards/project-list`, `/admin/users`, `/admin/users/lookup`, `/admin/projects`, `/admin/projects/lookup`, and `/admin/projects/{projectId}/members`.
-- Column and status lists return `IReadOnlyList<...>` without pagination. The task list also returns `IReadOnlyList<...>` and is filtered by its required `columnId` query parameter.
-- Successful mutations generally return `204 No Content`; create and read operations return their response DTOs.
+- The following `GET` endpoints accept pagination parameters and return `PagedResponse`:
+
+| Area | Paginated endpoints |
+| --- | --- |
+| Projects | `/api/projects` |
+| Membership | `/api/projects/{projectId}/members`, `/api/projects/{projectId}/members/available-users` |
+| Ownership candidates | `/api/projects/{projectId}/transfer-owner/candidates` |
+| Boards | `/api/projects/{projectId}/boards`, `/api/projects/{projectId}/boards/project-list` |
+| Administration users | `/admin/users`, `/admin/users/lookup` |
+| Administration projects | `/admin/projects`, `/admin/projects/lookup`, `/admin/projects/{projectId}/members` |
+
+- Column, status, and task lists return `IReadOnlyList<...>` without pagination.
+- Task lists require the `columnId` query parameter.
+- Successful mutations generally return `204 No Content`.
+- Create and read operations return their response DTOs.
 - Model-binding failures return `400 application/problem+json` with field-keyed validation messages.
 - Domain and application errors return `{ "error": "message" }` with an appropriate status.
-- Common statuses are `400` for invalid input, `401` for invalid credentials or authentication, `403` for denied access, `404` for missing resources, and `409` for conflicts or stale versions.
 - Unexpected exceptions return a generic `500` message and do not expose server details.
+
+| Status | Meaning |
+| --- | --- |
+| `400` | Invalid input |
+| `401` | Invalid credentials or authentication |
+| `403` | Denied access |
+| `404` | Missing resource |
+| `409` | Business conflict or stale version |
+| `500` | Unexpected server error |
 
 ---
 
@@ -702,3 +730,18 @@ Administrator routes require the application admin role.
 - PostgreSQL integration tests cover migrations, constraints, concurrency, retryable transactions, ambiguous-commit verification, and cross-context membership workflows.
 
 Prefer behavior-level integration coverage for workflows that depend on PostgreSQL locking, execution strategies, or both DbContexts.
+
+## Troubleshooting
+
+| Symptom | Check or action |
+| --- | --- |
+| API fails with missing connection string or JWT settings | Configure the keys in the configuration reference. User secrets are loaded in Development. |
+| Startup rejects authentication email settings | Check link URLs and the selected provider's settings. Built-in delivery requires `Smtp` outside Development. See the [email guide](authentication-email.md). |
+| PostgreSQL connection fails | Start Docker and run `docker compose up -d`. Match the API connection string to the database credentials. |
+| Database tables or columns are missing | Apply migrations for both `AppDbContext` and `KanbanDbContext`. |
+| Integration tests cannot start their container | Start Docker Desktop and confirm `docker info` succeeds. |
+| Production rejects requests with an unknown host | Set `AllowedHosts` to the actual public hostnames and use an allowed host for probes. |
+| HTTPS redirect loops behind a proxy | Configure the trusted proxy address and have it overwrite `X-Forwarded-Proto`. |
+| Refresh requests fail behind a path prefix | Forward the auth routes and supply `X-Forwarded-Prefix` when stripping the public prefix. |
+
+- Do not copy passwords, tokens, cookies, or authorization headers into troubleshooting logs.

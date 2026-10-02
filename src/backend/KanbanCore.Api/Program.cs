@@ -80,6 +80,7 @@ public partial class Program
         });
 
         builder.Services.AddAuthorization();
+        builder.Services.AddAuthenticationEmail(builder.Configuration, builder.Environment.IsDevelopment());
         builder.Services.AddOptions<AuthRateLimitOptions>()
             .Bind(builder.Configuration.GetSection(AuthRateLimitOptions.SectionName))
             .Validate(HasValidAuthRateLimitOptions,
