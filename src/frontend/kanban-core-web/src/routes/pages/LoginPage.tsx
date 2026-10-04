@@ -21,7 +21,10 @@ export function LoginPage() {
   const [errorMessage, setErrorMessage] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
 
-  const from = (location.state as LoginLocationState | null)?.from?.pathname ?? '/profile'
+  const returnLocation = (location.state as LoginLocationState | null)?.from
+  const from = returnLocation
+    ? `${returnLocation.pathname}${returnLocation.search}${returnLocation.hash}`
+    : '/profile'
 
   if (status === 'authenticated') {
     return <Navigate to={from} replace />

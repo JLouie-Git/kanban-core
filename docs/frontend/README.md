@@ -4,6 +4,7 @@ The frontend is a React and TypeScript single-page application built with Vite.
 
 - Provides authenticated project collaboration and Kanban board management.
 - Supports personal profile management and administrator workflows.
+- Edit Profile changes username, display name, and phone number. The separate Change email action in the profile rail requires the current password; changed addresses start unverified and can be verified from Account Settings.
 - Uses the Kanban Core API.
 
 ## Tech Stack

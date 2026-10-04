@@ -17,9 +17,11 @@ using KanbanCore.Application.Features.Columns.GetList;
 using KanbanCore.Application.Features.Columns.Reorder;
 using KanbanCore.Application.Features.Columns.Update;
 using KanbanCore.Application.Features.Auth.Register;
+using KanbanCore.Application.Features.Auth.EmailVerification;
 using KanbanCore.Application.Features.Me.ChangePassword;
 using KanbanCore.Application.Features.Me.GetMyProfile;
 using KanbanCore.Application.Features.Me.Update;
+using KanbanCore.Application.Features.Me.ChangeEmail;
 using KanbanCore.Application.Features.ProjectMembers.AddMember;
 using KanbanCore.Application.Features.ProjectMembers.AddMembers;
 using KanbanCore.Application.Features.ProjectMembers.GetAvailableUsers;
@@ -113,10 +115,12 @@ namespace KanbanCore.Application
             services.AddScoped<GetMyProfileHandler>();
             services.AddScoped<UpdateMyProfileHandler>();
             services.AddScoped<ChangeMyPasswordHandler>();
+            services.AddScoped<ChangeMyEmailHandler>();
 
             // Auth
             services.AddScoped<RegisterHandler>();
             services.AddScoped<LoginHandler>();
+            services.AddScoped<ConfirmEmailHandler>();
 
             // Project Members
             services.AddScoped<GetAvailableUsersHandler>();
