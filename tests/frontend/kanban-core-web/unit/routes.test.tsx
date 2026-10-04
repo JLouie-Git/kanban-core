@@ -752,6 +752,39 @@ describe('KanbanCore routing', () => {
     expect(await screen.findByText('changed@example.test')).toBeInTheDocument()
   })
 
+  it('/profile ignores a delayed verification refresh after changing email', async () => {
+    let profileRequests = 0
+    let resolveVerificationRefresh!: (response: Response) => void
+    const delayedRefresh = new Promise<Response>(resolve => { resolveVerificationRefresh = resolve })
+    let email = 'user@example.com'
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async input => {
+      const url = String(input)
+      if (url.endsWith('/auth/refresh')) return jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00Z' })
+      if (url.endsWith('/me/change-email')) {
+        email = 'changed@example.test'
+        return new Response(null, { status: 204 })
+      }
+      profileRequests += 1
+      if (profileRequests === 2) return delayedRefresh
+      return profileResponse({ email, emailConfirmed: false, concurrencyStamp: email === 'user@example.com' ? 'stamp' : 'new-stamp' })
+    })
+    vi.stubGlobal('fetch', fetcher)
+    renderRoute('/profile?refreshVerification=1')
+    fireEvent.click(await screen.findByRole('button', { name: 'Change email' }))
+    await waitFor(() => expect(profileRequests).toBe(2))
+    const dialog = screen.getByRole('dialog', { name: 'Change email' })
+    fireEvent.change(within(dialog).getByLabelText('New email'), { target: { value: 'changed@example.test' } })
+    fireEvent.change(within(dialog).getByLabelText('Current password'), { target: { value: 'entered-password' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Update email' }))
+    expect(await screen.findByText('changed@example.test')).toBeInTheDocument()
+    await act(async () => {
+      resolveVerificationRefresh(profileResponse({ email: 'user@example.com', emailConfirmed: true, concurrencyStamp: 'stamp' }))
+    })
+    expect(screen.getByText('changed@example.test')).toBeInTheDocument()
+    expect(screen.getByText('Unverified')).toBeInTheDocument()
+    expect(screen.queryByText('user@example.com')).not.toBeInTheDocument()
+  })
+
   it('/register renders the Register page', () => {
     renderRoute('/register')
 
