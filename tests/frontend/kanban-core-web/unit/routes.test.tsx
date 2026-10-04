@@ -653,6 +653,39 @@ describe('KanbanCore routing', () => {
     expect(screen.queryByRole('button', { name: 'Resend verification' })).not.toBeInTheDocument()
   })
 
+  it('/profile can verify and resend for an email without a dotted domain', async () => {
+    let verificationRequests = 0
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async input => {
+      const url = String(input)
+      if (url.endsWith('/auth/refresh')) return jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00Z' })
+      if (url.endsWith('/me/email-verification')) {
+        verificationRequests += 1
+        return verificationRequests === 1
+          ? jsonResponse({ message: 'If your email needs verification, a verification email will be sent.' }, { status: 202 })
+          : jsonResponse({ error: 'Please try again later.' }, { status: 429 })
+      }
+      return profileResponse({ email: 'user@localhost', emailConfirmed: false })
+    })
+    vi.stubGlobal('fetch', fetcher)
+    renderRoute('/profile')
+    fireEvent.click(await screen.findByRole('button', { name: 'Verify email' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('A verification email has been sent.')
+    fireEvent.click(screen.getByRole('button', { name: 'Resend verification' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Please try again later.')
+    expect(verificationRequests).toBe(2)
+  })
+
+  it.each([null, '', '   '])('/profile hides verification when no email is stored: %s', async email => {
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockImplementation(async input =>
+      String(input).endsWith('/auth/refresh')
+        ? jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00Z' })
+        : profileResponse({ email, emailConfirmed: false }),
+    ))
+    renderRoute('/profile')
+    await screen.findByRole('button', { name: 'Change email' })
+    expect(screen.queryByRole('button', { name: 'Verify email' })).not.toBeInTheDocument()
+  })
+
   it('/login does not render the authenticated navigation placeholder', () => {
     renderRoute('/login')
 

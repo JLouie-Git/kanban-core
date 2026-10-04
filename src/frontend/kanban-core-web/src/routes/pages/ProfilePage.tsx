@@ -265,6 +265,8 @@ export function ProfilePage() {
   const isEditModalOpenRef = useRef(false)
   const hasSession = Boolean(session)
   const activeProfile = authProfile ?? profile
+  const canRequestEmailVerification = Boolean(activeProfile?.email?.trim()) &&
+    !activeProfile?.emailConfirmed && !isEditModalOpen
   const activeForm = form ?? (activeProfile ? toFormState(activeProfile) : null)
   const isLoading = !activeProfile && (isProfileRequestPending || isAuthProfileLoading)
   const isFormLocked = isSaving || Boolean(conflictMessage)
@@ -768,7 +770,7 @@ export function ProfilePage() {
                     <span role={!isEditModalOpen && verificationMessage ? 'status' : undefined}>
                       {verificationMessage || 'Confirm that this email address belongs to you.'}
                     </span>
-                    {!isEditModalOpen && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(activeProfile.email ?? '') ? (
+                    {canRequestEmailVerification ? (
                       <button className="profile-verification-link" type="button"
                         disabled={isVerificationSending} onClick={handleEmailVerification}>
                         {isVerificationSending ? 'Sending...' : verificationMessage ? 'Resend verification' : 'Verify email'}
@@ -776,7 +778,7 @@ export function ProfilePage() {
                     ) : null}
                   </dd>
                 ) : null}
-                {!isEditModalOpen && !activeProfile.emailConfirmed && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(activeProfile.email ?? '') ? (
+                {canRequestEmailVerification ? (
                   <dd>
                     {verificationError ? <p className="form-error" role="alert">{verificationError}</p> : null}
                   </dd>
