@@ -3,6 +3,7 @@
 Kanban Core is an ASP.NET Core Web API for project-based Kanban boards.
 
 - Supports authentication, project membership, and Kanban workflows.
+- Supports email verification and resend from the signed-in profile; unverified users can still sign in.
 - Manages boards, columns, statuses, tasks, ordering, and movement.
 - Uses PostgreSQL with optimistic concurrency.
 
@@ -368,6 +369,16 @@ sequenceDiagram
 - `GET /me`
 - `PUT /me`
 - `POST /me/change-password`
+- `POST /me/change-email`
+
+### Profile and email changes
+
+- `PUT /me` updates `userName`, `displayName`, and `phoneNumber` with `concurrencyStamp`. Email is excluded; requests containing the old `email` field are rejected with HTTP 400.
+- Use the Change email action in the profile action rail, or `POST /me/change-email` with `email`, `currentPassword`, and `concurrencyStamp`.
+- The current password must be correct before an email change is allowed. The address must be valid, different, and available.
+- A successful change sets `EmailConfirmed` to false. Normal login remains available; use the new email or the unchanged username.
+- Concurrent password/profile changes reject the email write with HTTP 409. Reload the profile before retrying.
+- Email changes share the per-user password-change rate limit (`RateLimiting:Auth:ChangePassword`).
 
 Login accepts an `Identifier`, which may be username or email depending on the service lookup.
 
@@ -610,8 +621,9 @@ The database backs important invariants with unique indexes:
 | `POST` | `/auth/refresh` | Rotate the refresh cookie and return a new access token. |
 | `POST` | `/auth/logout` | Revoke the presented refresh token and clear its cookie. |
 | `GET` | `/me` | Get the current user's profile. |
-| `PUT` | `/me` | Update the current user's profile. |
+| `PUT` | `/me` | Update username, display name, and phone number; email is excluded. |
 | `POST` | `/me/change-password` | Change password, revoke refresh sessions, and clear the current cookie. |
+| `POST` | `/me/change-email` | Change email after current-password confirmation; reset email verification. |
 
 ### Projects And Members
 

@@ -3,6 +3,7 @@ using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Features.Auth.Common;
 using KanbanCore.Application.Features.Auth.Login;
 using KanbanCore.Application.Features.Auth.Register;
+using KanbanCore.Application.Features.Auth.EmailVerification;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -13,6 +14,22 @@ namespace KanbanCore.Api.Controllers
     [Route("auth")]
     public class AuthController : ControllerBase
     {
+        [HttpPost("confirm-email")]
+        [Authorize]
+        [EnableRateLimiting(AuthRateLimitPolicies.EmailVerification)]
+        public async Task<ActionResult> ConfirmEmail(
+            [FromServices] ConfirmEmailHandler handler,
+            [FromBody] ConfirmEmailRequest request, CancellationToken ct)
+        {
+            const string invalidLinkMessage = "Invalid or expired verification link. Request another verification email.";
+
+            var emailConfirmed = await handler.HandleAsync(request, ct);
+            if (!emailConfirmed)
+                return BadRequest(new { error = invalidLinkMessage });
+
+            return NoContent();
+        }
+
         [HttpPost("register")]
         [AllowAnonymous]
         [EnableRateLimiting(AuthRateLimitPolicies.Register)]

@@ -64,8 +64,30 @@ Set these environment variables or equivalent deployment configuration:
 - Account workflows must handle delivery failure after saving account state.
 - Avoid logging tokens or blindly retrying uncertain sends.
 
+## Email verification
+
+- Edit Profile updates username, display name, and phone number. Email changes use the separate Change email action in the profile action rail.
+- Change email requires the current password and the profile concurrency stamp. Wrong passwords, duplicate addresses, and stale account versions cannot change the email.
+- A successful email change resets verification. Request verification for the new address from Account Settings.
+- Account Settings displays the email address and a Verified/Unverified badge. Below unverified addresses, a small muted hint reads "Confirm that this email address belongs to you." with an inline Verify email link for valid addresses.
+- After an accepted request, the hint reads "A verification email has been sent. Check your inbox." with an inline Resend verification link. Acceptance does not guarantee inbox delivery.
+- The profile displays a check icon for verified email or an exclamation icon for unverified email, with accessible labels and hover text; verified accounts have no send button. Returning to the profile window refreshes its status when no edit dialog is open.
+- Authenticated `POST /me/email-verification` takes no body and always uses the current account's stored email. Callers cannot select another recipient.
+- Eligible active, unverified accounts receive an Identity email-confirmation token through `IAuthenticationEmailSender`.
+- Confirmed accounts and delivery failures retain the same HTTP 202 response; logs contain no recipient or token. Anonymous requests are rejected with HTTP 401.
+- Set `Authentication:Email:VerificationUrl` to the full frontend `/verify-email` URL.
+- The link page asks the user to confirm, then submits `{ "userId": "...", "token": "..." }` to `POST /auth/confirm-email`.
+- Confirmation requires login to the account identified by the link. Signed-out users are redirected to login and then returned to the full verification URL; anonymous API calls receive HTTP 401. Links for another account receive the same HTTP 400 error as invalid tokens.
+- Valid tokens set Identity `EmailConfirmed`; HTTP 204 indicates success. Invalid, expired, unknown-user, and inactive-user attempts receive the same HTTP 400 error.
+- A repeated valid confirmation succeeds; an invalid token is rejected even for confirmed accounts.
+- Identity data-protection tokens expire after one day by default and are bound to the user, token purpose, and security stamp.
+- The email-confirmation provider also binds tokens to the normalized email address, so a link sent before an email change cannot verify the new address.
+- Resending does not invalidate earlier unexpired tokens. Password/security-stamp changes invalidate existing tokens.
+- `RateLimiting:Auth:EmailVerification` configures both limits (default five requests per fifteen minutes): requests are limited per signed-in user, confirmations per IP.
+- Registration and normal login remain available without email verification. Registration does not send an email automatically.
+- Preserve and share data-protection keys between API instances and restarts so issued links remain usable.
+- `/verify-email` handles confirmation links and sends users back to their profile to request another email.
+
 ## Current limitations
 
-- This service provides message composition and delivery only.
-- The application does not expose email-verification or password-recovery workflows.
-- The configured development link paths have no matching frontend pages.
+- Password-recovery workflows and a frontend recovery page are not available.

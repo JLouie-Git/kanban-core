@@ -7,6 +7,7 @@
         string? PhoneNumber,
         string? ConcurrencyStamp,
         DateTime CreatedAt,
-        DateTime UpdatedAt
+        DateTime UpdatedAt,
+        bool EmailConfirmed = false
     );
 }
