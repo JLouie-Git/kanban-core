@@ -5,7 +5,7 @@ import { PasswordRecoveryPage } from '@app/routes/pages/PasswordRecoveryPage'
 import { AppRoutes } from '@app/routes/AppRoutes'
 
 vi.mock('@app/auth/useAuth', () => ({
-  useAuth: () => ({ clearLocalSession: vi.fn() }),
+  useAuth: () => ({ clearLocalSession: vi.fn(), getSessionGeneration: () => 0 }),
 }))
 
 afterEach(() => vi.unstubAllGlobals())

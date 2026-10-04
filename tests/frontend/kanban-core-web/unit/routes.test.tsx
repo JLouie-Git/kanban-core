@@ -13350,6 +13350,36 @@ describe('KanbanCore routing', () => {
     expect(fetcher).not.toHaveBeenCalledWith('https://localhost:7195/api/auth/logout', expect.anything())
   })
 
+  it('/reset-password signs out the original session after navigation while reset is pending', async () => {
+    let completeReset!: (response: Response) => void
+    const pendingReset = new Promise<Response>(resolve => { completeReset = resolve })
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async input => {
+      const url = String(input)
+      if (url.endsWith('/auth/reset-password')) return pendingReset
+      if (url.endsWith('/auth/refresh'))
+        return jsonResponse({ token: 'original-token', expiresAt: '2099-01-01T00:00:00.000Z' })
+      return profileResponse()
+    })
+    vi.stubGlobal('fetch', fetcher)
+    vi.stubGlobal('BroadcastChannel', undefined)
+    renderRoute('/reset-password?userId=user&token=valid')
+    await waitFor(() => expect(loadAuthSession()?.token).toBe('original-token'))
+    for (const label of ['New password', 'Confirm password'])
+      fireEvent.change(screen.getByLabelText(label), { target: { value: 'Recovered123!' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Reset password' }))
+    await waitFor(() => expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/api/auth/reset-password', expect.anything(),
+    ))
+    fireEvent.click(screen.getByRole('link', { name: 'Return to sign in' }))
+    await screen.findByRole('button', { name: /^change password$/i })
+
+    await act(async () => { completeReset(new Response(null, { status: 204 })); await pendingReset })
+
+    expect(loadAuthSession()).toBeNull()
+    expect(window.localStorage.getItem('kanban-core-password-change-sign-out')).not.toBeNull()
+    expect(await screen.findByRole('heading', { name: /sign in to kanbancore/i })).toBeInTheDocument()
+  })
+
   it('/reset-password ignores stale success after navigation and a new login', async () => {
     let completeReset!: (response: Response) => void
     const pendingReset = new Promise<Response>(resolve => { completeReset = resolve })

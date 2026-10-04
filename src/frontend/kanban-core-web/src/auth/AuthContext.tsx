@@ -94,6 +94,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
   const sessionRef = useRef<AuthSession | null>(session)
   const authGeneration = useRef(sessionGeneration)
   const pendingLogout = useRef<Promise<void> | null>(null)
+  const getSessionGeneration = useCallback(() => authGeneration.current, [])
 
   const advanceAuthGeneration = useCallback(() => {
     const nextGeneration = authGeneration.current + 1
@@ -440,6 +441,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
       status,
       session,
       sessionGeneration,
+      getSessionGeneration,
       user: session?.user ?? null,
       isAdmin: sessionHasRole(session, 'Admin'),
       profile,
@@ -459,6 +461,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
       register,
       session,
       sessionGeneration,
+      getSessionGeneration,
       setProfile,
       status,
     ],

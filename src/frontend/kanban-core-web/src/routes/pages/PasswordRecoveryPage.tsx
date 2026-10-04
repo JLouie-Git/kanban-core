@@ -5,7 +5,7 @@ import { broadcastPasswordChangeSignOut } from '../../auth/authSessionEvents'
 import { useAuth } from '../../auth/useAuth'
 
 export function PasswordRecoveryPage({ reset = false }: { reset?: boolean }) {
-  const { clearLocalSession } = useAuth()
+  const { clearLocalSession, getSessionGeneration } = useAuth()
   const [parameters, setParameters] = useSearchParams()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -48,12 +48,15 @@ export function PasswordRecoveryPage({ reset = false }: { reset?: boolean }) {
     }
     setBusy(true)
     const submittedLink = currentLink.current
+    const submittedSessionGeneration = getSessionGeneration()
     try {
       if (reset && userId && token) {
         await resetPassword({ userId, token, newPassword: password })
+        if (getSessionGeneration() === submittedSessionGeneration) {
+          broadcastPasswordChangeSignOut()
+          clearLocalSession()
+        }
         if (currentLink.current !== submittedLink) return
-        broadcastPasswordChangeSignOut()
-        clearLocalSession()
         setPassword('')
         setConfirmation('')
         setResetCompleted(true)
