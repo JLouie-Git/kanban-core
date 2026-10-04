@@ -785,6 +785,41 @@ describe('KanbanCore routing', () => {
     expect(screen.queryByText('user@example.com')).not.toBeInTheDocument()
   })
 
+  it.each(['focus', 'verification'])('/profile preserves unsaved edits during a delayed %s refresh', async refreshSource => {
+    let profileRequests = 0
+    let resolveRefresh!: (response: Response) => void
+    const delayedRefresh = new Promise<Response>(resolve => { resolveRefresh = resolve })
+    let submittedProfile: unknown
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async (input, options) => {
+      const url = String(input)
+      if (url.endsWith('/auth/refresh')) return jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00Z' })
+      if (options?.method === 'PUT') {
+        submittedProfile = JSON.parse(options.body as string)
+        return new Response(null, { status: 204 })
+      }
+      profileRequests += 1
+      if (profileRequests === 2) return delayedRefresh
+      return profileResponse({ emailConfirmed: false })
+    })
+    vi.stubGlobal('fetch', fetcher)
+    renderRoute(refreshSource === 'verification' ? '/profile?refreshVerification=1' : '/profile')
+    await screen.findByRole('button', { name: 'Edit Profile' })
+    if (refreshSource === 'focus') fireEvent(window, new Event('focus'))
+    await waitFor(() => expect(profileRequests).toBe(2))
+    const dialog = await openEditProfileModal()
+    fireEvent.change(within(dialog).getByLabelText(/display name/i), { target: { value: 'Unsaved display name' } })
+    await act(async () => {
+      resolveRefresh(profileResponse({ displayName: 'Server display name', emailConfirmed: true, concurrencyStamp: 'new-stamp' }))
+    })
+    expect(within(dialog).getByLabelText(/display name/i)).toHaveValue('Unsaved display name')
+    expect(screen.getByRole('img', { name: 'Email verified' })).toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole('button', { name: /save/i }))
+    await waitFor(() => expect(submittedProfile).toEqual({
+      userName: 'kanban-user', displayName: 'Unsaved display name', phoneNumber: '+15551234567', concurrencyStamp: 'stamp',
+    }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  })
+
   it('/register renders the Register page', () => {
     renderRoute('/register')
 

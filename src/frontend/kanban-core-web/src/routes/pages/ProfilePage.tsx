@@ -262,6 +262,7 @@ export function ProfilePage() {
   const [verificationError, setVerificationError] = useState('')
   const [isPasswordSaving, setIsPasswordSaving] = useState(false)
   const profileRequestVersion = useRef(0)
+  const isEditModalOpenRef = useRef(false)
   const hasSession = Boolean(session)
   const activeProfile = authProfile ?? profile
   const activeForm = form ?? (activeProfile ? toFormState(activeProfile) : null)
@@ -271,6 +272,10 @@ export function ProfilePage() {
   const updatedAtLabel = activeProfile?.updatedAt
     ? new Date(activeProfile.updatedAt).toLocaleString()
     : 'Unknown'
+
+  useEffect(() => {
+    isEditModalOpenRef.current = isEditModalOpen
+  }, [isEditModalOpen])
 
   const loadProfile = useCallback(async () => {
     const requestSessionGeneration = sessionGeneration
@@ -301,7 +306,7 @@ export function ProfilePage() {
       }
 
       setProfile(currentProfile)
-      setForm(toFormState(currentProfile))
+      if (!isEditModalOpenRef.current) setForm(toFormState(currentProfile))
       return currentProfile
     } catch (error) {
       if (profileRequestVersion.current === requestVersion) {
@@ -353,7 +358,7 @@ export function ProfilePage() {
       if (!isCurrent || profileRequestVersion.current !== requestVersion) return
       if (!setAuthProfile(currentProfile, sessionGeneration)) return
       setProfile(currentProfile)
-      setForm(toFormState(currentProfile))
+      if (!isEditModalOpenRef.current) setForm(toFormState(currentProfile))
       const nextParams = new URLSearchParams(searchParams)
       nextParams.delete('refreshVerification')
       setSearchParams(nextParams, { replace: true })
@@ -400,7 +405,7 @@ export function ProfilePage() {
         }
 
         setProfile(currentProfile)
-        setForm(toFormState(currentProfile))
+        if (!isEditModalOpenRef.current) setForm(toFormState(currentProfile))
       })
       .catch((error) => {
         if (!isCurrent || profileRequestVersion.current !== requestVersion) {
