@@ -3,11 +3,6 @@ namespace KanbanCore.Api.Options;
 public sealed class AuthRateLimitOptions
 {
     public const string SectionName = "RateLimiting:Auth";
-    public AuthEndpointRateLimitOptions EmailVerification { get; init; } = new()
-    {
-        PermitLimit = 5,
-        WindowSeconds = 900
-    };
 
     public AuthEndpointRateLimitOptions Login { get; init; } = new()
     {

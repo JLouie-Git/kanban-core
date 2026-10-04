@@ -620,37 +620,6 @@ describe('KanbanCore routing', () => {
     expect(
       screen.getByRole('heading', { name: /sign in to kanbancore/i }),
     ).toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: /verify your email/i })).not.toBeInTheDocument()
-  })
-
-  it('/profile sends verification for its stored email and refreshes verified status on return', async () => {
-    let confirmed = false
-    const fetcher = vi.fn<typeof fetch>().mockImplementation(async (input) => {
-      const url = String(input)
-      if (url.endsWith('/auth/refresh')) return jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00Z' })
-      if (url.endsWith('/me/email-verification')) return jsonResponse({ message: 'If your email needs verification, a verification email will be sent.' }, { status: 202 })
-      return profileResponse({ emailConfirmed: confirmed })
-    })
-    vi.stubGlobal('fetch', fetcher)
-    renderRoute('/profile')
-    expect(await screen.findByRole('button', { name: 'Verify email' })).toBeInTheDocument()
-    expect(screen.getByText('Confirm that this email address belongs to you.')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Verify email' }))
-    expect(await screen.findByRole('status')).toHaveTextContent('A verification email has been sent. Check your inbox.')
-    expect(screen.getByRole('button', { name: 'Resend verification' })).toBeInTheDocument()
-    const verificationCall = fetcher.mock.calls.find(([input]) => String(input).endsWith('/me/email-verification'))
-    expect(verificationCall?.[1]?.method).toBe('POST')
-    expect(verificationCall?.[1]?.body).toBeUndefined()
-    const editDialog = await openEditProfileModal()
-    expect(within(editDialog).queryByLabelText('Email')).not.toBeInTheDocument()
-    expect(within(editDialog).queryByRole('button', { name: /verify email|resend verification/i })).not.toBeInTheDocument()
-    expect(within(editDialog).queryByText('A verification email has been sent. Check your inbox.')).not.toBeInTheDocument()
-    fireEvent.click(within(editDialog).getByRole('button', { name: /cancel/i }))
-    confirmed = true
-    fireEvent(window, new Event('focus'))
-    expect(await screen.findByRole('img', { name: 'Email verified' })).toBeInTheDocument()
-    expect(screen.queryByText('Confirm that this email address belongs to you.')).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Resend verification' })).not.toBeInTheDocument()
   })
 
   it('/login does not render the authenticated navigation placeholder', () => {
@@ -659,130 +628,6 @@ describe('KanbanCore routing', () => {
     expect(
       screen.queryByRole('navigation', { name: /primary navigation/i }),
     ).not.toBeInTheDocument()
-  })
-
-  it('requires login for verification and preserves its link parameters after login', async () => {
-    const fetcher = vi.fn<typeof fetch>().mockImplementation(async (input) => {
-      const url = String(input)
-      if (url.endsWith('/auth/refresh')) return jsonResponse({ error: 'Unauthorized' }, { status: 401 })
-      if (url.endsWith('/auth/login')) return jsonResponse({ token: 'signed-in-token', expiresAt: '2099-01-01T00:00:00Z' })
-      if (url.endsWith('/auth/confirm-email')) return new Response(null, { status: 204 })
-      return profileResponse()
-    })
-    vi.stubGlobal('fetch', fetcher)
-    renderRoute('/verify-email?userId=user&token=a%2Bb%2Fc%3D')
-    expect(await screen.findByRole('heading', { name: /sign in to kanbancore/i })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Confirm email' })).not.toBeInTheDocument()
-    fireEvent.change(screen.getByLabelText('Email or username'), { target: { value: 'user@example.com' } })
-    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'Password123!' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Confirm email' }))
-    expect(await screen.findByRole('status')).toHaveTextContent('Your email address is verified')
-    const confirmation = fetcher.mock.calls.find(([input]) => String(input).endsWith('/auth/confirm-email'))
-    expect(JSON.parse(confirmation?.[1]?.body as string)).toEqual({ userId: 'user', token: 'a+b/c=' })
-    expect(new Headers(confirmation?.[1]?.headers).get('authorization')).toBe('Bearer signed-in-token')
-  })
-
-  it.each([true, false])('/profile changes email only after correct password confirmation: %s', async (correctPassword) => {
-    let email = 'user@example.com'
-    const fetcher = vi.fn<typeof fetch>().mockImplementation(async (input, options) => {
-      const url = String(input)
-      if (url.endsWith('/auth/refresh')) return jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00Z' })
-      if (url.endsWith('/me/change-email')) {
-        expect(JSON.parse(options?.body as string)).toEqual({ email: 'changed@example.test', currentPassword: 'entered-password', concurrencyStamp: 'stamp' })
-        if (!correctPassword) return jsonResponse({ error: 'Current password is incorrect.' }, { status: 400 })
-        email = 'changed@example.test'
-        return new Response(null, { status: 204 })
-      }
-      return profileResponse({ email, emailConfirmed: email === 'user@example.com' })
-    })
-    vi.stubGlobal('fetch', fetcher)
-    renderRoute('/profile')
-    fireEvent.click(await screen.findByRole('button', { name: 'Change email' }))
-    const dialog = screen.getByRole('dialog', { name: 'Change email' })
-    fireEvent.change(within(dialog).getByLabelText('New email'), { target: { value: 'changed@example.test' } })
-    fireEvent.change(within(dialog).getByLabelText('Current password'), { target: { value: 'entered-password' } })
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Update email' }))
-    if (correctPassword) {
-      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Change email' })).not.toBeInTheDocument())
-      expect(await screen.findByText('changed@example.test')).toBeInTheDocument()
-      expect(screen.getByText('Unverified')).toBeInTheDocument()
-    } else {
-      expect(await within(dialog).findByRole('alert')).toHaveTextContent('Current password is incorrect.')
-      expect(screen.getByText('user@example.com')).toBeInTheDocument()
-      expect(within(dialog).getByLabelText('Current password')).toHaveValue('')
-    }
-  })
-
-  it('/profile retries an email change with the refreshed stamp after a conflict', async () => {
-    let stamp = 'stamp'
-    let email = 'user@example.com'
-    const attempts: unknown[] = []
-    const fetcher = vi.fn<typeof fetch>().mockImplementation(async (input, options) => {
-      const url = String(input)
-      if (url.endsWith('/auth/refresh')) return jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00Z' })
-      if (url.endsWith('/me/change-email')) {
-        attempts.push(JSON.parse(options?.body as string))
-        if (attempts.length === 1) {
-          stamp = 'refreshed-stamp'
-          return jsonResponse({ error: 'User was modified by another request.' }, { status: 409 })
-        }
-        email = 'changed@example.test'
-        return new Response(null, { status: 204 })
-      }
-      return profileResponse({ email, concurrencyStamp: stamp })
-    })
-    vi.stubGlobal('fetch', fetcher)
-    renderRoute('/profile')
-    fireEvent.click(await screen.findByRole('button', { name: 'Change email' }))
-    const dialog = screen.getByRole('dialog', { name: 'Change email' })
-    fireEvent.change(within(dialog).getByLabelText('New email'), { target: { value: 'changed@example.test' } })
-    fireEvent.change(within(dialog).getByLabelText('Current password'), { target: { value: 'first-password' } })
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Update email' }))
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('User was modified by another request.')
-    expect(within(dialog).getByLabelText('New email')).toHaveValue('changed@example.test')
-    expect(within(dialog).getByLabelText('Current password')).toHaveValue('')
-    fireEvent.change(within(dialog).getByLabelText('Current password'), { target: { value: 'retry-password' } })
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Update email' }))
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Change email' })).not.toBeInTheDocument())
-    expect(attempts).toEqual([
-      { email: 'changed@example.test', currentPassword: 'first-password', concurrencyStamp: 'stamp' },
-      { email: 'changed@example.test', currentPassword: 'retry-password', concurrencyStamp: 'refreshed-stamp' },
-    ])
-    expect(await screen.findByText('changed@example.test')).toBeInTheDocument()
-  })
-
-  it('/profile ignores a delayed verification refresh after changing email', async () => {
-    let profileRequests = 0
-    let resolveVerificationRefresh!: (response: Response) => void
-    const delayedRefresh = new Promise<Response>(resolve => { resolveVerificationRefresh = resolve })
-    let email = 'user@example.com'
-    const fetcher = vi.fn<typeof fetch>().mockImplementation(async input => {
-      const url = String(input)
-      if (url.endsWith('/auth/refresh')) return jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00Z' })
-      if (url.endsWith('/me/change-email')) {
-        email = 'changed@example.test'
-        return new Response(null, { status: 204 })
-      }
-      profileRequests += 1
-      if (profileRequests === 2) return delayedRefresh
-      return profileResponse({ email, emailConfirmed: false, concurrencyStamp: email === 'user@example.com' ? 'stamp' : 'new-stamp' })
-    })
-    vi.stubGlobal('fetch', fetcher)
-    renderRoute('/profile?refreshVerification=1')
-    fireEvent.click(await screen.findByRole('button', { name: 'Change email' }))
-    await waitFor(() => expect(profileRequests).toBe(2))
-    const dialog = screen.getByRole('dialog', { name: 'Change email' })
-    fireEvent.change(within(dialog).getByLabelText('New email'), { target: { value: 'changed@example.test' } })
-    fireEvent.change(within(dialog).getByLabelText('Current password'), { target: { value: 'entered-password' } })
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Update email' }))
-    expect(await screen.findByText('changed@example.test')).toBeInTheDocument()
-    await act(async () => {
-      resolveVerificationRefresh(profileResponse({ email: 'user@example.com', emailConfirmed: true, concurrencyStamp: 'stamp' }))
-    })
-    expect(screen.getByText('changed@example.test')).toBeInTheDocument()
-    expect(screen.getByText('Unverified')).toBeInTheDocument()
-    expect(screen.queryByText('user@example.com')).not.toBeInTheDocument()
   })
 
   it('/register renders the Register page', () => {
@@ -12475,7 +12320,7 @@ describe('KanbanCore routing', () => {
     const editDialog = await openEditProfileModal()
 
     expect(within(editDialog).getByLabelText(/display name/i)).toHaveValue('Kanban User')
-    expect(within(editDialog).queryByLabelText(/email/i)).not.toBeInTheDocument()
+    expect(within(editDialog).getByLabelText(/email/i)).toHaveValue('user@example.com')
     expect(within(editDialog).getByLabelText(/username/i)).toHaveValue('kanban-user')
     expect(within(editDialog).getByLabelText(/phone number/i)).toHaveValue('+15551234567')
     expect(within(editDialog).getByRole('button', { name: /^cancel$/i }))
@@ -12599,6 +12444,9 @@ describe('KanbanCore routing', () => {
 
     const editDialog = await openEditProfileModal()
 
+    fireEvent.change(within(editDialog).getByLabelText(/email/i), {
+      target: { value: 'updated@example.com' },
+    })
     fireEvent.change(within(editDialog).getByLabelText(/username/i), {
       target: { value: 'updated-user' },
     })
@@ -12617,6 +12465,7 @@ describe('KanbanCore routing', () => {
       'https://localhost:7195/me',
       expect.objectContaining({
         body: JSON.stringify({
+          email: 'updated@example.com',
           userName: 'updated-user',
           displayName: 'Updated User',
           phoneNumber: '+15559876543',

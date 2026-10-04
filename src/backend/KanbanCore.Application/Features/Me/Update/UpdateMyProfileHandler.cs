@@ -19,11 +19,18 @@ namespace KanbanCore.Application.Features.Me.Update
         {
             var userId = _currentUser.UserId;
             var cleanedRequest = new UpdateMyProfileRequest(
+                Email: request.Email.Trim(),
                 UserName: request.UserName.Trim(),
                 DisplayName: request.DisplayName.Trim(),
                 PhoneNumber: request.PhoneNumber.Trim(),
                 ConcurrencyStamp: request.ConcurrencyStamp
             );
+
+            if (string.IsNullOrWhiteSpace(cleanedRequest.Email))
+                throw new ArgumentException("Email is required.", nameof(cleanedRequest.Email));
+
+            if (!ValidationHelper.IsValidEmail(cleanedRequest.Email))
+                throw new ArgumentException("Invalid email format.");
 
             if (string.IsNullOrWhiteSpace(cleanedRequest.UserName))
                 throw new ArgumentException("Username is required.", nameof(cleanedRequest.UserName));

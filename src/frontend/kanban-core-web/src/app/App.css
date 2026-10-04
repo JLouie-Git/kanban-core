@@ -1193,54 +1193,6 @@ h1 {
   font-weight: 700;
 }
 
-.profile-email-value {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-}
-
-.profile-email-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  padding: 0.2rem 0.5rem;
-  border: 1px solid currentColor;
-  border-radius: 999px;
-  font-size: 0.75rem;
-  font-weight: 500;
-  white-space: nowrap;
-}
-
-.profile-email-badge.is-verified {
-  color: var(--success);
-  background: var(--success-soft);
-}
-
-.profile-email-badge.is-unverified {
-  color: var(--warning);
-  background: var(--warning-soft);
-}
-
-.profile-email-status {
-  width: 1.125rem;
-  height: 1.125rem;
-  flex-shrink: 0;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.profile-email-status.is-verified {
-  color: var(--success);
-}
-
-.profile-email-status.is-unverified {
-  color: var(--warning);
-}
-
 .profile-details dd {
   margin: 8px 0 0;
   color: var(--heading);
@@ -1252,47 +1204,6 @@ h1 {
 
 .profile-form {
   max-width: none;
-}
-
-.profile-details .profile-email-notice {
-  color: var(--text-muted);
-  font-size: 0.8125rem;
-  font-weight: 400;
-  font-style: normal;
-}
-
-.profile-panel .profile-verification-link {
-  flex-shrink: 0;
-  white-space: nowrap;
-  width: fit-content;
-  min-height: auto;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  color: var(--accent-strong);
-  font-size: 0.8125rem;
-  font-style: italic;
-  font-weight: 400;
-  text-decoration: underline;
-  text-underline-offset: 0.15em;
-  box-shadow: none;
-}
-
-.profile-panel .profile-verification-link:hover:not(:disabled) {
-  background: transparent;
-  color: var(--heading);
-}
-
-.profile-email-notice .profile-verification-link {
-  margin-left: 0.35rem;
-  font-size: inherit;
-  font-style: normal;
-}
-
-.profile-email-notice .profile-verification-link:disabled {
-  cursor: wait;
-  opacity: 0.72;
 }
 
 .profile-metadata {

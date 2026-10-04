@@ -16,7 +16,6 @@ import { ProjectMembersPage } from './pages/ProjectMembersPage'
 import { ProjectsPage } from './pages/ProjectsPage'
 import { ProfilePage } from './pages/ProfilePage'
 import { RegisterPage } from './pages/RegisterPage'
-import { VerifyEmailPage } from './pages/VerifyEmailPage'
 
 export function AppRoutes() {
   return (
@@ -29,7 +28,6 @@ export function AppRoutes() {
       <Route element={<AuthenticatedLayout />}>
         <Route index element={<Navigate to="/profile" replace />} />
         <Route path="/profile" element={<ProfilePage />} />
-        <Route path="/verify-email" element={<VerifyEmailPage />} />
         <Route path="/projects" element={<ProjectsPage />} />
         <Route path="/projects/:projectId/edit" element={<ProjectEditPage />} />
         <Route path="/projects/:projectId/members" element={<ProjectMembersPage />} />

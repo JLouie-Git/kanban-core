@@ -20,7 +20,6 @@ export type AuthResponse = {
 }
 
 export type ProfileResponse = AuthUser & {
-  emailConfirmed: boolean
   phoneNumber: string | null
   concurrencyStamp: string | null
   createdAt: string
@@ -28,6 +27,7 @@ export type ProfileResponse = AuthUser & {
 }
 
 export type UpdateProfileRequest = {
+  email: string
   userName: string
   displayName: string
   phoneNumber: string
@@ -148,22 +148,8 @@ export async function getMyProfile() {
   return authApiClient.get<ProfileResponse>('/me')
 }
 
-export async function requestMyEmailVerification() {
-  return authApiClient.post<{ message: string }>('/me/email-verification')
-}
-
 export async function updateMyProfile(profile: UpdateProfileRequest) {
   return authApiClient.put<void>('/me', profile)
-}
-
-export type ChangeEmailRequest = {
-  email: string
-  currentPassword: string
-  concurrencyStamp: string
-}
-
-export async function changeMyEmail(request: ChangeEmailRequest) {
-  return authApiClient.post<void>('/me/change-email', request)
 }
 
 export async function changeMyPassword(request: ChangePasswordRequest) {

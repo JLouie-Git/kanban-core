@@ -3,7 +3,6 @@ using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.Me.ChangePassword;
 using KanbanCore.Application.Features.Me.GetMyProfile;
 using KanbanCore.Application.Features.Me.Update;
-using KanbanCore.Application.Features.Me.ChangeEmail;
 using KanbanCore.Infrastructure.Identity;
 using KanbanCore.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Identity;
@@ -39,8 +38,7 @@ namespace KanbanCore.Infrastructure.Services
                 result.PhoneNumber,
                 result.ConcurrencyStamp,
                 result.CreatedAt,
-                result.UpdatedAt,
-                result.EmailConfirmed
+                result.UpdatedAt
             );
         }
 
@@ -59,6 +57,14 @@ namespace KanbanCore.Infrastructure.Services
 
             if (displayNameChanged) {
                 userProfile.SetDisplayName(request.DisplayName);
+                profileChanged = true;
+            }
+
+            var normalizedEmailNew = _userManager.NormalizeEmail(request.Email);
+            if (!string.Equals(userProfile.NormalizedEmail, normalizedEmailNew, StringComparison.Ordinal)) {
+                userProfile.Email = request.Email;
+                userProfile.NormalizedEmail = normalizedEmailNew;
+                userProfile.EmailConfirmed = false;
                 profileChanged = true;
             }
 
@@ -99,40 +105,6 @@ namespace KanbanCore.Infrastructure.Services
                     "EmailIndex" => new ConflictException("Email is already taken."),
                     _ => new ConflictException("A unique value is already in use.")
                 };
-            }
-        }
-
-        public async Task ChangeMyEmailAsync(ChangeMyEmailRequest request,
-            string userId, CancellationToken ct)
-        {
-            ct.ThrowIfCancellationRequested();
-            var user = await _userManager.FindByIdAsync(userId)
-                ?? throw new NotFoundException("User not found.");
-            if (!user.IsActive)
-                throw new UnauthorizedAccessException("Your account is deactivated and cannot perform this action.");
-            if (!await _userManager.CheckPasswordAsync(user, request.CurrentPassword))
-                throw new ArgumentException("Current password is incorrect.");
-
-            var normalizedEmail = _userManager.NormalizeEmail(request.Email);
-            if (string.Equals(user.NormalizedEmail, normalizedEmail, StringComparison.Ordinal))
-                throw new InvalidInputException("No email changes detected.");
-            var existing = await _userManager.FindByEmailAsync(request.Email);
-            if (existing is not null && existing.Id != user.Id)
-                throw new ConflictException("Email is already taken.");
-
-            _dbContext.Entry(user).Property(x => x.ConcurrencyStamp).OriginalValue = request.ConcurrencyStamp;
-            user.Email = request.Email;
-            user.NormalizedEmail = normalizedEmail;
-            user.EmailConfirmed = false;
-            user.MarkUpdated();
-            user.ConcurrencyStamp = await _userManager.GenerateConcurrencyStampAsync(user);
-            try {
-                await _dbContext.SaveChangesAsync(ct);
-            } catch (DbUpdateConcurrencyException) {
-                throw new ConcurrencyException("User was modified by another request. Refresh your profile and try again.");
-            } catch (DbUpdateException ex) when (ex.InnerException is PostgresException pg &&
-                pg.SqlState == PostgresErrorCodes.UniqueViolation) {
-                throw new ConflictException("Email is already taken.");
             }
         }
 

@@ -1,9 +1,7 @@
 ﻿using KanbanCore.Application.Features.Me.ChangePassword;
 using KanbanCore.Api.Auth;
-using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Features.Me.GetMyProfile;
 using KanbanCore.Application.Features.Me.Update;
-using KanbanCore.Application.Features.Me.ChangeEmail;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -15,27 +13,6 @@ namespace KanbanCore.Api.Controllers
     [Authorize]
     public class MeController : ControllerBase
     {
-        [HttpPost("change-email")]
-        [EnableRateLimiting(AuthRateLimitPolicies.ChangePassword)]
-        public async Task<ActionResult> ChangeEmail(
-            [FromServices] ChangeMyEmailHandler handler,
-            [FromBody] ChangeMyEmailRequest request,
-            CancellationToken ct)
-        {
-            await handler.HandleAsync(request, ct);
-            return NoContent();
-        }
-
-        [HttpPost("email-verification")]
-        [EnableRateLimiting(AuthRateLimitPolicies.EmailVerificationRequest)]
-        public async Task<ActionResult> RequestEmailVerification(
-            [FromServices] IEmailVerificationService service,
-            [FromServices] ICurrentUser currentUser, CancellationToken ct)
-        {
-            await service.RequestAsync(currentUser.UserId, ct);
-            return Accepted(new { message = "If your email needs verification, a verification email will be sent." });
-        }
-
         [HttpGet]
         public async Task<ActionResult<GetMyProfileResponse>> Get(
             [FromServices] GetMyProfileHandler handler,
