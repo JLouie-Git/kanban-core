@@ -148,6 +148,7 @@ npm run build
 All tabs share the origin-wide refresh cookie, although each tab keeps its own in-memory access token.
 
 - Password changes broadcast a local sign-out through `BroadcastChannel`, with a `localStorage` event fallback.
+- Successful password resets also clear the current browser session and broadcast sign-out to other tabs. The confirmation page remains visible; Return to sign in opens the login form.
 - Logout cleanup finishes before a queued login or registration can replace the cookie.
 - If refresh returns a JWT for a different subject, the previous profile is cleared.
 - `/api/me` loads the new account before its profile is associated with the session.

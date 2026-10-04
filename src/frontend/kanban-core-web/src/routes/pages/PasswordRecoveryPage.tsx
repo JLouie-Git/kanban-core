@@ -1,8 +1,11 @@
 import { useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { forgotPassword, resetPassword } from '../../auth/authApi'
+import { broadcastPasswordChangeSignOut } from '../../auth/authSessionEvents'
+import { useAuth } from '../../auth/useAuth'
 
 export function PasswordRecoveryPage({ reset = false }: { reset?: boolean }) {
+  const { clearLocalSession } = useAuth()
   const [parameters, setParameters] = useSearchParams()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -48,6 +51,8 @@ export function PasswordRecoveryPage({ reset = false }: { reset?: boolean }) {
     try {
       if (reset && userId && token) {
         await resetPassword({ userId, token, newPassword: password })
+        broadcastPasswordChangeSignOut()
+        clearLocalSession()
         if (currentLink.current !== submittedLink) return
         setPassword('')
         setConfirmation('')

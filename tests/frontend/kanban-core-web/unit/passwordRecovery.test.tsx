@@ -4,6 +4,10 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { PasswordRecoveryPage } from '@app/routes/pages/PasswordRecoveryPage'
 import { AppRoutes } from '@app/routes/AppRoutes'
 
+vi.mock('@app/auth/useAuth', () => ({
+  useAuth: () => ({ clearLocalSession: vi.fn() }),
+}))
+
 afterEach(() => vi.unstubAllGlobals())
 
 it('shows a fresh reset form after navigating from a successful recovery request', async () => {
