@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { forgotPassword, resetPassword } from '../../auth/authApi'
 
@@ -10,9 +10,31 @@ export function PasswordRecoveryPage({ reset = false }: { reset?: boolean }) {
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [resetCompleted, setResetCompleted] = useState(false)
   const userId = parameters.get('userId')
   const token = parameters.get('token')
   const validLink = Boolean(userId && token)
+  const [formLink, setFormLink] = useState({ userId, token })
+  const currentLink = useRef(formLink)
+
+  useLayoutEffect(() => {
+    currentLink.current = formLink
+    return () => { currentLink.current = { userId: null, token: null } }
+  }, [formLink])
+
+  if (formLink.userId !== userId || formLink.token !== token) {
+    const nextLink = { userId, token }
+    setFormLink(nextLink)
+    // Keep the success screen when this submission removes its completed link.
+    if (!(resetCompleted && userId === null && token === null)) {
+      setPassword('')
+      setConfirmation('')
+      setMessage('')
+      setError('')
+      setBusy(false)
+      setResetCompleted(false)
+    }
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -22,21 +44,27 @@ export function PasswordRecoveryPage({ reset = false }: { reset?: boolean }) {
       return
     }
     setBusy(true)
+    const submittedLink = currentLink.current
     try {
       if (reset && userId && token) {
         await resetPassword({ userId, token, newPassword: password })
+        if (currentLink.current !== submittedLink) return
         setPassword('')
         setConfirmation('')
+        setResetCompleted(true)
         setParameters({}, { replace: true })
         setMessage('Your password has been reset. Sign in with your new password.')
       } else if (!reset) {
         const response = await forgotPassword(email)
+        if (currentLink.current !== submittedLink) return
         setMessage(response.message)
       }
     } catch (failure) {
+      if (currentLink.current !== submittedLink) return
       setError(failure instanceof Error ? failure.message : 'Unable to complete password recovery. Please try again.')
     } finally {
-      setBusy(false)
+      if (currentLink.current === submittedLink)
+        setBusy(false)
     }
   }
 

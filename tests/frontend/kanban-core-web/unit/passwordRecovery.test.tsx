@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { Link, MemoryRouter } from 'react-router-dom'
 import { afterEach, expect, it, vi } from 'vitest'
 import { PasswordRecoveryPage } from '@app/routes/pages/PasswordRecoveryPage'
@@ -40,6 +40,47 @@ it('submits an email and displays the generic response', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Send reset link' }))
   expect(await screen.findByRole('status')).toHaveTextContent('If an eligible account exists')
   expect(JSON.parse(fetcher.mock.calls[0][1].body)).toEqual({ email: 'user@example.test' })
+})
+
+it('shows a fresh form when a different reset link opens after completion', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 204 })))
+  render(<MemoryRouter initialEntries={['/reset-password?userId=first&token=first']}>
+    <Link to="/reset-password?userId=second&token=second">Open another reset link</Link>
+    <AppRoutes />
+  </MemoryRouter>)
+  for (const label of ['New password', 'Confirm password'])
+    fireEvent.change(screen.getByLabelText(label), { target: { value: 'Recovered123!' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Reset password' }))
+  expect(await screen.findByRole('status')).toHaveTextContent('Your password has been reset')
+  fireEvent.click(screen.getByRole('link', { name: 'Open another reset link' }))
+  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  expect(screen.getByLabelText('New password')).toHaveValue('')
+  expect(screen.getByLabelText('Confirm password')).toHaveValue('')
+  expect(screen.getByRole('button', { name: 'Reset password' })).toBeEnabled()
+})
+
+it('ignores a pending reset response after another link opens', async () => {
+  let completeReset!: (response: Response) => void
+  const pendingReset = new Promise<Response>(resolve => { completeReset = resolve })
+  const fetcher = vi.fn().mockReturnValueOnce(pendingReset)
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+  vi.stubGlobal('fetch', fetcher)
+  render(<MemoryRouter initialEntries={['/reset-password?userId=first&token=first']}>
+    <Link to="/reset-password?userId=second&token=second">Open another reset link</Link>
+    <AppRoutes />
+  </MemoryRouter>)
+  for (const label of ['New password', 'Confirm password'])
+    fireEvent.change(screen.getByLabelText(label), { target: { value: 'Recovered123!' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Reset password' }))
+  fireEvent.click(screen.getByRole('link', { name: 'Open another reset link' }))
+  await act(async () => { completeReset(new Response(null, { status: 204 })) })
+  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  expect(screen.getByLabelText('New password')).toHaveValue('')
+  for (const label of ['New password', 'Confirm password'])
+    fireEvent.change(screen.getByLabelText(label), { target: { value: 'SecondPassword123!' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Reset password' }))
+  expect(await screen.findByRole('status')).toHaveTextContent('Your password has been reset')
+  expect(JSON.parse(fetcher.mock.calls[1][1].body)).toEqual({ userId: 'second', token: 'second', newPassword: 'SecondPassword123!' })
 })
 
 it('requires matching passwords and preserves the decoded reset token', async () => {
