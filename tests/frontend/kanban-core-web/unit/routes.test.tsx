@@ -714,6 +714,44 @@ describe('KanbanCore routing', () => {
     }
   })
 
+  it('/profile retries an email change with the refreshed stamp after a conflict', async () => {
+    let stamp = 'stamp'
+    let email = 'user@example.com'
+    const attempts: unknown[] = []
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async (input, options) => {
+      const url = String(input)
+      if (url.endsWith('/auth/refresh')) return jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00Z' })
+      if (url.endsWith('/me/change-email')) {
+        attempts.push(JSON.parse(options?.body as string))
+        if (attempts.length === 1) {
+          stamp = 'refreshed-stamp'
+          return jsonResponse({ error: 'User was modified by another request.' }, { status: 409 })
+        }
+        email = 'changed@example.test'
+        return new Response(null, { status: 204 })
+      }
+      return profileResponse({ email, concurrencyStamp: stamp })
+    })
+    vi.stubGlobal('fetch', fetcher)
+    renderRoute('/profile')
+    fireEvent.click(await screen.findByRole('button', { name: 'Change email' }))
+    const dialog = screen.getByRole('dialog', { name: 'Change email' })
+    fireEvent.change(within(dialog).getByLabelText('New email'), { target: { value: 'changed@example.test' } })
+    fireEvent.change(within(dialog).getByLabelText('Current password'), { target: { value: 'first-password' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Update email' }))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('User was modified by another request.')
+    expect(within(dialog).getByLabelText('New email')).toHaveValue('changed@example.test')
+    expect(within(dialog).getByLabelText('Current password')).toHaveValue('')
+    fireEvent.change(within(dialog).getByLabelText('Current password'), { target: { value: 'retry-password' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Update email' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Change email' })).not.toBeInTheDocument())
+    expect(attempts).toEqual([
+      { email: 'changed@example.test', currentPassword: 'first-password', concurrencyStamp: 'stamp' },
+      { email: 'changed@example.test', currentPassword: 'retry-password', concurrencyStamp: 'refreshed-stamp' },
+    ])
+    expect(await screen.findByText('changed@example.test')).toBeInTheDocument()
+  })
+
   it('/register renders the Register page', () => {
     renderRoute('/register')
 
