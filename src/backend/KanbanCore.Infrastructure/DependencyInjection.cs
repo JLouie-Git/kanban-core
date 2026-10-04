@@ -66,13 +66,15 @@ namespace KanbanCore.Infrastructure
                 options.Password.RequireDigit = true;
 
                 options.User.RequireUniqueEmail = true;
+                options.Tokens.EmailConfirmationTokenProvider = EmailConfirmationTokenProvider.ProviderName;
                 options.User.AllowedUserNameCharacters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._";
             })
                 .AddRoles<IdentityRole>()
                 .AddEntityFrameworkStores<AppDbContext>()
                 .AddUserStore<ApplicationUserStore>()
                 .AddUserManager<ApplicationUserManager>()
-                .AddDefaultTokenProviders();
+                .AddDefaultTokenProviders()
+                .AddTokenProvider<EmailConfirmationTokenProvider>(EmailConfirmationTokenProvider.ProviderName);
 
             // JWT service impl
             services.AddScoped<IJwtTokenService, JwtTokenService>();
@@ -81,6 +83,7 @@ namespace KanbanCore.Infrastructure
             services.AddScoped<ISecurityEventWriter, SecurityEventLogger>();
             services.AddScoped<IUserProfileService, UserProfileService>();
             services.AddScoped<IAuthService, AuthService>();
+            services.AddScoped<IEmailVerificationService, EmailVerificationService>();
             services.AddScoped<IAuthTransaction, AuthTransaction>();
             services.AddScoped<IRefreshTokenService, RefreshTokenService>();
             services.AddScoped<RefreshTokenCleanupService>();

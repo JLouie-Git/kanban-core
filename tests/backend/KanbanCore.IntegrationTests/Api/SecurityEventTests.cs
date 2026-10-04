@@ -36,10 +36,10 @@ public sealed class SecurityEventTests(PostgresContainerFixture postgres) : ApiE
         const string wrongPassword = "Wrong-secret-password:123!";
         for (var attempt = 0; attempt < 3; attempt++)
         {
-            using var response = await client.PostAsJsonAsync("/auth/login", new LoginRequest(user.Username, wrongPassword));
+            using var response = await client.PostAsJsonAsync("/api/auth/login", new LoginRequest(user.Username, wrongPassword));
             response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         }
-        using var unknown = await client.PostAsJsonAsync("/auth/login", new LoginRequest("unknown-private-identifier", wrongPassword));
+        using var unknown = await client.PostAsJsonAsync("/api/auth/login", new LoginRequest("unknown-private-identifier", wrongPassword));
         unknown.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
 
         logs.For(SecurityAction.AuthenticationFailed).Should().HaveCount(4);
@@ -71,7 +71,7 @@ public sealed class SecurityEventTests(PostgresContainerFixture postgres) : ApiE
         var token = db.ChangeTracker.Entries<KanbanCore.Infrastructure.Identity.RefreshToken>().Single().Entity;
         var rotated = await service.RotateAsync(raw);
         using var replayClient = factory.CreateClient(new() { HandleCookies = false, BaseAddress = new Uri("https://localhost") });
-        using var request = new HttpRequestMessage(HttpMethod.Post, "/auth/refresh");
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/auth/refresh");
         request.Headers.Add("Origin", "http://localhost:5173");
         request.Headers.Add("Cookie", $"{KanbanCore.Api.Auth.RefreshTokenCookie.Name}={raw}");
         request.Headers.Add("Authorization", $"Bearer {user.Token}");
@@ -107,20 +107,20 @@ public sealed class SecurityEventTests(PostgresContainerFixture postgres) : ApiE
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var adminId = await db.Users.Where(u => u.UserName == "Administrator").Select(u => u.Id).SingleAsync();
 
-        using var rejectedPassword = await ownerClient.PostAsJsonAsync("/me/change-password", new ChangeMyPasswordRequest("wrong-secret", ChangedPassword));
+        using var rejectedPassword = await ownerClient.PostAsJsonAsync("/api/me/change-password", new ChangeMyPasswordRequest("wrong-secret", ChangedPassword));
         rejectedPassword.IsSuccessStatusCode.Should().BeFalse();
         logs.For(SecurityAction.PasswordChanged).Should().BeEmpty();
-        using var changed = await ownerClient.PostAsJsonAsync("/me/change-password", new ChangeMyPasswordRequest(Password, ChangedPassword));
+        using var changed = await ownerClient.PostAsJsonAsync("/api/me/change-password", new ChangeMyPasswordRequest(Password, ChangedPassword));
         changed.StatusCode.Should().Be(HttpStatusCode.NoContent);
         logs.AssertEvent(SecurityAction.PasswordChanged, owner.UserId, owner.UserId);
 
-        using var forbidden = await targetClient.DeleteAsync($"/admin/users/{owner.UserId}");
+        using var forbidden = await targetClient.DeleteAsync($"/api/admin/users/{owner.UserId}");
         forbidden.StatusCode.Should().Be(HttpStatusCode.Forbidden);
         logs.For(SecurityAction.AccountDeactivated).Should().BeEmpty();
-        using var deactivated = await adminClient.DeleteAsync($"/admin/users/{target.UserId}");
+        using var deactivated = await adminClient.DeleteAsync($"/api/admin/users/{target.UserId}");
         deactivated.StatusCode.Should().Be(HttpStatusCode.NoContent);
         logs.AssertEvent(SecurityAction.AccountDeactivated, target.UserId, adminId);
-        using var reactivated = await adminClient.PatchAsync($"/admin/users/{target.UserId}/reactivate", null);
+        using var reactivated = await adminClient.PatchAsync($"/api/admin/users/{target.UserId}/reactivate", null);
         reactivated.StatusCode.Should().Be(HttpStatusCode.NoContent);
         logs.AssertEvent(SecurityAction.AccountReactivated, target.UserId, adminId);
 
@@ -129,7 +129,7 @@ public sealed class SecurityEventTests(PostgresContainerFixture postgres) : ApiE
         var targetAuth = await LoginAsync(targetClient, target.Username, Password);
         Authenticate(targetClient, targetAuth.Token);
         var project = await PostJsonAsync<CreateProjectResponse>(ownerClient, "/api/projects", new CreateProjectRequest("Security events", "Privileged changes"));
-        using var transfer = await adminClient.PatchAsync($"/admin/projects/{project.Id}/{target.UserId}/ownership", null);
+        using var transfer = await adminClient.PatchAsync($"/api/admin/projects/{project.Id}/{target.UserId}/ownership", null);
         transfer.StatusCode.Should().Be(HttpStatusCode.NoContent);
         logs.AssertEvent(SecurityAction.AdminProjectOwnershipTransferred, target.UserId, adminId, project.Id);
         using var ownerTransfer = await targetClient.PostAsJsonAsync($"/api/projects/{project.Id}/transfer-owner", new TransferProjectOwnerRequest(owner.UserId));
@@ -138,10 +138,10 @@ public sealed class SecurityEventTests(PostgresContainerFixture postgres) : ApiE
         var details = await GetJsonAsync<KanbanCore.Application.Features.Projects.GetDetails.GetProjectDetailsResponse>(ownerClient, $"/api/projects/{project.Id}");
         using var deactivateProject = await ownerClient.DeleteAsync($"/api/projects/{project.Id}?version={details.Version}");
         deactivateProject.StatusCode.Should().Be(HttpStatusCode.NoContent);
-        using var reactivateProject = await adminClient.PatchAsync($"/admin/projects/{project.Id}/reactivate", null);
+        using var reactivateProject = await adminClient.PatchAsync($"/api/admin/projects/{project.Id}/reactivate", null);
         reactivateProject.StatusCode.Should().Be(HttpStatusCode.NoContent);
         logs.AssertEvent(SecurityAction.AdminProjectReactivated, null, adminId, project.Id);
-        using var unchanged = await adminClient.PatchAsync($"/admin/projects/{project.Id}/reactivate", null);
+        using var unchanged = await adminClient.PatchAsync($"/api/admin/projects/{project.Id}/reactivate", null);
         unchanged.StatusCode.Should().Be(HttpStatusCode.NoContent);
         logs.For(SecurityAction.AdminProjectReactivated).Last().Fields["Outcome"].Should().Be("NoChange");
         logs.AssertNoSecrets(Password, ChangedPassword, "wrong-secret", "Admin:12345!", owner.Token, target.Token, admin.Token, ownerAuth.Token, targetAuth.Token);

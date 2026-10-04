@@ -1,4 +1,4 @@
-﻿using FluentAssertions;
+using FluentAssertions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.Me.ChangePassword;
 using KanbanCore.Application.Features.Me.Update;
@@ -109,7 +109,6 @@ namespace KanbanCore.Tests.Infrastructure
 
             var service = new UserProfileService(userManagerMock.Object, dbContext);
             var request = new UpdateMyProfileRequest(
-                "new@test.com",
                 "newuser",
                 "New User",
                 "09123456789",
@@ -136,7 +135,6 @@ namespace KanbanCore.Tests.Infrastructure
 
             var service = new UserProfileService(userManagerMock.Object, dbContext);
             var request = new UpdateMyProfileRequest(
-                "new@test.com",
                 "newuser",
                 "New User",
                 "09123456789",
@@ -174,7 +172,6 @@ namespace KanbanCore.Tests.Infrastructure
 
             var service = new UserProfileService(userManagerMock.Object, dbContext);
             var request = new UpdateMyProfileRequest(
-                "new@test.com",
                 "newuser",
                 "New Display",
                 "09123456789",
@@ -183,8 +180,8 @@ namespace KanbanCore.Tests.Infrastructure
 
             await service.UpdateProfileByIdAsync(request, user.Id, CancellationToken.None);
 
-            user.Email.Should().Be(request.Email);
-            user.NormalizedEmail.Should().Be("NEW@TEST.COM");
+            user.Email.Should().Be("testc@test.com");
+            user.NormalizedEmail.Should().BeNull();
             user.EmailConfirmed.Should().BeFalse();
 
             user.UserName.Should().Be(request.UserName);
@@ -224,7 +221,6 @@ namespace KanbanCore.Tests.Infrastructure
 
             var service = new UserProfileService(userManagerMock.Object, dbContext);
             var request = new UpdateMyProfileRequest(
-                user.Email!,
                 user.UserName!,
                 "Updated Display Name",
                 "09987654321",
@@ -238,12 +234,12 @@ namespace KanbanCore.Tests.Infrastructure
             user.DisplayName.Should().Be(request.DisplayName);
             user.ConcurrencyStamp.Should().Be("new-stamp");
 
-            userManagerMock.Verify(x => x.NormalizeEmail(It.IsAny<string>()), Times.Once);
+            userManagerMock.Verify(x => x.NormalizeEmail(It.IsAny<string>()), Times.Never);
             userManagerMock.Verify(x => x.NormalizeName(It.IsAny<string>()), Times.Once);
         }
 
         [Fact]
-        public async Task UpdateProfileByIdAsync_UpdatesUpdatedAt_WhenOnlyEmailChanges()
+        public async Task UpdateProfileByIdAsync_UpdatesUpdatedAt_WhenOnlyPhoneChanges()
         {
             var options = NewInMemoryOptions();
             await using var dbContext = new AppDbContext(options);
@@ -272,10 +268,9 @@ namespace KanbanCore.Tests.Infrastructure
 
             var service = new UserProfileService(userManagerMock.Object, dbContext);
             var request = new UpdateMyProfileRequest(
-                "updated@test.com",
                 user.UserName!,
                 "Same Display",
-                user.PhoneNumber!,
+                "09179999999",
                 user.ConcurrencyStamp!
             );
 
@@ -316,7 +311,6 @@ namespace KanbanCore.Tests.Infrastructure
 
             var service = new UserProfileService(userManagerMock.Object, dbContext);
             var request = new UpdateMyProfileRequest(
-                user.Email!,
                 user.UserName!,
                 user.DisplayName!,
                 user.PhoneNumber!,
@@ -352,7 +346,6 @@ namespace KanbanCore.Tests.Infrastructure
 
             var service = new UserProfileService(userManagerMock.Object, dbContext);
             var request = new UpdateMyProfileRequest(
-                user.Email!,
                 user.UserName!,
                 "Updated Display Name",
                 "09987654321",
@@ -390,7 +383,6 @@ namespace KanbanCore.Tests.Infrastructure
 
             var service = new UserProfileService(userManagerMock.Object, dbContext);
             var request = new UpdateMyProfileRequest(
-                user.Email!,
                 baseUser.UserName!,
                 "Updated Display Name",
                 "09987654321",
@@ -429,7 +421,6 @@ namespace KanbanCore.Tests.Infrastructure
 
             var service = new UserProfileService(userManagerMock.Object, dbContext);
             var request = new UpdateMyProfileRequest(
-                baseUser.Email!,
                 user.UserName!,
                 "Updated Display Name",
                 "09987654321",
@@ -468,7 +459,6 @@ namespace KanbanCore.Tests.Infrastructure
 
             var service = new UserProfileService(userManagerMock.Object, dbContext);
             var request = new UpdateMyProfileRequest(
-                user.Email!,
                 user.UserName!,
                 "Updated Display Name",
                 "09987654321",

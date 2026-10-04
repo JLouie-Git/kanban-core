@@ -606,7 +606,7 @@ public sealed class AccountLockoutTests(PostgresContainerFixture postgres) : Api
 
     private static async Task AssertGenericFailureAsync(HttpClient client, LoginRequest request)
     {
-        using var response = await client.PostAsJsonAsync("/auth/login", request);
+        using var response = await client.PostAsJsonAsync("/api/auth/login", request);
         response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         var body = await response.Content.ReadAsStringAsync();
         body.Should().Contain("Invalid credentials.");

@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { ApiError } from '../../lib/api'
 import {
   changeMyPassword,
+  changeMyEmail,
+  requestMyEmailVerification,
   getMyProfile,
   updateMyProfile,
   type ProfileResponse,
@@ -15,7 +17,6 @@ import { ErrorState, LoadingState } from '../../components/StateComponents'
 const PROFILE_CONFLICT_REFRESH_TIMEOUT_MS = 10_000
 
 type ProfileFormState = {
-  email: string
   userName: string
   displayName: string
   phoneNumber: string
@@ -38,7 +39,6 @@ const emptyPasswordForm: PasswordFormState = {
 
 function toFormState(profile: ProfileResponse): ProfileFormState {
   return {
-    email: profile.email ?? '',
     userName: profile.userName ?? '',
     displayName: profile.displayName ?? '',
     phoneNumber: profile.phoneNumber ?? '',
@@ -144,7 +144,6 @@ function hasProfileChanges(form: ProfileFormState, profile: ProfileResponse) {
   const currentProfileForm = toFormState(profile)
 
   return (
-    form.email !== currentProfileForm.email ||
     form.userName !== currentProfileForm.userName ||
     form.displayName !== currentProfileForm.displayName ||
     form.phoneNumber !== currentProfileForm.phoneNumber
@@ -175,6 +174,15 @@ function EditProfileIcon() {
     >
       <path d="M12 20h9" />
       <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+    </svg>
+  )
+}
+
+function ChangeEmailIcon() {
+  return (
+    <svg className="project-side-action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <rect x="3" y="5" width="18" height="14" rx="2" />
+      <path d="m3 6 9 7 9-7" />
     </svg>
   )
 }
@@ -220,6 +228,7 @@ function withTimeout<T>(operation: Promise<T>, timeoutMs: number): Promise<T> {
 
 export function ProfilePage() {
   const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
   const {
     isProfileLoading: isAuthProfileLoading,
     profile: authProfile,
@@ -237,6 +246,10 @@ export function ProfilePage() {
   const [conflictRefreshError, setConflictRefreshError] = useState('')
   const [isEditModalOpen, setIsEditModalOpen] = useState(false)
   const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false)
+  const [isEmailModalOpen, setIsEmailModalOpen] = useState(false)
+  const [emailForm, setEmailForm] = useState({ email: '', currentPassword: '', concurrencyStamp: '' })
+  const [emailError, setEmailError] = useState('')
+  const [isEmailSaving, setIsEmailSaving] = useState(false)
   const [passwordForm, setPasswordForm] = useState<PasswordFormState>(emptyPasswordForm)
   const [passwordFieldErrors, setPasswordFieldErrors] = useState<PasswordFormErrors>({})
   const [passwordSaveErrors, setPasswordSaveErrors] = useState<string[]>([])
@@ -244,10 +257,16 @@ export function ProfilePage() {
   const [isConflictRefreshPending, setIsConflictRefreshPending] = useState(false)
   const [isProfileRequestPending, setIsProfileRequestPending] = useState(!authProfile)
   const [isSaving, setIsSaving] = useState(false)
+  const [isVerificationSending, setIsVerificationSending] = useState(false)
+  const [verificationMessage, setVerificationMessage] = useState('')
+  const [verificationError, setVerificationError] = useState('')
   const [isPasswordSaving, setIsPasswordSaving] = useState(false)
   const profileRequestVersion = useRef(0)
+  const isEditModalOpenRef = useRef(false)
   const hasSession = Boolean(session)
   const activeProfile = authProfile ?? profile
+  const canRequestEmailVerification = Boolean(activeProfile?.email?.trim()) &&
+    !activeProfile?.emailConfirmed && !isEditModalOpen
   const activeForm = form ?? (activeProfile ? toFormState(activeProfile) : null)
   const isLoading = !activeProfile && (isProfileRequestPending || isAuthProfileLoading)
   const isFormLocked = isSaving || Boolean(conflictMessage)
@@ -255,6 +274,10 @@ export function ProfilePage() {
   const updatedAtLabel = activeProfile?.updatedAt
     ? new Date(activeProfile.updatedAt).toLocaleString()
     : 'Unknown'
+
+  useEffect(() => {
+    isEditModalOpenRef.current = isEditModalOpen
+  }, [isEditModalOpen])
 
   const loadProfile = useCallback(async () => {
     const requestSessionGeneration = sessionGeneration
@@ -285,8 +308,8 @@ export function ProfilePage() {
       }
 
       setProfile(currentProfile)
-      setForm(toFormState(currentProfile))
-      return true
+      if (!isEditModalOpenRef.current) setForm(toFormState(currentProfile))
+      return currentProfile
     } catch (error) {
       if (profileRequestVersion.current === requestVersion) {
         setLoadError(
@@ -305,6 +328,49 @@ export function ProfilePage() {
       }
     }
   }, [hasSession, sessionGeneration, setAuthProfile])
+
+  async function handleEmailVerification() {
+    setIsVerificationSending(true)
+    setVerificationMessage('')
+    setVerificationError('')
+    try {
+      await requestMyEmailVerification()
+      setVerificationMessage('A verification email has been sent. Check your inbox.')
+    } catch (error) {
+      setVerificationError(error instanceof Error ? error.message : 'Unable to send verification email. Please try again.')
+    } finally {
+      setIsVerificationSending(false)
+    }
+  }
+
+  useEffect(() => {
+    function refreshVerificationStatus() {
+      if (!document.hidden && !isEditModalOpen && !isPasswordModalOpen && !isEmailModalOpen && !isSaving) void loadProfile()
+    }
+    window.addEventListener('focus', refreshVerificationStatus)
+    return () => window.removeEventListener('focus', refreshVerificationStatus)
+  }, [loadProfile, isEditModalOpen, isPasswordModalOpen, isEmailModalOpen, isSaving])
+
+  useEffect(() => {
+    if (searchParams.get('refreshVerification') !== '1') return
+    let isCurrent = true
+    const requestVersion = profileRequestVersion.current + 1
+    profileRequestVersion.current = requestVersion
+    getMyProfile().then(currentProfile => {
+      if (!isCurrent || profileRequestVersion.current !== requestVersion) return
+      if (!setAuthProfile(currentProfile, sessionGeneration)) return
+      setProfile(currentProfile)
+      if (!isEditModalOpenRef.current) setForm(toFormState(currentProfile))
+      const nextParams = new URLSearchParams(searchParams)
+      nextParams.delete('refreshVerification')
+      setSearchParams(nextParams, { replace: true })
+    }).catch(() => {
+      if (isCurrent && profileRequestVersion.current === requestVersion) {
+        setLoadError('Unable to refresh your profile. Please try again.')
+      }
+    })
+    return () => { isCurrent = false }
+  }, [searchParams, setSearchParams, sessionGeneration, setAuthProfile])
 
   useEffect(() => {
     if (authProfile) {
@@ -341,7 +407,7 @@ export function ProfilePage() {
         }
 
         setProfile(currentProfile)
-        setForm(toFormState(currentProfile))
+        if (!isEditModalOpenRef.current) setForm(toFormState(currentProfile))
       })
       .catch((error) => {
         if (!isCurrent || profileRequestVersion.current !== requestVersion) {
@@ -373,7 +439,6 @@ export function ProfilePage() {
   function updateField(field: keyof ProfileFormState, value: string) {
     setForm(currentForm => ({
       ...(currentForm ?? activeForm ?? {
-        email: '',
         userName: '',
         displayName: '',
         phoneNumber: '',
@@ -413,6 +478,51 @@ export function ProfilePage() {
     setPasswordSaveErrors([])
     setPasswordSuccessMessage('')
     setIsPasswordModalOpen(true)
+  }
+
+  function openEmailModal() {
+    if (!activeProfile) return
+    setEmailForm({ email: activeProfile.email ?? '', currentPassword: '', concurrencyStamp: activeProfile.concurrencyStamp ?? '' })
+    setEmailError('')
+    setIsEmailModalOpen(true)
+  }
+
+  function closeEmailModal() {
+    if (isEmailSaving) return
+    setEmailForm({ email: '', currentPassword: '', concurrencyStamp: '' })
+    setEmailError('')
+    setIsEmailModalOpen(false)
+  }
+
+  async function handleEmailSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setEmailError('')
+    setIsEmailSaving(true)
+    try {
+      await changeMyEmail({ ...emailForm, email: emailForm.email.trim() })
+      setEmailForm({ email: '', currentPassword: '', concurrencyStamp: '' })
+      setIsEmailModalOpen(false)
+      setVerificationMessage('')
+      setVerificationError('')
+      const refreshed = await loadProfile()
+      setSuccessMessage(refreshed
+        ? 'Email updated. Verify your new email address from Account Settings.'
+        : 'Email updated. Reload your profile to see the new address and request verification.')
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409) {
+        const refreshedProfile = await loadProfile()
+        if (refreshedProfile) {
+          setEmailForm(current => ({
+            ...current,
+            concurrencyStamp: refreshedProfile.concurrencyStamp ?? '',
+          }))
+        }
+      }
+      setEmailError(error instanceof Error ? error.message : 'Unable to change your email. Please try again.')
+      setEmailForm(current => ({ ...current, currentPassword: '' }))
+    } finally {
+      setIsEmailSaving(false)
+    }
   }
 
   function closePasswordModal() {
@@ -494,9 +604,11 @@ export function ProfilePage() {
     }
 
     setIsSaving(true)
+    const requestVersion = profileRequestVersion.current + 1
+    profileRequestVersion.current = requestVersion
+    setIsProfileRequestPending(false)
 
     const request: UpdateProfileRequest = {
-      email: activeForm.email,
       userName: activeForm.userName,
       displayName: activeForm.displayName,
       phoneNumber: activeForm.phoneNumber,
@@ -506,6 +618,8 @@ export function ProfilePage() {
     try {
       await updateMyProfile(request)
       const refreshedProfile = await getMyProfile()
+      if (profileRequestVersion.current !== requestVersion) return
+
       const didApplyProfile = setAuthProfile(
         refreshedProfile,
         requestSessionGeneration,
@@ -520,6 +634,8 @@ export function ProfilePage() {
       setSuccessMessage('Profile updated.')
       setIsEditModalOpen(false)
     } catch (error) {
+      if (profileRequestVersion.current !== requestVersion) return
+
       if (isNoChangesProfileError(error)) {
         setSuccessMessage('No profile changes to save.')
         setIsEditModalOpen(false)
@@ -632,7 +748,41 @@ export function ProfilePage() {
             <dl className="profile-details">
               <div>
                 <dt>Email</dt>
-                <dd>{activeProfile.email || 'No email on file'}</dd>
+                <dd className="profile-email-value">
+                  <span>{activeProfile.email || 'No email on file'}</span>
+                  <span className={`profile-email-badge ${activeProfile.emailConfirmed ? 'is-verified' : 'is-unverified'}`}>
+                  <svg
+                    className={`profile-email-status ${activeProfile.emailConfirmed ? 'is-verified' : 'is-unverified'}`}
+                    viewBox="0 0 24 24"
+                    role="img"
+                    aria-label={activeProfile.emailConfirmed ? 'Email verified' : 'Email not verified'}
+                    focusable="false"
+                  >
+                    <title>{activeProfile.emailConfirmed ? 'Email verified' : 'Email not verified'}</title>
+                    <circle cx="12" cy="12" r="9" />
+                    {activeProfile.emailConfirmed ? <path d="m8 12 3 3 5-6" /> : <path d="M12 7v6m0 4h.01" />}
+                  </svg>
+                    {activeProfile.emailConfirmed ? 'Verified' : 'Unverified'}
+                  </span>
+                </dd>
+                {!activeProfile.emailConfirmed ? (
+                  <dd className="profile-email-notice">
+                    <span role={!isEditModalOpen && verificationMessage ? 'status' : undefined}>
+                      {verificationMessage || 'Confirm that this email address belongs to you.'}
+                    </span>
+                    {canRequestEmailVerification ? (
+                      <button className="profile-verification-link" type="button"
+                        disabled={isVerificationSending} onClick={handleEmailVerification}>
+                        {isVerificationSending ? 'Sending...' : verificationMessage ? 'Resend verification' : 'Verify email'}
+                      </button>
+                    ) : null}
+                  </dd>
+                ) : null}
+                {canRequestEmailVerification ? (
+                  <dd>
+                    {verificationError ? <p className="form-error" role="alert">{verificationError}</p> : null}
+                  </dd>
+                ) : null}
               </div>
               <div>
                 <dt>Username</dt>
@@ -656,6 +806,34 @@ export function ProfilePage() {
             </div>
           </dl>
         </>
+      ) : null}
+
+      {isEmailModalOpen ? (
+        <div className="modal-backdrop" role="presentation">
+          <div className="create-project-modal profile-edit-modal" role="dialog" aria-modal="true" aria-labelledby="change-email-title">
+            <div className="modal-header"><h2 id="change-email-title">Change email</h2></div>
+            <form className="login-form profile-form" onSubmit={handleEmailSubmit}>
+              <p className="field-hint">Confirm your current password to change your email address. Your new address will need verification.</p>
+              {emailError ? <p className="form-error" role="alert">{emailError}</p> : null}
+              <div className="form-field">
+                <label htmlFor="change-email-address">New email</label>
+                <input id="change-email-address" type="email" autoComplete="email" required maxLength={256}
+                  disabled={isEmailSaving} value={emailForm.email}
+                  onChange={event => setEmailForm(current => ({ ...current, email: event.target.value }))} />
+              </div>
+              <div className="form-field">
+                <label htmlFor="change-email-password">Current password</label>
+                <input id="change-email-password" type="password" autoComplete="current-password" required
+                  disabled={isEmailSaving} value={emailForm.currentPassword}
+                  onChange={event => setEmailForm(current => ({ ...current, currentPassword: event.target.value }))} />
+              </div>
+              <div className="form-actions">
+                <button type="submit" disabled={isEmailSaving}>{isEmailSaving ? 'Updating...' : 'Update email'}</button>
+                <button type="button" className="cancel-button" disabled={isEmailSaving} onClick={closeEmailModal}>Cancel</button>
+              </div>
+            </form>
+          </div>
+        </div>
       ) : null}
 
       {isEditModalOpen && activeForm ? (
@@ -685,19 +863,6 @@ export function ProfilePage() {
                   {successMessage}
                 </p>
               ) : null}
-
-              <div className="form-field">
-                <label htmlFor="profile-email">Email</label>
-                <input
-                  id="profile-email"
-                  type="email"
-                  name="email"
-                  autoComplete="email"
-                  value={activeForm.email}
-                  onChange={(event) => updateField('email', event.target.value)}
-                  required
-                />
-              </div>
 
               <div className="form-field">
                 <label htmlFor="profile-username">Username</label>
@@ -914,6 +1079,9 @@ export function ProfilePage() {
             onClick={openPasswordModal}
           >
             <ChangePasswordIcon />
+          </button>
+          <button type="button" className="project-side-action" aria-label="Change email" title="Change email" onClick={openEmailModal}>
+            <ChangeEmailIcon />
           </button>
         </nav>
       ) : null}

@@ -620,6 +620,70 @@ describe('KanbanCore routing', () => {
     expect(
       screen.getByRole('heading', { name: /sign in to kanbancore/i }),
     ).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /verify your email/i })).not.toBeInTheDocument()
+  })
+
+  it('/profile sends verification for its stored email and refreshes verified status on return', async () => {
+    let confirmed = false
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async (input) => {
+      const url = String(input)
+      if (url.endsWith('/auth/refresh')) return jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00Z' })
+      if (url.endsWith('/me/email-verification')) return jsonResponse({ message: 'If your email needs verification, a verification email will be sent.' }, { status: 202 })
+      return profileResponse({ emailConfirmed: confirmed })
+    })
+    vi.stubGlobal('fetch', fetcher)
+    renderRoute('/profile')
+    expect(await screen.findByRole('button', { name: 'Verify email' })).toBeInTheDocument()
+    expect(screen.getByText('Confirm that this email address belongs to you.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Verify email' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('A verification email has been sent. Check your inbox.')
+    expect(screen.getByRole('button', { name: 'Resend verification' })).toBeInTheDocument()
+    const verificationCall = fetcher.mock.calls.find(([input]) => String(input).endsWith('/me/email-verification'))
+    expect(verificationCall?.[1]?.method).toBe('POST')
+    expect(verificationCall?.[1]?.body).toBeUndefined()
+    const editDialog = await openEditProfileModal()
+    expect(within(editDialog).queryByLabelText('Email')).not.toBeInTheDocument()
+    expect(within(editDialog).queryByRole('button', { name: /verify email|resend verification/i })).not.toBeInTheDocument()
+    expect(within(editDialog).queryByText('A verification email has been sent. Check your inbox.')).not.toBeInTheDocument()
+    fireEvent.click(within(editDialog).getByRole('button', { name: /cancel/i }))
+    confirmed = true
+    fireEvent(window, new Event('focus'))
+    expect(await screen.findByRole('img', { name: 'Email verified' })).toBeInTheDocument()
+    expect(screen.queryByText('Confirm that this email address belongs to you.')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Resend verification' })).not.toBeInTheDocument()
+  })
+
+  it('/profile can verify and resend for an email without a dotted domain', async () => {
+    let verificationRequests = 0
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async input => {
+      const url = String(input)
+      if (url.endsWith('/auth/refresh')) return jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00Z' })
+      if (url.endsWith('/me/email-verification')) {
+        verificationRequests += 1
+        return verificationRequests === 1
+          ? jsonResponse({ message: 'If your email needs verification, a verification email will be sent.' }, { status: 202 })
+          : jsonResponse({ error: 'Please try again later.' }, { status: 429 })
+      }
+      return profileResponse({ email: 'user@localhost', emailConfirmed: false })
+    })
+    vi.stubGlobal('fetch', fetcher)
+    renderRoute('/profile')
+    fireEvent.click(await screen.findByRole('button', { name: 'Verify email' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('A verification email has been sent.')
+    fireEvent.click(screen.getByRole('button', { name: 'Resend verification' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Please try again later.')
+    expect(verificationRequests).toBe(2)
+  })
+
+  it.each([null, '', '   '])('/profile hides verification when no email is stored: %s', async email => {
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockImplementation(async input =>
+      String(input).endsWith('/auth/refresh')
+        ? jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00Z' })
+        : profileResponse({ email, emailConfirmed: false }),
+    ))
+    renderRoute('/profile')
+    await screen.findByRole('button', { name: 'Change email' })
+    expect(screen.queryByRole('button', { name: 'Verify email' })).not.toBeInTheDocument()
   })
 
   it('/login does not render the authenticated navigation placeholder', () => {
@@ -628,6 +692,208 @@ describe('KanbanCore routing', () => {
     expect(
       screen.queryByRole('navigation', { name: /primary navigation/i }),
     ).not.toBeInTheDocument()
+  })
+
+  it('requires login for verification and preserves its link parameters after login', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async (input) => {
+      const url = String(input)
+      if (url.endsWith('/auth/refresh')) return jsonResponse({ error: 'Unauthorized' }, { status: 401 })
+      if (url.endsWith('/auth/login')) return jsonResponse({ token: 'signed-in-token', expiresAt: '2099-01-01T00:00:00Z' })
+      if (url.endsWith('/auth/confirm-email')) return new Response(null, { status: 204 })
+      return profileResponse()
+    })
+    vi.stubGlobal('fetch', fetcher)
+    renderRoute('/verify-email?userId=user&token=a%2Bb%2Fc%3D')
+    expect(await screen.findByRole('heading', { name: /sign in to kanbancore/i })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Confirm email' })).not.toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Email or username'), { target: { value: 'user@example.com' } })
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'Password123!' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirm email' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('Your email address is verified')
+    const confirmation = fetcher.mock.calls.find(([input]) => String(input).endsWith('/auth/confirm-email'))
+    expect(new URL(String(confirmation?.[0]), 'https://app.example.test').pathname).toBe('/api/auth/confirm-email')
+    expect(JSON.parse(confirmation?.[1]?.body as string)).toEqual({ userId: 'user', token: 'a+b/c=' })
+    expect(new Headers(confirmation?.[1]?.headers).get('authorization')).toBe('Bearer signed-in-token')
+  })
+
+  it.each([true, false])('/profile changes email only after correct password confirmation: %s', async (correctPassword) => {
+    let email = 'user@example.com'
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async (input, options) => {
+      const url = String(input)
+      if (url.endsWith('/auth/refresh')) return jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00Z' })
+      if (url.endsWith('/me/change-email')) {
+        expect(JSON.parse(options?.body as string)).toEqual({ email: 'changed@example.test', currentPassword: 'entered-password', concurrencyStamp: 'stamp' })
+        if (!correctPassword) return jsonResponse({ error: 'Current password is incorrect.' }, { status: 400 })
+        email = 'changed@example.test'
+        return new Response(null, { status: 204 })
+      }
+      return profileResponse({ email, emailConfirmed: email === 'user@example.com' })
+    })
+    vi.stubGlobal('fetch', fetcher)
+    renderRoute('/profile')
+    fireEvent.click(await screen.findByRole('button', { name: 'Change email' }))
+    const dialog = screen.getByRole('dialog', { name: 'Change email' })
+    fireEvent.change(within(dialog).getByLabelText('New email'), { target: { value: 'changed@example.test' } })
+    fireEvent.change(within(dialog).getByLabelText('Current password'), { target: { value: 'entered-password' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Update email' }))
+    if (correctPassword) {
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Change email' })).not.toBeInTheDocument())
+      expect(await screen.findByText('changed@example.test')).toBeInTheDocument()
+      expect(screen.getByText('Unverified')).toBeInTheDocument()
+    } else {
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent('Current password is incorrect.')
+      expect(screen.getByText('user@example.com')).toBeInTheDocument()
+      expect(within(dialog).getByLabelText('Current password')).toHaveValue('')
+    }
+  })
+
+  it('/profile retries an email change with the refreshed stamp after a conflict', async () => {
+    let stamp = 'stamp'
+    let email = 'user@example.com'
+    const attempts: unknown[] = []
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async (input, options) => {
+      const url = String(input)
+      if (url.endsWith('/auth/refresh')) return jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00Z' })
+      if (url.endsWith('/me/change-email')) {
+        attempts.push(JSON.parse(options?.body as string))
+        if (attempts.length === 1) {
+          stamp = 'refreshed-stamp'
+          return jsonResponse({ error: 'User was modified by another request.' }, { status: 409 })
+        }
+        email = 'changed@example.test'
+        return new Response(null, { status: 204 })
+      }
+      return profileResponse({ email, concurrencyStamp: stamp })
+    })
+    vi.stubGlobal('fetch', fetcher)
+    renderRoute('/profile')
+    fireEvent.click(await screen.findByRole('button', { name: 'Change email' }))
+    const dialog = screen.getByRole('dialog', { name: 'Change email' })
+    fireEvent.change(within(dialog).getByLabelText('New email'), { target: { value: 'changed@example.test' } })
+    fireEvent.change(within(dialog).getByLabelText('Current password'), { target: { value: 'first-password' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Update email' }))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('User was modified by another request.')
+    expect(within(dialog).getByLabelText('New email')).toHaveValue('changed@example.test')
+    expect(within(dialog).getByLabelText('Current password')).toHaveValue('')
+    fireEvent.change(within(dialog).getByLabelText('Current password'), { target: { value: 'retry-password' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Update email' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Change email' })).not.toBeInTheDocument())
+    expect(attempts).toEqual([
+      { email: 'changed@example.test', currentPassword: 'first-password', concurrencyStamp: 'stamp' },
+      { email: 'changed@example.test', currentPassword: 'retry-password', concurrencyStamp: 'refreshed-stamp' },
+    ])
+    expect(await screen.findByText('changed@example.test')).toBeInTheDocument()
+  })
+
+  it('/profile ignores a delayed verification refresh after changing email', async () => {
+    let profileRequests = 0
+    let resolveVerificationRefresh!: (response: Response) => void
+    const delayedRefresh = new Promise<Response>(resolve => { resolveVerificationRefresh = resolve })
+    let email = 'user@example.com'
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async input => {
+      const url = String(input)
+      if (url.endsWith('/auth/refresh')) return jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00Z' })
+      if (url.endsWith('/me/change-email')) {
+        email = 'changed@example.test'
+        return new Response(null, { status: 204 })
+      }
+      profileRequests += 1
+      if (profileRequests === 2) return delayedRefresh
+      return profileResponse({ email, emailConfirmed: false, concurrencyStamp: email === 'user@example.com' ? 'stamp' : 'new-stamp' })
+    })
+    vi.stubGlobal('fetch', fetcher)
+    renderRoute('/profile?refreshVerification=1')
+    fireEvent.click(await screen.findByRole('button', { name: 'Change email' }))
+    await waitFor(() => expect(profileRequests).toBe(2))
+    const dialog = screen.getByRole('dialog', { name: 'Change email' })
+    fireEvent.change(within(dialog).getByLabelText('New email'), { target: { value: 'changed@example.test' } })
+    fireEvent.change(within(dialog).getByLabelText('Current password'), { target: { value: 'entered-password' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Update email' }))
+    expect(await screen.findByText('changed@example.test')).toBeInTheDocument()
+    await act(async () => {
+      resolveVerificationRefresh(profileResponse({ email: 'user@example.com', emailConfirmed: true, concurrencyStamp: 'stamp' }))
+    })
+    expect(screen.getByText('changed@example.test')).toBeInTheDocument()
+    expect(screen.getByText('Unverified')).toBeInTheDocument()
+    expect(screen.queryByText('user@example.com')).not.toBeInTheDocument()
+  })
+
+  it.each(['focus', 'verification'])('/profile preserves unsaved edits during a delayed %s refresh', async refreshSource => {
+    let profileRequests = 0
+    let resolveRefresh!: (response: Response) => void
+    const delayedRefresh = new Promise<Response>(resolve => { resolveRefresh = resolve })
+    let submittedProfile: unknown
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async (input, options) => {
+      const url = String(input)
+      if (url.endsWith('/auth/refresh')) return jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00Z' })
+      if (options?.method === 'PUT') {
+        submittedProfile = JSON.parse(options.body as string)
+        return new Response(null, { status: 204 })
+      }
+      profileRequests += 1
+      if (profileRequests === 2) return delayedRefresh
+      return profileResponse({ emailConfirmed: false })
+    })
+    vi.stubGlobal('fetch', fetcher)
+    renderRoute(refreshSource === 'verification' ? '/profile?refreshVerification=1' : '/profile')
+    await screen.findByRole('button', { name: 'Edit Profile' })
+    if (refreshSource === 'focus') fireEvent(window, new Event('focus'))
+    await waitFor(() => expect(profileRequests).toBe(2))
+    const dialog = await openEditProfileModal()
+    fireEvent.change(within(dialog).getByLabelText(/display name/i), { target: { value: 'Unsaved display name' } })
+    await act(async () => {
+      resolveRefresh(profileResponse({ displayName: 'Server display name', emailConfirmed: true, concurrencyStamp: 'new-stamp' }))
+    })
+    expect(within(dialog).getByLabelText(/display name/i)).toHaveValue('Unsaved display name')
+    expect(screen.getByRole('img', { name: 'Email verified' })).toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole('button', { name: /save/i }))
+    await waitFor(() => expect(submittedProfile).toEqual({
+      userName: 'kanban-user', displayName: 'Unsaved display name', phoneNumber: '+15551234567', concurrencyStamp: 'stamp',
+    }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  })
+
+  it.each(['focus', 'verification'])('/profile ignores a delayed %s refresh after saving edits', async refreshSource => {
+    let profileRequests = 0
+    let resolveRefresh!: (response: Response) => void
+    const delayedRefresh = new Promise<Response>(resolve => { resolveRefresh = resolve })
+    let saved = false
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async (input, options) => {
+      if (String(input).endsWith('/auth/refresh')) return jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00Z' })
+      if (options?.method === 'PUT') {
+        saved = true
+        return new Response(null, { status: 204 })
+      }
+      profileRequests += 1
+      if (profileRequests === 2) return delayedRefresh
+      return profileResponse({ displayName: saved ? 'Saved display name' : 'Kanban User', concurrencyStamp: saved ? 'saved-stamp' : 'stamp' })
+    })
+    vi.stubGlobal('fetch', fetcher)
+    renderRoute(refreshSource === 'verification' ? '/profile?refreshVerification=1' : '/profile')
+    await screen.findByRole('button', { name: 'Edit Profile' })
+    if (refreshSource === 'focus') fireEvent(window, new Event('focus'))
+    await waitFor(() => expect(profileRequests).toBe(2))
+    const dialog = await openEditProfileModal()
+    fireEvent.change(within(dialog).getByLabelText(/display name/i), { target: { value: 'Saved display name' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: /save/i }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(screen.getAllByText('Saved display name').length).toBeGreaterThan(0)
+    await act(async () => { resolveRefresh(profileResponse()) })
+    expect(screen.getAllByText('Saved display name').length).toBeGreaterThan(0)
+    const reopenedDialog = await openEditProfileModal()
+    expect(within(reopenedDialog).getByLabelText(/display name/i)).toHaveValue('Saved display name')
+    fireEvent.click(within(reopenedDialog).getByRole('button', { name: /cancel/i }))
+    fireEvent.click(screen.getByRole('button', { name: 'Change email' }))
+    const emailDialog = screen.getByRole('dialog', { name: 'Change email' })
+    fireEvent.change(within(emailDialog).getByLabelText('New email'), { target: { value: 'next@example.test' } })
+    fireEvent.change(within(emailDialog).getByLabelText('Current password'), { target: { value: 'entered-password' } })
+    fireEvent.click(within(emailDialog).getByRole('button', { name: 'Update email' }))
+    await waitFor(() => {
+      const changeEmailCall = fetcher.mock.calls.find(([input]) => String(input).endsWith('/me/change-email'))
+      expect(JSON.parse(changeEmailCall?.[1]?.body as string).concurrencyStamp).toBe('saved-stamp')
+    })
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
 
   it('/register renders the Register page', () => {
@@ -674,7 +940,7 @@ describe('KanbanCore routing', () => {
     expect(container.querySelector('.authenticated-layout')).toBeInTheDocument()
     expect(container.querySelector('.layout-content')).toBeInTheDocument()
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/auth/refresh',
+      'https://localhost:7195/api/auth/refresh',
       expect.objectContaining({ credentials: 'include', method: 'POST' }),
     )
   })
@@ -820,7 +1086,7 @@ describe('KanbanCore routing', () => {
     expect(await screen.findByText(/alan turing/i)).toBeInTheDocument()
     await waitFor(() => {
       expect(fetcher).toHaveBeenCalledWith(
-        'https://localhost:7195/admin/users?page=1&pageSize=20&status=all&search=alan',
+        'https://localhost:7195/api/admin/users?page=1&pageSize=20&status=all&search=alan',
         expect.objectContaining({ method: 'GET' }),
       )
     })
@@ -832,7 +1098,7 @@ describe('KanbanCore routing', () => {
     expect(await screen.findByText(/no users found/i)).toBeInTheDocument()
     await waitFor(() => {
       expect(fetcher).toHaveBeenCalledWith(
-        'https://localhost:7195/admin/users?page=1&pageSize=20&status=inactive&search=alan',
+        'https://localhost:7195/api/admin/users?page=1&pageSize=20&status=inactive&search=alan',
         expect.objectContaining({ method: 'GET' }),
       )
     })
@@ -893,7 +1159,7 @@ describe('KanbanCore routing', () => {
     ).toBeTruthy()
     expect(await screen.findByRole('button', { name: /reactivate ada lovelace/i })).toBeInTheDocument()
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/admin/users/ada-user',
+      'https://localhost:7195/api/admin/users/ada-user',
       expect.objectContaining({ method: 'DELETE' }),
     )
   })
@@ -1073,7 +1339,7 @@ describe('KanbanCore routing', () => {
     expect(within(drawer).getByText(/^inactive memberships$/i)).toBeInTheDocument()
     expect(within(drawer).getByText(/^deactivated projects history$/i)).toBeInTheDocument()
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/admin/users/alan-user',
+      'https://localhost:7195/api/admin/users/alan-user',
       expect.objectContaining({ method: 'GET' }),
     )
 
@@ -1084,7 +1350,7 @@ describe('KanbanCore routing', () => {
     expect(await screen.findByText(/user reactivated/i)).toBeInTheDocument()
     expect(within(drawer).getAllByText(/^active$/i).length).toBeGreaterThan(0)
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/admin/users/alan-user/reactivate',
+      'https://localhost:7195/api/admin/users/alan-user/reactivate',
       expect.objectContaining({ method: 'PATCH' }),
     )
   })
@@ -1270,7 +1536,7 @@ describe('KanbanCore routing', () => {
     expect(await screen.findByRole('heading', { name: /^projects$/i })).toBeInTheDocument()
     await waitFor(() => {
       expect(fetcher).toHaveBeenCalledWith(
-        'https://localhost:7195/admin/projects?page=1&pageSize=20&status=all&ownerId=ada-user',
+        'https://localhost:7195/api/admin/projects?page=1&pageSize=20&status=all&ownerId=ada-user',
         expect.objectContaining({ method: 'GET' }),
       )
     })
@@ -1282,7 +1548,7 @@ describe('KanbanCore routing', () => {
       '/administration/projects?ownerId=ada-user',
     )
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/admin/users?page=2&pageSize=10&status=active&search=ada',
+      'https://localhost:7195/api/admin/users?page=2&pageSize=10&status=active&search=ada',
       expect.objectContaining({ method: 'GET' }),
     )
   })
@@ -1357,7 +1623,7 @@ describe('KanbanCore routing', () => {
     expect(screen.queryByRole('dialog', { name: /ada lovelace/i })).not.toBeInTheDocument()
     await waitFor(() => {
       expect(fetcher).toHaveBeenCalledWith(
-        'https://localhost:7195/admin/users?page=1&pageSize=20&status=all',
+        'https://localhost:7195/api/admin/users?page=1&pageSize=20&status=all',
         expect.objectContaining({ method: 'GET' }),
       )
     })
@@ -1414,7 +1680,7 @@ describe('KanbanCore routing', () => {
     })
     await waitFor(() => {
       expect(fetcher).toHaveBeenCalledWith(
-        'https://localhost:7195/admin/projects?page=1&pageSize=20&status=all',
+        'https://localhost:7195/api/admin/projects?page=1&pageSize=20&status=all',
         expect.objectContaining({ method: 'GET' }),
       )
     })
@@ -1489,7 +1755,7 @@ describe('KanbanCore routing', () => {
     expect(screen.getAllByText(/inactive owner/i).length).toBeGreaterThan(0)
     expect(screen.queryByRole('link', { name: /boards/i })).not.toBeInTheDocument()
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/admin/projects?page=1&pageSize=20&status=all',
+      'https://localhost:7195/api/admin/projects?page=1&pageSize=20&status=all',
       expect.objectContaining({ method: 'GET' }),
     )
 
@@ -1503,7 +1769,7 @@ describe('KanbanCore routing', () => {
       '/administration/projects/11111111-1111-1111-1111-111111111111',
     )
     expect(fetcher).not.toHaveBeenCalledWith(
-      'https://localhost:7195/admin/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=20&status=all',
+      'https://localhost:7195/api/admin/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=20&status=all',
       expect.objectContaining({ method: 'GET' }),
     )
 
@@ -1519,7 +1785,7 @@ describe('KanbanCore routing', () => {
 
     await waitFor(() => {
       expect(fetcher).toHaveBeenCalledWith(
-        'https://localhost:7195/admin/projects?page=1&pageSize=20&status=inactive&search=archive',
+        'https://localhost:7195/api/admin/projects?page=1&pageSize=20&status=inactive&search=archive',
         expect.objectContaining({ method: 'GET' }),
       )
     })
@@ -1664,11 +1930,11 @@ describe('KanbanCore routing', () => {
       .toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /boards/i })).not.toBeInTheDocument()
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/admin/projects/11111111-1111-1111-1111-111111111111',
+      'https://localhost:7195/api/admin/projects/11111111-1111-1111-1111-111111111111',
       expect.objectContaining({ method: 'GET' }),
     )
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/admin/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=20&status=all',
+      'https://localhost:7195/api/admin/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=20&status=all',
       expect.objectContaining({ method: 'GET' }),
     )
 
@@ -1677,7 +1943,7 @@ describe('KanbanCore routing', () => {
     })
     await waitFor(() => {
       expect(fetcher).toHaveBeenCalledWith(
-        'https://localhost:7195/admin/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=50&status=all',
+        'https://localhost:7195/api/admin/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=50&status=all',
         expect.objectContaining({ method: 'GET' }),
       )
     })
@@ -1686,7 +1952,7 @@ describe('KanbanCore routing', () => {
     const ownershipModal = await screen.findByRole('dialog', { name: /^transfer ownership$/i })
     expect(within(ownershipModal).getByLabelText(/find active users/i)).toBeInTheDocument()
     expect(fetcher).not.toHaveBeenCalledWith(
-      'https://localhost:7195/admin/users/lookup?page=1&pageSize=10',
+      'https://localhost:7195/api/admin/users/lookup?page=1&pageSize=10',
       expect.objectContaining({ method: 'GET' }),
     )
 
@@ -1698,7 +1964,7 @@ describe('KanbanCore routing', () => {
     })
     await waitFor(() => {
       expect(fetcher).toHaveBeenCalledWith(
-        'https://localhost:7195/admin/users/lookup?page=1&pageSize=10&search=former',
+        'https://localhost:7195/api/admin/users/lookup?page=1&pageSize=10&search=former',
         expect.objectContaining({ method: 'GET' }),
       )
     })
@@ -1713,7 +1979,7 @@ describe('KanbanCore routing', () => {
 
     expect(await screen.findByText(/project owner updated/i)).toBeInTheDocument()
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/admin/projects/11111111-1111-1111-1111-111111111111/former-member/ownership',
+      'https://localhost:7195/api/admin/projects/11111111-1111-1111-1111-111111111111/former-member/ownership',
       expect.objectContaining({ method: 'PATCH' }),
     )
   })
@@ -1818,7 +2084,7 @@ describe('KanbanCore routing', () => {
     expect(within(ownershipModal).queryByRole('navigation', { name: /ownership candidate pagination/i }))
       .not.toBeInTheDocument()
     expect(fetcher).not.toHaveBeenCalledWith(
-      'https://localhost:7195/admin/users/lookup?page=1&pageSize=10',
+      'https://localhost:7195/api/admin/users/lookup?page=1&pageSize=10',
       expect.objectContaining({ method: 'GET' }),
     )
   })
@@ -1872,7 +2138,7 @@ describe('KanbanCore routing', () => {
 
     await waitFor(() => {
       expect(fetcher).toHaveBeenCalledWith(
-        'https://localhost:7195/admin/users/lookup?page=2&pageSize=10&search=member',
+        'https://localhost:7195/api/admin/users/lookup?page=2&pageSize=10&search=member',
         expect.objectContaining({ method: 'GET' }),
       )
     })
@@ -12320,7 +12586,7 @@ describe('KanbanCore routing', () => {
     const editDialog = await openEditProfileModal()
 
     expect(within(editDialog).getByLabelText(/display name/i)).toHaveValue('Kanban User')
-    expect(within(editDialog).getByLabelText(/email/i)).toHaveValue('user@example.com')
+    expect(within(editDialog).queryByLabelText(/email/i)).not.toBeInTheDocument()
     expect(within(editDialog).getByLabelText(/username/i)).toHaveValue('kanban-user')
     expect(within(editDialog).getByLabelText(/phone number/i)).toHaveValue('+15551234567')
     expect(within(editDialog).getByRole('button', { name: /^cancel$/i }))
@@ -12444,9 +12710,6 @@ describe('KanbanCore routing', () => {
 
     const editDialog = await openEditProfileModal()
 
-    fireEvent.change(within(editDialog).getByLabelText(/email/i), {
-      target: { value: 'updated@example.com' },
-    })
     fireEvent.change(within(editDialog).getByLabelText(/username/i), {
       target: { value: 'updated-user' },
     })
@@ -12462,10 +12725,9 @@ describe('KanbanCore routing', () => {
     expect(screen.queryByRole('dialog', { name: /edit profile/i })).not.toBeInTheDocument()
     expect(screen.getAllByText(/updated user/i).length).toBeGreaterThan(0)
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/me',
+      'https://localhost:7195/api/me',
       expect.objectContaining({
         body: JSON.stringify({
-          email: 'updated@example.com',
           userName: 'updated-user',
           displayName: 'Updated User',
           phoneNumber: '+15559876543',
@@ -12533,7 +12795,7 @@ describe('KanbanCore routing', () => {
     )
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/me',
+      'https://localhost:7195/api/me',
       expect.objectContaining({ method: 'PUT' }),
     )
   })
@@ -13105,7 +13367,7 @@ describe('KanbanCore routing', () => {
       window.localStorage.getItem('kanban-core-password-change-sign-out'),
     ).not.toBeNull()
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/me/change-password',
+      'https://localhost:7195/api/me/change-password',
       expect.objectContaining({
         body: JSON.stringify({
           currentPassword: 'CurrentPassword123!',
@@ -13115,7 +13377,7 @@ describe('KanbanCore routing', () => {
       }),
     )
     expect(fetcher).not.toHaveBeenCalledWith(
-      'https://localhost:7195/auth/logout',
+      'https://localhost:7195/api/auth/logout',
       expect.anything(),
     )
   })
@@ -13243,7 +13505,7 @@ describe('KanbanCore routing', () => {
     })
 
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/auth/login',
+      'https://localhost:7195/api/auth/login',
       expect.objectContaining({
         body: JSON.stringify({
           identifier: 'kanban-user',
@@ -13482,7 +13744,7 @@ describe('KanbanCore routing', () => {
       expect(loadAuthSession()?.token).toBe('renewed-token')
     })
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/auth/refresh',
+      'https://localhost:7195/api/auth/refresh',
       expect.objectContaining({ credentials: 'include', method: 'POST' }),
     )
     expect(fetcher).toHaveBeenCalledTimes(4)
@@ -13775,7 +14037,7 @@ describe('KanbanCore routing', () => {
     })
 
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/auth/register',
+      'https://localhost:7195/api/auth/register',
       expect.objectContaining({
         body: JSON.stringify({
           email: 'new@example.com',
@@ -13891,7 +14153,7 @@ describe('KanbanCore routing', () => {
     ).toBeInTheDocument()
     expect(loadAuthSession()).toBeNull()
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/auth/logout',
+      'https://localhost:7195/api/auth/logout',
       expect.objectContaining({ credentials: 'include', method: 'POST' }),
     )
   })
@@ -13990,7 +14252,7 @@ describe('KanbanCore routing', () => {
     )
     expect(loadAuthSession()).toBeNull()
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/auth/logout',
+      'https://localhost:7195/api/auth/logout',
       expect.objectContaining({ credentials: 'include', method: 'POST' }),
     )
   })

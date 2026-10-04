@@ -21,7 +21,8 @@ public sealed class SwaggerEndpointsTests(PostgresContainerFixture postgres) : A
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         var root = document.RootElement;
         root.GetProperty("openapi").GetString().Should().StartWith("3.");
-        root.GetProperty("paths").GetProperty("/auth/login").GetProperty("post")
+        root.GetProperty("paths").EnumerateObject().Should().OnlyContain(path => path.Name.StartsWith("/api/"));
+        root.GetProperty("paths").GetProperty("/api/auth/login").GetProperty("post")
             .GetProperty("requestBody").GetProperty("content")
             .TryGetProperty("application/json", out _).Should().BeTrue();
         root.GetProperty("components").GetProperty("securitySchemes")

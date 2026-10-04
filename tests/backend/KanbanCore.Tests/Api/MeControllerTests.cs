@@ -53,7 +53,6 @@ namespace KanbanCore.Tests.Api
             var userId = "user-1";
             var ct = new CancellationTokenSource().Token;
             var request = new UpdateMyProfileRequest(
-                "test@example.com",
                 "testuser",
                 "Test User",
                 "09123456789",
@@ -77,7 +76,6 @@ namespace KanbanCore.Tests.Api
             userProfileService.Verify(
                 x => x.UpdateProfileByIdAsync(
                     It.Is<UpdateMyProfileRequest>(r =>
-                        r.Email == request.Email &&
                         r.UserName == request.UserName &&
                         r.DisplayName == request.DisplayName &&
                         r.PhoneNumber == request.PhoneNumber &&

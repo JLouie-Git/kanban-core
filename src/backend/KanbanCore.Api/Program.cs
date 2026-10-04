@@ -106,6 +106,10 @@ public partial class Program
             };
             options.AddPolicy(AuthRateLimitPolicies.Login, context =>
                 CreateAuthRateLimiter(context, GetAuthRateLimitOptions(context).Login));
+            options.AddPolicy(AuthRateLimitPolicies.EmailVerification, context =>
+                CreateAuthRateLimiter(context, GetAuthRateLimitOptions(context).EmailVerification));
+            options.AddPolicy(AuthRateLimitPolicies.EmailVerificationRequest, context =>
+                CreateUserRateLimiter(context, GetAuthRateLimitOptions(context).EmailVerification));
             options.AddPolicy(AuthRateLimitPolicies.Register, context =>
                 CreateAuthRateLimiter(context, GetAuthRateLimitOptions(context).Register));
             options.AddPolicy(AuthRateLimitPolicies.Refresh, context =>
@@ -334,7 +338,8 @@ public partial class Program
         return HasValidEndpointRateLimitOptions(options.Login) &&
             HasValidEndpointRateLimitOptions(options.Register) &&
             HasValidEndpointRateLimitOptions(options.Refresh) &&
-            HasValidEndpointRateLimitOptions(options.ChangePassword);
+            HasValidEndpointRateLimitOptions(options.ChangePassword) &&
+            HasValidEndpointRateLimitOptions(options.EmailVerification);
     }
 
     private static bool HasValidEndpointRateLimitOptions(AuthEndpointRateLimitOptions options)

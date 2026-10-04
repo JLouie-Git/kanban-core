@@ -329,7 +329,7 @@ describe('auth API', () => {
 
     expect(fetcher).toHaveBeenCalledTimes(1)
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/auth/refresh',
+      'https://localhost:7195/api/auth/refresh',
       expect.objectContaining({ credentials: 'include', method: 'POST' }),
     )
   })
@@ -468,9 +468,9 @@ describe('auth API', () => {
     await supersededExpectation
     await expect(queuedLogin).resolves.toMatchObject({ token: 'new-access-token' })
     expect(fetcher.mock.calls.map(([url]) => url)).toEqual([
-      'https://localhost:7195/auth/login',
-      'https://localhost:7195/auth/logout',
-      'https://localhost:7195/auth/login',
+      'https://localhost:7195/api/auth/login',
+      'https://localhost:7195/api/auth/logout',
+      'https://localhost:7195/api/auth/login',
     ])
   })
 
