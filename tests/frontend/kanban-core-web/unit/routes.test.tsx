@@ -820,6 +820,48 @@ describe('KanbanCore routing', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
 
+  it.each(['focus', 'verification'])('/profile ignores a delayed %s refresh after saving edits', async refreshSource => {
+    let profileRequests = 0
+    let resolveRefresh!: (response: Response) => void
+    const delayedRefresh = new Promise<Response>(resolve => { resolveRefresh = resolve })
+    let saved = false
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async (input, options) => {
+      if (String(input).endsWith('/auth/refresh')) return jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00Z' })
+      if (options?.method === 'PUT') {
+        saved = true
+        return new Response(null, { status: 204 })
+      }
+      profileRequests += 1
+      if (profileRequests === 2) return delayedRefresh
+      return profileResponse({ displayName: saved ? 'Saved display name' : 'Kanban User', concurrencyStamp: saved ? 'saved-stamp' : 'stamp' })
+    })
+    vi.stubGlobal('fetch', fetcher)
+    renderRoute(refreshSource === 'verification' ? '/profile?refreshVerification=1' : '/profile')
+    await screen.findByRole('button', { name: 'Edit Profile' })
+    if (refreshSource === 'focus') fireEvent(window, new Event('focus'))
+    await waitFor(() => expect(profileRequests).toBe(2))
+    const dialog = await openEditProfileModal()
+    fireEvent.change(within(dialog).getByLabelText(/display name/i), { target: { value: 'Saved display name' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: /save/i }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(screen.getAllByText('Saved display name').length).toBeGreaterThan(0)
+    await act(async () => { resolveRefresh(profileResponse()) })
+    expect(screen.getAllByText('Saved display name').length).toBeGreaterThan(0)
+    const reopenedDialog = await openEditProfileModal()
+    expect(within(reopenedDialog).getByLabelText(/display name/i)).toHaveValue('Saved display name')
+    fireEvent.click(within(reopenedDialog).getByRole('button', { name: /cancel/i }))
+    fireEvent.click(screen.getByRole('button', { name: 'Change email' }))
+    const emailDialog = screen.getByRole('dialog', { name: 'Change email' })
+    fireEvent.change(within(emailDialog).getByLabelText('New email'), { target: { value: 'next@example.test' } })
+    fireEvent.change(within(emailDialog).getByLabelText('Current password'), { target: { value: 'entered-password' } })
+    fireEvent.click(within(emailDialog).getByRole('button', { name: 'Update email' }))
+    await waitFor(() => {
+      const changeEmailCall = fetcher.mock.calls.find(([input]) => String(input).endsWith('/me/change-email'))
+      expect(JSON.parse(changeEmailCall?.[1]?.body as string).concurrencyStamp).toBe('saved-stamp')
+    })
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  })
+
   it('/register renders the Register page', () => {
     renderRoute('/register')
 

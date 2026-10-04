@@ -602,6 +602,9 @@ export function ProfilePage() {
     }
 
     setIsSaving(true)
+    const requestVersion = profileRequestVersion.current + 1
+    profileRequestVersion.current = requestVersion
+    setIsProfileRequestPending(false)
 
     const request: UpdateProfileRequest = {
       userName: activeForm.userName,
@@ -613,6 +616,8 @@ export function ProfilePage() {
     try {
       await updateMyProfile(request)
       const refreshedProfile = await getMyProfile()
+      if (profileRequestVersion.current !== requestVersion) return
+
       const didApplyProfile = setAuthProfile(
         refreshedProfile,
         requestSessionGeneration,
@@ -627,6 +632,8 @@ export function ProfilePage() {
       setSuccessMessage('Profile updated.')
       setIsEditModalOpen(false)
     } catch (error) {
+      if (profileRequestVersion.current !== requestVersion) return
+
       if (isNoChangesProfileError(error)) {
         setSuccessMessage('No profile changes to save.')
         setIsEditModalOpen(false)
