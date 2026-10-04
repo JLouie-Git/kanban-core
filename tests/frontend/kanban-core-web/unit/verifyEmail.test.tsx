@@ -26,6 +26,7 @@ it('confirms only on submission and preserves encoded token characters', async (
   expect(fetcher).not.toHaveBeenCalled()
   fireEvent.click(screen.getByRole('button', { name: 'Confirm email' }))
   expect(await screen.findByRole('status')).toHaveTextContent('Your email address is verified')
+  expect(new URL(String(fetcher.mock.calls[0][0]), 'https://app.example.test').pathname).toBe('/auth/confirm-email')
   expect(JSON.parse(fetcher.mock.calls[0][1].body)).toEqual({ userId: 'user', token: 'a+b/c=' })
   expect(fetcher.mock.calls[0][1].headers.get('authorization')).toBe('Bearer signed-in-token')
   expect(screen.getByRole('link', { name: 'Return to your profile' })).toHaveAttribute('href', '/profile?refreshVerification=1')

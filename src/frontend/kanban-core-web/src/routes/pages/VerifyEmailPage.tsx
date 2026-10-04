@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { apiClient } from '../../lib/api'
+import { confirmEmail } from '../../auth/authApi'
 
 export function VerifyEmailPage() {
   const [parameters, setParameters] = useSearchParams()
@@ -17,7 +17,7 @@ export function VerifyEmailPage() {
     setError('')
     try {
       if (userId && token) {
-        await apiClient.post<void>('/auth/confirm-email', { userId, token })
+        await confirmEmail({ userId, token })
         setMessage('Your email address is verified. You can continue using KanbanCore.')
         setParameters({}, { replace: true })
       }

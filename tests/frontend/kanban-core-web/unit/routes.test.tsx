@@ -679,6 +679,7 @@ describe('KanbanCore routing', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Confirm email' }))
     expect(await screen.findByRole('status')).toHaveTextContent('Your email address is verified')
     const confirmation = fetcher.mock.calls.find(([input]) => String(input).endsWith('/auth/confirm-email'))
+    expect(new URL(String(confirmation?.[0]), 'https://app.example.test').pathname).toBe('/auth/confirm-email')
     expect(JSON.parse(confirmation?.[1]?.body as string)).toEqual({ userId: 'user', token: 'a+b/c=' })
     expect(new Headers(confirmation?.[1]?.headers).get('authorization')).toBe('Bearer signed-in-token')
   })

@@ -152,6 +152,15 @@ export async function requestMyEmailVerification() {
   return authApiClient.post<{ message: string }>('/me/email-verification')
 }
 
+export type ConfirmEmailRequest = {
+  userId: string
+  token: string
+}
+
+export async function confirmEmail(request: ConfirmEmailRequest) {
+  return authApiClient.post<void>('/auth/confirm-email', request)
+}
+
 export async function updateMyProfile(profile: UpdateProfileRequest) {
   return authApiClient.put<void>('/me', profile)
 }
