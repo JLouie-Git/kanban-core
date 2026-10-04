@@ -4,6 +4,7 @@ using KanbanCore.Application.Features.Auth.Common;
 using KanbanCore.Application.Features.Auth.Login;
 using KanbanCore.Application.Features.Auth.Register;
 using KanbanCore.Application.Features.Auth.EmailVerification;
+using KanbanCore.Application.Features.Auth.PasswordRecovery;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -14,6 +15,28 @@ namespace KanbanCore.Api.Controllers
     [Route("api/auth")]
     public class AuthController : ControllerBase
     {
+        [HttpPost("forgot-password")]
+        [AllowAnonymous]
+        [EnableRateLimiting(AuthRateLimitPolicies.PasswordRecovery)]
+        public async Task<ActionResult> ForgotPassword(
+            [FromServices] IPasswordRecoveryService service,
+            [FromBody] ForgotPasswordRequest request, CancellationToken ct)
+        {
+            await service.RequestAsync(request.Email, ct);
+            return Ok(new { message = "If an eligible account exists, a password reset link has been sent." });
+        }
+
+        [HttpPost("reset-password")]
+        [AllowAnonymous]
+        [EnableRateLimiting(AuthRateLimitPolicies.PasswordRecovery)]
+        public async Task<ActionResult> ResetPassword(
+            [FromServices] IPasswordRecoveryService service,
+            [FromBody] ResetPasswordRequest request, CancellationToken ct)
+        {
+            await service.ResetAsync(request.UserId, request.Token, request.NewPassword, ct);
+            return NoContent();
+        }
+
         [HttpPost("confirm-email")]
         [Authorize]
         [EnableRateLimiting(AuthRateLimitPolicies.EmailVerification)]
@@ -21,11 +44,9 @@ namespace KanbanCore.Api.Controllers
             [FromServices] ConfirmEmailHandler handler,
             [FromBody] ConfirmEmailRequest request, CancellationToken ct)
         {
-            const string invalidLinkMessage = "Invalid or expired verification link. Request another verification email.";
-
             var emailConfirmed = await handler.HandleAsync(request, ct);
             if (!emailConfirmed)
-                return BadRequest(new { error = invalidLinkMessage });
+                return BadRequest(new { error = "Invalid or expired verification link. Request another verification email." });
 
             return NoContent();
         }

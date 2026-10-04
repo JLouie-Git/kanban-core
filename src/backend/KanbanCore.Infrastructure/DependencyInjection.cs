@@ -67,6 +67,7 @@ namespace KanbanCore.Infrastructure
 
                 options.User.RequireUniqueEmail = true;
                 options.Tokens.EmailConfirmationTokenProvider = EmailConfirmationTokenProvider.ProviderName;
+                options.Tokens.PasswordResetTokenProvider = PasswordResetTokenProvider.ProviderName;
                 options.User.AllowedUserNameCharacters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._";
             })
                 .AddRoles<IdentityRole>()
@@ -74,7 +75,8 @@ namespace KanbanCore.Infrastructure
                 .AddUserStore<ApplicationUserStore>()
                 .AddUserManager<ApplicationUserManager>()
                 .AddDefaultTokenProviders()
-                .AddTokenProvider<EmailConfirmationTokenProvider>(EmailConfirmationTokenProvider.ProviderName);
+                .AddTokenProvider<EmailConfirmationTokenProvider>(EmailConfirmationTokenProvider.ProviderName)
+                .AddTokenProvider<PasswordResetTokenProvider>(PasswordResetTokenProvider.ProviderName);
 
             // JWT service impl
             services.AddScoped<IJwtTokenService, JwtTokenService>();
@@ -84,6 +86,7 @@ namespace KanbanCore.Infrastructure
             services.AddScoped<IUserProfileService, UserProfileService>();
             services.AddScoped<IAuthService, AuthService>();
             services.AddScoped<IEmailVerificationService, EmailVerificationService>();
+            services.AddScoped<IPasswordRecoveryService, PasswordRecoveryService>();
             services.AddScoped<IAuthTransaction, AuthTransaction>();
             services.AddScoped<IRefreshTokenService, RefreshTokenService>();
             services.AddScoped<RefreshTokenCleanupService>();

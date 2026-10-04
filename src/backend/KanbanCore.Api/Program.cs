@@ -104,6 +104,8 @@ public partial class Program
                     new { error = "Too many requests. Please try again later." },
                     cancellationToken);
             };
+            options.AddPolicy(AuthRateLimitPolicies.PasswordRecovery, context =>
+                CreateAuthRateLimiter(context, GetAuthRateLimitOptions(context).PasswordRecovery));
             options.AddPolicy(AuthRateLimitPolicies.Login, context =>
                 CreateAuthRateLimiter(context, GetAuthRateLimitOptions(context).Login));
             options.AddPolicy(AuthRateLimitPolicies.EmailVerification, context =>
@@ -339,7 +341,8 @@ public partial class Program
             HasValidEndpointRateLimitOptions(options.Register) &&
             HasValidEndpointRateLimitOptions(options.Refresh) &&
             HasValidEndpointRateLimitOptions(options.ChangePassword) &&
-            HasValidEndpointRateLimitOptions(options.EmailVerification);
+            HasValidEndpointRateLimitOptions(options.EmailVerification) &&
+            HasValidEndpointRateLimitOptions(options.PasswordRecovery);
     }
 
     private static bool HasValidEndpointRateLimitOptions(AuthEndpointRateLimitOptions options)

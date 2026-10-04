@@ -22,6 +22,52 @@ namespace KanbanCore.IntegrationTests.Api
         {
         }
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task PasswordRecovery_RejectsInvalidOrExpiredTokens_AndInvalidatesSessions(bool expired)
+        {
+            await using var factory = new KanbanApiFactory(ConnectionString,
+                configurationOverrides: new Dictionary<string, string?> {
+                    ["RateLimiting:Auth:PasswordRecovery:PermitLimit"] = "20"
+                });
+            using var client = CreateClient(factory);
+            client.DefaultRequestHeaders.Add("Origin", "http://localhost:5173");
+            var account = await RegisterAsync(client);
+            string token;
+            string email;
+            using (var scope = factory.Services.CreateScope())
+            {
+                var users = scope.ServiceProvider.GetRequiredService<Microsoft.AspNetCore.Identity.UserManager<KanbanCore.Infrastructure.Identity.ApplicationUser>>();
+                var user = (await users.FindByIdAsync(account.UserId))!;
+                email = user.Email!;
+                user.EmailConfirmed = true;
+                (await users.UpdateAsync(user)).Succeeded.Should().BeTrue();
+                token = await users.GeneratePasswordResetTokenAsync(user);
+            }
+            using var request = await client.PostAsJsonAsync("/api/auth/forgot-password", new { email });
+            using var unknown = await client.PostAsJsonAsync("/api/auth/forgot-password", new { email = "missing@example.test" });
+            request.StatusCode.Should().Be(HttpStatusCode.OK);
+            (await unknown.Content.ReadAsStringAsync()).Should().Be(await request.Content.ReadAsStringAsync());
+            var tokenOptions = factory.Services.GetRequiredService<IOptions<Microsoft.AspNetCore.Identity.DataProtectionTokenProviderOptions>>().Value;
+            var lifespan = tokenOptions.TokenLifespan;
+            if (expired) tokenOptions.TokenLifespan = TimeSpan.FromSeconds(-1);
+            using var invalid = await client.PostAsJsonAsync("/api/auth/reset-password",
+                new { userId = account.UserId, token = expired ? token : "invalid", newPassword = "Recovered123!" });
+            invalid.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            tokenOptions.TokenLifespan = lifespan;
+            using var reset = await client.PostAsJsonAsync("/api/auth/reset-password",
+                new { userId = account.UserId, token, newPassword = "Recovered123!" });
+            reset.StatusCode.Should().Be(HttpStatusCode.NoContent);
+            using var oldSession = await client.PostAsync("/api/auth/refresh", null);
+            oldSession.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+            (await oldSession.Content.ReadAsStringAsync()).Should().Contain("Invalid refresh token.");
+            using var oldPassword = await client.PostAsJsonAsync("/api/auth/login", new LoginRequest(email, Password));
+            oldPassword.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+            using var newPassword = await client.PostAsJsonAsync("/api/auth/login", new LoginRequest(email, "Recovered123!"));
+            newPassword.StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
         [Fact]
         public async Task EmailVerification_ShouldConfirmWithoutBlockingLogin_AndConcealRequestEligibility()
         {

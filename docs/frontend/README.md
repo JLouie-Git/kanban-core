@@ -88,6 +88,8 @@ npm run build
 |---|---|---|
 | `/login` | Public | Sign in with username or email and password. |
 | `/register` | Public | Create an account and authenticated session. |
+| `/forgot-password` | Public | Request a password reset email for a verified account. |
+| `/reset-password` | Public | Choose a new password using the recovery link. |
 | `/profile` | Authenticated | View and edit the current profile or change password. |
 | `/projects` | Authenticated | List owned and joined projects and create a project. |
 | `/projects/:projectId` | Authenticated | View an accessible project and its boards. |

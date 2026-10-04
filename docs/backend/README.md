@@ -453,7 +453,7 @@ Authorization: Bearer <token>
 - This includes tokens created during a concurrent login race.
 - Replaying an already-rotated token revokes its reachable replacement chain while replay evidence remains within the configured validity window.
 - Cleanup retains recent expired ancestors needed for replay detection, but applies an absolute cutoff so long-lived sessions cannot retain an unbounded token history.
-- Password changes revoke active refresh tokens and complete in the same transactional workflow as the Identity password update.
+- Authenticated password changes revoke active refresh tokens and complete in the same transactional workflow as the Identity password update.
 
 Cookie-issuing endpoints validate the request origin. Same-origin deployments behind a trusted TLS-terminating proxy use the forwarded public scheme and host for this check.
 
@@ -627,6 +627,8 @@ The database backs important invariants with unique indexes:
 | `POST` | `/api/auth/confirm-email` | Confirm a valid email token for the signed-in account. |
 | `GET` | `/api/me` | Get the current user's profile. |
 | `PUT` | `/api/me` | Update username, display name, and phone number; email is excluded. |
+| `POST` | `/api/auth/forgot-password` | Request recovery for an active account with verified email; generic response. |
+| `POST` | `/api/auth/reset-password` | Reset using an Identity token; invalidate existing refresh sessions. |
 | `POST` | `/api/me/change-password` | Change password, revoke refresh sessions, and clear the current cookie. |
 | `POST` | `/api/me/change-email` | Change email after current-password confirmation; reset email verification. |
 | `POST` | `/api/me/email-verification` | Request or resend verification for the current account's email. |
