@@ -1,42 +1,49 @@
-import { useLayoutEffect, useRef, useState, type FormEvent } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { forgotPassword, resetPassword } from '../../auth/authApi'
 import { broadcastPasswordChangeSignOut, getLoginRevision } from '../../auth/authSessionEvents'
 import { useAuth } from '../../auth/useAuth'
 
+function readResetLink(hash: string) {
+  const parameters = new URLSearchParams(hash.slice(1))
+  return { userId: parameters.get('userId'), token: parameters.get('token') }
+}
+
 export function PasswordRecoveryPage({ reset = false }: { reset?: boolean }) {
   const { clearLocalSession, getSessionGeneration } = useAuth()
-  const [parameters, setParameters] = useSearchParams()
+  const location = useLocation()
+  const navigate = useNavigate()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirmation, setConfirmation] = useState('')
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [resetCompleted, setResetCompleted] = useState(false)
-  const userId = parameters.get('userId')
-  const token = parameters.get('token')
+  const [capturedLink, setCapturedLink] = useState(() => ({
+    sourceKey: location.key, credentials: readResetLink(location.hash),
+  }))
+  const formLink = capturedLink.credentials
+  const { userId, token } = formLink
   const validLink = Boolean(userId && token)
-  const [formLink, setFormLink] = useState({ userId, token })
   const currentLink = useRef(formLink)
+
+  useEffect(() => {
+    if (reset && (location.hash || location.search))
+      navigate(location.pathname, { replace: true })
+  }, [reset, location.hash, location.search, location.pathname, navigate])
 
   useLayoutEffect(() => {
     currentLink.current = formLink
     return () => { currentLink.current = { userId: null, token: null } }
   }, [formLink])
 
-  if (formLink.userId !== userId || formLink.token !== token) {
-    const nextLink = { userId, token }
-    setFormLink(nextLink)
-    // Keep the success screen when this submission removes its completed link.
-    if (!(resetCompleted && userId === null && token === null)) {
-      setPassword('')
-      setConfirmation('')
-      setMessage('')
-      setError('')
-      setBusy(false)
-      setResetCompleted(false)
-    }
+  if (reset && location.hash && capturedLink.sourceKey !== location.key) {
+    setCapturedLink({ sourceKey: location.key, credentials: readResetLink(location.hash) })
+    setPassword('')
+    setConfirmation('')
+    setMessage('')
+    setError('')
+    setBusy(false)
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -60,8 +67,7 @@ export function PasswordRecoveryPage({ reset = false }: { reset?: boolean }) {
         if (currentLink.current !== submittedLink) return
         setPassword('')
         setConfirmation('')
-        setResetCompleted(true)
-        setParameters({}, { replace: true })
+        setCapturedLink({ sourceKey: location.key, credentials: { userId: null, token: null } })
         setMessage('Your password has been reset. Sign in with your new password.')
       } else if (!reset) {
         const response = await forgotPassword(email)

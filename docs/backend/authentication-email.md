@@ -3,7 +3,7 @@
 - `IAuthenticationEmailSender` is the Application contract for verification and password-recovery messages.
 - Callers supply the recipient, user ID, and raw Identity token.
 - Infrastructure builds a plain-text message using the configured endpoint URL.
-- Links contain URL-encoded `userId` and `token` query parameters.
+- Verification links contain URL-encoded `userId` and `token` query parameters; password-recovery links carry them in the URL fragment.
 - Decode these parameters once when handling the link in the frontend.
 - Submit the original token to the corresponding API workflow.
 - Configure link URLs to match the frontend verification and password-recovery routes.
@@ -97,6 +97,8 @@ Set these environment variables or equivalent deployment configuration:
 - A background worker uses a fresh service scope per request and sends only to accounts that are active and verified when processed.
 - `Authentication:PasswordRecovery:QueueCapacity` sets the maximum queued requests (default `100`). The queue is in memory per API instance; restarts lose pending requests. A full queue drops new requests with a generic warning and preserves the same HTTP response. Users can request another link if none arrives.
 - Set `Authentication:Email:PasswordRecoveryUrl` to the full frontend `/reset-password` URL.
+- Recovery links carry `userId` and `token` in the URL fragment, which is excluded from HTTP request targets and referrers.
+- The reset page immediately replaces the link with a clean URL and keeps credentials only in page memory. Reloading requires reopening the email link; older query-string recovery links require requesting a new email.
 - Anonymous `POST /api/auth/reset-password` accepts `userId`, `token`, and `newPassword`.
 - Identity enforces the existing password policy. Invalid, expired, reused, and ineligible-account links return HTTP 400.
 - Tokens expire after one day by default and are bound to the account, normalized email, purpose, and security stamp.
