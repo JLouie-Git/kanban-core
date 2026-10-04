@@ -1,6 +1,6 @@
 using System.Net;
 using FluentAssertions;
-using KanbanCore.Api.Options;
+using KanbanCore.Api.Startup;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
