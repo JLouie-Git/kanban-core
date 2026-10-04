@@ -302,7 +302,7 @@ export function ProfilePage() {
 
       setProfile(currentProfile)
       setForm(toFormState(currentProfile))
-      return true
+      return currentProfile
     } catch (error) {
       if (profileRequestVersion.current === requestVersion) {
         setLoadError(
@@ -497,7 +497,15 @@ export function ProfilePage() {
         ? 'Email updated. Verify your new email address from Account Settings.'
         : 'Email updated. Reload your profile to see the new address and request verification.')
     } catch (error) {
-      if (error instanceof ApiError && error.status === 409) await loadProfile()
+      if (error instanceof ApiError && error.status === 409) {
+        const refreshedProfile = await loadProfile()
+        if (refreshedProfile) {
+          setEmailForm(current => ({
+            ...current,
+            concurrencyStamp: refreshedProfile.concurrencyStamp ?? '',
+          }))
+        }
+      }
       setEmailError(error instanceof Error ? error.message : 'Unable to change your email. Please try again.')
       setEmailForm(current => ({ ...current, currentPassword: '' }))
     } finally {
