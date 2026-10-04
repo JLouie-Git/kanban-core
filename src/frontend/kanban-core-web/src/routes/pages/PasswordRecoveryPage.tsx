@@ -51,9 +51,9 @@ export function PasswordRecoveryPage({ reset = false }: { reset?: boolean }) {
     try {
       if (reset && userId && token) {
         await resetPassword({ userId, token, newPassword: password })
+        if (currentLink.current !== submittedLink) return
         broadcastPasswordChangeSignOut()
         clearLocalSession()
-        if (currentLink.current !== submittedLink) return
         setPassword('')
         setConfirmation('')
         setResetCompleted(true)
