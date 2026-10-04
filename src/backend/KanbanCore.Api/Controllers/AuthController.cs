@@ -11,7 +11,7 @@ using Microsoft.AspNetCore.RateLimiting;
 namespace KanbanCore.Api.Controllers
 {
     [ApiController]
-    [Route("auth")]
+    [Route("api/auth")]
     public class AuthController : ControllerBase
     {
         [HttpPost("confirm-email")]

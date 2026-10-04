@@ -72,11 +72,11 @@ Set these environment variables or equivalent deployment configuration:
 - Account Settings displays the email address and a Verified/Unverified badge. Below unverified addresses, a small muted hint reads "Confirm that this email address belongs to you." with an inline Verify email link for valid addresses.
 - After an accepted request, the hint reads "A verification email has been sent. Check your inbox." with an inline Resend verification link. Acceptance does not guarantee inbox delivery.
 - The profile displays a check icon for verified email or an exclamation icon for unverified email, with accessible labels and hover text; verified accounts have no send button. Returning to the profile window refreshes its status when no edit dialog is open.
-- Authenticated `POST /me/email-verification` takes no body and always uses the current account's stored email. Callers cannot select another recipient.
+- Authenticated `POST /api/me/email-verification` takes no body and always uses the current account's stored email. Callers cannot select another recipient.
 - Eligible active, unverified accounts receive an Identity email-confirmation token through `IAuthenticationEmailSender`.
 - Confirmed accounts and delivery failures retain the same HTTP 202 response; logs contain no recipient or token. Anonymous requests are rejected with HTTP 401.
 - Set `Authentication:Email:VerificationUrl` to the full frontend `/verify-email` URL.
-- The link page asks the user to confirm, then submits `{ "userId": "...", "token": "..." }` to `POST /auth/confirm-email`.
+- The link page asks the user to confirm, then submits `{ "userId": "...", "token": "..." }` to `POST /api/auth/confirm-email`.
 - Confirmation requires login to the account identified by the link. Signed-out users are redirected to login and then returned to the full verification URL; anonymous API calls receive HTTP 401. Links for another account receive the same HTTP 400 error as invalid tokens.
 - Valid tokens set Identity `EmailConfirmed`; HTTP 204 indicates success. Invalid, expired, unknown-user, and inactive-user attempts receive the same HTTP 400 error.
 - A repeated valid confirmation succeeds; an invalid token is rejected even for confirmed accounts.

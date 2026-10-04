@@ -11,7 +11,7 @@ using Microsoft.AspNetCore.RateLimiting;
 namespace KanbanCore.Api.Controllers
 {
     [ApiController]
-    [Route("me")]
+    [Route("api/me")]
     [Authorize]
     public class MeController : ControllerBase
     {

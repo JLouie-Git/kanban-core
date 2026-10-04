@@ -249,7 +249,7 @@ When HTTPS terminates at a reverse proxy, configure the proxy address or network
 - `KnownNetworks` entries use CIDR notation.
 - Forwarded processing is limited to one proxy hop.
 
-- For a frontend API URL such as `https://example.test/kanban/api`, forward `/kanban/auth/*` to the API's `/auth/*` routes and `/kanban/api/*` to `/api/*`.
+- For a frontend API URL such as `https://example.test/kanban/api`, forward `/kanban/api/*` to the API's `/api/*` routes.
 - When stripping `/kanban`, the trusted proxy must supply `X-Forwarded-Prefix: /kanban`. ASP.NET Core uses it to set `Request.PathBase`, which determines the refresh-cookie path.
 - Configure the proxy to overwrite forwarded headers from clients. A hosting integration that already sets `Request.PathBase` also supports prefixed cookies.
 
@@ -293,10 +293,12 @@ Successful registration, login, and refresh operations:
 - The default is `14` days. Valid values are whole days from `1` to `365`.
 - Invalid values prevent the application from starting.
 - Override the value through appsettings or `Authentication__RefreshToken__LifetimeDays`, then restart the API.
-- The cookie path is the external path base plus `/auth`.
-- Examples: `/auth` at the root, or `/kanban/auth` for a `/kanban` deployment.
+- The cookie path is the external path base plus `/api/auth`.
+- All application API endpoints use `/api`, including authentication, account settings, and administration. The former `/auth`, `/me`, and `/admin` URLs are not supported.
+- Cookies at the old root and authentication paths are expired on issuance and cleanup. Existing sessions may require sign-in after this URL change.
+- Examples: `/api/auth` at the root, or `/kanban/api/auth` for a `/kanban` deployment.
 - Cookies retain `HttpOnly`, `Secure`, and `SameSite=None`.
-- Issuance and authentication cleanup use the same prefixed cookie path and also expire legacy refresh cookies at `Path=/`.
+- Issuance and authentication cleanup use the same prefixed cookie path and also expire legacy refresh cookies at `Path=/` and the old prefixed `/auth` path.
 - Existing tokens keep their stored expiration. New tokens and cookies use the configured lifetime.
 - Cleanup also uses this duration as its expired-ancestor retention window. Reducing it shortens replay-history retention.
 
@@ -362,19 +364,21 @@ sequenceDiagram
 
 ### Endpoints
 
-- `POST /auth/register`
-- `POST /auth/login`
-- `POST /auth/refresh`
-- `POST /auth/logout`
-- `GET /me`
-- `PUT /me`
-- `POST /me/change-password`
-- `POST /me/change-email`
+- `POST /api/auth/register`
+- `POST /api/auth/login`
+- `POST /api/auth/refresh`
+- `POST /api/auth/logout`
+- `POST /api/auth/confirm-email`
+- `GET /api/me`
+- `PUT /api/me`
+- `POST /api/me/change-password`
+- `POST /api/me/change-email`
+- `POST /api/me/email-verification`
 
 ### Profile and email changes
 
-- `PUT /me` updates `userName`, `displayName`, and `phoneNumber` with `concurrencyStamp`. Email is excluded; requests containing the old `email` field are rejected with HTTP 400.
-- Use the Change email action in the profile action rail, or `POST /me/change-email` with `email`, `currentPassword`, and `concurrencyStamp`.
+- `PUT /api/me` updates `userName`, `displayName`, and `phoneNumber` with `concurrencyStamp`. Email is excluded; requests containing the old `email` field are rejected with HTTP 400.
+- Use the Change email action in the profile action rail, or `POST /api/me/change-email` with `email`, `currentPassword`, and `concurrencyStamp`.
 - The current password must be correct before an email change is allowed. The address must be valid, different, and available.
 - A successful change sets `EmailConfirmed` to false. Normal login remains available; use the new email or the unchanged username.
 - Concurrent password/profile changes reject the email write with HTTP 409. Reload the profile before retrying.
@@ -616,14 +620,16 @@ The database backs important invariants with unique indexes:
 
 | Method | Route | Purpose |
 |---|---|---|
-| `POST` | `/auth/register` | Create a user and authenticated session. |
-| `POST` | `/auth/login` | Authenticate by username or email. |
-| `POST` | `/auth/refresh` | Rotate the refresh cookie and return a new access token. |
-| `POST` | `/auth/logout` | Revoke the presented refresh token and clear its cookie. |
-| `GET` | `/me` | Get the current user's profile. |
-| `PUT` | `/me` | Update username, display name, and phone number; email is excluded. |
-| `POST` | `/me/change-password` | Change password, revoke refresh sessions, and clear the current cookie. |
-| `POST` | `/me/change-email` | Change email after current-password confirmation; reset email verification. |
+| `POST` | `/api/auth/register` | Create a user and authenticated session. |
+| `POST` | `/api/auth/login` | Authenticate by username or email. |
+| `POST` | `/api/auth/refresh` | Rotate the refresh cookie and return a new access token. |
+| `POST` | `/api/auth/logout` | Revoke the presented refresh token and clear its cookie. |
+| `POST` | `/api/auth/confirm-email` | Confirm a valid email token for the signed-in account. |
+| `GET` | `/api/me` | Get the current user's profile. |
+| `PUT` | `/api/me` | Update username, display name, and phone number; email is excluded. |
+| `POST` | `/api/me/change-password` | Change password, revoke refresh sessions, and clear the current cookie. |
+| `POST` | `/api/me/change-email` | Change email after current-password confirmation; reset email verification. |
+| `POST` | `/api/me/email-verification` | Request or resend verification for the current account's email. |
 
 ### Projects And Members
 
@@ -687,17 +693,17 @@ Administrator routes require the application admin role.
 
 | Method | Route | Purpose |
 |---|---|---|
-| `GET` | `/admin/users` | Search, filter, and paginate users. |
-| `GET` | `/admin/users/lookup` | Get compact active-user selection results. |
-| `GET` | `/admin/users/{userId}` | Get user details. |
-| `DELETE` | `/admin/users/{userId}` | Deactivate a user and revoke active sessions. |
-| `PATCH` | `/admin/users/{userId}/reactivate` | Reactivate a user. |
-| `GET` | `/admin/projects` | Search, filter, and paginate projects. |
-| `GET` | `/admin/projects/lookup` | Get compact active-project selection results. |
-| `GET` | `/admin/projects/{projectId}` | Get project details as an administrator. |
-| `GET` | `/admin/projects/{projectId}/members` | Get project members as an administrator. |
-| `PATCH` | `/admin/projects/{projectId}/{userId}/ownership` | Transfer project ownership. |
-| `PATCH` | `/admin/projects/{projectId}/reactivate` | Reactivate a project. |
+| `GET` | `/api/admin/users` | Search, filter, and paginate users. |
+| `GET` | `/api/admin/users/lookup` | Get compact active-user selection results. |
+| `GET` | `/api/admin/users/{userId}` | Get user details. |
+| `DELETE` | `/api/admin/users/{userId}` | Deactivate a user and revoke active sessions. |
+| `PATCH` | `/api/admin/users/{userId}/reactivate` | Reactivate a user. |
+| `GET` | `/api/admin/projects` | Search, filter, and paginate projects. |
+| `GET` | `/api/admin/projects/lookup` | Get compact active-project selection results. |
+| `GET` | `/api/admin/projects/{projectId}` | Get project details as an administrator. |
+| `GET` | `/api/admin/projects/{projectId}/members` | Get project members as an administrator. |
+| `PATCH` | `/api/admin/projects/{projectId}/{userId}/ownership` | Transfer project ownership. |
+| `PATCH` | `/api/admin/projects/{projectId}/reactivate` | Reactivate a project. |
 
 ---
 
@@ -711,8 +717,8 @@ Administrator routes require the application admin role.
 | Membership | `/api/projects/{projectId}/members`, `/api/projects/{projectId}/members/available-users` |
 | Ownership candidates | `/api/projects/{projectId}/transfer-owner/candidates` |
 | Boards | `/api/projects/{projectId}/boards`, `/api/projects/{projectId}/boards/project-list` |
-| Administration users | `/admin/users`, `/admin/users/lookup` |
-| Administration projects | `/admin/projects`, `/admin/projects/lookup`, `/admin/projects/{projectId}/members` |
+| Administration users | `/api/admin/users`, `/api/admin/users/lookup` |
+| Administration projects | `/api/admin/projects`, `/api/admin/projects/lookup`, `/api/admin/projects/{projectId}/members` |
 
 - Column, status, and task lists return `IReadOnlyList<...>` without pagination.
 - Task lists require the `columnId` query parameter.

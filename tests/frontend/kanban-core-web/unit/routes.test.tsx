@@ -679,7 +679,7 @@ describe('KanbanCore routing', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Confirm email' }))
     expect(await screen.findByRole('status')).toHaveTextContent('Your email address is verified')
     const confirmation = fetcher.mock.calls.find(([input]) => String(input).endsWith('/auth/confirm-email'))
-    expect(new URL(String(confirmation?.[0]), 'https://app.example.test').pathname).toBe('/auth/confirm-email')
+    expect(new URL(String(confirmation?.[0]), 'https://app.example.test').pathname).toBe('/api/auth/confirm-email')
     expect(JSON.parse(confirmation?.[1]?.body as string)).toEqual({ userId: 'user', token: 'a+b/c=' })
     expect(new Headers(confirmation?.[1]?.headers).get('authorization')).toBe('Bearer signed-in-token')
   })
@@ -907,7 +907,7 @@ describe('KanbanCore routing', () => {
     expect(container.querySelector('.authenticated-layout')).toBeInTheDocument()
     expect(container.querySelector('.layout-content')).toBeInTheDocument()
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/auth/refresh',
+      'https://localhost:7195/api/auth/refresh',
       expect.objectContaining({ credentials: 'include', method: 'POST' }),
     )
   })
@@ -1053,7 +1053,7 @@ describe('KanbanCore routing', () => {
     expect(await screen.findByText(/alan turing/i)).toBeInTheDocument()
     await waitFor(() => {
       expect(fetcher).toHaveBeenCalledWith(
-        'https://localhost:7195/admin/users?page=1&pageSize=20&status=all&search=alan',
+        'https://localhost:7195/api/admin/users?page=1&pageSize=20&status=all&search=alan',
         expect.objectContaining({ method: 'GET' }),
       )
     })
@@ -1065,7 +1065,7 @@ describe('KanbanCore routing', () => {
     expect(await screen.findByText(/no users found/i)).toBeInTheDocument()
     await waitFor(() => {
       expect(fetcher).toHaveBeenCalledWith(
-        'https://localhost:7195/admin/users?page=1&pageSize=20&status=inactive&search=alan',
+        'https://localhost:7195/api/admin/users?page=1&pageSize=20&status=inactive&search=alan',
         expect.objectContaining({ method: 'GET' }),
       )
     })
@@ -1126,7 +1126,7 @@ describe('KanbanCore routing', () => {
     ).toBeTruthy()
     expect(await screen.findByRole('button', { name: /reactivate ada lovelace/i })).toBeInTheDocument()
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/admin/users/ada-user',
+      'https://localhost:7195/api/admin/users/ada-user',
       expect.objectContaining({ method: 'DELETE' }),
     )
   })
@@ -1306,7 +1306,7 @@ describe('KanbanCore routing', () => {
     expect(within(drawer).getByText(/^inactive memberships$/i)).toBeInTheDocument()
     expect(within(drawer).getByText(/^deactivated projects history$/i)).toBeInTheDocument()
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/admin/users/alan-user',
+      'https://localhost:7195/api/admin/users/alan-user',
       expect.objectContaining({ method: 'GET' }),
     )
 
@@ -1317,7 +1317,7 @@ describe('KanbanCore routing', () => {
     expect(await screen.findByText(/user reactivated/i)).toBeInTheDocument()
     expect(within(drawer).getAllByText(/^active$/i).length).toBeGreaterThan(0)
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/admin/users/alan-user/reactivate',
+      'https://localhost:7195/api/admin/users/alan-user/reactivate',
       expect.objectContaining({ method: 'PATCH' }),
     )
   })
@@ -1503,7 +1503,7 @@ describe('KanbanCore routing', () => {
     expect(await screen.findByRole('heading', { name: /^projects$/i })).toBeInTheDocument()
     await waitFor(() => {
       expect(fetcher).toHaveBeenCalledWith(
-        'https://localhost:7195/admin/projects?page=1&pageSize=20&status=all&ownerId=ada-user',
+        'https://localhost:7195/api/admin/projects?page=1&pageSize=20&status=all&ownerId=ada-user',
         expect.objectContaining({ method: 'GET' }),
       )
     })
@@ -1515,7 +1515,7 @@ describe('KanbanCore routing', () => {
       '/administration/projects?ownerId=ada-user',
     )
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/admin/users?page=2&pageSize=10&status=active&search=ada',
+      'https://localhost:7195/api/admin/users?page=2&pageSize=10&status=active&search=ada',
       expect.objectContaining({ method: 'GET' }),
     )
   })
@@ -1590,7 +1590,7 @@ describe('KanbanCore routing', () => {
     expect(screen.queryByRole('dialog', { name: /ada lovelace/i })).not.toBeInTheDocument()
     await waitFor(() => {
       expect(fetcher).toHaveBeenCalledWith(
-        'https://localhost:7195/admin/users?page=1&pageSize=20&status=all',
+        'https://localhost:7195/api/admin/users?page=1&pageSize=20&status=all',
         expect.objectContaining({ method: 'GET' }),
       )
     })
@@ -1647,7 +1647,7 @@ describe('KanbanCore routing', () => {
     })
     await waitFor(() => {
       expect(fetcher).toHaveBeenCalledWith(
-        'https://localhost:7195/admin/projects?page=1&pageSize=20&status=all',
+        'https://localhost:7195/api/admin/projects?page=1&pageSize=20&status=all',
         expect.objectContaining({ method: 'GET' }),
       )
     })
@@ -1722,7 +1722,7 @@ describe('KanbanCore routing', () => {
     expect(screen.getAllByText(/inactive owner/i).length).toBeGreaterThan(0)
     expect(screen.queryByRole('link', { name: /boards/i })).not.toBeInTheDocument()
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/admin/projects?page=1&pageSize=20&status=all',
+      'https://localhost:7195/api/admin/projects?page=1&pageSize=20&status=all',
       expect.objectContaining({ method: 'GET' }),
     )
 
@@ -1736,7 +1736,7 @@ describe('KanbanCore routing', () => {
       '/administration/projects/11111111-1111-1111-1111-111111111111',
     )
     expect(fetcher).not.toHaveBeenCalledWith(
-      'https://localhost:7195/admin/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=20&status=all',
+      'https://localhost:7195/api/admin/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=20&status=all',
       expect.objectContaining({ method: 'GET' }),
     )
 
@@ -1752,7 +1752,7 @@ describe('KanbanCore routing', () => {
 
     await waitFor(() => {
       expect(fetcher).toHaveBeenCalledWith(
-        'https://localhost:7195/admin/projects?page=1&pageSize=20&status=inactive&search=archive',
+        'https://localhost:7195/api/admin/projects?page=1&pageSize=20&status=inactive&search=archive',
         expect.objectContaining({ method: 'GET' }),
       )
     })
@@ -1897,11 +1897,11 @@ describe('KanbanCore routing', () => {
       .toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /boards/i })).not.toBeInTheDocument()
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/admin/projects/11111111-1111-1111-1111-111111111111',
+      'https://localhost:7195/api/admin/projects/11111111-1111-1111-1111-111111111111',
       expect.objectContaining({ method: 'GET' }),
     )
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/admin/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=20&status=all',
+      'https://localhost:7195/api/admin/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=20&status=all',
       expect.objectContaining({ method: 'GET' }),
     )
 
@@ -1910,7 +1910,7 @@ describe('KanbanCore routing', () => {
     })
     await waitFor(() => {
       expect(fetcher).toHaveBeenCalledWith(
-        'https://localhost:7195/admin/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=50&status=all',
+        'https://localhost:7195/api/admin/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=50&status=all',
         expect.objectContaining({ method: 'GET' }),
       )
     })
@@ -1919,7 +1919,7 @@ describe('KanbanCore routing', () => {
     const ownershipModal = await screen.findByRole('dialog', { name: /^transfer ownership$/i })
     expect(within(ownershipModal).getByLabelText(/find active users/i)).toBeInTheDocument()
     expect(fetcher).not.toHaveBeenCalledWith(
-      'https://localhost:7195/admin/users/lookup?page=1&pageSize=10',
+      'https://localhost:7195/api/admin/users/lookup?page=1&pageSize=10',
       expect.objectContaining({ method: 'GET' }),
     )
 
@@ -1931,7 +1931,7 @@ describe('KanbanCore routing', () => {
     })
     await waitFor(() => {
       expect(fetcher).toHaveBeenCalledWith(
-        'https://localhost:7195/admin/users/lookup?page=1&pageSize=10&search=former',
+        'https://localhost:7195/api/admin/users/lookup?page=1&pageSize=10&search=former',
         expect.objectContaining({ method: 'GET' }),
       )
     })
@@ -1946,7 +1946,7 @@ describe('KanbanCore routing', () => {
 
     expect(await screen.findByText(/project owner updated/i)).toBeInTheDocument()
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/admin/projects/11111111-1111-1111-1111-111111111111/former-member/ownership',
+      'https://localhost:7195/api/admin/projects/11111111-1111-1111-1111-111111111111/former-member/ownership',
       expect.objectContaining({ method: 'PATCH' }),
     )
   })
@@ -2051,7 +2051,7 @@ describe('KanbanCore routing', () => {
     expect(within(ownershipModal).queryByRole('navigation', { name: /ownership candidate pagination/i }))
       .not.toBeInTheDocument()
     expect(fetcher).not.toHaveBeenCalledWith(
-      'https://localhost:7195/admin/users/lookup?page=1&pageSize=10',
+      'https://localhost:7195/api/admin/users/lookup?page=1&pageSize=10',
       expect.objectContaining({ method: 'GET' }),
     )
   })
@@ -2105,7 +2105,7 @@ describe('KanbanCore routing', () => {
 
     await waitFor(() => {
       expect(fetcher).toHaveBeenCalledWith(
-        'https://localhost:7195/admin/users/lookup?page=2&pageSize=10&search=member',
+        'https://localhost:7195/api/admin/users/lookup?page=2&pageSize=10&search=member',
         expect.objectContaining({ method: 'GET' }),
       )
     })
@@ -12692,7 +12692,7 @@ describe('KanbanCore routing', () => {
     expect(screen.queryByRole('dialog', { name: /edit profile/i })).not.toBeInTheDocument()
     expect(screen.getAllByText(/updated user/i).length).toBeGreaterThan(0)
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/me',
+      'https://localhost:7195/api/me',
       expect.objectContaining({
         body: JSON.stringify({
           userName: 'updated-user',
@@ -12762,7 +12762,7 @@ describe('KanbanCore routing', () => {
     )
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/me',
+      'https://localhost:7195/api/me',
       expect.objectContaining({ method: 'PUT' }),
     )
   })
@@ -13334,7 +13334,7 @@ describe('KanbanCore routing', () => {
       window.localStorage.getItem('kanban-core-password-change-sign-out'),
     ).not.toBeNull()
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/me/change-password',
+      'https://localhost:7195/api/me/change-password',
       expect.objectContaining({
         body: JSON.stringify({
           currentPassword: 'CurrentPassword123!',
@@ -13344,7 +13344,7 @@ describe('KanbanCore routing', () => {
       }),
     )
     expect(fetcher).not.toHaveBeenCalledWith(
-      'https://localhost:7195/auth/logout',
+      'https://localhost:7195/api/auth/logout',
       expect.anything(),
     )
   })
@@ -13472,7 +13472,7 @@ describe('KanbanCore routing', () => {
     })
 
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/auth/login',
+      'https://localhost:7195/api/auth/login',
       expect.objectContaining({
         body: JSON.stringify({
           identifier: 'kanban-user',
@@ -13711,7 +13711,7 @@ describe('KanbanCore routing', () => {
       expect(loadAuthSession()?.token).toBe('renewed-token')
     })
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/auth/refresh',
+      'https://localhost:7195/api/auth/refresh',
       expect.objectContaining({ credentials: 'include', method: 'POST' }),
     )
     expect(fetcher).toHaveBeenCalledTimes(4)
@@ -14004,7 +14004,7 @@ describe('KanbanCore routing', () => {
     })
 
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/auth/register',
+      'https://localhost:7195/api/auth/register',
       expect.objectContaining({
         body: JSON.stringify({
           email: 'new@example.com',
@@ -14120,7 +14120,7 @@ describe('KanbanCore routing', () => {
     ).toBeInTheDocument()
     expect(loadAuthSession()).toBeNull()
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/auth/logout',
+      'https://localhost:7195/api/auth/logout',
       expect.objectContaining({ credentials: 'include', method: 'POST' }),
     )
   })
@@ -14219,7 +14219,7 @@ describe('KanbanCore routing', () => {
     )
     expect(loadAuthSession()).toBeNull()
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/auth/logout',
+      'https://localhost:7195/api/auth/logout',
       expect.objectContaining({ credentials: 'include', method: 'POST' }),
     )
   })

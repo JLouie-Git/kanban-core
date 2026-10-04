@@ -65,14 +65,14 @@ tests/frontend/kanban-core-web/
    ```
 
 - Vite uses `http://localhost:5173`; that port must be available.
-- Development proxies `/api`, `/auth`, `/me`, and `/admin` to `http://localhost:5102`.
+- Development proxies `/api` to `http://localhost:5102`.
 
 ## API Configuration
 
 - API requests use same-origin paths by default.
 - For a separately hosted API, set `VITE_API_BASE_URL` before building.
 - Include the `/api` suffix in that URL.
-- The API helper derives sibling `/auth`, `/me`, and `/admin` roots from it.
+- All API clients use this base URL, including authentication, account settings, and administration.
 
 ```powershell
 $env:VITE_API_BASE_URL = 'https://api.example.com/api'
@@ -132,7 +132,7 @@ npm run build
 
 - JWT access tokens are kept in memory and attached to authenticated API requests.
 - Refresh tokens remain in HTTP-only cookies and are never read by frontend code.
-- The app restores a session through `POST /auth/refresh`, then loads the current profile from `GET /me`.
+- The app restores a session through `POST /api/auth/refresh`, then loads the current profile from `GET /api/me`.
 - Scheduled refreshes run before access-token expiry.
 - Definitive `401` or `403` refresh responses clear the local session.
 - Other refresh failures retry indefinitely with exponential backoff.
@@ -148,7 +148,7 @@ All tabs share the origin-wide refresh cookie, although each tab keeps its own i
 - Password changes broadcast a local sign-out through `BroadcastChannel`, with a `localStorage` event fallback.
 - Logout cleanup finishes before a queued login or registration can replace the cookie.
 - If refresh returns a JWT for a different subject, the previous profile is cleared.
-- `/me` loads the new account before its profile is associated with the session.
+- `/api/me` loads the new account before its profile is associated with the session.
 - Slow profile responses are ignored when their authentication generation is no longer current.
 
 This prevents the interface from displaying one user while API calls execute with another user's permissions.

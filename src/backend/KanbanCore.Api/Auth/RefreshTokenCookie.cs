@@ -37,9 +37,11 @@ namespace KanbanCore.Api.Auth
 
         private void ClearLegacyCookie()
         {
-            // Cookies issued before /auth scoping must be expired at their original path.
+            // Expire cookies issued before the API routes used a common prefix.
             var options = CreateOptions();
             options.Path = "/";
+            HttpContext.Response.Cookies.Delete(Name, options);
+            options.Path = HttpContext.Request.PathBase.Add("/auth").ToUriComponent();
             HttpContext.Response.Cookies.Delete(Name, options);
         }
 
@@ -47,7 +49,7 @@ namespace KanbanCore.Api.Auth
         {
             return new CookieOptions
             {
-                Path = HttpContext.Request.PathBase.Add("/auth").ToUriComponent(),
+                Path = HttpContext.Request.PathBase.Add("/api/auth").ToUriComponent(),
                 HttpOnly = true,
                 Secure = true,
                 SameSite = SameSiteMode.None

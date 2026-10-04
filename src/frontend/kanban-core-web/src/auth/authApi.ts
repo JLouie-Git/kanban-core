@@ -42,7 +42,7 @@ export type ChangePasswordRequest = {
 export class SupersededAuthenticationError extends Error {}
 
 const authApiClient = createApiClient({
-  baseUrl: env.apiRootUrl,
+  baseUrl: env.apiBaseUrl,
   tokenProvider: () => loadAuthSession()?.token,
   onUnauthorized: (path, issuedToken) => {
     if (path !== '/auth/login' && path !== '/auth/register') {
