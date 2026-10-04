@@ -25,8 +25,8 @@ export function AppRoutes() {
       <Route element={<PublicLayout />}>
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
-        <Route path="/forgot-password" element={<PasswordRecoveryPage />} />
-        <Route path="/reset-password" element={<PasswordRecoveryPage reset />} />
+        <Route path="/forgot-password" element={<PasswordRecoveryPage key="forgot-password" />} />
+        <Route path="/reset-password" element={<PasswordRecoveryPage key="reset-password" reset />} />
       </Route>
 
       <Route element={<AuthenticatedLayout />}>

@@ -1,9 +1,35 @@
 import { fireEvent, render, screen } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { Link, MemoryRouter } from 'react-router-dom'
 import { afterEach, expect, it, vi } from 'vitest'
 import { PasswordRecoveryPage } from '@app/routes/pages/PasswordRecoveryPage'
+import { AppRoutes } from '@app/routes/AppRoutes'
 
 afterEach(() => vi.unstubAllGlobals())
+
+it('shows a fresh reset form after navigating from a successful recovery request', async () => {
+  const fetcher = vi.fn()
+    .mockResolvedValueOnce(new Response(JSON.stringify({ message: 'If an eligible account exists, a password reset link has been sent.' }),
+      { headers: { 'content-type': 'application/json' } }))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+  vi.stubGlobal('fetch', fetcher)
+  render(<MemoryRouter initialEntries={['/forgot-password']}>
+    <Link to="/reset-password?userId=user&token=a%2Bb%2Fc%3D">Open recovery link</Link>
+    <AppRoutes />
+  </MemoryRouter>)
+  fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'user@example.test' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Send reset link' }))
+  expect(await screen.findByRole('status')).toHaveTextContent('If an eligible account exists')
+  fireEvent.click(screen.getByRole('link', { name: 'Open recovery link' }))
+  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  for (const label of ['New password', 'Confirm password'])
+    fireEvent.change(screen.getByLabelText(label), { target: { value: 'Recovered123!' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Reset password' }))
+  expect(await screen.findByRole('status')).toHaveTextContent('Your password has been reset')
+  expect(JSON.parse(fetcher.mock.calls[1][1].body)).toEqual({ userId: 'user', token: 'a+b/c=', newPassword: 'Recovered123!' })
+  fireEvent.click(screen.getByRole('link', { name: 'Request a new reset link' }))
+  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  expect(screen.getByLabelText('Email address')).toHaveValue('')
+})
 
 it('submits an email and displays the generic response', async () => {
   const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({ message: 'If an eligible account exists, a password reset link has been sent.' }),
