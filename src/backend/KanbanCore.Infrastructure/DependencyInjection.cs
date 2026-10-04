@@ -86,7 +86,13 @@ namespace KanbanCore.Infrastructure
             services.AddScoped<IUserProfileService, UserProfileService>();
             services.AddScoped<IAuthService, AuthService>();
             services.AddScoped<IEmailVerificationService, EmailVerificationService>();
-            services.AddScoped<IPasswordRecoveryService, PasswordRecoveryService>();
+            services.AddOptions<PasswordRecoveryOptions>()
+                .Bind(config.GetSection(PasswordRecoveryOptions.SectionName))
+                .Validate(options => options.QueueCapacity > 0, "Password recovery queue capacity must be positive.")
+                .ValidateOnStart();
+            services.AddSingleton<PasswordRecoveryQueue>();
+            services.AddScoped<PasswordRecoveryService>();
+            services.AddScoped<IPasswordRecoveryService>(provider => provider.GetRequiredService<PasswordRecoveryService>());
             services.AddScoped<IAuthTransaction, AuthTransaction>();
             services.AddScoped<IRefreshTokenService, RefreshTokenService>();
             services.AddScoped<RefreshTokenCleanupService>();

@@ -93,6 +93,9 @@ Set these environment variables or equivalent deployment configuration:
 - Use **Forgot your password?** on the sign-in page, or anonymous `POST /api/auth/forgot-password` with `email`.
 - Active accounts with verified email receive a reset link through `IAuthenticationEmailSender`.
 - Unknown, inactive, and unverified accounts and delivery failures receive the same HTTP 200 message. Acceptance does not guarantee delivery.
+- Every recovery request is queued before account lookup. The HTTP response does not wait for eligibility checks, token generation, or SMTP delivery.
+- A background worker uses a fresh service scope per request and sends only to accounts that are active and verified when processed.
+- `Authentication:PasswordRecovery:QueueCapacity` sets the maximum queued requests (default `100`). The queue is in memory per API instance; restarts lose pending requests. A full queue drops new requests with a generic warning and preserves the same HTTP response. Users can request another link if none arrives.
 - Set `Authentication:Email:PasswordRecoveryUrl` to the full frontend `/reset-password` URL.
 - Anonymous `POST /api/auth/reset-password` accepts `userId`, `token`, and `newPassword`.
 - Identity enforces the existing password policy. Invalid, expired, reused, and ineligible-account links return HTTP 400.

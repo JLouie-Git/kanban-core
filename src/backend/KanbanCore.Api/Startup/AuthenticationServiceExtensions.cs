@@ -15,6 +15,7 @@ public static class AuthenticationServiceExtensions
         services.AddScoped<ActiveUserJwtBearerEvents>();
         services.AddSingleton(TimeProvider.System);
         services.AddHostedService<RefreshTokenCleanupHostedService>();
+        services.AddHostedService<PasswordRecoveryHostedService>();
 
         return services;
     }

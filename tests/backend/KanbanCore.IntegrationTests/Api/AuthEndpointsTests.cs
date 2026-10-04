@@ -11,6 +11,9 @@ using KanbanCore.IntegrationTests.Fixtures;
 using KanbanCore.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Net.Http.Headers;
+using KanbanCore.Application.Common.Abstractions;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace KanbanCore.IntegrationTests.Api
 {
@@ -20,6 +23,48 @@ namespace KanbanCore.IntegrationTests.Api
         public AuthEndpointsTests(PostgresContainerFixture postgres)
             : base(postgres)
         {
+        }
+
+        [Fact]
+        public async Task PasswordRecovery_RespondsWhileEmailDeliveryIsBlocked()
+        {
+            var sender = new BlockingRecoveryEmailSender();
+            await using var baseFactory = new KanbanApiFactory(ConnectionString);
+            await using var factory = baseFactory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+                services.Replace(ServiceDescriptor.Singleton<IEmailSender>(sender))));
+            using var client = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+            var account = await RegisterAsync(client);
+            using (var scope = factory.Services.CreateScope()) {
+                var users = scope.ServiceProvider.GetRequiredService<Microsoft.AspNetCore.Identity.UserManager<KanbanCore.Infrastructure.Identity.ApplicationUser>>();
+                var user = (await users.FindByIdAsync(account.UserId))!;
+                user.EmailConfirmed = true;
+                (await users.UpdateAsync(user)).Succeeded.Should().BeTrue();
+            }
+            try {
+                using var eligible = await client.PostAsJsonAsync("/api/auth/forgot-password", new { email = account.Email })
+                    .WaitAsync(TimeSpan.FromSeconds(10));
+                eligible.StatusCode.Should().Be(HttpStatusCode.OK);
+                await sender.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                sender.Release.Task.IsCompleted.Should().BeFalse();
+                using var unknown = await client.PostAsJsonAsync("/api/auth/forgot-password", new { email = "unknown@example.test" })
+                    .WaitAsync(TimeSpan.FromSeconds(10));
+                unknown.StatusCode.Should().Be(eligible.StatusCode);
+                (await unknown.Content.ReadAsStringAsync()).Should().Be(await eligible.Content.ReadAsStringAsync());
+            } finally {
+                sender.Release.TrySetResult();
+            }
+        }
+
+        private sealed class BlockingRecoveryEmailSender : IEmailSender
+        {
+            public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            public async Task SendAsync(EmailMessage message, CancellationToken cancellationToken = default)
+            {
+                Started.TrySetResult();
+                await Release.Task.WaitAsync(cancellationToken);
+            }
         }
 
         [Theory]

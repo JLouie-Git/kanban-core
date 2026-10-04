@@ -157,6 +157,7 @@ dotnet user-secrets set "Seeding:DefaultAdmin:Password" "<strong-admin-password>
 | `Authentication:Email:Provider` | Built-in delivery | `Disabled` in Development; `Smtp` elsewhere. |
 | `Authentication:Email:VerificationUrl` | Yes | Full frontend verification URL. |
 | `Authentication:Email:PasswordRecoveryUrl` | Yes | Full frontend password-recovery URL. |
+| `Authentication:PasswordRecovery:QueueCapacity` | No | Maximum pending recovery requests per API instance; defaults to `100`. Pending requests are lost on restart; new requests are dropped when full. |
 | `Authentication:Email:Smtp` | When using SMTP | Host, sender, transport settings, and optional secret credentials. |
 | `Cors:AllowedOrigins` | Deployment-dependent | Exact frontend origins allowed to make credentialed cross-origin requests. |
 | `ForwardedHeaders:KnownProxies` | Proxy deployments | Trusted reverse-proxy IP addresses. |

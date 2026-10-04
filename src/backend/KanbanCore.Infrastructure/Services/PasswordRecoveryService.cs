@@ -8,9 +8,17 @@ namespace KanbanCore.Infrastructure.Services;
 
 public sealed class PasswordRecoveryService(UserManager<ApplicationUser> users,
     IAuthenticationEmailSender emailSender, ISecurityEventWriter securityEvents,
-    ILogger<PasswordRecoveryService> logger) : IPasswordRecoveryService
+    ILogger<PasswordRecoveryService> logger, PasswordRecoveryQueue queue) : IPasswordRecoveryService
 {
-    public async Task RequestAsync(string email, CancellationToken ct = default)
+    public Task RequestAsync(string email, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (!queue.TryEnqueue(email))
+            logger.LogWarning("Password recovery queue is full; request was not queued.");
+        return Task.CompletedTask;
+    }
+
+    public async Task DeliverAsync(string email, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
         var user = await users.FindByEmailAsync(email);
