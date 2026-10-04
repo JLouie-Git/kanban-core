@@ -2,7 +2,7 @@ using Microsoft.AspNetCore.HostFiltering;
 using Microsoft.AspNetCore.HttpsPolicy;
 using System.Net;
 
-namespace KanbanCore.Api.Options;
+namespace KanbanCore.Api.Startup;
 
 public static class ProductionTransportExtensions
 {

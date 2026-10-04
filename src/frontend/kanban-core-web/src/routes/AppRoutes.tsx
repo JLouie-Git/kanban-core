@@ -17,6 +17,7 @@ import { ProjectsPage } from './pages/ProjectsPage'
 import { ProfilePage } from './pages/ProfilePage'
 import { RegisterPage } from './pages/RegisterPage'
 import { VerifyEmailPage } from './pages/VerifyEmailPage'
+import { PasswordRecoveryPage } from './pages/PasswordRecoveryPage'
 
 export function AppRoutes() {
   return (
@@ -24,6 +25,8 @@ export function AppRoutes() {
       <Route element={<PublicLayout />}>
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
+        <Route path="/forgot-password" element={<PasswordRecoveryPage key="forgot-password" />} />
+        <Route path="/reset-password" element={<PasswordRecoveryPage key="reset-password" reset />} />
       </Route>
 
       <Route element={<AuthenticatedLayout />}>

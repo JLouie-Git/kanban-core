@@ -3,7 +3,7 @@
 - `IAuthenticationEmailSender` is the Application contract for verification and password-recovery messages.
 - Callers supply the recipient, user ID, and raw Identity token.
 - Infrastructure builds a plain-text message using the configured endpoint URL.
-- Links contain URL-encoded `userId` and `token` query parameters.
+- Verification links contain URL-encoded `userId` and `token` query parameters; password-recovery links carry them in the URL fragment.
 - Decode these parameters once when handling the link in the frontend.
 - Submit the original token to the corresponding API workflow.
 - Configure link URLs to match the frontend verification and password-recovery routes.
@@ -88,6 +88,21 @@ Set these environment variables or equivalent deployment configuration:
 - Preserve and share data-protection keys between API instances and restarts so issued links remain usable.
 - `/verify-email` handles confirmation links and sends users back to their profile to request another email.
 
-## Current limitations
+## Password recovery
 
-- Password-recovery workflows and a frontend recovery page are not available.
+- Use **Forgot your password?** on the sign-in page, or anonymous `POST /api/auth/forgot-password` with `email`.
+- Active accounts with verified email receive a reset link through `IAuthenticationEmailSender`.
+- Unknown, inactive, and unverified accounts and delivery failures receive the same HTTP 200 message. Acceptance does not guarantee delivery.
+- Every recovery request is queued before account lookup. The HTTP response does not wait for eligibility checks, token generation, or SMTP delivery.
+- A background worker uses a fresh service scope per request and sends only to accounts that are active and verified when processed.
+- `Authentication:PasswordRecovery:QueueCapacity` sets the maximum queued requests (default `100`). The queue is in memory per API instance; restarts lose pending requests. A full queue drops new requests with a generic warning and preserves the same HTTP response. Users can request another link if none arrives.
+- Set `Authentication:Email:PasswordRecoveryUrl` to the full frontend `/reset-password` URL.
+- Recovery links carry `userId` and `token` in the URL fragment, which is excluded from HTTP request targets and referrers.
+- The reset page immediately replaces the link with a clean URL and keeps credentials only in page memory. Reloading requires reopening the email link; older query-string recovery links require requesting a new email.
+- Anonymous `POST /api/auth/reset-password` accepts `userId`, `token`, and `newPassword`.
+- Identity enforces the existing password policy. Invalid, expired, reused, and ineligible-account links return HTTP 400.
+- Tokens expire after one day by default and are bound to the account, normalized email, purpose, and security stamp.
+- A successful reset changes the security stamp atomically with the password, invalidating previous refresh tokens and reset links. Existing access tokens remain usable until their five-minute expiry (plus validation clock skew). Existing refresh-token rows remain stored but cannot authenticate.
+- Reset does not sign the user in or remove an existing lockout. Sign in with the new password after any lockout expires.
+- `RateLimiting:Auth:PasswordRecovery` limits requests and resets per IP, sharing a default allowance of five requests per fifteen minutes.
+- Delivery failures log a generic warning without recipient or token details.

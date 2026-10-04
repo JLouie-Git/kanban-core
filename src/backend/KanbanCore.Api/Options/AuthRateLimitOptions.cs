@@ -9,6 +9,12 @@ public sealed class AuthRateLimitOptions
         WindowSeconds = 900
     };
 
+    public AuthEndpointRateLimitOptions PasswordRecovery { get; init; } = new()
+    {
+        PermitLimit = 5,
+        WindowSeconds = 900
+    };
+
     public AuthEndpointRateLimitOptions Login { get; init; } = new()
     {
         PermitLimit = 10,

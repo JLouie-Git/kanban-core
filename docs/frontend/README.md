@@ -88,6 +88,8 @@ npm run build
 |---|---|---|
 | `/login` | Public | Sign in with username or email and password. |
 | `/register` | Public | Create an account and authenticated session. |
+| `/forgot-password` | Public | Request a password reset email for a verified account. |
+| `/reset-password` | Public | Choose a new password using the recovery link. |
 | `/profile` | Authenticated | View and edit the current profile or change password. |
 | `/projects` | Authenticated | List owned and joined projects and create a project. |
 | `/projects/:projectId` | Authenticated | View an accessible project and its boards. |
@@ -146,6 +148,7 @@ npm run build
 All tabs share the origin-wide refresh cookie, although each tab keeps its own in-memory access token.
 
 - Password changes broadcast a local sign-out through `BroadcastChannel`, with a `localStorage` event fallback.
+- Successful password resets clear the original browser session and broadcast sign-out for sessions established before the reset request. A newer login in any tab is preserved using a shared login revision in browser storage. The confirmation page remains visible; Return to sign in opens the login form.
 - Logout cleanup finishes before a queued login or registration can replace the cookie.
 - If refresh returns a JWT for a different subject, the previous profile is cleared.
 - `/api/me` loads the new account before its profile is associated with the session.

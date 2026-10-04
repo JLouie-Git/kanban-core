@@ -97,6 +97,9 @@ export function LoginPage() {
         </button>
 
         <p className="auth-switch">
+          <Link to="/forgot-password">Forgot your password?</Link>
+        </p>
+        <p className="auth-switch">
           Need an account? <Link to="/register">Create one</Link>
         </p>
       </form>

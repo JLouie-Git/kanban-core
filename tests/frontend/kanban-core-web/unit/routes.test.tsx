@@ -3,6 +3,7 @@ import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthProvider } from '@app/auth/AuthContext'
 import { clearAuthSession, loadAuthSession } from '@app/auth/authStorage'
+import { getLoginRevision } from '@app/auth/authSessionEvents'
 import { getRefreshDelay } from '@app/auth/refreshSchedule'
 import { AppActions } from '@app/app/App'
 import { AppRoutes } from '@app/routes/AppRoutes'
@@ -13328,6 +13329,161 @@ describe('KanbanCore routing', () => {
       .toBeInTheDocument()
     expect(screen.getByText(/passwords must have at least one lowercase/i).tagName)
       .toBe('P')
+  })
+
+  it('/reset-password clears the authenticated session and broadcasts sign-out after success', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    vi.stubGlobal('fetch', fetcher)
+    vi.stubGlobal('BroadcastChannel', undefined)
+    renderRoute('/reset-password#userId=user&token=valid')
+    await waitFor(() => expect(loadAuthSession()).not.toBeNull())
+    for (const label of ['New password', 'Confirm password'])
+      fireEvent.change(screen.getByLabelText(label), { target: { value: 'Recovered123!' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Reset password' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('Your password has been reset')
+    expect(loadAuthSession()).toBeNull()
+    expect(window.localStorage.getItem('kanban-core-password-change-sign-out')).not.toBeNull()
+    fireEvent.click(screen.getByRole('link', { name: 'Return to sign in' }))
+    expect(await screen.findByRole('heading', { name: /sign in to kanbancore/i })).toBeInTheDocument()
+    expect(fetcher).not.toHaveBeenCalledWith('https://localhost:7195/api/auth/logout', expect.anything())
+  })
+
+  it('/reset-password signs out the original session after navigation while reset is pending', async () => {
+    let completeReset!: (response: Response) => void
+    const pendingReset = new Promise<Response>(resolve => { completeReset = resolve })
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async input => {
+      const url = String(input)
+      if (url.endsWith('/auth/reset-password')) return pendingReset
+      if (url.endsWith('/auth/refresh'))
+        return jsonResponse({ token: 'original-token', expiresAt: '2099-01-01T00:00:00.000Z' })
+      return profileResponse()
+    })
+    vi.stubGlobal('fetch', fetcher)
+    vi.stubGlobal('BroadcastChannel', undefined)
+    renderRoute('/reset-password#userId=user&token=valid')
+    await waitFor(() => expect(loadAuthSession()?.token).toBe('original-token'))
+    for (const label of ['New password', 'Confirm password'])
+      fireEvent.change(screen.getByLabelText(label), { target: { value: 'Recovered123!' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Reset password' }))
+    await waitFor(() => expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/api/auth/reset-password', expect.anything(),
+    ))
+    fireEvent.click(screen.getByRole('link', { name: 'Return to sign in' }))
+    await screen.findByRole('button', { name: /^change password$/i })
+
+    await act(async () => { completeReset(new Response(null, { status: 204 })); await pendingReset })
+
+    expect(loadAuthSession()).toBeNull()
+    expect(window.localStorage.getItem('kanban-core-password-change-sign-out')).not.toBeNull()
+    expect(await screen.findByRole('heading', { name: /sign in to kanbancore/i })).toBeInTheDocument()
+  })
+
+  it.each(['storage', 'broadcast'] as const)('preserves a newer login when delayed reset sign-out arrives through %s', async transport => {
+    const cutoff = getLoginRevision()
+    let receiveBroadcast!: (event: MessageEvent) => void
+    class TestBroadcastChannel {
+      addEventListener(_type: string, handler: (event: MessageEvent) => void) { receiveBroadcast = handler }
+      removeEventListener() {}
+      close() {}
+    }
+    vi.stubGlobal('BroadcastChannel', transport === 'broadcast' ? TestBroadcastChannel : undefined)
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async input => {
+      if (String(input).endsWith('/auth/refresh')) return jsonResponse({}, { status: 401 })
+      if (String(input).endsWith('/auth/login'))
+        return jsonResponse({ token: 'new-login-token', expiresAt: '2099-01-01T00:00:00.000Z' })
+      return profileResponse()
+    })
+    vi.stubGlobal('fetch', fetcher)
+    renderRoute('/login')
+    await waitFor(() => expect(fetcher).toHaveBeenCalled())
+    fireEvent.change(screen.getByLabelText('Email or username'), { target: { value: 'user@example.com' } })
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'Login123!' } })
+    fireEvent.click(screen.getByRole('button', { name: /^sign in$/i }))
+    await screen.findByRole('button', { name: /^change password$/i })
+    expect(getLoginRevision()).toBeGreaterThan(cutoff)
+    act(() => {
+      const message = { throughLoginRevision: cutoff }
+      if (transport === 'broadcast') receiveBroadcast(new MessageEvent('message', { data: message }))
+      else window.dispatchEvent(new StorageEvent('storage', {
+        key: 'kanban-core-password-change-sign-out',
+        newValue: JSON.stringify({ message, nonce: 'delayed-reset' }),
+      }))
+    })
+    expect(loadAuthSession()?.token).toBe('new-login-token')
+    expect(screen.queryByRole('heading', { name: /sign in to kanbancore/i })).not.toBeInTheDocument()
+  })
+
+  it('clears an older session when scoped reset sign-out arrives from another tab', async () => {
+    vi.stubGlobal('BroadcastChannel', undefined)
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockImplementation(async input => {
+      if (String(input).endsWith('/auth/refresh'))
+        return jsonResponse({ token: 'old-token', expiresAt: '2099-01-01T00:00:00.000Z' })
+      return profileResponse()
+    }))
+    renderRoute('/profile')
+    await screen.findByRole('button', { name: /^change password$/i })
+    act(() => window.dispatchEvent(new StorageEvent('storage', {
+      key: 'kanban-core-password-change-sign-out',
+      newValue: JSON.stringify({ message: { throughLoginRevision: getLoginRevision() }, nonce: 'reset' }),
+    })))
+    expect(loadAuthSession()).toBeNull()
+    expect(await screen.findByRole('heading', { name: /sign in to kanbancore/i })).toBeInTheDocument()
+  })
+
+  it('/reset-password ignores stale success after navigation and a new login', async () => {
+    const cutoff = getLoginRevision()
+    let completeReset!: (response: Response) => void
+    const pendingReset = new Promise<Response>(resolve => { completeReset = resolve })
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async input => {
+      const url = String(input)
+      if (url.endsWith('/auth/reset-password')) return pendingReset
+      if (url.endsWith('/auth/refresh')) return jsonResponse({}, { status: 401 })
+      if (url.endsWith('/auth/login'))
+        return jsonResponse({ token: 'new-login-token', expiresAt: '2099-01-01T00:00:00.000Z' })
+      return profileResponse()
+    })
+    vi.stubGlobal('fetch', fetcher)
+    vi.stubGlobal('BroadcastChannel', undefined)
+    renderRoute('/reset-password#userId=user&token=valid')
+    for (const label of ['New password', 'Confirm password'])
+      fireEvent.change(screen.getByLabelText(label), { target: { value: 'Recovered123!' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Reset password' }))
+    await waitFor(() => expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/api/auth/reset-password', expect.anything(),
+    ))
+    fireEvent.click(screen.getByRole('link', { name: 'Return to sign in' }))
+    await screen.findByRole('heading', { name: /sign in to kanbancore/i })
+    fireEvent.change(screen.getByLabelText('Email or username'), { target: { value: 'user@example.com' } })
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'Login123!' } })
+    fireEvent.click(screen.getByRole('button', { name: /^sign in$/i }))
+    await waitFor(() => expect(loadAuthSession()?.token).toBe('new-login-token'))
+
+    await act(async () => { completeReset(new Response(null, { status: 204 })); await pendingReset })
+
+    expect(loadAuthSession()?.token).toBe('new-login-token')
+    expect(JSON.parse(window.localStorage.getItem('kanban-core-password-change-sign-out')!).message)
+      .toEqual({ throughLoginRevision: cutoff })
+    expect(screen.queryByRole('heading', { name: /sign in to kanbancore/i })).not.toBeInTheDocument()
+  })
+
+  it('/reset-password preserves the authenticated session when the reset fails', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(jsonResponse({ error: 'Invalid reset token.' }, { status: 400 }))
+    vi.stubGlobal('fetch', fetcher)
+    vi.stubGlobal('BroadcastChannel', undefined)
+    renderRoute('/reset-password#userId=user&token=invalid')
+    await waitFor(() => expect(loadAuthSession()).not.toBeNull())
+    for (const label of ['New password', 'Confirm password'])
+      fireEvent.change(screen.getByLabelText(label), { target: { value: 'Recovered123!' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Reset password' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Invalid reset token')
+    expect(loadAuthSession()).not.toBeNull()
+    expect(window.localStorage.getItem('kanban-core-password-change-sign-out')).toBeNull()
   })
 
   it('/profile signs out immediately after a successful password change', async () => {

@@ -161,6 +161,14 @@ export async function confirmEmail(request: ConfirmEmailRequest) {
   return authApiClient.post<void>('/auth/confirm-email', request)
 }
 
+export async function forgotPassword(email: string) {
+  return authApiClient.post<{ message: string }>('/auth/forgot-password', { email })
+}
+
+export async function resetPassword(request: ConfirmEmailRequest & { newPassword: string }) {
+  return authApiClient.post<void>('/auth/reset-password', request)
+}
+
 export async function updateMyProfile(profile: UpdateProfileRequest) {
   return authApiClient.put<void>('/me', profile)
 }

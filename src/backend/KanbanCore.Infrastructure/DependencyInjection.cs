@@ -67,6 +67,7 @@ namespace KanbanCore.Infrastructure
 
                 options.User.RequireUniqueEmail = true;
                 options.Tokens.EmailConfirmationTokenProvider = EmailConfirmationTokenProvider.ProviderName;
+                options.Tokens.PasswordResetTokenProvider = PasswordResetTokenProvider.ProviderName;
                 options.User.AllowedUserNameCharacters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._";
             })
                 .AddRoles<IdentityRole>()
@@ -74,7 +75,8 @@ namespace KanbanCore.Infrastructure
                 .AddUserStore<ApplicationUserStore>()
                 .AddUserManager<ApplicationUserManager>()
                 .AddDefaultTokenProviders()
-                .AddTokenProvider<EmailConfirmationTokenProvider>(EmailConfirmationTokenProvider.ProviderName);
+                .AddTokenProvider<EmailConfirmationTokenProvider>(EmailConfirmationTokenProvider.ProviderName)
+                .AddTokenProvider<PasswordResetTokenProvider>(PasswordResetTokenProvider.ProviderName);
 
             // JWT service impl
             services.AddScoped<IJwtTokenService, JwtTokenService>();
@@ -84,6 +86,13 @@ namespace KanbanCore.Infrastructure
             services.AddScoped<IUserProfileService, UserProfileService>();
             services.AddScoped<IAuthService, AuthService>();
             services.AddScoped<IEmailVerificationService, EmailVerificationService>();
+            services.AddOptions<PasswordRecoveryOptions>()
+                .Bind(config.GetSection(PasswordRecoveryOptions.SectionName))
+                .Validate(options => options.QueueCapacity > 0, "Password recovery queue capacity must be positive.")
+                .ValidateOnStart();
+            services.AddSingleton<PasswordRecoveryQueue>();
+            services.AddScoped<PasswordRecoveryService>();
+            services.AddScoped<IPasswordRecoveryService>(provider => provider.GetRequiredService<PasswordRecoveryService>());
             services.AddScoped<IAuthTransaction, AuthTransaction>();
             services.AddScoped<IRefreshTokenService, RefreshTokenService>();
             services.AddScoped<RefreshTokenCleanupService>();
