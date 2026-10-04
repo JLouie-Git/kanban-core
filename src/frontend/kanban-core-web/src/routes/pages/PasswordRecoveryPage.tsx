@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { forgotPassword, resetPassword } from '../../auth/authApi'
-import { broadcastPasswordChangeSignOut } from '../../auth/authSessionEvents'
+import { broadcastPasswordChangeSignOut, getLoginRevision } from '../../auth/authSessionEvents'
 import { useAuth } from '../../auth/useAuth'
 
 export function PasswordRecoveryPage({ reset = false }: { reset?: boolean }) {
@@ -49,11 +49,12 @@ export function PasswordRecoveryPage({ reset = false }: { reset?: boolean }) {
     setBusy(true)
     const submittedLink = currentLink.current
     const submittedSessionGeneration = getSessionGeneration()
+    const submittedLoginRevision = getLoginRevision()
     try {
       if (reset && userId && token) {
         await resetPassword({ userId, token, newPassword: password })
+        broadcastPasswordChangeSignOut(submittedLoginRevision)
         if (getSessionGeneration() === submittedSessionGeneration) {
-          broadcastPasswordChangeSignOut()
           clearLocalSession()
         }
         if (currentLink.current !== submittedLink) return
