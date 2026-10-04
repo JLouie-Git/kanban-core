@@ -347,15 +347,20 @@ export function ProfilePage() {
   useEffect(() => {
     if (searchParams.get('refreshVerification') !== '1') return
     let isCurrent = true
+    const requestVersion = profileRequestVersion.current + 1
+    profileRequestVersion.current = requestVersion
     getMyProfile().then(currentProfile => {
-      if (!isCurrent || !setAuthProfile(currentProfile, sessionGeneration)) return
+      if (!isCurrent || profileRequestVersion.current !== requestVersion) return
+      if (!setAuthProfile(currentProfile, sessionGeneration)) return
       setProfile(currentProfile)
       setForm(toFormState(currentProfile))
       const nextParams = new URLSearchParams(searchParams)
       nextParams.delete('refreshVerification')
       setSearchParams(nextParams, { replace: true })
     }).catch(() => {
-      if (isCurrent) setLoadError('Unable to refresh your profile. Please try again.')
+      if (isCurrent && profileRequestVersion.current === requestVersion) {
+        setLoadError('Unable to refresh your profile. Please try again.')
+      }
     })
     return () => { isCurrent = false }
   }, [searchParams, setSearchParams, sessionGeneration, setAuthProfile])
