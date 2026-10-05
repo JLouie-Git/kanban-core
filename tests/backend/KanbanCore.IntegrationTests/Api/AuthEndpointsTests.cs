@@ -107,6 +107,9 @@ namespace KanbanCore.IntegrationTests.Api
             using var reset = await client.PostAsJsonAsync("/api/auth/reset-password",
                 new { userId = account.UserId, token, newPassword = "Recovered123!" });
             reset.StatusCode.Should().Be(HttpStatusCode.NoContent);
+            Authenticate(client, account.Token);
+            using var oldAccess = await client.GetAsync("/api/me");
+            oldAccess.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
             using var oldSession = await client.PostAsync("/api/auth/refresh", null);
             oldSession.StatusCode.Should().Be(HttpStatusCode.Forbidden);
             (await oldSession.Content.ReadAsStringAsync()).Should().Contain("Invalid refresh token.");
@@ -114,6 +117,10 @@ namespace KanbanCore.IntegrationTests.Api
             oldPassword.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
             using var newPassword = await client.PostAsJsonAsync("/api/auth/login", new LoginRequest(email, "Recovered123!"));
             newPassword.StatusCode.Should().Be(HttpStatusCode.OK);
+            var newSession = (await newPassword.Content.ReadFromJsonAsync<AuthResponse>())!;
+            Authenticate(client, newSession.Token);
+            using var newAccess = await client.GetAsync("/api/me");
+            newAccess.StatusCode.Should().Be(HttpStatusCode.OK);
         }
 
         [Fact]

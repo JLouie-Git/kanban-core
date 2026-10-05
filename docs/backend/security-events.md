@@ -53,7 +53,7 @@
 
 - **Action:** `PasswordChanged`
 - **Level:** Information
-- **Meaning:** An authenticated password change or token-based password reset completed. Authenticated changes revoke refresh-token rows; resets change the security stamp so previous refresh tokens cannot authenticate.
+- **Meaning:** An authenticated password change or token-based password reset completed. Both invalidate previous access and refresh tokens through the changed security stamp; authenticated changes also revoke refresh-token rows.
 - **When to emit:** After persistence. Do not emit for a rejected or failed password change.
 - **Outcome:** `Succeeded`.
 - **Context fields:** `UserId` identifies the affected account. `ActorUserId` also identifies the user for authenticated changes; it is null for token-based resets.

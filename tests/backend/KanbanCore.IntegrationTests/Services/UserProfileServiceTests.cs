@@ -58,6 +58,9 @@ namespace KanbanCore.IntegrationTests.Services
 
         private sealed class StubJwtTokenService : IJwtTokenService
         {
+            public Task<AuthResponse> CreateTokenAsync(string userId, string email, string userName,
+                IEnumerable<string> roles, string securityStamp) => CreateTokenAsync(userId, email, userName, roles);
+
             public Task<AuthResponse> CreateTokenAsync(
                 string userId,
                 string email,

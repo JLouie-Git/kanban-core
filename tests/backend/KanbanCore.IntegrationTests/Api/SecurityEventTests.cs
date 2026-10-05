@@ -47,6 +47,8 @@ public sealed class SecurityEventTests(PostgresContainerFixture postgres) : ApiE
         Authenticate(client, user.Token);
         var login = await LoginAsync(client, user.Email, Password);
         using var scope = factory.Services.CreateScope();
+        var users = scope.ServiceProvider.GetRequiredService<Microsoft.AspNetCore.Identity.UserManager<KanbanCore.Infrastructure.Identity.ApplicationUser>>();
+        var securityStamp = (await users.FindByIdAsync(user.UserId))!.SecurityStamp!;
         var refreshToken = await scope.ServiceProvider.GetRequiredService<IRefreshTokenService>().CreateAsync(user.UserId);
         var cookie = $"{KanbanCore.Api.Auth.RefreshTokenCookie.Name}={refreshToken}";
         var authorization = $"Bearer {user.Token}";
@@ -86,7 +88,7 @@ public sealed class SecurityEventTests(PostgresContainerFixture postgres) : ApiE
         logs.AssertNoSecrets(Password, currentPassword, resetPassword, user.Token, login.Token, refreshToken, cookie, authorization,
             providerUsername, providerPassword, verificationToken, recoveryToken,
             verificationMessage.Body, recoveryMessage.Body, "private-invalid-verification-token", "private-invalid-reset-token",
-            "private-concurrency-stamp");
+            "private-concurrency-stamp", securityStamp);
         logs.Categories.Should().Contain(SecurityEventLogger.CategoryName)
             .And.Contain(typeof(EmailVerificationService).FullName!)
             .And.Contain(typeof(PasswordRecoveryService).FullName!);

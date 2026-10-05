@@ -49,7 +49,7 @@ namespace KanbanCore.Tests.Infrastructure
             userManager.Setup(x => x.GetRolesAsync(user)).ReturnsAsync(["User"]);
 
             var jwt = new Mock<IJwtTokenService>();
-            jwt.Setup(x => x.CreateTokenAsync(user.Id, user.Email, user.UserName, It.IsAny<IEnumerable<string>>()))
+            jwt.Setup(x => x.CreateTokenAsync(user.Id, user.Email, user.UserName, It.IsAny<IEnumerable<string>>(), It.IsAny<string>()))
                 .ReturnsAsync(new AuthResponse("access-token", DateTime.UtcNow.AddMinutes(5)));
 
             var service = new RefreshTokenService(_db, jwt.Object, userManager.Object,
@@ -70,7 +70,7 @@ namespace KanbanCore.Tests.Infrastructure
 
             activeTokens.Should().Be(0);
             jwt.Verify(
-                x => x.CreateTokenAsync(user.Id, user.Email, user.UserName, It.IsAny<IEnumerable<string>>()),
+                x => x.CreateTokenAsync(user.Id, user.Email, user.UserName, It.IsAny<IEnumerable<string>>(), It.IsAny<string>()),
                 Times.Once);
         }
 
@@ -92,7 +92,7 @@ namespace KanbanCore.Tests.Infrastructure
             userManager.Setup(x => x.GetRolesAsync(user)).ReturnsAsync(["User"]);
 
             var jwt = new Mock<IJwtTokenService>();
-            jwt.Setup(x => x.CreateTokenAsync(user.Id, user.Email, user.UserName, It.IsAny<IEnumerable<string>>()))
+            jwt.Setup(x => x.CreateTokenAsync(user.Id, user.Email, user.UserName, It.IsAny<IEnumerable<string>>(), It.IsAny<string>()))
                 .ReturnsAsync(new AuthResponse("access-token", DateTime.UtcNow.AddMinutes(5)));
 
             var service = new RefreshTokenService(_db, jwt.Object, userManager.Object,
@@ -151,7 +151,7 @@ namespace KanbanCore.Tests.Infrastructure
                     It.IsAny<string>(),
                     It.IsAny<string>(),
                     It.IsAny<string>(),
-                    It.IsAny<IEnumerable<string>>()),
+                    It.IsAny<IEnumerable<string>>(), It.IsAny<string>()),
                 Times.Never);
         }
 

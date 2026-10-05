@@ -103,7 +103,7 @@ Set these environment variables or equivalent deployment configuration:
 - Anonymous `POST /api/auth/reset-password` accepts `userId`, `token`, and `newPassword`.
 - Identity enforces the existing password policy. Invalid, expired, reused, and ineligible-account links and rejected passwords return HTTP 400 with the same generic error; Identity error descriptions are not returned.
 - Tokens expire after one day by default and are bound to the account, normalized email, purpose, and security stamp.
-- A successful reset changes the security stamp atomically with the password, invalidating previous refresh tokens and reset links. Existing access tokens remain usable until their five-minute expiry (plus validation clock skew). Existing refresh-token rows remain stored but cannot authenticate.
+- A successful reset changes the security stamp atomically with the password, invalidating previous access tokens, refresh tokens, and reset links. Subsequent authenticated requests reject the old access tokens; requests already authorized before the reset may finish. Existing refresh-token rows remain stored but cannot authenticate.
 - Reset does not sign the user in or remove an existing lockout. Sign in with the new password after any lockout expires.
 - `RateLimiting:Auth:PasswordRecovery` limits requests and resets per IP, sharing a default allowance of five requests per fifteen minutes.
 - Delivery failures log a generic warning without recipient or token details.

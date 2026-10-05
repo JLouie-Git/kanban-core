@@ -113,6 +113,8 @@ namespace KanbanCore.IntegrationTests.Api
                 new ChangeMyPasswordRequest(Password, ChangedPassword));
 
             changePassword.StatusCode.Should().Be(HttpStatusCode.NoContent);
+            using var oldAccess = await client.GetAsync("/api/me");
+            oldAccess.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
 
             using var refreshRequest = new HttpRequestMessage(HttpMethod.Post, "/api/auth/refresh");
             refreshRequest.Headers.Add("Origin", "https://localhost");
@@ -121,6 +123,9 @@ namespace KanbanCore.IntegrationTests.Api
 
             var login = await LoginAsync(client, user.Username, ChangedPassword);
             login.Token.Should().NotBeNullOrWhiteSpace();
+            Authenticate(client, login.Token);
+            using var newAccess = await client.GetAsync("/api/me");
+            newAccess.StatusCode.Should().Be(HttpStatusCode.OK);
         }
 
         [Fact]
