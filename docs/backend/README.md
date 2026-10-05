@@ -468,7 +468,7 @@ Cookie-issuing endpoints validate the request origin. Same-origin deployments be
 - JWT validation checks the account's active state and credential version using the existing account lookup.
 - Access tokens carry a derived `credential_version` claim, without exposing the raw Identity security stamp.
 - Password changes and resets invalidate earlier access tokens on subsequent authenticated requests, including tokens issued by delayed login or refresh requests using old credentials.
-- Requests already authorized before the password update may finish.
+- **Known limitation:** Password changes and resets do not cancel requests already authorized before the password update. Those requests may finish; subsequent authenticated requests reject the previous tokens.
 - Tokens missing the credential-version claim are rejected; signing in again obtains a current token.
 - A token for a deactivated user is rejected even if its signature and expiry are valid.
 
