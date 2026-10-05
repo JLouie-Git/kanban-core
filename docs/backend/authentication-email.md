@@ -2,7 +2,8 @@
 
 - `IAuthenticationEmailSender` is the Application contract for verification and password-recovery messages.
 - Callers supply the recipient, user ID, and raw Identity token.
-- Infrastructure builds a plain-text message using the configured endpoint URL.
+- Infrastructure builds an HTML message with a verification or password-reset button using the configured endpoint URL.
+- SMTP sends HTML and plain-text alternatives; the plain-text version includes the full link for clients that do not display HTML.
 - Verification and password-recovery links carry URL-encoded `userId` and `token` in the URL fragment, excluded from HTTP request targets and referrers.
 - The verification page replaces the link with a clean URL and retains credentials only in page memory. Reloading requires reopening the email link; older query-string verification links require requesting a new email.
 - Decode these parameters once when handling the link in the frontend.

@@ -1,6 +1,6 @@
 namespace KanbanCore.Application.Common.Abstractions;
 
-public sealed record EmailMessage(string Recipient, string Subject, string Body);
+public sealed record EmailMessage(string Recipient, string Subject, string Body, string? HtmlBody = null);
 
 public interface IEmailSender
 {

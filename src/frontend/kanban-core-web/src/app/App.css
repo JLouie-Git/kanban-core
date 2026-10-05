@@ -191,6 +191,7 @@
 .primary-action-button:focus-visible,
 .project-side-action:focus-visible,
 .auth-switch a:focus-visible,
+.auth-recovery-link:focus-visible,
 .auth-form button:focus-visible,
 .auth-form input:focus-visible,
 .pagination-controls button:focus-visible,
@@ -602,6 +603,10 @@
   align-items: center;
 }
 
+.verify-email-panel {
+  margin-inline: auto;
+}
+
 .profile-panel {
   align-content: start;
 }
@@ -926,6 +931,21 @@ h1 {
   min-width: 0;
 }
 
+.auth-field-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.auth-recovery-link {
+  margin-left: auto;
+  color: var(--accent-strong);
+  font-size: 0.95rem;
+  line-height: 1.4;
+}
+
 .form-field {
   display: grid;
   gap: 10px;
@@ -1094,6 +1114,10 @@ h1 {
   color: var(--text-muted);
   font-size: 0.95rem;
   line-height: 1.4;
+}
+
+.auth-switch-centered {
+  text-align: center;
 }
 
 .auth-switch a {
