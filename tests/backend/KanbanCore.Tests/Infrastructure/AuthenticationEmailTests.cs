@@ -50,6 +50,9 @@ public sealed class AuthenticationEmailTests
         query["userId"].ToString().Should().Be(userId);
         query["token"].ToString().Should().Be(token);
         query.Should().HaveCount(2);
+        sent.HtmlBody.Should().Contain($"href=\"{System.Net.WebUtility.HtmlEncode(link.OriginalString)}\"");
+        sent.HtmlBody.Should().Contain(verification ? ">Verify your email address</a>" : ">Reset your password</a>");
+        sent.HtmlBody.Should().NotContain($">{link.OriginalString}</a>");
         delivery.VerifyAll();
     }
 

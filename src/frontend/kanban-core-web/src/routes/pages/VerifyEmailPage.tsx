@@ -55,7 +55,7 @@ export function VerifyEmailPage() {
   }
 
   return (
-    <section className="auth-card auth-panel" aria-labelledby="verify-title">
+    <section className="auth-card auth-panel verify-email-panel" aria-labelledby="verify-title">
       <h1 id="verify-title">Verify your email</h1>
       <p>Confirm the email address for your signed-in account. You can use KanbanCore before verifying your email.</p>
       {message ? <p role="status">{message}</p> : null}
