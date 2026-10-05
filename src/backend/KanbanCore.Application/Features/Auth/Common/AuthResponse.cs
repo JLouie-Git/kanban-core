@@ -6,5 +6,8 @@ namespace KanbanCore.Application.Features.Auth.Common
         string Token,
         DateTime ExpiresAt,
         [property: JsonIgnore] string? RefreshToken = null,
-        [property: JsonIgnore] string? SecurityStamp = null);
+        [property: JsonIgnore] string? SecurityStamp = null)
+    {
+        public override string ToString() => $"{nameof(AuthResponse)} {{ [REDACTED] }}";
+    }
 }

@@ -44,16 +44,8 @@ public sealed class AuthenticationEmailTests
         sent.Subject.Should().Be(subject);
         var link = new Uri(sent.Body.Split('\n')[1]);
         link.GetLeftPart(UriPartial.Path).Should().Be($"https://app.example.test/kanban/{path}");
-        string encodedParameters;
-        if (verification)
-        {
-            encodedParameters = link.Query;
-        }
-        else
-        {
-            link.Query.Should().BeEmpty();
-            encodedParameters = link.Fragment[1..];
-        }
+        link.Query.Should().BeEmpty();
+        var encodedParameters = link.Fragment[1..];
         var query = QueryHelpers.ParseQuery(encodedParameters);
         query["userId"].ToString().Should().Be(userId);
         query["token"].ToString().Should().Be(token);

@@ -122,7 +122,7 @@ namespace KanbanCore.Tests.Api
                     "user-1",
                     "test@test.com",
                     "testuser",
-                    It.IsAny<IEnumerable<string>>()))
+                    It.IsAny<IEnumerable<string>>(), "security-stamp"))
                 .ReturnsAsync(response);
             refreshTokenService.Setup(x => x.CreateAsync(
                     "user-1",

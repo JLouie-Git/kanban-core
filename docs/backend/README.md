@@ -397,7 +397,7 @@ Authorization: Bearer <token>
 
 #### Collection and investigation
 
-- Security events use the `KanbanCore.Security` category and stable IDs from 1000 to 1008.
+- Security events use the `KanbanCore.Security` category and stable IDs from 1000 to 1012.
 - Structured fields include `SecurityAction`, `Outcome`, `UserId`, `ActorUserId`, and `ResourceId`.
 - Console output is JSON with UTC timestamps.
 - Keep this category at `Information` or lower to retain successful changes.
@@ -417,6 +417,7 @@ Authorization: Bearer <token>
 - Events contain identifiers and bounded metadata only.
 - Never include request/response bodies, passwords, tokens, token hashes, or security stamps.
 - Never include cookies, authorization headers, or exception payloads.
+- Authentication request and response records redact their diagnostic string representations, including MVC action-argument logs at Trace level. JSON API contracts are unchanged.
 - These operational logs are not a transactional or tamper-evident audit ledger.
 - Process termination or logging-provider failure can lose events.
 - Separate repeated requests can emit repeated events.
@@ -438,6 +439,10 @@ Authorization: Bearer <token>
 | 1006 | Administrator project reactivation | Information |
 | 1007 | Administrator ownership transfer | Information |
 | 1008 | Project owner ownership transfer | Information |
+| 1009 | Email verification request | Information |
+| 1010 | Email verification confirmation | Information |
+| 1011 | Password recovery request | Information |
+| 1012 | Password reset rejection | Information |
 
 - Event IDs identify actions; `Outcome` identifies the result.
 - These IDs are independent of HTTP status codes.
@@ -460,7 +465,12 @@ Cookie-issuing endpoints validate the request origin. Same-origin deployments be
 
 ### Active User Validation
 
-JWT validation includes an active-user check. A token for a deactivated user is rejected even if the token signature and expiry are valid.
+- JWT validation checks the account's active state and credential version using the existing account lookup.
+- Access tokens carry a derived `credential_version` claim, without exposing the raw Identity security stamp.
+- Password changes and resets invalidate earlier access tokens on subsequent authenticated requests, including tokens issued by delayed login or refresh requests using old credentials.
+- **Known limitation:** Password changes and resets do not cancel requests already authorized before the password update. Those requests may finish; subsequent authenticated requests reject the previous tokens.
+- Tokens missing the credential-version claim are rejected; signing in again obtains a current token.
+- A token for a deactivated user is rejected even if its signature and expiry are valid.
 
 ### Identity Rules
 

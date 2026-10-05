@@ -40,7 +40,7 @@ public sealed class EmailVerificationTests
             await users.UpdateAsync(user);
         }
         var sender = new Mock<IAuthenticationEmailSender>();
-        var service = new EmailVerificationService(users, sender.Object, NullLogger<EmailVerificationService>.Instance);
+        var service = new EmailVerificationService(users, sender.Object, NullLogger<EmailVerificationService>.Instance, Mock.Of<ISecurityEventWriter>());
 
         (await service.ConfirmAsync(scenario == "wrong-user" ? "unknown" : user.Id, token)).Should().Be(expected);
         user.EmailConfirmed.Should().Be(expected);
@@ -59,7 +59,7 @@ public sealed class EmailVerificationTests
         var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
         var user = await CreateUser(users);
         var sender = new Mock<IAuthenticationEmailSender>();
-        var service = new EmailVerificationService(users, sender.Object, NullLogger<EmailVerificationService>.Instance);
+        var service = new EmailVerificationService(users, sender.Object, NullLogger<EmailVerificationService>.Instance, Mock.Of<ISecurityEventWriter>());
         await service.RequestAsync("unknown");
         await service.RequestAsync(user.Id);
         await service.RequestAsync(user.Id);
@@ -82,11 +82,23 @@ public sealed class EmailVerificationTests
         var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
         var user = await CreateUser(users);
         var sender = new Mock<IAuthenticationEmailSender>();
+        string? secretToken = null;
         sender.Setup(s => s.SendEmailVerificationAsync(It.IsAny<string>(), It.IsAny<string>(),
-            It.IsAny<string>(), It.IsAny<CancellationToken>())).ThrowsAsync(new InvalidOperationException("delivery failed"));
-        var service = new EmailVerificationService(users, sender.Object, NullLogger<EmailVerificationService>.Instance);
+            It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Returns((string email, string id, string token, CancellationToken ct) => {
+                secretToken = token;
+                throw new InvalidOperationException($"provider-secret password cookie authorization {token}");
+            });
+        var logger = new Mock<Microsoft.Extensions.Logging.ILogger<EmailVerificationService>>();
+        var events = new Mock<ISecurityEventWriter>();
+        var service = new EmailVerificationService(users, sender.Object, logger.Object, events.Object);
         await service.RequestAsync(user.Id);
         user.EmailConfirmed.Should().BeFalse();
+        var log = logger.Invocations.Should().ContainSingle().Subject;
+        log.Arguments[2].ToString().Should().Be("Email verification delivery failed.");
+        log.Arguments[3].Should().BeNull();
+        log.Arguments[2].ToString().Should().NotContain(secretToken!);
+        events.Verify(e => e.Write(new SecurityEvent(SecurityAction.EmailVerificationRequested, SecurityOutcome.Succeeded)), Times.Once);
     }
 
     private static ServiceProvider CreateProvider()

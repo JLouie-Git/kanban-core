@@ -704,7 +704,7 @@ describe('KanbanCore routing', () => {
       return profileResponse()
     })
     vi.stubGlobal('fetch', fetcher)
-    renderRoute('/verify-email?userId=user&token=a%2Bb%2Fc%3D')
+    renderRoute('/verify-email#userId=user&token=a%2Bb%2Fc%3D')
     expect(await screen.findByRole('heading', { name: /sign in to kanbancore/i })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Confirm email' })).not.toBeInTheDocument()
     fireEvent.change(screen.getByLabelText('Email or username'), { target: { value: 'user@example.com' } })

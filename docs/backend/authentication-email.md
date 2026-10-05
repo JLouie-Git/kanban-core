@@ -3,7 +3,8 @@
 - `IAuthenticationEmailSender` is the Application contract for verification and password-recovery messages.
 - Callers supply the recipient, user ID, and raw Identity token.
 - Infrastructure builds a plain-text message using the configured endpoint URL.
-- Verification links contain URL-encoded `userId` and `token` query parameters; password-recovery links carry them in the URL fragment.
+- Verification and password-recovery links carry URL-encoded `userId` and `token` in the URL fragment, excluded from HTTP request targets and referrers.
+- The verification page replaces the link with a clean URL and retains credentials only in page memory. Reloading requires reopening the email link; older query-string verification links require requesting a new email.
 - Decode these parameters once when handling the link in the frontend.
 - Submit the original token to the corresponding API workflow.
 - Configure link URLs to match the frontend verification and password-recovery routes.
@@ -100,9 +101,9 @@ Set these environment variables or equivalent deployment configuration:
 - Recovery links carry `userId` and `token` in the URL fragment, which is excluded from HTTP request targets and referrers.
 - The reset page immediately replaces the link with a clean URL and keeps credentials only in page memory. Reloading requires reopening the email link; older query-string recovery links require requesting a new email.
 - Anonymous `POST /api/auth/reset-password` accepts `userId`, `token`, and `newPassword`.
-- Identity enforces the existing password policy. Invalid, expired, reused, and ineligible-account links return HTTP 400.
+- Identity enforces the existing password policy. Invalid, expired, reused, and ineligible-account links and rejected passwords return HTTP 400 with the same generic error; Identity error descriptions are not returned.
 - Tokens expire after one day by default and are bound to the account, normalized email, purpose, and security stamp.
-- A successful reset changes the security stamp atomically with the password, invalidating previous refresh tokens and reset links. Existing access tokens remain usable until their five-minute expiry (plus validation clock skew). Existing refresh-token rows remain stored but cannot authenticate.
+- A successful reset changes the security stamp atomically with the password, invalidating previous access tokens, refresh tokens, and reset links. Subsequent authenticated requests reject the old access tokens; requests already authorized before the reset may finish. Existing refresh-token rows remain stored but cannot authenticate.
 - Reset does not sign the user in or remove an existing lockout. Sign in with the new password after any lockout expires.
 - `RateLimiting:Auth:PasswordRecovery` limits requests and resets per IP, sharing a default allowance of five requests per fifteen minutes.
 - Delivery failures log a generic warning without recipient or token details.

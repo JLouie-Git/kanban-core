@@ -132,7 +132,7 @@ namespace KanbanCore.Infrastructure.Services
                     });
 
                     var roles = await _userManager.GetRolesAsync(user);
-                    var auth = await _jwt.CreateTokenAsync(user.Id, user.Email!, user.UserName!, roles);
+                    var auth = await _jwt.CreateTokenAsync(user.Id, user.Email!, user.UserName!, roles, existing.SecurityStamp);
 
                     await _db.SaveChangesAsync(transactionCt);
                     rotation = new RotationAttempt(

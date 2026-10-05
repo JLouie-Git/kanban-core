@@ -1,30 +1,56 @@
-import { useState, type FormEvent } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { confirmEmail } from '../../auth/authApi'
 
 export function VerifyEmailPage() {
-  const [parameters, setParameters] = useSearchParams()
+  const location = useLocation()
+  const navigate = useNavigate()
+  const [capturedLink, setCapturedLink] = useState(() => ({
+    sourceKey: location.key, parameters: new URLSearchParams(location.hash.slice(1)),
+  }))
+  const parameters = capturedLink.parameters
+  const currentLink = useRef(parameters)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const userId = parameters.get('userId')
   const token = parameters.get('token')
 
+  useEffect(() => {
+    if (location.hash || location.search)
+      navigate(location.pathname, { replace: true })
+  }, [location.hash, location.search, location.pathname, navigate])
+
+  useLayoutEffect(() => {
+    currentLink.current = parameters
+    return () => { currentLink.current = new URLSearchParams() }
+  }, [parameters])
+
+  if (location.hash && capturedLink.sourceKey !== location.key) {
+    setCapturedLink({ sourceKey: location.key, parameters: new URLSearchParams(location.hash.slice(1)) })
+    setMessage('')
+    setError('')
+    setBusy(false)
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setBusy(true)
     setMessage('')
     setError('')
+    const submittedLink = parameters
     try {
       if (userId && token) {
         await confirmEmail({ userId, token })
+        if (currentLink.current !== submittedLink) return
         setMessage('Your email address is verified. You can continue using KanbanCore.')
-        setParameters({}, { replace: true })
+        setCapturedLink({ sourceKey: location.key, parameters: new URLSearchParams() })
       }
     } catch (failure) {
+      if (currentLink.current !== submittedLink) return
       setError(failure instanceof Error ? failure.message : 'Unable to verify your email. Please try again.')
     } finally {
-      setBusy(false)
+      if (currentLink.current === submittedLink) setBusy(false)
     }
   }
 
