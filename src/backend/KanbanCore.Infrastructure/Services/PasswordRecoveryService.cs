@@ -15,6 +15,7 @@ public sealed class PasswordRecoveryService(UserManager<ApplicationUser> users,
         ct.ThrowIfCancellationRequested();
         if (!queue.TryEnqueue(email))
             logger.LogWarning("Password recovery queue is full; request was not queued.");
+        securityEvents.Write(new(SecurityAction.PasswordRecoveryRequested, SecurityOutcome.Succeeded));
         return Task.CompletedTask;
     }
 
@@ -39,13 +40,17 @@ public sealed class PasswordRecoveryService(UserManager<ApplicationUser> users,
     {
         ct.ThrowIfCancellationRequested();
         var user = await users.FindByIdAsync(userId);
-        if (user is null || !user.IsActive || !user.EmailConfirmed)
-            throw new InvalidInputException("Invalid or expired password reset link.");
+        if (user is null || !user.IsActive || !user.EmailConfirmed) {
+            securityEvents.Write(new(SecurityAction.PasswordResetRejected, SecurityOutcome.Rejected));
+            throw new InvalidInputException("Unable to reset your password with the provided details.");
+        }
 
         // Identity validates the token and password, and atomically updates the password and security stamp.
         var result = await users.ResetPasswordAsync(user, token, newPassword);
-        if (!result.Succeeded)
-            throw new InvalidInputException(string.Join(", ", result.Errors.Select(e => e.Description)));
+        if (!result.Succeeded) {
+            securityEvents.Write(new(SecurityAction.PasswordResetRejected, SecurityOutcome.Rejected));
+            throw new InvalidInputException("Unable to reset your password with the provided details.");
+        }
 
         securityEvents.Write(new(SecurityAction.PasswordChanged, SecurityOutcome.Succeeded, user.Id));
     }

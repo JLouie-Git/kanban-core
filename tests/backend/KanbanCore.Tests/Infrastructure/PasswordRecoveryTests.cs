@@ -128,6 +128,7 @@ public sealed class PasswordRecoveryTests
     [Theory]
     [InlineData("valid", true)]
     [InlineData("invalid", false)]
+    [InlineData("unknown", false)]
     [InlineData("expired", false)]
     [InlineData("changed-email", false)]
     [InlineData("changed-stamp", false)]
@@ -157,8 +158,9 @@ public sealed class PasswordRecoveryTests
         var password = scenario == "weak-password" ? "weak" : "NewPassword123!";
         if (!expected)
         {
-            await FluentActions.Awaiting(() => service.ResetAsync(user.Id, token, password))
-                .Should().ThrowAsync<KanbanCore.Application.Common.Exceptions.InvalidInputException>();
+            await FluentActions.Awaiting(() => service.ResetAsync(scenario == "unknown" ? "unknown" : user.Id, token, password))
+                .Should().ThrowAsync<KanbanCore.Application.Common.Exceptions.InvalidInputException>()
+                .WithMessage("Unable to reset your password with the provided details.");
             (await users.CheckPasswordAsync(user, "Password123!")).Should().BeTrue();
             return;
         }
@@ -191,6 +193,34 @@ public sealed class PasswordRecoveryTests
         await service.DeliverAsync(user.Email!);
         sender.Verify(s => s.SendPasswordRecoveryAsync(user.Email!, user.Id, It.Is<string>(t => t.Length > 0), It.IsAny<CancellationToken>()), Times.Once);
     }
+    [Fact]
+    public async Task DeliveryFailure_LogsNoProviderSecrets_AndRejectionRecordsOnlyBoundedMetadata()
+    {
+        using var provider = CreateProvider();
+        using var scope = provider.CreateScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var user = await CreateUser(users);
+        user.EmailConfirmed = true;
+        await users.UpdateAsync(user);
+        var sender = new Mock<IAuthenticationEmailSender>();
+        sender.Setup(s => s.SendPasswordRecoveryAsync(It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Returns((string email, string id, string token, CancellationToken ct) =>
+                throw new InvalidOperationException($"{token} password cookie authorization provider-secret"));
+        var logger = new Mock<Microsoft.Extensions.Logging.ILogger<PasswordRecoveryService>>();
+        var events = new Mock<ISecurityEventWriter>();
+        var service = new PasswordRecoveryService(users, sender.Object, events.Object, logger.Object, CreateQueue());
+
+        await service.DeliverAsync(user.Email!);
+        var log = logger.Invocations.Should().ContainSingle().Subject;
+        log.Arguments[2].ToString().Should().Be("Password recovery delivery failed.");
+        log.Arguments[3].Should().BeNull();
+        await FluentActions.Awaiting(() => service.ResetAsync(user.Id, "secret-reset-token", "secret-password"))
+            .Should().ThrowAsync<KanbanCore.Application.Common.Exceptions.InvalidInputException>();
+        events.Verify(e => e.Write(new SecurityEvent(SecurityAction.PasswordResetRejected, SecurityOutcome.Rejected)), Times.Once);
+        events.VerifyNoOtherCalls();
+    }
+
     private static PasswordRecoveryQueue CreateQueue() =>
         new(Microsoft.Extensions.Options.Options.Create(new KanbanCore.Infrastructure.Options.PasswordRecoveryOptions()));
 

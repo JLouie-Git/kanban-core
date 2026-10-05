@@ -27,7 +27,11 @@ public enum SecurityAction
     AccountReactivated = 1005,
     AdminProjectReactivated = 1006,
     AdminProjectOwnershipTransferred = 1007,
-    ProjectOwnershipTransferred = 1008
+    ProjectOwnershipTransferred = 1008,
+    EmailVerificationRequested = 1009,
+    EmailVerificationConfirmed = 1010,
+    PasswordRecoveryRequested = 1011,
+    PasswordResetRejected = 1012
 }
 
 public enum SecurityOutcome

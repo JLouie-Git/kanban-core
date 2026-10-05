@@ -53,10 +53,10 @@
 
 - **Action:** `PasswordChanged`
 - **Level:** Information
-- **Meaning:** The authenticated user's password-change workflow completed, including refresh-token revocation.
+- **Meaning:** An authenticated password change or token-based password reset completed. Authenticated changes revoke refresh-token rows; resets change the security stamp so previous refresh tokens cannot authenticate.
 - **When to emit:** After persistence. Do not emit for a rejected or failed password change.
 - **Outcome:** `Succeeded`.
-- **Context fields:** `UserId` and `ActorUserId` both identify the user changing their password.
+- **Context fields:** `UserId` identifies the affected account. `ActorUserId` also identifies the user for authenticated changes; it is null for token-based resets.
 - **Investigation use:** Establish when the user changed their password without recording credential material.
 
 ### 1004 - Account deactivation
@@ -122,6 +122,53 @@
 - **Outcome:** `Succeeded`.
 - **Context fields:** `UserId` identifies the new owner; `ActorUserId` identifies the acting owner; `ResourceId` identifies the project.
 - **Investigation use:** Trace ownership changes initiated by the project owner.
+
+### 1009 - Email verification request
+
+- **Action:** `EmailVerificationRequested`
+- **Level:** Information
+- **Meaning:** A request to send verification email entered the verification service.
+- **When to emit:** After the initial cancellation check, before account lookup or eligibility checks.
+- **Outcome:** `Succeeded` records the request, not account eligibility, token generation, or email delivery.
+- **Context fields:** All optional fields are null. Never record the submitted identifier, email address, or verification token.
+- **Investigation use:** Track verification-request volume without exposing which accounts need verification.
+- Requests for unknown, inactive, or already-confirmed accounts produce the same event.
+
+### 1010 - Email verification confirmation
+
+- **Action:** `EmailVerificationConfirmed`
+- **Level:** Information
+- **Meaning:** An email-confirmation attempt succeeded, found the email already confirmed, or was rejected.
+- **When to emit:** On a link-account mismatch, an unknown or inactive account, failed token validation, or after Identity returns a confirmation result.
+- An already-confirmed account emits an event only after its token is validated.
+- **Outcome:** `Succeeded` when Identity confirms the email; `NoChange` when a valid token identifies an already-confirmed email; `Rejected` for account mismatches, ineligible accounts, invalid or expired tokens, or an unsuccessful Identity result.
+- **Context fields:** `UserId` identifies the account for `Succeeded` and `NoChange`; all optional fields are null for `Rejected`.
+- Never record submitted identifiers, email addresses, verification tokens, or Identity error details.
+- **Investigation use:** Monitor confirmation results and repeated rejections; correlate successful confirmations by internal account ID.
+- Rejected attempts cannot be grouped by submitted account identifier because it is omitted.
+
+### 1011 - Password recovery request
+
+- **Action:** `PasswordRecoveryRequested`
+- **Level:** Information
+- **Meaning:** A password-recovery request completed its queue-submission attempt.
+- **When to emit:** After attempting to enqueue the email, before background account lookup or delivery.
+- **Outcome:** `Succeeded` records acceptance of the request, including when a full queue drops it. It does not confirm queue insertion, account eligibility, or email delivery.
+- **Context fields:** All optional fields are null. Never record the submitted email, account eligibility, or reset token.
+- **Investigation use:** Track recovery-request volume without revealing account existence or verification status.
+- A full queue also produces a generic operational warning without the email address.
+
+### 1012 - Password reset rejection
+
+- **Action:** `PasswordResetRejected`
+- **Level:** Information
+- **Meaning:** A token-based password reset was rejected.
+- **When to emit:** Before returning the generic error for an unknown, inactive, or unverified account, or when Identity returns an unsuccessful reset result.
+- **Outcome:** `Rejected`, including invalid, expired, or reused tokens and passwords that fail policy validation.
+- **Context fields:** All optional fields are null. Never record submitted identifiers, tokens, passwords, or Identity error details.
+- **Investigation use:** Monitor rejected reset attempts without revealing account existence or the rejection reason.
+- Successful resets emit `1003` (`PasswordChanged`) instead.
+- Cancellation, unexpected processing exceptions, and requests rejected before reaching the service do not emit this event.
 
 ## Maintaining security events
 

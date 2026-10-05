@@ -34,6 +34,8 @@ namespace KanbanCore.IntegrationTests.Api
                 services.Replace(ServiceDescriptor.Singleton<IEmailSender>(sender))));
             using var client = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
             var account = await RegisterAsync(client);
+            using var unverified = await client.PostAsJsonAsync("/api/auth/forgot-password", new { email = account.Email });
+            unverified.StatusCode.Should().Be(HttpStatusCode.OK);
             using (var scope = factory.Services.CreateScope()) {
                 var users = scope.ServiceProvider.GetRequiredService<Microsoft.AspNetCore.Identity.UserManager<KanbanCore.Infrastructure.Identity.ApplicationUser>>();
                 var user = (await users.FindByIdAsync(account.UserId))!;
@@ -50,6 +52,7 @@ namespace KanbanCore.IntegrationTests.Api
                     .WaitAsync(TimeSpan.FromSeconds(10));
                 unknown.StatusCode.Should().Be(eligible.StatusCode);
                 (await unknown.Content.ReadAsStringAsync()).Should().Be(await eligible.Content.ReadAsStringAsync());
+                (await unverified.Content.ReadAsStringAsync()).Should().Be(await eligible.Content.ReadAsStringAsync());
             } finally {
                 sender.Release.TrySetResult();
             }

@@ -6,11 +6,14 @@ using Microsoft.Extensions.Logging;
 namespace KanbanCore.Infrastructure.Services;
 
 public sealed class EmailVerificationService(UserManager<ApplicationUser> users,
-    IAuthenticationEmailSender emailSender, ILogger<EmailVerificationService> logger) : IEmailVerificationService
+    IAuthenticationEmailSender emailSender, ILogger<EmailVerificationService> logger,
+    ISecurityEventWriter securityEvents) : IEmailVerificationService
 {
     public async Task RequestAsync(string userId, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        securityEvents.Write(new(SecurityAction.EmailVerificationRequested, SecurityOutcome.Succeeded));
+
         var user = await users.FindByIdAsync(userId);
         if (user is null || !user.IsActive || user.EmailConfirmed || string.IsNullOrWhiteSpace(user.Email))
             return;
@@ -29,18 +32,31 @@ public sealed class EmailVerificationService(UserManager<ApplicationUser> users,
     {
         cancellationToken.ThrowIfCancellationRequested();
         var user = await users.FindByIdAsync(userId);
-        if (user is null || !user.IsActive)
+        if (user is null || !user.IsActive) {
+            securityEvents.Write(new(SecurityAction.EmailVerificationConfirmed, SecurityOutcome.Rejected));
             return false;
+        }
 
         // Validate even for confirmed accounts, so arbitrary tokens never produce a success response.
         if (!await users.VerifyUserTokenAsync(user, users.Options.Tokens.EmailConfirmationTokenProvider,
-                UserManager<ApplicationUser>.ConfirmEmailTokenPurpose, token))
+                UserManager<ApplicationUser>.ConfirmEmailTokenPurpose, token)) {
+            securityEvents.Write(new(SecurityAction.EmailVerificationConfirmed, SecurityOutcome.Rejected));
             return false;
+        }
 
-        if (user.EmailConfirmed)
+        if (user.EmailConfirmed) {
+            securityEvents.Write(new(SecurityAction.EmailVerificationConfirmed, SecurityOutcome.NoChange, user.Id));
             return true;
+        }
 
         cancellationToken.ThrowIfCancellationRequested();
-        return (await users.ConfirmEmailAsync(user, token)).Succeeded;
+        var result = await users.ConfirmEmailAsync(user, token);
+        if (!result.Succeeded) {
+            securityEvents.Write(new(SecurityAction.EmailVerificationConfirmed, SecurityOutcome.Rejected));
+            return false;
+        }
+
+        securityEvents.Write(new(SecurityAction.EmailVerificationConfirmed, SecurityOutcome.Succeeded, user.Id));
+        return true;
     }
 }

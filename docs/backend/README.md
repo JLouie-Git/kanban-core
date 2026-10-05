@@ -397,7 +397,7 @@ Authorization: Bearer <token>
 
 #### Collection and investigation
 
-- Security events use the `KanbanCore.Security` category and stable IDs from 1000 to 1008.
+- Security events use the `KanbanCore.Security` category and stable IDs from 1000 to 1012.
 - Structured fields include `SecurityAction`, `Outcome`, `UserId`, `ActorUserId`, and `ResourceId`.
 - Console output is JSON with UTC timestamps.
 - Keep this category at `Information` or lower to retain successful changes.
@@ -438,6 +438,10 @@ Authorization: Bearer <token>
 | 1006 | Administrator project reactivation | Information |
 | 1007 | Administrator ownership transfer | Information |
 | 1008 | Project owner ownership transfer | Information |
+| 1009 | Email verification request | Information |
+| 1010 | Email verification confirmation | Information |
+| 1011 | Password recovery request | Information |
+| 1012 | Password reset rejection | Information |
 
 - Event IDs identify actions; `Outcome` identifies the result.
 - These IDs are independent of HTTP status codes.

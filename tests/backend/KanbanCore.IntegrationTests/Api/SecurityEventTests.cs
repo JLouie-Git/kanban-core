@@ -22,6 +22,37 @@ public sealed class SecurityEventTests(PostgresContainerFixture postgres) : ApiE
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task VerificationAndRecovery_RecordSafeRequestsAndRejections(bool providerFails)
+    {
+        await using var factory = new KanbanApiFactory(ConnectionString);
+        using var logs = Capture(factory, providerFails);
+        using var client = CreateClient(factory);
+        var user = await RegisterAsync(client);
+        Authenticate(client, user.Token);
+        using var request = await client.PostAsync("/api/me/email-verification", null);
+        request.StatusCode.Should().Be(HttpStatusCode.Accepted);
+        using var invalid = await client.PostAsJsonAsync("/api/auth/confirm-email",
+            new { userId = user.UserId, token = "private-verification-token" });
+        invalid.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        using var wrongAccount = await client.PostAsJsonAsync("/api/auth/confirm-email",
+            new { userId = "private-submitted-id", token = "private-verification-token" });
+        wrongAccount.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        using var recovery = await client.PostAsJsonAsync("/api/auth/forgot-password", new { email = user.Email });
+        recovery.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var reset = await client.PostAsJsonAsync("/api/auth/reset-password",
+            new { userId = user.UserId, token = "private-reset-token", newPassword = "Private-password123!" });
+        reset.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        logs.For(SecurityAction.EmailVerificationRequested).Should().ContainSingle();
+        logs.For(SecurityAction.EmailVerificationConfirmed).Should().HaveCount(2);
+        logs.For(SecurityAction.PasswordRecoveryRequested).Should().ContainSingle();
+        logs.For(SecurityAction.PasswordResetRejected).Should().ContainSingle();
+        logs.AssertNoSecrets(user.Email, user.Token, "private-submitted-id", "private-verification-token",
+            "private-reset-token", "Private-password123!");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task FailedLogins_ShouldRecordEveryRejectionAndOnePersistedLockout_WithoutCredentials(bool providerFails)
     {
         await using var factory = new KanbanApiFactory(ConnectionString,
