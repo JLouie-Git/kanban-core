@@ -417,6 +417,7 @@ Authorization: Bearer <token>
 - Events contain identifiers and bounded metadata only.
 - Never include request/response bodies, passwords, tokens, token hashes, or security stamps.
 - Never include cookies, authorization headers, or exception payloads.
+- Authentication request and response records redact their diagnostic string representations, including MVC action-argument logs at Trace level. JSON API contracts are unchanged.
 - These operational logs are not a transactional or tamper-evident audit ledger.
 - Process termination or logging-provider failure can lose events.
 - Separate repeated requests can emit repeated events.

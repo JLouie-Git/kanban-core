@@ -13,12 +13,177 @@ using KanbanCore.IntegrationTests.Fixtures;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.AspNetCore.WebUtilities;
 
 namespace KanbanCore.IntegrationTests.Api;
 
 [Collection(IntegrationTestCollection.Name)]
 public sealed class SecurityEventTests(PostgresContainerFixture postgres) : ApiEndpointTestBase(postgres)
 {
+    [Fact]
+    public async Task VerificationAndRecovery_AllLoggingCategoriesExcludeSecrets_IncludingProviderFailures()
+    {
+        const string providerUsername = "private-smtp-username";
+        const string providerPassword = "private-smtp-password";
+        const string resetPassword = "Private-recovery123!";
+        const string currentPassword = "Private-current123!";
+        var sender = new FailingEmailSender(providerUsername, providerPassword);
+        using var logs = new AllCategoryLogs();
+        await using var baseFactory = new KanbanApiFactory(ConnectionString,
+            configurationOverrides: new Dictionary<string, string?> {
+                ["Logging:LogLevel:Default"] = "Trace",
+                ["Logging:LogLevel:Microsoft.AspNetCore"] = "Trace",
+                ["Authentication:Email:Smtp:Username"] = providerUsername,
+                ["Authentication:Email:Smtp:Password"] = providerPassword
+            });
+        await using var factory = baseFactory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services => {
+            services.AddSingleton<ILoggerProvider>(logs);
+            services.Replace(ServiceDescriptor.Singleton<IEmailSender>(sender));
+        }));
+        using var client = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost"), HandleCookies = false });
+        var user = await RegisterAsync(client);
+        Authenticate(client, user.Token);
+        var login = await LoginAsync(client, user.Email, Password);
+        using var scope = factory.Services.CreateScope();
+        var refreshToken = await scope.ServiceProvider.GetRequiredService<IRefreshTokenService>().CreateAsync(user.UserId);
+        var cookie = $"{KanbanCore.Api.Auth.RefreshTokenCookie.Name}={refreshToken}";
+        var authorization = $"Bearer {user.Token}";
+        client.DefaultRequestHeaders.Add("Cookie", cookie);
+
+        using var passwordChange = await client.PostAsJsonAsync("/api/me/change-password",
+            new ChangeMyPasswordRequest(currentPassword, resetPassword));
+        passwordChange.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        using var emailChange = await client.PostAsJsonAsync("/api/me/change-email",
+            new KanbanCore.Application.Features.Me.ChangeEmail.ChangeMyEmailRequest(
+                "changed@example.test", currentPassword, "private-concurrency-stamp"));
+        emailChange.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        using var verification = await client.PostAsync("/api/me/email-verification", null);
+        verification.StatusCode.Should().Be(HttpStatusCode.Accepted);
+        var verificationMessage = sender.Messages.Single();
+        var verificationToken = ReadEmailToken(verificationMessage);
+        using var confirmation = await client.PostAsJsonAsync("/api/auth/confirm-email",
+            new { userId = user.UserId, token = verificationToken });
+        confirmation.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        using var invalidConfirmation = await client.PostAsJsonAsync("/api/auth/confirm-email",
+            new { userId = user.UserId, token = "private-invalid-verification-token" });
+        invalidConfirmation.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        using var recovery = await client.PostAsJsonAsync("/api/auth/forgot-password", new { email = user.Email });
+        recovery.StatusCode.Should().Be(HttpStatusCode.OK);
+        await logs.RecoveryDeliveryFailed.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var recoveryMessage = sender.Messages.Last();
+        var recoveryToken = ReadEmailToken(recoveryMessage);
+        using var invalidReset = await client.PostAsJsonAsync("/api/auth/reset-password",
+            new { userId = user.UserId, token = "private-invalid-reset-token", newPassword = resetPassword });
+        invalidReset.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        using var reset = await client.PostAsJsonAsync("/api/auth/reset-password",
+            new { userId = user.UserId, token = recoveryToken, newPassword = resetPassword });
+        reset.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        logs.AssertNoSecrets(Password, currentPassword, resetPassword, user.Token, login.Token, refreshToken, cookie, authorization,
+            providerUsername, providerPassword, verificationToken, recoveryToken,
+            verificationMessage.Body, recoveryMessage.Body, "private-invalid-verification-token", "private-invalid-reset-token",
+            "private-concurrency-stamp");
+        logs.Categories.Should().Contain(SecurityEventLogger.CategoryName)
+            .And.Contain(typeof(EmailVerificationService).FullName!)
+            .And.Contain(typeof(PasswordRecoveryService).FullName!);
+        logs.Categories.Should().Contain(category => category.StartsWith("Microsoft.AspNetCore.", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("message")]
+    [InlineData("state")]
+    [InlineData("state-array")]
+    [InlineData("scope")]
+    [InlineData("exception")]
+    public void AllCategoryCapture_DetectsSecretsInEveryLoggingSurface(string surface)
+    {
+        const string secret = "synthetic-log-secret";
+        using var logs = new AllCategoryLogs();
+        using var factory = LoggerFactory.Create(builder => builder.AddProvider(logs));
+        var logger = factory.CreateLogger("NonSecurityCategory");
+        using var scope = logger.BeginScope(new Dictionary<string, object?> {
+            ["Context"] = surface == "scope" ? secret : "safe-context"
+        });
+        var state = new Dictionary<string, object?> {
+            ["Value"] = surface == "state" ? secret : surface == "state-array" ? new[] { secret } : (object)"safe-value"
+        };
+        var exception = surface == "exception" ? new InvalidOperationException(secret) : null;
+        logger.Log(LogLevel.Information, new EventId(1), state, exception,
+            (_, _) => surface == "message" ? secret : "Safe message");
+
+        FluentActions.Invoking(() => logs.AssertNoSecrets(secret)).Should().Throw<Exception>();
+    }
+
+    private static string ReadEmailToken(EmailMessage message)
+    {
+        var link = new Uri(message.Body.Split('\n')[1]);
+        return QueryHelpers.ParseQuery(link.Fragment[1..])["token"].ToString();
+    }
+
+    private sealed class FailingEmailSender(string username, string password) : IEmailSender
+    {
+        public ConcurrentQueue<EmailMessage> Messages { get; } = new();
+
+        public Task SendAsync(EmailMessage message, CancellationToken cancellationToken = default)
+        {
+            Messages.Enqueue(message);
+            throw new InvalidOperationException($"SMTP failed: {username} {password} {message.Body}");
+        }
+    }
+
+    private sealed class AllCategoryLogs : ILoggerProvider, ISupportExternalScope
+    {
+        private readonly ConcurrentQueue<(string Category, string Text)> _entries = new();
+        private IExternalScopeProvider _scopes = new LoggerExternalScopeProvider();
+        public TaskCompletionSource RecoveryDeliveryFailed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public IEnumerable<string> Categories => _entries.Select(entry => entry.Category).Distinct();
+        public void SetScopeProvider(IExternalScopeProvider scopeProvider) => _scopes = scopeProvider;
+        public ILogger CreateLogger(string categoryName) => new CaptureLogger(this, categoryName);
+        public void Dispose() { }
+
+        public void AssertNoSecrets(params string[] secrets)
+        {
+            _entries.Should().NotBeEmpty();
+            foreach (var entry in _entries)
+                foreach (var secret in secrets) {
+                    // Report the category without echoing the secret into test output.
+                    entry.Text.Contains(secret, StringComparison.Ordinal).Should().BeFalse(
+                        "category {0} must exclude secrets", entry.Category);
+                    entry.Text.Contains(Uri.EscapeDataString(secret), StringComparison.Ordinal).Should().BeFalse(
+                        "category {0} must exclude encoded secrets", entry.Category);
+                }
+        }
+
+        private static string FormatState(object? state) => state switch {
+            string text => text,
+            IEnumerable<KeyValuePair<string, object?>> fields =>
+                string.Join("|", fields.Select(field => $"{field.Key}={FormatState(field.Value)}")),
+            System.Collections.IEnumerable values => string.Join("|", values.Cast<object?>().Select(FormatState)),
+            _ => state?.ToString() ?? string.Empty
+        };
+
+        private sealed class CaptureLogger(AllCategoryLogs owner, string category) : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => owner._scopes.Push(state);
+            public bool IsEnabled(LogLevel logLevel) => true;
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+                Func<TState, Exception?, string> formatter)
+            {
+                var scopes = new List<string>();
+                owner._scopes.ForEachScope((scope, captured) => captured.Add(FormatState(scope)), scopes);
+                var message = formatter(state, exception);
+                owner._entries.Enqueue((category,
+                    $"{eventId.Name}|{message}|{FormatState(state)}|{string.Join("|", scopes)}|{exception}"));
+                if (category == typeof(PasswordRecoveryService).FullName && message == "Password recovery delivery failed.")
+                    owner.RecoveryDeliveryFailed.TrySetResult();
+            }
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
