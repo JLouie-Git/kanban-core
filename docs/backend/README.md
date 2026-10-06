@@ -740,6 +740,8 @@ Administrator routes require the application admin role.
 - Model-binding failures return `400 application/problem+json` with field-keyed validation messages.
 - Domain and application errors return `{ "error": "message" }` with an appropriate status.
 - Unexpected exceptions return a generic `500` message and do not expose server details.
+- Expected business rejections derive from `ExpectedApplicationException`: invalid credentials/input, forbidden access, missing resources, and identity/business/concurrency conflicts. When handled with a non-500 response, they suppress middleware exception diagnostics (including its misleading unhandled-exception log). Security events remain enabled.
+- Framework exceptions and internal application operation failures retain middleware diagnostics. New expected exception types must explicitly derive from `ExpectedApplicationException` and have an API status mapping; unmapped exceptions returning `500` remain logged.
 
 | Status | Meaning |
 | --- | --- |
