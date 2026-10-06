@@ -15,15 +15,30 @@ public sealed class SecurityEventLogger(ILoggerFactory loggerFactory) : ISecurit
 
         try
         {
-            loggerFactory.CreateLogger(CategoryName).Log(level, new EventId((int)securityEvent.Action, securityEvent.Action.ToString()),
-                "Security event {SecurityAction} {Outcome}: UserId={UserId} ActorUserId={ActorUserId} ResourceId={ResourceId} FailedAttemptCount={FailedAttemptCount} LockoutEnd={LockoutEnd}",
-                securityEvent.Action.ToString(),
-                securityEvent.Outcome.ToString(),
-                securityEvent.UserId,
-                securityEvent.ActorUserId,
-                securityEvent.ResourceId,
-                securityEvent.FailedAttemptCount,
-                securityEvent.LockoutEnd);
+            var logger = loggerFactory.CreateLogger(CategoryName);
+            var eventId = new EventId((int)securityEvent.Action, securityEvent.Action.ToString());
+            if (securityEvent.Action == SecurityAction.AccountLockedOut)
+            {
+                logger.Log(level, eventId,
+                    "Security event {SecurityAction} {Outcome}: UserId={UserId} ActorUserId={ActorUserId} ResourceId={ResourceId} FailedAttemptCount={FailedAttemptCount} LockoutEnd={LockoutEnd}",
+                    securityEvent.Action.ToString(),
+                    securityEvent.Outcome.ToString(),
+                    securityEvent.UserId,
+                    securityEvent.ActorUserId,
+                    securityEvent.ResourceId,
+                    securityEvent.FailedAttemptCount,
+                    securityEvent.LockoutEnd);
+            }
+            else
+            {
+                logger.Log(level, eventId,
+                    "Security event {SecurityAction} {Outcome}: UserId={UserId} ActorUserId={ActorUserId} ResourceId={ResourceId}",
+                    securityEvent.Action.ToString(),
+                    securityEvent.Outcome.ToString(),
+                    securityEvent.UserId,
+                    securityEvent.ActorUserId,
+                    securityEvent.ResourceId);
+            }
         }
         catch (Exception)
         {

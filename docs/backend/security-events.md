@@ -8,6 +8,7 @@
 - Codes are defined by `SecurityAction` in [`ISecurityEventWriter.cs`](../../src/backend/KanbanCore.Application/Common/Abstractions/ISecurityEventWriter.cs).
 - The code identifies the action; `Outcome` describes its result.
 - These codes are independent of HTTP status codes.
+- `FailedAttemptCount` and `LockoutEnd` appear only on `AccountLockedOut` events; other events omit these fields.
 - Filter by category `KanbanCore.Security` and event ID when investigating an action.
 
 ### 1000 - Authentication failure
