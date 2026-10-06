@@ -84,7 +84,7 @@ export function PasswordRecoveryPage({ reset = false }: { reset?: boolean }) {
   }
 
   return (
-    <section className="auth-card auth-panel" aria-labelledby="recovery-title">
+    <section className="auth-card auth-panel auth-recovery-panel" aria-labelledby="recovery-title">
       <h1 id="recovery-title">{reset ? 'Reset your password' : 'Forgot your password?'}</h1>
       {message ? <p role="status">{message}</p> : null}
       {error ? <p className="form-error" role="alert">{error}</p> : null}
@@ -109,8 +109,13 @@ export function PasswordRecoveryPage({ reset = false }: { reset?: boolean }) {
         </div>}
         <button disabled={busy} type="submit">{busy ? 'Please wait...' : reset ? 'Reset password' : 'Send reset link'}</button>
       </form> : null}
-      {reset ? <Link to="/forgot-password">Request a new reset link</Link> : null}
-      <Link to="/login">Return to sign in</Link>
+      {!reset ? <p className="auth-recovery-help">
+        If you can’t recover access, contact your administrator for help.
+      </p> : null}
+      <div className="auth-recovery-navigation auth-switch">
+        {reset ? <Link to="/forgot-password">Request a new reset link</Link> : null}
+        <Link to="/login">Return to sign in</Link>
+      </div>
     </section>
   )
 }

@@ -925,6 +925,31 @@ h1 {
   gap: 16px;
 }
 
+.auth-panel.auth-recovery-panel {
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+  max-width: 560px;
+  margin-inline: auto;
+  gap: 24px;
+}
+
+.auth-recovery-panel h1,
+.auth-recovery-panel p {
+  margin-bottom: 0;
+}
+
+.auth-recovery-help {
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+.auth-recovery-navigation {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px 24px;
+}
+
 .auth-field {
   display: grid;
   gap: 10px;
