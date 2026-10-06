@@ -380,7 +380,14 @@ public sealed class SecurityEventTests(PostgresContainerFixture postgres) : ApiE
                 entry.Level.Should().Be(action is SecurityAction.AuthenticationFailed
                     or SecurityAction.AccountLockedOut or SecurityAction.RefreshTokenReplayDetected
                     ? LogLevel.Warning : LogLevel.Information);
-                entry.Fields.Keys.Should().BeEquivalentTo("SecurityAction", "Outcome", "UserId", "ActorUserId", "ResourceId", "FailedAttemptCount", "LockoutEnd", "{OriginalFormat}");
+                if (action == SecurityAction.AccountLockedOut)
+                {
+                    entry.Fields.Keys.Should().BeEquivalentTo("SecurityAction", "Outcome", "UserId", "ActorUserId", "ResourceId", "FailedAttemptCount", "LockoutEnd", "{OriginalFormat}");
+                }
+                else
+                {
+                    entry.Fields.Keys.Should().BeEquivalentTo("SecurityAction", "Outcome", "UserId", "ActorUserId", "ResourceId", "{OriginalFormat}");
+                }
                 var text = entry.Message + string.Join("|", entry.Fields.Values);
                 foreach (var secret in secrets)
                     text.Should().NotContain(secret);
