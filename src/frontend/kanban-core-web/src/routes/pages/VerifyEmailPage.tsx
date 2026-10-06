@@ -65,9 +65,11 @@ export function VerifyEmailPage() {
           {busy ? 'Please wait...' : 'Confirm email'}
         </button>
       </form> : null}
-      <Link to={message ? '/profile?refreshVerification=1' : '/profile'}>
-        {message ? 'Return to your profile' : 'Request another verification email from your profile'}
-      </Link>
+      <div className="auth-switch auth-switch-centered">
+        <Link to={message ? '/profile?refreshVerification=1' : '/profile'}>
+          {message ? 'Return to your profile' : 'Request another verification email from your profile'}
+        </Link>
+      </div>
     </section>
   )
 }
