@@ -25,6 +25,8 @@ public static class AuthenticationEmailDependencyInjection
 
         services.AddOptions<AuthenticationEmailOptions>()
             .Bind(configuration.GetSection(AuthenticationEmailOptions.SectionName))
+            .Validate(o => o.TokenLifetime > TimeSpan.Zero,
+                "Authentication email token lifetime must be positive.")
             .Validate(o => HasValidProvider(o, services, builtInDelivery, isDevelopment),
                 "Select Smtp email delivery; Disabled delivery is allowed only in Development.")
             .Validate(o => IsValidLink(o.VerificationUrl, isDevelopment) &&

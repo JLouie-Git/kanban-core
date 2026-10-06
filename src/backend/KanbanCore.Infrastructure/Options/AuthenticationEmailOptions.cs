@@ -9,6 +9,7 @@ public sealed class AuthenticationEmailOptions
     public string Provider { get; set; } = string.Empty;
     public string VerificationUrl { get; set; } = string.Empty;
     public string PasswordRecoveryUrl { get; set; } = string.Empty;
+    public TimeSpan TokenLifetime { get; set; } = TimeSpan.FromMinutes(5);
     public SmtpEmailOptions Smtp { get; set; } = new();
 }
 

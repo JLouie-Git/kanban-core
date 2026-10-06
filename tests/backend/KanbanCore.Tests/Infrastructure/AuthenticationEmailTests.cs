@@ -128,6 +128,19 @@ public sealed class AuthenticationEmailTests
         validate.Should().Throw<OptionsValidationException>();
     }
 
+    [Theory]
+    [InlineData("00:00:00")]
+    [InlineData("-00:01:00")]
+    public void Registration_ShouldRejectNonPositiveTokenLifetime(string value)
+    {
+        using var provider = CreateProvider(false, new Dictionary<string, string?>
+        {
+            ["Authentication:Email:TokenLifetime"] = value
+        });
+        var validate = () => provider.GetRequiredService<IStartupValidator>().Validate();
+        validate.Should().Throw<OptionsValidationException>();
+    }
+
     [Fact]
     public void Registration_ShouldRejectMissingConfiguration()
     {
