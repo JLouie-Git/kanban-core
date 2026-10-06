@@ -90,8 +90,6 @@ npm run build
 | `/register` | Public | Create an account and authenticated session. |
 | `/forgot-password` | Public | Request a password reset email for a verified account. |
 | `/reset-password` | Public | Choose a new password using the recovery link. |
-
-- The forgot-password page offers administrator assistance when self-service recovery is unavailable. This guidance is shown to everyone without revealing account or email verification status.
 | `/profile` | Authenticated | View and edit the current profile or change password. |
 | `/projects` | Authenticated | List owned and joined projects and create a project. |
 | `/projects/:projectId` | Authenticated | View an accessible project and its boards. |
@@ -102,6 +100,7 @@ npm run build
 | `/administration/projects` | Administrator | Search and filter projects. |
 | `/administration/projects/:projectId` | Administrator | Inspect a project, its members, and transfer ownership. |
 
+- The forgot-password page offers administrator assistance when self-service recovery is unavailable. This guidance is shown to everyone without revealing account or email verification status.
 - The root route redirects authenticated users to `/profile`.
 - `/administration` redirects to its users page.
 - Unmatched routes show the not-found page.
