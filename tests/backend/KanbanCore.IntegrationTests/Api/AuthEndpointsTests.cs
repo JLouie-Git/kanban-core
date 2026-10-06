@@ -25,6 +25,22 @@ namespace KanbanCore.IntegrationTests.Api
         {
         }
 
+        [Theory]
+        [InlineData(null, 5)]
+        [InlineData("00:02:00", 2)]
+        [InlineData("00:10:00", 10)]
+        public void AuthenticationLinkTokens_ShouldUseConfiguredLifetime(string? configuredLifetime, int expectedMinutes)
+        {
+            var overrides = new Dictionary<string, string?>();
+            if (configuredLifetime is not null)
+                overrides["Authentication:Email:TokenLifetime"] = configuredLifetime;
+            using var factory = new KanbanApiFactory(ConnectionString, configurationOverrides: overrides);
+            var options = factory.Services
+                .GetRequiredService<IOptions<Microsoft.AspNetCore.Identity.DataProtectionTokenProviderOptions>>().Value;
+
+            options.TokenLifespan.Should().Be(TimeSpan.FromMinutes(expectedMinutes));
+        }
+
         [Fact]
         public async Task PasswordRecovery_RespondsWhileEmailDeliveryIsBlocked()
         {

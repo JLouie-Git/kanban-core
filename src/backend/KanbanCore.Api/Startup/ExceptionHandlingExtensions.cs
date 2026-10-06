@@ -7,43 +7,48 @@ public static class ExceptionHandlingExtensions
 {
     public static WebApplication UseApiExceptionHandling(this WebApplication app)
     {
-        app.UseExceptionHandler(errorApp =>
+        var errorApp = ((IApplicationBuilder)app).New();
+        // Exception handling clears response headers; restore the same HSTS policy.
+        if (app.Environment.IsProduction())
+            errorApp.UseProductionHsts(app.Configuration);
+
+        errorApp.Run(async context =>
         {
-            // Exception handling clears response headers; restore the same HSTS policy.
-            if (app.Environment.IsProduction())
-                errorApp.UseProductionHsts(app.Configuration);
+            var exception = context.Features.Get<IExceptionHandlerFeature>()?.Error;
 
-            errorApp.Run(async context =>
+            context.Response.ContentType = "application/json";
+
+            var statusCode = exception switch
             {
-                var exception = context.Features.Get<IExceptionHandlerFeature>()?.Error;
+                NotFoundException => StatusCodes.Status404NotFound,
 
-                context.Response.ContentType = "application/json";
+                ArgumentException => StatusCodes.Status400BadRequest,
+                InvalidInputException => StatusCodes.Status400BadRequest,
+                IdentityOperationException => StatusCodes.Status400BadRequest,
+                InvalidOperationException => StatusCodes.Status400BadRequest,
 
-                var statusCode = exception switch
-                {
-                    NotFoundException => StatusCodes.Status404NotFound,
+                InvalidCredentialsException => StatusCodes.Status401Unauthorized,
+                UnauthorizedAccessException => StatusCodes.Status403Forbidden,
+                ForbiddenException => StatusCodes.Status403Forbidden,
 
-                    ArgumentException => StatusCodes.Status400BadRequest,
-                    InvalidInputException => StatusCodes.Status400BadRequest,
-                    IdentityOperationException => StatusCodes.Status400BadRequest,
-                    InvalidOperationException => StatusCodes.Status400BadRequest,
+                IdentityConflictException => StatusCodes.Status409Conflict,
+                ConflictException => StatusCodes.Status409Conflict,
+                ConcurrencyException => StatusCodes.Status409Conflict,
 
-                    InvalidCredentialsException => StatusCodes.Status401Unauthorized,
-                    UnauthorizedAccessException => StatusCodes.Status403Forbidden,
-                    ForbiddenException => StatusCodes.Status403Forbidden,
+                _ => StatusCodes.Status500InternalServerError
+            };
 
-                    IdentityConflictException => StatusCodes.Status409Conflict,
-                    ConflictException => StatusCodes.Status409Conflict,
-                    ConcurrencyException => StatusCodes.Status409Conflict,
+            context.Response.StatusCode = statusCode;
 
-                    _ => StatusCodes.Status500InternalServerError
-                };
+            var message = statusCode >= 500 ? "An unexpected error occurred." : exception?.Message ?? "An error occurred.";
+            await context.Response.WriteAsJsonAsync(new { error = message });
+        });
 
-                context.Response.StatusCode = statusCode;
-
-                var message = statusCode >= 500 ? "An unexpected error occurred." : exception?.Message ?? "An error occurred.";
-                await context.Response.WriteAsJsonAsync(new { error = message });
-            });
+        app.UseExceptionHandler(new ExceptionHandlerOptions
+        {
+            ExceptionHandler = errorApp.Build(),
+            SuppressDiagnosticsCallback = context => context.Exception is ExpectedApplicationException
+                && context.HttpContext.Response.StatusCode < StatusCodes.Status500InternalServerError
         });
 
         return app;

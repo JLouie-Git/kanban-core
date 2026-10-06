@@ -1,6 +1,6 @@
 namespace KanbanCore.Application.Common.Exceptions
 {
-    public sealed class IdentityConflictException : Exception
+    public sealed class IdentityConflictException : ExpectedApplicationException
     {
         public IdentityConflictException(string message) : base(message) { }
 

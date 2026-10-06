@@ -27,6 +27,7 @@ Set these environment variables or equivalent deployment configuration:
 | `Authentication__Email__Provider` | Built-in delivery: `Smtp` (or `Disabled` in Development) |
 | `Authentication__Email__VerificationUrl` | Full frontend verification endpoint URL |
 | `Authentication__Email__PasswordRecoveryUrl` | Full frontend recovery endpoint URL |
+| `Authentication__Email__TokenLifetime` | Verification and password-reset token lifetime; default `00:05:00`, must be positive |
 | `Authentication__Email__Smtp__Host` | SMTP server hostname |
 | `Authentication__Email__Smtp__Port` | SMTP port; default 587 |
 | `Authentication__Email__Smtp__EnableSsl` | STARTTLS; default true, required outside Development |
@@ -82,7 +83,7 @@ Set these environment variables or equivalent deployment configuration:
 - Confirmation requires login to the account identified by the link. Signed-out users are redirected to login and then returned to the full verification URL; anonymous API calls receive HTTP 401. Links for another account receive the same HTTP 400 error as invalid tokens.
 - Valid tokens set Identity `EmailConfirmed`; HTTP 204 indicates success. Invalid, expired, unknown-user, and inactive-user attempts receive the same HTTP 400 error.
 - A repeated valid confirmation succeeds; an invalid token is rejected even for confirmed accounts.
-- Identity data-protection tokens expire after one day by default and are bound to the user, token purpose, and security stamp.
+- Identity data-protection tokens expire after `Authentication:Email:TokenLifetime` from generation (five minutes by default) and are bound to the user, token purpose, and security stamp.
 - The email-confirmation provider also binds tokens to the normalized email address, so a link sent before an email change cannot verify the new address.
 - Resending does not invalidate earlier unexpired tokens. Password/security-stamp changes invalidate existing tokens.
 - `RateLimiting:Auth:EmailVerification` configures both limits (default five requests per fifteen minutes): requests are limited per signed-in user, confirmations per IP.
@@ -103,7 +104,7 @@ Set these environment variables or equivalent deployment configuration:
 - The reset page immediately replaces the link with a clean URL and keeps credentials only in page memory. Reloading requires reopening the email link; older query-string recovery links require requesting a new email.
 - Anonymous `POST /api/auth/reset-password` accepts `userId`, `token`, and `newPassword`.
 - Identity enforces the existing password policy. Invalid, expired, reused, and ineligible-account links and rejected passwords return HTTP 400 with the same generic error; Identity error descriptions are not returned.
-- Tokens expire after one day by default and are bound to the account, normalized email, purpose, and security stamp.
+- Tokens expire after `Authentication:Email:TokenLifetime` from generation (five minutes by default) and are bound to the account, normalized email, purpose, and security stamp.
 - A successful reset changes the security stamp atomically with the password, invalidating previous access tokens, refresh tokens, and reset links. Subsequent authenticated requests reject the old access tokens; requests already authorized before the reset may finish. Existing refresh-token rows remain stored but cannot authenticate.
 - Reset does not sign the user in or remove an existing lockout. Sign in with the new password after any lockout expires.
 - `RateLimiting:Auth:PasswordRecovery` limits requests and resets per IP, sharing a default allowance of five requests per fifteen minutes.

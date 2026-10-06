@@ -78,6 +78,10 @@ namespace KanbanCore.Infrastructure
                 .AddTokenProvider<EmailConfirmationTokenProvider>(EmailConfirmationTokenProvider.ProviderName)
                 .AddTokenProvider<PasswordResetTokenProvider>(PasswordResetTokenProvider.ProviderName);
 
+            services.AddOptions<DataProtectionTokenProviderOptions>()
+                .Configure<IOptions<AuthenticationEmailOptions>>((options, emailOptions) =>
+                    options.TokenLifespan = emailOptions.Value.TokenLifetime);
+
             // JWT service impl
             services.AddScoped<IJwtTokenService, JwtTokenService>();
 

@@ -100,6 +100,7 @@ npm run build
 | `/administration/projects` | Administrator | Search and filter projects. |
 | `/administration/projects/:projectId` | Administrator | Inspect a project, its members, and transfer ownership. |
 
+- The forgot-password page offers administrator assistance when self-service recovery is unavailable. This guidance is shown to everyone without revealing account or email verification status.
 - The root route redirects authenticated users to `/profile`.
 - `/administration` redirects to its users page.
 - Unmatched routes show the not-found page.

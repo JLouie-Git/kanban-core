@@ -603,10 +603,6 @@
   align-items: center;
 }
 
-.verify-email-panel {
-  margin-inline: auto;
-}
-
 .profile-panel {
   align-content: start;
 }
@@ -923,6 +919,34 @@ h1 {
 .login-form {
   display: grid;
   gap: 16px;
+}
+
+.auth-panel.auth-recovery-panel,
+.auth-panel.verify-email-panel {
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+  max-width: 560px;
+  margin-inline: auto;
+  gap: 24px;
+}
+
+.auth-recovery-panel h1,
+.auth-recovery-panel p,
+.verify-email-panel h1,
+.verify-email-panel p {
+  margin-bottom: 0;
+}
+
+.auth-recovery-help {
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+.auth-recovery-navigation {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px 24px;
 }
 
 .auth-field {
