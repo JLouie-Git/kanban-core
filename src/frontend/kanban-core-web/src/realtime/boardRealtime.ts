@@ -32,6 +32,7 @@ export class BoardRealtimeService {
   private readonly listeners = new Map<Listener, number>()
   private readonly recentEvents = new Set<string>()
   private queue: Promise<void> = Promise.resolve()
+  private connectionRevision = 0
   private desiredConnected = false
   private activeBoard: string | null = null
   private joinedBoard: string | null = null
@@ -85,7 +86,7 @@ export class BoardRealtimeService {
   }
 
   private readonly handleChange = (notification: BoardResourceChanged) => {
-    if (!this.desiredConnected || !this.activeBoard || notification.boardId !== this.activeBoard) return
+    if (!this.desiredConnected || !this.activeBoard || notification.boardId.toLowerCase() !== this.activeBoard) return
     if (this.recentEvents.has(notification.eventId)) return
     this.recentEvents.add(notification.eventId)
     if (this.recentEvents.size > RECENT_EVENT_LIMIT) {
@@ -111,8 +112,9 @@ export class BoardRealtimeService {
 
   connect() {
     this.desiredConnected = true
+    const revision = this.connectionRevision
     return this.enqueue(async () => {
-      if (!this.desiredConnected) return
+      if (!this.desiredConnected || revision !== this.connectionRevision) return
       if (!this.handlerRegistered) {
         this.connection.on(BOARD_CHANGED_EVENT, this.handleChange)
         this.handlerRegistered = true
@@ -120,10 +122,13 @@ export class BoardRealtimeService {
       try {
         if (this.connection.state === HubConnectionState.Disconnected) {
           await this.connection.start()
+          if (revision !== this.connectionRevision) return
           this.log('connected', this.activeBoard)
         }
         await this.syncBoard()
       } catch {
+        // Intentional cleanup cancels startup even if a newer mount already wants to connect.
+        if (revision !== this.connectionRevision) return
         this.log('connection or subscription failed', this.activeBoard)
         throw new Error('Realtime connection unavailable.')
       }
@@ -131,12 +136,16 @@ export class BoardRealtimeService {
   }
 
   disconnect() {
+    this.connectionRevision++
     this.desiredConnected = false
     this.activeBoard = null
     this.recentEvents.clear()
+    // Interrupt startup now; waiting behind start() would prevent transport cancellation.
+    // Capture failure as a value so rejection cannot go unhandled before queued cleanup runs.
+    const stopped = this.connection.stop().then(() => true, () => false)
     return this.enqueue(async () => {
       try {
-        await this.connection.stop()
+        if (!await stopped) throw new Error('Realtime disconnect failed.')
       } catch {
         this.log('disconnect failed', null)
         throw new Error('Realtime disconnect failed.')
@@ -151,8 +160,9 @@ export class BoardRealtimeService {
   }
 
   joinBoard(boardId: string) {
-    if (this.activeBoard !== boardId) this.recentEvents.clear()
-    this.activeBoard = boardId
+    const normalizedBoardId = boardId.toLowerCase()
+    if (this.activeBoard !== normalizedBoardId) this.recentEvents.clear()
+    this.activeBoard = normalizedBoardId
     return this.enqueue(async () => {
       try {
         await this.syncBoard()
@@ -164,7 +174,7 @@ export class BoardRealtimeService {
   }
 
   leaveBoard(boardId: string) {
-    if (this.activeBoard === boardId) {
+    if (this.activeBoard === boardId.toLowerCase()) {
       this.activeBoard = null
       this.recentEvents.clear()
     }

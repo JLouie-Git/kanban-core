@@ -111,7 +111,10 @@ describe('board realtime infrastructure', () => {
     await Promise.all([firstMount, cleanup, nextBoard, secondMount])
     expect(connection.state).toBe(HubConnectionState.Connected)
     expect(connection.invoke).toHaveBeenLastCalledWith('JoinBoard', 'board-b')
-    expect(connection.off).toHaveBeenCalledTimes(1)
+    // The cancelled queued start never registers a handler or opens a transport.
+    expect(connection.start).toHaveBeenCalledTimes(1)
+    expect(connection.on).toHaveBeenCalledTimes(1)
+    expect(connection.off).not.toHaveBeenCalled()
   })
 
   it('logs safe errors and permits a new initial connection attempt', async () => {
@@ -122,6 +125,57 @@ describe('board realtime infrastructure', () => {
     expect(JSON.stringify(log.mock.calls)).not.toContain('SECRET')
     expect(connection.on).toHaveBeenCalledTimes(1)
     expect(connection.start).toHaveBeenCalledTimes(2)
+  })
+
+  it('cancels pending startup immediately and preserves a subsequent remount', async () => {
+    const { service, connection, log } = setup()
+    let rejectStart: (error: Error) => void = () => {}
+    let signalStarting: () => void = () => {}
+    const starting = new Promise<void>(resolve => { signalStarting = resolve })
+    connection.start.mockImplementationOnce(() => {
+      connection.state = HubConnectionState.Connecting
+      signalStarting()
+      return new Promise<void>((_resolve, reject) => { rejectStart = reject })
+    })
+    connection.stop.mockImplementationOnce(async () => {
+      connection.state = HubConnectionState.Disconnected
+      rejectStart(new Error('Startup cancelled'))
+    })
+    await service.joinBoard('board-a')
+    const firstMount = service.connect()
+    await starting
+    const cleanup = service.disconnect()
+    // Stop must interrupt startup without waiting for the operation queue.
+    expect(connection.stop).toHaveBeenCalledTimes(1)
+    const nextBoard = service.joinBoard('board-b')
+    const nextMount = service.connect()
+    await Promise.all([firstMount, cleanup, nextBoard, nextMount])
+    expect(connection.start).toHaveBeenCalledTimes(2)
+    expect(connection.state).toBe(HubConnectionState.Connected)
+    expect(connection.invoke.mock.calls).toEqual([['JoinBoard', 'board-b']])
+    expect(connection.off).toHaveBeenCalledTimes(1)
+    expect(log).not.toHaveBeenCalledWith('connection or subscription failed', expect.anything())
+    await service.disconnect()
+  })
+
+  it('matches GUID casing for joins, notifications, duplicate joins, and leaves', async () => {
+    const { service, connection, emit } = setup()
+    const upperBoardId = 'AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE'
+    const lowerBoardId = upperBoardId.toLowerCase()
+    const refresh = vi.fn()
+    service.subscribe(refresh)
+    await service.connect()
+    await service.joinBoard(upperBoardId)
+    emit(lowerBoardId, 'event-1')
+    expect(refresh).toHaveBeenCalledTimes(1)
+    emit(upperBoardId, 'event-2')
+    await service.joinBoard(lowerBoardId)
+    emit(lowerBoardId, 'event-1') // Changing casing must preserve the duplicate cache.
+    expect(refresh).toHaveBeenCalledTimes(2)
+    await service.leaveBoard(upperBoardId)
+    emit(lowerBoardId, 'event-3')
+    expect(refresh).toHaveBeenCalledTimes(2)
+    expect(connection.invoke.mock.calls).toEqual([['JoinBoard', lowerBoardId], ['LeaveBoard', lowerBoardId]])
   })
 
   it('stops after a rejected reconnect subscription and does not emit a refresh', async () => {

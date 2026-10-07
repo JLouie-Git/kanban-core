@@ -52,6 +52,8 @@ The server emits `BoardResourceChanged` with these JSON fields:
 - `useBoardRealtime(boardId, onInvalidate)` manages the active board subscription for a workspace component. It disconnects on unmount, logout, board changes, or session-generation changes.
 - The hook is available for resource-specific integration; existing workspace rendering is unchanged.
 - Operations are serialized; repeated connection calls share one active transport. One transport event handler dispatches to reference-counted subscribers.
+- Disconnect requests transport stop immediately, including during startup; queued cleanup completes before a later connection starts. Intentionally cancelled startup does not log a connection failure.
+- Board GUIDs are compared case-insensitively across join, leave, and notification handling.
 - Automatic reconnect attempts use delays of 0, 2, 10, and 30 seconds. Initial start failures require another `connect` call or hook remount.
 - Successful reconnect rejoins the current board and emits a `reconnected` invalidation so consumers fetch changes missed offline.
 - Rejected re-subscription stops the connection. REST remains available to display the authoritative access error.
