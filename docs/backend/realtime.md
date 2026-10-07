@@ -18,6 +18,8 @@ SignalR provides best-effort change notifications. REST APIs and PostgreSQL rema
 - Group membership routes notifications; it never grants permission to read or change REST resources.
 - Hub invocations revalidate account activity and credential version.
 - Publishing revalidates credentials and board-read permission, removes rejected subscriptions, and targets only the authorized connections from that board's subscription snapshot.
+- A denied repeat join removes that board's existing subscription. Detected revocation during publishing sends `BoardSubscriptionRevoked` with only the previously subscribed board ID.
+- Revocation is detected on a new join or notification publication; membership mutations do not immediately sweep idle subscriptions. REST checks apply immediately on subsequent resource requests.
 - Authorization changes can race an already-authorized delivery, as with an already-authorized REST request.
 
 ## Notification contract
@@ -50,13 +52,13 @@ The server emits `BoardResourceChanged` with these JSON fields:
 
 - `BoardRealtimeService` provides `connect`, `disconnect`, `joinBoard`, `leaveBoard`, and `subscribe`.
 - `useBoardRealtime(boardId, onInvalidate)` manages the active board subscription for a workspace component. It disconnects on unmount, logout, board changes, or session-generation changes.
-- The hook is available for resource-specific integration; existing workspace rendering is unchanged.
+- The board workspace uses the hook to reload protected REST state on notifications, reconnection, or subscription failure. Reloading clears displayed board data; failed REST access displays the existing access error and open editors/details are closed.
 - Operations are serialized; repeated connection calls share one active transport. One transport event handler dispatches to reference-counted subscribers.
 - Disconnect requests transport stop immediately, including during startup; queued cleanup completes before a later connection starts. Intentionally cancelled startup does not log a connection failure.
 - Board GUIDs are compared case-insensitively across join, leave, and notification handling.
 - Automatic reconnect attempts use delays of 0, 2, 10, and 30 seconds. Initial start failures require another `connect` call or hook remount.
 - Successful reconnect rejoins the current board and emits a `reconnected` invalidation so consumers fetch changes missed offline.
-- Rejected re-subscription stops the connection. REST remains available to display the authoritative access error.
+- Rejected re-subscription stops the connection and requests a REST reload. A revocation notice also disconnects the client and requests a REST reload.
 - Recently received event IDs are deduplicated with a bounded 128-event cache. Consumers must still tolerate duplicates outside that cache by reloading state.
 
 ## Deployment and diagnostics

@@ -4,6 +4,7 @@ import { loadAuthSession } from '../auth/authStorage'
 import { env } from '../lib/env'
 
 export const BOARD_CHANGED_EVENT = 'BoardResourceChanged'
+export const BOARD_SUBSCRIPTION_REVOKED_EVENT = 'BoardSubscriptionRevoked'
 
 export type BoardResourceChanged = {
   eventId: string
@@ -17,6 +18,7 @@ export type BoardResourceChanged = {
 export type BoardInvalidation =
   | { reason: 'change'; notification: BoardResourceChanged }
   | { reason: 'reconnected'; boardId: string }
+  | { reason: 'subscription-unavailable'; boardId: string }
 
 type Listener = (invalidation: BoardInvalidation) => void
 type Connection = Pick<HubConnection, 'state' | 'start' | 'stop' | 'invoke' | 'on' | 'off' | 'onreconnecting' | 'onreconnected' | 'onclose'>
@@ -58,6 +60,7 @@ export class BoardRealtimeService {
           if (this.activeBoard) this.emit({ reason: 'reconnected', boardId: this.activeBoard })
         } catch {
           this.log('board re-subscription failed', this.activeBoard)
+          this.invalidateSubscription()
           // Never leave a healthy-looking connection subscribed to an outdated board.
           await this.connection.stop()
         }
@@ -97,6 +100,17 @@ export class BoardRealtimeService {
     this.emit({ reason: 'change', notification })
   }
 
+  private invalidateSubscription() {
+    this.joinedBoard = null
+    if (this.activeBoard) this.emit({ reason: 'subscription-unavailable', boardId: this.activeBoard })
+  }
+
+  private readonly handleRevoked = (boardId: string) => {
+    if (!this.desiredConnected || boardId.toLowerCase() !== this.activeBoard) return
+    this.invalidateSubscription()
+    void this.disconnect().catch(() => { /* Safe diagnostics are logged by disconnect. */ })
+  }
+
   private async syncBoard() {
     if (this.connection.state !== HubConnectionState.Connected) return
     if (this.joinedBoard && this.joinedBoard !== this.activeBoard) {
@@ -117,6 +131,7 @@ export class BoardRealtimeService {
       if (!this.desiredConnected || revision !== this.connectionRevision) return
       if (!this.handlerRegistered) {
         this.connection.on(BOARD_CHANGED_EVENT, this.handleChange)
+        this.connection.on(BOARD_SUBSCRIPTION_REVOKED_EVENT, this.handleRevoked)
         this.handlerRegistered = true
       }
       try {
@@ -153,6 +168,7 @@ export class BoardRealtimeService {
         this.joinedBoard = null
         if (this.handlerRegistered) {
           this.connection.off(BOARD_CHANGED_EVENT, this.handleChange)
+          this.connection.off(BOARD_SUBSCRIPTION_REVOKED_EVENT, this.handleRevoked)
           this.handlerRegistered = false
         }
       }
@@ -168,6 +184,7 @@ export class BoardRealtimeService {
         await this.syncBoard()
       } catch {
         this.log('board join failed', boardId)
+        this.invalidateSubscription()
         throw new Error('Board subscription unavailable.')
       }
     })

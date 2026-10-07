@@ -30,6 +30,8 @@ public sealed class SignalRBoardChangeNotifier(
                 } catch (Exception exception) when (exception is ExpectedApplicationException or UnauthorizedAccessException) {
                     await hub.Groups.RemoveFromGroupAsync(subscription.ConnectionId, KanbanHub.BoardGroup(notification.BoardId), ct);
                     subscriptions.Remove(subscription);
+                    await hub.Clients.Client(subscription.ConnectionId)
+                        .SendAsync(KanbanHub.SubscriptionRevokedEvent, notification.BoardId, ct);
                     logger.LogInformation("Kanban board subscription revoked {BoardId} {ConnectionId}",
                         notification.BoardId, subscription.ConnectionId);
                 }

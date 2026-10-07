@@ -1,5 +1,6 @@
 import { type DragEvent, type FormEvent, type KeyboardEvent, type PointerEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
+import { useBoardRealtime } from '../../realtime/useBoardRealtime'
 import {
   createBoardColumn,
   createBoardStatus,
@@ -2290,6 +2291,16 @@ export function BoardPage() {
     onSuccess: handleWorkspaceLoaded,
   })
   const board = workspace?.board
+  useBoardRealtime(boardId, () => {
+    setSelectedTaskId(null)
+    setColumnFormMode(null)
+    setEditingColumn(null)
+    setTaskFormColumnId(null)
+    setEditingStatus(null)
+    setDeletingColumn(null)
+    setDeletingStatus(null)
+    void reload()
+  })
   const statuses = workspace?.statuses ?? []
   const columns = sortByOrder(workspaceColumns.routeKey === workspaceRouteKey ? workspaceColumns.columns : [])
   const canManageColumns = canManageBoardResources(board)

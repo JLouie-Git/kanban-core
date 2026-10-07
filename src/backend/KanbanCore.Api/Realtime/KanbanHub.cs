@@ -14,6 +14,7 @@ public sealed class KanbanHub(
 {
     public const string Endpoint = "/api/hubs/kanban";
     public const string ChangedEvent = "BoardResourceChanged";
+    public const string SubscriptionRevokedEvent = "BoardSubscriptionRevoked";
     public static string BoardGroup(Guid boardId) => $"board:{boardId:D}";
 
     public override async Task OnConnectedAsync()
@@ -40,6 +41,9 @@ public sealed class KanbanHub(
             subscriptions.Set(Context.ConnectionId, boardId, Context.User!);
             logger.LogInformation("Kanban board joined {BoardId} {ConnectionId}", boardId, Context.ConnectionId);
         } catch (ExpectedApplicationException) {
+            var subscription = subscriptions.Get(Context.ConnectionId);
+            if (subscription?.BoardId == boardId)
+                await LeaveBoard(boardId);
             logger.LogWarning("Kanban board join rejected {BoardId} {ConnectionId}", boardId, Context.ConnectionId);
             throw new HubException("Board subscription unavailable.");
         } catch (Exception exception) {

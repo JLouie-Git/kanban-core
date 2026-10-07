@@ -9,6 +9,14 @@ import { AppActions } from '@app/app/App'
 import { AppRoutes } from '@app/routes/AppRoutes'
 import { getTaskMutationRecovery } from '@app/boards/boardTaskRecovery'
 import { ApiError } from '@app/lib/api'
+import type { BoardInvalidation } from '@app/realtime/boardRealtime'
+
+const realtime = vi.hoisted(() => ({ invalidate: undefined as undefined | ((event: BoardInvalidation) => void) }))
+vi.mock('@app/realtime/useBoardRealtime', () => ({
+  useBoardRealtime: (_boardId: string | undefined, onInvalidate: (event: BoardInvalidation) => void) => {
+    realtime.invalidate = onInvalidate
+  },
+}))
 
 function renderRoute(path: string) {
   return render(
@@ -602,6 +610,7 @@ describe('KanbanCore routing', () => {
   })
 
   beforeEach(() => {
+    realtime.invalidate = undefined
     clearAuthSession()
     window.localStorage.removeItem('kanban-core-password-change-sign-out')
     vi.unstubAllGlobals()
@@ -3089,6 +3098,24 @@ describe('KanbanCore routing', () => {
     fireEvent.keyDown(document, { key: 'Escape' })
 
     expect(screen.queryByRole('dialog', { name: /delivery board/i })).not.toBeInTheDocument()
+  })
+
+  it('clears protected board content when a revoked subscription reload is denied by REST', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse())
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockImplementation(() => Promise.resolve(jsonResponse({ title: 'Not found', status: 404 }, { status: 404 })))
+    vi.stubGlobal('fetch', fetcher)
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+    expect(await screen.findByRole('heading', { name: /delivery board/i })).toBeInTheDocument()
+    await act(async () => realtime.invalidate?.({ reason: 'subscription-unavailable', boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' }))
+    await waitFor(() => expect(screen.queryByRole('heading', { name: /delivery board/i })).not.toBeInTheDocument())
+    expect(await screen.findByText('This board could not be loaded.')).toBeInTheDocument()
   })
 
   it('/projects/:projectId/boards/:boardId shows columns and tasks in a full board workspace', async () => {

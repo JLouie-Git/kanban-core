@@ -101,6 +101,18 @@ public sealed class RealtimeEndpointsTests(PostgresContainerFixture postgres) : 
         rejected.GetProperty("error").GetString().Should().Contain("Board subscription unavailable.");
         var missing = await denied.Invoke("JoinBoard", Guid.NewGuid());
         missing.GetProperty("error").GetString().Should().Be(rejected.GetProperty("error").GetString());
+        var invalid = await denied.Invoke("JoinBoard", Guid.Empty);
+        invalid.GetProperty("error").GetString().Should().Be(rejected.GetProperty("error").GetString());
+        factory.Services.GetRequiredService<BoardSubscriptions>().ForBoard(boardA.Id).Should().ContainSingle();
+        Authenticate(client, outsider.Token);
+        var unrelatedProject = await PostJsonAsync<CreateProjectResponse>(client, "/api/projects", new CreateProjectRequest("Unrelated", "Test"));
+        var unrelatedBoard = await CreateBoard(client, unrelatedProject.Id, "Unrelated board");
+        var crossProject = await socketA.Invoke("JoinBoard", unrelatedBoard.Id);
+        crossProject.GetProperty("error").GetString().Should().Contain("Board subscription unavailable.");
+        factory.Services.GetRequiredService<BoardSubscriptions>().ForBoard(unrelatedBoard.Id).Should().BeEmpty();
+        using var deniedRest = await client.GetAsync($"/api/projects/{project.Id}/boards/{boardA.Id}");
+        deniedRest.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        Authenticate(client, owner.Token);
 
         var notification = new BoardResourceChanged(Guid.NewGuid(), boardA.Id, "task", Guid.NewGuid(), "updated", DateTimeOffset.UtcNow);
         await Publish(factory, notification);
@@ -137,8 +149,10 @@ public sealed class RealtimeEndpointsTests(PostgresContainerFixture postgres) : 
         registry.ForBoard(boardB.Id).Should().ContainSingle();
     }
 
-    [Fact]
-    public async Task Publisher_RemovesBoardSubscriptionsAfterProjectMembershipIsRevoked()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RevokedMembership_RemovesSubscription_OnPublicationOrRepeatedJoin(bool rejoinBeforePublication)
     {
         await using var factory = new KanbanApiFactory(ConnectionString);
         using var client = CreateClient(factory);
@@ -154,11 +168,22 @@ public sealed class RealtimeEndpointsTests(PostgresContainerFixture postgres) : 
         joined.TryGetProperty("error", out _).Should().BeFalse();
         using var remove = await client.DeleteAsync($"/api/projects/{project.Id}/members/{member.UserId}");
         remove.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        Authenticate(client, member.Token);
+        using var deniedRest = await client.GetAsync($"/api/projects/{project.Id}/boards/{board.Id}");
+        deniedRest.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        if (rejoinBeforePublication)
+        {
+            var rejected = await socket.Invoke("JoinBoard", board.Id);
+            rejected.GetProperty("error").GetString().Should().Contain("Board subscription unavailable.");
+            factory.Services.GetRequiredService<BoardSubscriptions>().ForBoard(board.Id).Should().BeEmpty();
+        }
         await Publish(factory, new(Guid.NewGuid(), board.Id, "task", Guid.NewGuid(), "updated", DateTimeOffset.UtcNow));
         await socket.Barrier();
         socket.Notifications.Should().BeEmpty();
         factory.Services.GetRequiredService<BoardSubscriptions>().ForBoard(board.Id).Should().BeEmpty();
         var denied = await socket.Invoke("JoinBoard", board.Id);
+        if (rejoinBeforePublication) socket.RevokedBoards.Should().BeEmpty();
+        else socket.RevokedBoards.Should().Equal(board.Id);
         denied.GetProperty("error").GetString().Should().Contain("Board subscription unavailable.");
     }
 
@@ -204,6 +229,7 @@ public sealed class RealtimeEndpointsTests(PostgresContainerFixture postgres) : 
         private string _buffer = "";
         private int _invocation;
         public List<JsonElement> Notifications { get; } = new();
+        public List<Guid> RevokedBoards { get; } = new();
 
         public static async Task<HubSocket> Connect(Uri endpoint)
         {
@@ -250,8 +276,13 @@ public sealed class RealtimeEndpointsTests(PostgresContainerFixture postgres) : 
                 var type = message.GetProperty("type").GetInt32();
                 if (type == 1)
                 {
-                    message.GetProperty("target").GetString().Should().Be(KanbanHub.ChangedEvent);
-                    Notifications.Add(message.GetProperty("arguments")[0].Clone());
+                    if (message.GetProperty("target").GetString() == KanbanHub.SubscriptionRevokedEvent)
+                        RevokedBoards.Add(message.GetProperty("arguments")[0].GetGuid());
+                    else
+                    {
+                        message.GetProperty("target").GetString().Should().Be(KanbanHub.ChangedEvent);
+                        Notifications.Add(message.GetProperty("arguments")[0].Clone());
+                    }
                 }
                 else if (type == 3 && message.GetProperty("invocationId").GetString() == id)
                     return message;
