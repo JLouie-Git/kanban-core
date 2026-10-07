@@ -2276,6 +2276,16 @@ export function BoardPage() {
 
     return getBoardWorkspace(projectId, boardId)
   }, [boardId, projectId])
+  const closeBoardEditors = useCallback(() => {
+    setSelectedTaskId(null)
+    setColumnFormMode(null)
+    setEditingColumn(null)
+    setTaskFormColumnId(null)
+    setEditingStatus(null)
+    setDeletingColumn(null)
+    setDeletingStatus(null)
+    setIsStatusManagementOpen(false)
+  }, [])
   const {
     data: workspace,
     error,
@@ -2288,18 +2298,13 @@ export function BoardPage() {
     enabled: Boolean(projectId && boardId),
     getErrorMessage: toReadableBoardWorkspaceError,
     load: loadBoardWorkspace,
+    onError: closeBoardEditors,
     onSuccess: handleWorkspaceLoaded,
   })
   const board = workspace?.board
-  useBoardRealtime(boardId, () => {
-    setSelectedTaskId(null)
-    setColumnFormMode(null)
-    setEditingColumn(null)
-    setTaskFormColumnId(null)
-    setEditingStatus(null)
-    setDeletingColumn(null)
-    setDeletingStatus(null)
-    void reload()
+  useBoardRealtime(boardId, event => {
+    if (event.reason === 'subscription-unavailable') closeBoardEditors()
+    void reload({ preserveData: event.reason !== 'subscription-unavailable' })
   })
   const statuses = workspace?.statuses ?? []
   const columns = sortByOrder(workspaceColumns.routeKey === workspaceRouteKey ? workspaceColumns.columns : [])

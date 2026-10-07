@@ -19,6 +19,7 @@ SignalR provides best-effort change notifications. REST APIs and PostgreSQL rema
 - Hub invocations revalidate account activity and credential version.
 - Publishing revalidates credentials and board-read permission, removes rejected subscriptions, and targets only the authorized connections from that board's subscription snapshot.
 - A denied repeat join removes that board's existing subscription. Detected revocation during publishing sends `BoardSubscriptionRevoked` with only the previously subscribed board ID.
+- Every successful join creates a distinct subscription generation. Group changes and delivery are serialized per connection; stale authorization results cannot remove or notify a newer subscription.
 - Revocation is detected on a new join or notification publication; membership mutations do not immediately sweep idle subscriptions. REST checks apply immediately on subsequent resource requests.
 - Authorization changes can race an already-authorized delivery, as with an already-authorized REST request.
 
@@ -52,7 +53,7 @@ The server emits `BoardResourceChanged` with these JSON fields:
 
 - `BoardRealtimeService` provides `connect`, `disconnect`, `joinBoard`, `leaveBoard`, and `subscribe`.
 - `useBoardRealtime(boardId, onInvalidate)` manages the active board subscription for a workspace component. It disconnects on unmount, logout, board changes, or session-generation changes.
-- The board workspace uses the hook to reload protected REST state on notifications, reconnection, or subscription failure. Reloading clears displayed board data; failed REST access displays the existing access error and open editors/details are closed.
+- The board workspace reloads REST state on notifications, reconnection, or subscription failure. Ordinary refreshes preserve displayed data and editor drafts while loading. Subscription failure immediately clears displayed data and closes editors/details; failed REST reloads also clear data and close editors/details.
 - Operations are serialized; repeated connection calls share one active transport. One transport event handler dispatches to reference-counted subscribers.
 - Disconnect requests transport stop immediately, including during startup; queued cleanup completes before a later connection starts. Intentionally cancelled startup does not log a connection failure.
 - Board GUIDs are compared case-insensitively across join, leave, and notification handling.

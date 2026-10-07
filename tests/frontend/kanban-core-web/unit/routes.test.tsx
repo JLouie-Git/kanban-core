@@ -3100,7 +3100,38 @@ describe('KanbanCore routing', () => {
     expect(screen.queryByRole('dialog', { name: /delivery board/i })).not.toBeInTheDocument()
   })
 
-  it('clears protected board content when a revoked subscription reload is denied by REST', async () => {
+  it.each(['reconnected', 'change'] as const)('preserves a task draft during a %s board refresh', async reason => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(activeProjectMembersResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+    vi.stubGlobal('fetch', fetcher)
+    const boardId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
+    renderRoute(`/projects/11111111-1111-1111-1111-111111111111/boards/${boardId}`)
+    await screen.findByRole('region', { name: /board columns/i })
+    fireEvent.click(screen.getByRole('button', { name: /^add task$/i }))
+    const dialog = screen.getByRole('dialog', { name: /create task/i })
+    fireEvent.change(within(dialog).getByLabelText(/task title/i), { target: { value: 'Unsaved task draft' } })
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(8))
+    await act(async () => realtime.invalidate?.(reason === 'reconnected'
+      ? { reason, boardId }
+      : { reason, notification: { eventId: 'refresh-event', boardId, resourceType: 'task', resourceId: null, changeType: 'updated', occurredAt: '2026-10-07T00:00:00Z' } }))
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(13))
+    expect(screen.getByRole('dialog', { name: /create task/i })).toBe(dialog)
+    expect(within(dialog).getByLabelText(/task title/i)).toHaveValue('Unsaved task draft')
+  })
+
+  it.each(['subscription-unavailable', 'reconnected'] as const)('clears protected board content when a %s reload is denied by REST', async reason => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
       .mockResolvedValueOnce(profileResponse())
@@ -3113,7 +3144,7 @@ describe('KanbanCore routing', () => {
     vi.stubGlobal('fetch', fetcher)
     renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
     expect(await screen.findByRole('heading', { name: /delivery board/i })).toBeInTheDocument()
-    await act(async () => realtime.invalidate?.({ reason: 'subscription-unavailable', boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' }))
+    await act(async () => realtime.invalidate?.({ reason, boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' }))
     await waitFor(() => expect(screen.queryByRole('heading', { name: /delivery board/i })).not.toBeInTheDocument())
     expect(await screen.findByText('This board could not be loaded.')).toBeInTheDocument()
   })

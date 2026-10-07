@@ -18,28 +18,29 @@ public sealed class SignalRBoardChangeNotifier(
     {
         try {
             // Group membership is routing only. Recheck credentials and access before delivery.
-            var recipients = new List<string>();
             foreach (var subscription in subscriptions.ForBoard(notification.BoardId)) {
                 try {
                     await validator.ValidateAsync(subscription.Principal);
                     await boardAccess.EnsureCanReadBoardAsync(notification.BoardId,
                         subscription.Principal.FindFirstValue(ClaimTypes.NameIdentifier)!,
                         "Board subscription unavailable.", ct);
-                    if (subscriptions.Get(subscription.ConnectionId) == subscription)
-                        recipients.Add(subscription.ConnectionId);
+                    await subscriptions.ExecuteAsync(subscription.ConnectionId, async () => {
+                        if (subscriptions.Get(subscription.ConnectionId) != subscription) return;
+                        await hub.Clients.Client(subscription.ConnectionId).SendAsync(KanbanHub.ChangedEvent, notification, ct);
+                    }, ct);
                 } catch (Exception exception) when (exception is ExpectedApplicationException or UnauthorizedAccessException) {
-                    await hub.Groups.RemoveFromGroupAsync(subscription.ConnectionId, KanbanHub.BoardGroup(notification.BoardId), ct);
-                    subscriptions.Remove(subscription);
-                    await hub.Clients.Client(subscription.ConnectionId)
-                        .SendAsync(KanbanHub.SubscriptionRevokedEvent, notification.BoardId, ct);
-                    logger.LogInformation("Kanban board subscription revoked {BoardId} {ConnectionId}",
-                        notification.BoardId, subscription.ConnectionId);
+                    await subscriptions.ExecuteAsync(subscription.ConnectionId, async () =>
+                    {
+                        if (subscriptions.Get(subscription.ConnectionId) != subscription) return;
+                        await hub.Groups.RemoveFromGroupAsync(subscription.ConnectionId, KanbanHub.BoardGroup(notification.BoardId), ct);
+                        subscriptions.Remove(subscription);
+                        await hub.Clients.Client(subscription.ConnectionId)
+                            .SendAsync(KanbanHub.SubscriptionRevokedEvent, notification.BoardId, ct);
+                        logger.LogInformation("Kanban board subscription revoked {BoardId} {ConnectionId}",
+                            notification.BoardId, subscription.ConnectionId);
+                    }, ct);
                 }
             }
-
-            // Use the authorized board subscription snapshot; do not include unchecked concurrent joins.
-            if (recipients.Count > 0)
-                await hub.Clients.Clients(recipients).SendAsync(KanbanHub.ChangedEvent, notification, ct);
         } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
             throw;
         } catch (Exception exception) {
