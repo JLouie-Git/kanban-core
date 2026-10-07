@@ -43,6 +43,7 @@ public partial class Program
         app.UseCors(CorsExtensions.PolicyName);
         if (!app.Environment.IsProduction())
             app.UseHttpsRedirection();
+        app.UseWebSockets();
         app.UseAuthentication();
         app.UseRateLimiter();
         app.UseAuthorization();

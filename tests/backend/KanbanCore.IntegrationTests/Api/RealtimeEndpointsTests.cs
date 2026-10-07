@@ -22,6 +22,36 @@ namespace KanbanCore.IntegrationTests.Api;
 public sealed class RealtimeEndpointsTests(PostgresContainerFixture postgres) : ApiEndpointTestBase(postgres)
 {
     [Fact]
+    public async Task WebSocketOverKestrel_AuthenticatesBrowserQueryToken_AndAllowsAuthorizedBoardSubscription()
+    {
+        await using var factory = new KanbanApiFactory(ConnectionString);
+        factory.UseKestrel(0);
+        using var client = factory.CreateClient();
+        var owner = await RegisterAsync(client);
+        Authenticate(client, owner.Token);
+        var project = await PostJsonAsync<CreateProjectResponse>(client, "/api/projects", new CreateProjectRequest("Realtime", "Test"));
+        var board = await CreateBoard(client, project.Id, "Board");
+        var endpoint = new UriBuilder(client.BaseAddress!)
+        {
+            Scheme = "ws",
+            Path = KanbanHub.Endpoint
+        };
+
+        using var unauthenticated = new ClientWebSocket();
+        unauthenticated.Options.CollectHttpResponseDetails = true;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        Func<Task> connectWithoutToken = () => unauthenticated.ConnectAsync(endpoint.Uri, timeout.Token);
+        await connectWithoutToken.Should().ThrowAsync<WebSocketException>();
+        unauthenticated.HttpStatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        endpoint.Query = $"access_token={Uri.EscapeDataString(owner.Token)}";
+        using var socket = await HubSocket.Connect(endpoint.Uri);
+        var joined = await socket.Invoke("JoinBoard", board.Id);
+        joined.TryGetProperty("error", out _).Should().BeFalse();
+        await socket.Close();
+    }
+
+    [Fact]
     public async Task Negotiate_RequiresTheExistingBearerAuthentication_AndQueryTokensDoNotAuthenticateRest()
     {
         await using var factory = new KanbanApiFactory(ConnectionString);
@@ -167,13 +197,29 @@ public sealed class RealtimeEndpointsTests(PostgresContainerFixture postgres) : 
         await scope.ServiceProvider.GetRequiredService<IBoardChangeNotifier>().NotifyAsync(notification);
     }
 
-    // Exercise the actual JSON hub protocol using TestServer, without a second client dependency.
+    // Exercise the actual JSON hub protocol without a second client dependency.
     private sealed class HubSocket(WebSocket socket) : IDisposable
     {
         private readonly Queue<string> _messages = new();
         private string _buffer = "";
         private int _invocation;
         public List<JsonElement> Notifications { get; } = new();
+
+        public static async Task<HubSocket> Connect(Uri endpoint)
+        {
+            var socket = new ClientWebSocket();
+            try
+            {
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                await socket.ConnectAsync(endpoint, timeout.Token);
+                return await Handshake(socket);
+            }
+            catch
+            {
+                socket.Dispose();
+                throw;
+            }
+        }
 
         public static async Task<HubSocket> Connect(TestServer server, string token, bool queryToken)
         {
@@ -183,6 +229,11 @@ public sealed class RealtimeEndpointsTests(PostgresContainerFixture postgres) : 
             if (queryToken) uri += $"?access_token={token}";
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
             var socket = await client.ConnectAsync(new Uri(uri), timeout.Token);
+            return await Handshake(socket);
+        }
+
+        private static async Task<HubSocket> Handshake(WebSocket socket)
+        {
             var hub = new HubSocket(socket);
             await hub.Send(new { protocol = "json", version = 1 });
             (await hub.Read()).TryGetProperty("error", out _).Should().BeFalse();
