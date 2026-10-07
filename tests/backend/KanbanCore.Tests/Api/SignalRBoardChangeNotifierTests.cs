@@ -41,6 +41,53 @@ public sealed class SignalRBoardChangeNotifierTests
         await publishing;
     }
 
+    [Fact]
+    public async Task RecipientTimeout_ReleasesSaturatedDeliverySlots_ForAHealthyRecipient()
+    {
+        var context = new TestContext(11);
+        // The final recipient must queue behind ten blocked sends.
+        var healthyConnection = context.Subscriptions.ForBoard(context.BoardId)[^1].ConnectionId;
+        var healthyReceived = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var blockedSendsCancelled = 0;
+        var blocked = new Mock<ISingleClientProxy>();
+        var healthy = new Mock<ISingleClientProxy>();
+        async Task BlockUntilDeadlineAsync(string method, object[] arguments, CancellationToken ct)
+        {
+            try { await Task.Delay(Timeout.Infinite, ct); }
+            catch (OperationCanceledException)
+            {
+                Interlocked.Increment(ref blockedSendsCancelled);
+                throw;
+            }
+        }
+        blocked.Setup(client => client.SendCoreAsync(It.IsAny<string>(), It.IsAny<object[]>(), It.IsAny<CancellationToken>()))
+            .Returns(BlockUntilDeadlineAsync);
+        healthy.Setup(client => client.SendCoreAsync(KanbanHub.ChangedEvent, It.IsAny<object[]>(), It.IsAny<CancellationToken>()))
+            .Callback(() => healthyReceived.TrySetResult()).Returns(Task.CompletedTask);
+        context.Clients.Setup(clients => clients.Client(It.IsAny<string>())).Returns(blocked.Object);
+        context.Clients.Setup(clients => clients.Client(healthyConnection)).Returns(healthy.Object);
+        using var cleanup = new CancellationTokenSource();
+        var publishing = context.Notifier.NotifyAsync(context.Notification, cleanup.Token);
+        try
+        {
+            await healthyReceived.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            await publishing.WaitAsync(TimeSpan.FromSeconds(5));
+            cleanup.IsCancellationRequested.Should().BeFalse("recipient timeouts must not cancel the caller");
+            blockedSendsCancelled.Should().Be(10);
+            foreach (var subscription in context.Subscriptions.ForBoard(context.BoardId))
+            {
+                var nextOperation = context.Subscriptions.ExecuteAsync(subscription.ConnectionId, () => Task.CompletedTask);
+                nextOperation.IsCompletedSuccessfully.Should().BeTrue();
+            }
+        }
+        finally
+        {
+            cleanup.Cancel();
+            try { await publishing; }
+            catch (OperationCanceledException) when (cleanup.IsCancellationRequested) { }
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

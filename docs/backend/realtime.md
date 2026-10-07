@@ -21,6 +21,7 @@ SignalR provides best-effort change notifications. REST APIs and PostgreSQL rema
 - A denied repeat join removes that board's existing subscription. Detected revocation during publishing sends `BoardSubscriptionRevoked` with only the previously subscribed board ID.
 - Every successful join creates a distinct subscription generation. Group changes and delivery are serialized per connection; stale authorization results cannot remove or notify a newer subscription.
 - Transport deliveries run independently, with up to ten in flight per notification. A slow or failed recipient does not stop the others; database authorization checks remain sequential because they share a scoped database context. Caller cancellation propagates, and publication waits for all started deliveries to finish.
+- After a delivery slot is acquired, each recipient has a ten-second deadline covering its connection-gate wait, send, or revocation cleanup. Cancellation-aware operations release their slot on timeout so queued recipients can proceed. A timed-out notification may be missed; clients reload authoritative state through REST.
 - Revocation is detected on a new join or notification publication; membership mutations do not immediately sweep idle subscriptions. REST checks apply immediately on subsequent resource requests.
 - Authorization changes can race an already-authorized delivery, as with an already-authorized REST request.
 

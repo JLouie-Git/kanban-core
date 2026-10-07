@@ -15,6 +15,7 @@ public sealed class SignalRBoardChangeNotifier(
     ILogger<SignalRBoardChangeNotifier> logger) : IBoardChangeNotifier
 {
     private const int MaxConcurrentDeliveries = 10;
+    private static readonly TimeSpan RecipientDeliveryTimeout = TimeSpan.FromSeconds(10);
 
     public async Task NotifyAsync(BoardResourceChanged notification, CancellationToken ct = default)
     {
@@ -67,10 +68,19 @@ public sealed class SignalRBoardChangeNotifier(
         try {
             await deliverySlots.WaitAsync(ct);
             try {
-                if (accessRevoked)
-                    await RevokeSubscriptionAsync(subscription, ct);
-                else
-                    await SendNotificationAsync(notification, subscription, ct);
+                using var deliveryDeadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                deliveryDeadline.CancelAfter(RecipientDeliveryTimeout);
+                try {
+                    if (accessRevoked)
+                        await RevokeSubscriptionAsync(subscription, deliveryDeadline.Token);
+                    else
+                        await SendNotificationAsync(notification, subscription, deliveryDeadline.Token);
+                } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
+                    throw;
+                } catch (OperationCanceledException) when (deliveryDeadline.IsCancellationRequested) {
+                    logger.LogWarning("Kanban notification recipient timed out {BoardId} {EventId} {ConnectionId}",
+                        notification.BoardId, notification.EventId, subscription.ConnectionId);
+                }
             } finally {
                 deliverySlots.Release();
             }
