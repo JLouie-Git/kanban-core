@@ -1,0 +1,74 @@
+# Board Real-time Infrastructure
+
+SignalR provides best-effort change notifications. REST APIs and PostgreSQL remain authoritative.
+
+## Connection and subscriptions
+
+| Item | Behavior |
+| --- | --- |
+| Endpoint | `/api/hubs/kanban` |
+| Authentication | Existing access JWT; active-account and credential-version checks apply |
+| Browser transport | WebSocket/SSE query tokens are accepted only at the exact hub endpoint; negotiation and REST require bearer headers |
+| Token expiration | Server closes connections when their authenticated token expires; reconnect uses the client's current in-memory JWT |
+| `JoinBoard(boardId)` | Reuses REST board-read rules; one active board per connection; switching boards leaves the previous board |
+| `LeaveBoard(boardId)` | Idempotent; callers may always leave their subscription |
+| Disconnect | Removes the connection subscription; SignalR removes transport groups |
+| Denied joins | Missing and inaccessible boards return the same neutral error |
+
+- Group membership routes notifications; it never grants permission to read or change REST resources.
+- Hub invocations revalidate account activity and credential version.
+- Publishing revalidates credentials and board-read permission, removes rejected subscriptions, and targets only the authorized connections from that board's subscription snapshot.
+- Authorization changes can race an already-authorized delivery, as with an already-authorized REST request.
+
+## Notification contract
+
+### Layer ownership
+
+- **Application:** `Common/Abstractions/IBoardChangeNotifier.cs` defines the publishing port; `Features/Boards/BoardResourceChanged.cs` defines the shared board notification record. Board permission rules remain in the existing `BoardReadAccessService`.
+- **API:** `Realtime/` owns the SignalR hub, transport filter, connection subscription state, and notification adapter. These classes delegate permission checks to Application and credential validation to the existing authentication integration.
+- **Composition:** `Api/Startup/RealtimeExtensions.cs` registers SignalR and its adapter; `Program.cs` maps the endpoint.
+- **Domain and Infrastructure:** retain their existing responsibilities and dependencies. Neither depends on API or SignalR contracts.
+
+The server emits `BoardResourceChanged` with these JSON fields:
+
+| Field | Purpose |
+| --- | --- |
+| `eventId` | Unique notification identifier; reuse it when retrying the same event |
+| `boardId` | Board whose REST state should be refreshed |
+| `resourceType` | Resource category, for example `task`, `column`, `status`, or `board` |
+| `resourceId` | Optional resource identifier |
+| `changeType` | Change metadata, for example `created`, `updated`, or `deleted` |
+| `occurredAt` | UTC timestamp |
+
+- Payloads contain no entity collections, tokens, or user profile information.
+- Application workflows can inject `IBoardChangeNotifier` and call `NotifyAsync` after a successful commit. The API supplies the SignalR implementation.
+- Delivery includes the originating connection. Clients invalidate/refetch REST queries and must not append entities from notification payloads.
+- Resource mutations do not currently publish notifications; this infrastructure supplies the reusable publishing contract.
+- Publication failures are logged and do not turn a committed mutation into a failed REST response. Caller cancellation still propagates.
+
+## Frontend lifecycle
+
+- `BoardRealtimeService` provides `connect`, `disconnect`, `joinBoard`, `leaveBoard`, and `subscribe`.
+- `useBoardRealtime(boardId, onInvalidate)` manages the active board subscription for a workspace component. It disconnects on unmount, logout, board changes, or session-generation changes.
+- The hook is available for resource-specific integration; existing workspace rendering is unchanged.
+- Operations are serialized; repeated connection calls share one active transport. One transport event handler dispatches to reference-counted subscribers.
+- Disconnect requests transport stop immediately, including during startup; queued cleanup completes before a later connection starts. Intentionally cancelled startup does not log a connection failure.
+- Board GUIDs are compared case-insensitively across join, leave, and notification handling.
+- Automatic reconnect attempts use delays of 0, 2, 10, and 30 seconds. Initial start failures require another `connect` call or hook remount.
+- Successful reconnect rejoins the current board and emits a `reconnected` invalidation so consumers fetch changes missed offline.
+- Rejected re-subscription stops the connection. REST remains available to display the authoritative access error.
+- Recently received event IDs are deduplicated with a bounded 128-event cache. Consumers must still tolerate duplicates outside that cache by reloading state.
+
+## Deployment and diagnostics
+
+- The hub URL follows `VITE_API_BASE_URL`, including the existing `/api` prefix. The Vite `/api` proxy forwards WebSocket upgrades.
+- Reverse proxies must forward WebSocket upgrades and allow long-lived requests. Multiple API instances require a shared SignalR backplane and a shared/reworked subscription registry; the current registry is process-local.
+- Notifications are not persisted or replayed. Use REST after reconnect; delivery is not guaranteed during outages.
+- Application logs include connection IDs, board IDs, lifecycle events, rejected joins, revoked subscriptions, and failure types. Exception messages, tokens, and notification contents are omitted.
+- Keep framework request logging below Information for hub requests, and redact `access_token` from reverse-proxy/access logs. Browser WebSocket/SSE URLs may carry the JWT.
+- Frontend SignalR library logging is disabled because transport errors can include URLs; safe lifecycle diagnostics remain enabled.
+
+## Validation
+
+- Backend integration tests use the actual JSON hub protocol over TestServer WebSockets with PostgreSQL, covering JWT authentication, access rejection, board isolation, sender delivery, leave/disconnect cleanup, and credential revocation.
+- Frontend tests cover connection serialization, board switching, event-handler cleanup, bounded duplicate handling, reconnect/rejoin behavior, and safe error diagnostics.

@@ -1,0 +1,301 @@
+using System.Net;
+using System.Net.WebSockets;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using FluentAssertions;
+using KanbanCore.Api.Realtime;
+using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Features.Boards;
+using KanbanCore.Application.Features.Boards.Create;
+using KanbanCore.Application.Features.Projects.Create;
+using KanbanCore.Application.Features.ProjectMembers.AddMember;
+using KanbanCore.Infrastructure.Identity;
+using KanbanCore.IntegrationTests.Fixtures;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace KanbanCore.IntegrationTests.Api;
+
+[Collection(IntegrationTestCollection.Name)]
+public sealed class RealtimeEndpointsTests(PostgresContainerFixture postgres) : ApiEndpointTestBase(postgres)
+{
+    [Fact]
+    public async Task WebSocketOverKestrel_AuthenticatesBrowserQueryToken_AndAllowsAuthorizedBoardSubscription()
+    {
+        await using var factory = new KanbanApiFactory(ConnectionString);
+        factory.UseKestrel(0);
+        using var client = factory.CreateClient();
+        var owner = await RegisterAsync(client);
+        Authenticate(client, owner.Token);
+        var project = await PostJsonAsync<CreateProjectResponse>(client, "/api/projects", new CreateProjectRequest("Realtime", "Test"));
+        var board = await CreateBoard(client, project.Id, "Board");
+        var endpoint = new UriBuilder(client.BaseAddress!)
+        {
+            Scheme = "ws",
+            Path = KanbanHub.Endpoint
+        };
+
+        using var unauthenticated = new ClientWebSocket();
+        unauthenticated.Options.CollectHttpResponseDetails = true;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        Func<Task> connectWithoutToken = () => unauthenticated.ConnectAsync(endpoint.Uri, timeout.Token);
+        await connectWithoutToken.Should().ThrowAsync<WebSocketException>();
+        unauthenticated.HttpStatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        endpoint.Query = $"access_token={Uri.EscapeDataString(owner.Token)}";
+        using var socket = await HubSocket.Connect(endpoint.Uri);
+        var joined = await socket.Invoke("JoinBoard", board.Id);
+        joined.TryGetProperty("error", out _).Should().BeFalse();
+        await socket.Close();
+    }
+
+    [Fact]
+    public async Task Negotiate_RequiresTheExistingBearerAuthentication_AndQueryTokensDoNotAuthenticateRest()
+    {
+        await using var factory = new KanbanApiFactory(ConnectionString);
+        using var client = CreateClient(factory);
+        using var unauthenticated = await client.PostAsync($"{KanbanHub.Endpoint}/negotiate?negotiateVersion=1", null);
+        unauthenticated.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        var user = await RegisterAsync(client);
+        using var queryOnly = await client.PostAsync($"{KanbanHub.Endpoint}/negotiate?access_token={user.Token}", null);
+        queryOnly.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        using var restQuery = await client.GetAsync($"/api/projects?access_token={user.Token}");
+        restQuery.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        Authenticate(client, user.Token);
+        using var authenticated = await client.PostAsync($"{KanbanHub.Endpoint}/negotiate?negotiateVersion=1", null);
+        authenticated.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var payload = JsonDocument.Parse(await authenticated.Content.ReadAsStringAsync());
+        payload.RootElement.GetProperty("connectionToken").GetString().Should().NotBeNullOrEmpty();
+        Authenticate(client, "invalid-token");
+        using var invalid = await client.PostAsync($"{KanbanHub.Endpoint}/negotiate", null);
+        invalid.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        var socketClient = factory.Server.CreateWebSocketClient();
+        Func<Task> connectWithoutToken = async () =>
+        {
+            using var socket = await socketClient.ConnectAsync(new Uri($"wss://localhost{KanbanHub.Endpoint}"), CancellationToken.None);
+        };
+        await connectWithoutToken.Should().ThrowAsync<Exception>();
+    }
+
+    [Fact]
+    public async Task BoardSubscriptions_EnforceAccess_IsolateNotifications_IncludeSender_AndLeaveCleanly()
+    {
+        await using var factory = new KanbanApiFactory(ConnectionString);
+        using var client = CreateClient(factory);
+        var owner = await RegisterAsync(client);
+        var outsider = await RegisterAsync(client);
+        Authenticate(client, owner.Token);
+        var project = await PostJsonAsync<CreateProjectResponse>(client, "/api/projects", new CreateProjectRequest("Realtime", "Test"));
+        var boardA = await CreateBoard(client, project.Id, "Board A");
+        var boardB = await CreateBoard(client, project.Id, "Board B");
+        using var socketA = await HubSocket.Connect(factory.Server, owner.Token, queryToken: true);
+        using var socketB = await HubSocket.Connect(factory.Server, owner.Token, queryToken: false);
+        using var denied = await HubSocket.Connect(factory.Server, outsider.Token, queryToken: true);
+
+        (await socketA.Invoke("JoinBoard", boardA.Id)).TryGetProperty("error", out _).Should().BeFalse();
+        await socketA.Invoke("JoinBoard", boardA.Id); // Idempotent group join.
+        await socketB.Invoke("JoinBoard", boardB.Id);
+        var rejected = await denied.Invoke("JoinBoard", boardA.Id);
+        rejected.GetProperty("error").GetString().Should().Contain("Board subscription unavailable.");
+        var missing = await denied.Invoke("JoinBoard", Guid.NewGuid());
+        missing.GetProperty("error").GetString().Should().Be(rejected.GetProperty("error").GetString());
+
+        var notification = new BoardResourceChanged(Guid.NewGuid(), boardA.Id, "task", Guid.NewGuid(), "updated", DateTimeOffset.UtcNow);
+        await Publish(factory, notification);
+        await socketA.Barrier();
+        await socketB.Barrier();
+        await denied.Barrier();
+        socketA.Notifications.Should().ContainSingle();
+        socketA.Notifications[0].GetProperty("eventId").GetGuid().Should().Be(notification.EventId);
+        socketA.Notifications[0].EnumerateObject().Select(property => property.Name).Should().BeEquivalentTo(
+            "eventId", "boardId", "resourceType", "resourceId", "changeType", "occurredAt");
+        socketB.Notifications.Should().BeEmpty();
+        denied.Notifications.Should().BeEmpty();
+
+        await socketA.Invoke("LeaveBoard", boardA.Id);
+        await socketA.Invoke("LeaveBoard", boardA.Id);
+        await Publish(factory, notification with { EventId = Guid.NewGuid() });
+        await socketA.Barrier();
+        socketA.Notifications.Should().ContainSingle();
+        await socketA.Invoke("JoinBoard", boardB.Id);
+        await Publish(factory, notification with { EventId = Guid.NewGuid(), BoardId = boardB.Id });
+        await socketA.Barrier();
+        await socketB.Barrier();
+        socketA.Notifications.Should().HaveCount(2);
+        socketB.Notifications.Should().ContainSingle();
+
+        // REST remains independently available while connections are open.
+        using var rest = await client.GetAsync($"/api/projects/{project.Id}/boards/{boardA.Id}");
+        rest.StatusCode.Should().Be(HttpStatusCode.OK);
+        await socketA.Close();
+        var registry = factory.Services.GetRequiredService<BoardSubscriptions>();
+        using var cleanupTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        while (registry.ForBoard(boardB.Id).Length != 1)
+            await Task.Delay(20, cleanupTimeout.Token);
+        registry.ForBoard(boardB.Id).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Publisher_RemovesBoardSubscriptionsAfterProjectMembershipIsRevoked()
+    {
+        await using var factory = new KanbanApiFactory(ConnectionString);
+        using var client = CreateClient(factory);
+        var owner = await RegisterAsync(client);
+        var member = await RegisterAsync(client);
+        Authenticate(client, owner.Token);
+        var project = await PostJsonAsync<CreateProjectResponse>(client, "/api/projects", new CreateProjectRequest("Realtime", "Test"));
+        var board = await CreateBoard(client, project.Id, "Board");
+        using var add = await client.PostAsJsonAsync($"/api/projects/{project.Id}/members", new AddProjectMemberRequest(member.UserId));
+        add.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        using var socket = await HubSocket.Connect(factory.Server, member.Token, queryToken: true);
+        var joined = await socket.Invoke("JoinBoard", board.Id);
+        joined.TryGetProperty("error", out _).Should().BeFalse();
+        using var remove = await client.DeleteAsync($"/api/projects/{project.Id}/members/{member.UserId}");
+        remove.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        await Publish(factory, new(Guid.NewGuid(), board.Id, "task", Guid.NewGuid(), "updated", DateTimeOffset.UtcNow));
+        await socket.Barrier();
+        socket.Notifications.Should().BeEmpty();
+        factory.Services.GetRequiredService<BoardSubscriptions>().ForBoard(board.Id).Should().BeEmpty();
+        var denied = await socket.Invoke("JoinBoard", board.Id);
+        denied.GetProperty("error").GetString().Should().Contain("Board subscription unavailable.");
+    }
+
+    [Fact]
+    public async Task Publisher_RechecksCredentialsBeforeSendingToAnExistingSubscription()
+    {
+        await using var factory = new KanbanApiFactory(ConnectionString);
+        using var client = CreateClient(factory);
+        var owner = await RegisterAsync(client);
+        Authenticate(client, owner.Token);
+        var project = await PostJsonAsync<CreateProjectResponse>(client, "/api/projects", new CreateProjectRequest("Realtime", "Test"));
+        var board = await CreateBoard(client, project.Id, "Board");
+        using var socket = await HubSocket.Connect(factory.Server, owner.Token, queryToken: true);
+        await socket.Invoke("JoinBoard", board.Id);
+        using (var scope = factory.Services.CreateScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var user = await users.FindByIdAsync(owner.UserId);
+            (await users.UpdateSecurityStampAsync(user!)).Succeeded.Should().BeTrue();
+        }
+        await Publish(factory, new(Guid.NewGuid(), board.Id, "board", board.Id, "updated", DateTimeOffset.UtcNow));
+        factory.Services.GetRequiredService<BoardSubscriptions>().ForBoard(board.Id).Should().BeEmpty();
+        // An existing connection also cannot invoke another hub operation with stale credentials.
+        Func<Task> invoke = async () => await socket.Invoke("JoinBoard", board.Id);
+        await invoke.Should().ThrowAsync<Exception>();
+        socket.Notifications.Should().BeEmpty();
+    }
+
+    private static Task<CreateBoardResponse> CreateBoard(HttpClient client, Guid projectId, string name) =>
+        PostJsonAsync<CreateBoardResponse>(client, $"/api/projects/{projectId}/boards",
+            new CreateBoardRequest(name, "Test", DateTime.UtcNow.Date, DateTime.UtcNow.Date.AddDays(2)));
+
+    private static async Task Publish(KanbanApiFactory factory, BoardResourceChanged notification)
+    {
+        using var scope = factory.Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<IBoardChangeNotifier>().NotifyAsync(notification);
+    }
+
+    // Exercise the actual JSON hub protocol without a second client dependency.
+    private sealed class HubSocket(WebSocket socket) : IDisposable
+    {
+        private readonly Queue<string> _messages = new();
+        private string _buffer = "";
+        private int _invocation;
+        public List<JsonElement> Notifications { get; } = new();
+
+        public static async Task<HubSocket> Connect(Uri endpoint)
+        {
+            var socket = new ClientWebSocket();
+            try
+            {
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                await socket.ConnectAsync(endpoint, timeout.Token);
+                return await Handshake(socket);
+            }
+            catch
+            {
+                socket.Dispose();
+                throw;
+            }
+        }
+
+        public static async Task<HubSocket> Connect(TestServer server, string token, bool queryToken)
+        {
+            var client = server.CreateWebSocketClient();
+            if (!queryToken) client.ConfigureRequest = request => request.Headers.Authorization = $"Bearer {token}";
+            var uri = $"wss://localhost{KanbanHub.Endpoint}";
+            if (queryToken) uri += $"?access_token={token}";
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            var socket = await client.ConnectAsync(new Uri(uri), timeout.Token);
+            return await Handshake(socket);
+        }
+
+        private static async Task<HubSocket> Handshake(WebSocket socket)
+        {
+            var hub = new HubSocket(socket);
+            await hub.Send(new { protocol = "json", version = 1 });
+            (await hub.Read()).TryGetProperty("error", out _).Should().BeFalse();
+            return hub;
+        }
+
+        public async Task<JsonElement> Invoke(string method, Guid boardId)
+        {
+            var id = (++_invocation).ToString();
+            await Send(new { type = 1, invocationId = id, target = method, arguments = new[] { boardId } });
+            while (true)
+            {
+                var message = await Read();
+                var type = message.GetProperty("type").GetInt32();
+                if (type == 1)
+                {
+                    message.GetProperty("target").GetString().Should().Be(KanbanHub.ChangedEvent);
+                    Notifications.Add(message.GetProperty("arguments")[0].Clone());
+                }
+                else if (type == 3 && message.GetProperty("invocationId").GetString() == id)
+                    return message;
+                else if (type == 7)
+                    throw new InvalidOperationException("Hub connection closed.");
+            }
+        }
+
+        public async Task Barrier() => await Invoke("LeaveBoard", Guid.Empty);
+
+        private async Task Send(object message)
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(message) + '\u001e');
+            await socket.SendAsync(bytes.AsMemory(), WebSocketMessageType.Text, true, timeout.Token);
+        }
+
+        private async Task<JsonElement> Read()
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            while (_messages.Count == 0)
+            {
+                var bytes = new byte[8192];
+                var result = await socket.ReceiveAsync(bytes.AsMemory(), timeout.Token);
+                if (result.MessageType == WebSocketMessageType.Close)
+                    throw new InvalidOperationException("Hub connection closed.");
+                _buffer += Encoding.UTF8.GetString(bytes, 0, result.Count);
+                int separator;
+                while ((separator = _buffer.IndexOf('\u001e')) >= 0)
+                {
+                    _messages.Enqueue(_buffer[..separator]);
+                    _buffer = _buffer[(separator + 1)..];
+                }
+            }
+            using var document = JsonDocument.Parse(_messages.Dequeue());
+            return document.RootElement.Clone();
+        }
+
+        public async Task Close()
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, "", timeout.Token);
+        }
+
+        public void Dispose() => socket.Dispose();
+    }
+}

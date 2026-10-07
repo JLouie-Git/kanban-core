@@ -2,6 +2,7 @@ using KanbanCore.Api.Seeding;
 using KanbanCore.Api.Startup;
 using KanbanCore.Application;
 using KanbanCore.Infrastructure;
+using KanbanCore.Api.Realtime;
 
 public partial class Program
 {
@@ -13,6 +14,7 @@ public partial class Program
             builder.Services.AddProductionTransport(builder.Configuration);
 
         builder.Services.AddApiAuthentication(builder.Configuration);
+        builder.Services.AddKanbanRealtime();
         builder.Services.AddAuthenticationEmail(builder.Configuration, builder.Environment.IsDevelopment());
         builder.Services.AddAuthRateLimiting(builder.Configuration);
         builder.Services.AddApiForwardedHeaders(builder.Configuration);
@@ -41,11 +43,13 @@ public partial class Program
         app.UseCors(CorsExtensions.PolicyName);
         if (!app.Environment.IsProduction())
             app.UseHttpsRedirection();
+        app.UseWebSockets();
         app.UseAuthentication();
         app.UseRateLimiter();
         app.UseAuthorization();
 
         app.MapControllers();
+        app.MapHub<KanbanHub>(KanbanHub.Endpoint, options => options.CloseOnAuthenticationExpiration = true);
         await app.SeedIdentityAsync();
         app.Run();
     }
