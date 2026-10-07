@@ -237,7 +237,7 @@ public sealed class RealtimeEndpointsTests(PostgresContainerFixture postgres) : 
         using var scope = factory.Services.CreateScope();
         var services = scope.ServiceProvider;
         var delayedAccess = new DelayedDeniedBoardAccess(services.GetRequiredService<IBoardReadAccessService>());
-        var notifier = new SignalRBoardChangeNotifier(services.GetRequiredService<IHubContext<KanbanHub>>(),
+        using var notifier = new SignalRBoardChangeNotifier(services.GetRequiredService<IHubContext<KanbanHub>>(),
             subscriptions, delayedAccess, services.GetRequiredService<KanbanCore.Api.Auth.ActiveUserTokenValidator>(),
             services.GetRequiredService<ILogger<SignalRBoardChangeNotifier>>());
         var notification = new BoardResourceChanged(Guid.NewGuid(), board.Id, "board", board.Id, "updated", DateTimeOffset.UtcNow);

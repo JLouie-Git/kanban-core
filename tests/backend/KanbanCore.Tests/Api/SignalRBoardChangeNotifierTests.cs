@@ -18,7 +18,7 @@ public sealed class SignalRBoardChangeNotifierTests
     [Fact]
     public async Task BlockedRecipient_DoesNotDelayAHealthyRecipient()
     {
-        var context = new TestContext(2);
+        using var context = new TestContext(2);
         var blockedConnection = context.Subscriptions.ForBoard(context.BoardId)[0].ConnectionId;
         var releaseBlockedSend = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var healthyReceived = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -44,7 +44,7 @@ public sealed class SignalRBoardChangeNotifierTests
     [Fact]
     public async Task RecipientTimeout_ReleasesSaturatedDeliverySlots_ForAHealthyRecipient()
     {
-        var context = new TestContext(11);
+        using var context = new TestContext(11);
         // The final recipient must queue behind ten blocked sends.
         var healthyConnection = context.Subscriptions.ForBoard(context.BoardId)[^1].ConnectionId;
         var healthyReceived = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -88,10 +88,12 @@ public sealed class SignalRBoardChangeNotifierTests
         }
     }
 
-    [Fact]
-    public async Task AuthorizationChecks_AreSerializedWhileRecipientsAreProcessedIndependently()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AuthorizationChecks_AreSerializedAcrossRecipientsAndPublications(bool concurrentPublications)
     {
-        var context = new TestContext(2);
+        using var context = new TestContext(concurrentPublications ? 1 : 2);
         var firstCheckStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseChecks = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var activeChecks = 0;
@@ -111,14 +113,20 @@ public sealed class SignalRBoardChangeNotifierTests
             .Returns(Task.CompletedTask);
         context.Clients.Setup(clients => clients.Client(It.IsAny<string>())).Returns(client.Object);
         var publishing = context.Notifier.NotifyAsync(context.Notification);
+        var secondPublishing = concurrentPublications
+            ? context.Notifier.NotifyAsync(context.Notification with { EventId = Guid.NewGuid() })
+            : Task.CompletedTask;
         try
         {
             await firstCheckStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
             context.Access.Verify(access => access.EnsureCanReadBoardAsync(context.BoardId,
                 It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
         }
-        finally { releaseChecks.TrySetResult(); }
-        await publishing.WaitAsync(TimeSpan.FromSeconds(5));
+        finally
+        {
+            releaseChecks.TrySetResult();
+            await Task.WhenAll(publishing, secondPublishing).WaitAsync(TimeSpan.FromSeconds(5));
+        }
         overlapObserved.Should().Be(0);
         client.Verify(proxy => proxy.SendCoreAsync(KanbanHub.ChangedEvent,
             It.IsAny<object[]>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
@@ -129,7 +137,7 @@ public sealed class SignalRBoardChangeNotifierTests
     [InlineData(true)]
     public async Task AccessRevokedWhileQueued_PreventsDeliveryAndRemovesSubscription(bool deactivateAccount)
     {
-        var context = new TestContext(11);
+        using var context = new TestContext(11);
         var queuedConnection = context.Subscriptions.ForBoard(context.BoardId)[^1].ConnectionId;
         var releaseBlockedSends = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var blocked = new Mock<ISingleClientProxy>();
@@ -164,7 +172,7 @@ public sealed class SignalRBoardChangeNotifierTests
     [InlineData(true)]
     public async Task FailedDeliveryOrRevocationNotice_DoesNotSkipAHealthyRecipient(bool accessRevoked)
     {
-        var context = new TestContext(2);
+        using var context = new TestContext(2);
         var failedConnection = context.Subscriptions.ForBoard(context.BoardId)[0].ConnectionId;
         if (accessRevoked)
         {
@@ -193,7 +201,7 @@ public sealed class SignalRBoardChangeNotifierTests
     [Fact]
     public async Task CallerCancellation_DrainsActiveAndQueuedDeliveries_AndReleasesConnectionGates()
     {
-        var context = new TestContext(12);
+        using var context = new TestContext(12);
         var sendsStarted = 0;
         var client = new Mock<ISingleClientProxy>();
         async Task BlockUntilCancelledAsync(string method, object[] arguments, CancellationToken ct)
@@ -218,7 +226,7 @@ public sealed class SignalRBoardChangeNotifierTests
         }
     }
 
-    private sealed class TestContext
+    private sealed class TestContext : IDisposable
     {
         public Guid BoardId { get; } = Guid.NewGuid();
         public BoardSubscriptions Subscriptions { get; } = new();
@@ -256,6 +264,11 @@ public sealed class SignalRBoardChangeNotifierTests
             Notifier = new SignalRBoardChangeNotifier(hub.Object, Subscriptions, Access.Object,
                 new ActiveUserTokenValidator(users.Object), NullLogger<SignalRBoardChangeNotifier>.Instance);
             Notification = new BoardResourceChanged(Guid.NewGuid(), BoardId, "task", Guid.NewGuid(), "updated", DateTimeOffset.UtcNow);
+        }
+
+        public void Dispose()
+        {
+            Notifier.Dispose();
         }
     }
 }

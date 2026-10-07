@@ -12,22 +12,22 @@ public sealed class SignalRBoardChangeNotifier(
     BoardSubscriptions subscriptions,
     IBoardReadAccessService boardAccess,
     ActiveUserTokenValidator validator,
-    ILogger<SignalRBoardChangeNotifier> logger) : IBoardChangeNotifier
+    ILogger<SignalRBoardChangeNotifier> logger) : IBoardChangeNotifier, IDisposable
 {
     private const int MaxConcurrentDeliveries = 10;
     private static readonly TimeSpan RecipientDeliveryTimeout = TimeSpan.FromSeconds(10);
+    private readonly SemaphoreSlim _authorizationGate = new(1, 1);
 
     public async Task NotifyAsync(BoardResourceChanged notification, CancellationToken ct = default)
     {
         try {
             using var deliverySlots = new SemaphoreSlim(MaxConcurrentDeliveries, MaxConcurrentDeliveries);
-            using var authorizationGate = new SemaphoreSlim(1, 1);
             var deliveries = new List<Task>();
             try {
                 foreach (var subscription in subscriptions.ForBoard(notification.BoardId)) {
                     ct.ThrowIfCancellationRequested();
                     // Start delivery without waiting for this client's transport to finish.
-                    deliveries.Add(DeliverToSubscriptionAsync(notification, subscription, deliverySlots, authorizationGate, ct));
+                    deliveries.Add(DeliverToSubscriptionAsync(notification, subscription, deliverySlots, ct));
                 }
             } finally {
                 // Drain every started operation before disposing its gate or the request scope.
@@ -42,11 +42,15 @@ public sealed class SignalRBoardChangeNotifier(
         }
     }
 
+    public void Dispose()
+    {
+        _authorizationGate.Dispose();
+    }
+
     private async Task DeliverToSubscriptionAsync(
         BoardResourceChanged notification,
         BoardSubscription subscription,
         SemaphoreSlim deliverySlots,
-        SemaphoreSlim authorizationGate,
         CancellationToken ct)
     {
         try {
@@ -58,7 +62,7 @@ public sealed class SignalRBoardChangeNotifier(
                     if (subscriptions.Get(subscription.ConnectionId) != subscription) 
                         return;
                     
-                    var canReadBoard = await CanReadBoardAsync(subscription, authorizationGate, deliveryDeadline.Token);
+                    var canReadBoard = await CanReadBoardAsync(subscription, deliveryDeadline.Token);
                     deliveryDeadline.Token.ThrowIfCancellationRequested();
                     
                     if (!canReadBoard)
@@ -82,10 +86,10 @@ public sealed class SignalRBoardChangeNotifier(
     }
 
     private async Task<bool> CanReadBoardAsync(
-        BoardSubscription subscription, SemaphoreSlim authorizationGate, CancellationToken ct)
+        BoardSubscription subscription, CancellationToken ct)
     {
-        // These services share a scoped DbContext; serialize checks even though sends run independently.
-        await authorizationGate.WaitAsync(ct);
+        // Concurrent publications on this notifier share a DbContext as well as this gate.
+        await _authorizationGate.WaitAsync(ct);
         try {
             await validator.ValidateAsync(subscription.Principal);
             ct.ThrowIfCancellationRequested();
@@ -96,7 +100,7 @@ public sealed class SignalRBoardChangeNotifier(
         } catch (Exception exception) when (exception is ExpectedApplicationException or UnauthorizedAccessException) {
             return false;
         } finally {
-            authorizationGate.Release();
+            _authorizationGate.Release();
         }
     }
 
