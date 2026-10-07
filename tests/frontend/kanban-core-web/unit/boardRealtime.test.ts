@@ -1,0 +1,140 @@
+import { describe, expect, it, vi } from 'vitest'
+import { HubConnectionState } from '@microsoft/signalr'
+import { BoardRealtimeService, BOARD_CHANGED_EVENT, kanbanHubUrl } from '@app/realtime/boardRealtime'
+
+function setup() {
+  let reconnecting = () => {}
+  let reconnected = () => {}
+  let closed = () => {}
+  const handlers = new Map<string, (...args: unknown[]) => void>()
+  const connection = {
+    state: HubConnectionState.Disconnected,
+    start: vi.fn(async () => { connection.state = HubConnectionState.Connected }),
+    stop: vi.fn(async () => { connection.state = HubConnectionState.Disconnected; closed() }),
+    invoke: vi.fn(async () => {}),
+    on: vi.fn((event: string, callback: (...args: unknown[]) => void) => { handlers.set(event, callback) }),
+    off: vi.fn((event: string) => { handlers.delete(event) }),
+    onreconnecting: (callback: () => void) => { reconnecting = callback },
+    onreconnected: (callback: () => void) => { reconnected = callback },
+    onclose: (callback: () => void) => { closed = callback },
+  }
+  const log = vi.fn()
+  const service = new BoardRealtimeService(connection, log)
+  return { service, connection, log, emit: (boardId = 'board-a', eventId = 'event-1') => {
+    handlers.get(BOARD_CHANGED_EVENT)?.({ boardId, eventId, resourceType: 'task', resourceId: 'task-1', changeType: 'updated', occurredAt: '2026-10-07T00:00:00Z' })
+  }, reconnect: () => {
+    connection.state = HubConnectionState.Reconnecting
+    reconnecting()
+    connection.state = HubConnectionState.Connected
+    reconnected()
+  } }
+}
+
+describe('board realtime infrastructure', () => {
+  it('uses the existing API base path for relative and absolute deployments', () => {
+    expect(kanbanHubUrl('/api')).toBe('/api/hubs/kanban')
+    expect(kanbanHubUrl('https://localhost:7195/api/')).toBe('https://localhost:7195/api/hubs/kanban')
+  })
+
+  it('shares concurrent connection starts and registers one transport handler', async () => {
+    const { service, connection } = setup()
+    await Promise.all([service.connect(), service.connect()])
+    expect(connection.start).toHaveBeenCalledTimes(1)
+    expect(connection.on).toHaveBeenCalledTimes(1)
+  })
+
+  it('joins only the active board and leaves its predecessor', async () => {
+    const { service, connection } = setup()
+    await service.connect()
+    await service.joinBoard('board-a')
+    await service.joinBoard('board-a')
+    await service.joinBoard('board-b')
+    await service.leaveBoard('board-a')
+    await service.leaveBoard('board-b')
+    expect(connection.invoke.mock.calls).toEqual([
+      ['JoinBoard', 'board-a'], ['LeaveBoard', 'board-a'],
+      ['JoinBoard', 'board-b'], ['LeaveBoard', 'board-b'],
+    ])
+  })
+
+  it('restores the current board after reconnect and requests a REST refresh', async () => {
+    const { service, connection, reconnect } = setup()
+    const refresh = vi.fn()
+    service.subscribe(refresh)
+    await service.joinBoard('board-a')
+    await service.connect()
+    reconnect()
+    await service.connect() // Wait for the queued reconnect work.
+    expect(connection.invoke.mock.calls).toEqual([['JoinBoard', 'board-a'], ['JoinBoard', 'board-a']])
+    expect(refresh).toHaveBeenCalledWith({ reason: 'reconnected', boardId: 'board-a' })
+  })
+
+  it('deduplicates handlers and event IDs while accepting self-originating hints', async () => {
+    const { service, emit } = setup()
+    const refresh = vi.fn()
+    const unsubscribeFirst = service.subscribe(refresh)
+    const unsubscribeSecond = service.subscribe(refresh)
+    await service.joinBoard('board-a')
+    await service.connect()
+    emit()
+    emit()
+    emit('other-board', 'event-2')
+    expect(refresh).toHaveBeenCalledTimes(1)
+    expect(refresh.mock.calls[0][0].reason).toBe('change')
+    unsubscribeFirst()
+    unsubscribeFirst()
+    emit('board-a', 'event-3')
+    expect(refresh).toHaveBeenCalledTimes(2)
+    unsubscribeSecond()
+    emit('board-a', 'event-4')
+    expect(refresh).toHaveBeenCalledTimes(2)
+  })
+
+  it('removes handlers and does not restore a board after intentional disconnect', async () => {
+    const { service, connection, reconnect } = setup()
+    await service.joinBoard('board-a')
+    await service.connect()
+    await service.disconnect()
+    reconnect()
+    await service.leaveBoard('board-a')
+    expect(connection.off).toHaveBeenCalledTimes(1)
+    expect(connection.invoke).toHaveBeenCalledTimes(1)
+  })
+
+  it('serializes cleanup and remount without duplicate starts or missing subscriptions', async () => {
+    const { service, connection } = setup()
+    await service.joinBoard('board-a')
+    const firstMount = service.connect()
+    const cleanup = service.disconnect()
+    const nextBoard = service.joinBoard('board-b')
+    const secondMount = service.connect()
+    await Promise.all([firstMount, cleanup, nextBoard, secondMount])
+    expect(connection.state).toBe(HubConnectionState.Connected)
+    expect(connection.invoke).toHaveBeenLastCalledWith('JoinBoard', 'board-b')
+    expect(connection.off).toHaveBeenCalledTimes(1)
+  })
+
+  it('logs safe errors and permits a new initial connection attempt', async () => {
+    const { service, connection, log } = setup()
+    connection.start.mockRejectedValueOnce(new Error('https://host?access_token=SECRET'))
+    await expect(service.connect()).rejects.toThrow('Realtime connection unavailable.')
+    await service.connect()
+    expect(JSON.stringify(log.mock.calls)).not.toContain('SECRET')
+    expect(connection.on).toHaveBeenCalledTimes(1)
+    expect(connection.start).toHaveBeenCalledTimes(2)
+  })
+
+  it('stops after a rejected reconnect subscription and does not emit a refresh', async () => {
+    const { service, connection, reconnect, log } = setup()
+    const refresh = vi.fn()
+    service.subscribe(refresh)
+    await service.joinBoard('board-a')
+    await service.connect()
+    connection.invoke.mockRejectedValueOnce(new Error('access denied'))
+    reconnect()
+    await vi.waitFor(() => expect(connection.stop).toHaveBeenCalledTimes(1))
+    expect(connection.stop).toHaveBeenCalledTimes(1)
+    expect(refresh).not.toHaveBeenCalled()
+    expect(log).toHaveBeenCalledWith('board re-subscription failed', 'board-a')
+  })
+})
