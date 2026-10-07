@@ -21,29 +21,13 @@ public sealed class SignalRBoardChangeNotifier(
     {
         try {
             using var deliverySlots = new SemaphoreSlim(MaxConcurrentDeliveries, MaxConcurrentDeliveries);
+            using var authorizationGate = new SemaphoreSlim(1, 1);
             var deliveries = new List<Task>();
             try {
                 foreach (var subscription in subscriptions.ForBoard(notification.BoardId)) {
                     ct.ThrowIfCancellationRequested();
-                    var accessRevoked = false;
-                    
-                    try {
-                        // These services share a scoped DbContext; keep database checks sequential.
-                        await validator.ValidateAsync(subscription.Principal);
-                        await boardAccess.EnsureCanReadBoardAsync(notification.BoardId,
-                            subscription.Principal.FindFirstValue(ClaimTypes.NameIdentifier)!,
-                            "Board subscription unavailable.", ct);
-                    } catch (Exception exception) when (exception is ExpectedApplicationException or UnauthorizedAccessException) {
-                        accessRevoked = true;
-                    } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
-                        throw;
-                    } catch (Exception exception) {
-                        LogRecipientFailure(notification, subscription, exception);
-                        continue;
-                    }
-
                     // Start delivery without waiting for this client's transport to finish.
-                    deliveries.Add(DeliverToSubscriptionAsync(notification, subscription, accessRevoked, deliverySlots, ct));
+                    deliveries.Add(DeliverToSubscriptionAsync(notification, subscription, deliverySlots, authorizationGate, ct));
                 }
             } finally {
                 // Drain every started operation before disposing its gate or the request scope.
@@ -61,8 +45,8 @@ public sealed class SignalRBoardChangeNotifier(
     private async Task DeliverToSubscriptionAsync(
         BoardResourceChanged notification,
         BoardSubscription subscription,
-        bool accessRevoked,
         SemaphoreSlim deliverySlots,
+        SemaphoreSlim authorizationGate,
         CancellationToken ct)
     {
         try {
@@ -71,7 +55,13 @@ public sealed class SignalRBoardChangeNotifier(
                 using var deliveryDeadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 deliveryDeadline.CancelAfter(RecipientDeliveryTimeout);
                 try {
-                    if (accessRevoked)
+                    if (subscriptions.Get(subscription.ConnectionId) != subscription) 
+                        return;
+                    
+                    var canReadBoard = await CanReadBoardAsync(subscription, authorizationGate, deliveryDeadline.Token);
+                    deliveryDeadline.Token.ThrowIfCancellationRequested();
+                    
+                    if (!canReadBoard)
                         await RevokeSubscriptionAsync(subscription, deliveryDeadline.Token);
                     else
                         await SendNotificationAsync(notification, subscription, deliveryDeadline.Token);
@@ -88,6 +78,25 @@ public sealed class SignalRBoardChangeNotifier(
             throw;
         } catch (Exception exception) {
             LogRecipientFailure(notification, subscription, exception);
+        }
+    }
+
+    private async Task<bool> CanReadBoardAsync(
+        BoardSubscription subscription, SemaphoreSlim authorizationGate, CancellationToken ct)
+    {
+        // These services share a scoped DbContext; serialize checks even though sends run independently.
+        await authorizationGate.WaitAsync(ct);
+        try {
+            await validator.ValidateAsync(subscription.Principal);
+            ct.ThrowIfCancellationRequested();
+            await boardAccess.EnsureCanReadBoardAsync(subscription.BoardId,
+                subscription.Principal.FindFirstValue(ClaimTypes.NameIdentifier)!,
+                "Board subscription unavailable.", ct);
+            return true;
+        } catch (Exception exception) when (exception is ExpectedApplicationException or UnauthorizedAccessException) {
+            return false;
+        } finally {
+            authorizationGate.Release();
         }
     }
 

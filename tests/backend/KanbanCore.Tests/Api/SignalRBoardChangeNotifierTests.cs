@@ -88,6 +88,77 @@ public sealed class SignalRBoardChangeNotifierTests
         }
     }
 
+    [Fact]
+    public async Task AuthorizationChecks_AreSerializedWhileRecipientsAreProcessedIndependently()
+    {
+        var context = new TestContext(2);
+        var firstCheckStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseChecks = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var activeChecks = 0;
+        var overlapObserved = 0;
+        async Task CheckBoardAccessAsync(Guid boardId, string userId, string message, CancellationToken ct)
+        {
+            if (Interlocked.Increment(ref activeChecks) > 1)
+                Interlocked.Exchange(ref overlapObserved, 1);
+            firstCheckStarted.TrySetResult();
+            try { await releaseChecks.Task.WaitAsync(ct); }
+            finally { Interlocked.Decrement(ref activeChecks); }
+        }
+        context.Access.Setup(access => access.EnsureCanReadBoardAsync(context.BoardId,
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).Returns(CheckBoardAccessAsync);
+        var client = new Mock<ISingleClientProxy>();
+        client.Setup(proxy => proxy.SendCoreAsync(It.IsAny<string>(), It.IsAny<object[]>(), It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+        context.Clients.Setup(clients => clients.Client(It.IsAny<string>())).Returns(client.Object);
+        var publishing = context.Notifier.NotifyAsync(context.Notification);
+        try
+        {
+            await firstCheckStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            context.Access.Verify(access => access.EnsureCanReadBoardAsync(context.BoardId,
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
+        }
+        finally { releaseChecks.TrySetResult(); }
+        await publishing.WaitAsync(TimeSpan.FromSeconds(5));
+        overlapObserved.Should().Be(0);
+        client.Verify(proxy => proxy.SendCoreAsync(KanbanHub.ChangedEvent,
+            It.IsAny<object[]>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AccessRevokedWhileQueued_PreventsDeliveryAndRemovesSubscription(bool deactivateAccount)
+    {
+        var context = new TestContext(11);
+        var queuedConnection = context.Subscriptions.ForBoard(context.BoardId)[^1].ConnectionId;
+        var releaseBlockedSends = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var blocked = new Mock<ISingleClientProxy>();
+        var queued = new Mock<ISingleClientProxy>();
+        blocked.Setup(client => client.SendCoreAsync(It.IsAny<string>(), It.IsAny<object[]>(), It.IsAny<CancellationToken>()))
+            .Returns(releaseBlockedSends.Task);
+        queued.Setup(client => client.SendCoreAsync(It.IsAny<string>(), It.IsAny<object[]>(), It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+        context.Clients.Setup(clients => clients.Client(It.IsAny<string>())).Returns(blocked.Object);
+        context.Clients.Setup(clients => clients.Client(queuedConnection)).Returns(queued.Object);
+
+        var publishing = context.Notifier.NotifyAsync(context.Notification);
+        try
+        {
+            if (deactivateAccount) context.User.Deactivate();
+            else context.Access.Setup(access => access.EnsureCanReadBoardAsync(context.BoardId,
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new NotFoundException("Board subscription unavailable."));
+        }
+        finally { releaseBlockedSends.TrySetResult(); }
+        await publishing.WaitAsync(TimeSpan.FromSeconds(5));
+
+        queued.Verify(client => client.SendCoreAsync(KanbanHub.ChangedEvent,
+            It.IsAny<object[]>(), It.IsAny<CancellationToken>()), Times.Never);
+        queued.Verify(client => client.SendCoreAsync(KanbanHub.SubscriptionRevokedEvent,
+            It.IsAny<object[]>(), It.IsAny<CancellationToken>()), Times.Once);
+        context.Subscriptions.Get(queuedConnection).Should().BeNull();
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -155,10 +226,12 @@ public sealed class SignalRBoardChangeNotifierTests
         public Mock<IBoardReadAccessService> Access { get; } = new();
         public SignalRBoardChangeNotifier Notifier { get; }
         public BoardResourceChanged Notification { get; }
+        public ApplicationUser User { get; }
 
         public TestContext(int connectionCount)
         {
             var user = new ApplicationUser { Id = "member", SecurityStamp = "current-stamp" };
+            User = user;
             var principal = new ClaimsPrincipal(new ClaimsIdentity(
                 [new Claim(ClaimTypes.NameIdentifier, user.Id),
                  new Claim(AccessTokenCredentialVersion.ClaimType, AccessTokenCredentialVersion.Create(user.Id, user.SecurityStamp))], "Bearer"));
