@@ -4,9 +4,14 @@ public sealed class BoardColumnNotificationHostedService(
     BoardColumnNotificationQueue queue, IServiceScopeFactory scopeFactory,
     ILogger<BoardColumnNotificationHostedService> logger) : BackgroundService
 {
+    public const int MaxConcurrentBoards = 4;
     private static readonly TimeSpan PublicationTimeout = TimeSpan.FromSeconds(10);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+        => await Task.WhenAll(Enumerable.Range(0, MaxConcurrentBoards)
+            .Select(_ => DeliverBoardsAsync(stoppingToken)));
+
+    private async Task DeliverBoardsAsync(CancellationToken stoppingToken)
     {
         try {
             await foreach (var notification in queue.ReadAllAsync(stoppingToken)) {
@@ -23,6 +28,8 @@ public sealed class BoardColumnNotificationHostedService(
                 } catch (Exception exception) {
                     logger.LogError("Kanban column publication failed {BoardId} {ErrorType}",
                         notification.BoardId, exception.GetType().Name);
+                } finally {
+                    queue.Complete(notification.BoardId);
                 }
             }
         } catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) {

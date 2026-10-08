@@ -22,6 +22,65 @@ namespace KanbanCore.Tests.Api;
 public sealed class SignalRBoardChangeNotifierTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SlowBoard_DoesNotDelayOtherBoards_AndCoalescesItsPendingHints(bool failFirstDelivery)
+    {
+        using var context = new TestContext(1);
+        var otherBoard = Guid.NewGuid();
+        var principal = context.Subscriptions.ForBoard(context.BoardId)[0].Principal;
+        context.Subscriptions.Register("healthy-board");
+        context.Subscriptions.Set("healthy-board", otherBoard, principal);
+        context.Access.Setup(a => a.EnsureCanReadBoardAsync(otherBoard, "member", It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+        var firstStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var latestDelivered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var healthyDelivered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var slowCalls = 0;
+        var latest = new BoardColumnsChanged(Guid.NewGuid(), context.BoardId, "restored");
+        var slow = new Mock<ISingleClientProxy>();
+        slow.Setup(p => p.SendCoreAsync(KanbanHub.ColumnsChangedEvent, It.IsAny<object[]>(), It.IsAny<CancellationToken>()))
+            .Returns(async (string _, object[] arguments, CancellationToken ct) => {
+                if (Interlocked.Increment(ref slowCalls) == 1) {
+                    firstStarted.TrySetResult();
+                    await releaseFirst.Task.WaitAsync(ct);
+                    if (failFirstDelivery) throw new InvalidOperationException("Transport failed.");
+                } else {
+                    arguments.Should().Equal(latest);
+                    latestDelivered.TrySetResult();
+                }
+            });
+        var healthy = new Mock<ISingleClientProxy>();
+        healthy.Setup(p => p.SendCoreAsync(KanbanHub.ColumnsChangedEvent, It.IsAny<object[]>(), It.IsAny<CancellationToken>()))
+            .Callback(() => healthyDelivered.TrySetResult()).Returns(Task.CompletedTask);
+        context.Clients.Setup(c => c.Client("connection-0")).Returns(slow.Object);
+        context.Clients.Setup(c => c.Client("healthy-board")).Returns(healthy.Object);
+        var queue = new BoardColumnNotificationQueue(NullLogger<BoardColumnNotificationQueue>.Instance);
+        await using var services = new ServiceCollection()
+            .AddScoped<SignalRBoardChangeNotifier>(_ => context.CreateNotifier()).BuildServiceProvider();
+        using var worker = new BoardColumnNotificationHostedService(queue,
+            services.GetRequiredService<IServiceScopeFactory>(), NullLogger<BoardColumnNotificationHostedService>.Instance);
+        await worker.StartAsync(CancellationToken.None);
+        try {
+            queue.Enqueue(latest with { Reason = "created" }, CancellationToken.None);
+            await firstStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            for (var index = 0; index < BoardColumnNotificationQueue.Capacity * 2; index++)
+                queue.Enqueue(latest with { Reason = "updated" }, CancellationToken.None);
+            queue.Enqueue(latest, CancellationToken.None);
+            queue.Enqueue(new BoardColumnsChanged(Guid.NewGuid(), otherBoard, "created"), CancellationToken.None);
+            await healthyDelivered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            slowCalls.Should().Be(1, "the same board must not publish concurrently");
+            releaseFirst.TrySetResult();
+            await latestDelivered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        } finally {
+            releaseFirst.TrySetResult();
+            await worker.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        slowCalls.Should().Be(2, "repeated mutations retain only one pending hint for this board");
+    }
+
+    [Theory]
     [InlineData(1)]
     [InlineData(12)]
     public async Task QueuedMutation_CompletesWhileBackgroundRecipientsAreBlocked(int recipientCount)
@@ -80,6 +139,7 @@ public sealed class SignalRBoardChangeNotifierTests
         foreach (var expected in accepted) {
             (await reader.MoveNextAsync()).Should().BeTrue();
             reader.Current.Should().Be(expected);
+            queue.Complete(expected.BoardId);
         }
     }
 
@@ -353,6 +413,7 @@ public sealed class SignalRBoardChangeNotifierTests
         public Mock<IBoardReadAccessService> Access { get; } = new();
         public Mock<ILogger<SignalRBoardChangeNotifier>> Logger { get; } = new();
         public SignalRBoardChangeNotifier Notifier { get; }
+        public Func<SignalRBoardChangeNotifier> CreateNotifier { get; }
         public BoardResourceChanged Notification { get; }
         public ApplicationUser User { get; }
 
@@ -382,8 +443,9 @@ public sealed class SignalRBoardChangeNotifierTests
             var hub = new Mock<IHubContext<KanbanHub>>();
             hub.SetupGet(context => context.Clients).Returns(Clients.Object);
             hub.SetupGet(context => context.Groups).Returns(groups.Object);
-            Notifier = new SignalRBoardChangeNotifier(hub.Object, Subscriptions, Access.Object,
+            CreateNotifier = () => new SignalRBoardChangeNotifier(hub.Object, Subscriptions, Access.Object,
                 new ActiveUserTokenValidator(users.Object), Logger.Object);
+            Notifier = CreateNotifier();
             Notification = new BoardResourceChanged(Guid.NewGuid(), BoardId, "task", Guid.NewGuid(), "updated", DateTimeOffset.UtcNow);
         }
 
