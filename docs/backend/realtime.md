@@ -68,6 +68,7 @@ The server emits `BoardResourceChanged` with these JSON fields:
 - After subscription failure or workspace-load failure, local column refreshes reload the complete workspace through REST. Board metadata and access must be restored before columns can be displayed again.
 - Local column refreshes and mutation-recovery summary reads are scoped to the currently viewed board; completing an old board mutation after navigation cannot replace the destination board's workspace.
 - Mutation-recovery summary results and errors are discarded when a newer workspace or column refresh starts, preserving the newer board state and access outcome.
+- Accepted mutation-recovery summaries invalidate older workspace and column reads, so delayed responses cannot restore outdated board access or overwrite recovery errors.
 
 ## Frontend lifecycle
 

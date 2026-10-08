@@ -2415,6 +2415,10 @@ export function BoardPage() {
         activeWorkspaceRouteKey.current !== workspaceRouteKey
         || refreshVersion !== columnRefreshVersion.current
       ) return false
+      // Accepted recovery metadata supersedes any older workspace or column read.
+      invalidatePendingRequest()
+      columnRefreshVersion.current += 1
+      latestColumnRefresh.current = null
       setWorkspace(currentWorkspace => ({
         board: nextBoard,
         columns: currentWorkspace?.columns ?? [],
@@ -2428,6 +2432,9 @@ export function BoardPage() {
         activeWorkspaceRouteKey.current !== workspaceRouteKey
         || refreshVersion !== columnRefreshVersion.current
       ) return false
+      invalidatePendingRequest()
+      columnRefreshVersion.current += 1
+      latestColumnRefresh.current = null
       workspaceNeedsReload.current = true
       setWorkspace(null)
       setWorkspaceColumns({
@@ -2437,7 +2444,7 @@ export function BoardPage() {
       setWorkspaceError(toReadableBoardWorkspaceError(refreshError))
       return false
     }
-  }, [boardId, projectId, setWorkspace, setWorkspaceError, workspaceRouteKey])
+  }, [boardId, invalidatePendingRequest, projectId, setWorkspace, setWorkspaceError, workspaceRouteKey])
 
   const reloadColumns = useCallback(async (preserveScrollLeft?: number) => {
     if (!boardId || activeWorkspaceRouteKey.current !== workspaceRouteKey) {
