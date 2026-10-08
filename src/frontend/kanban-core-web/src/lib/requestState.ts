@@ -110,6 +110,11 @@ export function useRequestQuery<TData>({
     }
   }, [clearDataOnLoad, enabled, getErrorMessage, load, onError, onSuccess])
 
+  const invalidatePendingRequest = useCallback(() => {
+    requestVersion.current += 1
+    setIsLoading(false)
+  }, [])
+
   const reset = useCallback((nextData: TData | null = initialData) => {
     requestVersion.current += 1
     setData(nextData)
@@ -141,6 +146,7 @@ export function useRequestQuery<TData>({
     error,
     isLoading,
     reload,
+    invalidatePendingRequest,
     reset,
     setData,
     setError,

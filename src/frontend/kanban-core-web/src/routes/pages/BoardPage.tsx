@@ -2249,6 +2249,10 @@ export function BoardPage() {
   const columnBoardRef = useRef<HTMLElement | null>(null)
   // Workspace and post-mutation refreshes share the same displayed column state.
   const columnRefreshVersion = useRef(0)
+  const latestColumnRefresh = useRef<{
+    routeKey: string
+    columns: Promise<BoardColumnWithTasks[]>
+  } | null>(null)
   const addedColumnTimeoutRef = useRef<number | null>(null)
   const draggingColumnIdRef = useRef<string | null>(null)
   const draggingTaskRef = useRef<BoardTask | null>(null)
@@ -2263,7 +2267,23 @@ export function BoardPage() {
 
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: 'auto' })
-    return () => { columnRefreshVersion.current += 1 }
+    return () => {
+      columnRefreshVersion.current += 1
+      latestColumnRefresh.current = null
+    }
+  }, [workspaceRouteKey])
+
+  const waitForLatestColumns = useCallback(async (): Promise<BoardColumnWithTasks[] | false> => {
+    while (latestColumnRefresh.current?.routeKey === workspaceRouteKey) {
+      const latestRefresh = latestColumnRefresh.current
+      try {
+        const nextColumns = await latestRefresh.columns
+        if (latestRefresh === latestColumnRefresh.current) return nextColumns
+      } catch (error) {
+        if (latestRefresh === latestColumnRefresh.current) throw error
+      }
+    }
+    return false
   }, [workspaceRouteKey])
 
   const loadBoardWorkspace = useCallback(async () => {
@@ -2272,7 +2292,12 @@ export function BoardPage() {
     }
 
     const refreshVersion = ++columnRefreshVersion.current
-    const nextWorkspace = await getBoardWorkspace(projectId, boardId)
+    const workspaceRequest = getBoardWorkspace(projectId, boardId)
+    const columnsRequest = workspaceRequest.then(nextWorkspace => nextWorkspace.columns)
+    latestColumnRefresh.current = { routeKey: workspaceRouteKey, columns: columnsRequest }
+    // The query handles workspace failures; this derived promise may have no waiting local caller.
+    void columnsRequest.catch(() => undefined)
+    const nextWorkspace = await workspaceRequest
     if (refreshVersion === columnRefreshVersion.current) {
       setWorkspaceColumns({
         routeKey: workspaceRouteKey,
@@ -2296,6 +2321,7 @@ export function BoardPage() {
     error,
     isLoading,
     reload,
+    invalidatePendingRequest,
     setData: setWorkspace,
     setError: setWorkspaceError,
   } = useRequestQuery<BoardWorkspace>({
@@ -2393,14 +2419,18 @@ export function BoardPage() {
     }
 
     const refreshVersion = ++columnRefreshVersion.current
+    // Local refreshes supersede pending workspace results, errors, and loading state.
+    invalidatePendingRequest()
+    const columnsRequest = getBoardColumnsWithTasks(boardId)
+    latestColumnRefresh.current = { routeKey: workspaceRouteKey, columns: columnsRequest }
     let nextColumns: BoardColumnWithTasks[]
     try {
-      nextColumns = await getBoardColumnsWithTasks(boardId)
+      nextColumns = await columnsRequest
     } catch (error) {
-      if (refreshVersion !== columnRefreshVersion.current) return false
+      if (refreshVersion !== columnRefreshVersion.current) return waitForLatestColumns()
       throw error
     }
-    if (refreshVersion !== columnRefreshVersion.current) return false
+    if (refreshVersion !== columnRefreshVersion.current) return waitForLatestColumns()
     setWorkspaceColumns({
       routeKey: workspaceRouteKey,
       columns: nextColumns,
@@ -2416,7 +2446,7 @@ export function BoardPage() {
     }
 
     return nextColumns
-  }, [boardId, workspaceRouteKey])
+  }, [boardId, invalidatePendingRequest, waitForLatestColumns, workspaceRouteKey])
 
   const reloadStatuses = useCallback(async () => {
     if (!boardId) {
