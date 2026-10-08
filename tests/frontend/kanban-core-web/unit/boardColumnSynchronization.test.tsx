@@ -12,6 +12,65 @@ vi.mock('@app/realtime/useBoardRealtime', () => ({
 afterEach(() => vi.unstubAllGlobals())
 
 describe('board column synchronization through REST', () => {
+  it.each(['success', 'denied'])('restores the complete workspace after a mutation error during subscription recovery: %s', async outcome => {
+    let summaryRequests = 0
+    let columnRequests = 0
+    let finishMutation: (response: Response) => void = () => {}
+    let finishOlderColumns: (response: Response) => void = () => {}
+    const mutation = new Promise<Response>(resolve => { finishMutation = resolve })
+    const olderColumns = new Promise<Response>(resolve => { finishOlderColumns = resolve })
+    const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
+      status, headers: { 'content-type': 'application/json' },
+    })
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async input => {
+      const url = String(input)
+      if (url.endsWith('/workspace-summary')) {
+        summaryRequests++
+        if (summaryRequests === 3 && outcome === 'denied') return json({ title: 'Board not found.' }, 404)
+        return json({
+          id: 'board-a', projectId: 'project-a', name: 'Board', isActive: true,
+          isOwner: true, isActiveMember: true, isProjectActive: true, status: 'NotStarted',
+        })
+      }
+      if (url.endsWith('/active-state')) return mutation
+      if (url.endsWith('/columns')) {
+        columnRequests++
+        if (columnRequests === 2) return olderColumns
+        return json([{
+          id: 'column-a', boardId: 'board-a', name: 'Current column', order: 1, version: 3, isActive: true,
+        }])
+      }
+      if (url.endsWith('/statuses')) return json([{
+        id: 'status-a', boardId: 'board-a', name: 'Ready for review', order: 1, version: 3,
+        isActive: true, isDefault: true, isCompleted: false,
+      }])
+      return json([])
+    }))
+    render(<MemoryRouter initialEntries={['/projects/project-a/boards/board-a']}>
+      <Routes><Route path="/projects/:projectId/boards/:boardId" element={<BoardPage />} /></Routes>
+    </MemoryRouter>)
+    await screen.findByRole('heading', { name: 'Current column' })
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for Current column' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Deactivate' }))
+    act(() => realtime.listener({ reason: 'subscription-unavailable', boardId: 'board-a' }))
+    await waitFor(() => expect(columnRequests).toBe(2))
+    await act(async () => finishMutation(json({ title: 'Board not found.' }, 404)))
+    await waitFor(() => expect(summaryRequests).toBe(3))
+    await act(async () => finishOlderColumns(json([])))
+
+    if (outcome === 'success') {
+      expect(await screen.findByRole('heading', { name: 'Current column' })).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Manage statuses' }))
+      expect(await screen.findByText('Ready for review')).toBeInTheDocument()
+      expect(screen.queryByText('No statuses configured for this board.')).not.toBeInTheDocument()
+    } else {
+      expect(await screen.findByText('Board unavailable')).toBeInTheDocument()
+      expect(screen.queryByRole('heading', { name: 'Current column' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Manage statuses' })).not.toBeInTheDocument()
+    }
+    expect(columnRequests).toBe(3)
+  })
+
   it.each([
     ['inactive', 'success'], ['denied', 'success'], ['inactive', 'failure'], ['denied', 'failure'],
   ])('preserves %s mutation recovery after an older workspace reload finishes with %s', async (recoveryOutcome, workspaceOutcome) => {

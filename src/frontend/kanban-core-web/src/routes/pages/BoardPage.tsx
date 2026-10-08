@@ -2397,6 +2397,8 @@ export function BoardPage() {
 
   const reloadWorkspaceSummary = useCallback(async () => {
     if (activeWorkspaceRouteKey.current !== workspaceRouteKey) return false
+    // A summary cannot restore columns and statuses after the workspace was cleared.
+    if (workspaceNeedsReload.current) return reload({ preserveData: true })
     const refreshVersion = columnRefreshVersion.current
     if (!projectId || !boardId) {
       workspaceNeedsReload.current = true
@@ -2444,7 +2446,7 @@ export function BoardPage() {
       setWorkspaceError(toReadableBoardWorkspaceError(refreshError))
       return false
     }
-  }, [boardId, invalidatePendingRequest, projectId, setWorkspace, setWorkspaceError, workspaceRouteKey])
+  }, [boardId, invalidatePendingRequest, projectId, reload, setWorkspace, setWorkspaceError, workspaceRouteKey])
 
   const reloadColumns = useCallback(async (preserveScrollLeft?: number) => {
     if (!boardId || activeWorkspaceRouteKey.current !== workspaceRouteKey) {
