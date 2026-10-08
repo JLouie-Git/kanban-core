@@ -49,15 +49,29 @@ The server emits `BoardResourceChanged` with these JSON fields:
 - Payloads contain no entity collections, tokens, or user profile information.
 - Application workflows can inject `IBoardChangeNotifier` and call `NotifyAsync` after a successful commit. The API supplies the SignalR implementation.
 - Delivery includes the originating connection. Clients invalidate/refetch REST queries and must not append entities from notification payloads.
-- Resource mutations do not currently publish notifications; this infrastructure supplies the reusable publishing contract.
+- Column mutations publish `BoardColumnsChanged` after successful persistence, including create, rename, deactivate, restore, permanent delete, and reorder. Other resource mutations do not currently publish notifications.
 - Publication failures are logged and do not turn a committed mutation into a failed REST response. Caller cancellation still propagates.
+
+### Column notifications
+
+| Field | Purpose |
+| --- | --- |
+| `projectId` | Project containing the affected board |
+| `boardId` | Board whose columns should be reloaded |
+| `reason` | `created`, `updated`, `deleted`, `restored`, or `reordered`; deactivation and permanent deletion both use `deleted` |
+
+- Delivery reuses the existing board subscription registry and authorization checks, including all authorized sessions of the originating user.
+- Validation, access, and persistence failures do not publish column notifications. Reorder and permanent deletion publish only after their repository transactions complete.
+- Post-commit publication uses a token independent of request cancellation; transport failures are logged without changing the successful REST result. Per-recipient deadlines still apply.
+- Clients reload the existing REST workspace, including columns and their tasks, for every column notification regardless of `reason`. Notifications for other boards are ignored. No column entities or collections are transmitted.
+- Column notifications have no event ID; repeated hints safely trigger REST reloads. The existing query coordinator prevents older responses from replacing newer state.
 
 ## Frontend lifecycle
 
 - `BoardRealtimeService` provides `connect`, `disconnect`, `joinBoard`, `leaveBoard`, and `subscribe`.
 - `useBoardRealtime(boardId, onInvalidate)` manages the active board subscription for a workspace component. It disconnects on unmount, logout, board changes, or session-generation changes.
 - The board workspace reloads REST state on notifications, reconnection, or subscription failure. Ordinary refreshes preserve displayed data and editor drafts while loading. Subscription failure immediately clears displayed data and closes editors/details; failed REST reloads also clear data and close editors/details.
-- Operations are serialized; repeated connection calls share one active transport. One transport event handler dispatches to reference-counted subscribers.
+- Operations are serialized; repeated connection calls share one active transport. One handler per transport event dispatches to reference-counted subscribers; all handlers are removed on disconnect.
 - Disconnect requests transport stop immediately, including during startup; queued cleanup completes before a later connection starts. Intentionally cancelled startup does not log a connection failure.
 - Board GUIDs are compared case-insensitively across join, leave, and notification handling.
 - Automatic reconnect attempts use delays of 0, 2, 10, and 30 seconds. Initial start failures require another `connect` call or hook remount.

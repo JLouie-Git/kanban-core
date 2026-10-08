@@ -8,11 +8,14 @@ namespace KanbanCore.Application.Features.Columns.ActiveState
     {
         private readonly IColumnRepository _repository;
         private readonly ICurrentUser _currentUser;
+        private readonly IBoardChangeNotifier _notifier;
 
-        public UpdateColumnActiveStateHandler(IColumnRepository repository, ICurrentUser currentUser)
+        public UpdateColumnActiveStateHandler(IColumnRepository repository, ICurrentUser currentUser,
+            IBoardChangeNotifier notifier)
         {
             _repository = repository;
             _currentUser = currentUser;
+            _notifier = notifier;
         }
 
         public async Task HandleAsync(Guid boardId, Guid columnId, UpdateColumnActiveStateRequest request, CancellationToken ct)
@@ -30,6 +33,16 @@ namespace KanbanCore.Application.Features.Columns.ActiveState
             _repository.SetOriginalXmin(column, request.Version);
             column.SetActiveState(request.IsActive);
             await _repository.SaveChangesAsync(ct);
+
+            var changeReason = request.IsActive
+                ? BoardColumnChangeReasons.Restored
+                : BoardColumnChangeReasons.Deleted;
+            var notification = new BoardColumnsChanged(
+                ProjectId: column.Board.ProjectId,
+                BoardId: boardId,
+                Reason: changeReason);
+
+            await _notifier.NotifyAsync(notification, CancellationToken.None);
         }
     }
 }

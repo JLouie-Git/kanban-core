@@ -5,16 +5,72 @@ using KanbanCore.Api.Realtime;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.Boards;
+using KanbanCore.Application.Features.Columns;
+using KanbanCore.Application.Features.Columns.Update;
+using KanbanCore.Application.Persistence;
+using KanbanCore.Domain.Entities;
 using KanbanCore.Infrastructure.Identity;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging;
 using Moq;
 
 namespace KanbanCore.Tests.Api;
 
 public sealed class SignalRBoardChangeNotifierTests
 {
+    [Fact]
+    public async Task ColumnNotification_TargetsOnlyAuthorizedBoardSubscribers_WithMetadataOnly()
+    {
+        using var context = new TestContext(2);
+        var proxy = new Mock<ISingleClientProxy>();
+        var notification = new BoardColumnsChanged(Guid.NewGuid(), context.BoardId, "updated");
+        proxy.Setup(p => p.SendCoreAsync(KanbanHub.ColumnsChangedEvent, It.IsAny<object[]>(), It.IsAny<CancellationToken>()))
+            .Callback<string, object[], CancellationToken>((_, payload, _) => payload.Should().Equal(notification))
+            .Returns(Task.CompletedTask);
+        context.Clients.Setup(c => c.Client(It.IsAny<string>())).Returns(proxy.Object);
+        var principal = context.Subscriptions.ForBoard(context.BoardId)[0].Principal;
+        context.Subscriptions.Register("other-board");
+        context.Subscriptions.Set("other-board", Guid.NewGuid(), principal);
+
+        await context.Notifier.NotifyAsync(notification);
+
+        proxy.Verify(p => p.SendCoreAsync(KanbanHub.ColumnsChangedEvent, It.IsAny<object[]>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
+        context.Clients.Verify(c => c.Client("other-board"), Times.Never);
+        typeof(BoardColumnsChanged).GetProperties().Select(p => p.Name).Should().BeEquivalentTo("ProjectId", "BoardId", "Reason");
+    }
+
+    [Fact]
+    public async Task ColumnTransportFailure_IsLogged_AndCommittedHandlerStillSucceeds()
+    {
+        using var context = new TestContext(1);
+        var project = new Project("Project", "Description", "owner");
+        var board = new Board(project.Id, "Board");
+        // Route this mutation to the subscribed board.
+        typeof(Board).GetProperty(nameof(Board.Id))!.SetValue(board, context.BoardId);
+        typeof(Board).GetProperty(nameof(Board.Project))!.SetValue(board, project);
+        var column = board.AddColumn("Backlog");
+        typeof(Column).GetProperty(nameof(Column.Board))!.SetValue(column, board);
+        var committed = false;
+        var repository = new Mock<IColumnRepository>();
+        repository.Setup(r => r.GetOwnedColumnWithBoardAsync(column.Id, "owner", It.IsAny<CancellationToken>())).ReturnsAsync(column);
+        repository.Setup(r => r.SaveChangesAsync(It.IsAny<CancellationToken>())).Callback(() => committed = true).Returns(Task.CompletedTask);
+        var proxy = new Mock<ISingleClientProxy>();
+        proxy.Setup(p => p.SendCoreAsync(KanbanHub.ColumnsChangedEvent, It.IsAny<object[]>(), It.IsAny<CancellationToken>()))
+            .Callback(() => committed.Should().BeTrue()).ThrowsAsync(new InvalidOperationException("Transport unavailable."));
+        context.Clients.Setup(c => c.Client(It.IsAny<string>())).Returns(proxy.Object);
+        var handler = new UpdateColumnHandler(repository.Object, Mock.Of<ICurrentUser>(u => u.UserId == "owner"), context.Notifier);
+
+        await handler.HandleAsync(board.Id, column.Id, new UpdateColumnRequest("Ready", 1), CancellationToken.None);
+
+        committed.Should().BeTrue();
+        column.Name.Should().Be("Ready");
+        context.Logger.Verify(l => l.Log(LogLevel.Error, It.IsAny<EventId>(),
+            It.Is<It.IsAnyType>((state, _) => state.ToString()!.Contains("Kanban notification recipient failed")),
+            It.IsAny<Exception?>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
+    }
+
     [Fact]
     public async Task BlockedRecipient_DoesNotDelayAHealthyRecipient()
     {
@@ -232,6 +288,7 @@ public sealed class SignalRBoardChangeNotifierTests
         public BoardSubscriptions Subscriptions { get; } = new();
         public Mock<IHubClients> Clients { get; } = new();
         public Mock<IBoardReadAccessService> Access { get; } = new();
+        public Mock<ILogger<SignalRBoardChangeNotifier>> Logger { get; } = new();
         public SignalRBoardChangeNotifier Notifier { get; }
         public BoardResourceChanged Notification { get; }
         public ApplicationUser User { get; }
@@ -262,7 +319,7 @@ public sealed class SignalRBoardChangeNotifierTests
             hub.SetupGet(context => context.Clients).Returns(Clients.Object);
             hub.SetupGet(context => context.Groups).Returns(groups.Object);
             Notifier = new SignalRBoardChangeNotifier(hub.Object, Subscriptions, Access.Object,
-                new ActiveUserTokenValidator(users.Object), NullLogger<SignalRBoardChangeNotifier>.Instance);
+                new ActiveUserTokenValidator(users.Object), Logger.Object);
             Notification = new BoardResourceChanged(Guid.NewGuid(), BoardId, "task", Guid.NewGuid(), "updated", DateTimeOffset.UtcNow);
         }
 

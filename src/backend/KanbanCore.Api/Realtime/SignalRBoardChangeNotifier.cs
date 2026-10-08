@@ -3,6 +3,7 @@ using KanbanCore.Api.Auth;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.Boards;
+using KanbanCore.Application.Features.Columns;
 using Microsoft.AspNetCore.SignalR;
 
 namespace KanbanCore.Api.Realtime;
@@ -18,7 +19,23 @@ public sealed class SignalRBoardChangeNotifier(
     private static readonly TimeSpan RecipientDeliveryTimeout = TimeSpan.FromSeconds(10);
     private readonly SemaphoreSlim _authorizationGate = new(1, 1);
 
-    public async Task NotifyAsync(BoardResourceChanged notification, CancellationToken ct = default)
+    public Task NotifyAsync(BoardResourceChanged notification, CancellationToken ct = default)
+        => NotifyCoreAsync(notification, KanbanHub.ChangedEvent, notification, ct);
+
+    public Task NotifyAsync(BoardColumnsChanged notification, CancellationToken ct = default)
+    {
+        var deliveryMetadata = new BoardResourceChanged(
+            EventId: Guid.NewGuid(),
+            BoardId: notification.BoardId,
+            ResourceType: "column",
+            ResourceId: null,
+            ChangeType: notification.Reason,
+            OccurredAt: DateTimeOffset.UtcNow);
+
+        return NotifyCoreAsync(deliveryMetadata, KanbanHub.ColumnsChangedEvent, notification, ct);
+    }
+
+    private async Task NotifyCoreAsync(BoardResourceChanged notification, string eventName, object payload, CancellationToken ct)
     {
         try {
             using var deliverySlots = new SemaphoreSlim(MaxConcurrentDeliveries, MaxConcurrentDeliveries);
@@ -27,7 +44,7 @@ public sealed class SignalRBoardChangeNotifier(
                 foreach (var subscription in subscriptions.ForBoard(notification.BoardId)) {
                     ct.ThrowIfCancellationRequested();
                     // Start delivery without waiting for this client's transport to finish.
-                    deliveries.Add(DeliverToSubscriptionAsync(notification, subscription, deliverySlots, ct));
+                    deliveries.Add(DeliverToSubscriptionAsync(notification, subscription, deliverySlots, eventName, payload, ct));
                 }
             } finally {
                 // Drain every started operation before disposing its gate or the request scope.
@@ -51,7 +68,7 @@ public sealed class SignalRBoardChangeNotifier(
         BoardResourceChanged notification,
         BoardSubscription subscription,
         SemaphoreSlim deliverySlots,
-        CancellationToken ct)
+        string eventName, object payload, CancellationToken ct)
     {
         try {
             await deliverySlots.WaitAsync(ct);
@@ -68,7 +85,7 @@ public sealed class SignalRBoardChangeNotifier(
                     if (!canReadBoard)
                         await RevokeSubscriptionAsync(subscription, deliveryDeadline.Token);
                     else
-                        await SendNotificationAsync(notification, subscription, deliveryDeadline.Token);
+                        await SendNotificationAsync(subscription, eventName, payload, deliveryDeadline.Token);
                 } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
                     throw;
                 } catch (OperationCanceledException) when (deliveryDeadline.IsCancellationRequested) {
@@ -105,11 +122,11 @@ public sealed class SignalRBoardChangeNotifier(
     }
 
     private async Task SendNotificationAsync(
-        BoardResourceChanged notification, BoardSubscription subscription, CancellationToken ct)
+        BoardSubscription subscription, string eventName, object payload, CancellationToken ct)
     {
         async Task SendIfCurrentAsync() {
             if (subscriptions.Get(subscription.ConnectionId) != subscription) return;
-            await hub.Clients.Client(subscription.ConnectionId).SendAsync(KanbanHub.ChangedEvent, notification, ct);
+            await hub.Clients.Client(subscription.ConnectionId).SendAsync(eventName, payload, ct);
         }
 
         await subscriptions.ExecuteAsync(
