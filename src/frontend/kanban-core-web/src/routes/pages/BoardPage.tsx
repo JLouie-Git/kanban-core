@@ -2247,6 +2247,8 @@ export function BoardPage() {
     columns: BoardColumnWithTasks[]
   }>({ routeKey: '', columns: [] })
   const columnBoardRef = useRef<HTMLElement | null>(null)
+  // Workspace and post-mutation refreshes share the same displayed column state.
+  const columnRefreshVersion = useRef(0)
   const addedColumnTimeoutRef = useRef<number | null>(null)
   const draggingColumnIdRef = useRef<string | null>(null)
   const draggingTaskRef = useRef<BoardTask | null>(null)
@@ -2261,21 +2263,24 @@ export function BoardPage() {
 
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: 'auto' })
+    return () => { columnRefreshVersion.current += 1 }
   }, [workspaceRouteKey])
 
-  const handleWorkspaceLoaded = useCallback((nextWorkspace: BoardWorkspace) => {
-    setWorkspaceColumns({
-      routeKey: workspaceRouteKey,
-      columns: nextWorkspace.columns,
-    })
-  }, [workspaceRouteKey])
   const loadBoardWorkspace = useCallback(async () => {
     if (!projectId || !boardId) {
       throw new Error('Board route parameters are missing.')
     }
 
-    return getBoardWorkspace(projectId, boardId)
-  }, [boardId, projectId])
+    const refreshVersion = ++columnRefreshVersion.current
+    const nextWorkspace = await getBoardWorkspace(projectId, boardId)
+    if (refreshVersion === columnRefreshVersion.current) {
+      setWorkspaceColumns({
+        routeKey: workspaceRouteKey,
+        columns: nextWorkspace.columns,
+      })
+    }
+    return nextWorkspace
+  }, [boardId, projectId, workspaceRouteKey])
   const closeBoardEditors = useCallback(() => {
     setSelectedTaskId(null)
     setColumnFormMode(null)
@@ -2299,7 +2304,6 @@ export function BoardPage() {
     getErrorMessage: toReadableBoardWorkspaceError,
     load: loadBoardWorkspace,
     onError: closeBoardEditors,
-    onSuccess: handleWorkspaceLoaded,
   })
   const board = workspace?.board
   useBoardRealtime(boardId, event => {
@@ -2388,7 +2392,15 @@ export function BoardPage() {
       return false
     }
 
-    const nextColumns = await getBoardColumnsWithTasks(boardId)
+    const refreshVersion = ++columnRefreshVersion.current
+    let nextColumns: BoardColumnWithTasks[]
+    try {
+      nextColumns = await getBoardColumnsWithTasks(boardId)
+    } catch (error) {
+      if (refreshVersion !== columnRefreshVersion.current) return false
+      throw error
+    }
+    if (refreshVersion !== columnRefreshVersion.current) return false
     setWorkspaceColumns({
       routeKey: workspaceRouteKey,
       columns: nextColumns,

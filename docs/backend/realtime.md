@@ -64,7 +64,7 @@ The server emits `BoardResourceChanged` with these JSON fields:
 - Validation, access, and persistence failures do not publish column notifications. Reorder and permanent deletion publish only after their repository transactions complete.
 - Post-commit publication uses a token independent of request cancellation; transport failures are logged without changing the successful REST result. Per-recipient deadlines still apply.
 - Clients reload the existing REST workspace, including columns and their tasks, for every column notification regardless of `reason`. Notifications for other boards are ignored. No column entities or collections are transmitted.
-- Column notifications have no event ID; repeated hints safely trigger REST reloads. The existing query coordinator prevents older responses from replacing newer state.
+- Column notifications have no event ID; repeated hints safely trigger REST reloads. Workspace and post-mutation column refreshes share stale-response protection, so older results and superseded local refresh errors cannot replace newer column state.
 
 ## Frontend lifecycle
 
