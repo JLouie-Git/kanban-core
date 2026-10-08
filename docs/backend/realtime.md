@@ -73,6 +73,7 @@ The server emits `BoardResourceChanged` with these JSON fields:
 - Mutation-recovery summary results and errors are discarded when a newer workspace or column refresh starts, preserving the newer board state and access outcome.
 - Accepted mutation-recovery summaries invalidate older workspace and column reads, so delayed responses cannot restore outdated board access or overwrite recovery errors.
 - Waiting local refreshes switch to the newest request as soon as they are superseded; a stalled older request cannot delay task-movement recovery once current REST data is available.
+- Workspace and local status refreshes coordinate status versions. A delayed column-triggered workspace reload preserves newer locally refreshed statuses; superseded local status responses and errors cannot overwrite the newer workspace outcome.
 
 ## Frontend lifecycle
 

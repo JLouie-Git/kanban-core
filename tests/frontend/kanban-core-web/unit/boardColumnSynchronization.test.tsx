@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BoardPage } from '@app/routes/pages/BoardPage'
@@ -12,6 +12,62 @@ vi.mock('@app/realtime/useBoardRealtime', () => ({
 afterEach(() => vi.unstubAllGlobals())
 
 describe('board column synchronization through REST', () => {
+  it.each(['workspace', 'local', 'local-error'])('preserves current statuses after an older %s refresh finishes', async olderRefresh => {
+    let statusRequests = 0
+    let columnRequests = 0
+    let finishOlder: (response: Response) => void = () => {}
+    let failOlder: (error: Error) => void = () => {}
+    const olderResponse = new Promise<Response>((resolve, reject) => { finishOlder = resolve; failOlder = reject })
+    const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } })
+    const column = [{ id: 'column-a', boardId: 'board-a', name: 'Column', order: 1, version: 3, isActive: true }]
+    const status = (name: string, isActive = true) => [{
+      id: 'status-a', boardId: 'board-a', name, order: 1, version: 3, isActive, isDefault: false, isCompleted: false,
+    }]
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async input => {
+      const url = String(input)
+      if (url.endsWith('/workspace-summary')) return json({
+        id: 'board-a', projectId: 'project-a', name: 'Board', isActive: true,
+        isOwner: true, isActiveMember: true, isProjectActive: true, status: 'NotStarted',
+      })
+      if (url.endsWith('/active-state')) return new Response(null, { status: 204 })
+      if (url.endsWith('/columns')) {
+        columnRequests++
+        if (olderRefresh === 'workspace' && columnRequests === 2) return olderResponse
+        return json(column)
+      }
+      if (url.endsWith('/statuses')) {
+        statusRequests++
+        if (statusRequests === 2) return olderRefresh === 'workspace' ? json(status('Old status')) : olderResponse
+        return json(status(statusRequests === 1 ? 'Original status' : 'Current status', statusRequests === 1))
+      }
+      return json([])
+    }))
+    render(<MemoryRouter initialEntries={['/projects/project-a/boards/board-a']}>
+      <Routes><Route path="/projects/:projectId/boards/:boardId" element={<BoardPage />} /></Routes>
+    </MemoryRouter>)
+    await screen.findByRole('heading', { name: 'Column' })
+    fireEvent.click(screen.getByRole('button', { name: 'Manage statuses' }))
+    const notify = () => act(() => realtime.listener({ reason: 'columns-change', notification: {
+      projectId: 'project-a', boardId: 'board-a', reason: 'updated',
+    } }))
+    const deactivate = () => fireEvent.click(within(screen.getByRole('list', { name: 'Task statuses' }))
+      .getByRole('button', { name: 'Deactivate' }))
+    if (olderRefresh === 'workspace') notify()
+    else deactivate()
+    await waitFor(() => expect(statusRequests).toBe(2))
+    if (olderRefresh === 'workspace') deactivate()
+    else notify()
+    await screen.findByText('Current status')
+    await act(async () => {
+      if (olderRefresh === 'local-error') failOlder(new Error('Superseded status refresh failed.'))
+      else finishOlder(json(olderRefresh === 'workspace' ? column : status('Old status')))
+    })
+    expect(screen.getByText('Current status')).toBeInTheDocument()
+    expect(screen.queryByText('Old status')).not.toBeInTheDocument()
+    expect(within(screen.getByRole('list', { name: 'Task statuses' })).getByRole('button', { name: 'Reactivate' })).toBeEnabled()
+    expect(screen.queryByText('Unable to reach KanbanCore. Please try again.')).not.toBeInTheDocument()
+  })
+
   it.each(['success', 'denied'])('restores the complete workspace after a mutation error during subscription recovery: %s', async outcome => {
     let summaryRequests = 0
     let columnRequests = 0

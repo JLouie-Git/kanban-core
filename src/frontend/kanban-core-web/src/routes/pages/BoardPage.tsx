@@ -2249,6 +2249,8 @@ export function BoardPage() {
   const columnBoardRef = useRef<HTMLElement | null>(null)
   // Workspace and post-mutation refreshes share the same displayed column state.
   const columnRefreshVersion = useRef(0)
+  const statusRefreshVersion = useRef(0)
+  const latestWorkspaceStatuses = useRef<{ routeKey: string; statuses: BoardStatus[] } | null>(null)
   const workspaceNeedsReload = useRef(true)
   const activeWorkspaceRouteKey = useRef<string | null>(null)
   const latestColumnRefresh = useRef<{
@@ -2290,6 +2292,8 @@ export function BoardPage() {
     return () => {
       activeWorkspaceRouteKey.current = null
       columnRefreshVersion.current += 1
+      statusRefreshVersion.current += 1
+      latestWorkspaceStatuses.current = null
       replaceColumnRefresh(null)
       workspaceNeedsReload.current = true
     }
@@ -2317,6 +2321,7 @@ export function BoardPage() {
     }
 
     const refreshVersion = ++columnRefreshVersion.current
+    const statusesVersion = ++statusRefreshVersion.current
     const workspaceRequest = getBoardWorkspace(projectId, boardId)
     const columnsRequest = workspaceRequest.then(nextWorkspace => nextWorkspace.columns)
     replaceColumnRefresh({ routeKey: workspaceRouteKey, columns: columnsRequest })
@@ -2329,7 +2334,16 @@ export function BoardPage() {
         columns: nextWorkspace.columns,
       })
     }
-    return nextWorkspace
+    if (statusesVersion === statusRefreshVersion.current) {
+      latestWorkspaceStatuses.current = { routeKey: workspaceRouteKey, statuses: nextWorkspace.statuses }
+    }
+    // A newer local status refresh may finish while columns/tasks are still loading.
+    return {
+      ...nextWorkspace,
+      statuses: latestWorkspaceStatuses.current?.routeKey === workspaceRouteKey
+        ? latestWorkspaceStatuses.current.statuses
+        : nextWorkspace.statuses,
+    }
   }, [boardId, projectId, replaceColumnRefresh, workspaceRouteKey])
   const closeBoardEditors = useCallback(() => {
     setSelectedTaskId(null)
@@ -2504,11 +2518,20 @@ export function BoardPage() {
   }, [boardId, invalidatePendingRequest, reload, replaceColumnRefresh, waitForLatestColumns, workspaceRouteKey])
 
   const reloadStatuses = useCallback(async () => {
-    if (!boardId) {
+    if (!boardId || activeWorkspaceRouteKey.current !== workspaceRouteKey) {
       return false
     }
 
-    const nextStatuses = await getBoardStatuses(boardId)
+    const refreshVersion = ++statusRefreshVersion.current
+    let nextStatuses: BoardStatus[]
+    try {
+      nextStatuses = await getBoardStatuses(boardId)
+    } catch (refreshError) {
+      if (refreshVersion !== statusRefreshVersion.current) return false
+      throw refreshError
+    }
+    if (refreshVersion !== statusRefreshVersion.current) return false
+    latestWorkspaceStatuses.current = { routeKey: workspaceRouteKey, statuses: nextStatuses }
     setWorkspace(currentWorkspace => currentWorkspace
       ? {
           ...currentWorkspace,
@@ -2516,7 +2539,7 @@ export function BoardPage() {
         }
       : currentWorkspace)
     return true
-  }, [boardId, setWorkspace])
+  }, [boardId, setWorkspace, workspaceRouteKey])
 
   const recoverFromColumnMutationError = useCallback(async (error: unknown, preserveScrollLeft?: number) => {
     const recovery = getColumnMutationRecovery(error)
