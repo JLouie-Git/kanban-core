@@ -65,6 +65,8 @@ The server emits `BoardResourceChanged` with these JSON fields:
 - Post-commit publication uses a token independent of request cancellation; transport failures are logged without changing the successful REST result. Per-recipient deadlines still apply.
 - Clients reload the existing REST workspace, including columns and their tasks, for every column notification regardless of `reason`. Notifications for other boards are ignored. No column entities or collections are transmitted.
 - Column notifications have no event ID; repeated hints safely trigger REST reloads. Local column refreshes invalidate pending workspace results and errors while preserving displayed data and editor drafts. Superseded local refreshes wait for the latest column result, so task-movement recovery validates current versions. Genuine current refresh failures retain the existing error handling.
+- After subscription failure or workspace-load failure, local column refreshes reload the complete workspace through REST. Board metadata and access must be restored before columns can be displayed again.
+- Local column refreshes and mutation-recovery summary reads are scoped to the currently viewed board; completing an old board mutation after navigation cannot replace the destination board's workspace.
 
 ## Frontend lifecycle
 

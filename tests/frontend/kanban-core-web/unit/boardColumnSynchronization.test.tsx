@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BoardPage } from '@app/routes/pages/BoardPage'
 import type { BoardInvalidation } from '@app/realtime/boardRealtime'
@@ -12,6 +12,107 @@ vi.mock('@app/realtime/useBoardRealtime', () => ({
 afterEach(() => vi.unstubAllGlobals())
 
 describe('board column synchronization through REST', () => {
+  it.each(['success', 'denied'])('does not reload the previous board when a mutation finishes after navigation: %s', async outcome => {
+    let finishMutation: (response: Response) => void = () => {}
+    const mutation = new Promise<Response>(resolve => { finishMutation = resolve })
+    const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } })
+    const fetcher = vi.fn<typeof fetch>(async input => {
+      const url = String(input)
+      const boardId = url.includes('/boards/board-b/') ? 'board-b' : 'board-a'
+      if (url.endsWith('/active-state')) return mutation
+      if (url.endsWith('/workspace-summary')) return json({
+        id: boardId, projectId: 'project-a', name: boardId, isActive: true,
+        isOwner: true, isActiveMember: true, isProjectActive: true, status: 'NotStarted',
+      })
+      if (url.endsWith('/columns')) return json([{
+        id: `${boardId}-column`, boardId, name: `${boardId} column`, order: 1, version: 3, isActive: true,
+      }])
+      return json([])
+    })
+    vi.stubGlobal('fetch', fetcher)
+    function Navigation() {
+      const navigate = useNavigate()
+      return <button onClick={() => navigate('/projects/project-a/boards/board-b')}>Go to board B</button>
+    }
+    render(<MemoryRouter initialEntries={['/projects/project-a/boards/board-a']}>
+      <Navigation />
+      <Routes><Route path="/projects/:projectId/boards/:boardId" element={<BoardPage />} /></Routes>
+    </MemoryRouter>)
+    await screen.findByRole('heading', { name: 'board-a column' })
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for board-a column' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Deactivate' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Go to board B' }))
+    await screen.findByRole('heading', { name: 'board-b column' })
+    const requestsBeforeCompletion = fetcher.mock.calls.length
+    await act(async () => {
+      finishMutation(outcome === 'success' ? new Response(null, { status: 204 }) : new Response(
+        JSON.stringify({ title: 'Board not found.' }), { status: 404, headers: { 'content-type': 'application/json' } },
+      ))
+    })
+    expect(screen.getByRole('heading', { name: 'board-b', level: 1 })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'board-b column' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'board-a column' })).not.toBeInTheDocument()
+    expect(fetcher.mock.calls).toHaveLength(requestsBeforeCompletion)
+  })
+
+  it.each(['success', 'denied'])('restores the complete workspace when a local mutation finishes during subscription recovery: %s', async outcome => {
+    let columnRequests = 0
+    let summaryRequests = 0
+    let finishMutation: (response: Response) => void = () => {}
+    let finishRecovery: (response: Response) => void = () => {}
+    const mutation = new Promise<Response>(resolve => { finishMutation = resolve })
+    const recovery = new Promise<Response>(resolve => { finishRecovery = resolve })
+    const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
+      status, headers: { 'content-type': 'application/json' },
+    })
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async input => {
+      const url = String(input)
+      if (url.endsWith('/workspace-summary')) {
+        summaryRequests++
+        if (summaryRequests > 1 && outcome === 'denied') return json({ title: 'Board not found.' }, 404)
+        return json({
+          id: 'board-a', projectId: 'project-a', name: 'Board', isActive: true,
+          isOwner: true, isActiveMember: true, isProjectActive: true, status: 'NotStarted',
+        })
+      }
+      if (url.endsWith('/active-state')) return mutation
+      if (url.endsWith('/columns')) {
+        columnRequests++
+        if (columnRequests === 2) return recovery
+        return json([{
+          id: 'column-a', boardId: 'board-a', name: columnRequests === 1 ? 'Original column' : 'Recovered column',
+          order: 1, version: 3, isActive: true,
+        }])
+      }
+      return json([])
+    }))
+    render(<MemoryRouter initialEntries={['/projects/project-a/boards/board-a']}>
+      <Routes><Route path="/projects/:projectId/boards/:boardId" element={<BoardPage />} /></Routes>
+    </MemoryRouter>)
+    await screen.findByRole('heading', { name: 'Original column' })
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for Original column' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Deactivate' }))
+    act(() => realtime.listener({ reason: 'subscription-unavailable', boardId: 'board-a' }))
+    await waitFor(() => expect(columnRequests).toBe(2))
+    expect(screen.queryByRole('heading', { name: 'Original column' })).not.toBeInTheDocument()
+
+    await act(async () => { finishMutation(new Response(null, { status: 204 })) })
+    await waitFor(() => expect(columnRequests).toBe(3))
+    await act(async () => { finishRecovery(json([])) })
+
+    if (outcome === 'denied') {
+      expect(await screen.findByText('Board unavailable')).toBeInTheDocument()
+      expect(screen.queryByRole('heading', { name: 'Recovered column' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Add column' })).not.toBeInTheDocument()
+    } else {
+      expect(await screen.findByRole('heading', { name: 'Recovered column' })).toBeInTheDocument()
+      expect(screen.getByRole('heading', { name: 'Board', level: 1 })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Add column' })).toBeInTheDocument()
+      expect(screen.queryByText('Loading board')).not.toBeInTheDocument()
+    }
+    expect(summaryRequests).toBe(3)
+  })
+
   it.each(['local', 'workspace', 'local-error', 'workspace-error'])('ignores an older %s refresh after the other path loads newer columns', async olderRefresh => {
     let columnRequests = 0
     let finishOlder: (response: Response) => void = () => {}

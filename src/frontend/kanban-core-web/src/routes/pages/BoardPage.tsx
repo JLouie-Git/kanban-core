@@ -2249,6 +2249,8 @@ export function BoardPage() {
   const columnBoardRef = useRef<HTMLElement | null>(null)
   // Workspace and post-mutation refreshes share the same displayed column state.
   const columnRefreshVersion = useRef(0)
+  const workspaceNeedsReload = useRef(true)
+  const activeWorkspaceRouteKey = useRef<string | null>(null)
   const latestColumnRefresh = useRef<{
     routeKey: string
     columns: Promise<BoardColumnWithTasks[]>
@@ -2266,10 +2268,13 @@ export function BoardPage() {
   const workspaceRouteKey = `${projectId ?? ''}:${boardId ?? ''}`
 
   useEffect(() => {
+    activeWorkspaceRouteKey.current = workspaceRouteKey
     window.scrollTo({ top: 0, left: 0, behavior: 'auto' })
     return () => {
+      activeWorkspaceRouteKey.current = null
       columnRefreshVersion.current += 1
       latestColumnRefresh.current = null
+      workspaceNeedsReload.current = true
     }
   }, [workspaceRouteKey])
 
@@ -2316,6 +2321,13 @@ export function BoardPage() {
     setDeletingStatus(null)
     setIsStatusManagementOpen(false)
   }, [])
+  const handleWorkspaceUnavailable = useCallback(() => {
+    workspaceNeedsReload.current = true
+    closeBoardEditors()
+  }, [closeBoardEditors])
+  const handleWorkspaceLoaded = useCallback(() => {
+    workspaceNeedsReload.current = false
+  }, [])
   const {
     data: workspace,
     error,
@@ -2329,11 +2341,12 @@ export function BoardPage() {
     enabled: Boolean(projectId && boardId),
     getErrorMessage: toReadableBoardWorkspaceError,
     load: loadBoardWorkspace,
-    onError: closeBoardEditors,
+    onError: handleWorkspaceUnavailable,
+    onSuccess: handleWorkspaceLoaded,
   })
   const board = workspace?.board
   useBoardRealtime(boardId, event => {
-    if (event.reason === 'subscription-unavailable') closeBoardEditors()
+    if (event.reason === 'subscription-unavailable') handleWorkspaceUnavailable()
     void reload({ preserveData: event.reason !== 'subscription-unavailable' })
   })
   const statuses = workspace?.statuses ?? []
@@ -2383,7 +2396,9 @@ export function BoardPage() {
   }, [clearAddedColumnTimeout])
 
   const reloadWorkspaceSummary = useCallback(async () => {
+    if (activeWorkspaceRouteKey.current !== workspaceRouteKey) return false
     if (!projectId || !boardId) {
+      workspaceNeedsReload.current = true
       setWorkspace(null)
       setWorkspaceColumns({
         routeKey: workspaceRouteKey,
@@ -2395,14 +2410,18 @@ export function BoardPage() {
 
     try {
       const nextBoard = await getBoardWorkspaceSummary(projectId, boardId)
+      if (activeWorkspaceRouteKey.current !== workspaceRouteKey) return false
       setWorkspace(currentWorkspace => ({
         board: nextBoard,
         columns: currentWorkspace?.columns ?? [],
         statuses: currentWorkspace?.statuses ?? [],
       }))
       setWorkspaceError('')
+      workspaceNeedsReload.current = false
       return true
     } catch (refreshError) {
+      if (activeWorkspaceRouteKey.current !== workspaceRouteKey) return false
+      workspaceNeedsReload.current = true
       setWorkspace(null)
       setWorkspaceColumns({
         routeKey: workspaceRouteKey,
@@ -2414,8 +2433,14 @@ export function BoardPage() {
   }, [boardId, projectId, setWorkspace, setWorkspaceError, workspaceRouteKey])
 
   const reloadColumns = useCallback(async (preserveScrollLeft?: number) => {
-    if (!boardId) {
+    if (!boardId || activeWorkspaceRouteKey.current !== workspaceRouteKey) {
       return false
+    }
+
+    // A column-only response cannot restore missing board metadata.
+    if (workspaceNeedsReload.current) {
+      await reload({ preserveData: true })
+      return waitForLatestColumns()
     }
 
     const refreshVersion = ++columnRefreshVersion.current
@@ -2446,7 +2471,7 @@ export function BoardPage() {
     }
 
     return nextColumns
-  }, [boardId, invalidatePendingRequest, waitForLatestColumns, workspaceRouteKey])
+  }, [boardId, invalidatePendingRequest, reload, waitForLatestColumns, workspaceRouteKey])
 
   const reloadStatuses = useCallback(async () => {
     if (!boardId) {
