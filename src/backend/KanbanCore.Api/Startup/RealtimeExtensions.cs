@@ -10,7 +10,10 @@ public static class RealtimeExtensions
     {
         services.AddSignalR(options => options.AddFilter<KanbanHubFilter>());
         services.AddSingleton<BoardSubscriptions>();
-        services.AddScoped<IBoardChangeNotifier, SignalRBoardChangeNotifier>();
+        services.AddSingleton<BoardColumnNotificationQueue>();
+        services.AddScoped<SignalRBoardChangeNotifier>();
+        services.AddScoped<IBoardChangeNotifier, QueuedBoardChangeNotifier>();
+        services.AddHostedService<BoardColumnNotificationHostedService>();
         return services;
     }
 }

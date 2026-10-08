@@ -30,6 +30,63 @@ namespace KanbanCore.IntegrationTests.Api;
 public sealed class RealtimeEndpointsTests(PostgresContainerFixture postgres) : ApiEndpointTestBase(postgres)
 {
     [Fact]
+    public async Task ColumnRestResponse_CompletesBeforeBackgroundDelivery_WhichUsesItsOwnScope()
+    {
+        var gate = new ColumnDeliveryGate();
+        await using var baseFactory = new KanbanApiFactory(ConnectionString);
+        await using var factory = baseFactory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services => {
+            var accessRegistration = services.Last(service => service.ServiceType == typeof(IBoardReadAccessService));
+            services.AddScoped<IBoardReadAccessService>(provider => new GatedBoardAccess(
+                (IBoardReadAccessService)ActivatorUtilities.CreateInstance(provider, accessRegistration.ImplementationType!), gate));
+        }));
+        using var client = factory.CreateClient(new() { AllowAutoRedirect = false, BaseAddress = new Uri("https://localhost") });
+        var owner = await RegisterAsync(client);
+        Authenticate(client, owner.Token);
+        var project = await PostJsonAsync<CreateProjectResponse>(client, "/api/projects", new CreateProjectRequest("Realtime", "Queue"));
+        var board = await PostJsonAsync<CreateBoardResponse>(client, $"/api/projects/{project.Id}/boards",
+            new CreateBoardRequest("Board", "Test", DateTime.UtcNow.Date, DateTime.UtcNow.Date.AddDays(2)));
+        using var socket = await HubSocket.Connect(factory.Server, owner.Token, true);
+        await socket.Invoke("JoinBoard", board.Id);
+        gate.Enabled = true;
+        var endpoint = $"/api/boards/{board.Id}/columns";
+        try {
+            using var response = await client.PostAsJsonAsync(endpoint, new CreateColumnRequest("Queued column"))
+                .WaitAsync(TimeSpan.FromSeconds(5));
+            response.IsSuccessStatusCode.Should().BeTrue();
+            var column = await response.Content.ReadFromJsonAsync<CreateColumnResponse>();
+            column.Should().NotBeNull();
+            await gate.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            gate.Continue.Task.IsCompleted.Should().BeFalse();
+            gate.Continue.TrySetResult();
+            await socket.WaitForColumnNotifications(1);
+            socket.ColumnNotifications[0].GetProperty("reason").GetString().Should().Be("created");
+            (await client.GetFromJsonAsync<List<GetColumnListItemResponse>>(endpoint))!
+                .Should().Contain(c => c.Id == column!.Id && c.Name == "Queued column");
+        } finally {
+            gate.Continue.TrySetResult();
+        }
+    }
+
+    private sealed class ColumnDeliveryGate
+    {
+        public volatile bool Enabled;
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Continue { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
+    private sealed class GatedBoardAccess(IBoardReadAccessService inner, ColumnDeliveryGate gate) : IBoardReadAccessService
+    {
+        public async Task EnsureCanReadBoardAsync(Guid boardId, string userId, string message, CancellationToken ct)
+        {
+            if (gate.Enabled) {
+                gate.Started.TrySetResult();
+                await gate.Continue.Task.WaitAsync(ct);
+            }
+            await inner.EnsureCanReadBoardAsync(boardId, userId, message, ct);
+        }
+    }
+
+    [Fact]
     public async Task ColumnMutations_NotifySameUserSessionsAfterCommit_AndIsolateOtherBoards()
     {
         await using var factory = new KanbanApiFactory(ConnectionString);
@@ -56,6 +113,7 @@ public sealed class RealtimeEndpointsTests(PostgresContainerFixture postgres) : 
             count++;
             foreach (var socket in new[] { origin, secondSession })
             {
+                await socket.WaitForColumnNotifications(count);
                 await socket.Barrier();
                 socket.ColumnNotifications.Should().HaveCount(count);
                 var payload = socket.ColumnNotifications[^1];
@@ -439,6 +497,17 @@ public sealed class RealtimeEndpointsTests(PostgresContainerFixture postgres) : 
         }
 
         public async Task Barrier() => await Invoke("LeaveBoard", Guid.Empty);
+
+        public async Task WaitForColumnNotifications(int count)
+        {
+            while (ColumnNotifications.Count < count)
+            {
+                var message = await Read();
+                message.GetProperty("type").GetInt32().Should().Be(1);
+                message.GetProperty("target").GetString().Should().Be(KanbanHub.ColumnsChangedEvent);
+                ColumnNotifications.Add(message.GetProperty("arguments")[0].Clone());
+            }
+        }
 
         private async Task Send(object message)
         {
