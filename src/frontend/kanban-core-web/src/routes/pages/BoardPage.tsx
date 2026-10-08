@@ -2397,6 +2397,7 @@ export function BoardPage() {
 
   const reloadWorkspaceSummary = useCallback(async () => {
     if (activeWorkspaceRouteKey.current !== workspaceRouteKey) return false
+    const refreshVersion = columnRefreshVersion.current
     if (!projectId || !boardId) {
       workspaceNeedsReload.current = true
       setWorkspace(null)
@@ -2410,7 +2411,10 @@ export function BoardPage() {
 
     try {
       const nextBoard = await getBoardWorkspaceSummary(projectId, boardId)
-      if (activeWorkspaceRouteKey.current !== workspaceRouteKey) return false
+      if (
+        activeWorkspaceRouteKey.current !== workspaceRouteKey
+        || refreshVersion !== columnRefreshVersion.current
+      ) return false
       setWorkspace(currentWorkspace => ({
         board: nextBoard,
         columns: currentWorkspace?.columns ?? [],
@@ -2420,7 +2424,10 @@ export function BoardPage() {
       workspaceNeedsReload.current = false
       return true
     } catch (refreshError) {
-      if (activeWorkspaceRouteKey.current !== workspaceRouteKey) return false
+      if (
+        activeWorkspaceRouteKey.current !== workspaceRouteKey
+        || refreshVersion !== columnRefreshVersion.current
+      ) return false
       workspaceNeedsReload.current = true
       setWorkspace(null)
       setWorkspaceColumns({

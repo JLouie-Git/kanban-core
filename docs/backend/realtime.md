@@ -67,6 +67,7 @@ The server emits `BoardResourceChanged` with these JSON fields:
 - Column notifications have no event ID; repeated hints safely trigger REST reloads. Local column refreshes invalidate pending workspace results and errors while preserving displayed data and editor drafts. Superseded local refreshes wait for the latest column result, so task-movement recovery validates current versions. Genuine current refresh failures retain the existing error handling.
 - After subscription failure or workspace-load failure, local column refreshes reload the complete workspace through REST. Board metadata and access must be restored before columns can be displayed again.
 - Local column refreshes and mutation-recovery summary reads are scoped to the currently viewed board; completing an old board mutation after navigation cannot replace the destination board's workspace.
+- Mutation-recovery summary results and errors are discarded when a newer workspace or column refresh starts, preserving the newer board state and access outcome.
 
 ## Frontend lifecycle
 
