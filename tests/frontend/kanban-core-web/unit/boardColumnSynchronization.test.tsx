@@ -363,7 +363,7 @@ describe('board column synchronization through REST', () => {
     }
   })
 
-  it.each(['success', 'older-error', 'latest-error', 'superseded-again'])('uses the latest refresh to recover task movement when superseded: %s', async outcome => {
+  it.each(['success', 'older-error', 'latest-error', 'superseded-again', 'older-pending', 'intermediate-pending', 'latest-error-pending'])('uses the latest refresh to recover task movement when superseded: %s', async outcome => {
     let columnRequests = 0
     let taskRequests = 0
     let finishOlder: (response: Response) => void = () => {}
@@ -410,31 +410,42 @@ describe('board column synchronization through REST', () => {
     await waitFor(() => expect(columnRequests).toBe(3))
     await act(async () => {
       if (outcome === 'older-error') failOlder(new Error('Superseded request failed.'))
-      else finishOlder(json(column('Stale column')))
+      else if (outcome !== 'older-pending' && outcome !== 'latest-error-pending') finishOlder(json(column('Stale column')))
     })
     expect(screen.queryByText(/Task movement data is unavailable/)).not.toBeInTheDocument()
 
-    if (outcome === 'superseded-again') {
+    if (outcome === 'superseded-again' || outcome === 'intermediate-pending') {
       act(() => realtime.listener({ reason: 'columns-change', notification: {
         projectId: 'project-a', boardId: 'board-a', reason: 'updated',
       } }))
       await waitFor(() => expect(columnRequests).toBe(4))
-      await act(async () => { failLatest(new Error('Intermediate refresh failed.')) })
+      if (outcome === 'superseded-again') await act(async () => { failLatest(new Error('Intermediate refresh failed.')) })
       expect(screen.queryByText(/Task movement data is unavailable/)).not.toBeInTheDocument()
     }
     await act(async () => {
-      if (outcome === 'latest-error') failLatest(new Error('Current request failed.'))
-      else if (outcome === 'superseded-again') finishFinal(json(column('Newest column')))
+      if (outcome.startsWith('latest-error')) failLatest(new Error('Current request failed.'))
+      else if (outcome === 'superseded-again' || outcome === 'intermediate-pending') finishFinal(json(column('Newest column')))
       else finishLatest(json(column('Newest column')))
     })
-    if (outcome === 'latest-error') {
+    if (outcome.startsWith('latest-error')) {
       expect(await screen.findByText('Board unavailable')).toBeInTheDocument()
       expect(screen.queryByText('Task movement data refreshed. Try moving the task again.')).not.toBeInTheDocument()
+      if (outcome === 'latest-error-pending') {
+        await act(async () => failOlder(new Error('Obsolete request failed.')))
+        expect(screen.getByText('Board unavailable')).toBeInTheDocument()
+      }
     } else {
       expect(await screen.findByRole('heading', { name: 'Newest column' })).toBeInTheDocument()
       expect(screen.getByRole('article', { name: 'Review refresh ordering' })).toHaveAttribute('draggable', 'true')
-      expect(screen.getByText('Task movement data refreshed. Try moving the task again.')).toBeInTheDocument()
+      expect(await screen.findByText('Task movement data refreshed. Try moving the task again.')).toBeInTheDocument()
       expect(screen.queryByRole('button', { name: 'Refresh columns' })).not.toBeInTheDocument()
+      if (outcome === 'older-pending' || outcome === 'intermediate-pending') {
+        await act(async () => {
+          if (outcome === 'older-pending') finishOlder(json(column('Stale column')))
+          else finishLatest(json(column('Stale column')))
+        })
+        expect(screen.getByRole('heading', { name: 'Newest column' })).toBeInTheDocument()
+      }
     }
   })
 
