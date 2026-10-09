@@ -32,7 +32,7 @@ SignalR provides best-effort change notifications. REST APIs and PostgreSQL rema
 
 - **Application:** `Common/Abstractions/IBoardChangeNotifier.cs` defines the publishing port; `Features/Boards/BoardResourceChanged.cs` defines the shared board notification record. Board permission rules remain in the existing `BoardReadAccessService`.
 - **API:** `Realtime/` owns the SignalR hub, transport filter, connection subscription state, and notification adapter. These classes delegate permission checks to Application and credential validation to the existing authentication integration.
-- **Composition:** `Api/Startup/RealtimeExtensions.cs` registers SignalR and its adapter; `Program.cs` maps the endpoint.
+- **Composition:** `Api/Startup/RealtimeExtensions.cs` registers SignalR, its adapters, and the column notification queue and worker; `Program.cs` maps the endpoint.
 - **Domain and Infrastructure:** retain their existing responsibilities and dependencies. Neither depends on API or SignalR contracts.
 
 The server emits `BoardResourceChanged` with these JSON fields:
@@ -47,17 +47,40 @@ The server emits `BoardResourceChanged` with these JSON fields:
 | `occurredAt` | UTC timestamp |
 
 - Payloads contain no entity collections, tokens, or user profile information.
-- Application workflows can inject `IBoardChangeNotifier` and call `NotifyAsync` after a successful commit. The API supplies the SignalR implementation.
+- Application workflows can inject `IBoardChangeNotifier` and call `NotifyAsync` after a successful commit. For column changes, the API enqueues the hint without awaiting client delivery; a hosted worker delivers it using a fresh dependency-injection scope.
 - Delivery includes the originating connection. Clients invalidate/refetch REST queries and must not append entities from notification payloads.
-- Resource mutations do not currently publish notifications; this infrastructure supplies the reusable publishing contract.
+- Column mutations publish `BoardColumnsChanged` after successful persistence, including create, rename, deactivate, restore, permanent delete, and reorder. Other resource mutations do not currently publish notifications.
 - Publication failures are logged and do not turn a committed mutation into a failed REST response. Caller cancellation still propagates.
+
+### Column notifications
+
+| Field | Purpose |
+| --- | --- |
+| `projectId` | Project containing the affected board |
+| `boardId` | Board whose columns should be reloaded |
+| `reason` | `created`, `updated`, `deleted`, `restored`, or `reordered`; deactivation and permanent deletion both use `deleted` |
+
+- Delivery reuses the existing board subscription registry and authorization checks, including all authorized sessions of the originating user.
+- Validation, access, and persistence failures do not publish column notifications. Reorder and permanent deletion publish only after their repository transactions complete.
+- Post-commit enqueueing uses a token independent of request cancellation. The bounded in-memory queue tracks up to 256 boards, including active publications. Each board retains only its latest pending hint; repeated mutations on that board do not consume additional queue slots. When capacity is full, hints for additional boards are dropped and logged without delaying or failing the successful REST response.
+- Up to four boards publish concurrently, each using its own dependency-injection scope. Publications for the same board run one at a time; any pending hint is scheduled after the active publication finishes. Coalescing can omit intermediate reasons because every hint reloads authoritative REST state.
+- Subscribers are revalidated at delivery time. Each publication has one 10-second cancellation deadline covering all recipient batches, linked to application shutdown; existing recipient deadlines also apply. Transport failures are logged without changing the committed REST result.
+- Clients reload the existing REST workspace, including columns and their tasks, for every column notification regardless of `reason`. Notifications for other boards are ignored. No column entities or collections are transmitted.
+- Column notifications have no event ID; repeated hints safely trigger REST reloads. Local column refreshes invalidate pending workspace results and errors while preserving displayed data and editor drafts. Superseded local refreshes wait for the latest column result, so task-movement recovery validates current versions. Genuine current refresh failures retain the existing error handling.
+- After subscription failure or workspace-load failure, local column refreshes reload the complete workspace through REST. Board metadata and access must be restored before columns can be displayed again.
+- Mutation-error recovery also reloads the complete workspace when it has been cleared; a board summary alone cannot restore columns and task statuses.
+- Local column refreshes and mutation-recovery summary reads are scoped to the currently viewed board; completing an old board mutation after navigation cannot replace the destination board's workspace.
+- Mutation-recovery summary results and errors are discarded when a newer workspace or column refresh starts, preserving the newer board state and access outcome.
+- Accepted mutation-recovery summaries invalidate older workspace and column reads, so delayed responses cannot restore outdated board access or overwrite recovery errors.
+- Waiting local refreshes switch to the newest request as soon as they are superseded; a stalled older request cannot delay task-movement recovery once current REST data is available.
+- Workspace and local status refreshes coordinate status versions. A delayed column-triggered workspace reload preserves newer locally refreshed statuses; superseded local status responses and errors cannot overwrite the newer workspace outcome.
 
 ## Frontend lifecycle
 
 - `BoardRealtimeService` provides `connect`, `disconnect`, `joinBoard`, `leaveBoard`, and `subscribe`.
 - `useBoardRealtime(boardId, onInvalidate)` manages the active board subscription for a workspace component. It disconnects on unmount, logout, board changes, or session-generation changes.
 - The board workspace reloads REST state on notifications, reconnection, or subscription failure. Ordinary refreshes preserve displayed data and editor drafts while loading. Subscription failure immediately clears displayed data and closes editors/details; failed REST reloads also clear data and close editors/details.
-- Operations are serialized; repeated connection calls share one active transport. One transport event handler dispatches to reference-counted subscribers.
+- Operations are serialized; repeated connection calls share one active transport. One handler per transport event dispatches to reference-counted subscribers; all handlers are removed on disconnect.
 - Disconnect requests transport stop immediately, including during startup; queued cleanup completes before a later connection starts. Intentionally cancelled startup does not log a connection failure.
 - Board GUIDs are compared case-insensitively across join, leave, and notification handling.
 - Automatic reconnect attempts use delays of 0, 2, 10, and 30 seconds. Initial start failures require another `connect` call or hook remount.
@@ -69,7 +92,7 @@ The server emits `BoardResourceChanged` with these JSON fields:
 
 - The hub URL follows `VITE_API_BASE_URL`, including the existing `/api` prefix. The Vite `/api` proxy forwards WebSocket upgrades.
 - Reverse proxies must forward WebSocket upgrades and allow long-lived requests. Multiple API instances require a shared SignalR backplane and a shared/reworked subscription registry; the current registry is process-local.
-- Notifications are not persisted or replayed. Use REST after reconnect; delivery is not guaranteed during outages.
+- Notifications and the column queue are not persisted or replayed. Queue overflow, shutdown, restart, and outages can lose refresh hints. Use REST after reconnect; delivery is not guaranteed during outages.
 - Application logs include connection IDs, board IDs, lifecycle events, rejected joins, revoked subscriptions, and failure types. Exception messages, tokens, and notification contents are omitted.
 - Keep framework request logging below Information for hub requests, and redact `access_token` from reverse-proxy/access logs. Browser WebSocket/SSE URLs may carry the JWT.
 - Frontend SignalR library logging is disabled because transport errors can include URLs; safe lifecycle diagnostics remain enabled.

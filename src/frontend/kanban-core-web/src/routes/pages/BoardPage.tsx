@@ -2247,6 +2247,18 @@ export function BoardPage() {
     columns: BoardColumnWithTasks[]
   }>({ routeKey: '', columns: [] })
   const columnBoardRef = useRef<HTMLElement | null>(null)
+  // Workspace and post-mutation refreshes share the same displayed column state.
+  const columnRefreshVersion = useRef(0)
+  const statusRefreshVersion = useRef(0)
+  const latestWorkspaceStatuses = useRef<{ routeKey: string; statuses: BoardStatus[] } | null>(null)
+  const workspaceNeedsReload = useRef(true)
+  const activeWorkspaceRouteKey = useRef<string | null>(null)
+  const latestColumnRefresh = useRef<{
+    routeKey: string
+    columns: Promise<BoardColumnWithTasks[]>
+    superseded: Promise<void>
+    supersede: () => void
+  } | null>(null)
   const addedColumnTimeoutRef = useRef<number | null>(null)
   const draggingColumnIdRef = useRef<string | null>(null)
   const draggingTaskRef = useRef<BoardTask | null>(null)
@@ -2259,23 +2271,80 @@ export function BoardPage() {
   const edgeScrollSpeedRef = useRef(0)
   const workspaceRouteKey = `${projectId ?? ''}:${boardId ?? ''}`
 
+  const replaceColumnRefresh = useCallback((refresh: {
+    routeKey: string
+    columns: Promise<BoardColumnWithTasks[]>
+  } | null) => {
+    const previousRefresh = latestColumnRefresh.current
+    if (refresh) {
+      let supersede: () => void = () => {}
+      const superseded = new Promise<void>(resolve => { supersede = resolve })
+      latestColumnRefresh.current = { ...refresh, superseded, supersede }
+    } else {
+      latestColumnRefresh.current = null
+    }
+    previousRefresh?.supersede()
+  }, [])
+
   useEffect(() => {
+    activeWorkspaceRouteKey.current = workspaceRouteKey
     window.scrollTo({ top: 0, left: 0, behavior: 'auto' })
+    return () => {
+      activeWorkspaceRouteKey.current = null
+      columnRefreshVersion.current += 1
+      statusRefreshVersion.current += 1
+      latestWorkspaceStatuses.current = null
+      replaceColumnRefresh(null)
+      workspaceNeedsReload.current = true
+    }
+  }, [replaceColumnRefresh, workspaceRouteKey])
+
+  const waitForLatestColumns = useCallback(async (): Promise<BoardColumnWithTasks[] | false> => {
+    while (latestColumnRefresh.current?.routeKey === workspaceRouteKey) {
+      const latestRefresh = latestColumnRefresh.current
+      try {
+        const nextColumns = await Promise.race([
+          latestRefresh.columns,
+          latestRefresh.superseded.then(() => false as const),
+        ])
+        if (latestRefresh === latestColumnRefresh.current) return nextColumns
+      } catch (error) {
+        if (latestRefresh === latestColumnRefresh.current) throw error
+      }
+    }
+    return false
   }, [workspaceRouteKey])
 
-  const handleWorkspaceLoaded = useCallback((nextWorkspace: BoardWorkspace) => {
-    setWorkspaceColumns({
-      routeKey: workspaceRouteKey,
-      columns: nextWorkspace.columns,
-    })
-  }, [workspaceRouteKey])
   const loadBoardWorkspace = useCallback(async () => {
     if (!projectId || !boardId) {
       throw new Error('Board route parameters are missing.')
     }
 
-    return getBoardWorkspace(projectId, boardId)
-  }, [boardId, projectId])
+    const refreshVersion = ++columnRefreshVersion.current
+    const statusesVersion = ++statusRefreshVersion.current
+    const workspaceRequest = getBoardWorkspace(projectId, boardId)
+    const columnsRequest = workspaceRequest.then(nextWorkspace => nextWorkspace.columns)
+    replaceColumnRefresh({ routeKey: workspaceRouteKey, columns: columnsRequest })
+    // The query handles workspace failures; this derived promise may have no waiting local caller.
+    void columnsRequest.catch(() => undefined)
+    const nextWorkspace = await workspaceRequest
+    if (refreshVersion === columnRefreshVersion.current) {
+      setWorkspaceColumns({
+        routeKey: workspaceRouteKey,
+        columns: nextWorkspace.columns,
+      })
+    }
+    if (statusesVersion === statusRefreshVersion.current) {
+      latestWorkspaceStatuses.current = { routeKey: workspaceRouteKey, statuses: nextWorkspace.statuses }
+    }
+    // A newer local status refresh may finish while columns/tasks are still loading.
+    return {
+      ...nextWorkspace,
+      statuses: latestWorkspaceStatuses.current?.routeKey === workspaceRouteKey
+        ? latestWorkspaceStatuses.current.statuses
+        : nextWorkspace.statuses,
+    }
+  }, [boardId, projectId, replaceColumnRefresh, workspaceRouteKey])
   const closeBoardEditors = useCallback(() => {
     setSelectedTaskId(null)
     setColumnFormMode(null)
@@ -2286,11 +2355,19 @@ export function BoardPage() {
     setDeletingStatus(null)
     setIsStatusManagementOpen(false)
   }, [])
+  const handleWorkspaceUnavailable = useCallback(() => {
+    workspaceNeedsReload.current = true
+    closeBoardEditors()
+  }, [closeBoardEditors])
+  const handleWorkspaceLoaded = useCallback(() => {
+    workspaceNeedsReload.current = false
+  }, [])
   const {
     data: workspace,
     error,
     isLoading,
     reload,
+    invalidatePendingRequest,
     setData: setWorkspace,
     setError: setWorkspaceError,
   } = useRequestQuery<BoardWorkspace>({
@@ -2298,12 +2375,12 @@ export function BoardPage() {
     enabled: Boolean(projectId && boardId),
     getErrorMessage: toReadableBoardWorkspaceError,
     load: loadBoardWorkspace,
-    onError: closeBoardEditors,
+    onError: handleWorkspaceUnavailable,
     onSuccess: handleWorkspaceLoaded,
   })
   const board = workspace?.board
   useBoardRealtime(boardId, event => {
-    if (event.reason === 'subscription-unavailable') closeBoardEditors()
+    if (event.reason === 'subscription-unavailable') handleWorkspaceUnavailable()
     void reload({ preserveData: event.reason !== 'subscription-unavailable' })
   })
   const statuses = workspace?.statuses ?? []
@@ -2353,7 +2430,12 @@ export function BoardPage() {
   }, [clearAddedColumnTimeout])
 
   const reloadWorkspaceSummary = useCallback(async () => {
+    if (activeWorkspaceRouteKey.current !== workspaceRouteKey) return false
+    // A summary cannot restore columns and statuses after the workspace was cleared.
+    if (workspaceNeedsReload.current) return reload({ preserveData: true })
+    const refreshVersion = columnRefreshVersion.current
     if (!projectId || !boardId) {
+      workspaceNeedsReload.current = true
       setWorkspace(null)
       setWorkspaceColumns({
         routeKey: workspaceRouteKey,
@@ -2365,14 +2447,31 @@ export function BoardPage() {
 
     try {
       const nextBoard = await getBoardWorkspaceSummary(projectId, boardId)
+      if (
+        activeWorkspaceRouteKey.current !== workspaceRouteKey
+        || refreshVersion !== columnRefreshVersion.current
+      ) return false
+      // Accepted recovery metadata supersedes any older workspace or column read.
+      invalidatePendingRequest()
+      columnRefreshVersion.current += 1
+      replaceColumnRefresh(null)
       setWorkspace(currentWorkspace => ({
         board: nextBoard,
         columns: currentWorkspace?.columns ?? [],
         statuses: currentWorkspace?.statuses ?? [],
       }))
       setWorkspaceError('')
+      workspaceNeedsReload.current = false
       return true
     } catch (refreshError) {
+      if (
+        activeWorkspaceRouteKey.current !== workspaceRouteKey
+        || refreshVersion !== columnRefreshVersion.current
+      ) return false
+      invalidatePendingRequest()
+      columnRefreshVersion.current += 1
+      replaceColumnRefresh(null)
+      workspaceNeedsReload.current = true
       setWorkspace(null)
       setWorkspaceColumns({
         routeKey: workspaceRouteKey,
@@ -2381,14 +2480,26 @@ export function BoardPage() {
       setWorkspaceError(toReadableBoardWorkspaceError(refreshError))
       return false
     }
-  }, [boardId, projectId, setWorkspace, setWorkspaceError, workspaceRouteKey])
+  }, [boardId, invalidatePendingRequest, projectId, reload, replaceColumnRefresh, setWorkspace, setWorkspaceError, workspaceRouteKey])
 
   const reloadColumns = useCallback(async (preserveScrollLeft?: number) => {
-    if (!boardId) {
+    if (!boardId || activeWorkspaceRouteKey.current !== workspaceRouteKey) {
       return false
     }
 
-    const nextColumns = await getBoardColumnsWithTasks(boardId)
+    // A column-only response cannot restore missing board metadata.
+    if (workspaceNeedsReload.current) {
+      void reload({ preserveData: true })
+      return waitForLatestColumns()
+    }
+
+    const refreshVersion = ++columnRefreshVersion.current
+    // Local refreshes supersede pending workspace results, errors, and loading state.
+    invalidatePendingRequest()
+    const columnsRequest = getBoardColumnsWithTasks(boardId)
+    replaceColumnRefresh({ routeKey: workspaceRouteKey, columns: columnsRequest })
+    const nextColumns = await waitForLatestColumns()
+    if (nextColumns === false || refreshVersion !== columnRefreshVersion.current) return nextColumns
     setWorkspaceColumns({
       routeKey: workspaceRouteKey,
       columns: nextColumns,
@@ -2404,14 +2515,23 @@ export function BoardPage() {
     }
 
     return nextColumns
-  }, [boardId, workspaceRouteKey])
+  }, [boardId, invalidatePendingRequest, reload, replaceColumnRefresh, waitForLatestColumns, workspaceRouteKey])
 
   const reloadStatuses = useCallback(async () => {
-    if (!boardId) {
+    if (!boardId || activeWorkspaceRouteKey.current !== workspaceRouteKey) {
       return false
     }
 
-    const nextStatuses = await getBoardStatuses(boardId)
+    const refreshVersion = ++statusRefreshVersion.current
+    let nextStatuses: BoardStatus[]
+    try {
+      nextStatuses = await getBoardStatuses(boardId)
+    } catch (refreshError) {
+      if (refreshVersion !== statusRefreshVersion.current) return false
+      throw refreshError
+    }
+    if (refreshVersion !== statusRefreshVersion.current) return false
+    latestWorkspaceStatuses.current = { routeKey: workspaceRouteKey, statuses: nextStatuses }
     setWorkspace(currentWorkspace => currentWorkspace
       ? {
           ...currentWorkspace,
@@ -2419,7 +2539,7 @@ export function BoardPage() {
         }
       : currentWorkspace)
     return true
-  }, [boardId, setWorkspace])
+  }, [boardId, setWorkspace, workspaceRouteKey])
 
   const recoverFromColumnMutationError = useCallback(async (error: unknown, preserveScrollLeft?: number) => {
     const recovery = getColumnMutationRecovery(error)

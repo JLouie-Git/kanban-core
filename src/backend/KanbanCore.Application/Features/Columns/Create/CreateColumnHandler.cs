@@ -11,15 +11,18 @@ namespace KanbanCore.Application.Features.Columns.Create
         private readonly IBoardRepository _boardRepository;
         private readonly IColumnRepository _columnRepository;
         private readonly ICurrentUser _currentUser;
+        private readonly IBoardChangeNotifier _notifier;
 
         public CreateColumnHandler(
             IBoardRepository boardRepository,
             IColumnRepository columnRepository,
-            ICurrentUser currentUser)
+            ICurrentUser currentUser,
+            IBoardChangeNotifier notifier)
         {
             _boardRepository = boardRepository;
             _columnRepository = columnRepository;
             _currentUser = currentUser;
+            _notifier = notifier;
         }
 
         public async Task<CreateColumnResponse> HandleAsync(
@@ -73,6 +76,13 @@ namespace KanbanCore.Application.Features.Columns.Create
 
             await _columnRepository.AddAsync(column, ct);
             await _columnRepository.SaveChangesAsync(ct);
+
+            var notification = new BoardColumnsChanged(
+                ProjectId: board.ProjectId,
+                BoardId: boardId,
+                Reason: BoardColumnChangeReasons.Created);
+
+            await _notifier.NotifyAsync(notification, CancellationToken.None);
 
             return new CreateColumnResponse(
                 column.Id,

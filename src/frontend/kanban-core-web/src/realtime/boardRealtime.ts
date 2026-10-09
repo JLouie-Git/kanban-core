@@ -4,6 +4,7 @@ import { loadAuthSession } from '../auth/authStorage'
 import { env } from '../lib/env'
 
 export const BOARD_CHANGED_EVENT = 'BoardResourceChanged'
+export const BOARD_COLUMNS_CHANGED_EVENT = 'BoardColumnsChanged'
 export const BOARD_SUBSCRIPTION_REVOKED_EVENT = 'BoardSubscriptionRevoked'
 
 export type BoardResourceChanged = {
@@ -15,8 +16,15 @@ export type BoardResourceChanged = {
   occurredAt: string
 }
 
+export type BoardColumnsChanged = {
+  projectId: string
+  boardId: string
+  reason: string
+}
+
 export type BoardInvalidation =
   | { reason: 'change'; notification: BoardResourceChanged }
+  | { reason: 'columns-change'; notification: BoardColumnsChanged }
   | { reason: 'reconnected'; boardId: string }
   | { reason: 'subscription-unavailable'; boardId: string }
 
@@ -105,6 +113,11 @@ export class BoardRealtimeService {
     if (this.activeBoard) this.emit({ reason: 'subscription-unavailable', boardId: this.activeBoard })
   }
 
+  private readonly handleColumnsChange = (notification: BoardColumnsChanged) => {
+    if (!this.desiredConnected || !this.activeBoard || notification.boardId.toLowerCase() !== this.activeBoard) return
+    this.emit({ reason: 'columns-change', notification })
+  }
+
   private readonly handleRevoked = (boardId: string) => {
     if (!this.desiredConnected || boardId.toLowerCase() !== this.activeBoard) return
     this.invalidateSubscription()
@@ -131,6 +144,7 @@ export class BoardRealtimeService {
       if (!this.desiredConnected || revision !== this.connectionRevision) return
       if (!this.handlerRegistered) {
         this.connection.on(BOARD_CHANGED_EVENT, this.handleChange)
+        this.connection.on(BOARD_COLUMNS_CHANGED_EVENT, this.handleColumnsChange)
         this.connection.on(BOARD_SUBSCRIPTION_REVOKED_EVENT, this.handleRevoked)
         this.handlerRegistered = true
       }
@@ -168,6 +182,7 @@ export class BoardRealtimeService {
         this.joinedBoard = null
         if (this.handlerRegistered) {
           this.connection.off(BOARD_CHANGED_EVENT, this.handleChange)
+          this.connection.off(BOARD_COLUMNS_CHANGED_EVENT, this.handleColumnsChange)
           this.connection.off(BOARD_SUBSCRIPTION_REVOKED_EVENT, this.handleRevoked)
           this.handlerRegistered = false
         }

@@ -9,6 +9,11 @@ using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.Boards;
 using KanbanCore.Application.Features.Boards.Create;
+using KanbanCore.Application.Features.Columns.Create;
+using KanbanCore.Application.Features.Columns.GetList;
+using KanbanCore.Application.Features.Columns.Update;
+using KanbanCore.Application.Features.Columns.ActiveState;
+using KanbanCore.Application.Features.Columns.Reorder;
 using KanbanCore.Application.Features.Projects.Create;
 using KanbanCore.Application.Features.ProjectMembers.AddMember;
 using KanbanCore.Infrastructure.Identity;
@@ -24,6 +29,137 @@ namespace KanbanCore.IntegrationTests.Api;
 [Collection(IntegrationTestCollection.Name)]
 public sealed class RealtimeEndpointsTests(PostgresContainerFixture postgres) : ApiEndpointTestBase(postgres)
 {
+    [Fact]
+    public async Task ColumnRestResponse_CompletesBeforeBackgroundDelivery_WhichUsesItsOwnScope()
+    {
+        var gate = new ColumnDeliveryGate();
+        await using var baseFactory = new KanbanApiFactory(ConnectionString);
+        await using var factory = baseFactory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services => {
+            var accessRegistration = services.Last(service => service.ServiceType == typeof(IBoardReadAccessService));
+            services.AddScoped<IBoardReadAccessService>(provider => new GatedBoardAccess(
+                (IBoardReadAccessService)ActivatorUtilities.CreateInstance(provider, accessRegistration.ImplementationType!), gate));
+        }));
+        using var client = factory.CreateClient(new() { AllowAutoRedirect = false, BaseAddress = new Uri("https://localhost") });
+        var owner = await RegisterAsync(client);
+        Authenticate(client, owner.Token);
+        var project = await PostJsonAsync<CreateProjectResponse>(client, "/api/projects", new CreateProjectRequest("Realtime", "Queue"));
+        var board = await PostJsonAsync<CreateBoardResponse>(client, $"/api/projects/{project.Id}/boards",
+            new CreateBoardRequest("Board", "Test", DateTime.UtcNow.Date, DateTime.UtcNow.Date.AddDays(2)));
+        using var socket = await HubSocket.Connect(factory.Server, owner.Token, true);
+        await socket.Invoke("JoinBoard", board.Id);
+        gate.Enabled = true;
+        var endpoint = $"/api/boards/{board.Id}/columns";
+        try {
+            using var response = await client.PostAsJsonAsync(endpoint, new CreateColumnRequest("Queued column"))
+                .WaitAsync(TimeSpan.FromSeconds(5));
+            response.IsSuccessStatusCode.Should().BeTrue();
+            var column = await response.Content.ReadFromJsonAsync<CreateColumnResponse>();
+            column.Should().NotBeNull();
+            await gate.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            gate.Continue.Task.IsCompleted.Should().BeFalse();
+            gate.Continue.TrySetResult();
+            await socket.WaitForColumnNotifications(1);
+            socket.ColumnNotifications[0].GetProperty("reason").GetString().Should().Be("created");
+            (await client.GetFromJsonAsync<List<GetColumnListItemResponse>>(endpoint))!
+                .Should().Contain(c => c.Id == column!.Id && c.Name == "Queued column");
+        } finally {
+            gate.Continue.TrySetResult();
+        }
+    }
+
+    private sealed class ColumnDeliveryGate
+    {
+        public volatile bool Enabled;
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Continue { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
+    private sealed class GatedBoardAccess(IBoardReadAccessService inner, ColumnDeliveryGate gate) : IBoardReadAccessService
+    {
+        public async Task EnsureCanReadBoardAsync(Guid boardId, string userId, string message, CancellationToken ct)
+        {
+            if (gate.Enabled) {
+                gate.Started.TrySetResult();
+                await gate.Continue.Task.WaitAsync(ct);
+            }
+            await inner.EnsureCanReadBoardAsync(boardId, userId, message, ct);
+        }
+    }
+
+    [Fact]
+    public async Task ColumnMutations_NotifySameUserSessionsAfterCommit_AndIsolateOtherBoards()
+    {
+        await using var factory = new KanbanApiFactory(ConnectionString);
+        using var client = CreateClient(factory);
+        using var outsiderClient = CreateClient(factory);
+        var owner = await RegisterAsync(client);
+        var outsider = await RegisterAsync(outsiderClient);
+        Authenticate(client, owner.Token);
+        Authenticate(outsiderClient, outsider.Token);
+        var project = await PostJsonAsync<CreateProjectResponse>(client, "/api/projects", new CreateProjectRequest("Realtime", "Columns"));
+        var board = await CreateBoard(client, project.Id, "Board");
+        var otherBoard = await CreateBoard(client, project.Id, "Other board");
+        using var origin = await HubSocket.Connect(factory.Server, owner.Token, true);
+        using var secondSession = await HubSocket.Connect(factory.Server, owner.Token, false);
+        using var unrelated = await HubSocket.Connect(factory.Server, owner.Token, true);
+        await origin.Invoke("JoinBoard", board.Id);
+        await secondSession.Invoke("JoinBoard", board.Id);
+        await unrelated.Invoke("JoinBoard", otherBoard.Id);
+        var endpoint = $"/api/boards/{board.Id}/columns";
+        var count = 0;
+
+        async Task AssertNotification(string reason)
+        {
+            count++;
+            foreach (var socket in new[] { origin, secondSession })
+            {
+                await socket.WaitForColumnNotifications(count);
+                await socket.Barrier();
+                socket.ColumnNotifications.Should().HaveCount(count);
+                var payload = socket.ColumnNotifications[^1];
+                payload.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo("projectId", "boardId", "reason");
+                payload.GetProperty("projectId").GetGuid().Should().Be(project.Id);
+                payload.GetProperty("boardId").GetGuid().Should().Be(board.Id);
+                payload.GetProperty("reason").GetString().Should().Be(reason);
+            }
+            await unrelated.Barrier();
+            unrelated.ColumnNotifications.Should().BeEmpty();
+        }
+        async Task<GetColumnListItemResponse> ReadColumn(Guid id) =>
+            (await client.GetFromJsonAsync<List<GetColumnListItemResponse>>(endpoint))!.Single(c => c.Id == id);
+
+        var first = await PostJsonAsync<CreateColumnResponse>(client, endpoint, new CreateColumnRequest("Backlog"));
+        (await ReadColumn(first.Id)).Name.Should().Be("Backlog");
+        await AssertNotification("created");
+        var second = await PostJsonAsync<CreateColumnResponse>(client, endpoint, new CreateColumnRequest("Ready"));
+        await AssertNotification("created");
+        var columnEndpoint = $"{endpoint}/{first.Id}";
+        (await client.PutAsJsonAsync(columnEndpoint, new UpdateColumnRequest("Todo", (await ReadColumn(first.Id)).Version))).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await ReadColumn(first.Id)).Name.Should().Be("Todo");
+        await AssertNotification("updated");
+        (await client.PatchAsJsonAsync($"{columnEndpoint}/order", new ReorderColumnRequest(2, (await ReadColumn(first.Id)).Version))).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await ReadColumn(first.Id)).Order.Should().Be(2);
+        await AssertNotification("reordered");
+        foreach (var active in new[] { false, true, false })
+        {
+            (await client.PatchAsJsonAsync($"{columnEndpoint}/active-state", new UpdateColumnActiveStateRequest(active, (await ReadColumn(first.Id)).Version))).StatusCode.Should().Be(HttpStatusCode.NoContent);
+            (await ReadColumn(first.Id)).IsActive.Should().Be(active);
+            await AssertNotification(active ? "restored" : "deleted");
+        }
+        (await client.DeleteAsync($"{columnEndpoint}?version={(await ReadColumn(first.Id)).Version}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        await AssertNotification("deleted");
+        (await client.GetFromJsonAsync<List<GetColumnListItemResponse>>(endpoint))!.Should().NotContain(c => c.Id == first.Id);
+
+        (await client.PostAsJsonAsync(endpoint, new CreateColumnRequest(""))).IsSuccessStatusCode.Should().BeFalse();
+        (await outsiderClient.PostAsJsonAsync(endpoint, new CreateColumnRequest("Unauthorized"))).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        // Stale xmin must fail persistence without publishing.
+        (await client.PutAsJsonAsync($"{endpoint}/{second.Id}", new UpdateColumnRequest("Stale", 0))).IsSuccessStatusCode.Should().BeFalse();
+        foreach (var socket in new[] { origin, secondSession, unrelated }) await socket.Barrier();
+        origin.ColumnNotifications.Should().HaveCount(count);
+        secondSession.ColumnNotifications.Should().HaveCount(count);
+        unrelated.ColumnNotifications.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task WebSocketOverKestrel_AuthenticatesBrowserQueryToken_AndAllowsAuthorizedBoardSubscription()
     {
@@ -295,6 +431,7 @@ public sealed class RealtimeEndpointsTests(PostgresContainerFixture postgres) : 
         private string _buffer = "";
         private int _invocation;
         public List<JsonElement> Notifications { get; } = new();
+        public List<JsonElement> ColumnNotifications { get; } = new();
         public List<Guid> RevokedBoards { get; } = new();
 
         public static async Task<HubSocket> Connect(Uri endpoint)
@@ -344,6 +481,8 @@ public sealed class RealtimeEndpointsTests(PostgresContainerFixture postgres) : 
                 {
                     if (message.GetProperty("target").GetString() == KanbanHub.SubscriptionRevokedEvent)
                         RevokedBoards.Add(message.GetProperty("arguments")[0].GetGuid());
+                    else if (message.GetProperty("target").GetString() == KanbanHub.ColumnsChangedEvent)
+                        ColumnNotifications.Add(message.GetProperty("arguments")[0].Clone());
                     else
                     {
                         message.GetProperty("target").GetString().Should().Be(KanbanHub.ChangedEvent);
@@ -358,6 +497,17 @@ public sealed class RealtimeEndpointsTests(PostgresContainerFixture postgres) : 
         }
 
         public async Task Barrier() => await Invoke("LeaveBoard", Guid.Empty);
+
+        public async Task WaitForColumnNotifications(int count)
+        {
+            while (ColumnNotifications.Count < count)
+            {
+                var message = await Read();
+                message.GetProperty("type").GetInt32().Should().Be(1);
+                message.GetProperty("target").GetString().Should().Be(KanbanHub.ColumnsChangedEvent);
+                ColumnNotifications.Add(message.GetProperty("arguments")[0].Clone());
+            }
+        }
 
         private async Task Send(object message)
         {

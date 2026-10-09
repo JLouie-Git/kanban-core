@@ -8,7 +8,7 @@ Kanban Core is an ASP.NET Core Web API for project-based Kanban boards.
 - Uses PostgreSQL with optimistic concurrency.
 
 See [authentication email delivery](authentication-email.md) for provider configuration, link URLs, local development, and test replacements.
-See [board real-time infrastructure](realtime.md) for the authenticated SignalR hub, notification publishing, and delivery limitations.
+See [board real-time infrastructure](realtime.md) for the authenticated SignalR hub, notifications after committed column changes, and delivery limitations.
 
 ---
 
