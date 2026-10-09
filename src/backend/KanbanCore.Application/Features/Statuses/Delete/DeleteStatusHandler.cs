@@ -8,11 +8,13 @@ namespace KanbanCore.Application.Features.Statuses.Delete
     {
         private readonly IStatusRepository _statusRepository;
         private readonly ICurrentUser _currentUser;
+        private readonly IBoardChangeNotifier _notifier;
 
-        public DeleteStatusHandler(IStatusRepository statusRepository, ICurrentUser currentUser)
+        public DeleteStatusHandler(IStatusRepository statusRepository, ICurrentUser currentUser, IBoardChangeNotifier notifier)
         {
             _statusRepository = statusRepository;
             _currentUser = currentUser;
+            _notifier = notifier;
         }
 
         public async Task HandleAsync(Guid boardId, Guid statusId, uint version, CancellationToken ct)
@@ -41,6 +43,13 @@ namespace KanbanCore.Application.Features.Statuses.Delete
                 throw new ConflictException("Status is used by tasks.");
 
             await _statusRepository.DeleteAsync(status, version, ct);
+
+            var notification = new BoardStatusesChanged(
+                ProjectId: status.Board.ProjectId,
+                BoardId: boardId,
+                Reason: BoardStatusChangeReasons.Deleted);
+
+            await _notifier.NotifyAsync(notification, CancellationToken.None);
         }
     }
 }

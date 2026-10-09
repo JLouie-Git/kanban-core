@@ -10,15 +10,17 @@ namespace KanbanCore.Application.Features.Statuses.Create
         private readonly IBoardRepository _boardRepository;
         private readonly IStatusRepository _statusRepository;
         private readonly ICurrentUser _currentUser;
+        private readonly IBoardChangeNotifier _notifier;
 
         public CreateStatusHandler(
             IBoardRepository boardRepository,
             IStatusRepository statusRepository,
-            ICurrentUser currentUser)
+            ICurrentUser currentUser, IBoardChangeNotifier notifier)
         {
             _boardRepository = boardRepository;
             _statusRepository = statusRepository;
             _currentUser = currentUser;
+            _notifier = notifier;
         }
 
         public async Task<CreateStatusResponse> HandleAsync(
@@ -52,6 +54,13 @@ namespace KanbanCore.Application.Features.Statuses.Create
 
             await _statusRepository.AddAsync(status, ct);
             await _statusRepository.SaveChangesAsync(ct);
+
+            var notification = new BoardStatusesChanged(
+                ProjectId: board.ProjectId,
+                BoardId: boardId,
+                Reason: BoardStatusChangeReasons.Created);
+
+            await _notifier.NotifyAsync(notification, CancellationToken.None);
 
             return new CreateStatusResponse(
                 status.Id,

@@ -10,6 +10,10 @@ using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.Boards;
 using KanbanCore.Application.Features.Boards.Create;
 using KanbanCore.Application.Features.Columns.Create;
+using KanbanCore.Application.Features.Statuses.Create;
+using KanbanCore.Application.Features.Statuses.GetList;
+using KanbanCore.Application.Features.Statuses.Update;
+using KanbanCore.Application.Features.Statuses.ActiveState;
 using KanbanCore.Application.Features.Columns.GetList;
 using KanbanCore.Application.Features.Columns.Update;
 using KanbanCore.Application.Features.Columns.ActiveState;
@@ -159,6 +163,78 @@ public sealed class RealtimeEndpointsTests(PostgresContainerFixture postgres) : 
         secondSession.ColumnNotifications.Should().HaveCount(count);
         unrelated.ColumnNotifications.Should().BeEmpty();
     }
+
+    [Fact]
+    public async Task StatusMutations_NotifySameUserSessionsAfterCommit_AndIsolateOtherBoards()
+    {
+        await using var factory = new KanbanApiFactory(ConnectionString);
+        using var client = CreateClient(factory);
+        using var outsiderClient = CreateClient(factory);
+        var owner = await RegisterAsync(client);
+        var outsider = await RegisterAsync(outsiderClient);
+        Authenticate(client, owner.Token);
+        Authenticate(outsiderClient, outsider.Token);
+        var project = await PostJsonAsync<CreateProjectResponse>(client, "/api/projects", new CreateProjectRequest("Realtime", "Statuses"));
+        var board = await CreateBoard(client, project.Id, "Board");
+        var otherBoard = await CreateBoard(client, project.Id, "Other board");
+        using var origin = await HubSocket.Connect(factory.Server, owner.Token, true);
+        using var secondSession = await HubSocket.Connect(factory.Server, owner.Token, false);
+        using var unrelated = await HubSocket.Connect(factory.Server, owner.Token, true);
+        await origin.Invoke("JoinBoard", board.Id);
+        await secondSession.Invoke("JoinBoard", board.Id);
+        await unrelated.Invoke("JoinBoard", otherBoard.Id);
+        var endpoint = $"/api/boards/{board.Id}/statuses";
+        var count = 0;
+
+        async Task AssertNotification(string reason)
+        {
+            count++;
+            foreach (var socket in new[] { origin, secondSession })
+            {
+                await socket.WaitForStatusNotifications(count);
+                await socket.Barrier();
+                socket.StatusNotifications.Should().HaveCount(count);
+                var payload = socket.StatusNotifications[^1];
+                payload.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo("projectId", "boardId", "reason");
+                payload.GetProperty("projectId").GetGuid().Should().Be(project.Id);
+                payload.GetProperty("boardId").GetGuid().Should().Be(board.Id);
+                payload.GetProperty("reason").GetString().Should().Be(reason);
+            }
+            await unrelated.Barrier();
+            unrelated.StatusNotifications.Should().BeEmpty();
+        }
+        async Task<GetStatusListItemResponse> ReadStatus(Guid id) =>
+            (await client.GetFromJsonAsync<List<GetStatusListItemResponse>>(endpoint))!.Single(c => c.Id == id);
+
+        var first = await PostJsonAsync<CreateStatusResponse>(client, endpoint, new CreateStatusRequest("Backlog"));
+        (await ReadStatus(first.Id)).Name.Should().Be("Backlog");
+        await AssertNotification("created");
+        var second = await PostJsonAsync<CreateStatusResponse>(client, endpoint, new CreateStatusRequest("Ready"));
+        await AssertNotification("created");
+        var statusEndpoint = $"{endpoint}/{first.Id}";
+        (await client.PutAsJsonAsync(statusEndpoint, new UpdateStatusRequest("Todo", (await ReadStatus(first.Id)).Version))).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await ReadStatus(first.Id)).Name.Should().Be("Todo");
+        await AssertNotification("updated");
+        foreach (var active in new[] { false, true, false })
+        {
+            (await client.PatchAsJsonAsync($"{statusEndpoint}/active-state", new UpdateStatusActiveStateRequest(active, (await ReadStatus(first.Id)).Version))).StatusCode.Should().Be(HttpStatusCode.NoContent);
+            (await ReadStatus(first.Id)).IsActive.Should().Be(active);
+            await AssertNotification(active ? "reactivated" : "deactivated");
+        }
+        (await client.DeleteAsync($"{statusEndpoint}?version={(await ReadStatus(first.Id)).Version}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        await AssertNotification("deleted");
+        (await client.GetFromJsonAsync<List<GetStatusListItemResponse>>(endpoint))!.Should().NotContain(c => c.Id == first.Id);
+
+        (await client.PostAsJsonAsync(endpoint, new CreateStatusRequest(""))).IsSuccessStatusCode.Should().BeFalse();
+        (await outsiderClient.PostAsJsonAsync(endpoint, new CreateStatusRequest("Unauthorized"))).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        // Stale xmin must fail persistence without publishing.
+        (await client.PutAsJsonAsync($"{endpoint}/{second.Id}", new UpdateStatusRequest("Stale", 0))).IsSuccessStatusCode.Should().BeFalse();
+        foreach (var socket in new[] { origin, secondSession, unrelated }) await socket.Barrier();
+        origin.StatusNotifications.Should().HaveCount(count);
+        secondSession.StatusNotifications.Should().HaveCount(count);
+        unrelated.StatusNotifications.Should().BeEmpty();
+    }
+
 
     [Fact]
     public async Task WebSocketOverKestrel_AuthenticatesBrowserQueryToken_AndAllowsAuthorizedBoardSubscription()
@@ -432,6 +508,7 @@ public sealed class RealtimeEndpointsTests(PostgresContainerFixture postgres) : 
         private int _invocation;
         public List<JsonElement> Notifications { get; } = new();
         public List<JsonElement> ColumnNotifications { get; } = new();
+        public List<JsonElement> StatusNotifications { get; } = new();
         public List<Guid> RevokedBoards { get; } = new();
 
         public static async Task<HubSocket> Connect(Uri endpoint)
@@ -483,6 +560,8 @@ public sealed class RealtimeEndpointsTests(PostgresContainerFixture postgres) : 
                         RevokedBoards.Add(message.GetProperty("arguments")[0].GetGuid());
                     else if (message.GetProperty("target").GetString() == KanbanHub.ColumnsChangedEvent)
                         ColumnNotifications.Add(message.GetProperty("arguments")[0].Clone());
+                    else if (message.GetProperty("target").GetString() == KanbanHub.StatusesChangedEvent)
+                        StatusNotifications.Add(message.GetProperty("arguments")[0].Clone());
                     else
                     {
                         message.GetProperty("target").GetString().Should().Be(KanbanHub.ChangedEvent);
@@ -535,6 +614,17 @@ public sealed class RealtimeEndpointsTests(PostgresContainerFixture postgres) : 
             }
             using var document = JsonDocument.Parse(_messages.Dequeue());
             return document.RootElement.Clone();
+        }
+
+        public async Task WaitForStatusNotifications(int count)
+        {
+            while (StatusNotifications.Count < count)
+            {
+                var message = await Read();
+                message.GetProperty("type").GetInt32().Should().Be(1);
+                message.GetProperty("target").GetString().Should().Be(KanbanHub.StatusesChangedEvent);
+                StatusNotifications.Add(message.GetProperty("arguments")[0].Clone());
+            }
         }
 
         public async Task Close()

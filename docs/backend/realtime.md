@@ -32,7 +32,7 @@ SignalR provides best-effort change notifications. REST APIs and PostgreSQL rema
 
 - **Application:** `Common/Abstractions/IBoardChangeNotifier.cs` defines the publishing port; `Features/Boards/BoardResourceChanged.cs` defines the shared board notification record. Board permission rules remain in the existing `BoardReadAccessService`.
 - **API:** `Realtime/` owns the SignalR hub, transport filter, connection subscription state, and notification adapter. These classes delegate permission checks to Application and credential validation to the existing authentication integration.
-- **Composition:** `Api/Startup/RealtimeExtensions.cs` registers SignalR, its adapters, and the column notification queue and worker; `Program.cs` maps the endpoint.
+- **Composition:** `Api/Startup/RealtimeExtensions.cs` registers SignalR, its adapters, and separate column and status instances of the generic notification queue and worker; `Program.cs` maps the endpoint.
 - **Domain and Infrastructure:** retain their existing responsibilities and dependencies. Neither depends on API or SignalR contracts.
 
 The server emits `BoardResourceChanged` with these JSON fields:
@@ -47,10 +47,18 @@ The server emits `BoardResourceChanged` with these JSON fields:
 | `occurredAt` | UTC timestamp |
 
 - Payloads contain no entity collections, tokens, or user profile information.
-- Application workflows can inject `IBoardChangeNotifier` and call `NotifyAsync` after a successful commit. For column changes, the API enqueues the hint without awaiting client delivery; a hosted worker delivers it using a fresh dependency-injection scope.
+- Application workflows can inject `IBoardChangeNotifier` and call `NotifyAsync` after a successful commit. For column and status changes, the API enqueues the hint without awaiting client delivery; a hosted worker delivers it using a fresh dependency-injection scope.
 - Delivery includes the originating connection. Clients invalidate/refetch REST queries and must not append entities from notification payloads.
-- Column mutations publish `BoardColumnsChanged` after successful persistence, including create, rename, deactivate, restore, permanent delete, and reorder. Other resource mutations do not currently publish notifications.
+- Column mutations publish `BoardColumnsChanged` after successful persistence, including create, rename, deactivate, restore, permanent delete, and reorder. Status mutations also publish `BoardStatusesChanged`; task and board mutations do not currently publish notifications.
 - Publication failures are logged and do not turn a committed mutation into a failed REST response. Caller cancellation still propagates.
+
+### Status notifications
+
+- `BoardStatusesChanged` contains only `projectId`, `boardId`, and `reason` (`created`, `updated`, `deactivated`, `reactivated`, or `deleted`). No status collection is transmitted.
+- Create, rename, deactivate/reactivate, and permanent delete publish only after successful persistence. Validation, authorization, and persistence failures do not publish.
+- Columns and statuses share `BoardNotificationQueue<TNotification>` and `BoardNotificationHostedService<TNotification>`, with a separate queue and worker registration for each payload type. Coalescing a status hint cannot overwrite a column hint for the same board. Both use the capacity, background delivery, and timeout behavior below. Enqueueing after commit is independent of request cancellation.
+- All authorized sessions viewing the affected board, including the sender, reload statuses, tasks, and board metadata through the existing REST workspace APIs. Repeated hints are safe; editor drafts and displayed data are preserved during ordinary reloads.
+- Status ordering and a completion flag are not supported by the current status API. Tasks have no completion state; board status is calculated from its dates. The workspace reload also reconciles dependent resources without implementing business rules in SignalR.
 
 ### Column notifications
 
@@ -92,7 +100,7 @@ The server emits `BoardResourceChanged` with these JSON fields:
 
 - The hub URL follows `VITE_API_BASE_URL`, including the existing `/api` prefix. The Vite `/api` proxy forwards WebSocket upgrades.
 - Reverse proxies must forward WebSocket upgrades and allow long-lived requests. Multiple API instances require a shared SignalR backplane and a shared/reworked subscription registry; the current registry is process-local.
-- Notifications and the column queue are not persisted or replayed. Queue overflow, shutdown, restart, and outages can lose refresh hints. Use REST after reconnect; delivery is not guaranteed during outages.
+- Notifications and their queues are not persisted or replayed. Queue overflow, shutdown, restart, and outages can lose refresh hints. Use REST after reconnect; delivery is not guaranteed during outages.
 - Application logs include connection IDs, board IDs, lifecycle events, rejected joins, revoked subscriptions, and failure types. Exception messages, tokens, and notification contents are omitted.
 - Keep framework request logging below Information for hub requests, and redact `access_token` from reverse-proxy/access logs. Browser WebSocket/SSE URLs may carry the JWT.
 - Frontend SignalR library logging is disabled because transport errors can include URLs; safe lifecycle diagnostics remain enabled.

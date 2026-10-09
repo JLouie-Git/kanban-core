@@ -1,13 +1,15 @@
+using System.Runtime.CompilerServices;
 using System.Threading.Channels;
-using KanbanCore.Application.Features.Columns;
+using KanbanCore.Application.Common.Abstractions;
 
 namespace KanbanCore.Api.Realtime;
 
-public sealed class BoardColumnNotificationQueue(ILogger<BoardColumnNotificationQueue> logger)
+public sealed class BoardNotificationQueue<TNotification>(ILogger<BoardNotificationQueue<TNotification>> logger)
+    where TNotification : class, IBoardChangeNotification
 {
     public const int Capacity = 256;
     private readonly object _gate = new();
-    private readonly Dictionary<Guid, BoardColumnsChanged?> _pending = new();
+    private readonly Dictionary<Guid, TNotification?> _pending = new();
     private readonly Channel<Guid> _boards = Channel.CreateBounded<Guid>(
         new BoundedChannelOptions(Capacity)
         {
@@ -17,7 +19,7 @@ public sealed class BoardColumnNotificationQueue(ILogger<BoardColumnNotification
             AllowSynchronousContinuations = false
         });
 
-    public void Enqueue(BoardColumnsChanged notification, CancellationToken ct)
+    public void Enqueue(TNotification notification, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         var accepted = false;
@@ -34,14 +36,15 @@ public sealed class BoardColumnNotificationQueue(ILogger<BoardColumnNotification
         }
         // Refresh hints are best-effort; never wait for delivery capacity after a commit.
         if (!accepted)
-            logger.LogWarning("Kanban column notification queue full {BoardId}", notification.BoardId);
+            logger.LogWarning("Kanban notification queue full {NotificationType} {BoardId}",
+                typeof(TNotification).Name, notification.BoardId);
     }
 
-    public async IAsyncEnumerable<BoardColumnsChanged> ReadAllAsync(
-        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+    public async IAsyncEnumerable<TNotification> ReadAllAsync(
+        [EnumeratorCancellation] CancellationToken ct)
     {
         await foreach (var boardId in _boards.Reader.ReadAllAsync(ct)) {
-            BoardColumnsChanged notification;
+            TNotification notification;
             lock (_gate) {
                 notification = _pending[boardId]!;
                 _pending[boardId] = null;
