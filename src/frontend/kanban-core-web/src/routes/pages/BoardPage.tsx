@@ -52,6 +52,7 @@ import { getProjectMembers, type ProjectMember } from '../../projects/projectMem
 
 const STATUS_ROW_ANIMATION_MS = 420
 const COLUMN_LANE_ANIMATION_MS = 280
+const TASK_REALTIME_REFRESH_WINDOW_MS = 50
 const COLUMN_EDGE_SCROLL_ZONE_PX = 80
 const COLUMN_EDGE_SCROLL_MAX_SPEED = 4
 const COLUMN_EDGE_SCROLL_DELAY_MS = 280
@@ -2273,6 +2274,7 @@ export function BoardPage() {
   const draggingColumnIdRef = useRef<string | null>(null)
   const draggingTaskRef = useRef<BoardTask | null>(null)
   const pendingRealtimeRefreshRoute = useRef<string | null>(null)
+  const taskRealtimeRefreshTimeout = useRef<number | null>(null)
   const columnLifecycleRequestPendingRef = useRef(false)
   const statusLifecycleRequestPendingRef = useRef(false)
   const edgeScrollFrameRef = useRef<number | null>(null)
@@ -2303,6 +2305,10 @@ export function BoardPage() {
     return () => {
       activeWorkspaceRouteKey.current = null
       pendingRealtimeRefreshRoute.current = null
+      if (taskRealtimeRefreshTimeout.current !== null) {
+        window.clearTimeout(taskRealtimeRefreshTimeout.current)
+        taskRealtimeRefreshTimeout.current = null
+      }
       draggingTaskRef.current = null
       draggingColumnIdRef.current = null
       setDraggingTaskId(null)
@@ -2405,11 +2411,32 @@ export function BoardPage() {
   })
   const board = workspace?.board
   useBoardRealtime(boardId, event => {
+    if (event.reason !== 'tasks-change' && taskRealtimeRefreshTimeout.current !== null) {
+      window.clearTimeout(taskRealtimeRefreshTimeout.current)
+      taskRealtimeRefreshTimeout.current = null
+    }
     if (event.reason === 'subscription-unavailable') {
       handleWorkspaceUnavailable()
     } else {
       if (draggingTaskRef.current || draggingColumnIdRef.current || movingTaskId || reorderingColumnId) {
         pendingRealtimeRefreshRoute.current = workspaceRouteKey
+        return
+      }
+      if (event.reason === 'tasks-change') {
+        // Reject reads started before this hint, including during the consolidation window.
+        invalidatePendingRequest()
+        columnRefreshVersion.current += 1
+        statusRefreshVersion.current += 1
+        replaceColumnRefresh(null)
+        if (taskRealtimeRefreshTimeout.current === null) {
+          // A fixed window bounds latency even under a continuous stream of mutations.
+          taskRealtimeRefreshTimeout.current = window.setTimeout(() => {
+            taskRealtimeRefreshTimeout.current = null
+            if (activeWorkspaceRouteKey.current !== workspaceRouteKey) return
+            setTaskRefreshRevision(revision => revision + 1)
+            void reload({ preserveData: true })
+          }, TASK_REALTIME_REFRESH_WINDOW_MS)
+        }
         return
       }
       setTaskRefreshRevision(revision => revision + 1)
@@ -2425,6 +2452,11 @@ export function BoardPage() {
   }, [draggingTaskId, draggingColumnId, movingTaskId, reorderingColumnId, reload, workspaceRouteKey])
 
   function deferPendingWorkspaceRefreshForDrag() {
+    if (taskRealtimeRefreshTimeout.current !== null) {
+      window.clearTimeout(taskRealtimeRefreshTimeout.current)
+      taskRealtimeRefreshTimeout.current = null
+      pendingRealtimeRefreshRoute.current = workspaceRouteKey
+    }
     if (!isLoading || !workspace) return
     // A response started before the drag must not replace its source card or lane.
     pendingRealtimeRefreshRoute.current = workspaceRouteKey

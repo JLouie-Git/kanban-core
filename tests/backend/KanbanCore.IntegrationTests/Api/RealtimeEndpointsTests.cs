@@ -3,6 +3,9 @@ using KanbanCore.Application.Features.Tasks.Update;
 using KanbanCore.Application.Features.Tasks.ActiveState;
 using KanbanCore.Application.Features.Tasks.Position;
 using KanbanCore.Application.Features.Tasks.GetDetails;
+using KanbanCore.Application.Features.Tasks.GetList;
+using KanbanCore.Application.Features.Boards.GetWorkspaceSummary;
+using KanbanCore.Domain.Enums;
 using System.Net;
 using System.Net.WebSockets;
 using System.Net.Http.Json;
@@ -38,6 +41,113 @@ namespace KanbanCore.IntegrationTests.Api;
 [Collection(IntegrationTestCollection.Name)]
 public sealed class RealtimeEndpointsTests(PostgresContainerFixture postgres) : ApiEndpointTestBase(postgres)
 {
+    [Theory]
+    [InlineData("move")]
+    [InlineData("reorder")]
+    [InlineData("move-and-reorder")]
+    [InlineData("status")]
+    [InlineData("concurrent-move")]
+    public async Task TaskWorkflow_ConnectedSessionsReconcilePersistedOrderingAndStatus(string operation)
+    {
+        await using var factory = new KanbanApiFactory(ConnectionString);
+        using var firstClient = CreateClient(factory);
+        using var secondClient = CreateClient(factory);
+        var owner = await RegisterAsync(firstClient);
+        Authenticate(firstClient, owner.Token);
+        Authenticate(secondClient, owner.Token);
+        var project = await PostJsonAsync<CreateProjectResponse>(firstClient, "/api/projects", new CreateProjectRequest("Workflow", "Sync"));
+        var board = await CreateBoard(firstClient, project.Id, "Board");
+        var otherBoard = await CreateBoard(firstClient, project.Id, "Other board");
+        var source = await PostJsonAsync<CreateColumnResponse>(firstClient, $"/api/boards/{board.Id}/columns", new CreateColumnRequest("Source"));
+        var target = await PostJsonAsync<CreateColumnResponse>(firstClient, $"/api/boards/{board.Id}/columns", new CreateColumnRequest("Target"));
+        var open = await PostJsonAsync<CreateStatusResponse>(firstClient, $"/api/boards/{board.Id}/statuses", new CreateStatusRequest("Open"));
+        var done = await PostJsonAsync<CreateStatusResponse>(firstClient, $"/api/boards/{board.Id}/statuses", new CreateStatusRequest("Done"));
+        using var firstSocket = await HubSocket.Connect(factory.Server, owner.Token, true);
+        using var secondSocket = await HubSocket.Connect(factory.Server, owner.Token, false);
+        using var unrelated = await HubSocket.Connect(factory.Server, owner.Token, true);
+        await firstSocket.Invoke("JoinBoard", board.Id);
+        await secondSocket.Invoke("JoinBoard", board.Id);
+        await unrelated.Invoke("JoinBoard", otherBoard.Id);
+        var endpoint = $"/api/boards/{board.Id}/tasks";
+        var dueDate = DateTime.UtcNow.Date.AddDays(1);
+        var count = 0;
+        async Task<CreateTaskResponse> CreateTask(Guid columnId, string title, int order)
+        {
+            var task = await PostJsonAsync<CreateTaskResponse>(firstClient, endpoint,
+                new CreateTaskRequest(columnId, title, null, null, order, open.Id, dueDate));
+            count++;
+            foreach (var socket in new[] { firstSocket, secondSocket }) await socket.WaitForTaskNotifications(count);
+            return task;
+        }
+        var moved = await CreateTask(source.Id, "Moved task", 1);
+        var sourceSibling = await CreateTask(source.Id, "Source sibling", 2);
+        var targetFirst = await CreateTask(target.Id, "Target first", 1);
+        var targetSecond = await CreateTask(target.Id, "Target second", 2);
+        var taskEndpoint = $"{endpoint}/{moved.Id}";
+        var original = await GetJsonAsync<GetTaskDetailsResponse>(firstClient, taskEndpoint);
+        var expectedColumn = operation is "status" or "reorder" ? source.Id : target.Id;
+        var expectedOrder = operation is "reorder" or "move-and-reorder" ? 2 : 1;
+        if (operation == "status")
+        {
+            using var response = await firstClient.PutAsJsonAsync(taskEndpoint,
+                new UpdateTaskRequest(original.Title, null, null, done.Id, dueDate, original.Version));
+            response.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        }
+        else if (operation == "concurrent-move")
+        {
+            // Both connected sessions submit the same original xmin; only one may persist.
+            var responses = await Task.WhenAll(
+                firstClient.PatchAsJsonAsync($"{taskEndpoint}/position", new UpdateTaskPositionRequest(target.Id, 1, original.Version)),
+                secondClient.PatchAsJsonAsync($"{taskEndpoint}/position", new UpdateTaskPositionRequest(target.Id, 2, original.Version)));
+            try
+            {
+                responses.Select(response => response.StatusCode).Should().BeEquivalentTo(new[] { HttpStatusCode.NoContent, HttpStatusCode.Conflict });
+                expectedOrder = responses[0].IsSuccessStatusCode ? 1 : 2;
+            }
+            finally { foreach (var response in responses) response.Dispose(); }
+        }
+        else
+        {
+            using var response = await firstClient.PatchAsJsonAsync($"{taskEndpoint}/position",
+                new UpdateTaskPositionRequest(expectedColumn, expectedOrder, original.Version));
+            response.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        }
+        foreach (var socket in new[] { firstSocket, secondSocket })
+        {
+            await socket.WaitForTaskNotifications(5);
+            var hint = socket.TaskNotifications[^1];
+            hint.EnumerateObject().Select(property => property.Name).Should().BeEquivalentTo("projectId", "boardId", "taskId", "reason");
+            hint.GetProperty("boardId").GetGuid().Should().Be(board.Id);
+            hint.GetProperty("taskId").GetGuid().Should().Be(moved.Id);
+            hint.GetProperty("reason").GetString().Should().Be(operation == "status" ? "updated" : "moved");
+        }
+        var persisted = await GetJsonAsync<GetTaskDetailsResponse>(firstClient, taskEndpoint);
+        persisted.ColumnId.Should().Be(expectedColumn);
+        persisted.Order.Should().Be(expectedOrder);
+        persisted.StatusId.Should().Be(operation == "status" ? done.Id : open.Id);
+        persisted.Version.Should().NotBe(original.Version);
+        (await GetJsonAsync<GetTaskDetailsResponse>(secondClient, taskEndpoint)).Should().Be(persisted);
+        foreach (var columnId in new[] { source.Id, target.Id })
+        {
+            var list = await GetJsonAsync<List<GetTaskListItemResponse>>(firstClient, $"{endpoint}?columnId={columnId}");
+            list.Select(task => task.Order).Should().Equal(Enumerable.Range(1, list.Count));
+            (await GetJsonAsync<List<GetTaskListItemResponse>>(secondClient, $"{endpoint}?columnId={columnId}")).Should().Equal(list);
+            var expectedIds = columnId == source.Id
+                ? (expectedColumn == source.Id ? new[] { moved.Id, sourceSibling.Id } : new[] { sourceSibling.Id })
+                : (expectedColumn == target.Id ? new[] { moved.Id, targetFirst.Id, targetSecond.Id } : new[] { targetFirst.Id, targetSecond.Id });
+            list.Select(task => task.Id).Should().BeEquivalentTo(expectedIds);
+        }
+        // "Done" is a user-defined status name; current completion rules remain date-based.
+        var summaryEndpoint = $"/api/projects/{project.Id}/boards/{board.Id}/workspace-summary";
+        var summary = await GetJsonAsync<GetBoardWorkspaceSummaryResponse>(firstClient, summaryEndpoint);
+        summary.Status.Should().Be(BoardStatus.Ongoing);
+        (await GetJsonAsync<GetBoardWorkspaceSummaryResponse>(secondClient, summaryEndpoint)).Should().Be(summary);
+        foreach (var socket in new[] { firstSocket, secondSocket, unrelated }) await socket.Barrier();
+        firstSocket.TaskNotifications.Should().HaveCount(5);
+        secondSocket.TaskNotifications.Should().HaveCount(5);
+        unrelated.TaskNotifications.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task TaskMutations_NotifyCommittedRestState_ToSameBoardSessionsOnly()
     {

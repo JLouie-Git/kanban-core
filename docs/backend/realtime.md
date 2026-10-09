@@ -58,9 +58,11 @@ The server emits `BoardResourceChanged` with these JSON fields:
 - Creation, detail/status/assignee changes, activation/deactivation, movement/reordering, and permanent deletion publish after successful persistence, including the transaction commit for ordered operations. Failed validation, authorization, or persistence does not publish.
 - A separate task queue and worker reuse the bounded, coalesced background delivery described below. Intermediate task IDs and reasons can be omitted; every hint reloads the whole board workspace through REST.
 - All authorized sessions of the affected board, including the sender, reload tasks, statuses, columns, and board metadata. Open task details are also refreshed. Detail refreshes wait until editing or saving ends, preserving drafts and their original concurrency version.
+- Task hints received within a fixed 50 ms window share one REST workspace refresh, including hints for different tasks or workflow reasons. Continuous notifications cannot extend the window indefinitely. A hint immediately invalidates older workspace, column, and status reads; delayed results and errors cannot replace the newer state. Navigation cancels scheduled refreshes.
 - Ordinary realtime workspace refreshes wait while a task or column is being dragged or its drop mutation is pending. Repeated hints share one pending refresh, applied after drop or cancellation. A workspace response already in flight at drag start is invalidated and refreshed after the interaction. Subscription revocation still clears the workspace immediately.
 - Dragging retains the task's original concurrency version. If another user changes that same task, the drop can return a concurrency conflict; existing recovery reloads the latest task data instead of overwriting the other user's change.
 - Tasks have no completion/reopen state and do not calculate automatic board completion. Board status remains date-based; the workspace refresh retrieves its current value.
+- Move, reorder, and combined move/reorder use the same `moved` reason; status changes use `updated`. Moving a task does not change its status. A status named `Done` has no special completion behavior.
 
 ### Status notifications
 
@@ -119,3 +121,4 @@ The server emits `BoardResourceChanged` with these JSON fields:
 
 - Backend integration tests use the actual JSON hub protocol over TestServer WebSockets with PostgreSQL, covering JWT authentication, access rejection, board isolation, sender delivery, leave/disconnect cleanup, and credential revocation.
 - Frontend tests cover connection serialization, board switching, event-handler cleanup, bounded duplicate handling, reconnect/rejoin behavior, and safe error diagnostics.
+- Workflow tests cover persisted cross-column movement, same-column reordering, combined movement/reordering, status changes, board-scoped delivery, REST convergence across two connected sessions, and concurrent moves with the same task version. Failed persistence and validation do not publish. Frontend tests cover burst consolidation and older refresh results/errors completing after newer reads.
