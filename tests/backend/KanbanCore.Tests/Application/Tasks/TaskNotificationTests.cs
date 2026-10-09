@@ -22,6 +22,9 @@ public sealed class TaskNotificationTests
     [InlineData("deactivated")]
     [InlineData("deleted")]
     [InlineData("moved")]
+    [InlineData("reordered")]
+    [InlineData("move-and-reorder")]
+    [InlineData("status-changed")]
     public async Task SuccessfulMutation_NotifiesOnlyAfterCommit_EvenIfRequestIsCancelled(string operation)
     {
         var context = new TestContext(operation);
@@ -32,7 +35,13 @@ public sealed class TaskNotificationTests
             .Callback<BoardTasksChanged, CancellationToken>((hint, _) =>
             {
                 committed.Should().BeTrue();
-                hint.Should().Be(new BoardTasksChanged(context.Board.ProjectId, context.Board.Id, context.PersistedTaskId, operation));
+                var reason = operation switch
+                {
+                    "reordered" or "move-and-reorder" => BoardTaskChangeReasons.Moved,
+                    "status-changed" => BoardTaskChangeReasons.Updated,
+                    _ => operation
+                };
+                hint.Should().Be(new BoardTasksChanged(context.Board.ProjectId, context.Board.Id, context.PersistedTaskId, reason));
             }).Returns(Task.CompletedTask);
 
         await context.Mutate(request.Token);
@@ -47,6 +56,9 @@ public sealed class TaskNotificationTests
     [InlineData("deactivated")]
     [InlineData("deleted")]
     [InlineData("moved")]
+    [InlineData("reordered")]
+    [InlineData("move-and-reorder")]
+    [InlineData("status-changed")]
     public async Task FailedPersistence_DoesNotPublish(string operation)
     {
         var context = new TestContext(operation);
@@ -62,6 +74,9 @@ public sealed class TaskNotificationTests
     [InlineData("deactivated")]
     [InlineData("deleted")]
     [InlineData("moved")]
+    [InlineData("reordered")]
+    [InlineData("move-and-reorder")]
+    [InlineData("status-changed")]
     public async Task InactiveBoard_DoesNotPublish(string operation)
     {
         var context = new TestContext(operation);
@@ -70,9 +85,28 @@ public sealed class TaskNotificationTests
         context.Notifier.Verify(n => n.NotifyAsync(It.IsAny<BoardTasksChanged>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    [Theory]
+    [InlineData("moved")]
+    [InlineData("reordered")]
+    [InlineData("move-and-reorder")]
+    [InlineData("status-changed")]
+    public async Task MissingWorkflowResource_DoesNotPersistOrPublish(string operation)
+    {
+        var context = new TestContext(operation);
+        context.Columns.Setup(r => r.ColumnExistsForBoardAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        context.Tasks.Setup(r => r.StatusExistsForBoardAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
+
+        await FluentActions.Awaiting(() => context.Mutate(CancellationToken.None)).Should().ThrowAsync<NotFoundException>();
+
+        context.Tasks.Verify(r => r.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+        context.Tasks.Verify(r => r.MoveToPositionAsync(It.IsAny<TaskItem>(), It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<uint>(), It.IsAny<CancellationToken>()), Times.Never);
+        context.Notifier.Verify(n => n.NotifyAsync(It.IsAny<BoardTasksChanged>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
     private sealed class TestContext
     {
         public Mock<ITaskRepository> Tasks { get; } = new();
+        public Mock<IColumnRepository> Columns { get; } = new();
         public Mock<IBoardChangeNotifier> Notifier { get; } = new();
         public Board Board { get; }
         public TaskItem TaskItem { get; }
@@ -86,29 +120,33 @@ public sealed class TaskNotificationTests
             typeof(Board).GetProperty(nameof(Board.Project))!.SetValue(Board, project);
             var column = Board.AddColumn("Backlog");
             var status = Board.AddStatus("Open");
+            var targetColumn = operation == "reordered" ? column : Board.AddColumn("Target");
+            var requestedStatus = operation == "status-changed" ? Board.AddStatus("Done") : status;
             var dueDate = DateTime.UtcNow.Date.AddDays(1);
             TaskItem = new TaskItem(Board.Id, column.Id, status.Id, "Original", 1, dueDate);
             typeof(TaskItem).GetProperty(nameof(TaskItem.Board))!.SetValue(TaskItem, Board);
             PersistedTaskId = TaskItem.Id;
             if (operation is "reactivated" or "deleted") TaskItem.SetActiveState(false);
             var user = Mock.Of<ICurrentUser>(u => u.UserId == "owner");
-            var columns = new Mock<IColumnRepository>();
+            var columns = Columns;
             columns.Setup(r => r.ColumnExistsForBoardAsync(Board.Id, column.Id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+            columns.Setup(r => r.ColumnExistsForBoardAsync(Board.Id, targetColumn.Id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
             var statuses = new Mock<IStatusRepository>();
             Tasks.Setup(r => r.StatusExistsForBoardAsync(Board.Id, status.Id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+            Tasks.Setup(r => r.StatusExistsForBoardAsync(Board.Id, requestedStatus.Id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
             Tasks.Setup(r => r.GetBoardForTaskCreateAsync(Board.Id, column.Id, "owner", It.IsAny<CancellationToken>())).ReturnsAsync(Board);
             Tasks.Setup(r => r.GetTaskForUpdateAsync(Board.Id, TaskItem.Id, "owner", It.IsAny<CancellationToken>())).ReturnsAsync(TaskItem);
             Mutate = operation switch
             {
                 "created" => async ct => { await new CreateTaskHandler(user, Mock.Of<IUserService>(), Tasks.Object, Notifier.Object)
                     .HandleAsync(Board.Id, new CreateTaskRequest(column.Id, "New", null, null, 1, status.Id, dueDate), ct); },
-                "updated" => ct => new UpdateTaskHandler(user, Mock.Of<IUserService>(), Tasks.Object, columns.Object, statuses.Object, Notifier.Object)
-                    .HandleAsync(Board.Id, TaskItem.Id, new UpdateTaskRequest("Updated", null, null, status.Id, dueDate, 1), ct),
+                "updated" or "status-changed" => ct => new UpdateTaskHandler(user, Mock.Of<IUserService>(), Tasks.Object, columns.Object, statuses.Object, Notifier.Object)
+                    .HandleAsync(Board.Id, TaskItem.Id, new UpdateTaskRequest(operation == "updated" ? "Updated" : TaskItem.Title, null, null, requestedStatus.Id, dueDate, 1), ct),
                 "reactivated" or "deactivated" => ct => new UpdateTaskActiveStateHandler(Tasks.Object, columns.Object, statuses.Object, user, Notifier.Object)
                     .HandleAsync(Board.Id, TaskItem.Id, new UpdateTaskActiveStateRequest(operation == "reactivated", 1), ct),
                 "deleted" => ct => new DeleteTaskHandler(user, Tasks.Object, Notifier.Object).HandleAsync(Board.Id, TaskItem.Id, 1, ct),
-                "moved" => ct => new UpdateTaskPositionHandler(user, columns.Object, Tasks.Object, Notifier.Object)
-                    .HandleAsync(Board.Id, TaskItem.Id, new UpdateTaskPositionRequest(column.Id, 2, 1), ct),
+                "moved" or "reordered" or "move-and-reorder" => ct => new UpdateTaskPositionHandler(user, columns.Object, Tasks.Object, Notifier.Object)
+                    .HandleAsync(Board.Id, TaskItem.Id, new UpdateTaskPositionRequest(targetColumn.Id, operation == "moved" ? 1 : 2, 1), ct),
                 _ => throw new ArgumentException("Unknown operation.")
             };
         }

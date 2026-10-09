@@ -12,6 +12,93 @@ vi.mock('@app/realtime/useBoardRealtime', () => ({
 afterEach(() => vi.unstubAllGlobals())
 
 describe('board task synchronization through REST', () => {
+  it('combines rapid workflow hints into one REST workspace refresh', async () => {
+    const context = setupDragWorkspace()
+    await context.ready()
+    context.state.changed = true
+    for (const reason of ['moved', 'updated', 'moved', 'moved']) {
+      act(() => realtime.listener({ reason: 'tasks-change', notification: {
+        projectId: 'project-a', boardId: 'board-a', taskId: 'task-a', reason,
+      } }))
+    }
+    await screen.findByRole('article', { name: 'Latest task' })
+    expect(context.state.summaryRequests).toBe(2)
+    expect(context.state.columnRequests).toBe(2)
+  })
+
+  it.each(['success', 'failure'])('rejects an older workflow refresh finishing with %s after the latest state', async outcome => {
+    const context = setupDragWorkspace()
+    await context.ready()
+    let finishOlder: (response: Response) => void = () => {}
+    let failOlder: (error: Error) => void = () => {}
+    context.state.pendingColumns = new Promise<Response>((resolve, reject) => {
+      finishOlder = resolve
+      failOlder = reject
+    })
+    context.notify()
+    await waitFor(() => expect(context.state.columnRequests).toBe(2))
+    context.state.changed = true
+    context.notify()
+    await screen.findByRole('article', { name: 'Latest task' })
+    await act(async () => {
+      if (outcome === 'failure') failOlder(new Error('Old workflow read failed'))
+      else finishOlder(context.json([{ id: 'column-a', boardId: 'board-a', name: 'Obsolete column', order: 1, version: 1, isActive: true }]))
+    })
+    expect(screen.getByRole('article', { name: 'Latest task' })).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Obsolete column' })).not.toBeInTheDocument()
+    expect(screen.queryByText('This board could not be loaded.')).not.toBeInTheDocument()
+    expect(context.state.summaryRequests).toBe(3)
+  })
+
+  it('cancels a consolidated workflow refresh when navigation changes the board', async () => {
+    const context = setupDragWorkspace()
+    await context.ready()
+    context.notify()
+    fireEvent.click(screen.getByRole('button', { name: 'Switch board' }))
+    await context.ready()
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 80)) })
+    expect(context.state.summaryRequests).toBe(2)
+  })
+
+  it('invalidates an old read as soon as a hint arrives, before the consolidated refresh starts', async () => {
+    const context = setupDragWorkspace()
+    await context.ready()
+    let finishOlder: (response: Response) => void = () => {}
+    context.state.pendingColumns = new Promise<Response>(resolve => { finishOlder = resolve })
+    context.notify()
+    await waitFor(() => expect(context.state.columnRequests).toBe(2))
+    vi.useFakeTimers()
+    try {
+      context.state.changed = true
+      context.notify()
+      await act(async () => finishOlder(context.json([
+        { id: 'column-a', boardId: 'board-a', name: 'Obsolete column', order: 1, version: 1, isActive: true },
+      ])))
+      expect(context.state.summaryRequests).toBe(2)
+      expect(screen.getByRole('article', { name: 'Original task' })).toBeInTheDocument()
+      expect(screen.queryByRole('region', { name: 'Obsolete column' })).not.toBeInTheDocument()
+      await act(async () => { await vi.advanceTimersByTimeAsync(50) })
+      expect(screen.getByRole('article', { name: 'Latest task' })).toBeInTheDocument()
+      expect(context.state.summaryRequests).toBe(3)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('holds a consolidated workflow refresh when a drag starts within its window', async () => {
+    const context = setupDragWorkspace()
+    await context.ready()
+    context.notify()
+    const source = screen.getByRole('article', { name: 'Original task' })
+    fireEvent.dragStart(source, { dataTransfer: context.dataTransfer })
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 80)) })
+    expect(context.state.summaryRequests).toBe(1)
+    context.state.changed = true
+    fireEvent.dragEnd(source, { dataTransfer: context.dataTransfer })
+    await screen.findByRole('article', { name: 'Latest task' })
+    expect(context.state.summaryRequests).toBe(2)
+  })
+
   it.each(['task', 'column'])('defers and combines realtime hints until a %s drag is cancelled', async resource => {
     const context = setupDragWorkspace()
     await context.ready()
@@ -145,7 +232,7 @@ describe('board task synchronization through REST', () => {
       const url = String(input)
       if (url.endsWith('/workspace-summary')) return json({
         id: 'board-a', projectId: 'project-a', name: changed ? 'Latest board' : 'Original board', isActive: true,
-        isOwner: true, isActiveMember: true, isProjectActive: true, status: 'Ongoing',
+        isOwner: true, isActiveMember: true, isProjectActive: true, status: changed ? 'Overdue' : 'Ongoing',
       })
       if (url.endsWith('/columns')) return json([{
         id: 'column-a', boardId: 'board-a', name: 'Column', order: 1, version: 2, isActive: true,
@@ -171,6 +258,7 @@ describe('board task synchronization through REST', () => {
     act(() => realtime.listener({ reason: 'tasks-change', notification: { projectId: 'project-a', boardId: 'board-a', taskId: 'task-a', reason } }))
     expect(await screen.findByRole('article', { name: 'Latest task' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Latest board', level: 1 })).toBeInTheDocument()
+    expect(screen.getAllByText('Overdue').length).toBeGreaterThan(0)
     expect(within(screen.getByRole('list', { name: 'Task statuses' })).getByText('Latest status')).toBeInTheDocument()
     expect(within(screen.getByRole('list', { name: 'Task statuses' })).queryByText('Original status')).not.toBeInTheDocument()
     for (const suffix of ['/workspace-summary', '/statuses', '/tasks?']) {

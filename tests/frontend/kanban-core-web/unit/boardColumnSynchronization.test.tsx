@@ -419,7 +419,8 @@ describe('board column synchronization through REST', () => {
     }
   })
 
-  it.each(['success', 'older-error', 'latest-error', 'superseded-again', 'older-pending', 'intermediate-pending', 'latest-error-pending'])('uses the latest refresh to recover task movement when superseded: %s', async outcome => {
+  it.each(['success', 'older-error', 'latest-error', 'superseded-again', 'older-pending', 'intermediate-pending', 'latest-error-pending']
+    .flatMap(outcome => ['columns-change', 'tasks-change'].map(eventReason => [outcome, eventReason])))('uses the latest refresh to recover task movement when superseded: %s via %s', async (outcome, eventReason) => {
     let columnRequests = 0
     let taskRequests = 0
     let finishOlder: (response: Response) => void = () => {}
@@ -460,9 +461,10 @@ describe('board column synchronization through REST', () => {
     </MemoryRouter>)
     fireEvent.dragStart(await screen.findByRole('article', { name: 'Review refresh ordering' }))
     await waitFor(() => expect(columnRequests).toBe(2))
-    act(() => realtime.listener({ reason: 'columns-change', notification: {
-      projectId: 'project-a', boardId: 'board-a', reason: 'updated',
-    } }))
+    const notify = () => act(() => realtime.listener(eventReason === 'tasks-change'
+      ? { reason: 'tasks-change', notification: { projectId: 'project-a', boardId: 'board-a', taskId: 'task-a', reason: 'updated' } }
+      : { reason: 'columns-change', notification: { projectId: 'project-a', boardId: 'board-a', reason: 'updated' } }))
+    notify()
     await waitFor(() => expect(columnRequests).toBe(3))
     await act(async () => {
       if (outcome === 'older-error') failOlder(new Error('Superseded request failed.'))
@@ -471,9 +473,7 @@ describe('board column synchronization through REST', () => {
     expect(screen.queryByText(/Task movement data is unavailable/)).not.toBeInTheDocument()
 
     if (outcome === 'superseded-again' || outcome === 'intermediate-pending') {
-      act(() => realtime.listener({ reason: 'columns-change', notification: {
-        projectId: 'project-a', boardId: 'board-a', reason: 'updated',
-      } }))
+      notify()
       await waitFor(() => expect(columnRequests).toBe(4))
       if (outcome === 'superseded-again') await act(async () => { failLatest(new Error('Intermediate refresh failed.')) })
       expect(screen.queryByText(/Task movement data is unavailable/)).not.toBeInTheDocument()

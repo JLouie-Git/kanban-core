@@ -6,7 +6,7 @@ The frontend is a React and TypeScript single-page application built with Vite.
 - Supports personal profile management and administrator workflows.
 - Edit Profile changes username, display name, and phone number. The separate Change email action in the profile rail requires the current password; changed addresses start unverified and can be verified from Account Settings.
 - Uses the Kanban Core API.
-- Synchronizes committed column and status changes across sessions viewing the same board through SignalR notifications and REST workspace reloads; see [board real-time infrastructure](../backend/realtime.md) for the event contract, reconnect behavior, and delivery limits.
+- Synchronizes committed column, status, and task workflow changes across sessions viewing the same board through SignalR notifications and REST workspace reloads. Rapid task hints share a refresh, and older responses cannot replace newer workflow state; see [board real-time infrastructure](../backend/realtime.md) for the event contract, reconnect behavior, and delivery limits.
 
 ## Tech Stack
 
