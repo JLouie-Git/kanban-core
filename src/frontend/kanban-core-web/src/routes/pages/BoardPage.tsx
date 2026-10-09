@@ -2427,7 +2427,11 @@ export function BoardPage() {
         invalidatePendingRequest()
         columnRefreshVersion.current += 1
         statusRefreshVersion.current += 1
-        replaceColumnRefresh(null)
+        // Keep recovery callers waiting until the scheduled workspace read supersedes this entry.
+        replaceColumnRefresh({
+          routeKey: workspaceRouteKey,
+          columns: new Promise<BoardColumnWithTasks[]>(() => { /* Superseded when the next read starts. */ }),
+        })
         if (taskRealtimeRefreshTimeout.current === null) {
           // A fixed window bounds latency even under a continuous stream of mutations.
           taskRealtimeRefreshTimeout.current = window.setTimeout(() => {
