@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { HubConnectionState } from '@microsoft/signalr'
-import { BoardRealtimeService, BOARD_CHANGED_EVENT, BOARD_COLUMNS_CHANGED_EVENT, BOARD_STATUSES_CHANGED_EVENT, BOARD_SUBSCRIPTION_REVOKED_EVENT, kanbanHubUrl } from '@app/realtime/boardRealtime'
+import { BoardRealtimeService, BOARD_CHANGED_EVENT, BOARD_TASKS_CHANGED_EVENT, BOARD_COLUMNS_CHANGED_EVENT, BOARD_STATUSES_CHANGED_EVENT, BOARD_SUBSCRIPTION_REVOKED_EVENT, kanbanHubUrl } from '@app/realtime/boardRealtime'
 
 function setup() {
   let reconnecting = () => {}
@@ -20,7 +20,7 @@ function setup() {
   }
   const log = vi.fn()
   const service = new BoardRealtimeService(connection, log)
-  return { service, connection, log, emitStatuses: (boardId = 'board-a', reason = 'updated') => handlers.get(BOARD_STATUSES_CHANGED_EVENT)?.({ projectId: 'project-a', boardId, reason }), emitColumns: (boardId = 'board-a', reason = 'updated') => handlers.get(BOARD_COLUMNS_CHANGED_EVENT)?.({ projectId: 'project-a', boardId, reason }), revoke: (boardId: string) => handlers.get(BOARD_SUBSCRIPTION_REVOKED_EVENT)?.(boardId), emit: (boardId = 'board-a', eventId = 'event-1') => {
+  return { service, connection, log, emitTasks: (boardId = 'board-a', reason = 'updated') => handlers.get(BOARD_TASKS_CHANGED_EVENT)?.({ projectId: 'project-a', boardId, taskId: 'task-a', reason }), emitStatuses: (boardId = 'board-a', reason = 'updated') => handlers.get(BOARD_STATUSES_CHANGED_EVENT)?.({ projectId: 'project-a', boardId, reason }), emitColumns: (boardId = 'board-a', reason = 'updated') => handlers.get(BOARD_COLUMNS_CHANGED_EVENT)?.({ projectId: 'project-a', boardId, reason }), revoke: (boardId: string) => handlers.get(BOARD_SUBSCRIPTION_REVOKED_EVENT)?.(boardId), emit: (boardId = 'board-a', eventId = 'event-1') => {
     handlers.get(BOARD_CHANGED_EVENT)?.({ boardId, eventId, resourceType: 'task', resourceId: 'task-1', changeType: 'updated', occurredAt: '2026-10-07T00:00:00Z' })
   }, reconnect: () => {
     connection.state = HubConnectionState.Reconnecting
@@ -31,6 +31,38 @@ function setup() {
 }
 
 describe('board realtime infrastructure', () => {
+  it.each(['created', 'updated', 'deleted', 'reactivated', 'deactivated', 'moved', 'future-reason'])('refreshes task state for %s including repeated self notifications', async reason => {
+    const { service, emitTasks, connection } = setup()
+    const reload = vi.fn()
+    service.subscribe(reload)
+    await service.joinBoard('board-a')
+    await service.connect()
+    emitTasks('other-board', reason)
+    expect(reload).not.toHaveBeenCalled()
+    emitTasks('BOARD-A', reason)
+    emitTasks('board-a', reason)
+    expect(reload).toHaveBeenCalledTimes(2)
+    expect(reload).toHaveBeenLastCalledWith({ reason: 'tasks-change', notification: {
+      projectId: 'project-a', boardId: 'board-a', taskId: 'task-a', reason,
+    } })
+    await service.disconnect()
+    emitTasks('board-a', reason)
+    expect(reload).toHaveBeenCalledTimes(2)
+    expect(connection.off).toHaveBeenCalledWith(BOARD_TASKS_CHANGED_EVENT, expect.any(Function))
+  })
+
+  it('processes task hints independently in two sessions of the same user', async () => {
+    const sessions = [setup(), setup()]
+    const reloads = [vi.fn(), vi.fn()]
+    for (const [index, session] of sessions.entries()) {
+      session.service.subscribe(reloads[index])
+      await session.service.joinBoard('board-a')
+      await session.service.connect()
+      session.emitTasks('board-a', 'created')
+    }
+    for (const reload of reloads) expect(reload).toHaveBeenCalledOnce()
+  })
+
   it.each(['created', 'updated', 'deleted', 'restored', 'reordered', 'future-reason'])('refreshes column state for %s including repeated self notifications', async reason => {
     const { service, emitColumns, connection } = setup()
     const reload = vi.fn()
@@ -117,7 +149,7 @@ describe('board realtime infrastructure', () => {
     const { service, connection } = setup()
     await Promise.all([service.connect(), service.connect()])
     expect(connection.start).toHaveBeenCalledTimes(1)
-    expect(connection.on).toHaveBeenCalledTimes(4)
+    expect(connection.on).toHaveBeenCalledTimes(5)
   })
 
   it('joins only the active board and leaves its predecessor', async () => {
@@ -174,7 +206,7 @@ describe('board realtime infrastructure', () => {
     await service.disconnect()
     reconnect()
     await service.leaveBoard('board-a')
-    expect(connection.off).toHaveBeenCalledTimes(4)
+    expect(connection.off).toHaveBeenCalledTimes(5)
     expect(connection.invoke).toHaveBeenCalledTimes(1)
   })
 
@@ -190,7 +222,7 @@ describe('board realtime infrastructure', () => {
     expect(connection.invoke).toHaveBeenLastCalledWith('JoinBoard', 'board-b')
     // The cancelled queued start never registers a handler or opens a transport.
     expect(connection.start).toHaveBeenCalledTimes(1)
-    expect(connection.on).toHaveBeenCalledTimes(4)
+    expect(connection.on).toHaveBeenCalledTimes(5)
     expect(connection.off).not.toHaveBeenCalled()
   })
 
@@ -200,7 +232,7 @@ describe('board realtime infrastructure', () => {
     await expect(service.connect()).rejects.toThrow('Realtime connection unavailable.')
     await service.connect()
     expect(JSON.stringify(log.mock.calls)).not.toContain('SECRET')
-    expect(connection.on).toHaveBeenCalledTimes(4)
+    expect(connection.on).toHaveBeenCalledTimes(5)
     expect(connection.start).toHaveBeenCalledTimes(2)
   })
 
@@ -230,7 +262,7 @@ describe('board realtime infrastructure', () => {
     expect(connection.start).toHaveBeenCalledTimes(2)
     expect(connection.state).toBe(HubConnectionState.Connected)
     expect(connection.invoke.mock.calls).toEqual([['JoinBoard', 'board-b']])
-    expect(connection.off).toHaveBeenCalledTimes(4)
+    expect(connection.off).toHaveBeenCalledTimes(5)
     expect(log).not.toHaveBeenCalledWith('connection or subscription failed', expect.anything())
     await service.disconnect()
   })

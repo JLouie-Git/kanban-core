@@ -1781,6 +1781,7 @@ function TaskDetailsDrawer({
   projectId,
   statuses,
   taskId,
+  refreshRevision,
 }: {
   boardId: string
   canEdit: boolean
@@ -1798,6 +1799,7 @@ function TaskDetailsDrawer({
   projectId: string
   statuses: BoardStatus[]
   taskId: string
+  refreshRevision: number
 }) {
   const [isEditing, setIsEditing] = useState(false)
   const [editSessionId, setEditSessionId] = useState(0)
@@ -1818,6 +1820,13 @@ function TaskDetailsDrawer({
     getErrorMessage: toReadableTaskDetailsError,
     load: loadTask,
   })
+  const lastRefreshRevision = useRef(refreshRevision)
+  useEffect(() => {
+    // Keep the editor mounted with its original version while the user has a draft.
+    if (isEditing || isSaving || isTaskActionPending || lastRefreshRevision.current === refreshRevision) return
+    lastRefreshRevision.current = refreshRevision
+    void reload({ preserveData: true })
+  }, [isEditing, isSaving, isTaskActionPending, refreshRevision, reload])
   const columnName = columns.find(column => column.id === task?.columnId)?.name ?? 'Column unavailable'
   const isCurrentColumnActive = columns.find(column => column.id === task?.columnId)?.isActive !== false
   const isCurrentStatusActive = statuses.find(status => status.id === task?.statusId)?.isActive !== false
@@ -2233,6 +2242,7 @@ export function BoardPage() {
   const [isDeletingStatus, setIsDeletingStatus] = useState(false)
   const [isUpdatingStatusLifecycle, setIsUpdatingStatusLifecycle] = useState(false)
   const [taskFormColumnId, setTaskFormColumnId] = useState<string | null>(null)
+  const [taskRefreshRevision, setTaskRefreshRevision] = useState(0)
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null)
   const [isSavingTask, setIsSavingTask] = useState(false)
   const [draggingTaskId, setDraggingTaskId] = useState<string | null>(null)
@@ -2381,6 +2391,7 @@ export function BoardPage() {
   const board = workspace?.board
   useBoardRealtime(boardId, event => {
     if (event.reason === 'subscription-unavailable') handleWorkspaceUnavailable()
+    else setTaskRefreshRevision(revision => revision + 1)
     void reload({ preserveData: event.reason !== 'subscription-unavailable' })
   })
   const statuses = workspace?.statuses ?? []
@@ -4313,6 +4324,7 @@ export function BoardPage() {
           projectId={projectId ?? ''}
           statuses={statuses}
           taskId={selectedTaskId}
+          refreshRevision={taskRefreshRevision}
         />
       ) : null}
 

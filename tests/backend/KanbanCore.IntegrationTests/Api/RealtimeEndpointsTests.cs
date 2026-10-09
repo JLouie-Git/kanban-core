@@ -1,3 +1,8 @@
+using KanbanCore.Application.Features.Tasks.Create;
+using KanbanCore.Application.Features.Tasks.Update;
+using KanbanCore.Application.Features.Tasks.ActiveState;
+using KanbanCore.Application.Features.Tasks.Position;
+using KanbanCore.Application.Features.Tasks.GetDetails;
 using System.Net;
 using System.Net.WebSockets;
 using System.Net.Http.Json;
@@ -33,6 +38,86 @@ namespace KanbanCore.IntegrationTests.Api;
 [Collection(IntegrationTestCollection.Name)]
 public sealed class RealtimeEndpointsTests(PostgresContainerFixture postgres) : ApiEndpointTestBase(postgres)
 {
+    [Fact]
+    public async Task TaskMutations_NotifyCommittedRestState_ToSameBoardSessionsOnly()
+    {
+        await using var factory = new KanbanApiFactory(ConnectionString);
+        using var client = CreateClient(factory);
+        using var outsiderClient = CreateClient(factory);
+        var owner = await RegisterAsync(client);
+        var outsider = await RegisterAsync(outsiderClient);
+        Authenticate(client, owner.Token);
+        Authenticate(outsiderClient, outsider.Token);
+        var project = await PostJsonAsync<CreateProjectResponse>(client, "/api/projects", new CreateProjectRequest("Realtime", "Tasks"));
+        var board = await CreateBoard(client, project.Id, "Board");
+        var otherBoard = await CreateBoard(client, project.Id, "Other board");
+        var column = await PostJsonAsync<CreateColumnResponse>(client, $"/api/boards/{board.Id}/columns", new CreateColumnRequest("Backlog"));
+        var status = await PostJsonAsync<CreateStatusResponse>(client, $"/api/boards/{board.Id}/statuses", new CreateStatusRequest("Open"));
+        using var origin = await HubSocket.Connect(factory.Server, owner.Token, true);
+        using var secondSession = await HubSocket.Connect(factory.Server, owner.Token, false);
+        using var unrelated = await HubSocket.Connect(factory.Server, owner.Token, true);
+        await origin.Invoke("JoinBoard", board.Id);
+        await secondSession.Invoke("JoinBoard", board.Id);
+        await unrelated.Invoke("JoinBoard", otherBoard.Id);
+        var endpoint = $"/api/boards/{board.Id}/tasks";
+        var count = 0;
+        var dueDate = DateTime.UtcNow.Date.AddDays(1);
+        var created = await PostJsonAsync<CreateTaskResponse>(client, endpoint,
+            new CreateTaskRequest(column.Id, "Task", null, null, 1, status.Id, dueDate));
+        var taskEndpoint = $"{endpoint}/{created.Id}";
+        async Task<GetTaskDetailsResponse> ReadTask() => await GetJsonAsync<GetTaskDetailsResponse>(client, taskEndpoint);
+        async Task AssertNotification(string reason)
+        {
+            count++;
+            foreach (var socket in new[] { origin, secondSession })
+            {
+                await socket.WaitForTaskNotifications(count);
+                await socket.Barrier();
+                socket.TaskNotifications.Should().HaveCount(count);
+                var payload = socket.TaskNotifications[^1];
+                payload.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo("projectId", "boardId", "taskId", "reason");
+                payload.GetProperty("projectId").GetGuid().Should().Be(project.Id);
+                payload.GetProperty("boardId").GetGuid().Should().Be(board.Id);
+                payload.GetProperty("taskId").GetGuid().Should().Be(created.Id);
+                payload.GetProperty("reason").GetString().Should().Be(reason);
+            }
+            await unrelated.Barrier();
+            unrelated.TaskNotifications.Should().BeEmpty();
+        }
+        await AssertNotification("created");
+        (await ReadTask()).Title.Should().Be("Task");
+        (await client.PutAsJsonAsync(taskEndpoint, new UpdateTaskRequest("Updated", "Latest metadata", null, status.Id, dueDate, (await ReadTask()).Version)))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        await AssertNotification("updated");
+        (await ReadTask()).Description.Should().Be("Latest metadata");
+        (await client.PatchAsJsonAsync($"{taskEndpoint}/position", new UpdateTaskPositionRequest(column.Id, 1, (await ReadTask()).Version)))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        await AssertNotification("moved");
+        foreach (var active in new[] { false, true, false })
+        {
+            (await client.PatchAsJsonAsync($"{taskEndpoint}/active-state", new UpdateTaskActiveStateRequest(active, (await ReadTask()).Version)))
+                .StatusCode.Should().Be(HttpStatusCode.NoContent);
+            await AssertNotification(active ? "reactivated" : "deactivated");
+            (await ReadTask()).IsActive.Should().Be(active);
+        }
+        (await client.DeleteAsync($"{taskEndpoint}?version={(await ReadTask()).Version}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        await AssertNotification("deleted");
+        (await client.GetAsync(taskEndpoint)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await client.PostAsJsonAsync(endpoint, new CreateTaskRequest(column.Id, "", null, null, 1, status.Id, dueDate))).IsSuccessStatusCode.Should().BeFalse();
+        (await outsiderClient.PostAsJsonAsync(endpoint, new CreateTaskRequest(column.Id, "Unauthorized", null, null, 1, status.Id, dueDate)))
+            .StatusCode.Should().Be(HttpStatusCode.NotFound);
+        var remaining = await PostJsonAsync<CreateTaskResponse>(client, endpoint,
+            new CreateTaskRequest(column.Id, "Remaining", null, null, 1, status.Id, dueDate));
+        count++;
+        foreach (var socket in new[] { origin, secondSession }) await socket.WaitForTaskNotifications(count);
+        (await client.PutAsJsonAsync($"{endpoint}/{remaining.Id}", new UpdateTaskRequest("Stale", null, null, status.Id, dueDate, 0)))
+            .IsSuccessStatusCode.Should().BeFalse();
+        foreach (var socket in new[] { origin, secondSession, unrelated }) await socket.Barrier();
+        origin.TaskNotifications.Should().HaveCount(count);
+        secondSession.TaskNotifications.Should().HaveCount(count);
+        unrelated.TaskNotifications.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task ColumnRestResponse_CompletesBeforeBackgroundDelivery_WhichUsesItsOwnScope()
     {
@@ -508,6 +593,7 @@ public sealed class RealtimeEndpointsTests(PostgresContainerFixture postgres) : 
         private int _invocation;
         public List<JsonElement> Notifications { get; } = new();
         public List<JsonElement> ColumnNotifications { get; } = new();
+        public List<JsonElement> TaskNotifications { get; } = new();
         public List<JsonElement> StatusNotifications { get; } = new();
         public List<Guid> RevokedBoards { get; } = new();
 
@@ -560,6 +646,8 @@ public sealed class RealtimeEndpointsTests(PostgresContainerFixture postgres) : 
                         RevokedBoards.Add(message.GetProperty("arguments")[0].GetGuid());
                     else if (message.GetProperty("target").GetString() == KanbanHub.ColumnsChangedEvent)
                         ColumnNotifications.Add(message.GetProperty("arguments")[0].Clone());
+                    else if (message.GetProperty("target").GetString() == KanbanHub.TasksChangedEvent)
+                        TaskNotifications.Add(message.GetProperty("arguments")[0].Clone());
                     else if (message.GetProperty("target").GetString() == KanbanHub.StatusesChangedEvent)
                         StatusNotifications.Add(message.GetProperty("arguments")[0].Clone());
                     else
@@ -614,6 +702,17 @@ public sealed class RealtimeEndpointsTests(PostgresContainerFixture postgres) : 
             }
             using var document = JsonDocument.Parse(_messages.Dequeue());
             return document.RootElement.Clone();
+        }
+
+        public async Task WaitForTaskNotifications(int count)
+        {
+            while (TaskNotifications.Count < count)
+            {
+                var message = await Read();
+                message.GetProperty("type").GetInt32().Should().Be(1);
+                message.GetProperty("target").GetString().Should().Be(KanbanHub.TasksChangedEvent);
+                TaskNotifications.Add(message.GetProperty("arguments")[0].Clone());
+            }
         }
 
         public async Task WaitForStatusNotifications(int count)

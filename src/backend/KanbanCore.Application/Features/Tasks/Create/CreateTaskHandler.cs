@@ -12,13 +12,16 @@ namespace KanbanCore.Application.Features.Tasks.Create
         private readonly ICurrentUser _currentUser;
         private readonly IUserService _userService;
         private readonly ITaskRepository _taskRepository;
+        private readonly IBoardChangeNotifier _notifier;
 
         public CreateTaskHandler(
             ICurrentUser currentUser,
             IUserService userService,
-            ITaskRepository taskRepository)
+            ITaskRepository taskRepository,
+            IBoardChangeNotifier notifier)
         {
             _currentUser = currentUser;
+            _notifier = notifier;
             _userService = userService;
             _taskRepository = taskRepository;
         }
@@ -56,6 +59,15 @@ namespace KanbanCore.Application.Features.Tasks.Create
                 assigneeUserId);
 
             await _taskRepository.AddAtOrderAsync(task, ct);
+
+            var changeReason = BoardTaskChangeReasons.Created;
+            var notification = new BoardTasksChanged(
+                ProjectId: board!.ProjectId,
+                BoardId: boardId,
+                TaskId: task.Id,
+                Reason: changeReason);
+
+            await _notifier.NotifyAsync(notification, CancellationToken.None);
 
             return new CreateTaskResponse(
                 task.Id,

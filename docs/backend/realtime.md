@@ -32,7 +32,7 @@ SignalR provides best-effort change notifications. REST APIs and PostgreSQL rema
 
 - **Application:** `Common/Abstractions/IBoardChangeNotifier.cs` defines the publishing port; `Features/Boards/BoardResourceChanged.cs` defines the shared board notification record. Board permission rules remain in the existing `BoardReadAccessService`.
 - **API:** `Realtime/` owns the SignalR hub, transport filter, connection subscription state, and notification adapter. These classes delegate permission checks to Application and credential validation to the existing authentication integration.
-- **Composition:** `Api/Startup/RealtimeExtensions.cs` registers SignalR, its adapters, and separate column and status instances of the generic notification queue and worker; `Program.cs` maps the endpoint.
+- **Composition:** `Api/Startup/RealtimeExtensions.cs` registers SignalR, its adapters, and separate column, status, and task instances of the generic notification queue and worker; `Program.cs` maps the endpoint.
 - **Domain and Infrastructure:** retain their existing responsibilities and dependencies. Neither depends on API or SignalR contracts.
 
 The server emits `BoardResourceChanged` with these JSON fields:
@@ -47,10 +47,18 @@ The server emits `BoardResourceChanged` with these JSON fields:
 | `occurredAt` | UTC timestamp |
 
 - Payloads contain no entity collections, tokens, or user profile information.
-- Application workflows can inject `IBoardChangeNotifier` and call `NotifyAsync` after a successful commit. For column and status changes, the API enqueues the hint without awaiting client delivery; a hosted worker delivers it using a fresh dependency-injection scope.
+- Application workflows can inject `IBoardChangeNotifier` and call `NotifyAsync` after a successful commit. For column, status, and task changes, the API enqueues the hint without awaiting client delivery; a hosted worker delivers it using a fresh dependency-injection scope.
 - Delivery includes the originating connection. Clients invalidate/refetch REST queries and must not append entities from notification payloads.
-- Column mutations publish `BoardColumnsChanged` after successful persistence, including create, rename, deactivate, restore, permanent delete, and reorder. Status mutations also publish `BoardStatusesChanged`; task and board mutations do not currently publish notifications.
+- Column mutations publish `BoardColumnsChanged` after successful persistence, including create, rename, deactivate, restore, permanent delete, and reorder. Status mutations also publish `BoardStatusesChanged`; task mutations publish `BoardTasksChanged`; board mutations do not currently publish notifications.
 - Publication failures are logged and do not turn a committed mutation into a failed REST response. Caller cancellation still propagates.
+
+### Task notifications
+
+- `BoardTasksChanged` contains only `projectId`, `boardId`, `taskId`, and `reason` (`created`, `updated`, `reactivated`, `deactivated`, `deleted`, or `moved`). No task object is transmitted.
+- Creation, detail/status/assignee changes, activation/deactivation, movement/reordering, and permanent deletion publish after successful persistence, including the transaction commit for ordered operations. Failed validation, authorization, or persistence does not publish.
+- A separate task queue and worker reuse the bounded, coalesced background delivery described below. Intermediate task IDs and reasons can be omitted; every hint reloads the whole board workspace through REST.
+- All authorized sessions of the affected board, including the sender, reload tasks, statuses, columns, and board metadata. Open task details are also refreshed. Detail refreshes wait until editing or saving ends, preserving drafts and their original concurrency version.
+- Tasks have no completion/reopen state and do not calculate automatic board completion. Board status remains date-based; the workspace refresh retrieves its current value.
 
 ### Status notifications
 
