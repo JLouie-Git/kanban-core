@@ -1,6 +1,8 @@
+using KanbanCore.Application.Common.Abstractions;
+
 namespace KanbanCore.Application.Features.Columns;
 
-public sealed record BoardColumnsChanged(Guid ProjectId, Guid BoardId, string Reason);
+public sealed record BoardColumnsChanged(Guid ProjectId, Guid BoardId, string Reason) : IBoardChangeNotification;
 
 public static class BoardColumnChangeReasons
 {

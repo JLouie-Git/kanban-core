@@ -8,11 +8,13 @@ namespace KanbanCore.Application.Features.Statuses.ActiveState
     {
         private readonly IStatusRepository _repository;
         private readonly ICurrentUser _currentUser;
+        private readonly IBoardChangeNotifier _notifier;
 
-        public UpdateStatusActiveStateHandler(IStatusRepository repository, ICurrentUser currentUser)
+        public UpdateStatusActiveStateHandler(IStatusRepository repository, ICurrentUser currentUser, IBoardChangeNotifier notifier)
         {
             _repository = repository;
             _currentUser = currentUser;
+            _notifier = notifier;
         }
 
         public async Task HandleAsync(Guid boardId, Guid statusId, UpdateStatusActiveStateRequest request, CancellationToken ct)
@@ -30,6 +32,16 @@ namespace KanbanCore.Application.Features.Statuses.ActiveState
             _repository.SetOriginalXmin(status, request.Version);
             status.SetActiveState(request.IsActive);
             await _repository.SaveChangesAsync(ct);
+
+            var changeReason = request.IsActive
+                ? BoardStatusChangeReasons.Reactivated
+                : BoardStatusChangeReasons.Deactivated;
+            var notification = new BoardStatusesChanged(
+                ProjectId: status.Board.ProjectId,
+                BoardId: boardId,
+                Reason: changeReason);
+
+            await _notifier.NotifyAsync(notification, CancellationToken.None);
         }
     }
 }

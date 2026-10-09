@@ -75,7 +75,7 @@ namespace KanbanCore.Tests.Api
             statusRepository.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()))
                 .Returns(Task.CompletedTask);
 
-            var handler = new UpdateStatusHandler(statusRepository.Object, currentUser.Object);
+            var handler = new UpdateStatusHandler(statusRepository.Object, currentUser.Object, Mock.Of<IBoardChangeNotifier>());
             var controller = new StatusesController();
 
             var result = await controller.Update(board.Id, status.Id, handler, new UpdateStatusRequest("Ready", version), CancellationToken.None);
@@ -105,7 +105,7 @@ namespace KanbanCore.Tests.Api
             statusRepository.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()))
                 .Returns(Task.CompletedTask);
 
-            var handler = new CreateStatusHandler(boardRepository.Object, statusRepository.Object, currentUser.Object);
+            var handler = new CreateStatusHandler(boardRepository.Object, statusRepository.Object, currentUser.Object, Mock.Of<IBoardChangeNotifier>());
             var controller = new StatusesController();
 
             var result = await controller.Create(board.Id, handler, new CreateStatusRequest("Open"), CancellationToken.None);
@@ -140,7 +140,7 @@ namespace KanbanCore.Tests.Api
             statusRepository.Setup(x => x.DeleteAsync(status, version, It.IsAny<CancellationToken>()))
                 .Returns(Task.CompletedTask);
 
-            var handler = new DeleteStatusHandler(statusRepository.Object, currentUser.Object);
+            var handler = new DeleteStatusHandler(statusRepository.Object, currentUser.Object, Mock.Of<IBoardChangeNotifier>());
             var controller = new StatusesController();
 
             var result = await controller.Delete(board.Id, status.Id, version, handler, CancellationToken.None);

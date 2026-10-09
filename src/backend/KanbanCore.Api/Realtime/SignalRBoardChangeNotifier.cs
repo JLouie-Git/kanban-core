@@ -4,6 +4,7 @@ using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.Boards;
 using KanbanCore.Application.Features.Columns;
+using KanbanCore.Application.Features.Statuses;
 using Microsoft.AspNetCore.SignalR;
 
 namespace KanbanCore.Api.Realtime;
@@ -13,7 +14,8 @@ public sealed class SignalRBoardChangeNotifier(
     BoardSubscriptions subscriptions,
     IBoardReadAccessService boardAccess,
     ActiveUserTokenValidator validator,
-    ILogger<SignalRBoardChangeNotifier> logger) : IBoardChangeNotifier, IDisposable
+    ILogger<SignalRBoardChangeNotifier> logger) : IBoardChangeNotifier,
+    IBoardNotificationDelivery<BoardColumnsChanged>, IBoardNotificationDelivery<BoardStatusesChanged>, IDisposable
 {
     private const int MaxConcurrentDeliveries = 10;
     private static readonly TimeSpan RecipientDeliveryTimeout = TimeSpan.FromSeconds(10);
@@ -23,16 +25,24 @@ public sealed class SignalRBoardChangeNotifier(
         => NotifyCoreAsync(notification, KanbanHub.ChangedEvent, notification, ct);
 
     public Task NotifyAsync(BoardColumnsChanged notification, CancellationToken ct = default)
+        => NotifyConfigurationAsync(notification, KanbanHub.ColumnsChangedEvent, "column", notification.Reason, ct);
+
+    public Task NotifyAsync(BoardStatusesChanged notification, CancellationToken ct = default)
+        => NotifyConfigurationAsync(notification, KanbanHub.StatusesChangedEvent, "status", notification.Reason, ct);
+
+    private Task NotifyConfigurationAsync<TNotification>(
+        TNotification notification, string eventName, string resourceType, string reason, CancellationToken ct)
+        where TNotification : class, IBoardChangeNotification
     {
         var deliveryMetadata = new BoardResourceChanged(
             EventId: Guid.NewGuid(),
             BoardId: notification.BoardId,
-            ResourceType: "column",
+            ResourceType: resourceType,
             ResourceId: null,
-            ChangeType: notification.Reason,
+            ChangeType: reason,
             OccurredAt: DateTimeOffset.UtcNow);
 
-        return NotifyCoreAsync(deliveryMetadata, KanbanHub.ColumnsChangedEvent, notification, ct);
+        return NotifyCoreAsync(deliveryMetadata, eventName, notification, ct);
     }
 
     private async Task NotifyCoreAsync(BoardResourceChanged notification, string eventName, object payload, CancellationToken ct)

@@ -1,8 +1,11 @@
+using KanbanCore.Application.Common.Abstractions;
+
 namespace KanbanCore.Api.Realtime;
 
-public sealed class BoardColumnNotificationHostedService(
-    BoardColumnNotificationQueue queue, IServiceScopeFactory scopeFactory,
-    ILogger<BoardColumnNotificationHostedService> logger) : BackgroundService
+public sealed class BoardNotificationHostedService<TNotification>(
+    BoardNotificationQueue<TNotification> queue, IServiceScopeFactory scopeFactory,
+    ILogger<BoardNotificationHostedService<TNotification>> logger) : BackgroundService
+    where TNotification : class, IBoardChangeNotification
 {
     public const int MaxConcurrentBoards = 4;
     private static readonly TimeSpan PublicationTimeout = TimeSpan.FromSeconds(10);
@@ -19,15 +22,16 @@ public sealed class BoardColumnNotificationHostedService(
                 deadline.CancelAfter(PublicationTimeout);
                 try {
                     await using var scope = scopeFactory.CreateAsyncScope();
-                    var delivery = scope.ServiceProvider.GetRequiredService<SignalRBoardChangeNotifier>();
+                    var delivery = scope.ServiceProvider.GetRequiredService<IBoardNotificationDelivery<TNotification>>();
                     await delivery.NotifyAsync(notification, deadline.Token);
                 } catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) {
                     break;
                 } catch (OperationCanceledException) when (deadline.IsCancellationRequested) {
-                    logger.LogWarning("Kanban column publication timed out {BoardId}", notification.BoardId);
+                    logger.LogWarning("Kanban publication timed out {NotificationType} {BoardId}",
+                        typeof(TNotification).Name, notification.BoardId);
                 } catch (Exception exception) {
-                    logger.LogError("Kanban column publication failed {BoardId} {ErrorType}",
-                        notification.BoardId, exception.GetType().Name);
+                    logger.LogError("Kanban publication failed {NotificationType} {BoardId} {ErrorType}",
+                        typeof(TNotification).Name, notification.BoardId, exception.GetType().Name);
                 } finally {
                     queue.Complete(notification.BoardId);
                 }
