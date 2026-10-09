@@ -7,6 +7,7 @@ using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.Boards;
 using KanbanCore.Application.Features.Columns;
 using KanbanCore.Application.Features.Statuses;
+using KanbanCore.Application.Features.Tasks;
 using KanbanCore.Application.Features.Columns.Update;
 using KanbanCore.Application.Features.Statuses.Update;
 using KanbanCore.Application.Persistence;
@@ -23,6 +24,18 @@ namespace KanbanCore.Tests.Api;
 
 public sealed class SignalRBoardChangeNotifierTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task TaskHints_IsolateSlowBoards_AndCoalescePendingChanges(bool failFirstDelivery)
+        => AssertBoardIsolationAsync((boardId, reason) => new BoardTasksChanged(Guid.NewGuid(), boardId, Guid.NewGuid(), reason),
+            KanbanHub.TasksChangedEvent, failFirstDelivery, notifier => notifier);
+
+    [Fact]
+    public Task TaskHint_TargetsOnlyAuthorizedBoardSubscribers_WithMetadataOnly()
+        => AssertNotificationScopeAsync(boardId => new BoardTasksChanged(Guid.NewGuid(), boardId, Guid.NewGuid(), "updated"),
+            KanbanHub.TasksChangedEvent, notifier => notifier);
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]
@@ -126,7 +139,8 @@ public sealed class SignalRBoardChangeNotifierTests
             : new BoardNotificationHostedService<BoardColumnsChanged>(columnQueue,
                 services.GetRequiredService<IServiceScopeFactory>(), NullLogger<BoardNotificationHostedService<BoardColumnsChanged>>.Instance);
         await worker.StartAsync(CancellationToken.None);
-        var notifier = new QueuedBoardChangeNotifier(columnQueue, statusQueue, context.Notifier);
+        var taskQueue = new BoardNotificationQueue<BoardTasksChanged>(NullLogger<BoardNotificationQueue<BoardTasksChanged>>.Instance);
+        var notifier = new QueuedBoardChangeNotifier(taskQueue, columnQueue, statusQueue, context.Notifier);
         var user = Mock.Of<ICurrentUser>(u => u.UserId == "owner");
         var committed = false;
         Func<Task> mutate;
@@ -192,16 +206,25 @@ public sealed class SignalRBoardChangeNotifierTests
         using var context = new TestContext(0);
         var columnQueue = new BoardNotificationQueue<BoardColumnsChanged>(NullLogger<BoardNotificationQueue<BoardColumnsChanged>>.Instance);
         var statusQueue = new BoardNotificationQueue<BoardStatusesChanged>(NullLogger<BoardNotificationQueue<BoardStatusesChanged>>.Instance);
-        var notifier = new QueuedBoardChangeNotifier(columnQueue, statusQueue, context.Notifier);
+        var taskQueue = new BoardNotificationQueue<BoardTasksChanged>(NullLogger<BoardNotificationQueue<BoardTasksChanged>>.Instance);
+        var notifier = new QueuedBoardChangeNotifier(taskQueue, columnQueue, statusQueue, context.Notifier);
         var column = new BoardColumnsChanged(Guid.NewGuid(), context.BoardId, "updated");
         var status = new BoardStatusesChanged(column.ProjectId, context.BoardId, "updated");
+        var task = new BoardTasksChanged(column.ProjectId, context.BoardId, Guid.NewGuid(), "created");
+        await notifier.NotifyAsync(task);
         await notifier.NotifyAsync(column);
         await notifier.NotifyAsync(status);
         var latestColumn = column with { Reason = "reordered" };
         var latestStatus = status with { Reason = "deactivated" };
+        var latestTask = task with { TaskId = Guid.NewGuid(), Reason = "updated" };
+        await notifier.NotifyAsync(latestTask);
         await notifier.NotifyAsync(latestColumn);
         await notifier.NotifyAsync(latestStatus);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        await using var tasks = taskQueue.ReadAllAsync(timeout.Token).GetAsyncEnumerator();
+        (await tasks.MoveNextAsync()).Should().BeTrue();
+        tasks.Current.Should().Be(latestTask);
+        taskQueue.Complete(context.BoardId);
         await using var columns = columnQueue.ReadAllAsync(timeout.Token).GetAsyncEnumerator();
         await using var statuses = statusQueue.ReadAllAsync(timeout.Token).GetAsyncEnumerator();
         (await columns.MoveNextAsync()).Should().BeTrue();
@@ -239,7 +262,10 @@ public sealed class SignalRBoardChangeNotifierTests
 
         proxy.Verify(p => p.SendCoreAsync(eventName, It.IsAny<object[]>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
         context.Clients.Verify(c => c.Client("other-board"), Times.Never);
-        typeof(TNotification).GetProperties().Select(p => p.Name).Should().BeEquivalentTo("ProjectId", "BoardId", "Reason");
+        typeof(TNotification).GetProperties().Select(p => p.Name).Should().BeEquivalentTo(
+            typeof(TNotification) == typeof(BoardTasksChanged)
+                ? new[] { "ProjectId", "BoardId", "TaskId", "Reason" }
+                : new[] { "ProjectId", "BoardId", "Reason" });
     }
 
     [Fact]

@@ -3,6 +3,7 @@ import type { HubConnection } from '@microsoft/signalr'
 import { loadAuthSession } from '../auth/authStorage'
 import { env } from '../lib/env'
 
+export const BOARD_TASKS_CHANGED_EVENT = 'BoardTasksChanged'
 export const BOARD_CHANGED_EVENT = 'BoardResourceChanged'
 export const BOARD_STATUSES_CHANGED_EVENT = 'BoardStatusesChanged'
 export const BOARD_COLUMNS_CHANGED_EVENT = 'BoardColumnsChanged'
@@ -29,7 +30,15 @@ export type BoardStatusesChanged = {
   reason: string
 }
 
+export type BoardTasksChanged = {
+  projectId: string
+  boardId: string
+  taskId: string
+  reason: string
+}
+
 export type BoardInvalidation =
+  | { reason: 'tasks-change'; notification: BoardTasksChanged }
   | { reason: 'statuses-change'; notification: BoardStatusesChanged }
   | { reason: 'change'; notification: BoardResourceChanged }
   | { reason: 'columns-change'; notification: BoardColumnsChanged }
@@ -126,6 +135,11 @@ export class BoardRealtimeService {
     this.emit({ reason: 'columns-change', notification })
   }
 
+  private readonly handleTasksChange = (notification: BoardTasksChanged) => {
+    if (!this.desiredConnected || !this.activeBoard || notification.boardId.toLowerCase() !== this.activeBoard) return
+    this.emit({ reason: 'tasks-change', notification })
+  }
+
   private readonly handleStatusesChange = (notification: BoardStatusesChanged) => {
     if (!this.desiredConnected || !this.activeBoard || notification.boardId.toLowerCase() !== this.activeBoard) return
     this.emit({ reason: 'statuses-change', notification })
@@ -156,6 +170,7 @@ export class BoardRealtimeService {
     return this.enqueue(async () => {
       if (!this.desiredConnected || revision !== this.connectionRevision) return
       if (!this.handlerRegistered) {
+        this.connection.on(BOARD_TASKS_CHANGED_EVENT, this.handleTasksChange)
         this.connection.on(BOARD_CHANGED_EVENT, this.handleChange)
         this.connection.on(BOARD_COLUMNS_CHANGED_EVENT, this.handleColumnsChange)
         this.connection.on(BOARD_STATUSES_CHANGED_EVENT, this.handleStatusesChange)
@@ -195,6 +210,7 @@ export class BoardRealtimeService {
       } finally {
         this.joinedBoard = null
         if (this.handlerRegistered) {
+          this.connection.off(BOARD_TASKS_CHANGED_EVENT, this.handleTasksChange)
           this.connection.off(BOARD_CHANGED_EVENT, this.handleChange)
           this.connection.off(BOARD_COLUMNS_CHANGED_EVENT, this.handleColumnsChange)
           this.connection.off(BOARD_STATUSES_CHANGED_EVENT, this.handleStatusesChange)

@@ -13,15 +13,18 @@ namespace KanbanCore.Application.Features.Tasks.Update
         private readonly ITaskRepository _taskRepository;
         private readonly IColumnRepository _columnRepository;
         private readonly IStatusRepository _statusRepository;
+        private readonly IBoardChangeNotifier _notifier;
 
         public UpdateTaskHandler(
             ICurrentUser currentUser,
             IUserService userService,
             ITaskRepository taskRepository,
             IColumnRepository columnRepository,
-            IStatusRepository statusRepository)
+            IStatusRepository statusRepository,
+            IBoardChangeNotifier notifier)
         {
             _currentUser = currentUser;
+            _notifier = notifier;
             _userService = userService;
             _taskRepository = taskRepository;
             _columnRepository = columnRepository;
@@ -59,6 +62,15 @@ namespace KanbanCore.Application.Features.Tasks.Update
             _taskRepository.SetOriginalXmin(task, request.Version);
 
             await _taskRepository.SaveChangesAsync(ct);
+
+            var changeReason = BoardTaskChangeReasons.Updated;
+            var notification = new BoardTasksChanged(
+                ProjectId: task.Board.ProjectId,
+                BoardId: boardId,
+                TaskId: task.Id,
+                Reason: changeReason);
+
+            await _notifier.NotifyAsync(notification, CancellationToken.None);
         }
 
         private static void ValidateRoute(Guid boardId, Guid taskId)

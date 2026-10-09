@@ -5,6 +5,7 @@ using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.Boards;
 using KanbanCore.Application.Features.Columns;
 using KanbanCore.Application.Features.Statuses;
+using KanbanCore.Application.Features.Tasks;
 using Microsoft.AspNetCore.SignalR;
 
 namespace KanbanCore.Api.Realtime;
@@ -15,7 +16,7 @@ public sealed class SignalRBoardChangeNotifier(
     IBoardReadAccessService boardAccess,
     ActiveUserTokenValidator validator,
     ILogger<SignalRBoardChangeNotifier> logger) : IBoardChangeNotifier,
-    IBoardNotificationDelivery<BoardColumnsChanged>, IBoardNotificationDelivery<BoardStatusesChanged>, IDisposable
+    IBoardNotificationDelivery<BoardTasksChanged>, IBoardNotificationDelivery<BoardColumnsChanged>, IBoardNotificationDelivery<BoardStatusesChanged>, IDisposable
 {
     private const int MaxConcurrentDeliveries = 10;
     private static readonly TimeSpan RecipientDeliveryTimeout = TimeSpan.FromSeconds(10);
@@ -26,6 +27,9 @@ public sealed class SignalRBoardChangeNotifier(
 
     public Task NotifyAsync(BoardColumnsChanged notification, CancellationToken ct = default)
         => NotifyConfigurationAsync(notification, KanbanHub.ColumnsChangedEvent, "column", notification.Reason, ct);
+
+    public Task NotifyAsync(BoardTasksChanged notification, CancellationToken ct = default)
+        => NotifyConfigurationAsync(notification, KanbanHub.TasksChangedEvent, "task", notification.Reason, ct);
 
     public Task NotifyAsync(BoardStatusesChanged notification, CancellationToken ct = default)
         => NotifyConfigurationAsync(notification, KanbanHub.StatusesChangedEvent, "status", notification.Reason, ct);
