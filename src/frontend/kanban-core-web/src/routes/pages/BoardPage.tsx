@@ -2272,6 +2272,7 @@ export function BoardPage() {
   const addedColumnTimeoutRef = useRef<number | null>(null)
   const draggingColumnIdRef = useRef<string | null>(null)
   const draggingTaskRef = useRef<BoardTask | null>(null)
+  const pendingRealtimeRefreshRoute = useRef<string | null>(null)
   const columnLifecycleRequestPendingRef = useRef(false)
   const statusLifecycleRequestPendingRef = useRef(false)
   const edgeScrollFrameRef = useRef<number | null>(null)
@@ -2301,6 +2302,13 @@ export function BoardPage() {
     window.scrollTo({ top: 0, left: 0, behavior: 'auto' })
     return () => {
       activeWorkspaceRouteKey.current = null
+      pendingRealtimeRefreshRoute.current = null
+      draggingTaskRef.current = null
+      draggingColumnIdRef.current = null
+      setDraggingTaskId(null)
+      setDraggingColumnId(null)
+      setTaskDropColumnId(null)
+      setDragOverColumnId(null)
       columnRefreshVersion.current += 1
       statusRefreshVersion.current += 1
       latestWorkspaceStatuses.current = null
@@ -2367,6 +2375,13 @@ export function BoardPage() {
   }, [])
   const handleWorkspaceUnavailable = useCallback(() => {
     workspaceNeedsReload.current = true
+    pendingRealtimeRefreshRoute.current = null
+    draggingTaskRef.current = null
+    draggingColumnIdRef.current = null
+    setDraggingTaskId(null)
+    setDraggingColumnId(null)
+    setTaskDropColumnId(null)
+    setDragOverColumnId(null)
     closeBoardEditors()
   }, [closeBoardEditors])
   const handleWorkspaceLoaded = useCallback(() => {
@@ -2390,10 +2405,34 @@ export function BoardPage() {
   })
   const board = workspace?.board
   useBoardRealtime(boardId, event => {
-    if (event.reason === 'subscription-unavailable') handleWorkspaceUnavailable()
-    else setTaskRefreshRevision(revision => revision + 1)
+    if (event.reason === 'subscription-unavailable') {
+      handleWorkspaceUnavailable()
+    } else {
+      if (draggingTaskRef.current || draggingColumnIdRef.current || movingTaskId || reorderingColumnId) {
+        pendingRealtimeRefreshRoute.current = workspaceRouteKey
+        return
+      }
+      setTaskRefreshRevision(revision => revision + 1)
+    }
     void reload({ preserveData: event.reason !== 'subscription-unavailable' })
   })
+  useEffect(() => {
+    if (draggingTaskId || draggingColumnId || movingTaskId || reorderingColumnId) return
+    if (pendingRealtimeRefreshRoute.current !== workspaceRouteKey) return
+    pendingRealtimeRefreshRoute.current = null
+    setTaskRefreshRevision(revision => revision + 1)
+    void reload({ preserveData: true })
+  }, [draggingTaskId, draggingColumnId, movingTaskId, reorderingColumnId, reload, workspaceRouteKey])
+
+  function deferPendingWorkspaceRefreshForDrag() {
+    if (!isLoading || !workspace) return
+    // A response started before the drag must not replace its source card or lane.
+    pendingRealtimeRefreshRoute.current = workspaceRouteKey
+    invalidatePendingRequest()
+    columnRefreshVersion.current += 1
+    statusRefreshVersion.current += 1
+    replaceColumnRefresh(null)
+  }
   const statuses = workspace?.statuses ?? []
   const columns = sortByOrder(workspaceColumns.routeKey === workspaceRouteKey ? workspaceColumns.columns : [])
   const canManageColumns = canManageBoardResources(board)
@@ -3643,6 +3682,7 @@ export function BoardPage() {
     stopColumnEdgeScroll()
     event.dataTransfer.effectAllowed = 'move'
     event.dataTransfer.setData('application/x-kanbancore-task', task.id)
+    deferPendingWorkspaceRefreshForDrag()
     draggingTaskRef.current = task
     setDraggingTaskId(task.id)
     setTaskDropColumnId(null)
@@ -3754,6 +3794,7 @@ export function BoardPage() {
     stopColumnEdgeScroll()
     event.dataTransfer.effectAllowed = 'move'
     event.dataTransfer.setData('text/plain', column.id)
+    deferPendingWorkspaceRefreshForDrag()
     draggingColumnIdRef.current = column.id
     setDraggingColumnId(column.id)
     setDragOverColumnId(null)

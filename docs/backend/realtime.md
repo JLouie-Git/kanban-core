@@ -58,6 +58,8 @@ The server emits `BoardResourceChanged` with these JSON fields:
 - Creation, detail/status/assignee changes, activation/deactivation, movement/reordering, and permanent deletion publish after successful persistence, including the transaction commit for ordered operations. Failed validation, authorization, or persistence does not publish.
 - A separate task queue and worker reuse the bounded, coalesced background delivery described below. Intermediate task IDs and reasons can be omitted; every hint reloads the whole board workspace through REST.
 - All authorized sessions of the affected board, including the sender, reload tasks, statuses, columns, and board metadata. Open task details are also refreshed. Detail refreshes wait until editing or saving ends, preserving drafts and their original concurrency version.
+- Ordinary realtime workspace refreshes wait while a task or column is being dragged or its drop mutation is pending. Repeated hints share one pending refresh, applied after drop or cancellation. A workspace response already in flight at drag start is invalidated and refreshed after the interaction. Subscription revocation still clears the workspace immediately.
+- Dragging retains the task's original concurrency version. If another user changes that same task, the drop can return a concurrency conflict; existing recovery reloads the latest task data instead of overwriting the other user's change.
 - Tasks have no completion/reopen state and do not calculate automatic board completion. Board status remains date-based; the workspace refresh retrieves its current value.
 
 ### Status notifications

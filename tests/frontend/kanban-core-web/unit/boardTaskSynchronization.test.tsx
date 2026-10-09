@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BoardPage } from '@app/routes/pages/BoardPage'
 import type { BoardInvalidation } from '@app/realtime/boardRealtime'
@@ -12,6 +12,132 @@ vi.mock('@app/realtime/useBoardRealtime', () => ({
 afterEach(() => vi.unstubAllGlobals())
 
 describe('board task synchronization through REST', () => {
+  it.each(['task', 'column'])('defers and combines realtime hints until a %s drag is cancelled', async resource => {
+    const context = setupDragWorkspace()
+    await context.ready()
+    const source = resource === 'task'
+      ? screen.getByRole('article', { name: 'Original task' })
+      : screen.getByRole('region', { name: 'Original column' })
+    fireEvent.dragStart(source, { dataTransfer: context.dataTransfer })
+    context.state.changed = true
+    context.notify()
+    context.notify()
+    act(() => realtime.listener({ reason: 'reconnected', boardId: 'board-a' }))
+    expect(context.state.summaryRequests).toBe(1)
+    expect(source).toBeInTheDocument()
+    expect(source).toHaveClass('is-dragging')
+
+    fireEvent.dragEnd(source, { dataTransfer: context.dataTransfer })
+
+    await screen.findByRole('article', { name: 'Latest task' })
+    expect(context.state.summaryRequests).toBe(2)
+    expect(context.state.columnRequests).toBe(2)
+  })
+
+  it.each(['task', 'column'])('holds pending hints until the %s drop mutation finishes', async resource => {
+    const context = setupDragWorkspace()
+    await context.ready()
+    let finishMutation: (response: Response) => void = () => {}
+    context.state.mutationResponse = new Promise<Response>(resolve => { finishMutation = resolve })
+    const source = resource === 'task'
+      ? screen.getByRole('article', { name: 'Original task' })
+      : screen.getByRole('region', { name: 'Original column' })
+    const target = screen.getByRole('region', { name: 'Target column' })
+    fireEvent.dragStart(source, { dataTransfer: context.dataTransfer })
+    context.notify()
+    fireEvent.drop(target, { dataTransfer: context.dataTransfer })
+    await waitFor(() => expect(context.fetcher.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(true))
+    fireEvent.dragEnd(source, { dataTransfer: context.dataTransfer })
+    context.notify()
+    expect(context.state.summaryRequests).toBe(1)
+
+    context.state.changed = true
+    await act(async () => finishMutation(new Response(null, { status: 204 })))
+
+    await screen.findByRole('article', { name: 'Latest task' })
+    await waitFor(() => expect(context.state.summaryRequests).toBe(2))
+  })
+
+  it.each(['task', 'column'])('invalidates a workspace response already in flight when a %s drag starts', async resource => {
+    const context = setupDragWorkspace()
+    await context.ready()
+    let finishColumns: (response: Response) => void = () => {}
+    context.state.pendingColumns = new Promise<Response>(resolve => { finishColumns = resolve })
+    context.notify()
+    await waitFor(() => expect(context.state.columnRequests).toBe(2))
+    const source = resource === 'task'
+      ? screen.getByRole('article', { name: 'Original task' })
+      : screen.getByRole('region', { name: 'Original column' })
+    fireEvent.dragStart(source, { dataTransfer: context.dataTransfer })
+    await act(async () => finishColumns(context.json([
+      { id: 'column-a', boardId: 'board-a', name: 'Obsolete column', order: 1, version: 3, isActive: true },
+    ])))
+    expect(source).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Obsolete column' })).not.toBeInTheDocument()
+
+    context.state.changed = true
+    fireEvent.dragEnd(source, { dataTransfer: context.dataTransfer })
+
+    await screen.findByRole('article', { name: 'Latest task' })
+    expect(context.state.summaryRequests).toBe(3)
+  })
+
+  it('preserves the dragged task version and recovers when another user changes the same task', async () => {
+    const context = setupDragWorkspace()
+    await context.ready()
+    const source = screen.getByRole('article', { name: 'Original task' })
+    fireEvent.dragStart(source, { dataTransfer: context.dataTransfer })
+    context.state.changed = true
+    context.state.mutationResponse = Promise.resolve(context.json({ title: 'Task was modified by another user.' }, 409))
+    context.notify()
+
+    fireEvent.drop(screen.getByRole('region', { name: 'Target column' }), { dataTransfer: context.dataTransfer })
+
+    await screen.findByText('Task was modified by another user.')
+    expect(context.fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/api/boards/board-a/tasks/task-a/position',
+      expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ order: 1, targetColumnId: 'column-b', version: 2 }) }),
+    )
+    await screen.findByRole('article', { name: 'Latest task' })
+    await waitFor(() => expect(context.state.summaryRequests).toBe(2))
+  })
+
+  it('does not defer subscription revocation during a drag', async () => {
+    const context = setupDragWorkspace()
+    await context.ready()
+    const source = screen.getByRole('article', { name: 'Original task' })
+    fireEvent.dragStart(source, { dataTransfer: context.dataTransfer })
+    context.notify()
+    context.state.denied = true
+    act(() => realtime.listener({ reason: 'subscription-unavailable', boardId: 'board-a' }))
+    expect(source).not.toBeInTheDocument()
+    await waitFor(() => expect(context.state.summaryRequests).toBe(2))
+    await screen.findByText('This board could not be loaded.')
+    context.state.denied = false
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await context.ready()
+    context.state.changed = true
+    context.notify()
+    await screen.findByRole('article', { name: 'Latest task' })
+    expect(context.state.summaryRequests).toBe(4)
+  })
+
+  it('discards a cancelled board drag and its pending hint when navigating to another board', async () => {
+    const context = setupDragWorkspace()
+    await context.ready()
+    fireEvent.dragStart(screen.getByRole('article', { name: 'Original task' }), { dataTransfer: context.dataTransfer })
+    context.notify()
+    fireEvent.click(screen.getByRole('button', { name: 'Switch board' }))
+    await waitFor(() => expect(context.state.summaryRequests).toBe(2))
+    await context.ready()
+    context.state.changed = true
+    act(() => realtime.listener({ reason: 'tasks-change', notification: {
+      projectId: 'project-a', boardId: 'board-b', taskId: 'task-a', reason: 'updated',
+    } }))
+    await screen.findByRole('article', { name: 'Latest task' })
+    expect(context.state.summaryRequests).toBe(3)
+  })
+
   it.each(['created', 'updated', 'deactivated', 'reactivated', 'deleted', 'moved', 'future-reason'])('reloads statuses and dependent task and board data for %s', async reason => {
     let changed = false
     const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } })
@@ -101,3 +227,61 @@ describe('board task synchronization through REST', () => {
   })
 
 })
+
+function setupDragWorkspace() {
+  const state = {
+    changed: false,
+    denied: false,
+    summaryRequests: 0,
+    columnRequests: 0,
+    pendingColumns: null as Promise<Response> | null,
+    mutationResponse: null as Promise<Response> | null,
+  }
+  const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
+    status, headers: { 'content-type': 'application/json' },
+  })
+  const fetcher = vi.fn<typeof fetch>(async (input, init) => {
+    const url = String(input)
+    if (init?.method === 'PATCH') return state.mutationResponse ?? new Response(null, { status: 204 })
+    if (url.endsWith('/workspace-summary')) {
+      state.summaryRequests++
+      if (state.denied) return json({ title: 'Board not found.' }, 404)
+      return json({ id: 'board-a', projectId: 'project-a', name: 'Board', isActive: true,
+        isOwner: true, isActiveMember: true, isProjectActive: true, status: 'Ongoing' })
+    }
+    if (url.endsWith('/columns')) {
+      state.columnRequests++
+      if (state.columnRequests === 2 && state.pendingColumns) return state.pendingColumns
+      return json([
+        { id: 'column-a', boardId: 'board-a', name: 'Original column', order: 1, version: 2, isActive: true },
+        { id: 'column-b', boardId: 'board-a', name: 'Target column', order: 2, version: 2, isActive: true },
+      ])
+    }
+    if (url.endsWith('/statuses')) return json([{ id: 'status-a', boardId: 'board-a', name: 'Open', version: 2, isActive: true }])
+    if (url.includes('/tasks?')) {
+      if (url.includes('columnId=column-b')) return json([])
+      return json([{ id: 'task-a', boardId: 'board-a', columnId: 'column-a', statusId: 'status-a',
+        title: state.changed ? 'Latest task' : 'Original task', order: 1, version: state.changed ? 3 : 2,
+        dueDate: '2026-12-01T00:00:00Z', isActive: true, assigneeUserId: null }])
+    }
+    return json([])
+  })
+  vi.stubGlobal('fetch', fetcher)
+  render(<MemoryRouter initialEntries={['/projects/project-a/boards/board-a']}>
+    <SwitchBoardButton />
+    <Routes><Route path="/projects/:projectId/boards/:boardId" element={<BoardPage />} /></Routes>
+  </MemoryRouter>)
+  return {
+    state, fetcher, json,
+    ready: () => screen.findByRole('article', { name: 'Original task' }),
+    dataTransfer: { effectAllowed: '', dropEffect: '', setData: vi.fn(), getData: vi.fn(() => 'column-a') },
+    notify: () => act(() => realtime.listener({ reason: 'tasks-change', notification: {
+      projectId: 'project-a', boardId: 'board-a', taskId: 'task-a', reason: 'updated',
+    } })),
+  }
+}
+
+function SwitchBoardButton() {
+  const navigate = useNavigate()
+  return <button type="button" onClick={() => navigate('/projects/project-a/boards/board-b')}>Switch board</button>
+}
