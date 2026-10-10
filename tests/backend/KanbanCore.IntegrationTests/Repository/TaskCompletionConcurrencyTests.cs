@@ -85,7 +85,58 @@ public sealed class TaskCompletionConcurrencyTests(PostgresContainerFixture post
         if (existingTask) persisted.Title.Should().Be("Task");
     }
 
-    private async Task WaitForStatusLockAsync()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StatusSave_ShouldWaitForTaskWriteAndReevaluateCommittedTask(bool initiallyCompleted)
+    {
+        Guid boardId;
+        Guid columnId;
+        Guid statusId;
+        await using (var seed = CreateKanbanDbContext())
+        {
+            var project = new Project("Project", "Task-first completion concurrency", "owner");
+            var board = new Board(project.Id, "Board");
+            var column = board.AddColumn("Tasks");
+            var status = board.AddStatus("Status", initiallyCompleted);
+            seed.AddRange(project, board);
+            await seed.SaveChangesAsync();
+            boardId = board.Id;
+            columnId = column.Id;
+            statusId = status.Id;
+        }
+
+        var options = new DbContextOptionsBuilder<KanbanDbContext>().UseNpgsql(ConnectionString).Options;
+        await using var taskDb = new KanbanDbContext(options);
+        await using var configurationDb = CreateKanbanDbContext();
+        await using var identityDb = CreateAppDbContext();
+        var statusForUpdate = await configurationDb.Statuses.SingleAsync(status => status.Id == statusId);
+        statusForUpdate.SetCompletionState(!initiallyCompleted);
+        var task = new TaskItem(boardId, columnId, statusId, "Task", 1, DateTime.UtcNow);
+        taskDb.Add(task);
+
+        // Save the task while retaining its shared status lock until commit.
+        await using var transaction = await taskDb.Database.BeginTransactionAsync();
+        await new TaskRepository(taskDb, identityDb).SaveChangesAsync(CancellationToken.None);
+        task.CompletedAt.HasValue.Should().Be(initiallyCompleted);
+        var taskVersionBeforeStatusChange = task.Version;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var statusSave = new StatusRepository(configurationDb).SaveChangesAsync(timeout.Token);
+        await WaitForStatusLockAsync("FOR UPDATE");
+        statusSave.IsCompleted.Should().BeFalse();
+        await transaction.CommitAsync();
+        await statusSave;
+
+        await using var verify = CreateKanbanDbContext();
+        var persisted = await verify.TaskItems.Include(item => item.Status).SingleAsync(item => item.Id == task.Id);
+        persisted.Status.IsCompleted.Should().Be(!initiallyCompleted);
+        persisted.CompletedAt.HasValue.Should().Be(!initiallyCompleted);
+        persisted.Version.Should().NotBe(taskVersionBeforeStatusChange);
+        if (persisted.CompletedAt.HasValue)
+            persisted.CompletedAt.Value.Kind.Should().Be(DateTimeKind.Utc);
+    }
+
+    private async Task WaitForStatusLockAsync(string lockClause = "FOR SHARE")
     {
         await using var connection = new NpgsqlConnection(ConnectionString);
         await connection.OpenAsync();
@@ -93,7 +144,8 @@ public sealed class TaskCompletionConcurrencyTests(PostgresContainerFixture post
         while (true)
         {
             await using var command = new NpgsqlCommand(
-                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%FOR SHARE%')", connection);
+                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE @queryPattern)", connection);
+            command.Parameters.AddWithValue("queryPattern", $"%{lockClause}%");
             if ((bool)(await command.ExecuteScalarAsync(timeout.Token))!) return;
             await Task.Delay(25, timeout.Token);
         }
