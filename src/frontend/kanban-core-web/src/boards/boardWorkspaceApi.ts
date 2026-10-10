@@ -21,6 +21,7 @@ export type BoardColumn = {
 }
 
 export type BoardStatus = {
+  isCompleted: boolean
   id: string
   boardId: string
   name: string
@@ -29,6 +30,8 @@ export type BoardStatus = {
 }
 
 export type BoardTask = {
+  isCompleted: boolean
+  completedAt: string | null
   id: string
   boardId: string
   columnId: string
@@ -66,6 +69,7 @@ export type CreateColumnRequest = {
 export type CreateColumnResponse = BoardColumn
 
 export type CreateStatusRequest = {
+  isCompleted: boolean
   name: string
 }
 
@@ -77,6 +81,7 @@ export type UpdateColumnRequest = {
 }
 
 export type UpdateStatusRequest = {
+  isCompleted: boolean
   name: string
   version: number
 }

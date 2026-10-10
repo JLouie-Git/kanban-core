@@ -155,7 +155,12 @@ public sealed class TaskNotificationTests
         {
             Tasks.Setup(r => r.SaveChangesAsync(It.IsAny<CancellationToken>())).Returns(save);
             Tasks.Setup(r => r.AddAtOrderAsync(It.IsAny<TaskItem>(), It.IsAny<CancellationToken>()))
-                .Callback<TaskItem, CancellationToken>((task, _) => PersistedTaskId = task.Id).Returns(save);
+                .Callback<TaskItem, CancellationToken>((task, _) => PersistedTaskId = task.Id)
+                .Returns(async (TaskItem task, CancellationToken _) =>
+                {
+                    await save();
+                    return Board.Statuses.Single(status => status.Id == task.StatusId);
+                });
             Tasks.Setup(r => r.DeleteAndCompactAsync(TaskItem, It.IsAny<uint>(), It.IsAny<CancellationToken>())).Returns(save);
             Tasks.Setup(r => r.MoveToPositionAsync(TaskItem, It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<uint>(), It.IsAny<CancellationToken>())).Returns(save);
         }

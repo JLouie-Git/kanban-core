@@ -4048,6 +4048,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(boardColumnsResponse())
       .mockResolvedValueOnce(boardTasksResponse([inactiveTask]))
       .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
       .mockResolvedValueOnce(boardTaskDetailsResponse({ isActive: false, version: 4 }))
     vi.stubGlobal('fetch', fetcher)
 
@@ -4104,6 +4105,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(boardColumnsResponse())
       .mockResolvedValueOnce(boardTasksResponse())
       .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
       .mockResolvedValueOnce(boardTaskDetailsResponse({ isActive: true, version: 4 }))
     vi.stubGlobal('fetch', fetcher)
 
@@ -6230,11 +6232,11 @@ describe('KanbanCore routing', () => {
     expect(screen.getByRole('region', { name: /board columns/i })).toBeInTheDocument()
     expect(fetcher).toHaveBeenCalledWith(
       'https://localhost:7195/api/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/statuses',
-      expect.objectContaining({ method: 'POST', body: JSON.stringify({ name: 'Review' }) }),
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ name: 'Review', isCompleted: false }) }),
     )
     expect(fetcher).toHaveBeenCalledWith(
       'https://localhost:7195/api/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/statuses/status-review',
-      expect.objectContaining({ method: 'PUT', body: JSON.stringify({ name: 'Ready for Review', version: 1 }) }),
+      expect.objectContaining({ method: 'PUT', body: JSON.stringify({ name: 'Ready for Review', version: 1, isCompleted: false }) }),
     )
     expect(fetcher).toHaveBeenCalledWith(
       'https://localhost:7195/api/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/statuses/status-progress?version=1',

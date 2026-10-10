@@ -123,16 +123,18 @@ namespace KanbanCore.Domain.Entities
             return column;
         }
 
-        public Status AddStatus(string name)
+        public Status AddStatus(string name, bool isCompleted = false)
         {
-            var status = new Status(Id, name);
+            var status = new Status(Id, name, isCompleted);
             Statuses.Add(status);
 
             return status;
         }
 
         public BoardStatus GetStatus()
-            => BoardStatusCalculator.Calculate(StartDate, EndDate);
+            => TaskItems.Any(t => t.IsActive) && TaskItems.Where(t => t.IsActive).All(t => t.Status.IsCompleted)
+                ? BoardStatus.Completed
+                : BoardStatusCalculator.Calculate(StartDate, EndDate);
 
         private void Touch()
         {

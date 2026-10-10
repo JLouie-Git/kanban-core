@@ -4126,6 +4126,27 @@ h1 {
   background: var(--success-soft);
 }
 
+.board-task-due-state.is-completed {
+  color: var(--text);
+  background: var(--success-soft);
+}
+
+.board-task-card-open.is-completed h3 {
+  text-decoration: line-through;
+}
+
+.status-completion-field label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.status-completion-field input[type='checkbox'] {
+  width: 1rem;
+  min-height: 1rem;
+  accent-color: var(--accent);
+}
+
 [data-theme='light'] .board-task-due-state.is-overdue {
   color: var(--danger-hover);
 }

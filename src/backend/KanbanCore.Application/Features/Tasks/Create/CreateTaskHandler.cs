@@ -58,7 +58,7 @@ namespace KanbanCore.Application.Features.Tasks.Create
                 description,
                 assigneeUserId);
 
-            await _taskRepository.AddAtOrderAsync(task, ct);
+            var assignedStatus = await _taskRepository.AddAtOrderAsync(task, ct);
 
             var changeReason = BoardTaskChangeReasons.Created;
             var notification = new BoardTasksChanged(
@@ -83,7 +83,10 @@ namespace KanbanCore.Application.Features.Tasks.Create
                 task.DueDate,
                 task.CreatedAt,
                 task.UpdatedAt,
-                task.Version);
+                task.Version,
+                task.IsActive,
+                assignedStatus.IsCompleted,
+                task.CompletedAt);
         }
 
         private static void ValidateRoute(Guid boardId)

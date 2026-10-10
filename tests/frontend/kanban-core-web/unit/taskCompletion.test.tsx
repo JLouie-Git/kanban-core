@@ -1,0 +1,83 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { afterEach, expect, it, vi } from 'vitest'
+import { BoardPage } from '@app/routes/pages/BoardPage'
+
+vi.mock('@app/realtime/useBoardRealtime', () => ({ useBoardRealtime: () => {} }))
+afterEach(() => vi.unstubAllGlobals())
+
+function setup() {
+  let completed = true
+  const task = () => ({
+    id: 'task-a', boardId: 'board-a', columnId: 'column-a', statusId: 'status-a', title: 'Review release',
+    description: 'Final review', assigneeUserId: null, assigneeDisplayName: null, assigneeUserName: null,
+    dueDate: '2020-01-01T00:00:00Z', createdAt: '2020-01-01T00:00:00Z', updatedAt: '2026-10-10T00:00:00Z',
+    order: 1, version: completed ? 2 : 3, isActive: true, isCompleted: completed,
+    completedAt: completed ? '2026-10-10T01:00:00Z' : null,
+  })
+  const json = (value: unknown) => new Response(JSON.stringify(value), { headers: { 'content-type': 'application/json' } })
+  const fetcher = vi.fn<typeof fetch>(async (input, init) => {
+    const url = String(input)
+    if (init?.method === 'PUT') {
+      completed = JSON.parse(String(init.body)).isCompleted
+      return new Response(null, { status: 204 })
+    }
+    if (init?.method === 'POST') return json({ id: 'new-status', boardId: 'board-a', name: 'Accepted', version: 1, isActive: true, isCompleted: true })
+    if (url.endsWith('/workspace-summary')) return json({
+      id: 'board-a', projectId: 'project-a', name: 'Release', isActive: true, isOwner: true,
+      isActiveMember: true, isProjectActive: true, status: completed ? 'Completed' : 'Overdue',
+    })
+    if (url.endsWith('/columns')) return json([{ id: 'column-a', boardId: 'board-a', name: 'Tasks', order: 1, version: 1, isActive: true }])
+    if (url.endsWith('/statuses')) return json([{ id: 'status-a', boardId: 'board-a', name: 'Reviewed', version: 2, isActive: true, isCompleted: completed }])
+    if (url.includes('/tasks?')) return json([task()])
+    if (url.endsWith('/tasks/task-a')) return json(task())
+    return json([])
+  })
+  vi.stubGlobal('fetch', fetcher)
+  render(<MemoryRouter initialEntries={['/projects/project-a/boards/board-a']}>
+    <Routes><Route path="/projects/:projectId/boards/:boardId" element={<BoardPage />} /></Routes>
+  </MemoryRouter>)
+  return fetcher
+}
+
+it('shows completion before overdue styling and retains due date and completion time in the drawer', async () => {
+  setup()
+  const card = await screen.findByRole('article', { name: 'Review release' })
+  expect(within(card).getByText('Completed')).toBeInTheDocument()
+  expect(card.querySelector('.is-overdue')).toBeNull()
+  expect(card.querySelector('.is-completed')).not.toBeNull()
+  fireEvent.click(within(card).getByRole('button'))
+  const facts = await screen.findByRole('region', { name: 'Task information' })
+  expect(within(facts).getByText('Due date')).toBeInTheDocument()
+  expect(within(facts).getByText(new Date('2026-10-10T01:00:00Z').toLocaleString())).toBeInTheDocument()
+  expect(within(facts).getByText('Completed', { selector: 'dd' })).toBeInTheDocument()
+})
+
+it('updates completion configuration and immediately restores overdue display without realtime', async () => {
+  const fetcher = setup()
+  await screen.findByRole('article', { name: 'Review release' })
+  fireEvent.click(screen.getByRole('button', { name: 'Manage statuses' }))
+  const list = screen.getByRole('list', { name: 'Task statuses' })
+  fireEvent.click(within(list).getByRole('button', { name: 'Edit' }))
+  const checkbox = screen.getByRole('checkbox', { name: 'Tasks in this status are completed' })
+  expect(checkbox).toBeChecked()
+  fireEvent.click(checkbox)
+  fireEvent.click(screen.getByRole('button', { name: 'Update status' }))
+  await waitFor(() => expect(fetcher.mock.calls.some(([, init]) => init?.method === 'PUT'
+    && JSON.parse(String(init.body)).isCompleted === false)).toBe(true))
+  await waitFor(() => expect(screen.getByRole('article', { name: 'Review release' }).querySelector('.is-overdue')).not.toBeNull())
+  expect(screen.getByText('Overdue')).toBeInTheDocument()
+  expect(within(screen.getByRole('article', { name: 'Review release' })).queryByText('Completed')).not.toBeInTheDocument()
+})
+
+it('includes the chosen completion setting when creating a status', async () => {
+  const fetcher = setup()
+  await screen.findByRole('article', { name: 'Review release' })
+  fireEvent.click(screen.getByRole('button', { name: 'Manage statuses' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Add status' }))
+  fireEvent.change(screen.getByRole('textbox', { name: 'Status name' }), { target: { value: 'Accepted' } })
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Tasks in this status are completed' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Create status' }))
+  await waitFor(() => expect(fetcher.mock.calls.some(([, init]) => init?.method === 'POST'
+    && JSON.parse(String(init.body)).name === 'Accepted' && JSON.parse(String(init.body)).isCompleted === true)).toBe(true))
+})

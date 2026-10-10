@@ -12,5 +12,7 @@ namespace KanbanCore.Application.Features.Tasks.GetList
         int Order,
         DateTime DueDate,
         uint Version,
-        bool IsActive = true);
+        bool IsActive = true,
+        bool IsCompleted = false,
+        DateTime? CompletedAt = null);
 }

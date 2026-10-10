@@ -9,6 +9,7 @@ namespace KanbanCore.Application.Features.Boards.GetDrawerDetails
         bool IsActive,
         DateTime CreatedAt,
         DateTime UpdatedAt,
-        uint Version
+        uint Version,
+        bool IsCompleted = false
     );
 }

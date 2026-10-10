@@ -74,7 +74,8 @@ namespace KanbanCore.Infrastructure.Repositories
                     b.StartDate,
                     b.EndDate,
                     b.IsActive,
-                    b.TaskItems.Count))
+                    b.TaskItems.Count,
+                    b.TaskItems.Any(t => t.IsActive) && !b.TaskItems.Any(t => t.IsActive && !t.Status.IsCompleted)))
                 .ToListAsync(ct);
 
             return new PagedResponse<BoardListItemReadModel>(
@@ -116,7 +117,8 @@ namespace KanbanCore.Infrastructure.Repositories
                     b.StartDate,
                     b.EndDate,
                     b.IsActive,
-                    b.TaskItems.Count))
+                    b.TaskItems.Count,
+                    b.TaskItems.Any(t => t.IsActive) && !b.TaskItems.Any(t => t.IsActive && !t.Status.IsCompleted)))
                 .ToListAsync(ct);
 
             return new PagedResponse<ProjectBoardListItemReadModel>(
@@ -135,6 +137,7 @@ namespace KanbanCore.Infrastructure.Repositories
         {
             return await _kanbanDbContext.Boards
                 .AsNoTracking()
+                .Include(b => b.TaskItems).ThenInclude(t => t.Status)
                 .Where(b =>
                     b.Id == boardId &&
                     b.ProjectId == projectId &&
@@ -165,7 +168,8 @@ namespace KanbanCore.Infrastructure.Repositories
                     b.IsActive,
                     b.CreatedAt,
                     b.UpdatedAt,
-                    b.Version))
+                    b.Version,
+                    b.TaskItems.Any(t => t.IsActive) && !b.TaskItems.Any(t => t.IsActive && !t.Status.IsCompleted)))
                 .FirstOrDefaultAsync(ct);
         }
 
@@ -189,7 +193,8 @@ namespace KanbanCore.Infrastructure.Repositories
                     b.StartDate,
                     b.EndDate,
                     b.Project.Members.Any(m => m.UserId == userId && m.IsActive),
-                    b.IsActive))
+                    b.IsActive,
+                    b.TaskItems.Any(t => t.IsActive) && !b.TaskItems.Any(t => t.IsActive && !t.Status.IsCompleted)))
                 .FirstOrDefaultAsync(ct);
         }
 

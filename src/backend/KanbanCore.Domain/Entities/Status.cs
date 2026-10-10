@@ -11,6 +11,7 @@ namespace KanbanCore.Domain.Entities
         public string Name { get; private set; } = default!;
         public string NormalizedName { get; private set; } = default!;
         public bool IsActive { get; private set; }
+        public bool IsCompleted { get; private set; }
 
         public uint Version { get; private set; }
 
@@ -19,7 +20,7 @@ namespace KanbanCore.Domain.Entities
 
         private Status() { }
 
-        public Status(Guid boardId, string name)
+        public Status(Guid boardId, string name, bool isCompleted = false)
         {
             DomainGuard.AgainstEmptyGuid(boardId, nameof(boardId), "Board ID is required.");
             ValidateName(name);
@@ -29,6 +30,7 @@ namespace KanbanCore.Domain.Entities
             Name = name;
             NormalizedName = NameNormalizer.Normalize(name);
             IsActive = true;
+            IsCompleted = isCompleted;
         }
 
         public void Rename(string name)
@@ -39,6 +41,8 @@ namespace KanbanCore.Domain.Entities
         }
 
         public void SetActiveState(bool isActive) => IsActive = isActive;
+
+        public void SetCompletionState(bool isCompleted) => IsCompleted = isCompleted;
 
         private static void ValidateName(string name)
         {

@@ -71,7 +71,9 @@ namespace KanbanCore.Infrastructure.Repositories
                     t.CreatedAt,
                     t.UpdatedAt,
                     t.Version,
-                    t.IsActive))
+                    t.IsActive,
+                    t.Status.IsCompleted,
+                    t.CompletedAt))
                 .FirstOrDefaultAsync(ct);
 
             if (task?.AssigneeUserId is null)
@@ -116,7 +118,9 @@ namespace KanbanCore.Infrastructure.Repositories
                         t.Order,
                         t.DueDate,
                         t.Version,
-                        t.IsActive))
+                        t.IsActive,
+                        t.Status.IsCompleted,
+                        t.CompletedAt))
                     .ToList())
                 .FirstOrDefaultAsync(ct);
 
@@ -203,9 +207,10 @@ namespace KanbanCore.Infrastructure.Repositories
                     member.IsActive,
                     ct);
 
-        public async Task AddAtOrderAsync(TaskItem task, CancellationToken ct)
+        public async Task<Status> AddAtOrderAsync(TaskItem task, CancellationToken ct)
         {
             var requestedOrder = task.Order;
+            Status? assignedStatus = null;
 
             try
             {
@@ -235,13 +240,15 @@ namespace KanbanCore.Infrastructure.Repositories
                     task.SetOrder(targetOrder);
 
                     await _kanbanDbContext.TaskItems.AddAsync(task, ct);
-                    await SaveChangesAsync(ct);
+                    assignedStatus = await SaveChangesWithCompletionAsync(task.StatusId, ct);
                 },
                 verificationCt => TaskPersistenceMatchesAsync(
                     task.Id,
                     shouldExist: true,
                     verificationCt),
                 ct);
+
+                return assignedStatus ?? throw new InvalidOperationException("The assigned status was not resolved during task creation.");
             }
             catch (PostgresException ex) when (IsSerializationFailure(ex))
             {
@@ -418,24 +425,39 @@ namespace KanbanCore.Infrastructure.Repositories
 
         public async Task SaveChangesAsync(CancellationToken ct)
         {
-            try
-            {
-                await _kanbanDbContext.SaveChangesAsync(ct);
-            }
-            catch (DbUpdateConcurrencyException)
-            {
+            await SaveChangesWithCompletionAsync(completionStatusId: null, ct);
+        }
+
+        private async Task<Status?> SaveChangesWithCompletionAsync(Guid? completionStatusId, CancellationToken ct)
+        {
+            Status? assignedStatus = null;
+            try {
+                if (!_kanbanDbContext.Database.IsRelational() || _kanbanDbContext.Database.CurrentTransaction is not null) {
+                    assignedStatus = await ApplyCompletionAsync(completionStatusId, ct);
+                    await _kanbanDbContext.SaveChangesAsync(ct);
+                } else {
+                    var strategy = _kanbanDbContext.Database.CreateExecutionStrategy();
+                    await strategy.ExecuteAsync(async () => {
+                        await using var transaction = await _kanbanDbContext.Database.BeginTransactionAsync(ct);
+                        assignedStatus = await ApplyCompletionAsync(completionStatusId, ct);
+                        await _kanbanDbContext.SaveChangesAsync(acceptAllChangesOnSuccess: false, ct);
+                        await transaction.CommitAsync(ct);
+                        _kanbanDbContext.ChangeTracker.AcceptAllChanges();
+                    });
+                }
+                return assignedStatus;
+            } catch (DbUpdateConcurrencyException) {
                 DetachChangedTasks();
                 throw new ConcurrencyException("Task was modified by another user.");
-            }
-            catch (DbUpdateException ex) when (IsSerializationFailure(ex.InnerException))
-            {
+            } catch (PostgresException ex) when (IsSerializationFailure(ex)) {
+                DetachChangedTasks();
+                throw new ConcurrencyException("Task was modified by another user.");
+            } catch (DbUpdateException ex) when (IsSerializationFailure(ex.InnerException)) {
                 DetachChangedTasks();
                 throw new ConcurrencyException("Task order was modified by another user.");
-            }
-            catch (DbUpdateException ex)
+            } catch (DbUpdateException ex)
                 when (ex.InnerException is PostgresException pgEx &&
-                    pgEx.SqlState is PostgresErrorCodes.UniqueViolation or PostgresErrorCodes.ForeignKeyViolation)
-            {
+                    pgEx.SqlState is PostgresErrorCodes.UniqueViolation or PostgresErrorCodes.ForeignKeyViolation) {
                 DetachChangedTasks();
 
                 if (pgEx.SqlState == PostgresErrorCodes.ForeignKeyViolation)
@@ -460,6 +482,38 @@ namespace KanbanCore.Infrastructure.Repositories
 
             foreach (var entry in changedTaskEntries)
                 entry.State = EntityState.Detached;
+        }
+
+        private async Task<Status?> ApplyCompletionAsync(Guid? completionStatusId, CancellationToken ct)
+        {
+            Status? assignedStatus = null;
+            var tasks = _kanbanDbContext.ChangeTracker.Entries<TaskItem>()
+                .Where(entry => entry.State == EntityState.Added ||
+                    (entry.State == EntityState.Modified &&
+                        entry.Properties.Any(property => property.IsModified &&
+                            property.Metadata.Name is not nameof(TaskItem.Order) and not nameof(TaskItem.UpdatedAt))))
+                .Select(entry => entry.Entity)
+                .ToList();
+
+            foreach (var statusId in tasks.Select(task => task.StatusId).Distinct().Order())
+            {
+                // Hold the status stable until task writes commit. Status configuration writes
+                // take the exclusive counterpart before reevaluating the assigned tasks.
+                var query = _kanbanDbContext.Database.IsRelational()
+                    ? _kanbanDbContext.Statuses.FromSqlInterpolated($"SELECT *, xmin FROM \"Statuses\" WHERE \"Id\" = {statusId} FOR SHARE")
+                    : _kanbanDbContext.Statuses.Where(status => status.Id == statusId);
+                var status = await query.AsNoTracking().SingleOrDefaultAsync(ct);
+                if (status is null)
+                    throw new ConflictException("Status no longer exists.");
+
+                if (status.Id == completionStatusId)
+                    assignedStatus = status;
+
+                foreach (var task in tasks.Where(task => task.StatusId == statusId))
+                    task.ApplyStatusCompletion(status);
+            }
+
+            return assignedStatus;
         }
 
         private async Task<Dictionary<string, (string? DisplayName, string? UserName)>> GetTaskAssigneesByIdAsync(
@@ -586,6 +640,6 @@ namespace KanbanCore.Infrastructure.Repositories
 
         private static bool IsSerializationFailure(Exception? ex)
             => ex is PostgresException postgresException &&
-                postgresException.SqlState == PostgresErrorCodes.SerializationFailure;
+                postgresException.SqlState is PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected;
     }
 }

@@ -18,6 +18,7 @@ namespace KanbanCore.Domain.Entities
         public DateTime DueDate { get; private set; }
         public DateTime CreatedAt { get; private set; }
         public DateTime UpdatedAt { get; private set; }
+        public DateTime? CompletedAt { get; private set; }
         public bool IsActive { get; private set; }
 
         public uint Version { get; private set; }
@@ -103,6 +104,19 @@ namespace KanbanCore.Domain.Entities
         public void SetActiveState(bool isActive)
         {
             IsActive = isActive;
+            Touch();
+        }
+
+        public void ApplyStatusCompletion(Status status)
+        {
+            if (status.Id != StatusId || status.BoardId != BoardId)
+                throw new ArgumentException("Status must be the task's assigned board status.", nameof(status));
+
+            var completedAt = status.IsCompleted ? CompletedAt ?? DateTime.UtcNow : (DateTime?)null;
+            if (CompletedAt == completedAt)
+                return;
+
+            CompletedAt = completedAt;
             Touch();
         }
 

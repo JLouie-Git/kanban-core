@@ -6,6 +6,7 @@ namespace KanbanCore.Application.Features.Boards.GetProjectList
         DateTime? StartDate,
         DateTime? EndDate,
         bool IsActive,
-        int TaskCount
+        int TaskCount,
+        bool IsCompleted = false
     );
 }
