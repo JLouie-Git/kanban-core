@@ -2710,9 +2710,10 @@ export function BoardPage() {
 
     if (recovery === 'statuses') {
       try {
-        await reloadStatuses()
-        return true
+        return await reloadStatuses()
       } catch {
+        // Board metadata alone cannot reconcile cards after a completion change.
+        if (statusCompletionRefreshRequired.current) return false
         return reloadWorkspaceSummary()
       }
     }
@@ -3485,7 +3486,11 @@ export function BoardPage() {
       }
 
       if (recovery === 'statuses') {
-        setStatusActionError(didRecover ? errorMessage : '')
+        const completionRefreshFailed = !didRecover && statusCompletionRefreshRequired.current
+        setStatusActionError(completionRefreshFailed
+          ? `${errorMessage} Refresh statuses to see the latest task completion state.`
+          : didRecover ? errorMessage : '')
+        setIsStatusRefreshRequired(completionRefreshFailed)
         throw error
       }
 

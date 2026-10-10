@@ -6,8 +6,9 @@ import { BoardPage } from '@app/routes/pages/BoardPage'
 vi.mock('@app/realtime/useBoardRealtime', () => ({ useBoardRealtime: () => {} }))
 afterEach(() => vi.unstubAllGlobals())
 
-function setup(options: { rejectStatusUpdate?: boolean } = {}) {
+function setup(options: { rejectStatusUpdate?: boolean; failCompletionRefresh?: boolean } = {}) {
   let completed = true
+  let taskRefreshFailed = false
   const task = () => ({
     id: 'task-a', boardId: 'board-a', columnId: 'column-a', statusId: 'status-a', title: 'Review release',
     description: 'Final review', assigneeUserId: null, assigneeDisplayName: null, assigneeUserName: null,
@@ -36,7 +37,16 @@ function setup(options: { rejectStatusUpdate?: boolean } = {}) {
     })
     if (url.endsWith('/columns')) return json([{ id: 'column-a', boardId: 'board-a', name: 'Tasks', order: 1, version: 1, isActive: true }])
     if (url.endsWith('/statuses')) return json([{ id: 'status-a', boardId: 'board-a', name: 'Reviewed', version: 2, isActive: true, isCompleted: completed }])
-    if (url.includes('/tasks?')) return json([task()])
+    if (url.includes('/tasks?')) {
+      if (options.failCompletionRefresh && !completed && !taskRefreshFailed) {
+        taskRefreshFailed = true
+        return new Response(JSON.stringify({ error: 'Unable to load tasks.' }), {
+          status: 500,
+          headers: { 'content-type': 'application/json' },
+        })
+      }
+      return json([task()])
+    }
     if (url.endsWith('/tasks/task-a')) return json(task())
     return json([])
   })
@@ -111,4 +121,22 @@ it.each([false, true])('reconciles completion after a status conflict without lo
   } else {
     await waitFor(() => expect(within(screen.getByRole('region', { name: 'Task information' })).getByText('Not completed')).toBeInTheDocument())
   }
+})
+
+it('requires a retry when completion refresh fails during status conflict recovery', async () => {
+  setup({ rejectStatusUpdate: true, failCompletionRefresh: true })
+  await screen.findByRole('article', { name: 'Review release' })
+  fireEvent.click(screen.getByRole('button', { name: 'Manage statuses' }))
+  fireEvent.click(within(screen.getByRole('list', { name: 'Task statuses' })).getByRole('button', { name: 'Edit' }))
+  fireEvent.change(screen.getByRole('textbox', { name: 'Status name' }), { target: { value: 'Renamed status' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Update status' }))
+
+  const refresh = await screen.findByRole('button', { name: 'Refresh statuses' })
+  expect(screen.getByRole('button', { name: 'Update status' })).toBeDisabled()
+  expect(within(screen.getByRole('article', { name: 'Review release' })).getByText('Completed')).toBeInTheDocument()
+  fireEvent.click(refresh)
+
+  await waitFor(() => expect(screen.getByRole('article', { name: 'Review release' }).querySelector('.is-overdue')).not.toBeNull())
+  expect(screen.getByText('Overdue')).toBeInTheDocument()
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Update status' })).toBeEnabled())
 })
