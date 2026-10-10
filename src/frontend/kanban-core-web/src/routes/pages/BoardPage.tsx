@@ -2340,6 +2340,9 @@ export function BoardPage() {
   }, [workspaceRouteKey])
 
   const loadBoardWorkspace = useCallback(async () => {
+    if (activeWorkspaceRouteKey.current !== workspaceRouteKey) {
+      throw new Error('Board workspace is no longer active.')
+    }
     if (!projectId || !boardId) {
       throw new Error('Board route parameters are missing.')
     }
@@ -2411,6 +2414,11 @@ export function BoardPage() {
   })
   const board = workspace?.board
   useBoardRealtime(boardId, event => {
+    const eventBoardId = 'notification' in event ? event.notification.boardId : event.boardId
+    if (activeWorkspaceRouteKey.current !== workspaceRouteKey
+      || eventBoardId.toLowerCase() !== boardId?.toLowerCase()
+      || ('notification' in event && 'projectId' in event.notification
+        && event.notification.projectId.toLowerCase() !== projectId?.toLowerCase())) return
     if (event.reason !== 'tasks-change' && taskRealtimeRefreshTimeout.current !== null) {
       window.clearTimeout(taskRealtimeRefreshTimeout.current)
       taskRealtimeRefreshTimeout.current = null

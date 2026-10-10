@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import { HubConnectionState } from '@microsoft/signalr'
-import { BoardRealtimeService, BOARD_CHANGED_EVENT, BOARD_TASKS_CHANGED_EVENT, BOARD_COLUMNS_CHANGED_EVENT, BOARD_STATUSES_CHANGED_EVENT, BOARD_SUBSCRIPTION_REVOKED_EVENT, kanbanHubUrl } from '@app/realtime/boardRealtime'
+import { HubConnectionBuilder, HubConnectionState, type IRetryPolicy } from '@microsoft/signalr'
+import { BoardRealtimeService, BOARD_CHANGED_EVENT, BOARD_TASKS_CHANGED_EVENT, BOARD_COLUMNS_CHANGED_EVENT, BOARD_STATUSES_CHANGED_EVENT, BOARD_SUBSCRIPTION_REVOKED_EVENT, kanbanHubUrl, createBoardRealtimeService } from '@app/realtime/boardRealtime'
 
 function setup() {
   let reconnecting = () => {}
@@ -31,6 +31,105 @@ function setup() {
 }
 
 describe('board realtime infrastructure', () => {
+  it('configures automatic reconnect with bounded retry delays', () => {
+    const reconnect = vi.spyOn(HubConnectionBuilder.prototype, 'withAutomaticReconnect')
+    try {
+      createBoardRealtimeService()
+      const policy = reconnect.mock.calls[0][0] as IRetryPolicy
+      expect([0, 1, 2, 3, 4].map(previousRetryCount => policy.nextRetryDelayInMilliseconds({
+        previousRetryCount, elapsedMilliseconds: 0, retryReason: new Error('Connection interrupted'),
+      }))).toEqual([0, 2000, 10000, 30000, null])
+    } finally {
+      reconnect.mockRestore()
+    }
+  })
+
+  it.each(['success', 'denied'])('restores the latest board when navigation interrupts a reconnect join: %s', async outcome => {
+    const { service, connection, reconnect, emit } = setup()
+    const refresh = vi.fn()
+    service.subscribe(refresh)
+    await service.joinBoard('board-a')
+    await service.connect()
+    let finishJoin: () => void = () => {}
+    let rejectJoin: (error: Error) => void = () => {}
+    connection.invoke.mockImplementationOnce(() => new Promise<void>((resolve, reject) => {
+      finishJoin = resolve
+      rejectJoin = reject
+    }))
+    reconnect()
+    await vi.waitFor(() => expect(connection.invoke).toHaveBeenCalledTimes(2))
+    const navigation = service.joinBoard('board-b')
+    emit('board-a', 'late-event')
+    expect(refresh).not.toHaveBeenCalled()
+    if (outcome === 'success') finishJoin()
+    else rejectJoin(new Error('Old board access denied'))
+    await navigation
+    expect(connection.invoke.mock.calls).toEqual(outcome === 'success'
+      ? [['JoinBoard', 'board-a'], ['JoinBoard', 'board-a'], ['LeaveBoard', 'board-a'], ['JoinBoard', 'board-b']]
+      : [['JoinBoard', 'board-a'], ['JoinBoard', 'board-a'], ['JoinBoard', 'board-b']])
+    expect(refresh.mock.calls).toEqual([[{ reason: 'reconnected', boardId: 'board-b' }]])
+    expect(connection.stop).not.toHaveBeenCalled()
+  })
+
+  it('coalesces rapid navigation during reconnection and keeps handlers registered once', async () => {
+    const { service, connection, reconnect, emitTasks } = setup()
+    const refresh = vi.fn()
+    service.subscribe(refresh)
+    await service.joinBoard('board-a')
+    await service.connect()
+    for (let attempt = 0; attempt < 3; attempt++) {
+      reconnect()
+      await Promise.all([service.joinBoard('board-b'), service.joinBoard('board-c'), service.joinBoard('board-d')])
+      expect(connection.invoke).toHaveBeenLastCalledWith('JoinBoard', 'board-d')
+    }
+    expect(connection.invoke.mock.calls.filter(([method, board]) => method === 'JoinBoard' && board === 'board-d')).toHaveLength(3)
+    expect(connection.on).toHaveBeenCalledTimes(5)
+    refresh.mockClear()
+    emitTasks('board-a')
+    emitTasks('board-b')
+    emitTasks('board-c')
+    emitTasks('board-d')
+    expect(refresh).toHaveBeenCalledOnce()
+  })
+
+  it('restores the new board when disconnection interrupts leaving its predecessor', async () => {
+    const { service, connection, reconnect } = setup()
+    const refresh = vi.fn()
+    service.subscribe(refresh)
+    await service.joinBoard('board-a')
+    await service.connect()
+    let rejectLeave: (error: Error) => void = () => {}
+    connection.invoke.mockImplementationOnce(() => new Promise<void>((_resolve, reject) => { rejectLeave = reject }))
+    const navigation = service.joinBoard('board-b')
+    await vi.waitFor(() => expect(connection.invoke).toHaveBeenLastCalledWith('LeaveBoard', 'board-a'))
+    reconnect()
+    rejectLeave(new Error('Transport interrupted'))
+    await navigation
+    await service.connect()
+    expect(connection.invoke).toHaveBeenLastCalledWith('JoinBoard', 'board-b')
+    expect(refresh.mock.calls).toEqual([[{ reason: 'reconnected', boardId: 'board-b' }]])
+    expect(connection.stop).not.toHaveBeenCalled()
+  })
+
+  it('discards an in-flight reconnect join after cleanup and a new mount', async () => {
+    const { service, connection, reconnect } = setup()
+    const refresh = vi.fn()
+    service.subscribe(refresh)
+    await service.joinBoard('board-a')
+    await service.connect()
+    let finishJoin: () => void = () => {}
+    connection.invoke.mockImplementationOnce(() => new Promise<void>(resolve => { finishJoin = resolve }))
+    reconnect()
+    await vi.waitFor(() => expect(connection.invoke).toHaveBeenCalledTimes(2))
+    const cleanup = service.disconnect()
+    const navigation = service.joinBoard('board-b')
+    const mount = service.connect()
+    finishJoin()
+    await Promise.all([cleanup, navigation, mount])
+    expect(refresh).not.toHaveBeenCalled()
+    expect(connection.invoke).toHaveBeenLastCalledWith('JoinBoard', 'board-b')
+    expect(connection.invoke.mock.calls).not.toContainEqual(['LeaveBoard', 'board-a'])
+  })
   it.each(['created', 'updated', 'deleted', 'reactivated', 'deactivated', 'moved', 'future-reason'])('refreshes task state for %s including repeated self notifications', async reason => {
     const { service, emitTasks, connection } = setup()
     const reload = vi.fn()

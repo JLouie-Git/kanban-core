@@ -12,6 +12,53 @@ vi.mock('@app/realtime/useBoardRealtime', () => ({
 afterEach(() => vi.unstubAllGlobals())
 
 describe('board task synchronization through REST', () => {
+  it.each(['success', 'failure'])('discards a Board A refresh completing with %s after navigation to Board B', async outcome => {
+    const context = setupDragWorkspace()
+    await context.ready()
+    let finishOlder: (response: Response) => void = () => {}
+    let failOlder: (error: Error) => void = () => {}
+    context.state.pendingColumns = new Promise<Response>((resolve, reject) => {
+      finishOlder = resolve
+      failOlder = reject
+    })
+    const oldListener = realtime.listener
+    act(() => oldListener({ reason: 'reconnected', boardId: 'board-a' }))
+    await waitFor(() => expect(context.state.columnRequests).toBe(2))
+    fireEvent.click(screen.getByRole('button', { name: 'Switch board' }))
+    await context.ready()
+    await act(async () => {
+      if (outcome === 'failure') failOlder(new Error('Old board unavailable'))
+      else finishOlder(context.json([{ id: 'obsolete', boardId: 'board-a', name: 'Obsolete column', order: 1 }]))
+      oldListener({ reason: 'subscription-unavailable', boardId: 'board-a' })
+      realtime.listener({ reason: 'reconnected', boardId: 'board-a' })
+      realtime.listener({ reason: 'tasks-change', notification: {
+        projectId: 'project-a', boardId: 'board-a', taskId: 'task-a', reason: 'updated',
+      } })
+    })
+    expect(context.state.summaryRequests).toBe(3)
+    expect(screen.getByRole('article', { name: 'Original task' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Obsolete column' })).not.toBeInTheDocument()
+    expect(screen.queryByText('Board unavailable')).not.toBeInTheDocument()
+    context.state.changed = true
+    act(() => realtime.listener({ reason: 'reconnected', boardId: 'board-b' }))
+    await screen.findByRole('article', { name: 'Latest task' })
+    expect(context.state.summaryRequests).toBe(4)
+  })
+
+  it('persists a task move through REST while no realtime hints are available', async () => {
+    const context = setupDragWorkspace()
+    await context.ready()
+    context.state.changed = true
+    fireEvent.dragStart(screen.getByRole('article', { name: 'Original task' }), { dataTransfer: context.dataTransfer })
+    fireEvent.drop(screen.getByRole('region', { name: 'Target column' }), { dataTransfer: context.dataTransfer })
+    await screen.findByRole('article', { name: 'Latest task' })
+    expect(context.fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/api/boards/board-a/tasks/task-a/position',
+      expect.objectContaining({ method: 'PATCH' }),
+    )
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
   it('combines rapid workflow hints into one REST workspace refresh', async () => {
     const context = setupDragWorkspace()
     await context.ready()
@@ -225,7 +272,7 @@ describe('board task synchronization through REST', () => {
     expect(context.state.summaryRequests).toBe(3)
   })
 
-  it.each(['created', 'updated', 'deactivated', 'reactivated', 'deleted', 'moved', 'future-reason'])('reloads statuses and dependent task and board data for %s', async reason => {
+  it.each(['reconnected', 'created', 'updated', 'deactivated', 'reactivated', 'deleted', 'moved', 'future-reason'])('reloads statuses and dependent task and board data for %s', async reason => {
     let changed = false
     const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } })
     const fetcher = vi.fn<typeof fetch>(async input => {
@@ -235,14 +282,14 @@ describe('board task synchronization through REST', () => {
         isOwner: true, isActiveMember: true, isProjectActive: true, status: changed ? 'Overdue' : 'Ongoing',
       })
       if (url.endsWith('/columns')) return json([{
-        id: 'column-a', boardId: 'board-a', name: 'Column', order: 1, version: 2, isActive: true,
+        id: 'column-a', boardId: 'board-a', name: changed ? 'Latest column' : 'Column', order: 1, version: changed ? 3 : 2, isActive: true,
       }])
       if (url.endsWith('/statuses')) return json([{
         id: 'status-a', boardId: 'board-a', name: changed ? 'Latest status' : 'Original status', version: changed ? 3 : 2, isActive: true,
       }])
       if (url.includes('/tasks?')) return json([{
         id: 'task-a', boardId: 'board-a', columnId: 'column-a', statusId: 'status-a',
-        title: changed ? 'Latest task' : 'Original task', order: 1, version: changed ? 3 : 2,
+        title: changed ? 'Latest task' : 'Original task', order: changed ? 2 : 1, version: changed ? 3 : 2,
         dueDate: '2026-12-01T00:00:00Z', isActive: true, assigneeUserId: null,
       }])
       return json([])
@@ -255,13 +302,16 @@ describe('board task synchronization through REST', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Manage statuses' }))
     await within(screen.getByRole('list', { name: 'Task statuses' })).findByText('Original status')
     changed = true
-    act(() => realtime.listener({ reason: 'tasks-change', notification: { projectId: 'project-a', boardId: 'board-a', taskId: 'task-a', reason } }))
+    act(() => realtime.listener(reason === 'reconnected'
+      ? { reason: 'reconnected', boardId: 'board-a' }
+      : { reason: 'tasks-change', notification: { projectId: 'project-a', boardId: 'board-a', taskId: 'task-a', reason } }))
     expect(await screen.findByRole('article', { name: 'Latest task' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Latest board', level: 1 })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Latest column' })).toBeInTheDocument()
     expect(screen.getAllByText('Overdue').length).toBeGreaterThan(0)
     expect(within(screen.getByRole('list', { name: 'Task statuses' })).getByText('Latest status')).toBeInTheDocument()
     expect(within(screen.getByRole('list', { name: 'Task statuses' })).queryByText('Original status')).not.toBeInTheDocument()
-    for (const suffix of ['/workspace-summary', '/statuses', '/tasks?']) {
+    for (const suffix of ['/workspace-summary', '/columns', '/statuses', '/tasks?']) {
       expect(fetcher.mock.calls.filter(([url]) => String(url).includes(suffix))).toHaveLength(2)
     }
   })

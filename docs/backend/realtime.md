@@ -105,6 +105,9 @@ The server emits `BoardResourceChanged` with these JSON fields:
 - Board GUIDs are compared case-insensitively across join, leave, and notification handling.
 - Automatic reconnect attempts use delays of 0, 2, 10, and 30 seconds. Initial start failures require another `connect` call or hook remount.
 - Successful reconnect rejoins the current board and emits a `reconnected` invalidation so consumers fetch changes missed offline.
+- Reconciliation reloads board metadata, columns, statuses, and each column's tasks, including task versions and ordering. Board status follows the current date-based rules. Open task details refresh when no edit or mutation is in progress; unsaved editor drafts are preserved.
+- Navigation during an in-flight join restores the latest requested board before reconciliation. Obsolete join results and access failures cannot restore or revoke a newer workspace. Delayed events and REST refresh results from a previous workspace are ignored.
+- SignalR startup or transport failure does not disable REST CRUD or change the outcome of a successfully persisted REST mutation.
 - Rejected re-subscription stops the connection and requests a REST reload. A revocation notice also disconnects the client and requests a REST reload.
 - Recently received event IDs are deduplicated with a bounded 128-event cache. Consumers must still tolerate duplicates outside that cache by reloading state.
 
