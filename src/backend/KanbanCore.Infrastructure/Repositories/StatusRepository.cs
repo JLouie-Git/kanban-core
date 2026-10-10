@@ -161,8 +161,12 @@ namespace KanbanCore.Infrastructure.Repositories
             foreach (var entry in changedStatusEntries)
                 entry.State = EntityState.Detached;
 
-            foreach (var entry in _kanbanDbContext.ChangeTracker.Entries<TaskItem>()
-                .Where(entry => entry.State == EntityState.Modified).ToList())
+            var modifiedTaskEntries = _kanbanDbContext.ChangeTracker
+                .Entries<TaskItem>()
+                .Where(entry => entry.State == EntityState.Modified)
+                .ToList();
+
+            foreach (var entry in modifiedTaskEntries)
                 entry.State = EntityState.Detached;
         }
 

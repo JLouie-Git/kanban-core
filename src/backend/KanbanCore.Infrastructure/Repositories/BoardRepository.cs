@@ -75,7 +75,10 @@ namespace KanbanCore.Infrastructure.Repositories
                     b.EndDate,
                     b.IsActive,
                     b.TaskItems.Count,
-                    b.TaskItems.Any(t => t.IsActive) && !b.TaskItems.Any(t => t.IsActive && !t.Status.IsCompleted)))
+                    b.TaskItems.Any(task => task.IsActive) &&
+                        b.TaskItems
+                            .Where(task => task.IsActive)
+                            .All(task => task.Status.IsCompleted)))
                 .ToListAsync(ct);
 
             return new PagedResponse<BoardListItemReadModel>(
@@ -118,7 +121,10 @@ namespace KanbanCore.Infrastructure.Repositories
                     b.EndDate,
                     b.IsActive,
                     b.TaskItems.Count,
-                    b.TaskItems.Any(t => t.IsActive) && !b.TaskItems.Any(t => t.IsActive && !t.Status.IsCompleted)))
+                    b.TaskItems.Any(task => task.IsActive) &&
+                        b.TaskItems
+                            .Where(task => task.IsActive)
+                            .All(task => task.Status.IsCompleted)))
                 .ToListAsync(ct);
 
             return new PagedResponse<ProjectBoardListItemReadModel>(
@@ -169,7 +175,10 @@ namespace KanbanCore.Infrastructure.Repositories
                     b.CreatedAt,
                     b.UpdatedAt,
                     b.Version,
-                    b.TaskItems.Any(t => t.IsActive) && !b.TaskItems.Any(t => t.IsActive && !t.Status.IsCompleted)))
+                    b.TaskItems.Any(task => task.IsActive) &&
+                        b.TaskItems
+                            .Where(task => task.IsActive)
+                            .All(task => task.Status.IsCompleted)))
                 .FirstOrDefaultAsync(ct);
         }
 
@@ -194,7 +203,10 @@ namespace KanbanCore.Infrastructure.Repositories
                     b.EndDate,
                     b.Project.Members.Any(m => m.UserId == userId && m.IsActive),
                     b.IsActive,
-                    b.TaskItems.Any(t => t.IsActive) && !b.TaskItems.Any(t => t.IsActive && !t.Status.IsCompleted)))
+                    b.TaskItems.Any(task => task.IsActive) &&
+                        b.TaskItems
+                            .Where(task => task.IsActive)
+                            .All(task => task.Status.IsCompleted)))
                 .FirstOrDefaultAsync(ct);
         }
 
