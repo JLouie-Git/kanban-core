@@ -2419,6 +2419,9 @@ export function BoardPage() {
       || eventBoardId.toLowerCase() !== boardId?.toLowerCase()
       || ('notification' in event && 'projectId' in event.notification
         && event.notification.projectId.toLowerCase() !== projectId?.toLowerCase())) return
+    // Partial mutation refreshes must not discard state missed while disconnected.
+    // Only an accepted full workspace response clears this requirement.
+    if (event.reason === 'reconnected') workspaceNeedsReload.current = true
     if (event.reason !== 'tasks-change' && taskRealtimeRefreshTimeout.current !== null) {
       window.clearTimeout(taskRealtimeRefreshTimeout.current)
       taskRealtimeRefreshTimeout.current = null
@@ -2581,8 +2584,12 @@ export function BoardPage() {
       return false
     }
 
-    // A column-only response cannot restore missing board metadata.
+    // A column-only response cannot restore missing metadata or reconcile an outage.
     if (workspaceNeedsReload.current) {
+      if (pendingRealtimeRefreshRoute.current === workspaceRouteKey) {
+        pendingRealtimeRefreshRoute.current = null
+        setTaskRefreshRevision(revision => revision + 1)
+      }
       void reload({ preserveData: true })
       return waitForLatestColumns()
     }

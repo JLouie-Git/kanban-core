@@ -12,6 +12,59 @@ vi.mock('@app/realtime/useBoardRealtime', () => ({
 afterEach(() => vi.unstubAllGlobals())
 
 describe('board task synchronization through REST', () => {
+  it('reconciles once after reconnecting during a pending task drop', async () => {
+    const context = setupDragWorkspace()
+    await context.ready()
+    let finishMutation: (response: Response) => void = () => {}
+    context.state.mutationResponse = new Promise<Response>(resolve => { finishMutation = resolve })
+    const source = screen.getByRole('article', { name: 'Original task' })
+    fireEvent.dragStart(source, { dataTransfer: context.dataTransfer })
+    fireEvent.drop(screen.getByRole('region', { name: 'Target column' }), { dataTransfer: context.dataTransfer })
+    await waitFor(() => expect(context.fetcher.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(true))
+    act(() => realtime.listener({ reason: 'reconnected', boardId: 'board-a' }))
+    fireEvent.dragEnd(source, { dataTransfer: context.dataTransfer })
+    expect(context.state.summaryRequests).toBe(1)
+    context.state.changed = true
+    context.state.statusName = 'Latest status'
+    context.state.boardStatus = 'Overdue'
+    await act(async () => finishMutation(new Response(null, { status: 204 })))
+    await screen.findByRole('article', { name: 'Latest task' })
+    expect(screen.getByText('Latest status')).toBeInTheDocument()
+    expect(screen.getAllByText('Overdue').length).toBeGreaterThan(0)
+    expect(context.state.summaryRequests).toBe(2)
+    expect(context.state.columnRequests).toBe(2)
+  })
+
+  it.each(['success', 'failure'])('reconciles the complete workspace when a column mutation supersedes a reconnect read ending in %s', async outcome => {
+    const context = setupDragWorkspace()
+    await context.ready()
+    let finishOlder: (response: Response) => void = () => {}
+    let failOlder: (error: Error) => void = () => {}
+    context.state.pendingColumns = new Promise<Response>((resolve, reject) => {
+      finishOlder = resolve
+      failOlder = reject
+    })
+    context.state.changed = true
+    context.state.statusName = 'Latest status'
+    context.state.boardStatus = 'Overdue'
+    act(() => realtime.listener({ reason: 'reconnected', boardId: 'board-a' }))
+    await waitFor(() => expect(context.state.columnRequests).toBe(2))
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for Original column' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Deactivate' }))
+    await screen.findByText('Column deactivated.')
+    await act(async () => {
+      if (outcome === 'failure') failOlder(new Error('Obsolete reconnect read failed'))
+      else finishOlder(context.json([]))
+    })
+    expect(screen.getByRole('article', { name: 'Latest task' })).toBeInTheDocument()
+    expect(screen.getByText('Latest status')).toBeInTheDocument()
+    expect(screen.getAllByText('Overdue').length).toBeGreaterThan(0)
+    expect(context.state.summaryRequests).toBe(3)
+    expect(context.state.columnRequests).toBe(3)
+    expect(context.fetcher.mock.calls.filter(([url]) => String(url).endsWith('/statuses'))).toHaveLength(3)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
   it.each(['success', 'failure'])('discards a Board A refresh completing with %s after navigation to Board B', async outcome => {
     const context = setupDragWorkspace()
     await context.ready()
@@ -369,6 +422,8 @@ describe('board task synchronization through REST', () => {
 function setupDragWorkspace() {
   const state = {
     changed: false,
+    statusName: 'Open',
+    boardStatus: 'Ongoing',
     denied: false,
     summaryRequests: 0,
     columnRequests: 0,
@@ -385,7 +440,7 @@ function setupDragWorkspace() {
       state.summaryRequests++
       if (state.denied) return json({ title: 'Board not found.' }, 404)
       return json({ id: 'board-a', projectId: 'project-a', name: 'Board', isActive: true,
-        isOwner: true, isActiveMember: true, isProjectActive: true, status: 'Ongoing' })
+        isOwner: true, isActiveMember: true, isProjectActive: true, status: state.boardStatus })
     }
     if (url.endsWith('/columns')) {
       state.columnRequests++
@@ -395,7 +450,7 @@ function setupDragWorkspace() {
         { id: 'column-b', boardId: 'board-a', name: 'Target column', order: 2, version: 2, isActive: true },
       ])
     }
-    if (url.endsWith('/statuses')) return json([{ id: 'status-a', boardId: 'board-a', name: 'Open', version: 2, isActive: true }])
+    if (url.endsWith('/statuses')) return json([{ id: 'status-a', boardId: 'board-a', name: state.statusName, version: 2, isActive: true }])
     if (url.includes('/tasks?')) {
       if (url.includes('columnId=column-b')) return json([])
       return json([{ id: 'task-a', boardId: 'board-a', columnId: 'column-a', statusId: 'status-a',
