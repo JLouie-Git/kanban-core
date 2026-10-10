@@ -26,6 +26,34 @@ beforeEach(() => {
 })
 
 describe('workspace realtime hook', () => {
+  it('ignores delayed callbacks after navigation and unmount', async () => {
+    const listener = vi.fn()
+    const { rerender, unmount } = renderHook(({ board }) => useBoardRealtime(board, listener), {
+      initialProps: { board: 'board-a' },
+    })
+    const oldCallback = mocks.subscribe.mock.calls[0][0]
+    rerender({ board: 'board-b' })
+    const callback = mocks.subscribe.mock.calls[1][0]
+    oldCallback({ reason: 'reconnected', boardId: 'board-a' })
+    callback({ reason: 'reconnected', boardId: 'board-a' })
+    callback({ reason: 'reconnected', boardId: 'BOARD-B' })
+    expect(listener).toHaveBeenCalledExactlyOnceWith({ reason: 'reconnected', boardId: 'BOARD-B' })
+    unmount()
+    callback({ reason: 'reconnected', boardId: 'board-b' })
+    expect(listener).toHaveBeenCalledOnce()
+    await act(async () => {})
+  })
+
+  it('keeps the workspace mounted when SignalR startup fails', async () => {
+    mocks.connect.mockRejectedValueOnce(new Error('Realtime unavailable'))
+    const listener = vi.fn()
+    const { unmount } = renderHook(() => useBoardRealtime('board-a', listener))
+    await act(async () => {})
+    expect(listener).not.toHaveBeenCalled()
+    expect(mocks.disconnect).not.toHaveBeenCalled()
+    unmount()
+    expect(mocks.disconnect).toHaveBeenCalledOnce()
+  })
   it('subscribes on mount, uses the latest listener, and cleans up on unmount', async () => {
     const first = vi.fn()
     const next = vi.fn()

@@ -73,17 +73,23 @@ export class BoardRealtimeService {
     this.connection = connection
     this.log = log
     connection.onreconnecting(() => {
+      this.connectionRevision++
       this.joinedBoard = null
       this.log('reconnecting', this.activeBoard)
     })
     connection.onreconnected(() => {
+      const revision = this.connectionRevision
       void this.enqueue(async () => {
-        if (!this.desiredConnected) return
+        if (!this.desiredConnected || revision !== this.connectionRevision) return
         try {
           await this.syncBoard()
+          if (!this.desiredConnected || revision !== this.connectionRevision
+            || this.connection.state !== HubConnectionState.Connected
+            || this.joinedBoard !== this.activeBoard) return
           this.log('reconnected', this.activeBoard)
           if (this.activeBoard) this.emit({ reason: 'reconnected', boardId: this.activeBoard })
         } catch {
+          if (!this.desiredConnected || revision !== this.connectionRevision) return
           this.log('board re-subscription failed', this.activeBoard)
           this.invalidateSubscription()
           // Never leave a healthy-looking connection subscribed to an outdated board.
@@ -152,14 +158,33 @@ export class BoardRealtimeService {
   }
 
   private async syncBoard() {
-    if (this.connection.state !== HubConnectionState.Connected) return
-    if (this.joinedBoard && this.joinedBoard !== this.activeBoard) {
-      await this.connection.invoke('LeaveBoard', this.joinedBoard)
-      this.joinedBoard = null
-    }
-    const board = this.activeBoard
-    if (this.desiredConnected && board && this.joinedBoard !== board) {
-      await this.connection.invoke('JoinBoard', board)
+    const revision = this.connectionRevision
+    // Navigation can change the desired board during either hub invocation.
+    // Finish restoring the latest subscription before announcing reconciliation.
+    while (this.desiredConnected && revision === this.connectionRevision
+      && this.connection.state === HubConnectionState.Connected) {
+      if (this.joinedBoard && this.joinedBoard !== this.activeBoard) {
+        try {
+          await this.connection.invoke('LeaveBoard', this.joinedBoard)
+        } catch (error) {
+          if (revision !== this.connectionRevision) return
+          throw error
+        }
+        if (revision !== this.connectionRevision) return
+        this.joinedBoard = null
+        continue
+      }
+      const board = this.activeBoard
+      if (!board || this.joinedBoard === board) return
+      try {
+        await this.connection.invoke('JoinBoard', board)
+      } catch (error) {
+        if (revision !== this.connectionRevision) return
+        // An obsolete board's access failure must not revoke the new workspace.
+        if (board !== this.activeBoard) continue
+        throw error
+      }
+      if (revision !== this.connectionRevision) return
       this.joinedBoard = board
     }
   }
