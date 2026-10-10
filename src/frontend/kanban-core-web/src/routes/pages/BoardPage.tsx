@@ -2339,6 +2339,7 @@ export function BoardPage() {
       columnRefreshVersion.current += 1
       statusRefreshVersion.current += 1
       latestWorkspaceStatuses.current = null
+      statusCompletionRefreshRequired.current = false
       replaceColumnRefresh(null)
       workspaceNeedsReload.current = true
     }
@@ -2653,6 +2654,14 @@ export function BoardPage() {
       throw refreshError
     }
     if (refreshVersion !== statusRefreshVersion.current) return false
+    const previousStatuses = latestWorkspaceStatuses.current?.routeKey === workspaceRouteKey
+      ? latestWorkspaceStatuses.current.statuses
+      : []
+    const previousCompletionStates = new Map(previousStatuses.map(status => [status.id, Boolean(status.isCompleted)]))
+    if (nextStatuses.some(status => previousCompletionStates.has(status.id)
+      && previousCompletionStates.get(status.id) !== Boolean(status.isCompleted))) {
+      statusCompletionRefreshRequired.current = true
+    }
     latestWorkspaceStatuses.current = { routeKey: workspaceRouteKey, statuses: nextStatuses }
     setWorkspace(currentWorkspace => currentWorkspace
       ? {
@@ -2660,8 +2669,18 @@ export function BoardPage() {
           statuses: nextStatuses,
         }
       : currentWorkspace)
+    // Conflict recovery can discover completion changes made by another session.
+    // Reconcile task cards, board state, and non-editing drawers together.
+    if (statusCompletionRefreshRequired.current) {
+      if (await reloadColumns() === false) return false
+      if (!await reloadWorkspaceSummary()) return false
+      if (activeWorkspaceRouteKey.current !== workspaceRouteKey
+        || refreshVersion !== statusRefreshVersion.current) return false
+      setTaskRefreshRevision(revision => revision + 1)
+      statusCompletionRefreshRequired.current = false
+    }
     return true
-  }, [boardId, setWorkspace, workspaceRouteKey])
+  }, [boardId, reloadColumns, reloadWorkspaceSummary, setWorkspace, workspaceRouteKey])
 
   const recoverFromColumnMutationError = useCallback(async (error: unknown, preserveScrollLeft?: number) => {
     const recovery = getColumnMutationRecovery(error)
@@ -3412,12 +3431,6 @@ export function BoardPage() {
           statusCompletionRefreshRequired.current = true
         }
         await reloadStatuses()
-        if (statusCompletionRefreshRequired.current) {
-          await reloadColumns()
-          await reloadWorkspaceSummary()
-          setTaskRefreshRevision(revision => revision + 1)
-          statusCompletionRefreshRequired.current = false
-        }
       } catch (refreshError) {
         const recovery = getStatusMutationRecovery(refreshError)
 
@@ -3710,12 +3723,6 @@ export function BoardPage() {
 
     try {
       await reloadStatuses()
-      if (statusCompletionRefreshRequired.current) {
-        await reloadColumns()
-        await reloadWorkspaceSummary()
-        setTaskRefreshRevision(revision => revision + 1)
-        statusCompletionRefreshRequired.current = false
-      }
       setStatusActionError('')
       setIsStatusRefreshRequired(false)
     } catch (refreshError) {

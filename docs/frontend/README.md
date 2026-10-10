@@ -124,6 +124,7 @@ npm run build
 - Status create/edit forms let owners mark a status as representing completed tasks.
 - Completed task cards show **Completed** in place of overdue indicators. The details drawer retains the original due date and displays the completion time in the user's local timezone.
 - Reopening a task restores normal due-date evaluation. Completion-setting changes refresh task cards, open details, and board state while preserving open task edit drafts.
+- Status conflict recovery also refreshes completion views when it discovers a changed completion setting.
 - Active project members can create, view, update, move, activate, deactivate, and delete tasks.
 - Task details are displayed in a drawer; create and edit actions use focused forms and dialogs.
 - Drag-and-drop task movement preserves the latest server version and recovers from stale or failed moves by reloading authoritative board state.
