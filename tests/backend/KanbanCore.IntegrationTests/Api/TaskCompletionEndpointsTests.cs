@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using FluentAssertions;
 using KanbanCore.Application.Features.Boards.Create;
+using KanbanCore.Application.Features.Boards.GetDetails;
 using KanbanCore.Application.Features.Boards.GetWorkspaceSummary;
 using KanbanCore.Application.Features.Columns.Create;
 using KanbanCore.Application.Features.Projects.Create;
@@ -38,6 +39,7 @@ public sealed class TaskCompletionEndpointsTests(PostgresContainerFixture postgr
         var active = await PostJsonAsync<CreateStatusResponse>(ownerClient, statusesUrl, new CreateStatusRequest("In progress"));
         var done = await PostJsonAsync<CreateStatusResponse>(ownerClient, statusesUrl, new CreateStatusRequest("Done", true));
         var verified = await PostJsonAsync<CreateStatusResponse>(ownerClient, statusesUrl, new CreateStatusRequest("Verified", true));
+        (await Summary()).Status.Should().Be(BoardStatus.Pending);
         done.IsCompleted.Should().BeTrue();
         open.IsCompleted.Should().BeFalse();
         var createdDone = await PostJsonAsync<CreateTaskResponse>(ownerClient, tasksUrl,
@@ -95,14 +97,60 @@ public sealed class TaskCompletionEndpointsTests(PostgresContainerFixture postgr
             .StatusCode.Should().Be(HttpStatusCode.NoContent);
         (await Summary()).Status.Should().Be(BoardStatus.Completed);
 
+        var completedTask = await Details(createdDone.Id);
+        (await ownerClient.PatchAsJsonAsync($"{tasksUrl}/{completedTask.Id}/active-state", new UpdateTaskActiveStateRequest(false, completedTask.Version)))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await Summary()).Status.Should().Be(BoardStatus.Pending);
+
         Task<GetTaskDetailsResponse> Details(Guid id) => GetJsonAsync<GetTaskDetailsResponse>(ownerClient, $"{tasksUrl}/{id}");
-        Task<GetBoardWorkspaceSummaryResponse> Summary() => GetJsonAsync<GetBoardWorkspaceSummaryResponse>(ownerClient, $"/api/projects/{project.Id}/boards/{board.Id}/workspace-summary");
+        async Task<GetBoardWorkspaceSummaryResponse> Summary()
+        {
+            var summary = await GetJsonAsync<GetBoardWorkspaceSummaryResponse>(ownerClient, $"/api/projects/{project.Id}/boards/{board.Id}/workspace-summary");
+            var details = await GetJsonAsync<GetBoardDetailsResponse>(ownerClient, $"/api/projects/{project.Id}/boards/{board.Id}");
+            details.Status.Should().Be(summary.Status);
+            return summary;
+        }
         async Task<GetTaskDetailsResponse> ChangeStatus(GetTaskDetailsResponse item, Guid statusId)
         {
             (await ownerClient.PutAsJsonAsync($"{tasksUrl}/{item.Id}", new UpdateTaskRequest(item.Title, item.Description, item.AssigneeUserId, statusId, item.DueDate, item.Version)))
                 .StatusCode.Should().Be(HttpStatusCode.NoContent);
             return await Details(item.Id);
         }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StatusRename_ShouldPreserveCompletion_WhenSettingIsOmittedOrNull(bool includeNull)
+    {
+        await using var factory = new KanbanApiFactory(ConnectionString);
+        using var client = CreateClient(factory);
+        var owner = await RegisterAsync(client);
+        Authenticate(client, owner.Token);
+        var project = await PostJsonAsync<CreateProjectResponse>(client, "/api/projects", new CreateProjectRequest("Project", "Completion compatibility"));
+        var board = await PostJsonAsync<CreateBoardResponse>(client, $"/api/projects/{project.Id}/boards", new CreateBoardRequest("Board", null, null, null));
+        var column = await PostJsonAsync<CreateColumnResponse>(client, $"/api/boards/{board.Id}/columns", new CreateColumnRequest("Tasks"));
+        var statusesUrl = $"/api/boards/{board.Id}/statuses";
+        var status = await PostJsonAsync<CreateStatusResponse>(client, statusesUrl, new CreateStatusRequest("Done", true));
+        var task = await PostJsonAsync<CreateTaskResponse>(client, $"/api/boards/{board.Id}/tasks",
+            new CreateTaskRequest(column.Id, "Task", null, null, 1, status.Id, DateTime.UtcNow.Date.AddDays(1)));
+        var rename = new Dictionary<string, object?> { ["name"] = "Reviewed", ["version"] = status.Version };
+        var before = await GetJsonAsync<GetTaskDetailsResponse>(client, $"/api/boards/{board.Id}/tasks/{task.Id}");
+        if (includeNull)
+            rename["isCompleted"] = null;
+
+        (await client.PutAsJsonAsync($"{statusesUrl}/{status.Id}", rename)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var statuses = await GetJsonAsync<List<GetStatusListItemResponse>>(client, statusesUrl);
+        var renamed = statuses.Single(item => item.Id == status.Id);
+        renamed.Name.Should().Be("Reviewed");
+        renamed.IsCompleted.Should().BeTrue();
+        var persisted = await GetJsonAsync<GetTaskDetailsResponse>(client, $"/api/boards/{board.Id}/tasks/{task.Id}");
+        persisted.IsCompleted.Should().BeTrue();
+        persisted.CompletedAt.Should().Be(before.CompletedAt);
+        persisted.Version.Should().Be(before.Version);
+        var details = await GetJsonAsync<GetBoardDetailsResponse>(client, $"/api/projects/{project.Id}/boards/{board.Id}");
+        details.Status.Should().Be(BoardStatus.Completed);
     }
 
     [Fact]

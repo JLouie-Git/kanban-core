@@ -81,7 +81,7 @@ export type UpdateColumnRequest = {
 }
 
 export type UpdateStatusRequest = {
-  isCompleted: boolean
+  isCompleted?: boolean | null
   name: string
   version: number
 }

@@ -599,6 +599,7 @@ These checks prevent project-limit races, membership restoration after account d
 - Statuses cannot be deleted while used by tasks.
 - Deleting a status is a hard delete.
 - Owners configure `IsCompleted` when creating or editing a status; multiple statuses can represent completion.
+- Status updates that omit `IsCompleted` or send `null` preserve the current completion setting; explicitly sending `false` reopens the status's active tasks.
 - Changing this setting reevaluates all active tasks assigned to the status atomically and updates their concurrency versions. Inactive tasks are reconciled when next saved or reactivated.
 
 ### Tasks
