@@ -2,6 +2,7 @@ using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Constants;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Persistence;
+using KanbanCore.Domain.Entities;
 
 namespace KanbanCore.Application.Features.Projects.Transfer
 {
@@ -42,6 +43,25 @@ namespace KanbanCore.Application.Features.Projects.Transfer
             if (project is null)
                 throw new NotFoundException("Project not found.");
 
+            await ValidateTargetOwnerAsync(project, newOwnerId, ct);
+
+            await _projectMemberRepository.TransferOwnershipWithDemotedOwnerLimitAsync(
+                project,
+                newOwnerId,
+                transferAsAdmin: false,
+                Constants.MaxProjects,
+                ct);
+
+            _securityEvents.Write(new SecurityEvent(
+                Action: SecurityAction.ProjectOwnershipTransferred,
+                Outcome: SecurityOutcome.Succeeded,
+                UserId: newOwnerId,
+                ActorUserId: userId,
+                ResourceId: projectId));
+        }
+
+        private async Task ValidateTargetOwnerAsync(Project project, string newOwnerId, CancellationToken ct)
+        {
             var targetUserStatus = await _userService.GetUserStatusAsync(newOwnerId, ct);
             if (targetUserStatus is null)
                 throw new NotFoundException("User not found.");
@@ -51,15 +71,6 @@ namespace KanbanCore.Application.Features.Projects.Transfer
 
             if (!project.Members.Any(member => member.UserId == newOwnerId))
                 throw new InvalidOperationException("Member not found in this project.");
-
-            await _projectMemberRepository.TransferOwnershipWithDemotedOwnerLimitAsync(
-                project,
-                newOwnerId,
-                transferAsAdmin: false,
-                Constants.MaxProjects,
-                ct);
-            _securityEvents.Write(new(SecurityAction.ProjectOwnershipTransferred, SecurityOutcome.Succeeded,
-                newOwnerId, ActorUserId: userId, ResourceId: projectId));
         }
     }
 }
