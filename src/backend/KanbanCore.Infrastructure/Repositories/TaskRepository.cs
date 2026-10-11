@@ -6,6 +6,7 @@ using KanbanCore.Domain.Entities;
 using KanbanCore.Domain.Services;
 using KanbanCore.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 using System.Data;
 
@@ -214,7 +215,8 @@ namespace KanbanCore.Infrastructure.Repositories
 
             try
             {
-                await ExecuteSerializableTransactionAsync(async isRetry =>
+                // Insert the task and shift following tasks within each transaction attempt.
+                async Task AddTaskAtRequestedOrderAsync(bool isRetry)
                 {
                     if (isRetry)
                         task.SetOrder(requestedOrder);
@@ -241,12 +243,19 @@ namespace KanbanCore.Infrastructure.Repositories
 
                     await _kanbanDbContext.TaskItems.AddAsync(task, ct);
                     assignedStatus = await SaveChangesWithCompletionAsync(task.StatusId, ct);
-                },
-                verificationCt => TaskPersistenceMatchesAsync(
-                    task.Id,
-                    shouldExist: true,
-                    verificationCt),
-                ct);
+                }
+
+                // Confirm task creation after an uncertain commit.
+                Task<bool> VerifyTaskCreatedAsync(CancellationToken verificationCt)
+                    => TaskPersistenceMatchesAsync(
+                        task.Id,
+                        shouldExist: true,
+                        verificationCt);
+
+                await ExecuteSerializableTransactionAsync(
+                    operation: AddTaskAtRequestedOrderAsync,
+                    verifySucceeded: VerifyTaskCreatedAsync,
+                    ct);
 
                 return assignedStatus ?? throw new InvalidOperationException("The assigned status was not resolved during task creation.");
             }
@@ -266,7 +275,8 @@ namespace KanbanCore.Infrastructure.Repositories
         {
             try
             {
-                await ExecuteSerializableTransactionAsync(async isRetry =>
+                // Reload on retries and apply the requested task position atomically.
+                await ExecuteSerializableTransactionAsync(operation: async isRetry =>
                 {
                     var taskForAttempt = isRetry
                         ? await LoadTaskForRetryAsync(task.Id, ct)
@@ -297,7 +307,8 @@ namespace KanbanCore.Infrastructure.Repositories
         {
             try
             {
-                await ExecuteSerializableTransactionAsync(async isRetry =>
+                // Delete the task and compact its column within each transaction attempt.
+                async Task DeleteTaskAndCompactAsync(bool isRetry)
                 {
                     var taskForAttempt = isRetry
                         ? await LoadTaskForRetryAsync(task.Id, ct)
@@ -329,12 +340,19 @@ namespace KanbanCore.Infrastructure.Repositories
 
                     await SaveChangesAsync(ct);
 
-                },
-                verificationCt => TaskPersistenceMatchesAsync(
-                    task.Id,
-                    shouldExist: false,
-                    verificationCt),
-                ct);
+                }
+
+                // Confirm task deletion after an uncertain commit.
+                Task<bool> VerifyTaskDeletedAsync(CancellationToken verificationCt)
+                    => TaskPersistenceMatchesAsync(
+                        task.Id,
+                        shouldExist: false,
+                        verificationCt);
+
+                await ExecuteSerializableTransactionAsync(
+                    operation: DeleteTaskAndCompactAsync,
+                    verifySucceeded: VerifyTaskDeletedAsync,
+                    ct);
             }
             catch (PostgresException ex) when (IsSerializationFailure(ex))
             {
@@ -359,6 +377,7 @@ namespace KanbanCore.Infrastructure.Repositories
 
             if (verifySucceeded is null)
             {
+                // Retry the operation in a serializable transaction without commit verification.
                 await strategy.ExecuteAsync(async () =>
                 {
                     var isRetry = attempt++ > 0;
@@ -373,29 +392,43 @@ namespace KanbanCore.Infrastructure.Repositories
                 return;
             }
 
+            // Execute the operation with retry-aware tracked state.
+            async Task<bool> ExecuteOperationAsync(
+                (Func<bool, Task> Operation, Func<CancellationToken, Task<bool>> VerifySucceeded) state,
+                CancellationToken transactionCt)
+            {
+                var isRetry = attempt++ > 0;
+                if (isRetry)
+                    _kanbanDbContext.ChangeTracker.Clear();
+
+                await state.Operation(isRetry);
+                return true;
+            }
+
+            // Verify commit success using fresh tracked state.
+            async Task<bool> VerifyOperationCommittedAsync(
+                (Func<bool, Task> Operation, Func<CancellationToken, Task<bool>> VerifySucceeded) state,
+                CancellationToken verificationCt)
+            {
+                _kanbanDbContext.ChangeTracker.Clear();
+                return await state.VerifySucceeded(verificationCt);
+            }
+
+            // Use serializable isolation for both initial and retried task writes.
+            static Task<IDbContextTransaction> BeginSerializableTransactionAsync(
+                DbContext context,
+                CancellationToken transactionCt)
+                => context.Database.BeginTransactionAsync(IsolationLevel.Serializable, transactionCt);
+
             await ExecutionStrategyExtensions.ExecuteInTransactionAsync<
                 (Func<bool, Task> Operation, Func<CancellationToken, Task<bool>> VerifySucceeded),
                 bool>(
-                strategy,
-                (operation, verifySucceeded),
-                async (state, _) =>
-                {
-                    var isRetry = attempt++ > 0;
-                    if (isRetry)
-                        _kanbanDbContext.ChangeTracker.Clear();
-
-                    await state.Operation(isRetry);
-                    return true;
-                },
-                async (state, verificationCt) =>
-                {
-                    _kanbanDbContext.ChangeTracker.Clear();
-                    return await state.VerifySucceeded(verificationCt);
-                },
-                (context, transactionCt) => context.Database.BeginTransactionAsync(
-                    IsolationLevel.Serializable,
-                    transactionCt),
-                ct);
+                strategy: strategy,
+                state: (operation, verifySucceeded),
+                operation: ExecuteOperationAsync,
+                verifySucceeded: VerifyOperationCommittedAsync,
+                beginTransaction: BeginSerializableTransactionAsync,
+                cancellationToken: ct);
         }
 
         private async Task<bool> TaskPersistenceMatchesAsync(

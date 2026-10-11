@@ -102,50 +102,57 @@ namespace KanbanCore.Infrastructure.Services
 
             var strategy = _db.Database.CreateExecutionStrategy();
             RotationAttempt? rotation = null;
-            await strategy.ExecuteInTransactionAsync(
-                async transactionCt =>
+            // Claim the current token and create its replacement in one transaction.
+            async Task<bool> RotateTokenAsync(CancellationToken transactionCt)
+            {
+                _db.ChangeTracker.Clear();
+                var claimedRows = await _db.RefreshTokens
+                    .Where(x =>
+                        x.TokenHash == tokenHash &&
+                        x.RevokedAt == null &&
+                        x.ExpiresAt > now)
+                    .ExecuteUpdateAsync(setters => setters
+                        .SetProperty(x => x.RevokedAt, now)
+                        .SetProperty(x => x.ReplacedByTokenHash, nextHash), transactionCt);
+
+                if (claimedRows != 1)
                 {
-                    _db.ChangeTracker.Clear();
-                    var claimedRows = await _db.RefreshTokens
-                        .Where(x =>
-                            x.TokenHash == tokenHash &&
-                            x.RevokedAt == null &&
-                            x.ExpiresAt > now)
-                        .ExecuteUpdateAsync(setters => setters
-                            .SetProperty(x => x.RevokedAt, now)
-                            .SetProperty(x => x.ReplacedByTokenHash, nextHash), transactionCt);
-
-                    if (claimedRows != 1)
-                    {
-                        rotation = new RotationAttempt(null, ClaimFailed: true);
-                        return true;
-                    }
-
-                    _db.RefreshTokens.Add(new RefreshToken
-                    {
-                        Id = Guid.NewGuid(),
-                        UserId = user.Id,
-                        TokenHash = nextHash,
-                        SecurityStamp = existing.SecurityStamp,
-                        CreatedAt = now,
-                        ExpiresAt = now.Add(_refreshTokenLifetime)
-                    });
-
-                    var roles = await _userManager.GetRolesAsync(user);
-                    var auth = await _jwt.CreateTokenAsync(user.Id, user.Email!, user.UserName!, roles, existing.SecurityStamp);
-
-                    await _db.SaveChangesAsync(transactionCt);
-                    rotation = new RotationAttempt(
-                        auth with { RefreshToken = nextRawToken },
-                        ClaimFailed: false);
+                    rotation = new RotationAttempt(null, ClaimFailed: true);
                     return true;
-                },
-                async verificationCt => await RotationWasCommittedAsync(
+                }
+
+                _db.RefreshTokens.Add(new RefreshToken
+                {
+                    Id = Guid.NewGuid(),
+                    UserId = user.Id,
+                    TokenHash = nextHash,
+                    SecurityStamp = existing.SecurityStamp,
+                    CreatedAt = now,
+                    ExpiresAt = now.Add(_refreshTokenLifetime)
+                });
+
+                var roles = await _userManager.GetRolesAsync(user);
+                var auth = await _jwt.CreateTokenAsync(user.Id, user.Email!, user.UserName!, roles, existing.SecurityStamp);
+
+                await _db.SaveChangesAsync(transactionCt);
+                rotation = new RotationAttempt(
+                    auth with { RefreshToken = nextRawToken },
+                    ClaimFailed: false);
+                return true;
+            }
+
+            // Confirm the replacement chain after an uncertain commit.
+            async Task<bool> VerifyRotationCommittedAsync(CancellationToken verificationCt)
+                => await RotationWasCommittedAsync(
                     tokenHash,
                     nextHash,
                     user.Id,
-                    verificationCt),
-                ct);
+                    verificationCt);
+
+            await strategy.ExecuteInTransactionAsync(
+                operation: RotateTokenAsync,
+                verifySucceeded: VerifyRotationCommittedAsync,
+                cancellationToken: ct);
 
             if (rotation?.Auth is not null)
                 return rotation.Auth;
@@ -189,6 +196,7 @@ namespace KanbanCore.Infrastructure.Services
             _securityEvents.Write(new(SecurityAction.RefreshTokenReplayDetected, SecurityOutcome.Detected,
                 replayedToken.UserId, ResourceId: replayedToken.Id));
             var strategy = _db.Database.CreateExecutionStrategy();
+            // Revoke the replacement chain within each serializable retry attempt.
             await strategy.ExecuteAsync(async () =>
             {
                 _db.ChangeTracker.Clear();

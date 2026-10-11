@@ -8,6 +8,7 @@ using KanbanCore.Infrastructure.Identity;
 using KanbanCore.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 using System.Data;
 
@@ -160,31 +161,44 @@ namespace KanbanCore.Infrastructure.Services
             if (_dbContext.Database.IsRelational())
             {
                 var strategy = _dbContext.Database.CreateExecutionStrategy();
-                await ExecutionStrategyExtensions.ExecuteInTransactionAsync<
-                    (string UserId, ChangeMyPasswordRequest Request),
-                    bool>(
-                    strategy,
-                    (UserId: userId, Request: request),
-                    async (state, transactionCt) =>
-                    {
-                        _dbContext.ChangeTracker.Clear();
-                        var transactionalUser = await _userManager.FindByIdAsync(state.UserId)
-                            ?? throw new NotFoundException("User not found.");
+                // Change credentials and revoke sessions within each transaction attempt.
+                async Task<bool> ChangePasswordAsync(
+                    (string UserId, ChangeMyPasswordRequest Request) state,
+                    CancellationToken transactionCt)
+                {
+                    _dbContext.ChangeTracker.Clear();
+                    var transactionalUser = await _userManager.FindByIdAsync(state.UserId)
+                        ?? throw new NotFoundException("User not found.");
 
-                        await ChangePasswordAndRevokeRefreshTokensAsync(
-                            transactionalUser,
-                            state.Request,
-                            transactionCt);
-                        return true;
-                    },
-                    async (state, verificationCt) => await PasswordChangeWasCommittedAsync(
+                    await ChangePasswordAndRevokeRefreshTokensAsync(
+                        transactionalUser,
+                        state.Request,
+                        transactionCt);
+                    return true;
+                }
+
+                // Confirm the credential change after an uncertain commit.
+                async Task<bool> VerifyPasswordChangeCommittedAsync(
+                    (string UserId, ChangeMyPasswordRequest Request) state,
+                    CancellationToken verificationCt)
+                    => await PasswordChangeWasCommittedAsync(
                         state.UserId,
                         state.Request.NewPassword,
-                        verificationCt),
-                    (context, transactionCt) => context.Database.BeginTransactionAsync(
-                        IsolationLevel.Serializable,
-                        transactionCt),
-                    ct);
+                        verificationCt);
+
+                // Keep credential and session changes under serializable isolation.
+                static Task<IDbContextTransaction> BeginPasswordChangeTransactionAsync(
+                    DbContext context,
+                    CancellationToken transactionCt)
+                    => context.Database.BeginTransactionAsync(IsolationLevel.Serializable, transactionCt);
+
+                await ExecutionStrategyExtensions.ExecuteInTransactionAsync(
+                    strategy: strategy,
+                    state: (UserId: userId, Request: request),
+                    operation: ChangePasswordAsync,
+                    verifySucceeded: VerifyPasswordChangeCommittedAsync,
+                    beginTransaction: BeginPasswordChangeTransactionAsync,
+                    cancellationToken: ct);
                 return;
             }
 

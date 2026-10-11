@@ -204,6 +204,7 @@ namespace KanbanCore.Infrastructure.Repositories
         {
             var strategy = _kanbanDbContext.Database.CreateExecutionStrategy();
 
+            // Read the persisted owner before deciding which membership guards to acquire.
             var persistedOwnerId = await strategy.ExecuteAsync(() =>
                 _kanbanDbContext.Projects
                     .AsNoTracking()
@@ -218,10 +219,8 @@ namespace KanbanCore.Infrastructure.Repositories
                 newOwnerId
             }.Distinct();
 
-            foreach (var ownerId in ownerIdsRequiringGuards)
-            {
-                await strategy.ExecuteAsync(
-                    () => EnsureMembershipLimitGuardExistsAsync(ownerId, ct));
+            foreach (var ownerId in ownerIdsRequiringGuards) {
+                await strategy.ExecuteAsync(() => EnsureMembershipLimitGuardExistsAsync(ownerId, ct));
             }
 
             if (_kanbanDbContext.Database.IsRelational())
@@ -541,8 +540,7 @@ namespace KanbanCore.Infrastructure.Repositories
             var strategy = _kanbanDbContext.Database.CreateExecutionStrategy();
             var attempt = 0;
 
-            await strategy.ExecuteAsync(
-                () => EnsureMembershipLimitGuardExistsAsync(userId, ct));
+            await strategy.ExecuteAsync(() => EnsureMembershipLimitGuardExistsAsync(userId, ct));
 
             if (_kanbanDbContext.Database.IsRelational())
             {

@@ -138,32 +138,30 @@ public sealed class SignalRBoardChangeNotifier(
     private async Task SendNotificationAsync(
         BoardSubscription subscription, string eventName, object payload, CancellationToken ct)
     {
-        async Task SendIfCurrentAsync() {
-            if (subscriptions.Get(subscription.ConnectionId) != subscription) return;
-            await hub.Clients.Client(subscription.ConnectionId).SendAsync(eventName, payload, ct);
-        }
-
         await subscriptions.ExecuteAsync(
             connectionId: subscription.ConnectionId,
-            operation: SendIfCurrentAsync,
+            operation: async () =>
+            {
+                if (subscriptions.Get(subscription.ConnectionId) != subscription) return;
+                await hub.Clients.Client(subscription.ConnectionId).SendAsync(eventName, payload, ct);
+            },
             ct: ct);
     }
 
     private async Task RevokeSubscriptionAsync(BoardSubscription subscription, CancellationToken ct)
     {
-        async Task RevokeIfCurrentAsync() {
-            if (subscriptions.Get(subscription.ConnectionId) != subscription) return;
-            await hub.Groups.RemoveFromGroupAsync(subscription.ConnectionId, KanbanHub.BoardGroup(subscription.BoardId), ct);
-            subscriptions.Remove(subscription);
-            await hub.Clients.Client(subscription.ConnectionId)
-                .SendAsync(KanbanHub.SubscriptionRevokedEvent, subscription.BoardId, ct);
-            logger.LogInformation("Kanban board subscription revoked {BoardId} {ConnectionId}",
-                subscription.BoardId, subscription.ConnectionId);
-        }
-
         await subscriptions.ExecuteAsync(
             connectionId: subscription.ConnectionId,
-            operation: RevokeIfCurrentAsync,
+            operation: async () =>
+            {
+                if (subscriptions.Get(subscription.ConnectionId) != subscription) return;
+                await hub.Groups.RemoveFromGroupAsync(subscription.ConnectionId, KanbanHub.BoardGroup(subscription.BoardId), ct);
+                subscriptions.Remove(subscription);
+                await hub.Clients.Client(subscription.ConnectionId)
+                    .SendAsync(KanbanHub.SubscriptionRevokedEvent, subscription.BoardId, ct);
+                logger.LogInformation("Kanban board subscription revoked {BoardId} {ConnectionId}",
+                    subscription.BoardId, subscription.ConnectionId);
+            },
             ct: ct);
     }
 
