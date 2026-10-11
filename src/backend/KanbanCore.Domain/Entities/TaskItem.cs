@@ -62,7 +62,12 @@ namespace KanbanCore.Domain.Entities
             IsActive = true;
         }
 
-        public void UpdateDetails(string title, string? description, string? assigneeUserId, Guid statusId, DateTime dueDate)
+        public void UpdateDetails(
+            string title,
+            string? description,
+            string? assigneeUserId,
+            Guid statusId,
+            DateTime dueDate)
         {
             DomainGuard.AgainstEmptyGuid(statusId, nameof(statusId), "Status ID is required.");
             ValidateTitle(title);
@@ -112,7 +117,13 @@ namespace KanbanCore.Domain.Entities
             if (status.Id != StatusId || status.BoardId != BoardId)
                 throw new ArgumentException("Status must be the task's assigned board status.", nameof(status));
 
-            var completedAt = status.IsCompleted ? CompletedAt ?? DateTime.UtcNow : (DateTime?)null;
+            DateTime? completedAt;
+            if (status.IsCompleted) {
+                completedAt = CompletedAt ?? DateTime.UtcNow;
+            } else {
+                completedAt = null;
+            }
+
             if (CompletedAt == completedAt)
                 return;
 

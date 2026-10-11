@@ -38,6 +38,23 @@ public sealed class TaskCompletionTests
         task.CompletedAt.Should().BeNull();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Completion_ShouldPreserveTimestamps_WhenAppliedRepeatedly(bool isCompleted)
+    {
+        var status = new Status(Guid.NewGuid(), "Status", isCompleted);
+        var task = new TaskItem(status.BoardId, Guid.NewGuid(), status.Id, "Task", 1, DateTime.UtcNow);
+        task.ApplyStatusCompletion(status);
+        var completedAt = task.CompletedAt;
+        var updatedAt = task.UpdatedAt;
+
+        task.ApplyStatusCompletion(status);
+
+        task.CompletedAt.Should().Be(completedAt);
+        task.UpdatedAt.Should().Be(updatedAt);
+    }
+
     [Fact]
     public void Completion_ShouldRejectStatusFromAnotherTaskOrBoard()
     {
