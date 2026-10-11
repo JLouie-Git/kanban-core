@@ -437,13 +437,38 @@ namespace KanbanCore.Infrastructure.Repositories
                     await _kanbanDbContext.SaveChangesAsync(ct);
                 } else {
                     var strategy = _kanbanDbContext.Database.CreateExecutionStrategy();
-                    await strategy.ExecuteAsync(async () => {
-                        await using var transaction = await _kanbanDbContext.Database.BeginTransactionAsync(ct);
-                        assignedStatus = await ApplyCompletionAsync(completionStatusId, ct);
-                        await _kanbanDbContext.SaveChangesAsync(acceptAllChangesOnSuccess: false, ct);
-                        await transaction.CommitAsync(ct);
-                        _kanbanDbContext.ChangeTracker.AcceptAllChanges();
-                    });
+                    (Guid Id, uint Version)? writtenTask = null;
+
+                    async Task<int> SaveTaskChangesAsync(CancellationToken transactionCt)
+                    {
+                        writtenTask = null;
+                        assignedStatus = await ApplyCompletionAsync(completionStatusId, transactionCt);
+                        var changes = await _kanbanDbContext.SaveChangesAsync(acceptAllChangesOnSuccess: false, transactionCt);
+
+                        var changedTaskEntry = _kanbanDbContext.ChangeTracker.Entries<TaskItem>()
+                            .FirstOrDefault(entry => entry.State is EntityState.Added or EntityState.Modified);
+                        if (changedTaskEntry is not null)
+                            writtenTask = (changedTaskEntry.Entity.Id, changedTaskEntry.Property(task => task.Version).CurrentValue);
+
+                        return changes;
+                    }
+
+                    Task<bool> VerifyTaskCommitAsync(CancellationToken verificationCt)
+                    {
+                        if (writtenTask is null)
+                            return Task.FromResult(false);
+
+                        var savedTask = writtenTask.Value;
+                        return _kanbanDbContext.TaskItems
+                            .AsNoTracking()
+                            .AnyAsync(task => task.Id == savedTask.Id && task.Version == savedTask.Version, verificationCt);
+                    }
+
+                    await strategy.ExecuteInTransactionAsync(
+                        operation: SaveTaskChangesAsync,
+                        verifySucceeded: VerifyTaskCommitAsync,
+                        cancellationToken: ct);
+                    _kanbanDbContext.ChangeTracker.AcceptAllChanges();
                 }
                 return assignedStatus;
             } catch (DbUpdateConcurrencyException) {

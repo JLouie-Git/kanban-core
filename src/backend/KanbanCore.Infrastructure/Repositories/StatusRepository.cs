@@ -110,13 +110,38 @@ namespace KanbanCore.Infrastructure.Repositories
                     await _kanbanDbContext.SaveChangesAsync(ct);
                 } else {
                     var strategy = _kanbanDbContext.Database.CreateExecutionStrategy();
-                    await strategy.ExecuteAsync(async () => {
-                        await using var transaction = await _kanbanDbContext.Database.BeginTransactionAsync(ct);
-                        await ApplyCompletionChangesAsync(ct);
-                        await _kanbanDbContext.SaveChangesAsync(acceptAllChangesOnSuccess: false, ct);
-                        await transaction.CommitAsync(ct);
-                        _kanbanDbContext.ChangeTracker.AcceptAllChanges();
-                    });
+                    (Guid Id, uint Version)? writtenStatus = null;
+
+                    async Task<int> SaveStatusChangesAsync(CancellationToken transactionCt)
+                    {
+                        writtenStatus = null;
+                        await ApplyCompletionChangesAsync(transactionCt);
+                        var changes = await _kanbanDbContext.SaveChangesAsync(acceptAllChangesOnSuccess: false, transactionCt);
+
+                        var changedStatusEntry = _kanbanDbContext.ChangeTracker.Entries<Status>()
+                            .FirstOrDefault(entry => entry.State is EntityState.Added or EntityState.Modified);
+                        if (changedStatusEntry is not null)
+                            writtenStatus = (changedStatusEntry.Entity.Id, changedStatusEntry.Property(status => status.Version).CurrentValue);
+
+                        return changes;
+                    }
+
+                    Task<bool> VerifyStatusCommitAsync(CancellationToken verificationCt)
+                    {
+                        if (writtenStatus is null)
+                            return Task.FromResult(false);
+
+                        var savedStatus = writtenStatus.Value;
+                        return _kanbanDbContext.Statuses
+                            .AsNoTracking()
+                            .AnyAsync(status => status.Id == savedStatus.Id && status.Version == savedStatus.Version, verificationCt);
+                    }
+
+                    await strategy.ExecuteInTransactionAsync(
+                        operation: SaveStatusChangesAsync,
+                        verifySucceeded: VerifyStatusCommitAsync,
+                        cancellationToken: ct);
+                    _kanbanDbContext.ChangeTracker.AcceptAllChanges();
                 }
             } catch (DbUpdateConcurrencyException) {
                 DetachChangedStatuses();

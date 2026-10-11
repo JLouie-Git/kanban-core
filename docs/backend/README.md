@@ -618,6 +618,7 @@ These checks prevent project-limit races, membership restoration after account d
 - Task responses include derived `IsCompleted` and nullable UTC `CompletedAt`.
 - Creating a task in a completed status or entering a completed status sets `CompletedAt`. Moving between completed statuses preserves it; reopening clears it.
 - Renaming a status without changing `IsCompleted` preserves task timestamps.
+- Task and status updates can recover from a lost commit acknowledgement by verifying their written database version. A competing writer's matching result does not confirm the original request's success.
 - A board is `Completed` when it contains at least one active task and all active tasks use completed statuses. Inactive tasks are ignored; all other boards retain their date-based state.
 - Board reads reevaluate completion from current task/status data, including after task creation, editing, activation changes, or deletion.
 - The completion migration defaults existing statuses to `IsCompleted = false` and existing task timestamps to `null`; existing status names do not imply completion.
