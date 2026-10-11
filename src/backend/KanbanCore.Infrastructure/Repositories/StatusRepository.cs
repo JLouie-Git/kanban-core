@@ -110,7 +110,7 @@ namespace KanbanCore.Infrastructure.Repositories
                     await _kanbanDbContext.SaveChangesAsync(ct);
                 } else {
                     var strategy = _kanbanDbContext.Database.CreateExecutionStrategy();
-                    (Guid Id, uint Version)? writtenStatus = null;
+                    (Guid Id, uint Version, bool IsDeleted)? writtenStatus = null;
 
                     async Task<int> SaveStatusChangesAsync(CancellationToken transactionCt)
                     {
@@ -119,20 +119,30 @@ namespace KanbanCore.Infrastructure.Repositories
                         var changes = await _kanbanDbContext.SaveChangesAsync(acceptAllChangesOnSuccess: false, transactionCt);
 
                         var changedStatusEntry = _kanbanDbContext.ChangeTracker.Entries<Status>()
-                            .FirstOrDefault(entry => entry.State is EntityState.Added or EntityState.Modified);
+                            .FirstOrDefault(entry => entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted);
                         if (changedStatusEntry is not null)
-                            writtenStatus = (changedStatusEntry.Entity.Id, changedStatusEntry.Property(status => status.Version).CurrentValue);
+                            writtenStatus = (
+                                changedStatusEntry.Entity.Id,
+                                changedStatusEntry.Property(status => status.Version).CurrentValue,
+                                changedStatusEntry.State == EntityState.Deleted);
 
                         return changes;
                     }
 
-                    Task<bool> VerifyStatusCommitAsync(CancellationToken verificationCt)
+                    async Task<bool> VerifyStatusCommitAsync(CancellationToken verificationCt)
                     {
                         if (writtenStatus is null)
-                            return Task.FromResult(false);
+                            return false;
 
                         var savedStatus = writtenStatus.Value;
-                        return _kanbanDbContext.Statuses
+                        if (savedStatus.IsDeleted)
+                        {
+                            return !await _kanbanDbContext.Statuses
+                                .AsNoTracking()
+                                .AnyAsync(status => status.Id == savedStatus.Id, verificationCt);
+                        }
+
+                        return await _kanbanDbContext.Statuses
                             .AsNoTracking()
                             .AnyAsync(status => status.Id == savedStatus.Id && status.Version == savedStatus.Version, verificationCt);
                     }
