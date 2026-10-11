@@ -15,7 +15,11 @@ namespace KanbanCore.Application.Features.Admin.Projects.GetMembers
         private readonly IProjectRepository _projectRepository;
         private readonly IProjectMemberRepository _projectMemberRepository;
 
-        public GetProjectMembersAsAdminHandler(ICurrentUser currentUser, IUserService userService, IProjectRepository projectRepository, IProjectMemberRepository projectMemberRepository)
+        public GetProjectMembersAsAdminHandler(
+            ICurrentUser currentUser,
+            IUserService userService,
+            IProjectRepository projectRepository,
+            IProjectMemberRepository projectMemberRepository)
         {
             _currentUser = currentUser;
             _userService = userService;
@@ -23,7 +27,10 @@ namespace KanbanCore.Application.Features.Admin.Projects.GetMembers
             _projectMemberRepository = projectMemberRepository;
         }
 
-        public async Task<PagedResponse<ProjectMemberDto>> HandleAsync(Guid projectId, GetProjectMembersAsAdminRequest request, CancellationToken ct)
+        public async Task<PagedResponse<ProjectMemberDto>> HandleAsync(
+            Guid projectId,
+            GetProjectMembersAsAdminRequest request,
+            CancellationToken ct)
         {
             var requestor = _currentUser.UserId;
             var isActive = MemberStatusFilterConstants.ToIsActiveFilter(request.Status);

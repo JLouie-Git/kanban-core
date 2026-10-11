@@ -59,8 +59,13 @@ namespace KanbanCore.Application.Features.Admin.Projects.Transfer
                 transferAsAdmin: true,
                 Constants.MaxProjects,
                 ct);
-            _securityEvents.Write(new(SecurityAction.AdminProjectOwnershipTransferred, SecurityOutcome.Succeeded,
-                trimmedUserId, ActorUserId: requestor, ResourceId: projectId));
+
+            _securityEvents.Write(new SecurityEvent(
+                Action: SecurityAction.AdminProjectOwnershipTransferred,
+                Outcome: SecurityOutcome.Succeeded,
+                UserId: trimmedUserId,
+                ActorUserId: requestor,
+                ResourceId: projectId));
         }
     }
 }

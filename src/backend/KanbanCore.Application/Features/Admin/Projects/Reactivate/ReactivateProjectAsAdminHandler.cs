@@ -44,8 +44,11 @@ namespace KanbanCore.Application.Features.Admin.Projects.Reactivate
 
             if (project.IsActive)
             {
-                _securityEvents.Write(new(SecurityAction.AdminProjectReactivated, SecurityOutcome.NoChange,
-                    ActorUserId: requestor, ResourceId: projectId));
+                _securityEvents.Write(new SecurityEvent(
+                    Action: SecurityAction.AdminProjectReactivated,
+                    Outcome: SecurityOutcome.NoChange,
+                    ActorUserId: requestor,
+                    ResourceId: projectId));
                 return;
             }
 
@@ -53,9 +56,14 @@ namespace KanbanCore.Application.Features.Admin.Projects.Reactivate
                 project,
                 Constants.MaxProjects,
                 ct);
-            _securityEvents.Write(new(SecurityAction.AdminProjectReactivated,
-                projectReactivated ? SecurityOutcome.Succeeded : SecurityOutcome.NoChange,
-                ActorUserId: requestor, ResourceId: projectId));
+            var outcome = projectReactivated
+                ? SecurityOutcome.Succeeded
+                : SecurityOutcome.NoChange;
+            _securityEvents.Write(new SecurityEvent(
+                Action: SecurityAction.AdminProjectReactivated,
+                Outcome: outcome,
+                ActorUserId: requestor,
+                ResourceId: projectId));
         }
     }
 }
