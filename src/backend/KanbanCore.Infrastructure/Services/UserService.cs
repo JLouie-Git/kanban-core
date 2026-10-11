@@ -6,6 +6,7 @@ using KanbanCore.Application.Features.Admin.Users.GetAll;
 using KanbanCore.Application.Features.Admin.Users.Lookup;
 using KanbanCore.Application.Features.ProjectMembers.Common;
 using KanbanCore.Application.Features.ProjectMembers.GetAvailableUsers;
+using KanbanCore.Infrastructure.Identity;
 using KanbanCore.Infrastructure.Identity.Constants;
 using KanbanCore.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -119,14 +120,17 @@ namespace KanbanCore.Infrastructure.Services
                 .Select(r => r.Id)
                 .SingleOrDefaultAsync(ct);
 
-            var adminUserIdSet = adminRoleId is null
-                ? new HashSet<string>()
-                : (await _appDbContext.UserRoles
+            HashSet<string> adminUserIdSet;
+            if (adminRoleId is null) {
+                adminUserIdSet = new HashSet<string>();
+            } else {
+                adminUserIdSet = (await _appDbContext.UserRoles
                     .AsNoTracking()
                     .Where(ur => ur.RoleId == adminRoleId && userIdSet.Contains(ur.UserId))
                     .Select(ur => ur.UserId)
                     .ToListAsync(ct))
                     .ToHashSet();
+            }
 
             var users = await _appDbContext.Users
                 .AsNoTracking()
@@ -225,21 +229,7 @@ namespace KanbanCore.Infrastructure.Services
                 query = query.Where(u => u.IsActive == isActive.Value);
             }
 
-            if (!string.IsNullOrWhiteSpace(search))
-            {
-                var terms = search
-                    .Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-
-                foreach (var term in terms)
-                {
-                    var normalizedTerm = UserSearchNormalizer.Normalize(term);
-
-                    query = query.Where(u =>
-                        (u.NormalizedUserName != null && u.NormalizedUserName.Contains(normalizedTerm)) ||
-                        (u.NormalizedEmail != null && u.NormalizedEmail.Contains(normalizedTerm)) ||
-                        (u.DisplayName != null && u.DisplayName.ToUpper().Contains(normalizedTerm)));
-                }
-            }
+            query = ApplyNormalizedUserSearch(query, search);
 
             var totalCount = await query.CountAsync(ct);
             var totalPages = (int)Math.Ceiling((double)totalCount / pageSize);
@@ -308,21 +298,7 @@ namespace KanbanCore.Infrastructure.Services
                 .AsNoTracking()
                 .Where(u => u.IsActive);
 
-            if (!string.IsNullOrWhiteSpace(search))
-            {
-                var terms = search
-                    .Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-
-                foreach (var term in terms)
-                {
-                    var normalizedTerm = UserSearchNormalizer.Normalize(term);
-
-                    query = query.Where(u =>
-                        (u.NormalizedUserName != null && u.NormalizedUserName.Contains(normalizedTerm)) ||
-                        (u.NormalizedEmail != null && u.NormalizedEmail.Contains(normalizedTerm)) ||
-                        (u.DisplayName != null && u.DisplayName.ToUpper().Contains(normalizedTerm)));
-                }
-            }
+            query = ApplyNormalizedUserSearch(query, search);
 
             var totalCount = await query.CountAsync(ct);
             var totalPages = (int)Math.Ceiling((double)totalCount / pageSize);
@@ -383,11 +359,32 @@ namespace KanbanCore.Infrastructure.Services
             }
         }
 
+        private static IQueryable<ApplicationUser> ApplyNormalizedUserSearch(
+            IQueryable<ApplicationUser> query,
+            string? search)
+        {
+            if (string.IsNullOrWhiteSpace(search))
+                return query;
+
+            var terms = search.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            foreach (var term in terms)
+            {
+                var normalizedTerm = UserSearchNormalizer.Normalize(term);
+                query = query.Where(user =>
+                    (user.NormalizedUserName != null && user.NormalizedUserName.Contains(normalizedTerm)) ||
+                    (user.NormalizedEmail != null && user.NormalizedEmail.Contains(normalizedTerm)) ||
+                    (user.DisplayName != null && user.DisplayName.ToUpper().Contains(normalizedTerm)));
+            }
+
+            return query;
+        }
+
         private Task<bool> ReactivateUserInTransactionAsync(string userId, string operationStamp, CancellationToken ct)
         {
             var strategy = _appDbContext.Database.CreateExecutionStrategy();
             var attempt = 0;
 
+            // Reactivate the account after clearing any rolled-back attempt.
             Task<bool> ReactivateAccountAsync(string targetUserId, CancellationToken transactionCt)
             {
                 // Discard changes from a rolled-back attempt before retrying.
@@ -396,15 +393,17 @@ namespace KanbanCore.Infrastructure.Services
                 return ReactivateUserCoreAsync(targetUserId, operationStamp, transactionCt);
             }
 
+            // Confirm this request's active account stamp after an uncertain commit.
             Task<bool> VerifyCommitAsync(string targetUserId, CancellationToken verificationCt)
                 => _appDbContext.Users.AsNoTracking().AnyAsync(user =>
                     user.Id == targetUserId && user.ConcurrencyStamp == operationStamp && user.IsActive,
                     verificationCt);
 
+            // Keep reactivation and its verification stamp in one transaction.
             static Task<IDbContextTransaction> BeginTransactionAsync(DbContext context, CancellationToken transactionCt)
                 => context.Database.BeginTransactionAsync(transactionCt);
 
-            return ExecutionStrategyExtensions.ExecuteInTransactionAsync<string, bool>(
+            return ExecutionStrategyExtensions.ExecuteInTransactionAsync(
                 strategy: strategy,
                 state: userId,
                 operation: ReactivateAccountAsync,
@@ -444,9 +443,7 @@ namespace KanbanCore.Infrastructure.Services
                 _kanbanDbContext.Database.SetDbConnection(sharedConnection);
             }
 
-            Task<bool> DeactivateAccount(string targetUserId, CancellationToken transactionCt)
-                => ExecuteDeactivationAttemptAsync(targetUserId, operationStamp, transactionCt);
-
+            // Confirm this request's inactive account stamp after an uncertain commit.
             Task<bool> VerifyCommit(string targetUserId, CancellationToken verificationCt)
                 => _appDbContext.Users.AsNoTracking().AnyAsync(
                     user => user.Id == targetUserId &&
@@ -454,13 +451,14 @@ namespace KanbanCore.Infrastructure.Services
                         !user.IsActive,
                     verificationCt);
 
+            // Serialize deactivation with the safeguards checked within the transaction.
             static Task<IDbContextTransaction> BeginTransaction(DbContext context, CancellationToken transactionCt)
                 => context.Database.BeginTransactionAsync(IsolationLevel.Serializable, transactionCt);
 
-            return ExecutionStrategyExtensions.ExecuteInTransactionAsync<string, bool>(
+            return ExecutionStrategyExtensions.ExecuteInTransactionAsync(
                 strategy: executionStrategy,
                 state: userId,
-                operation: DeactivateAccount,
+                operation: (targetUserId, transactionCt) => ExecuteDeactivationAttemptAsync(targetUserId, operationStamp, transactionCt),
                 verifySucceeded: VerifyCommit,
                 beginTransaction: BeginTransaction,
                 cancellationToken: ct);
