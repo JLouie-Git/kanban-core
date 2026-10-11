@@ -3252,12 +3252,12 @@ describe('KanbanCore routing', () => {
     expect(within(todoTask).getByRole('button', {
       name: `Open Draft launch plan details. Status: ${longStatusName}. Overdue, due ${expectedDueDate}.`,
     })).toBeInTheDocument()
-    expect(todoTask.querySelector('.board-task-due-marker')).toHaveTextContent('!')
+    expect(todoTask.querySelector('.board-task-due-state')).not.toHaveTextContent(/[!✓]/)
     expect(within(todoTask).getByLabelText(/task status and schedule/i)).toBeInTheDocument()
     expect(within(todoColumn).queryByRole('article', { name: /review launch checklist/i })).not.toBeInTheDocument()
     const doingTask = within(doingColumn).getByRole('article', { name: /review launch checklist/i })
     expect(doingTask).toHaveTextContent(/in progress/i)
-    expect(doingTask.querySelector('.board-task-due-marker')).toHaveTextContent('✓')
+    expect(doingTask.querySelector('.board-task-due-state')).not.toHaveTextContent(/[!✓]/)
     expect(within(doingColumn).queryByRole('article', { name: /draft launch plan/i })).not.toBeInTheDocument()
     expect(within(doneColumn).getByText(/no tasks in this column yet/i)).toBeInTheDocument()
     expect(within(doneColumn).getByText(/tasks moved into this stage will appear here/i)).toBeInTheDocument()

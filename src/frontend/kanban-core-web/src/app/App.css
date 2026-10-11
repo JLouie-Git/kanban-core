@@ -4105,15 +4105,6 @@ h1 {
   white-space: nowrap;
 }
 
-.board-task-due-marker {
-  display: inline-flex;
-  min-width: 1em;
-  align-items: center;
-  justify-content: center;
-  font-size: 0.78rem;
-  line-height: 1;
-}
-
 .board-task-due-state.is-overdue {
   border-color: var(--danger);
   color: color-mix(in srgb, var(--danger) 45%, var(--heading));
@@ -4121,9 +4112,7 @@ h1 {
 }
 
 .board-task-due-state.is-on-track {
-  border-color: var(--success);
-  color: var(--success);
-  background: var(--success-soft);
+  color: var(--text);
 }
 
 .board-task-due-state.is-completed {
@@ -4149,10 +4138,6 @@ h1 {
 
 [data-theme='light'] .board-task-due-state.is-overdue {
   color: var(--danger-hover);
-}
-
-[data-theme='light'] .board-task-due-state.is-on-track {
-  color: var(--success-hover);
 }
 
 .board-task-card-details {

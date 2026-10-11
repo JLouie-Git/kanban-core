@@ -84,6 +84,7 @@ it('shows completion before overdue styling and retains due date and completion 
   fireEvent.click(within(card).getByRole('button'))
   const facts = await screen.findByRole('region', { name: 'Task information' })
   expect(within(facts).getByText('Due date')).toBeInTheDocument()
+  expect(within(facts).getByText('Completed at')).toBeInTheDocument()
   expect(within(facts).getByText(new Date('2026-10-10T01:00:00Z').toLocaleString())).toBeInTheDocument()
   expect(within(facts).getByText('Completed', { selector: 'dd' })).toBeInTheDocument()
 })
@@ -103,6 +104,9 @@ it('updates completion configuration and immediately restores overdue display wi
   await waitFor(() => expect(screen.getByRole('article', { name: 'Review release' }).querySelector('.is-overdue')).not.toBeNull())
   expect(screen.getByText('Overdue')).toBeInTheDocument()
   expect(within(screen.getByRole('article', { name: 'Review release' })).queryByText('Completed')).not.toBeInTheDocument()
+  fireEvent.click(within(screen.getByRole('article', { name: 'Review release' })).getByRole('button'))
+  const facts = await screen.findByRole('region', { name: 'Task information' })
+  expect(within(facts).getByText('Completed at').nextElementSibling).toHaveTextContent('—')
 })
 
 it('includes the chosen completion setting when creating a status', async () => {

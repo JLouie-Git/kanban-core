@@ -215,6 +215,10 @@ Tests cover:
 
 Update tests in the external frontend test workspace when behavior changes.
 
+## Known Limitations
+
+- Ordinary realtime updates preserve open task edit drafts. If saving a task returns a stale-version conflict, recovery reloads the latest server values and replaces the unsaved edits. Draft comparison and merging are not currently supported.
+
 ## Production Notes
 
 - Build-time environment values are embedded into the Vite bundle; set `VITE_API_BASE_URL` before `npm run build`.

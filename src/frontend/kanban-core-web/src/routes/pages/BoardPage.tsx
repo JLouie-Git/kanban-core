@@ -2138,7 +2138,7 @@ function TaskDetailsDrawer({
                     <div><dt>Column</dt><dd>{columnName}</dd></div>
                     <div><dt>Assignee</dt><dd>{getTaskAssigneeLabel(task)}</dd></div>
                     <div><dt>Completion</dt><dd>{task.isCompleted ? 'Completed' : 'Not completed'}</dd></div>
-                    {task.isCompleted && task.completedAt ? <div><dt>Completed</dt><dd>{new Date(task.completedAt).toLocaleString()}</dd></div> : null}
+                    <div><dt>Completed at</dt><dd>{task.isCompleted && task.completedAt ? new Date(task.completedAt).toLocaleString() : '—'}</dd></div>
                     <div><dt>Due date</dt><dd>{formatScheduleDate(task.dueDate)}</dd></div>
                     <div><dt>Created</dt><dd>{formatScheduleDate(task.createdAt)}</dd></div>
                     <div><dt>Updated</dt><dd>{formatScheduleDate(task.updatedAt)}</dd></div>
@@ -2176,7 +2176,6 @@ function BoardTaskCard({
 }) {
   const dueDateState = task.isCompleted ? 'Completed' : getDueDateState(task.dueDate)
   const dueDateStateClass = task.isCompleted ? 'is-completed' : dueDateState === 'Overdue' ? 'is-overdue' : 'is-on-track'
-  const dueDateStateMarker = dueDateState === 'Overdue' ? '!' : '✓'
   const formattedDueDate = formatScheduleDate(task.dueDate)
   const assigneeText = getTaskAssigneeLabel(task)
   const statusName = getTaskStatusName(task, statuses)
@@ -2201,7 +2200,6 @@ function BoardTaskCard({
             <span className="board-task-status-badge" title={statusName}>{statusName}</span>
             <span className={`board-task-due-state ${dueDateStateClass}`} title={`Due ${formattedDueDate}`}>
               <DueDateIcon />
-              <span className="board-task-due-marker" aria-hidden="true">{dueDateStateMarker}</span>
               <span>{task.isCompleted ? 'Completed' : formattedDueDate}</span>
             </span>
           </div>
