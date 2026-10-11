@@ -3882,6 +3882,9 @@ export function BoardPage() {
       } else {
         try {
           await reloadColumns(preservedScrollLeft)
+          if (isTaskConcurrencyError(error) && pendingRealtimeRefreshRoute.current !== workspaceRouteKey) {
+            await reloadWorkspaceSummary()
+          }
           setColumnActionError(toReadableTaskMutationError(error, 'Unable to move task. Please try again.'))
           setIsColumnRefreshRequired(false)
         } catch {

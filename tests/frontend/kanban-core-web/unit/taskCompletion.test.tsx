@@ -6,7 +6,7 @@ import { BoardPage } from '@app/routes/pages/BoardPage'
 vi.mock('@app/realtime/useBoardRealtime', () => ({ useBoardRealtime: () => {} }))
 afterEach(() => vi.unstubAllGlobals())
 
-function setup(options: { rejectStatusUpdate?: boolean; rejectTaskUpdate?: boolean; failCompletionRefresh?: boolean } = {}) {
+function setup(options: { rejectStatusUpdate?: boolean; rejectTaskUpdate?: boolean; rejectTaskMove?: boolean; failCompletionRefresh?: boolean } = {}) {
   let completed = true
   let taskRefreshFailed = false
   const task = () => ({
@@ -19,6 +19,13 @@ function setup(options: { rejectStatusUpdate?: boolean; rejectTaskUpdate?: boole
   const json = (value: unknown) => new Response(JSON.stringify(value), { headers: { 'content-type': 'application/json' } })
   const fetcher = vi.fn<typeof fetch>(async (input, init) => {
     const url = String(input)
+    if (options.rejectTaskMove && init?.method === 'PATCH') {
+      completed = false
+      return new Response(JSON.stringify({ error: 'Task was modified by another user.' }), {
+        status: 409,
+        headers: { 'content-type': 'application/json' },
+      })
+    }
     if (init?.method === 'PUT') {
       if (options.rejectTaskUpdate && url.endsWith('/tasks/task-a')) {
         completed = false
@@ -42,9 +49,13 @@ function setup(options: { rejectStatusUpdate?: boolean; rejectTaskUpdate?: boole
       id: 'board-a', projectId: 'project-a', name: 'Release', isActive: true, isOwner: true,
       isActiveMember: true, isProjectActive: true, status: completed ? 'Completed' : 'Overdue',
     })
-    if (url.endsWith('/columns')) return json([{ id: 'column-a', boardId: 'board-a', name: 'Tasks', order: 1, version: 1, isActive: true }])
+    if (url.endsWith('/columns')) return json([
+      { id: 'column-a', boardId: 'board-a', name: 'Tasks', order: 1, version: 1, isActive: true },
+      ...(options.rejectTaskMove ? [{ id: 'column-b', boardId: 'board-a', name: 'Review', order: 2, version: 1, isActive: true }] : []),
+    ])
     if (url.endsWith('/statuses')) return json([{ id: 'status-a', boardId: 'board-a', name: 'Reviewed', version: 2, isActive: true, isCompleted: completed }])
     if (url.includes('/tasks?')) {
+      if (url.includes('columnId=column-b')) return json([])
       if (options.failCompletionRefresh && !completed && !taskRefreshFailed) {
         taskRefreshFailed = true
         return new Response(JSON.stringify({ error: 'Unable to load tasks.' }), {
@@ -123,6 +134,22 @@ it.each([false, true])('refreshes board completion after a task conflict (refres
   }
   await waitFor(() => expect(screen.getByRole('article', { name: 'Review release' }).querySelector('.is-overdue')).not.toBeNull())
   await waitFor(() => expect(screen.getByText('Overdue')).toBeInTheDocument())
+})
+
+it('refreshes board completion after a stale drag-and-drop move', async () => {
+  const fetcher = setup({ rejectTaskMove: true })
+  const card = await screen.findByRole('article', { name: 'Review release' })
+  const targetColumn = screen.getByRole('heading', { name: 'Review', exact: true }).closest('section')!
+  const dataTransfer = { dropEffect: '', effectAllowed: '', setData: vi.fn() }
+  fireEvent.dragStart(card, { dataTransfer })
+  fireEvent.dragOver(targetColumn, { dataTransfer })
+  fireEvent.drop(targetColumn, { dataTransfer })
+
+  await screen.findByText('Task was modified by another user.')
+  await waitFor(() => expect(screen.getByRole('article', { name: 'Review release' }).querySelector('.is-overdue')).not.toBeNull())
+  await waitFor(() => expect(screen.getByText('Overdue')).toBeInTheDocument())
+  const move = fetcher.mock.calls.find(([, init]) => init?.method === 'PATCH')
+  expect(JSON.parse(String(move?.[1]?.body)).version).toBe(2)
 })
 
 it.each([false, true])('reconciles completion after a status conflict without losing an open draft (editing: %s)', async (editing) => {

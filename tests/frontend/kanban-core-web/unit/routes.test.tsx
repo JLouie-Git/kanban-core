@@ -4575,6 +4575,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(boardColumnsResponse())
       .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(boardTasksResponse([concurrentlyMovedTask]))
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
