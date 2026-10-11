@@ -5,6 +5,7 @@ namespace KanbanCore.Application.Features.Statuses.Create
         Guid BoardId,
         string Name,
         uint Version,
-        bool IsActive = true
+        bool IsActive = true,
+        bool IsCompleted = false
     );
 }

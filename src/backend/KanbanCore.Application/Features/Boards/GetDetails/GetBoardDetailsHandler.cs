@@ -1,6 +1,8 @@
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Persistence;
+using KanbanCore.Domain.Enums;
+using KanbanCore.Domain.Services;
 
 namespace KanbanCore.Application.Features.Boards.GetDetails
 {
@@ -60,7 +62,7 @@ namespace KanbanCore.Application.Features.Boards.GetDetails
                 board.StartDate,
                 board.EndDate,
                 board.IsActive,
-                board.GetStatus(),
+                board.IsCompleted ? BoardStatus.Completed : BoardStatusCalculator.Calculate(board.StartDate, board.EndDate),
                 board.CreatedAt,
                 board.UpdatedAt,
                 board.DeactivatedAt,

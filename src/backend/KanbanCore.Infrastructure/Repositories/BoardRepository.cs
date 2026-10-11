@@ -1,6 +1,7 @@
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Boards;
+using KanbanCore.Application.Features.Boards.GetDetails;
 using KanbanCore.Application.Features.Boards.GetDrawerDetails;
 using KanbanCore.Application.Features.Boards.GetList;
 using KanbanCore.Application.Features.Boards.GetProjectList;
@@ -74,7 +75,11 @@ namespace KanbanCore.Infrastructure.Repositories
                     b.StartDate,
                     b.EndDate,
                     b.IsActive,
-                    b.TaskItems.Count))
+                    b.TaskItems.Count,
+                    b.TaskItems.Any(task => task.IsActive) &&
+                        b.TaskItems
+                            .Where(task => task.IsActive)
+                            .All(task => task.Status.IsCompleted)))
                 .ToListAsync(ct);
 
             return new PagedResponse<BoardListItemReadModel>(
@@ -116,7 +121,11 @@ namespace KanbanCore.Infrastructure.Repositories
                     b.StartDate,
                     b.EndDate,
                     b.IsActive,
-                    b.TaskItems.Count))
+                    b.TaskItems.Count,
+                    b.TaskItems.Any(task => task.IsActive) &&
+                        b.TaskItems
+                            .Where(task => task.IsActive)
+                            .All(task => task.Status.IsCompleted)))
                 .ToListAsync(ct);
 
             return new PagedResponse<ProjectBoardListItemReadModel>(
@@ -127,7 +136,7 @@ namespace KanbanCore.Infrastructure.Repositories
                 totalPages);
         }
 
-        public async Task<Board?> GetBoardDetailsForUserAsync(
+        public async Task<BoardDetailsReadModel?> GetBoardDetailsForUserAsync(
             Guid projectId,
             Guid boardId,
             string userId,
@@ -140,6 +149,22 @@ namespace KanbanCore.Infrastructure.Repositories
                     b.ProjectId == projectId &&
                     (b.Project.OwnerUserId == userId ||
                         b.Project.Members.Any(m => m.UserId == userId && m.IsActive)))
+                .Select(b => new BoardDetailsReadModel(
+                    b.Id,
+                    b.ProjectId,
+                    b.Name,
+                    b.Description,
+                    b.StartDate,
+                    b.EndDate,
+                    b.IsActive,
+                    b.CreatedAt,
+                    b.UpdatedAt,
+                    b.DeactivatedAt,
+                    b.Version,
+                    b.TaskItems.Any(task => task.IsActive) &&
+                        b.TaskItems
+                            .Where(task => task.IsActive)
+                            .All(task => task.Status.IsCompleted)))
                 .FirstOrDefaultAsync(ct);
         }
 
@@ -165,7 +190,11 @@ namespace KanbanCore.Infrastructure.Repositories
                     b.IsActive,
                     b.CreatedAt,
                     b.UpdatedAt,
-                    b.Version))
+                    b.Version,
+                    b.TaskItems.Any(task => task.IsActive) &&
+                        b.TaskItems
+                            .Where(task => task.IsActive)
+                            .All(task => task.Status.IsCompleted)))
                 .FirstOrDefaultAsync(ct);
         }
 
@@ -189,7 +218,11 @@ namespace KanbanCore.Infrastructure.Repositories
                     b.StartDate,
                     b.EndDate,
                     b.Project.Members.Any(m => m.UserId == userId && m.IsActive),
-                    b.IsActive))
+                    b.IsActive,
+                    b.TaskItems.Any(task => task.IsActive) &&
+                        b.TaskItems
+                            .Where(task => task.IsActive)
+                            .All(task => task.Status.IsCompleted)))
                 .FirstOrDefaultAsync(ct);
         }
 

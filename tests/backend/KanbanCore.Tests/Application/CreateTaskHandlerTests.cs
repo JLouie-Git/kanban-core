@@ -131,7 +131,7 @@ namespace KanbanCore.Tests.Application
                         task.Order == 1 &&
                         task.DueDate == dueDate),
                     It.IsAny<CancellationToken>()))
-                .Returns(Task.CompletedTask);
+                .ReturnsAsync(board.Statuses.Single(status => status.Id == statusId));
 
             var handler = new CreateTaskHandler(new TestCurrentUser(), userService.Object, repository.Object, Mock.Of<IBoardChangeNotifier>());
             var request = new CreateTaskRequest(columnId, "  Task  ", "  Description  ", "  assignee-id  ", 1, statusId, dueDate);
@@ -263,6 +263,33 @@ namespace KanbanCore.Tests.Application
             board.Statuses.Add(status);
 
             return board;
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task HandleAsync_ShouldUseStatusResolvedDuringCreationForCompletionResponse(bool isCompleted)
+        {
+            var columnId = Guid.NewGuid();
+            var statusId = Guid.NewGuid();
+            var board = CreateBoardContext(columnId, statusId, null);
+            board.Statuses.Single().SetCompletionState(!isCompleted);
+            var assignedStatus = new Status(board.Id, "Open", isCompleted);
+            SetPrivateProperty(assignedStatus, nameof(Status.Id), statusId);
+            var repository = new Mock<ITaskRepository>();
+            repository.Setup(repo => repo.GetBoardForTaskCreateAsync(board.Id, columnId, "user-id", It.IsAny<CancellationToken>()))
+                .ReturnsAsync(board);
+            repository.Setup(repo => repo.AddAtOrderAsync(It.IsAny<TaskItem>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(assignedStatus);
+            var handler = new CreateTaskHandler(new TestCurrentUser(), Mock.Of<IUserService>(), repository.Object, Mock.Of<IBoardChangeNotifier>());
+
+            var response = await handler.HandleAsync(board.Id,
+                new CreateTaskRequest(columnId, "Task", null, null, 1, statusId, DateTime.UtcNow.AddDays(1)),
+                CancellationToken.None);
+
+            // The response flag comes from the transaction's status, independently of the
+            // earlier validation snapshot and the timestamp populated by persistence.
+            response.IsCompleted.Should().Be(isCompleted);
         }
 
         private static void SetPrivateProperty<T>(object target, string propertyName, T value)

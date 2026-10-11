@@ -1,6 +1,7 @@
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Persistence;
+using KanbanCore.Domain.Enums;
 using KanbanCore.Domain.Services;
 
 namespace KanbanCore.Application.Features.Boards.GetWorkspaceSummary
@@ -61,7 +62,7 @@ namespace KanbanCore.Application.Features.Boards.GetWorkspaceSummary
                 isOwner,
                 board.IsActiveMember,
                 projectStatus.IsActive,
-                BoardStatusCalculator.Calculate(board.StartDate, board.EndDate));
+                board.IsCompleted ? BoardStatus.Completed : BoardStatusCalculator.Calculate(board.StartDate, board.EndDate));
         }
     }
 }

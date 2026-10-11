@@ -171,7 +171,9 @@ namespace KanbanCore.Tests.Api
             projectRepository.Setup(x => x.GetProjectStatusAsync(project.Id, It.IsAny<CancellationToken>()))
                 .ReturnsAsync((true, true));
             boardRepository.Setup(x => x.GetBoardDetailsForUserAsync(project.Id, board.Id, OwnerId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(board);
+                .ReturnsAsync(new BoardDetailsReadModel(
+                    board.Id, board.ProjectId, board.Name, board.Description, board.StartDate, board.EndDate,
+                    board.IsActive, board.CreatedAt, board.UpdatedAt, board.DeactivatedAt, board.Version));
 
             var handler = new GetBoardDetailsHandler(
                 boardRepository.Object,

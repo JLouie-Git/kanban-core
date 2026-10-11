@@ -15,5 +15,7 @@ namespace KanbanCore.Application.Features.Tasks.GetDetails
         DateTime CreatedAt,
         DateTime UpdatedAt,
         uint Version,
-        bool IsActive = true);
+        bool IsActive = true,
+        bool IsCompleted = false,
+        DateTime? CompletedAt = null);
 }

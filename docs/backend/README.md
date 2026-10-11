@@ -598,6 +598,9 @@ These checks prevent project-limit races, membership restoration after account d
 - Status names are unique per board, case-insensitive.
 - Statuses cannot be deleted while used by tasks.
 - Deleting a status is a hard delete.
+- Owners configure `IsCompleted` when creating or editing a status; multiple statuses can represent completion.
+- Status updates that omit `IsCompleted` or send `null` preserve the current completion setting; explicitly sending `false` reopens the status's active tasks.
+- Changing this setting reevaluates all active tasks assigned to the status atomically and updates their concurrency versions. Inactive tasks are reconciled when next saved or reactivated.
 
 ### Tasks
 
@@ -608,6 +611,17 @@ These checks prevent project-limit races, membership restoration after account d
 - Due dates must be UTC.
 - `CreatedAt` and `UpdatedAt` are stored in UTC.
 - Deleting a task is a hard delete.
+
+### Task and Board Completion
+
+- Task completion is derived from the assigned status's `IsCompleted`, independently of task activation and column position.
+- Task responses include derived `IsCompleted` and nullable UTC `CompletedAt`.
+- Creating a task in a completed status or entering a completed status sets `CompletedAt`. Moving between completed statuses preserves it; reopening clears it.
+- Renaming a status without changing `IsCompleted` preserves task timestamps.
+- Task and status updates can recover from a lost commit acknowledgement by verifying their written database version. A competing writer's matching result does not confirm the original request's success.
+- A board is `Completed` when it contains at least one active task and all active tasks use completed statuses. Inactive tasks are ignored; all other boards retain their date-based state.
+- Board reads reevaluate completion from current task/status data, including after task creation, editing, activation changes, or deletion.
+- The completion migration defaults existing statuses to `IsCompleted = false` and existing task timestamps to `null`; existing status names do not imply completion.
 
 ### Database Enforcement
 

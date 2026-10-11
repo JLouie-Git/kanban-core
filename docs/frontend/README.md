@@ -121,6 +121,11 @@ npm run build
 
 - Project owners can create, edit, deactivate, and reactivate boards.
 - Owners can create, rename, reorder, activate, deactivate, and delete columns, and manage statuses.
+- Status create/edit forms let owners mark a status as representing completed tasks.
+- Completed task cards show **Completed** in place of overdue indicators. The details drawer retains the original due date and displays the completion time in the user's local timezone.
+- Reopening a task restores normal due-date evaluation. Completion-setting changes refresh task cards, open details, and board state while preserving open task edit drafts.
+- Status conflict recovery also refreshes completion views when it discovers a changed completion setting. If that refresh fails, status changes remain blocked until **Refresh statuses** succeeds.
+- Task conflict recovery and manual column refreshes reload board state alongside task cards so completion badges reflect the latest task state.
 - Active project members can create, view, update, move, activate, deactivate, and delete tasks.
 - Task details are displayed in a drawer; create and edit actions use focused forms and dialogs.
 - Drag-and-drop task movement preserves the latest server version and recovers from stale or failed moves by reloading authoritative board state.
@@ -209,6 +214,10 @@ Tests cover:
 - Validation and accessible UI states.
 
 Update tests in the external frontend test workspace when behavior changes.
+
+## Known Limitations
+
+- Ordinary realtime updates preserve open task edit drafts. If saving a task returns a stale-version conflict, recovery reloads the latest server values and replaces the unsaved edits. Draft comparison and merging are not currently supported.
 
 ## Production Notes
 

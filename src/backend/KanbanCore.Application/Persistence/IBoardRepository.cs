@@ -1,6 +1,7 @@
 using KanbanCore.Domain.Entities;
 using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Boards;
+using KanbanCore.Application.Features.Boards.GetDetails;
 using KanbanCore.Application.Features.Boards.GetDrawerDetails;
 using KanbanCore.Application.Features.Boards.GetList;
 using KanbanCore.Application.Features.Boards.GetProjectList;
@@ -14,7 +15,7 @@ namespace KanbanCore.Application.Persistence
         Task<BoardReadAccessReadModel?> GetBoardReadAccessAsync(Guid boardId, string userId, CancellationToken ct);
         Task<PagedResponse<BoardListItemReadModel>> GetBoardsForUserAsync(Guid projectId, string userId, int page, int pageSize, CancellationToken ct);
         Task<PagedResponse<ProjectBoardListItemReadModel>> GetProjectBoardListForUserAsync(Guid projectId, string userId, int page, int pageSize, CancellationToken ct);
-        Task<Board?> GetBoardDetailsForUserAsync(Guid projectId, Guid boardId, string userId, CancellationToken ct);
+        Task<BoardDetailsReadModel?> GetBoardDetailsForUserAsync(Guid projectId, Guid boardId, string userId, CancellationToken ct);
         Task<BoardDrawerDetailsReadModel?> GetBoardDrawerDetailsForUserAsync(Guid projectId, Guid boardId, string userId, CancellationToken ct);
         Task<BoardWorkspaceSummaryReadModel?> GetBoardWorkspaceSummaryForUserAsync(Guid projectId, Guid boardId, string userId, CancellationToken ct);
         Task<Board?> GetByIdForProjectAsync(Guid projectId, Guid boardId, CancellationToken ct);
