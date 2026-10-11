@@ -159,6 +159,32 @@ namespace KanbanCore.Tests.Application.Me
         }
 
         [Fact]
+        public async Task HandleAsync_ShouldTrimProfileFields_AndPreserveConcurrencyStamp()
+        {
+            using var cancellation = new CancellationTokenSource();
+            var request = new UpdateMyProfileRequest(
+                " username ",
+                " display Name ",
+                " 09123456789 ",
+                " some stamp ");
+            var cleanedRequest = new UpdateMyProfileRequest(
+                "username",
+                "display Name",
+                "09123456789",
+                request.ConcurrencyStamp);
+
+            _userProfileService.Setup(x => x.UpdateProfileByIdAsync(cleanedRequest, _userId, cancellation.Token))
+                .Returns(Task.CompletedTask);
+
+            await _handler.HandleAsync(request, cancellation.Token);
+
+            _userProfileService.Verify(
+                x => x.UpdateProfileByIdAsync(cleanedRequest, _userId, cancellation.Token),
+                Times.Once);
+            _userProfileService.VerifyNoOtherCalls();
+        }
+
+        [Fact]
         public async Task HandleAsync_Should_UpdateUserProfile()
         {
             var request = new UpdateMyProfileRequest(

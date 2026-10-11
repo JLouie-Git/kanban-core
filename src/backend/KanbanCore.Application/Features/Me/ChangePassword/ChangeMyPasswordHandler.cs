@@ -8,7 +8,9 @@ namespace KanbanCore.Application.Features.Me.ChangePassword
         private readonly ICurrentUser _currentUser;
         private readonly IUserProfileService _userProfileService;
 
-        public ChangeMyPasswordHandler(ICurrentUser currentUser, IUserProfileService userProfileService,
+        public ChangeMyPasswordHandler(
+            ICurrentUser currentUser,
+            IUserProfileService userProfileService,
             ISecurityEventWriter securityEvents)
         {
             _securityEvents = securityEvents;
@@ -21,8 +23,11 @@ namespace KanbanCore.Application.Features.Me.ChangePassword
             var userId = _currentUser.UserId;
 
             await _userProfileService.ChangeMyPasswordAsync(request, userId, ct);
-            _securityEvents.Write(new(SecurityAction.PasswordChanged, SecurityOutcome.Succeeded,
-                userId, ActorUserId: userId));
+            _securityEvents.Write(new SecurityEvent(
+                Action: SecurityAction.PasswordChanged,
+                Outcome: SecurityOutcome.Succeeded,
+                UserId: userId,
+                ActorUserId: userId));
         }
     }
 }
