@@ -2730,8 +2730,8 @@ export function BoardPage() {
 
     if (recovery === 'columns') {
       try {
-        await reloadColumns()
-        return true
+        if (await reloadColumns() === false) return false
+        return reloadWorkspaceSummary()
       } catch {
         return reloadWorkspaceSummary()
       }
@@ -3021,7 +3021,8 @@ export function BoardPage() {
     setIsRefreshingColumns(true)
 
     try {
-      await reloadColumns()
+      if (await reloadColumns() === false) return false
+      if (!await reloadWorkspaceSummary()) return false
       setColumnActionError('')
       setIsColumnRefreshRequired(false)
       return true
@@ -3155,6 +3156,7 @@ export function BoardPage() {
             if (!updateStillCurrent) {
               try {
                 await reloadColumns()
+                await reloadWorkspaceSummary()
                 setColumnActionError('')
                 setIsColumnRefreshRequired(false)
               } catch {
@@ -3243,6 +3245,7 @@ export function BoardPage() {
       if (taskToEdit && isMissingTaskError(error)) {
         try {
           await reloadColumns()
+          await reloadWorkspaceSummary()
           setColumnActionError(errorMessage)
           setIsColumnRefreshRequired(false)
         } catch {
@@ -3269,6 +3272,7 @@ export function BoardPage() {
 
         try {
           await reloadColumns()
+          await reloadWorkspaceSummary()
           setColumnActionError('')
           setIsColumnRefreshRequired(false)
         } catch {
@@ -3284,6 +3288,7 @@ export function BoardPage() {
       if (taskToEdit && isTaskConcurrencyError(error)) {
         try {
           await reloadColumns()
+          await reloadWorkspaceSummary()
           setColumnActionError('')
           setIsColumnRefreshRequired(false)
         } catch {
@@ -3586,6 +3591,7 @@ export function BoardPage() {
       } else if (isTaskConcurrencyError(error) || getTaskMutationRecovery(error) === 'columns') {
         try {
           await reloadColumns()
+          await reloadWorkspaceSummary()
           setIsColumnRefreshRequired(false)
         } catch {
           setColumnActionMessage('')
@@ -3631,6 +3637,7 @@ export function BoardPage() {
       if (isTaskDeleteConflict(error)) {
         try {
           await reloadColumns()
+          await reloadWorkspaceSummary()
           setIsColumnRefreshRequired(false)
         } catch {
           setColumnActionMessage('')

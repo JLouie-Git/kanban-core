@@ -6,7 +6,7 @@ import { BoardPage } from '@app/routes/pages/BoardPage'
 vi.mock('@app/realtime/useBoardRealtime', () => ({ useBoardRealtime: () => {} }))
 afterEach(() => vi.unstubAllGlobals())
 
-function setup(options: { rejectStatusUpdate?: boolean; failCompletionRefresh?: boolean } = {}) {
+function setup(options: { rejectStatusUpdate?: boolean; rejectTaskUpdate?: boolean; failCompletionRefresh?: boolean } = {}) {
   let completed = true
   let taskRefreshFailed = false
   const task = () => ({
@@ -20,6 +20,13 @@ function setup(options: { rejectStatusUpdate?: boolean; failCompletionRefresh?: 
   const fetcher = vi.fn<typeof fetch>(async (input, init) => {
     const url = String(input)
     if (init?.method === 'PUT') {
+      if (options.rejectTaskUpdate && url.endsWith('/tasks/task-a')) {
+        completed = false
+        return new Response(JSON.stringify({ error: 'Task was modified by another user.' }), {
+          status: 409,
+          headers: { 'content-type': 'application/json' },
+        })
+      }
       if (options.rejectStatusUpdate) {
         completed = false
         return new Response(JSON.stringify({ error: 'Status was modified by another user.' }), {
@@ -97,6 +104,25 @@ it('includes the chosen completion setting when creating a status', async () => 
   fireEvent.click(screen.getByRole('button', { name: 'Create status' }))
   await waitFor(() => expect(fetcher.mock.calls.some(([, init]) => init?.method === 'POST'
     && JSON.parse(String(init.body)).name === 'Accepted' && JSON.parse(String(init.body)).isCompleted === true)).toBe(true))
+})
+
+it.each([false, true])('refreshes board completion after a task conflict (refresh initially fails: %s)', async (failCompletionRefresh) => {
+  setup({ rejectTaskUpdate: true, failCompletionRefresh })
+  const card = await screen.findByRole('article', { name: 'Review release' })
+  fireEvent.click(within(card).getByRole('button'))
+  await screen.findByRole('region', { name: 'Task information' })
+  fireEvent.click(screen.getByRole('button', { name: 'Edit task' }))
+  fireEvent.change(screen.getByRole('textbox', { name: 'Task title' }), { target: { value: 'My edited title' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm task changes' }))
+
+  await screen.findAllByText('Task was modified by another user.')
+  if (failCompletionRefresh) {
+    const refresh = await screen.findByRole('button', { name: 'Refresh task details' })
+    expect(within(screen.getByRole('article', { name: 'Review release' })).getByText('Completed')).toBeInTheDocument()
+    fireEvent.click(refresh)
+  }
+  await waitFor(() => expect(screen.getByRole('article', { name: 'Review release' }).querySelector('.is-overdue')).not.toBeNull())
+  await waitFor(() => expect(screen.getByText('Overdue')).toBeInTheDocument())
 })
 
 it.each([false, true])('reconciles completion after a status conflict without losing an open draft (editing: %s)', async (editing) => {

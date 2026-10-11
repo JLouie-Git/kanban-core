@@ -3352,6 +3352,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(boardColumnsResponse())
       .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
@@ -3415,6 +3416,7 @@ describe('KanbanCore routing', () => {
       ]))
       .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
@@ -3587,6 +3589,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(boardColumnsResponse())
       .mockResolvedValueOnce(boardTasksResponse([inactiveTask]))
       .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
       .mockResolvedValueOnce(boardTaskDetailsResponse({ isActive: false, version: 4 }))
     vi.stubGlobal('fetch', fetcher)
 
@@ -3738,6 +3741,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(boardColumnsResponse())
       .mockResolvedValueOnce(boardTasksResponse([inactiveTask]))
       .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
       .mockResolvedValueOnce(boardTaskDetailsResponse({ version: 4, isActive: false }))
     vi.stubGlobal('fetch', fetcher)
 
@@ -4219,6 +4223,7 @@ describe('KanbanCore routing', () => {
       ]))
       .mockResolvedValueOnce(boardTasksResponse([inactiveTask]))
       .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
       .mockResolvedValueOnce(boardTaskDetailsResponse({ isActive: false }))
     vi.stubGlobal('fetch', fetcher)
 
@@ -4333,6 +4338,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(boardColumnsResponse())
       .mockResolvedValueOnce(boardTasksResponse([refreshedTask]))
       .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
       .mockResolvedValueOnce(boardTaskDetailsResponse({
         isActive: refreshedIsActive,
         version: refreshedVersion,
@@ -4341,6 +4347,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(boardColumnsResponse())
       .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
@@ -4969,6 +4976,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(boardColumnsResponse())
       .mockResolvedValueOnce(boardTasksResponse())
       .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
       .mockResolvedValueOnce(boardTaskDetailsResponse({
         dueDate: '2099-01-01T09:30:00.000Z',
         version: 4,
@@ -5259,6 +5267,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(boardColumnsResponse())
       .mockResolvedValueOnce(boardTasksResponse())
       .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
       .mockResolvedValueOnce(boardTaskDetailsResponse(concurrentlyMovedTask))
       .mockResolvedValueOnce(activeProjectMembersResponse())
     vi.stubGlobal('fetch', fetcher)
@@ -5330,6 +5339,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(boardColumnsResponse())
       .mockResolvedValueOnce(boardTasksResponse([updatedTask]))
       .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
@@ -5421,40 +5431,33 @@ describe('KanbanCore routing', () => {
       order: 1,
       dueDate: '2099-01-01T09:30:00.000Z',
     }
-    const fetcher = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
-      .mockResolvedValueOnce(profileResponse())
-      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
-      .mockResolvedValueOnce(boardColumnsResponse())
-      .mockResolvedValueOnce(boardStatusesResponse())
-      .mockResolvedValueOnce(boardTasksResponse())
-      .mockResolvedValueOnce(boardTasksResponse([]))
-      .mockResolvedValueOnce(boardTaskDetailsResponse({ dueDate: '2099-01-01T09:30:00.000Z' }))
-      .mockResolvedValueOnce(activeProjectMembersResponse())
-      .mockResolvedValueOnce(jsonResponse(
-        { error: 'Task was modified by another user.' },
-        { status: 409, statusText: 'Conflict' },
-      ))
-      .mockResolvedValueOnce(boardColumnsResponse())
-      .mockResolvedValueOnce(boardTasksResponse([]))
-      .mockResolvedValueOnce(boardTasksResponse([concurrentlyMovedTask]))
-      .mockResolvedValueOnce(boardTaskDetailsResponse({
-        columnId: 'column-doing',
-        title: 'Launch plan updated elsewhere',
-        dueDate: '2099-01-01T09:30:00.000Z',
-        version: 4,
-      }))
-      .mockResolvedValueOnce(activeProjectMembersResponse())
-      .mockResolvedValueOnce(boardColumnsResponse())
-      .mockResolvedValueOnce(boardTasksResponse([]))
-      .mockResolvedValueOnce(boardTasksResponse([concurrentlyMovedTask]))
-      .mockResolvedValueOnce(boardTaskDetailsResponse({
-        columnId: 'column-doing',
-        title: 'Launch plan updated elsewhere',
-        dueDate: '2099-01-01T09:30:00.000Z',
-        version: 4,
-      }))
-      .mockResolvedValueOnce(activeProjectMembersResponse())
+    let taskWasChanged = false
+    const fetcher = vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input)
+      if (url.includes('/auth/refresh')) {
+        return jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' })
+      }
+      if (url.endsWith('/me')) return profileResponse()
+      if (url.endsWith('/workspace-summary')) return boardWorkspaceSummaryResponse({ isActiveMember: true })
+      if (url.endsWith('/columns')) return boardColumnsResponse()
+      if (url.endsWith('/statuses')) return boardStatusesResponse()
+      if (url.includes('/members?')) return activeProjectMembersResponse()
+      if (url.endsWith('/tasks/task-one')) {
+        if (init?.method === 'PUT') {
+          taskWasChanged = true
+          return jsonResponse({ error: 'Task was modified by another user.' }, { status: 409, statusText: 'Conflict' })
+        }
+        return boardTaskDetailsResponse(taskWasChanged ? {
+          columnId: 'column-doing',
+          title: 'Launch plan updated elsewhere',
+          dueDate: '2099-01-01T09:30:00.000Z',
+          version: 4,
+        } : { dueDate: '2099-01-01T09:30:00.000Z' })
+      }
+      if (url.includes('/tasks?columnId=column-todo')) return taskWasChanged ? boardTasksResponse([]) : boardTasksResponse()
+      if (url.includes('/tasks?columnId=column-doing')) return boardTasksResponse(taskWasChanged ? [concurrentlyMovedTask] : [])
+      return jsonResponse({ error: `Unhandled request: ${url}` }, { status: 500 })
+    })
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
@@ -5506,6 +5509,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(boardColumnsResponse())
       .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
@@ -6630,6 +6634,7 @@ describe('KanbanCore routing', () => {
         },
       ]))
       .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
@@ -6650,7 +6655,7 @@ describe('KanbanCore routing', () => {
 
     expect(await screen.findByRole('heading', { name: /^ready$/i })).toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-    expect(fetcher.mock.calls.filter(([url]) => String(url).includes('/workspace-summary'))).toHaveLength(1)
+    expect(fetcher.mock.calls.filter(([url]) => String(url).includes('/workspace-summary'))).toHaveLength(2)
     expect(fetcher.mock.calls.filter(([url]) => String(url).includes('/statuses'))).toHaveLength(1)
   })
 
@@ -6940,6 +6945,7 @@ describe('KanbanCore routing', () => {
         },
       ]))
       .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
@@ -7001,6 +7007,7 @@ describe('KanbanCore routing', () => {
       ]))
       .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
