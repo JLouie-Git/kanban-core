@@ -10,14 +10,21 @@ namespace KanbanCore.Application.Features.Statuses.Update
         private readonly ICurrentUser _currentUser;
         private readonly IBoardChangeNotifier _notifier;
 
-        public UpdateStatusHandler(IStatusRepository statusRepository, ICurrentUser currentUser, IBoardChangeNotifier notifier)
+        public UpdateStatusHandler(
+            IStatusRepository statusRepository,
+            ICurrentUser currentUser,
+            IBoardChangeNotifier notifier)
         {
             _statusRepository = statusRepository;
             _currentUser = currentUser;
             _notifier = notifier;
         }
 
-        public async Task HandleAsync(Guid boardId, Guid statusId, UpdateStatusRequest request, CancellationToken ct)
+        public async Task HandleAsync(
+            Guid boardId,
+            Guid statusId,
+            UpdateStatusRequest request,
+            CancellationToken ct)
         {
             if (boardId == Guid.Empty)
                 throw new ArgumentException("Board ID is required.", nameof(boardId));
@@ -31,10 +38,7 @@ namespace KanbanCore.Application.Features.Statuses.Update
 
             var userId = _currentUser.UserId;
             var status = await _statusRepository.GetOwnedStatusWithBoardAsync(statusId, userId, ct);
-            if (status is null)
-                throw new NotFoundException("Status not found.");
-
-            if (status.BoardId != boardId)
+            if (status is null || status.BoardId != boardId)
                 throw new NotFoundException("Status not found.");
 
             if (!status.Board.Project.IsActive)

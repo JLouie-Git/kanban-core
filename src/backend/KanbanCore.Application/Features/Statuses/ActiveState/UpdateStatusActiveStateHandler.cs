@@ -10,22 +10,32 @@ namespace KanbanCore.Application.Features.Statuses.ActiveState
         private readonly ICurrentUser _currentUser;
         private readonly IBoardChangeNotifier _notifier;
 
-        public UpdateStatusActiveStateHandler(IStatusRepository repository, ICurrentUser currentUser, IBoardChangeNotifier notifier)
+        public UpdateStatusActiveStateHandler(
+            IStatusRepository repository,
+            ICurrentUser currentUser,
+            IBoardChangeNotifier notifier)
         {
             _repository = repository;
             _currentUser = currentUser;
             _notifier = notifier;
         }
 
-        public async Task HandleAsync(Guid boardId, Guid statusId, UpdateStatusActiveStateRequest request, CancellationToken ct)
+        public async Task HandleAsync(
+            Guid boardId,
+            Guid statusId,
+            UpdateStatusActiveStateRequest request,
+            CancellationToken ct)
         {
             var status = await _repository.GetOwnedStatusWithBoardAsync(statusId, _currentUser.UserId, ct);
             if (status is null || status.BoardId != boardId)
                 throw new NotFoundException("Status not found.");
+
             if (!status.Board.Project.IsActive)
                 throw new ConflictException("Project is inactive.");
+
             if (!status.Board.IsActive)
                 throw new ConflictException("Board is inactive.");
+
             if (status.IsActive == request.IsActive)
                 throw new ConflictException($"Status is already {(request.IsActive ? "active" : "inactive")}.");
 
