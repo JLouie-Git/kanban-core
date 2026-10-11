@@ -3,6 +3,7 @@ using KanbanCore.Application.Common.Constants;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.ProjectMembers.AddMembersBulk;
 using KanbanCore.Application.Persistence;
+using KanbanCore.Domain.Entities;
 
 namespace KanbanCore.Application.Features.ProjectMembers.AddMembers
 {
@@ -13,8 +14,13 @@ namespace KanbanCore.Application.Features.ProjectMembers.AddMembers
         private readonly IProjectAccessService _projectAccessService;
         private readonly IUserService _userService;
         private readonly ICurrentUser _currentUser;
-       
-        public AddProjectMembersHandler(IProjectMemberRepository projectMemberRepository, IProjectRepository projectRepository, IProjectAccessService projectAccessService, IUserService userService, ICurrentUser currentUser)
+
+        public AddProjectMembersHandler(
+            IProjectMemberRepository projectMemberRepository,
+            IProjectRepository projectRepository,
+            IProjectAccessService projectAccessService,
+            IUserService userService,
+            ICurrentUser currentUser)
         {
             _projectMemberRepository = projectMemberRepository;
             _projectRepository = projectRepository;
@@ -101,32 +107,7 @@ namespace KanbanCore.Application.Features.ProjectMembers.AddMembers
                     continue;
                 }
 
-                try {
-                    var added = await _projectMemberRepository.AddMemberIfWithinProjectLimitAsync(
-                        project,
-                        id,
-                        Constants.MaxProjects,
-                        ct);
-
-                    statuses[id] = added
-                        ? AddProjectMemberStatus.Added
-                        : AddProjectMemberStatus.ProjectLimitReached;
-                } catch (ConflictException) {
-                    var latestProject = await _projectRepository
-                        .GetByIdForOwnedProjectWithMembersNoTrackingAsync(projectId, requestor, ct);
-
-                    if (latestProject is null)
-                        throw new NotFoundException("Project not found.");
-
-                    var latestActiveMemberUserIds = latestProject.Members
-                        .Where(m => m.IsActive)
-                        .Select(m => m.UserId)
-                        .ToHashSet();
-
-                    statuses[id] = latestActiveMemberUserIds.Contains(id)
-                        ? AddProjectMemberStatus.AlreadyMember
-                        : AddProjectMemberStatus.Conflict;
-                }
+                statuses[id] = await TryAddMemberAsync(project, projectId, requestor, id, ct);
             }
 
             var result = requestedIds
@@ -138,6 +119,44 @@ namespace KanbanCore.Application.Features.ProjectMembers.AddMembers
                 .ToList();
 
             return new AddProjectMembersResponse(result);
+        }
+
+        private async Task<AddProjectMemberStatus> TryAddMemberAsync(
+            Project project,
+            Guid projectId,
+            string requestor,
+            string memberId,
+            CancellationToken ct)
+        {
+            try
+            {
+                var added = await _projectMemberRepository.AddMemberIfWithinProjectLimitAsync(
+                    project,
+                    memberId,
+                    Constants.MaxProjects,
+                    ct);
+
+                return added
+                    ? AddProjectMemberStatus.Added
+                    : AddProjectMemberStatus.ProjectLimitReached;
+            }
+            catch (ConflictException)
+            {
+                var latestProject = await _projectRepository
+                    .GetByIdForOwnedProjectWithMembersNoTrackingAsync(projectId, requestor, ct);
+
+                if (latestProject is null)
+                    throw new NotFoundException("Project not found.");
+
+                var latestActiveMemberUserIds = latestProject.Members
+                    .Where(m => m.IsActive)
+                    .Select(m => m.UserId)
+                    .ToHashSet();
+
+                return latestActiveMemberUserIds.Contains(memberId)
+                    ? AddProjectMemberStatus.AlreadyMember
+                    : AddProjectMemberStatus.Conflict;
+            }
         }
     }
 }
