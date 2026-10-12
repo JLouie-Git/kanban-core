@@ -10,18 +10,30 @@ public sealed class AuthenticationEmailSender(
     IEmailSender emailSender,
     IOptions<AuthenticationEmailOptions> options) : IAuthenticationEmailSender
 {
-    public Task SendEmailVerificationAsync(string email, string userId, string token,
+    public Task SendEmailVerificationAsync(
+        string email,
+        string userId,
+        string token,
         CancellationToken cancellationToken = default) =>
         SendAsync(email, userId, token, options.Value.VerificationUrl,
             "Verify your KanbanCore email", "Verify your email address", cancellationToken);
 
-    public Task SendPasswordRecoveryAsync(string email, string userId, string token,
+    public Task SendPasswordRecoveryAsync(
+        string email,
+        string userId,
+        string token,
         CancellationToken cancellationToken = default) =>
         SendAsync(email, userId, token, options.Value.PasswordRecoveryUrl,
             "Reset your KanbanCore password", "Reset your password", cancellationToken);
 
-    private Task SendAsync(string email, string userId, string token, string endpoint,
-        string subject, string instruction, CancellationToken cancellationToken)
+    private Task SendAsync(
+        string email,
+        string userId,
+        string token,
+        string endpoint,
+        string subject,
+        string instruction,
+        CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(email);
         ArgumentException.ThrowIfNullOrWhiteSpace(userId);
@@ -55,8 +67,11 @@ public sealed class AuthenticationEmailSender(
             </body>
             </html>
             """;
-        var message = new EmailMessage(email, subject,
-            $"{instruction} using this link:\n{link}\n\nIf you did not request this email, you can ignore it.", htmlBody);
+        var message = new EmailMessage(
+            email,
+            subject,
+            $"{instruction} using this link:\n{link}\n\nIf you did not request this email, you can ignore it.",
+            htmlBody);
         return emailSender.SendAsync(message, cancellationToken);
     }
 }
