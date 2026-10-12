@@ -14,7 +14,9 @@ namespace KanbanCore.Infrastructure.Services
         private readonly UserManager<ApplicationUser> _userManager;
         private readonly RoleManager<IdentityRole> _roleManager;
 
-        public AuthService(UserManager<ApplicationUser> userManager, RoleManager<IdentityRole> roleManager,
+        public AuthService(
+            UserManager<ApplicationUser> userManager,
+            RoleManager<IdentityRole> roleManager,
             ISecurityEventWriter securityEvents)
         {
             _securityEvents = securityEvents;
@@ -31,8 +33,7 @@ namespace KanbanCore.Infrastructure.Services
             };
 
             var result = await _userManager.CreateAsync(user, request.Password);
-            if (!result.Succeeded)
-            {
+            if (!result.Succeeded) {
                 var errors = result.Errors.ToList();
                 if (errors.Any(e => e.Code is "DuplicateEmail" or "DuplicateUserName"))
                     throw new IdentityConflictException("Unable to complete registration.");
@@ -40,19 +41,16 @@ namespace KanbanCore.Infrastructure.Services
                 throw IdentityOperationException.FromErrors(errors.Select(e => e.Description));
             }
 
-            if (!await _roleManager.RoleExistsAsync(ApplicationUserRoles.User))
-            {
+            if (!await _roleManager.RoleExistsAsync(ApplicationUserRoles.User)) {
                 var createRoleResult = await _roleManager.CreateAsync(new IdentityRole(ApplicationUserRoles.User));
-                if (!createRoleResult.Succeeded)
-                {
+                if (!createRoleResult.Succeeded) {
                     await RollbackUserCreationAsync(user);
                     throw IdentityOperationException.FromErrors(createRoleResult.Errors.Select(e => e.Description));
                 }
             }
 
             var addToRoleResult = await _userManager.AddToRoleAsync(user, ApplicationUserRoles.User);
-            if (!addToRoleResult.Succeeded)
-            {
+            if (!addToRoleResult.Succeeded) {
                 await RollbackUserCreationAsync(user);
                 throw IdentityOperationException.FromErrors(addToRoleResult.Errors.Select(e => e.Description));
             }
@@ -76,9 +74,8 @@ namespace KanbanCore.Infrastructure.Services
                 throw new InvalidCredentialsException("Invalid credentials.");
             }
 
-            var ok = await _userManager.CheckPasswordAsync(user, request.Password);
-            if (!ok)
-            {
+            var passwordMatches = await _userManager.CheckPasswordAsync(user, request.Password);
+            if (!passwordMatches) {
                 // Record the checked failure even if its lockout update fails or times out.
                 _securityEvents.Write(new(SecurityAction.AuthenticationFailed, SecurityOutcome.Rejected, user.Id));
                 if (_userManager.SupportsUserLockout && user.LockoutEnabled)
@@ -87,16 +84,14 @@ namespace KanbanCore.Infrastructure.Services
                 throw new InvalidCredentialsException("Invalid credentials.");
             }
 
-            if (_userManager.SupportsUserLockout)
-            {
+            if (_userManager.SupportsUserLockout) {
                 // Always save on success, even with a zero count: a concurrent lockout
                 // or account change must cause a concurrency failure, not issue a session.
                 user.AccessFailedCount = 0;
                 user.LockoutLevel = 0;
                 user.LockoutEnd = null;
-                var reset = await _userManager.UpdateAsync(user);
-                if (!reset.Succeeded)
-                {
+                var resetLockoutResult = await _userManager.UpdateAsync(user);
+                if (!resetLockoutResult.Succeeded) {
                     _securityEvents.Write(new(SecurityAction.AuthenticationFailed, SecurityOutcome.Rejected, user.Id));
                     throw new InvalidCredentialsException("Invalid credentials.");
                 }
@@ -111,20 +106,14 @@ namespace KanbanCore.Infrastructure.Services
 
         public async Task<bool> UsernameExistAsync(string username)
         {
-            var exist = await _userManager.FindByNameAsync(username);
-            if (exist is not null)
-                return true;
-            else
-                return false;
+            var user = await _userManager.FindByNameAsync(username);
+            return user is not null;
         }
 
         public async Task<bool> EmailExistAsync(string email)
         {
-            var exist = await _userManager.FindByEmailAsync(email);
-            if (exist is not null)
-                return true;
-            else
-                return false;
+            var user = await _userManager.FindByEmailAsync(email);
+            return user is not null;
         }
 
         public async Task<bool> RegisteredUserMatchesAsync(string userId, string email, string username)
