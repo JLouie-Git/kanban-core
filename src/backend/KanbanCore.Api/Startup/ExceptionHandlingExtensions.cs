@@ -19,8 +19,7 @@ public static class ExceptionHandlingExtensions
 
             context.Response.ContentType = "application/json";
 
-            var statusCode = exception switch
-            {
+            var statusCode = exception switch {
                 NotFoundException => StatusCodes.Status404NotFound,
 
                 ArgumentException => StatusCodes.Status400BadRequest,
@@ -41,7 +40,9 @@ public static class ExceptionHandlingExtensions
 
             context.Response.StatusCode = statusCode;
 
-            var message = statusCode >= 500 ? "An unexpected error occurred." : exception?.Message ?? "An error occurred.";
+            var message = statusCode >= 500
+                ? "An unexpected error occurred."
+                : exception?.Message ?? "An error occurred.";
             await context.Response.WriteAsJsonAsync(new { error = message });
         }
 
