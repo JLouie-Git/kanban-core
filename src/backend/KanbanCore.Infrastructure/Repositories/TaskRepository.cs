@@ -6,7 +6,6 @@ using KanbanCore.Domain.Entities;
 using KanbanCore.Domain.Services;
 using KanbanCore.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 using System.Data;
 
@@ -245,16 +244,13 @@ namespace KanbanCore.Infrastructure.Repositories
                     assignedStatus = await SaveChangesWithCompletionAsync(task.StatusId, ct);
                 }
 
-                // Confirm task creation after an uncertain commit.
-                Task<bool> VerifyTaskCreatedAsync(CancellationToken verificationCt)
-                    => TaskPersistenceMatchesAsync(
-                        task.Id,
-                        shouldExist: true,
-                        verificationCt);
-
                 await ExecuteSerializableTransactionAsync(
                     operation: AddTaskAtRequestedOrderAsync,
-                    verifySucceeded: VerifyTaskCreatedAsync,
+                    // Confirm task creation after an uncertain commit.
+                    verifySucceeded: verificationCt => TaskPersistenceMatchesAsync(
+                        task.Id,
+                        shouldExist: true,
+                        verificationCt),
                     ct);
 
                 return assignedStatus ?? throw new InvalidOperationException("The assigned status was not resolved during task creation.");
@@ -342,16 +338,13 @@ namespace KanbanCore.Infrastructure.Repositories
 
                 }
 
-                // Confirm task deletion after an uncertain commit.
-                Task<bool> VerifyTaskDeletedAsync(CancellationToken verificationCt)
-                    => TaskPersistenceMatchesAsync(
-                        task.Id,
-                        shouldExist: false,
-                        verificationCt);
-
                 await ExecuteSerializableTransactionAsync(
                     operation: DeleteTaskAndCompactAsync,
-                    verifySucceeded: VerifyTaskDeletedAsync,
+                    // Confirm task deletion after an uncertain commit.
+                    verifySucceeded: verificationCt => TaskPersistenceMatchesAsync(
+                        task.Id,
+                        shouldExist: false,
+                        verificationCt),
                     ct);
             }
             catch (PostgresException ex) when (IsSerializationFailure(ex))
@@ -426,18 +419,14 @@ namespace KanbanCore.Infrastructure.Repositories
                 return await state.VerifySucceeded(verificationCt);
             }
 
-            // Use serializable isolation for both initial and retried task writes.
-            static Task<IDbContextTransaction> BeginSerializableTransactionAsync(
-                DbContext context,
-                CancellationToken transactionCt)
-                => context.Database.BeginTransactionAsync(IsolationLevel.Serializable, transactionCt);
-
             await ExecutionStrategyExtensions.ExecuteInTransactionAsync(
                 strategy: strategy,
                 state: (operation, verifySucceeded),
                 operation: ExecuteOperationAsync,
                 verifySucceeded: VerifyOperationCommittedAsync,
-                beginTransaction: BeginSerializableTransactionAsync,
+                // Use serializable isolation for both initial and retried task writes.
+                beginTransaction: (context, transactionCt) =>
+                    context.Database.BeginTransactionAsync(IsolationLevel.Serializable, transactionCt),
                 cancellationToken: ct);
         }
 
