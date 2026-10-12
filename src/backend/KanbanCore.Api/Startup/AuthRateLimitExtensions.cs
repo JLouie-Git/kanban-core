@@ -10,7 +10,9 @@ namespace KanbanCore.Api.Startup;
 
 public static class AuthRateLimitExtensions
 {
-    public static IServiceCollection AddAuthRateLimiting(this IServiceCollection services, IConfiguration configuration)
+    public static IServiceCollection AddAuthRateLimiting(
+        this IServiceCollection services,
+        IConfiguration configuration)
     {
         services.AddOptions<AuthRateLimitOptions>()
             .Bind(configuration.GetSection(AuthRateLimitOptions.SectionName))
@@ -27,7 +29,8 @@ public static class AuthRateLimitExtensions
             {
                 if (context.Lease.TryGetMetadata(
                     MetadataName.RetryAfter,
-                    out var retryAfter)) {
+                    out var retryAfter))
+                {
                     context.HttpContext.Response.Headers.RetryAfter = Math.Ceiling(
                         retryAfter.TotalSeconds).ToString(CultureInfo.InvariantCulture);
                 }
