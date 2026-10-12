@@ -30,7 +30,8 @@ namespace KanbanCore.Api.Controllers
         [EnableRateLimiting(AuthRateLimitPolicies.EmailVerificationRequest)]
         public async Task<ActionResult> RequestEmailVerification(
             [FromServices] IEmailVerificationService service,
-            [FromServices] ICurrentUser currentUser, CancellationToken ct)
+            [FromServices] ICurrentUser currentUser,
+            CancellationToken ct)
         {
             await service.RequestAsync(currentUser.UserId, ct);
             return Accepted(new { message = "If your email needs verification, a verification email will be sent." });
@@ -59,7 +60,7 @@ namespace KanbanCore.Api.Controllers
         [EnableRateLimiting(AuthRateLimitPolicies.ChangePassword)]
         public async Task<ActionResult> ChangePassword(
             [FromServices] ChangeMyPasswordHandler handler,
-            [FromServices] Auth.RefreshTokenCookie refreshTokenCookie,
+            [FromServices] RefreshTokenCookie refreshTokenCookie,
             [FromBody] ChangeMyPasswordRequest request,
             CancellationToken ct)
         {

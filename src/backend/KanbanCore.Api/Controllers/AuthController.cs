@@ -20,7 +20,8 @@ namespace KanbanCore.Api.Controllers
         [EnableRateLimiting(AuthRateLimitPolicies.PasswordRecovery)]
         public async Task<ActionResult> ForgotPassword(
             [FromServices] IPasswordRecoveryService service,
-            [FromBody] ForgotPasswordRequest request, CancellationToken ct)
+            [FromBody] ForgotPasswordRequest request,
+            CancellationToken ct)
         {
             await service.RequestAsync(request.Email, ct);
             return Ok(new { message = "If an eligible account exists, a password reset link has been sent." });
@@ -31,7 +32,8 @@ namespace KanbanCore.Api.Controllers
         [EnableRateLimiting(AuthRateLimitPolicies.PasswordRecovery)]
         public async Task<ActionResult> ResetPassword(
             [FromServices] IPasswordRecoveryService service,
-            [FromBody] ResetPasswordRequest request, CancellationToken ct)
+            [FromBody] ResetPasswordRequest request,
+            CancellationToken ct)
         {
             await service.ResetAsync(request.UserId, request.Token, request.NewPassword, ct);
             return NoContent();
@@ -42,7 +44,8 @@ namespace KanbanCore.Api.Controllers
         [EnableRateLimiting(AuthRateLimitPolicies.EmailVerification)]
         public async Task<ActionResult> ConfirmEmail(
             [FromServices] ConfirmEmailHandler handler,
-            [FromBody] ConfirmEmailRequest request, CancellationToken ct)
+            [FromBody] ConfirmEmailRequest request,
+            CancellationToken ct)
         {
             var emailConfirmed = await handler.HandleAsync(request, ct);
             if (!emailConfirmed)
@@ -124,18 +127,13 @@ namespace KanbanCore.Api.Controllers
             if (!originValidator.IsAllowed())
                 return StatusCode(StatusCodes.Status403Forbidden);
 
-            try
-            {
+            try {
                 var refreshToken = refreshTokenCookie.Read();
                 if (!string.IsNullOrWhiteSpace(refreshToken))
                     await refreshTokenService.RevokeAsync(refreshToken, ct);
-            }
-            catch (UnauthorizedAccessException)
-            {
+            } catch (UnauthorizedAccessException) {
                 // Logout is idempotent: stale refresh cookies should still be cleared.
-            }
-            finally
-            {
+            } finally {
                 refreshTokenCookie.Clear();
             }
 
