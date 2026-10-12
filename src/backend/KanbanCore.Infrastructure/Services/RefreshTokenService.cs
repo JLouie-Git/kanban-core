@@ -76,8 +76,7 @@ namespace KanbanCore.Infrastructure.Services
                 .AsNoTracking()
                 .FirstOrDefaultAsync(x => x.TokenHash == tokenHash, ct);
 
-            if (existing?.ReplacedByTokenHash is not null)
-            {
+            if (existing?.ReplacedByTokenHash is not null) {
                 await RevokeReplacementChainAsync(existing, now, ct);
                 throw new UnauthorizedAccessException("Invalid refresh token.");
             }
@@ -115,8 +114,7 @@ namespace KanbanCore.Infrastructure.Services
                         .SetProperty(x => x.RevokedAt, now)
                         .SetProperty(x => x.ReplacedByTokenHash, nextHash), transactionCt);
 
-                if (claimedRows != 1)
-                {
+                if (claimedRows != 1) {
                     rotation = new RotationAttempt(null, ClaimFailed: true);
                     return true;
                 }
@@ -141,24 +139,19 @@ namespace KanbanCore.Infrastructure.Services
                 return true;
             }
 
-            // Confirm the replacement chain after an uncertain commit.
-            async Task<bool> VerifyRotationCommittedAsync(CancellationToken verificationCt)
-                => await RotationWasCommittedAsync(
+            await strategy.ExecuteInTransactionAsync(
+                operation: RotateTokenAsync,
+                verifySucceeded: verificationCt => RotationWasCommittedAsync(
                     tokenHash,
                     nextHash,
                     user.Id,
-                    verificationCt);
-
-            await strategy.ExecuteInTransactionAsync(
-                operation: RotateTokenAsync,
-                verifySucceeded: VerifyRotationCommittedAsync,
+                    verificationCt),
                 cancellationToken: ct);
 
             if (rotation?.Auth is not null)
                 return rotation.Auth;
 
-            if (rotation?.ClaimFailed == true)
-            {
+            if (rotation?.ClaimFailed == true) {
                 _db.ChangeTracker.Clear();
                 var replayedToken = await _db.RefreshTokens
                     .AsNoTracking()
@@ -169,6 +162,13 @@ namespace KanbanCore.Infrastructure.Services
             }
 
             throw new UnauthorizedAccessException("Invalid refresh token.");
+        }
+
+        public async Task RevokeAsync(string refreshToken, CancellationToken ct = default)
+        {
+            var existing = await FindActiveTokenAsync(refreshToken, ct);
+            existing.RevokedAt = DateTime.UtcNow;
+            await _db.SaveChangesAsync(ct);
         }
 
         private Task<bool> RotationWasCommittedAsync(
@@ -185,8 +185,6 @@ namespace KanbanCore.Infrastructure.Services
                         replacement.TokenHash == replacementHash &&
                         replacement.UserId == userId),
                     ct);
-
-        private sealed record RotationAttempt(AuthResponse? Auth, bool ClaimFailed);
 
         private async Task RevokeReplacementChainAsync(
             RefreshToken replayedToken,
@@ -207,8 +205,7 @@ namespace KanbanCore.Infrastructure.Services
                 var nextHash = replayedToken.ReplacedByTokenHash;
                 var visitedHashes = new HashSet<string>(StringComparer.Ordinal);
 
-                while (nextHash is not null && visitedHashes.Add(nextHash))
-                {
+                while (nextHash is not null && visitedHashes.Add(nextHash)) {
                     var replacement = await _db.RefreshTokens
                         .SingleOrDefaultAsync(token =>
                             token.TokenHash == nextHash &&
@@ -227,13 +224,6 @@ namespace KanbanCore.Infrastructure.Services
                 await _db.SaveChangesAsync(ct);
                 await transaction.CommitAsync(ct);
             });
-        }
-
-        public async Task RevokeAsync(string refreshToken, CancellationToken ct = default)
-        {
-            var existing = await FindActiveTokenAsync(refreshToken, ct);
-            existing.RevokedAt = DateTime.UtcNow;
-            await _db.SaveChangesAsync(ct);
         }
 
         private async Task<RefreshToken> FindActiveTokenAsync(string refreshToken, CancellationToken ct)
@@ -261,5 +251,7 @@ namespace KanbanCore.Infrastructure.Services
             var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(token));
             return Convert.ToBase64String(bytes);
         }
+
+        private sealed record RotationAttempt(AuthResponse? Auth, bool ClaimFailed);
     }
 }
