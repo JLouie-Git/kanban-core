@@ -6,9 +6,12 @@ using Microsoft.Extensions.Logging;
 
 namespace KanbanCore.Infrastructure.Services;
 
-public sealed class PasswordRecoveryService(UserManager<ApplicationUser> users,
-    IAuthenticationEmailSender emailSender, ISecurityEventWriter securityEvents,
-    ILogger<PasswordRecoveryService> logger, PasswordRecoveryQueue queue) : IPasswordRecoveryService
+public sealed class PasswordRecoveryService(
+    UserManager<ApplicationUser> users,
+    IAuthenticationEmailSender emailSender,
+    ISecurityEventWriter securityEvents,
+    ILogger<PasswordRecoveryService> logger,
+    PasswordRecoveryQueue queue) : IPasswordRecoveryService
 {
     public Task RequestAsync(string email, CancellationToken ct = default)
     {
@@ -36,7 +39,11 @@ public sealed class PasswordRecoveryService(UserManager<ApplicationUser> users,
         }
     }
 
-    public async Task ResetAsync(string userId, string token, string newPassword, CancellationToken ct = default)
+    public async Task ResetAsync(
+        string userId,
+        string token,
+        string newPassword,
+        CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
         var user = await users.FindByIdAsync(userId);
