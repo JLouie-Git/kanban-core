@@ -15,7 +15,9 @@ namespace KanbanCore.Application.Common.Abstractions
             int pageSize,
             CancellationToken ct);
 
-        Task<List<ExistingUserStatusDto>> GetExistingUsersStatusAsync(IReadOnlyCollection<string> userIds, CancellationToken ct);
+        Task<List<ExistingUserStatusDto>> GetExistingUsersStatusAsync(
+            IReadOnlyCollection<string> userIds,
+            CancellationToken ct);
 
         Task<bool> UserExistsAsync(string userId, CancellationToken ct);
 
