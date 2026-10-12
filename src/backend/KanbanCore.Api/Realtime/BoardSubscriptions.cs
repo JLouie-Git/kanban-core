@@ -12,14 +12,19 @@ public sealed class BoardSubscriptions
     public void Register(string connectionId) => _connectionLocks.TryAdd(connectionId, new SemaphoreSlim(1, 1));
 
     // Hold this gate across group changes and delivery, so a stale publisher cannot affect a newer join.
-    public async Task ExecuteAsync(string connectionId, Func<Task> operation, CancellationToken ct = default)
+    public async Task ExecuteAsync(
+        string connectionId,
+        Func<Task> operation,
+        CancellationToken ct = default)
     {
         if (!_connectionLocks.TryGetValue(connectionId, out var gate)) return;
         await gate.WaitAsync(ct);
         try {
             if (_connectionLocks.GetValueOrDefault(connectionId) == gate)
                 await operation();
-        } finally { gate.Release(); }
+        } finally {
+            gate.Release();
+        }
     }
 
     public void Set(string connectionId, Guid boardId, ClaimsPrincipal principal) =>

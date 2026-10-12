@@ -6,7 +6,8 @@ namespace KanbanCore.Api.Realtime;
 public sealed class KanbanHubFilter(ActiveUserTokenValidator validator, ILogger<KanbanHubFilter> logger) : IHubFilter
 {
     public async ValueTask<object?> InvokeMethodAsync(
-        HubInvocationContext invocationContext, Func<HubInvocationContext, ValueTask<object?>> next)
+        HubInvocationContext invocationContext,
+        Func<HubInvocationContext, ValueTask<object?>> next)
     {
         try {
             await validator.ValidateAsync(invocationContext.Context.User!);
