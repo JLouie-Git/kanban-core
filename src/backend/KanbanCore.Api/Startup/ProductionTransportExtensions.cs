@@ -10,7 +10,8 @@ public static class ProductionTransportExtensions
     private const int HstsMaxAgeDays = 30;
 
     public static IServiceCollection AddProductionTransport(
-        this IServiceCollection services, IConfiguration configuration)
+        this IServiceCollection services,
+        IConfiguration configuration)
     {
         services.AddOptions<HostFilteringOptions>()
             .Configure(options =>
@@ -36,7 +37,8 @@ public static class ProductionTransportExtensions
     }
 
     public static IApplicationBuilder UseProductionTransport(
-        this IApplicationBuilder app, IConfiguration configuration)
+        this IApplicationBuilder app,
+        IConfiguration configuration)
     {
         // Recheck the effective public host after trusted forwarded headers are applied.
         app.UseHostFiltering();
@@ -46,7 +48,8 @@ public static class ProductionTransportExtensions
     }
 
     public static IApplicationBuilder UseProductionHsts(
-        this IApplicationBuilder app, IConfiguration configuration)
+        this IApplicationBuilder app,
+        IConfiguration configuration)
     {
         if (!configuration.GetValue<bool>("Hsts:ManagedByProxy"))
             app.UseHsts();

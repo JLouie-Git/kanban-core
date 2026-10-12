@@ -5,7 +5,9 @@ namespace KanbanCore.Api.Startup;
 
 public static class ForwardedHeadersExtensions
 {
-    public static IServiceCollection AddApiForwardedHeaders(this IServiceCollection services, IConfiguration configuration)
+    public static IServiceCollection AddApiForwardedHeaders(
+        this IServiceCollection services,
+        IConfiguration configuration)
     {
         services.Configure<ForwardedHeadersOptions>(options =>
         {
