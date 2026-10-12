@@ -17,7 +17,9 @@ public sealed class ApplicationUserStore(
     // This calculation limit is separate from the configured MaximumDuration.
     private const int MaximumLockoutLevel = 63;
 
-    public override Task SetLockoutEndDateAsync(ApplicationUser user, DateTimeOffset? lockoutEnd,
+    public override Task SetLockoutEndDateAsync(
+        ApplicationUser user,
+        DateTimeOffset? lockoutEnd,
         CancellationToken cancellationToken = default)
     {
         // Identity calls this before resetting the threshold count and saving the user.
@@ -26,9 +28,10 @@ public sealed class ApplicationUserStore(
             user.AccessFailedCount >= identityOptions.Value.Lockout.MaxFailedAccessAttempts)
         {
             var options = lockoutOptions.Value;
-            var ticks = (double)options.InitialDuration.Ticks * Math.Pow(2, Math.Min(user.LockoutLevel, MaximumLockoutLevel));
-            var duration = TimeSpan.FromTicks((long)Math.Min(ticks, options.MaximumDuration.Ticks));
-            lockoutEnd = DateTimeOffset.UtcNow.Add(duration);
+            var escalatedDurationTicks = (double)options.InitialDuration.Ticks *
+                Math.Pow(2, Math.Min(user.LockoutLevel, MaximumLockoutLevel));
+            var lockoutDuration = TimeSpan.FromTicks((long)Math.Min(escalatedDurationTicks, options.MaximumDuration.Ticks));
+            lockoutEnd = DateTimeOffset.UtcNow.Add(lockoutDuration);
             user.LockoutLevel = Math.Min(user.LockoutLevel, MaximumLockoutLevel - 1) + 1;
         }
 

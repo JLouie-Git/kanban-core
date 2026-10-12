@@ -66,7 +66,7 @@ public sealed class ApplicationUserManager(
             // Identity increments the count for this failure next, so check one below the threshold.
             var reachesLockoutThreshold = user.AccessFailedCount >= Options.Lockout.MaxFailedAccessAttempts - 1;
             var previousConcurrencyStamp = user.ConcurrencyStamp;
-            
+
             try {
                 // This outer strategy also prevents nested SaveChanges retries.
                 // A lost acknowledgement must remain an uncertain database failure,
@@ -76,7 +76,8 @@ public sealed class ApplicationUserManager(
                 // Identity resets the failed count when this attempt creates a lockout.
                 // Its persisted expiry may already have elapsed when the save returns.
                 if (result.Succeeded && reachesLockoutThreshold &&
-                    user.AccessFailedCount == 0 && user.LockoutEnd is not null) {
+                    user.AccessFailedCount == 0 && user.LockoutEnd is not null)
+                {
                     securityEvents.Write(new(SecurityAction.AccountLockedOut, SecurityOutcome.Succeeded,
                         user.Id, FailedAttemptCount: Options.Lockout.MaxFailedAccessAttempts,
                         LockoutEnd: user.LockoutEnd));
@@ -86,8 +87,7 @@ public sealed class ApplicationUserManager(
                 // Match this update's stamp before logging it.
                 // Use a new token with its own timeout because the original token is cancelled.
                 context.Entry(user).State = EntityState.Detached;
-                if (reachesLockoutThreshold && user.AccessFailedCount == 0 && user.LockoutEnd is not null &&
-                    user.ConcurrencyStamp is not null && user.ConcurrencyStamp != previousConcurrencyStamp) {
+                if (HasAttemptedLockoutUpdate(user, reachesLockoutThreshold, previousConcurrencyStamp)) {
                     using var confirmationTimeout = new CancellationTokenSource(LockoutConfirmationTimeout);
                     await RecordConfirmedLockoutAsync(user, writeStrategy, confirmationTimeout.Token);
                 }
@@ -99,8 +99,7 @@ public sealed class ApplicationUserManager(
                 // The write may already be committed. Do not increment again or
                 // leave uncertain local changes available for a later SaveChanges.
                 context.Entry(user).State = EntityState.Detached;
-                if (reachesLockoutThreshold && user.AccessFailedCount == 0 && user.LockoutEnd is not null &&
-                    user.ConcurrencyStamp is not null && user.ConcurrencyStamp != previousConcurrencyStamp)
+                if (HasAttemptedLockoutUpdate(user, reachesLockoutThreshold, previousConcurrencyStamp))
                     await RecordConfirmedLockoutAsync(user, writeStrategy, CancellationToken);
                 Logger.LogWarning(exception,
                     "Failed-login write had an uncertain outcome; it will not be replayed.");
@@ -132,11 +131,12 @@ public sealed class ApplicationUserManager(
     }
 
     private async Task RecordConfirmedLockoutAsync(
-        ApplicationUser attemptedUser, IExecutionStrategy strategy, CancellationToken confirmationToken)
+        ApplicationUser attemptedUser,
+        IExecutionStrategy strategy,
+        CancellationToken confirmationToken)
     {
-        try
-        {
-            // Identity assigns a new concurrency stamp before the UPDATE. 
+        try {
+            // Identity assigns a new concurrency stamp before the UPDATE.
             // Matching it confirms this attempt persisted, rather than a different request's lockout.
             var persistedLockoutEnd = await strategy.ExecuteAsync(() => context.Users
                 .AsNoTracking()
@@ -150,12 +150,24 @@ public sealed class ApplicationUserManager(
                 securityEvents.Write(new(SecurityAction.AccountLockedOut, SecurityOutcome.Succeeded,
                     attemptedUser.Id, FailedAttemptCount: Options.Lockout.MaxFailedAccessAttempts,
                     LockoutEnd: persistedLockoutEnd));
-        }
-        catch (Exception exception) when (exception is DbException or DbUpdateException or OperationCanceledException)
+        } catch (Exception exception)
+            when (exception is DbException or DbUpdateException or OperationCanceledException)
         {
             // The check has a time limit and continues if the client disconnects.
             // If it fails, the write may still have saved: do not retry it or log a lockout.
         }
+    }
+
+    private static bool HasAttemptedLockoutUpdate(
+        ApplicationUser user,
+        bool reachesLockoutThreshold,
+        string? previousConcurrencyStamp)
+    {
+        return reachesLockoutThreshold &&
+            user.AccessFailedCount == 0 &&
+            user.LockoutEnd is not null &&
+            user.ConcurrencyStamp is not null &&
+            user.ConcurrencyStamp != previousConcurrencyStamp;
     }
 
     private sealed class FailedLoginWriteExecutionStrategy(AppDbContext context)
