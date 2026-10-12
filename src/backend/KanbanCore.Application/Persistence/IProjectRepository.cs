@@ -11,7 +11,11 @@ namespace KanbanCore.Application.Persistence
     {
         Task AddAsync(Project project, CancellationToken ct);
         Task<bool> ProjectNameExistsForOwnerAsync(string ownerUserId, string name, CancellationToken ct);
-        Task<PagedResponse<ProjectListItemReadModel>> GetMyProjectOverviewsAsync(string userId, int page, int pageSize, CancellationToken ct);
+        Task<PagedResponse<ProjectListItemReadModel>> GetMyProjectOverviewsAsync(
+            string userId,
+            int page,
+            int pageSize,
+            CancellationToken ct);
         Task<Project?> GetByIdForOwnedProjectAsync(Guid projectId, string userId, CancellationToken ct);
         Task<Project?> GetProjectOverviewForUserAsync(Guid projectId, string userId, CancellationToken ct);
         Task SaveChangesAsync(CancellationToken ct);
@@ -21,7 +25,13 @@ namespace KanbanCore.Application.Persistence
         Task<(bool Exists, bool IsActive)> GetProjectStatusAsync(Guid projectId, CancellationToken ct);
         Task<Project?> GetByIdForOwnedProjectWithMembersAsync(Guid projectId, string userId, CancellationToken ct);
         Task<Project?> GetByIdForOwnedProjectWithMembersNoTrackingAsync(Guid projectId, string userId, CancellationToken ct);
-        Task<PagedResponse<ProjectDetailsDto>> GetAllProjectsAsync(string? search, bool? isActive, string? ownerId, int page, int pageSize, CancellationToken ct);
+        Task<PagedResponse<ProjectDetailsDto>> GetAllProjectsAsync(
+            string? search,
+            bool? isActive,
+            string? ownerId,
+            int page,
+            int pageSize,
+            CancellationToken ct);
         Task<PagedResponse<ProjectLookupDto>> GetProjectLookupAsync(string? search, int page, int pageSize, CancellationToken ct);
         Task<ProjectDetailsDto?> GetProjectDetailsAsAdminAsync(Guid projectId, CancellationToken ct);
         Task<Project?> GetProjectWithMembersAsync(Guid projectId, CancellationToken ct);
