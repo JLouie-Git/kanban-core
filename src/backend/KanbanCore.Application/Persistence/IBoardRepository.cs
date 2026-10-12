@@ -13,11 +13,38 @@ namespace KanbanCore.Application.Persistence
     {
         Task AddAsync(Board board, CancellationToken ct);
         Task<BoardReadAccessReadModel?> GetBoardReadAccessAsync(Guid boardId, string userId, CancellationToken ct);
-        Task<PagedResponse<BoardListItemReadModel>> GetBoardsForUserAsync(Guid projectId, string userId, int page, int pageSize, CancellationToken ct);
-        Task<PagedResponse<ProjectBoardListItemReadModel>> GetProjectBoardListForUserAsync(Guid projectId, string userId, int page, int pageSize, CancellationToken ct);
-        Task<BoardDetailsReadModel?> GetBoardDetailsForUserAsync(Guid projectId, Guid boardId, string userId, CancellationToken ct);
-        Task<BoardDrawerDetailsReadModel?> GetBoardDrawerDetailsForUserAsync(Guid projectId, Guid boardId, string userId, CancellationToken ct);
-        Task<BoardWorkspaceSummaryReadModel?> GetBoardWorkspaceSummaryForUserAsync(Guid projectId, Guid boardId, string userId, CancellationToken ct);
+        Task<PagedResponse<BoardListItemReadModel>> GetBoardsForUserAsync(
+            Guid projectId,
+            string userId,
+            int page,
+            int pageSize,
+            CancellationToken ct);
+
+        Task<PagedResponse<ProjectBoardListItemReadModel>> GetProjectBoardListForUserAsync(
+            Guid projectId,
+            string userId,
+            int page,
+            int pageSize,
+            CancellationToken ct);
+
+        Task<BoardDetailsReadModel?> GetBoardDetailsForUserAsync(
+            Guid projectId,
+            Guid boardId,
+            string userId,
+            CancellationToken ct);
+
+        Task<BoardDrawerDetailsReadModel?> GetBoardDrawerDetailsForUserAsync(
+            Guid projectId,
+            Guid boardId,
+            string userId,
+            CancellationToken ct);
+
+        Task<BoardWorkspaceSummaryReadModel?> GetBoardWorkspaceSummaryForUserAsync(
+            Guid projectId,
+            Guid boardId,
+            string userId,
+            CancellationToken ct);
+
         Task<Board?> GetByIdForProjectAsync(Guid projectId, Guid boardId, CancellationToken ct);
         Task<Board?> GetOwnedBoardWithColumnsAsync(Guid boardId, string userId, CancellationToken ct);
         Task<Board?> GetOwnedBoardWithStatusesAsync(Guid boardId, string userId, CancellationToken ct);
