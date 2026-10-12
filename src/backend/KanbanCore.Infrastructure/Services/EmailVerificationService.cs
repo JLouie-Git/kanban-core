@@ -5,8 +5,10 @@ using Microsoft.Extensions.Logging;
 
 namespace KanbanCore.Infrastructure.Services;
 
-public sealed class EmailVerificationService(UserManager<ApplicationUser> users,
-    IAuthenticationEmailSender emailSender, ILogger<EmailVerificationService> logger,
+public sealed class EmailVerificationService(
+    UserManager<ApplicationUser> users,
+    IAuthenticationEmailSender emailSender,
+    ILogger<EmailVerificationService> logger,
     ISecurityEventWriter securityEvents) : IEmailVerificationService
 {
     public async Task RequestAsync(string userId, CancellationToken cancellationToken = default)
@@ -38,8 +40,13 @@ public sealed class EmailVerificationService(UserManager<ApplicationUser> users,
         }
 
         // Validate even for confirmed accounts, so arbitrary tokens never produce a success response.
-        if (!await users.VerifyUserTokenAsync(user, users.Options.Tokens.EmailConfirmationTokenProvider,
-                UserManager<ApplicationUser>.ConfirmEmailTokenPurpose, token)) {
+        var tokenIsValid = await users.VerifyUserTokenAsync(
+            user,
+            users.Options.Tokens.EmailConfirmationTokenProvider,
+            UserManager<ApplicationUser>.ConfirmEmailTokenPurpose,
+            token);
+
+        if (!tokenIsValid) {
             securityEvents.Write(new(SecurityAction.EmailVerificationConfirmed, SecurityOutcome.Rejected));
             return false;
         }
