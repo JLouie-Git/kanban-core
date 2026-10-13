@@ -63,7 +63,8 @@ namespace KanbanCore.Application.Features.Boards.GetDrawerDetails
                 board.IsCompleted ? BoardStatus.Completed : BoardStatusCalculator.Calculate(board.StartDate, board.EndDate),
                 board.CreatedAt,
                 board.UpdatedAt,
-                board.Version);
+                board.Version,
+                board.CompletedAt);
         }
     }
 }

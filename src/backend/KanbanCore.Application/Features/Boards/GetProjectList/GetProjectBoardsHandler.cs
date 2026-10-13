@@ -65,7 +65,8 @@ namespace KanbanCore.Application.Features.Boards.GetProjectList
                     board.EndDate,
                     board.IsCompleted ? BoardStatus.Completed : BoardStatusCalculator.Calculate(board.StartDate, board.EndDate),
                     board.IsActive,
-                    board.TaskCount))
+                    board.TaskCount,
+                    board.CompletedAt))
                 .ToList();
 
             return new PagedResponse<GetProjectBoardListItemResponse>(

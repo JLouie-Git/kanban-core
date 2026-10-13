@@ -1693,11 +1693,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
                   </section>
 
                   <dl
-                    className={[
-                      'project-drawer-facts',
-                      'project-drawer-card',
-                      selectedBoardDetails.isActive ? '' : 'board-drawer-facts-inactive',
-                    ].filter(Boolean).join(' ')}
+                    className="project-drawer-facts project-drawer-card board-drawer-facts"
                     aria-label="Board facts"
                   >
                     <div>
@@ -1724,6 +1720,12 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
                       <dt>Active state</dt>
                       <dd>{selectedBoardDetails.isActive ? 'Active' : 'Inactive'}</dd>
                     </div>
+                    {selectedBoardDetails.status?.toLowerCase() === 'completed' && selectedBoardDetails.completedAt && (
+                      <div>
+                        <dt>Completed at</dt>
+                        <dd>{new Date(selectedBoardDetails.completedAt).toLocaleString()}</dd>
+                      </div>
+                    )}
                     <div>
                       <dt>Created at</dt>
                       <dd>{formatTimestampDate(selectedBoardDetails.createdAt)}</dd>
@@ -1790,7 +1792,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
                     ) : null}
                   </section>
 
-                  <dl className="project-drawer-facts project-drawer-card board-drawer-edit-grid" aria-label="Board facts">
+                  <dl className="project-drawer-facts project-drawer-card board-drawer-facts board-drawer-edit-grid" aria-label="Board facts">
                     <div>
                       <label className="form-field">
                         <span>
@@ -1859,6 +1861,12 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
                       <dt>Active state</dt>
                       <dd>{selectedBoardDetails.isActive ? 'Active' : 'Inactive'}</dd>
                     </div>
+                    {selectedBoardDetails.status?.toLowerCase() === 'completed' && selectedBoardDetails.completedAt && (
+                      <div>
+                        <dt>Completed at</dt>
+                        <dd>{new Date(selectedBoardDetails.completedAt).toLocaleString()}</dd>
+                      </div>
+                    )}
                     <div>
                       <dt>Created at</dt>
                       <dd>{formatTimestampDate(selectedBoardDetails.createdAt)}</dd>

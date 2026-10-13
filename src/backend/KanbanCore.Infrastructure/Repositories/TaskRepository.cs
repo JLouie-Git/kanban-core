@@ -528,6 +528,7 @@ namespace KanbanCore.Infrastructure.Repositories
 
         private void DetachChangedTasks()
         {
+            BoardCompletionUpdater.DetachChanges(_kanbanDbContext);
             var changedTaskEntries = _kanbanDbContext.ChangeTracker
                 .Entries<TaskItem>()
                 .Where(entry => entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted)
@@ -565,6 +566,11 @@ namespace KanbanCore.Infrastructure.Repositories
                 foreach (var task in tasks.Where(task => task.StatusId == statusId))
                     task.ApplyStatusCompletion(status);
             }
+
+            var boardId = tasks.FirstOrDefault()?.BoardId ?? _kanbanDbContext.ChangeTracker.Entries<TaskItem>()
+                .FirstOrDefault(entry => entry.State == EntityState.Deleted)?.Entity.BoardId;
+            if (boardId.HasValue)
+                await BoardCompletionUpdater.ApplyAsync(_kanbanDbContext, boardId.Value, ct);
 
             return assignedStatus;
         }

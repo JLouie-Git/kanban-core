@@ -9,6 +9,7 @@ export type BoardWorkspaceSummary = {
   isActiveMember: boolean
   isProjectActive: boolean
   status: string
+  completedAt?: string | null
 }
 
 export type BoardColumn = {

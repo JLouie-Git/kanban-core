@@ -66,7 +66,8 @@ namespace KanbanCore.Application.Features.Boards.GetDetails
                 board.CreatedAt,
                 board.UpdatedAt,
                 board.DeactivatedAt,
-                board.Version);
+                board.Version,
+                board.CompletedAt);
         }
     }
 }

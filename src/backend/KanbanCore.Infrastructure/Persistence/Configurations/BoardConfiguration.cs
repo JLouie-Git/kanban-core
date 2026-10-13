@@ -37,6 +37,7 @@ namespace KanbanCore.Infrastructure.Persistence.Configurations
                 .IsRequired();
 
             b.Property(b => b.DeactivatedAt);
+            b.Property(b => b.CompletedAt).HasColumnType("timestamp with time zone");
 
             // Concurrency
             b.Property(b => b.Version)

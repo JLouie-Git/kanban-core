@@ -3074,6 +3074,30 @@ describe('KanbanCore routing', () => {
     expect(await screen.findByRole('heading', { name: /^todo$/i })).toBeInTheDocument()
   })
 
+  it.each(['Completed', 'Overdue'])('shows the board completion date only for Completed boards (%s)', async status => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(boardDetailsResponse({ status, completedAt: '2026-10-13T01:00:00Z' }))
+    vi.stubGlobal('fetch', fetcher)
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+    const boardList = await screen.findByRole('list', { name: /project boards/i })
+    fireEvent.click(within(boardList).getByRole('button', { name: /delivery board/i }))
+    const drawer = await screen.findByRole('dialog', { name: /delivery board/i })
+    await waitFor(() => expect(within(drawer).getByText('Coordinate delivery tasks.')).toBeInTheDocument())
+    expect(within(drawer).queryByText('Completed at') !== null).toBe(status === 'Completed')
+    expect(within(drawer).getAllByText(status).length).toBeGreaterThan(0)
+    if (status === 'Completed') {
+      expect(within(drawer).getByText(new Date('2026-10-13T01:00:00Z').toLocaleString())).toBeInTheDocument()
+      expect(within(drawer).queryByText('Overdue')).not.toBeInTheDocument()
+      expect(drawer.querySelector('.board-status-completed')).toBeInTheDocument()
+      expect(drawer.querySelector('.board-status-overdue')).not.toBeInTheDocument()
+    }
+  })
+
   it('/projects/:id closes the board drawer with Escape', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(

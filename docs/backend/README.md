@@ -621,6 +621,10 @@ These checks prevent project-limit races, membership restoration after account d
 - Task and status updates can recover from a lost commit acknowledgement by verifying their written database version. A competing writer's matching result does not confirm the original request's success.
 - A board is `Completed` when it contains at least one active task and all active tasks use completed statuses. Inactive tasks are ignored; all other boards retain their date-based state.
 - Board reads reevaluate completion from current task/status data, including after task creation, editing, activation changes, or deletion.
+- Boards persist nullable UTC `CompletedAt`: entering completion sets it, continuous completion preserves it, and reopening clears it. Completing again records a new time.
+- Task and status writes reevaluate board completion atomically. Board list, details, drawer, and workspace summary responses include `CompletedAt`.
+- Completed boards take precedence over date-based states, including overdue. Their original schedule remains unchanged; reopened boards resume normal date-based evaluation.
+- The board completion migration initializes already-completed boards with the migration time because their original completion time is unavailable.
 - The completion migration defaults existing statuses to `IsCompleted = false` and existing task timestamps to `null`; existing status names do not imply completion.
 
 ### Database Enforcement
