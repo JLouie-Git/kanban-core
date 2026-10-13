@@ -3,7 +3,8 @@ using KanbanCore.Application.Common.Abstractions;
 namespace KanbanCore.Api.Realtime;
 
 public sealed class BoardNotificationHostedService<TNotification>(
-    BoardNotificationQueue<TNotification> queue, IServiceScopeFactory scopeFactory,
+    BoardNotificationQueue<TNotification> queue,
+    IServiceScopeFactory scopeFactory,
     ILogger<BoardNotificationHostedService<TNotification>> logger) : BackgroundService
     where TNotification : class, IBoardChangeNotification
 {

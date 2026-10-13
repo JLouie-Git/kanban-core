@@ -149,6 +149,35 @@ namespace KanbanCore.IntegrationTests.Services
             }
         }
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task UserSearch_ShouldRequireAllTermsAcrossIdentityFields(bool useLookup)
+        {
+            await using var appDb = CreateAppDbContext();
+            await SeedUserAsync(appDb, "target-match", true, "Bravo User");
+            await SeedUserAsync(appDb, "target-only", true, "Charlie User");
+            await SeedUserAsync(appDb, "other-user", true, "Bravo User");
+            await SeedUserAsync(appDb, "target-inactive", false, "Bravo User");
+
+            await using var kanbanDb = CreateKanbanDbContext();
+            var service = new UserService(kanbanDb, appDb);
+            const string search = "  TaRgEt   bRaVo  ";
+
+            if (useLookup)
+            {
+                var result = await service.GetUserLookupAsync(search, 1, 10, CancellationToken.None);
+                result.TotalCount.Should().Be(1);
+                result.Items.Select(user => user.Id).Should().Equal("target-match");
+            }
+            else
+            {
+                var result = await service.GetAllUsersAsync(search, true, 1, 10, CancellationToken.None);
+                result.TotalCount.Should().Be(1);
+                result.Items.Select(user => user.UserId).Should().Equal("target-match");
+            }
+        }
+
         [Fact]
         public async Task DeactivateUserAsync_ShouldMarkUserInactive()
         {

@@ -26,7 +26,7 @@ namespace KanbanCore.Domain.Services
                 {
                     var value = source[offset + i];
                     buffer[i] = value is >= 'a' and <= 'z'
-                        ? (char)(value - 32)
+                        ? (char)(value - 'a' + 'A')
                         : value;
                 }
             });

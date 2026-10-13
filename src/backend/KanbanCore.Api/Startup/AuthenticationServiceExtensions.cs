@@ -8,7 +8,7 @@ public static class AuthenticationServiceExtensions
     public static IServiceCollection AddApiAuthenticationServices(this IServiceCollection services)
     {
         services.AddScoped<CurrentUser>();
-        services.AddScoped<ICurrentUser>(sp => sp.GetRequiredService<CurrentUser>());
+        services.AddScoped<ICurrentUser>(provider => provider.GetRequiredService<CurrentUser>());
         services.AddScoped<RefreshTokenCookie>();
         services.AddScoped<CookieAuthOriginValidator>();
         services.AddScoped<ActiveUserTokenValidator>();

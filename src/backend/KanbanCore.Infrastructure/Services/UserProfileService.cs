@@ -27,20 +27,20 @@ namespace KanbanCore.Infrastructure.Services
         public async Task<GetMyProfileResponse> GetByIdAsync(string userId, CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();
-            var result = await _userManager.FindByIdAsync(userId);
+            var userProfile = await _userManager.FindByIdAsync(userId);
 
-            if (result == null)
+            if (userProfile == null)
                 throw new NotFoundException("User not found.");
 
             return new GetMyProfileResponse(
-                result.Email,
-                result.UserName,
-                result.DisplayName,
-                result.PhoneNumber,
-                result.ConcurrencyStamp,
-                result.CreatedAt,
-                result.UpdatedAt,
-                result.EmailConfirmed
+                userProfile.Email,
+                userProfile.UserName,
+                userProfile.DisplayName,
+                userProfile.PhoneNumber,
+                userProfile.ConcurrencyStamp,
+                userProfile.CreatedAt,
+                userProfile.UpdatedAt,
+                userProfile.EmailConfirmed
             );
         }
 
@@ -62,10 +62,10 @@ namespace KanbanCore.Infrastructure.Services
                 profileChanged = true;
             }
 
-            var normalizedUserNameNew = _userManager.NormalizeName(request.UserName);
-            if (!string.Equals(userProfile.NormalizedUserName, normalizedUserNameNew, StringComparison.Ordinal)) {
+            var newNormalizedUserName = _userManager.NormalizeName(request.UserName);
+            if (!string.Equals(userProfile.NormalizedUserName, newNormalizedUserName, StringComparison.Ordinal)) {
                 userProfile.UserName = request.UserName;
-                userProfile.NormalizedUserName = normalizedUserNameNew;
+                userProfile.NormalizedUserName = newNormalizedUserName;
                 profileChanged = true;
             }
 
@@ -92,8 +92,10 @@ namespace KanbanCore.Infrastructure.Services
                 await _dbContext.SaveChangesAsync(ct);
             } catch (DbUpdateConcurrencyException) {
                 throw new ConcurrencyException("User was modified by another request.");
-            } catch (DbUpdateException ex) 
-                when (ex.InnerException is PostgresException pgEx && pgEx.SqlState == PostgresErrorCodes.UniqueViolation) {
+            } catch (DbUpdateException ex)
+                when (ex.InnerException is PostgresException pgEx &&
+                    pgEx.SqlState == PostgresErrorCodes.UniqueViolation)
+            {
                 throw pgEx.ConstraintName switch {
                     "UserNameIndex" => new ConflictException("Username is already taken."),
                     "EmailIndex" => new ConflictException("Email is already taken."),
@@ -102,8 +104,10 @@ namespace KanbanCore.Infrastructure.Services
             }
         }
 
-        public async Task ChangeMyEmailAsync(ChangeMyEmailRequest request,
-            string userId, CancellationToken ct)
+        public async Task ChangeMyEmailAsync(
+            ChangeMyEmailRequest request,
+            string userId,
+            CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();
             var user = await _userManager.FindByIdAsync(userId)
@@ -116,8 +120,8 @@ namespace KanbanCore.Infrastructure.Services
             var normalizedEmail = _userManager.NormalizeEmail(request.Email);
             if (string.Equals(user.NormalizedEmail, normalizedEmail, StringComparison.Ordinal))
                 throw new InvalidInputException("No email changes detected.");
-            var existing = await _userManager.FindByEmailAsync(request.Email);
-            if (existing is not null && existing.Id != user.Id)
+            var existingUser = await _userManager.FindByEmailAsync(request.Email);
+            if (existingUser is not null && existingUser.Id != user.Id)
                 throw new ConflictException("Email is already taken.");
 
             _dbContext.Entry(user).Property(x => x.ConcurrencyStamp).OriginalValue = request.ConcurrencyStamp;
@@ -130,8 +134,10 @@ namespace KanbanCore.Infrastructure.Services
                 await _dbContext.SaveChangesAsync(ct);
             } catch (DbUpdateConcurrencyException) {
                 throw new ConcurrencyException("User was modified by another request. Refresh your profile and try again.");
-            } catch (DbUpdateException ex) when (ex.InnerException is PostgresException pg &&
-                pg.SqlState == PostgresErrorCodes.UniqueViolation) {
+            } catch (DbUpdateException ex)
+                when (ex.InnerException is PostgresException pg &&
+                    pg.SqlState == PostgresErrorCodes.UniqueViolation)
+            {
                 throw new ConflictException("Email is already taken.");
             }
         }
@@ -147,48 +153,63 @@ namespace KanbanCore.Infrastructure.Services
             if (!userProfile.IsActive)
                 throw new UnauthorizedAccessException("Your account is deactivated and cannot perform this action.");
 
-            var verifyCurrentPassword = await _userManager.CheckPasswordAsync(userProfile, request.CurrentPassword);
-            if (!verifyCurrentPassword)
+            var currentPasswordIsValid = await _userManager.CheckPasswordAsync(userProfile, request.CurrentPassword);
+            if (!currentPasswordIsValid)
                 throw new ArgumentException("Current password is incorrect");
 
-            var verifyNewPassword = _userManager.PasswordHasher.VerifyHashedPassword(userProfile, userProfile.PasswordHash!, request.NewPassword);
-            if (verifyNewPassword != PasswordVerificationResult.Failed)
+            var newPasswordVerification = _userManager.PasswordHasher.VerifyHashedPassword(
+                userProfile,
+                userProfile.PasswordHash!,
+                request.NewPassword);
+            if (newPasswordVerification != PasswordVerificationResult.Failed)
                 throw new ArgumentException("New password must be different from the current password.");
 
             ct.ThrowIfCancellationRequested();
 
-            if (_dbContext.Database.IsRelational())
-            {
+            if (_dbContext.Database.IsRelational()) {
                 var strategy = _dbContext.Database.CreateExecutionStrategy();
-                await ExecutionStrategyExtensions.ExecuteInTransactionAsync<
-                    (string UserId, ChangeMyPasswordRequest Request),
-                    bool>(
-                    strategy,
-                    (UserId: userId, Request: request),
-                    async (state, transactionCt) =>
-                    {
-                        _dbContext.ChangeTracker.Clear();
-                        var transactionalUser = await _userManager.FindByIdAsync(state.UserId)
-                            ?? throw new NotFoundException("User not found.");
+                // Change credentials and revoke sessions within each transaction attempt.
+                async Task<bool> ChangePasswordAsync(
+                    (string UserId, ChangeMyPasswordRequest Request) state,
+                    CancellationToken transactionCt)
+                {
+                    _dbContext.ChangeTracker.Clear();
+                    var transactionalUser = await _userManager.FindByIdAsync(state.UserId)
+                        ?? throw new NotFoundException("User not found.");
 
-                        await ChangePasswordAndRevokeRefreshTokensAsync(
-                            transactionalUser,
-                            state.Request,
-                            transactionCt);
-                        return true;
-                    },
-                    async (state, verificationCt) => await PasswordChangeWasCommittedAsync(
+                    await ChangePasswordAndRevokeRefreshTokensAsync(
+                        transactionalUser,
+                        state.Request,
+                        transactionCt);
+                    return true;
+                }
+
+                await ExecutionStrategyExtensions.ExecuteInTransactionAsync(
+                    strategy: strategy,
+                    state: (UserId: userId, Request: request),
+                    operation: ChangePasswordAsync,
+                    // Confirm the credential change after an uncertain commit.
+                    verifySucceeded: async (state, verificationCt) => await PasswordChangeWasCommittedAsync(
                         state.UserId,
                         state.Request.NewPassword,
                         verificationCt),
-                    (context, transactionCt) => context.Database.BeginTransactionAsync(
-                        IsolationLevel.Serializable,
-                        transactionCt),
-                    ct);
+                    // Keep credential and session changes under serializable isolation.
+                    beginTransaction: (context, transactionCt) =>
+                        context.Database.BeginTransactionAsync(IsolationLevel.Serializable, transactionCt),
+                    cancellationToken: ct);
                 return;
             }
 
             await ChangePasswordAndRevokeRefreshTokensAsync(userProfile, request, ct);
+        }
+
+        public async Task<IList<string>> GetUserRolesAsync(string userId)
+        {
+            var userProfile = await _userManager.FindByIdAsync(userId);
+            if (userProfile is null)
+                throw new NotFoundException("User not found.");
+
+            return await _userManager.GetRolesAsync(userProfile);
         }
 
         private async Task<bool> PasswordChangeWasCommittedAsync(
@@ -239,15 +260,6 @@ namespace KanbanCore.Infrastructure.Services
                 refreshToken.RevokedAt = now;
 
             await _dbContext.SaveChangesAsync(ct);
-        }
-
-        public async Task<IList<string>> GetUserRolesAsync(string userId)
-        {
-            var userProfile = await _userManager.FindByIdAsync(userId);
-            if (userProfile is null)
-                throw new NotFoundException("User not found.");
-
-            return await _userManager.GetRolesAsync(userProfile);
         }
     }
 }

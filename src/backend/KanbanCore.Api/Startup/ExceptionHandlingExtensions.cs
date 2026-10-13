@@ -12,14 +12,14 @@ public static class ExceptionHandlingExtensions
         if (app.Environment.IsProduction())
             errorApp.UseProductionHsts(app.Configuration);
 
-        errorApp.Run(async context =>
+        // Map handled failures to the existing public status and error response.
+        async Task WriteErrorResponseAsync(HttpContext context)
         {
             var exception = context.Features.Get<IExceptionHandlerFeature>()?.Error;
 
             context.Response.ContentType = "application/json";
 
-            var statusCode = exception switch
-            {
+            var statusCode = exception switch {
                 NotFoundException => StatusCodes.Status404NotFound,
 
                 ArgumentException => StatusCodes.Status400BadRequest,
@@ -40,9 +40,13 @@ public static class ExceptionHandlingExtensions
 
             context.Response.StatusCode = statusCode;
 
-            var message = statusCode >= 500 ? "An unexpected error occurred." : exception?.Message ?? "An error occurred.";
+            var message = statusCode >= 500
+                ? "An unexpected error occurred."
+                : exception?.Message ?? "An error occurred.";
             await context.Response.WriteAsJsonAsync(new { error = message });
-        });
+        }
+
+        errorApp.Run(WriteErrorResponseAsync);
 
         app.UseExceptionHandler(new ExceptionHandlerOptions
         {

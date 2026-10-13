@@ -7,22 +7,22 @@ namespace KanbanCore.Api.Auth
 {
     public sealed class CurrentUser : ICurrentUser
     {
-        private readonly IHttpContextAccessor _http;
+        private readonly IHttpContextAccessor _httpContextAccessor;
 
         public CurrentUser(IHttpContextAccessor http)
         {
-            _http = http;
+            _httpContextAccessor = http;
         }
 
         public string UserId
         {
             get
             {
-                var ctx = _http.HttpContext ??
+                var httpContext = _httpContextAccessor.HttpContext ??
                     throw new InvalidOperationException("No HttpContext");
 
-                var userId = ctx.User.FindFirstValue(ClaimTypes.NameIdentifier) ??
-                    ctx.User.FindFirstValue("sub");
+                var userId = httpContext.User.FindFirstValue(ClaimTypes.NameIdentifier) ??
+                    httpContext.User.FindFirstValue("sub");
 
                 if (string.IsNullOrEmpty(userId))
                     throw new UnauthorizedAccessException("UserId claim not found.");

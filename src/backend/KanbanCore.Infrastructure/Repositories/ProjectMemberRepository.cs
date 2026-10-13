@@ -204,6 +204,7 @@ namespace KanbanCore.Infrastructure.Repositories
         {
             var strategy = _kanbanDbContext.Database.CreateExecutionStrategy();
 
+            // Read the persisted owner before deciding which membership guards to acquire.
             var persistedOwnerId = await strategy.ExecuteAsync(() =>
                 _kanbanDbContext.Projects
                     .AsNoTracking()
@@ -218,10 +219,8 @@ namespace KanbanCore.Infrastructure.Repositories
                 newOwnerId
             }.Distinct();
 
-            foreach (var ownerId in ownerIdsRequiringGuards)
-            {
-                await strategy.ExecuteAsync(
-                    () => EnsureMembershipLimitGuardExistsAsync(ownerId, ct));
+            foreach (var ownerId in ownerIdsRequiringGuards) {
+                await strategy.ExecuteAsync(() => EnsureMembershipLimitGuardExistsAsync(ownerId, ct));
             }
 
             if (_kanbanDbContext.Database.IsRelational())
@@ -252,6 +251,7 @@ namespace KanbanCore.Infrastructure.Repositories
 
             uint? reactivationVersion = null;
 
+            // Recheck membership limits and activate the project within each transaction attempt.
             async Task<bool> ReactivateProjectAsync(Project targetProject, CancellationToken transactionCt)
             {
                 reactivationVersion = null;
@@ -299,22 +299,27 @@ namespace KanbanCore.Infrastructure.Repositories
                 }
             }
 
-            Task<bool> VerifyCommitAsync(Project targetProject, CancellationToken verificationCt)
-                => reactivationVersion is null
-                    ? Task.FromResult(false)
-                    : _kanbanDbContext.Projects.AsNoTracking().AnyAsync(current =>
-                        current.Id == targetProject.Id && current.IsActive &&
-                        current.Version == reactivationVersion.Value, verificationCt);
+            // Confirm this attempt's saved version if commit acknowledgement is lost.
+            Task<bool> VerifyReactivationCommittedAsync(Project targetProject, CancellationToken verificationCt)
+            {
+                if (reactivationVersion is null)
+                    return Task.FromResult(false);
 
-            static Task<IDbContextTransaction> BeginTransactionAsync(DbContext context, CancellationToken transactionCt)
-                => context.Database.BeginTransactionAsync(transactionCt);
+                return _kanbanDbContext.Projects
+                    .AsNoTracking()
+                    .AnyAsync(current =>
+                        current.Id == targetProject.Id &&
+                        current.IsActive &&
+                        current.Version == reactivationVersion.Value,
+                        verificationCt);
+            }
 
-            return await ExecutionStrategyExtensions.ExecuteInTransactionAsync<Project, bool>(
+            return await ExecutionStrategyExtensions.ExecuteInTransactionAsync(
                 strategy: strategy,
                 state: project,
                 operation: ReactivateProjectAsync,
-                verifySucceeded: VerifyCommitAsync,
-                beginTransaction: BeginTransactionAsync,
+                verifySucceeded: VerifyReactivationCommittedAsync,
+                beginTransaction: (context, transactionCt) => context.Database.BeginTransactionAsync(transactionCt),
                 cancellationToken: ct);
         }
 
@@ -330,47 +335,12 @@ namespace KanbanCore.Infrastructure.Repositories
             baseQuery = ApplyStatusFilter(baseQuery, isActive);
             search = search?.Trim();
 
-            if (requireActiveUsers)
-            {
-                var projectMemberUserIds = await baseQuery
-                    .Select(pm => pm.UserId)
-                    .Distinct()
-                    .ToListAsync(ct);
-
-                var activeUserIds = projectMemberUserIds.Count == 0
-                    ? new List<string>()
-                    : await _appDbContext.Users
-                        .AsNoTracking()
-                        .Where(u => projectMemberUserIds.Contains(u.Id) && u.IsActive)
-                        .Select(u => u.Id)
-                        .ToListAsync(ct);
-
-                baseQuery = baseQuery.Where(pm => activeUserIds.Contains(pm.UserId));
+            if (requireActiveUsers) {
+                baseQuery = await FilterMembersWithActiveUsersAsync(baseQuery, ct);
             }
 
-            if (!string.IsNullOrWhiteSpace(search))
-            {
-                var normalizedSearch = UserSearchNormalizer.Normalize(search);
-                var projectMemberUserIds = await baseQuery
-                    .Select(pm => pm.UserId)
-                    .Distinct()
-                    .ToListAsync(ct);
-
-                var matchingUserIds = projectMemberUserIds.Count == 0
-                    ? new List<string>()
-                    : await _appDbContext.Users
-                        .AsNoTracking()
-                        .Where(u =>
-                            projectMemberUserIds.Contains(u.Id) &&
-                            ((u.DisplayName != null && u.DisplayName.ToUpper().Contains(normalizedSearch)) ||
-                            (u.NormalizedUserName != null && u.NormalizedUserName.Contains(normalizedSearch)) ||
-                            (u.NormalizedEmail != null && u.NormalizedEmail.Contains(normalizedSearch))))
-                        .Select(u => u.Id)
-                        .ToListAsync(ct);
-
-                baseQuery = baseQuery.Where(pm =>
-                    matchingUserIds.Contains(pm.UserId) ||
-                    pm.ProjectRole.ToUpper().Contains(normalizedSearch));
+            if (!string.IsNullOrWhiteSpace(search)) {
+                baseQuery = await ApplyMemberSearchAsync(baseQuery, search, ct);
             }
 
             var totalCount = await baseQuery.CountAsync(ct);
@@ -427,6 +397,60 @@ namespace KanbanCore.Infrastructure.Repositories
             );
         }
 
+        private async Task<IQueryable<ProjectMember>> FilterMembersWithActiveUsersAsync(
+            IQueryable<ProjectMember> membersQuery,
+            CancellationToken ct)
+        {
+            var projectMemberUserIds = await membersQuery
+                .Select(pm => pm.UserId)
+                .Distinct()
+                .ToListAsync(ct);
+
+            List<string> activeUserIds;
+            if (projectMemberUserIds.Count == 0) {
+                activeUserIds = new List<string>();
+            } else {
+                activeUserIds = await _appDbContext.Users
+                    .AsNoTracking()
+                    .Where(u => projectMemberUserIds.Contains(u.Id) && u.IsActive)
+                    .Select(u => u.Id)
+                    .ToListAsync(ct);
+            }
+
+            return membersQuery.Where(pm => activeUserIds.Contains(pm.UserId));
+        }
+
+        private async Task<IQueryable<ProjectMember>> ApplyMemberSearchAsync(
+            IQueryable<ProjectMember> membersQuery,
+            string search,
+            CancellationToken ct)
+        {
+            var normalizedSearch = UserSearchNormalizer.Normalize(search);
+            var projectMemberUserIds = await membersQuery
+                .Select(pm => pm.UserId)
+                .Distinct()
+                .ToListAsync(ct);
+
+            List<string> matchingUserIds;
+            if (projectMemberUserIds.Count == 0) {
+                matchingUserIds = new List<string>();
+            } else {
+                matchingUserIds = await _appDbContext.Users
+                    .AsNoTracking()
+                    .Where(u =>
+                        projectMemberUserIds.Contains(u.Id) &&
+                        ((u.DisplayName != null && u.DisplayName.ToUpper().Contains(normalizedSearch)) ||
+                        (u.NormalizedUserName != null && u.NormalizedUserName.Contains(normalizedSearch)) ||
+                        (u.NormalizedEmail != null && u.NormalizedEmail.Contains(normalizedSearch))))
+                    .Select(u => u.Id)
+                    .ToListAsync(ct);
+            }
+
+            return membersQuery.Where(pm =>
+                matchingUserIds.Contains(pm.UserId) ||
+                pm.ProjectRole.ToUpper().Contains(normalizedSearch));
+        }
+
         private async Task TransferOwnershipInTransactionAsync(
             IExecutionStrategy strategy,
             Project project,
@@ -438,6 +462,7 @@ namespace KanbanCore.Infrastructure.Repositories
             var attempt = 0;
             uint? transferVersion = null;
 
+            // Recheck the target user and demoted owner's limit before transferring ownership.
             async Task<bool> ExecuteTransferAsync((Project Project, string NewOwnerId) state, CancellationToken transactionCt)
             {
                 transferVersion = null;
@@ -491,6 +516,7 @@ namespace KanbanCore.Infrastructure.Repositories
                 }
             }
 
+            // Confirm this transfer's owner and saved version after an uncertain commit.
             async Task<bool> VerifyTransferCommittedAsync((Project Project, string NewOwnerId) state, CancellationToken verificationCt)
             {
                 _kanbanDbContext.ChangeTracker.Clear();
@@ -505,15 +531,13 @@ namespace KanbanCore.Infrastructure.Repositories
                         verificationCt);
             }
 
-            static Task<IDbContextTransaction> BeginSerializableTransactionAsync(DbContext context, CancellationToken transactionCt)
-                => context.Database.BeginTransactionAsync(IsolationLevel.Serializable, transactionCt);
-
-            await ExecutionStrategyExtensions.ExecuteInTransactionAsync<(Project Project, string NewOwnerId), bool>(
+            await ExecutionStrategyExtensions.ExecuteInTransactionAsync(
                 strategy: strategy,
                 state: (project, newOwnerId),
                 operation: ExecuteTransferAsync,
                 verifySucceeded: VerifyTransferCommittedAsync,
-                beginTransaction: BeginSerializableTransactionAsync,
+                beginTransaction: (context, transactionCt) =>
+                    context.Database.BeginTransactionAsync(IsolationLevel.Serializable, transactionCt),
                 cancellationToken: ct);
         }
 
@@ -541,8 +565,7 @@ namespace KanbanCore.Infrastructure.Repositories
             var strategy = _kanbanDbContext.Database.CreateExecutionStrategy();
             var attempt = 0;
 
-            await strategy.ExecuteAsync(
-                () => EnsureMembershipLimitGuardExistsAsync(userId, ct));
+            await strategy.ExecuteAsync(() => EnsureMembershipLimitGuardExistsAsync(userId, ct));
 
             if (_kanbanDbContext.Database.IsRelational())
             {
@@ -550,6 +573,7 @@ namespace KanbanCore.Infrastructure.Repositories
                     _kanbanDbContext.Database.GetDbConnection());
             }
 
+            // Recheck eligibility under the membership guard before saving the change.
             async Task<bool> ExecuteMembershipChangeAsync(
                 (Project Project, string UserId, int MaxProjects, MembershipChange Change) state,
                 CancellationToken transactionCt)
@@ -602,21 +626,14 @@ namespace KanbanCore.Infrastructure.Repositories
                 return true;
             }
 
-            Task<bool> VerifyMembershipCommittedAsync(
-                (Project Project, string UserId, int MaxProjects, MembershipChange Change) state,
-                CancellationToken verificationCt)
-                => MembershipChangeWasCommittedAsync(state.Project.Id, state.UserId, verificationCt);
-
-            static Task<IDbContextTransaction> BeginSerializableTransactionAsync(DbContext context, CancellationToken transactionCt)
-                => context.Database.BeginTransactionAsync(IsolationLevel.Serializable, transactionCt);
-
-            return await ExecutionStrategyExtensions.ExecuteInTransactionAsync<
-                (Project Project, string UserId, int MaxProjects, MembershipChange Change), bool>(
+            return await ExecutionStrategyExtensions.ExecuteInTransactionAsync(
                 strategy: strategy,
-                state: (project, userId, maxProjects, change),
+                state: (Project: project, UserId: userId, MaxProjects: maxProjects, Change: change),
                 operation: ExecuteMembershipChangeAsync,
-                verifySucceeded: VerifyMembershipCommittedAsync,
-                beginTransaction: BeginSerializableTransactionAsync,
+                verifySucceeded: (state, verificationCt) =>
+                    MembershipChangeWasCommittedAsync(state.Project.Id, state.UserId, verificationCt),
+                beginTransaction: (context, transactionCt) =>
+                    context.Database.BeginTransactionAsync(IsolationLevel.Serializable, transactionCt),
                 cancellationToken: ct);
         }
 

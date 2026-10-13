@@ -2,8 +2,10 @@ using KanbanCore.Infrastructure.Services;
 
 namespace KanbanCore.Api.Auth;
 
-public sealed class PasswordRecoveryHostedService(PasswordRecoveryQueue queue,
-    IServiceScopeFactory scopeFactory, ILogger<PasswordRecoveryHostedService> logger) : BackgroundService
+public sealed class PasswordRecoveryHostedService(
+    PasswordRecoveryQueue queue,
+    IServiceScopeFactory scopeFactory,
+    ILogger<PasswordRecoveryHostedService> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {

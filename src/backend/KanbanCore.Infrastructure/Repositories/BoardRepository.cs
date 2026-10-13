@@ -297,20 +297,15 @@ namespace KanbanCore.Infrastructure.Repositories
 
         public async Task SaveChangesAsync(CancellationToken ct)
         {
-            try
-            {
+            try {
                 await _kanbanDbContext.SaveChangesAsync(ct);
-            }
-            catch (DbUpdateConcurrencyException)
-            {
+            } catch (DbUpdateConcurrencyException) {
                 throw new ConcurrencyException("Board was modified by another user.");
-            }
-            catch (DbUpdateException ex)
+            } catch (DbUpdateException ex)
                 when (ex.InnerException is PostgresException pgEx &&
                     pgEx.SqlState == PostgresErrorCodes.UniqueViolation)
             {
-                var message = pgEx.ConstraintName switch
-                {
+                var message = pgEx.ConstraintName switch {
                     "IX_Boards_ProjectId_NormalizedName" => "Board name already exists.",
                     "IX_Boards_ProjectId_Name_CI" => "Board name already exists.",
                     "IX_Columns_BoardId_NormalizedName" => "Column name already exists.",

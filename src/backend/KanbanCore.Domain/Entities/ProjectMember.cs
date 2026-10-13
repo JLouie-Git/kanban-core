@@ -45,13 +45,6 @@
             SetRole(newRole);
         }
 
-        private void SetRole(string newRole)
-        {
-            DomainGuard.AgainstNullOrWhiteSpace(newRole, nameof(newRole), "Project Role is required.");
-
-            ProjectRole = newRole.Trim();
-        }
-
         public void Leave()
         {
             if (!IsActive)
@@ -67,6 +60,13 @@
 
             IsActive = true;
             LeftAt = null;
+        }
+
+        private void SetRole(string newRole)
+        {
+            DomainGuard.AgainstNullOrWhiteSpace(newRole, nameof(newRole), "Project Role is required.");
+
+            ProjectRole = newRole.Trim();
         }
     }
 }

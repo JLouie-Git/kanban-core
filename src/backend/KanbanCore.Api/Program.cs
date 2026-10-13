@@ -30,8 +30,7 @@ public partial class Program
         var app = builder.Build();
         await app.SeedTestUsersAsync();
 
-        if (app.Environment.IsDevelopment())
-        {
+        if (app.Environment.IsDevelopment()) {
             app.UseSwagger();
             app.UseSwaggerUI();
         }

@@ -28,7 +28,10 @@ namespace KanbanCore.Api.Auth
 
             var credentialVersion = principal.FindFirstValue(AccessTokenCredentialVersion.ClaimType);
             if (string.IsNullOrWhiteSpace(user.SecurityStamp) ||
-                !string.Equals(credentialVersion, AccessTokenCredentialVersion.Create(user.Id, user.SecurityStamp), StringComparison.Ordinal))
+                !string.Equals(
+                    credentialVersion,
+                    AccessTokenCredentialVersion.Create(user.Id, user.SecurityStamp),
+                    StringComparison.Ordinal))
                 throw new UnauthorizedAccessException("Invalid token.");
         }
     }

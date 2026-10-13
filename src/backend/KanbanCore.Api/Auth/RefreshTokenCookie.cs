@@ -7,12 +7,12 @@ namespace KanbanCore.Api.Auth
     {
         public const string Name = "kanban_core_refresh_token";
 
-        private readonly IHttpContextAccessor _http;
+        private readonly IHttpContextAccessor _httpContextAccessor;
         private readonly RefreshTokenOptions _options;
 
         public RefreshTokenCookie(IHttpContextAccessor http, IOptions<RefreshTokenOptions> options)
         {
-            _http = http;
+            _httpContextAccessor = http;
             _options = options.Value;
         }
 
@@ -57,6 +57,6 @@ namespace KanbanCore.Api.Auth
         }
 
         private HttpContext HttpContext =>
-            _http.HttpContext ?? throw new InvalidOperationException("No HttpContext");
+            _httpContextAccessor.HttpContext ?? throw new InvalidOperationException("No HttpContext");
     }
 }

@@ -11,8 +11,10 @@ namespace KanbanCore.Infrastructure;
 
 public static class AuthenticationEmailDependencyInjection
 {
-    public static IServiceCollection AddAuthenticationEmail(this IServiceCollection services,
-        IConfiguration configuration, bool isDevelopment)
+    public static IServiceCollection AddAuthenticationEmail(
+        this IServiceCollection services,
+        IConfiguration configuration,
+        bool isDevelopment)
     {
         var builtInDelivery = ServiceDescriptor.Scoped<IEmailSender>(provider =>
         {
@@ -48,8 +50,11 @@ public static class AuthenticationEmailDependencyInjection
         return delivery == builtInDelivery;
     }
 
-    private static bool HasValidProvider(AuthenticationEmailOptions options,
-        IServiceCollection services, ServiceDescriptor builtInDelivery, bool isDevelopment)
+    private static bool HasValidProvider(
+        AuthenticationEmailOptions options,
+        IServiceCollection services,
+        ServiceDescriptor builtInDelivery,
+        bool isDevelopment)
     {
         if (!UsesBuiltInDelivery(services, builtInDelivery))
             return true;
@@ -58,8 +63,11 @@ public static class AuthenticationEmailDependencyInjection
             (isDevelopment && options.Provider == AuthenticationEmailOptions.DisabledProvider);
     }
 
-    private static bool HasValidSmtpConfiguration(AuthenticationEmailOptions options,
-        IServiceCollection services, ServiceDescriptor builtInDelivery, bool isDevelopment)
+    private static bool HasValidSmtpConfiguration(
+        AuthenticationEmailOptions options,
+        IServiceCollection services,
+        ServiceDescriptor builtInDelivery,
+        bool isDevelopment)
     {
         if (!UsesBuiltInDelivery(services, builtInDelivery) ||
             options.Provider != AuthenticationEmailOptions.SmtpProvider)

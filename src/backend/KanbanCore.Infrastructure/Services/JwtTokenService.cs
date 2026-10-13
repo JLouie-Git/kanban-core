@@ -12,6 +12,8 @@ namespace KanbanCore.Infrastructure.Services
 {
     public class JwtTokenService : IJwtTokenService
     {
+        private const int AccessTokenLifetimeMinutes = 5;
+
         private readonly SigningCredentials _signingCredentials;
         private readonly string _issuer;
         private readonly string _audience;
@@ -29,14 +31,22 @@ namespace KanbanCore.Infrastructure.Services
             _signingCredentials = new SigningCredentials(securityKey, SecurityAlgorithms.HmacSha256);
         }
 
-        public async Task<AuthResponse> CreateTokenAsync(string userId, string email, string userName, IEnumerable<string> roles)
+        public async Task<AuthResponse> CreateTokenAsync(
+            string userId,
+            string email,
+            string userName,
+            IEnumerable<string> roles)
         {
             var user = await _users.FindByIdAsync(userId)
                 ?? throw new UnauthorizedAccessException("Invalid user.");
             return await CreateTokenAsync(userId, email, userName, roles, user.SecurityStamp!);
         }
 
-        public Task<AuthResponse> CreateTokenAsync(string userId, string email, string userName, IEnumerable<string> roles,
+        public Task<AuthResponse> CreateTokenAsync(
+            string userId,
+            string email,
+            string userName,
+            IEnumerable<string> roles,
             string securityStamp)
         {
             var claims = new List<Claim>
@@ -51,15 +61,14 @@ namespace KanbanCore.Infrastructure.Services
 
             claims.AddRange(roles.Select(r => new Claim(ClaimTypes.Role, r)));
 
-            var expires = DateTime.UtcNow.AddMinutes(5);
+            var expires = DateTime.UtcNow.AddMinutes(AccessTokenLifetimeMinutes);
 
             var token = new JwtSecurityToken(
                 issuer: _issuer,
                 audience: _audience,
                 claims: claims,
                 expires: expires,
-                signingCredentials: _signingCredentials
-                );
+                signingCredentials: _signingCredentials);
 
             return Task.FromResult(new AuthResponse(new JwtSecurityTokenHandler().WriteToken(token), expires));
         }

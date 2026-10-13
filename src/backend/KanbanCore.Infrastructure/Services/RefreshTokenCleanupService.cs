@@ -13,7 +13,9 @@ namespace KanbanCore.Infrastructure.Services
         private readonly TimeSpan _refreshTokenLifetime;
 
         public RefreshTokenCleanupService(
-            AppDbContext db, TimeProvider timeProvider, IOptions<RefreshTokenOptions> options)
+            AppDbContext db,
+            TimeProvider timeProvider,
+            IOptions<RefreshTokenOptions> options)
         {
             _db = db;
             _timeProvider = timeProvider;
@@ -51,10 +53,8 @@ namespace KanbanCore.Infrastructure.Services
             var pendingTokens = new Queue<TokenLink>(
                 tokens.Where(token => retainedTokenIds.Contains(token.Id)));
 
-            while (pendingTokens.TryDequeue(out var token))
-            {
-                foreach (var predecessor in predecessorsByReplacement[(token.UserId, token.TokenHash)])
-                {
+            while (pendingTokens.TryDequeue(out var token)) {
+                foreach (var predecessor in predecessorsByReplacement[(token.UserId, token.TokenHash)]) {
                     if (retainedTokenIds.Add(predecessor.Id))
                         pendingTokens.Enqueue(predecessor);
                 }
@@ -78,8 +78,7 @@ namespace KanbanCore.Infrastructure.Services
             IQueryable<RefreshToken> tokenQuery,
             CancellationToken ct)
         {
-            if (_db.Database.IsRelational())
-            {
+            if (_db.Database.IsRelational()) {
                 return await tokenQuery.ExecuteDeleteAsync(ct);
             }
 

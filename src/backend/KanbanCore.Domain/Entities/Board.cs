@@ -132,9 +132,15 @@ namespace KanbanCore.Domain.Entities
         }
 
         public BoardStatus GetStatus()
-            => TaskItems.Any(t => t.IsActive) && TaskItems.Where(t => t.IsActive).All(t => t.Status.IsCompleted)
-                ? BoardStatus.Completed
-                : BoardStatusCalculator.Calculate(StartDate, EndDate);
+        {
+            var isCompleted = TaskItems.Any(task => task.IsActive) &&
+                TaskItems.Where(task => task.IsActive).All(task => task.Status.IsCompleted);
+
+            if (isCompleted)
+                return BoardStatus.Completed;
+
+            return BoardStatusCalculator.Calculate(StartDate, EndDate);
+        }
 
         private void Touch()
         {

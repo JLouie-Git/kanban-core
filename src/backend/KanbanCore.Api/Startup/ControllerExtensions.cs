@@ -28,8 +28,7 @@ public static class ControllerExtensions
         var hasJsonConversionError = context.ModelState.Any(entry =>
             entry.Value?.Errors.Any(IsJsonConversionError) == true);
 
-        foreach (var entry in context.ModelState)
-        {
+        foreach (var entry in context.ModelState) {
             var fieldName = GetResponseFieldName(entry.Key);
             var messages = entry.Value?.Errors
                 .Select(error => GetFriendlyModelStateError(entry.Key, error, hasJsonConversionError))
@@ -47,8 +46,7 @@ public static class ControllerExtensions
                 : messages;
         }
 
-        if (errors.Count == 0)
-        {
+        if (errors.Count == 0) {
             errors["request"] = ["The request body contains invalid data."];
         }
 
@@ -77,8 +75,7 @@ public static class ControllerExtensions
             return null;
         }
 
-        if (IsJsonConversionError(error))
-        {
+        if (IsJsonConversionError(error)) {
             var fieldName = GetResponseFieldName(modelStateKey);
             return fieldName.Equals("request", StringComparison.OrdinalIgnoreCase)
                 ? "The request body contains invalid data."

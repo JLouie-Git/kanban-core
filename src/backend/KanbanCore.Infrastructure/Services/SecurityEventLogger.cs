@@ -13,12 +13,10 @@ public sealed class SecurityEventLogger(ILoggerFactory loggerFactory) : ISecurit
             or SecurityAction.AccountLockedOut or SecurityAction.RefreshTokenReplayDetected
             ? LogLevel.Warning : LogLevel.Information;
 
-        try
-        {
+        try {
             var logger = loggerFactory.CreateLogger(CategoryName);
             var eventId = new EventId((int)securityEvent.Action, securityEvent.Action.ToString());
-            if (securityEvent.Action == SecurityAction.AccountLockedOut)
-            {
+            if (securityEvent.Action == SecurityAction.AccountLockedOut) {
                 logger.Log(level, eventId,
                     "Security event {SecurityAction} {Outcome}: UserId={UserId} ActorUserId={ActorUserId} ResourceId={ResourceId} FailedAttemptCount={FailedAttemptCount} LockoutEnd={LockoutEnd}",
                     securityEvent.Action.ToString(),
@@ -28,9 +26,7 @@ public sealed class SecurityEventLogger(ILoggerFactory loggerFactory) : ISecurit
                     securityEvent.ResourceId,
                     securityEvent.FailedAttemptCount,
                     securityEvent.LockoutEnd);
-            }
-            else
-            {
+            } else {
                 logger.Log(level, eventId,
                     "Security event {SecurityAction} {Outcome}: UserId={UserId} ActorUserId={ActorUserId} ResourceId={ResourceId}",
                     securityEvent.Action.ToString(),
@@ -39,9 +35,7 @@ public sealed class SecurityEventLogger(ILoggerFactory loggerFactory) : ISecurit
                     securityEvent.ActorUserId,
                     securityEvent.ResourceId);
             }
-        }
-        catch (Exception)
-        {
+        } catch (Exception) {
             // Operational logging must not prevent lockout persistence, replay
             // revocation, or completion of an already committed change.
             // Don't log the provider exception: it may contain secrets or recurse.

@@ -10,7 +10,9 @@ namespace KanbanCore.Api.Startup;
 
 public static class AuthRateLimitExtensions
 {
-    public static IServiceCollection AddAuthRateLimiting(this IServiceCollection services, IConfiguration configuration)
+    public static IServiceCollection AddAuthRateLimiting(
+        this IServiceCollection services,
+        IConfiguration configuration)
     {
         services.AddOptions<AuthRateLimitOptions>()
             .Bind(configuration.GetSection(AuthRateLimitOptions.SectionName))
@@ -21,7 +23,9 @@ public static class AuthRateLimitExtensions
         services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-            options.OnRejected = async (context, cancellationToken) =>
+
+            // Return the retry delay and generic response for rejected requests.
+            async ValueTask WriteRateLimitRejectionAsync(OnRejectedContext context, CancellationToken cancellationToken)
             {
                 if (context.Lease.TryGetMetadata(
                     MetadataName.RetryAfter,
@@ -34,7 +38,9 @@ public static class AuthRateLimitExtensions
                 await context.HttpContext.Response.WriteAsJsonAsync(
                     new { error = "Too many requests. Please try again later." },
                     cancellationToken);
-            };
+            }
+
+            options.OnRejected = WriteRateLimitRejectionAsync;
             options.AddPolicy(AuthRateLimitPolicies.PasswordRecovery, context =>
                 CreateAuthRateLimiter(context, GetAuthRateLimitOptions(context).PasswordRecovery));
             options.AddPolicy(AuthRateLimitPolicies.Login, context =>

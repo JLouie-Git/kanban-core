@@ -10,7 +10,9 @@ namespace KanbanCore.Application.Features.Columns.Update
         private readonly ICurrentUser _currentUser;
         private readonly IBoardChangeNotifier _notifier;
 
-        public UpdateColumnHandler(IColumnRepository columnRepository, ICurrentUser currentUser,
+        public UpdateColumnHandler(
+            IColumnRepository columnRepository,
+            ICurrentUser currentUser,
             IBoardChangeNotifier notifier)
         {
             _columnRepository = columnRepository;
@@ -18,7 +20,11 @@ namespace KanbanCore.Application.Features.Columns.Update
             _notifier = notifier;
         }
 
-        public async Task HandleAsync(Guid boardId, Guid columnId, UpdateColumnRequest request, CancellationToken ct)
+        public async Task HandleAsync(
+            Guid boardId,
+            Guid columnId,
+            UpdateColumnRequest request,
+            CancellationToken ct)
         {
             if (boardId == Guid.Empty)
                 throw new ArgumentException("Board ID is required.", nameof(boardId));
@@ -32,10 +38,7 @@ namespace KanbanCore.Application.Features.Columns.Update
 
             var userId = _currentUser.UserId;
             var column = await _columnRepository.GetOwnedColumnWithBoardAsync(columnId, userId, ct);
-            if (column is null)
-                throw new NotFoundException("Column not found.");
-
-            if (column.BoardId != boardId)
+            if (column is null || column.BoardId != boardId)
                 throw new NotFoundException("Column not found.");
 
             if (!column.Board.Project.IsActive)

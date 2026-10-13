@@ -29,14 +29,33 @@ public sealed class KanbanHub(
 
     public async Task JoinBoard(Guid boardId)
     {
-        Task JoinRequestedBoardAsync() {
-            return JoinBoardCoreAsync(boardId);
-        }
-
         await subscriptions.ExecuteAsync(
             connectionId: Context.ConnectionId,
-            operation: JoinRequestedBoardAsync,
+            operation: () => JoinBoardCoreAsync(boardId),
             ct: Context.ConnectionAborted);
+    }
+
+    public async Task LeaveBoard(Guid boardId)
+    {
+        await subscriptions.ExecuteAsync(
+            connectionId: Context.ConnectionId,
+            operation: () => LeaveBoardCoreAsync(boardId),
+            ct: Context.ConnectionAborted);
+    }
+
+    public override async Task OnDisconnectedAsync(Exception? exception)
+    {
+        await subscriptions.ExecuteAsync(
+            connectionId: Context.ConnectionId,
+            operation: () =>
+            {
+                subscriptions.Remove(Context.ConnectionId);
+                return Task.CompletedTask;
+            });
+        // Exception messages may contain transport URLs or credentials; log only the type.
+        logger.LogInformation("Kanban connection closed {ConnectionId} {ErrorType}",
+            Context.ConnectionId, exception?.GetType().Name);
+        await base.OnDisconnectedAsync(exception);
     }
 
     private async Task JoinBoardCoreAsync(Guid boardId)
@@ -69,51 +88,18 @@ public sealed class KanbanHub(
         }
     }
 
-    public async Task LeaveBoard(Guid boardId)
-    {
-        Task LeaveRequestedBoardAsync()
-        {
-            return LeaveBoardCoreAsync(boardId);
-        }
-
-        await subscriptions.ExecuteAsync(
-            connectionId: Context.ConnectionId,
-            operation: LeaveRequestedBoardAsync,
-            ct: Context.ConnectionAborted);
-    }
-
     private async Task LeaveBoardCoreAsync(Guid boardId)
     {
-        try
-        {
+        try {
             await Groups.RemoveFromGroupAsync(Context.ConnectionId, BoardGroup(boardId), Context.ConnectionAborted);
             var subscription = subscriptions.Get(Context.ConnectionId);
             if (subscription?.BoardId == boardId)
                 subscriptions.Remove(subscription);
             logger.LogInformation("Kanban board left {BoardId} {ConnectionId}", boardId, Context.ConnectionId);
-        }
-        catch (Exception exception)
-        {
+        } catch (Exception exception) {
             logger.LogError("Kanban board leave failed {BoardId} {ConnectionId} {ErrorType}",
                 boardId, Context.ConnectionId, exception.GetType().Name);
             throw new HubException("Board subscription unavailable.");
         }
-    }
-
-    public override async Task OnDisconnectedAsync(Exception? exception)
-    {
-        Task RemoveDisconnectedSubscriptionAsync()
-        {
-            subscriptions.Remove(Context.ConnectionId);
-            return Task.CompletedTask;
-        }
-
-        await subscriptions.ExecuteAsync(
-            connectionId: Context.ConnectionId,
-            operation: RemoveDisconnectedSubscriptionAsync);
-        // Exception messages may contain transport URLs or credentials; log only the type.
-        logger.LogInformation("Kanban connection closed {ConnectionId} {ErrorType}",
-            Context.ConnectionId, exception?.GetType().Name);
-        await base.OnDisconnectedAsync(exception);
     }
 }

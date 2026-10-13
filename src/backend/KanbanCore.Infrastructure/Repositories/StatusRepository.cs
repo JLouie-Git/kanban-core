@@ -105,67 +105,32 @@ namespace KanbanCore.Infrastructure.Repositories
         public async Task SaveChangesAsync(CancellationToken ct)
         {
             try {
-                if (!_kanbanDbContext.Database.IsRelational() || _kanbanDbContext.Database.CurrentTransaction is not null) {
+                if (!_kanbanDbContext.Database.IsRelational() ||
+                    _kanbanDbContext.Database.CurrentTransaction is not null)
+                {
                     await ApplyCompletionChangesAsync(ct);
                     await _kanbanDbContext.SaveChangesAsync(ct);
                 } else {
-                    var strategy = _kanbanDbContext.Database.CreateExecutionStrategy();
-                    (Guid Id, uint Version, bool IsDeleted)? writtenStatus = null;
-
-                    async Task<int> SaveStatusChangesAsync(CancellationToken transactionCt)
-                    {
-                        writtenStatus = null;
-                        await ApplyCompletionChangesAsync(transactionCt);
-                        var changes = await _kanbanDbContext.SaveChangesAsync(acceptAllChangesOnSuccess: false, transactionCt);
-
-                        var changedStatusEntry = _kanbanDbContext.ChangeTracker.Entries<Status>()
-                            .FirstOrDefault(entry => entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted);
-                        if (changedStatusEntry is not null)
-                            writtenStatus = (
-                                changedStatusEntry.Entity.Id,
-                                changedStatusEntry.Property(status => status.Version).CurrentValue,
-                                changedStatusEntry.State == EntityState.Deleted);
-
-                        return changes;
-                    }
-
-                    async Task<bool> VerifyStatusCommitAsync(CancellationToken verificationCt)
-                    {
-                        if (writtenStatus is null)
-                            return false;
-
-                        var savedStatus = writtenStatus.Value;
-                        if (savedStatus.IsDeleted)
-                        {
-                            return !await _kanbanDbContext.Statuses
-                                .AsNoTracking()
-                                .AnyAsync(status => status.Id == savedStatus.Id, verificationCt);
-                        }
-
-                        return await _kanbanDbContext.Statuses
-                            .AsNoTracking()
-                            .AnyAsync(status => status.Id == savedStatus.Id && status.Version == savedStatus.Version, verificationCt);
-                    }
-
-                    await strategy.ExecuteInTransactionAsync(
-                        operation: SaveStatusChangesAsync,
-                        verifySucceeded: VerifyStatusCommitAsync,
-                        cancellationToken: ct);
-                    _kanbanDbContext.ChangeTracker.AcceptAllChanges();
+                    await SaveChangesInTransactionAsync(ct);
                 }
             } catch (DbUpdateConcurrencyException) {
                 DetachChangedStatuses();
                 throw new ConcurrencyException("Status was modified by another user.");
-            } catch (PostgresException ex) when (ex.SqlState is PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected) {
+            } catch (PostgresException ex)
+                when (ex.SqlState is PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected)
+            {
                 DetachChangedStatuses();
                 throw new ConcurrencyException("Status was modified by another user.");
-            } catch (DbUpdateException ex) when (ex.InnerException is PostgresException pgException &&
-                pgException.SqlState is PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected) {
+            } catch (DbUpdateException ex)
+                when (ex.InnerException is PostgresException pgException &&
+                    pgException.SqlState is PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected)
+            {
                 DetachChangedStatuses();
                 throw new ConcurrencyException("Status was modified by another user.");
             } catch (DbUpdateException ex)
                 when (ex.InnerException is PostgresException pgEx &&
-                    pgEx.SqlState is PostgresErrorCodes.UniqueViolation or PostgresErrorCodes.ForeignKeyViolation) {
+                    pgEx.SqlState is PostgresErrorCodes.UniqueViolation or PostgresErrorCodes.ForeignKeyViolation)
+            {
                 DetachChangedStatuses();
 
                 if (pgEx.SqlState == PostgresErrorCodes.ForeignKeyViolation) {
@@ -184,6 +149,55 @@ namespace KanbanCore.Infrastructure.Repositories
 
                 throw new ConflictException(message);
             }
+        }
+
+        private async Task SaveChangesInTransactionAsync(CancellationToken ct)
+        {
+            var strategy = _kanbanDbContext.Database.CreateExecutionStrategy();
+            (Guid Id, uint Version, bool IsDeleted)? writtenStatus = null;
+
+            // Save status and task completion changes together, retaining state until commit is confirmed.
+            async Task<int> SaveStatusChangesAsync(CancellationToken transactionCt)
+            {
+                writtenStatus = null;
+                await ApplyCompletionChangesAsync(transactionCt);
+                var changes = await _kanbanDbContext.SaveChangesAsync(acceptAllChangesOnSuccess: false, transactionCt);
+
+                var changedStatusEntry = _kanbanDbContext.ChangeTracker
+                    .Entries<Status>()
+                    .FirstOrDefault(entry => entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted);
+                if (changedStatusEntry is not null)
+                    writtenStatus = (
+                        changedStatusEntry.Entity.Id,
+                        changedStatusEntry.Property(status => status.Version).CurrentValue,
+                        changedStatusEntry.State == EntityState.Deleted);
+
+                return changes;
+            }
+
+            // Recover an uncertain commit using the saved version, or row absence for a deletion.
+            async Task<bool> VerifyStatusCommitAsync(CancellationToken verificationCt)
+            {
+                if (writtenStatus is null)
+                    return false;
+
+                var savedStatus = writtenStatus.Value;
+                if (savedStatus.IsDeleted) {
+                    return !await _kanbanDbContext.Statuses
+                        .AsNoTracking()
+                        .AnyAsync(status => status.Id == savedStatus.Id, verificationCt);
+                }
+
+                return await _kanbanDbContext.Statuses
+                    .AsNoTracking()
+                    .AnyAsync(status => status.Id == savedStatus.Id && status.Version == savedStatus.Version, verificationCt);
+            }
+
+            await strategy.ExecuteInTransactionAsync(
+                operation: SaveStatusChangesAsync,
+                verifySucceeded: VerifyStatusCommitAsync,
+                cancellationToken: ct);
+            _kanbanDbContext.ChangeTracker.AcceptAllChanges();
         }
 
         private void DetachChangedStatuses()
@@ -207,8 +221,11 @@ namespace KanbanCore.Infrastructure.Repositories
 
         private async Task ApplyCompletionChangesAsync(CancellationToken ct)
         {
-            var statuses = _kanbanDbContext.ChangeTracker.Entries<Status>()
-                .Where(entry => entry.State == EntityState.Modified && entry.Property(status => status.IsCompleted).IsModified)
+            var statuses = _kanbanDbContext.ChangeTracker
+                .Entries<Status>()
+                .Where(entry =>
+                    entry.State == EntityState.Modified &&
+                    entry.Property(status => status.IsCompleted).IsModified)
                 .Select(entry => entry.Entity)
                 .OrderBy(status => status.Id)
                 .ToList();
@@ -217,7 +234,8 @@ namespace KanbanCore.Infrastructure.Repositories
                 if (_kanbanDbContext.Database.IsRelational()) {
                     await _kanbanDbContext.Statuses
                         .FromSqlInterpolated($"SELECT *, xmin FROM \"Statuses\" WHERE \"Id\" = {status.Id} FOR UPDATE")
-                        .AsNoTracking().ToListAsync(ct);
+                        .AsNoTracking()
+                        .ToListAsync(ct);
                 }
 
                 var tasks = await _kanbanDbContext.TaskItems

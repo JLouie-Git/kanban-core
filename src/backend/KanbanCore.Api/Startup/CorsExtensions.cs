@@ -4,7 +4,9 @@ public static class CorsExtensions
 {
     public const string PolicyName = "KanbanCoreCors";
 
-    public static IServiceCollection AddApiCors(this IServiceCollection services, IConfiguration configuration)
+    public static IServiceCollection AddApiCors(
+        this IServiceCollection services,
+        IConfiguration configuration)
     {
         services.AddCors(options =>
         {
@@ -14,8 +16,7 @@ public static class CorsExtensions
 
             options.AddPolicy(PolicyName, policy =>
             {
-                if (allowedOrigins.Length > 0)
-                {
+                if (allowedOrigins.Length > 0) {
                     policy.WithOrigins(allowedOrigins)
                         .AllowAnyHeader()
                         .AllowAnyMethod()

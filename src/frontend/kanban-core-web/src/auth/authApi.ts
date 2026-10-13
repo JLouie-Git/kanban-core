@@ -91,16 +91,20 @@ async function acceptAuthenticationResponse(
   throw new SupersededAuthenticationError(canceledMessage)
 }
 
+async function waitForRefreshBeforeAuthentication(pendingRefresh: Promise<AuthResponse>) {
+  await pendingRefresh.catch(() => undefined)
+  if (refreshBeforeNextAuthentication === pendingRefresh) {
+    refreshBeforeNextAuthentication = null
+  }
+}
+
 export async function login(
   credentials: LoginCredentials,
   isAuthenticationCurrent: () => boolean = () => true,
 ) {
   const pendingRefresh = refreshBeforeNextAuthentication
   if (pendingRefresh) {
-    await pendingRefresh.catch(() => undefined)
-    if (refreshBeforeNextAuthentication === pendingRefresh) {
-      refreshBeforeNextAuthentication = null
-    }
+    await waitForRefreshBeforeAuthentication(pendingRefresh)
   }
 
   return coordinateRefreshCookieMutation(async () => {
@@ -123,10 +127,7 @@ export async function register(
 ) {
   const pendingRefresh = refreshBeforeNextAuthentication
   if (pendingRefresh) {
-    await pendingRefresh.catch(() => undefined)
-    if (refreshBeforeNextAuthentication === pendingRefresh) {
-      refreshBeforeNextAuthentication = null
-    }
+    await waitForRefreshBeforeAuthentication(pendingRefresh)
   }
 
   return coordinateRefreshCookieMutation(async () => {

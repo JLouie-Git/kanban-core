@@ -27,7 +27,8 @@ namespace KanbanCore.Api.Auth
             // Restrict query tokens to this endpoint, leaving every REST authentication path unchanged.
             if (context.Request.Path == KanbanHub.Endpoint &&
                 (context.HttpContext.WebSockets.IsWebSocketRequest ||
-                 context.Request.Headers.Accept.Any(value => value?.Contains("text/event-stream", StringComparison.OrdinalIgnoreCase) == true)))
+                 context.Request.Headers.Accept.Any(value =>
+                     value?.Contains("text/event-stream", StringComparison.OrdinalIgnoreCase) == true)))
             {
                 var token = context.Request.Query["access_token"].ToString();
                 if (!string.IsNullOrWhiteSpace(token))

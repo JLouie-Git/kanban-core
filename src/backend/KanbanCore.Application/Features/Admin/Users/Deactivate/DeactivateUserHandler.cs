@@ -47,16 +47,23 @@ namespace KanbanCore.Application.Features.Admin.Users.Deactivate
                 var activeOwnedProjects = await _projectRepository.GetActiveProjectsOwnedByUserAsync(trimmedUserId, ct);
                 if (activeOwnedProjects.Count > 0)
                 {
-                    var projectNames = string.Join(Environment.NewLine, activeOwnedProjects.Select(p => FormatProjectNameForConflictMessage(p.ProjectName)));
+                    var projectNames = string.Join(
+                        Environment.NewLine,
+                        activeOwnedProjects.Select(project => FormatProjectNameForConflictMessage(project.ProjectName)));
                     throw new ConflictException(
                         $"Cannot deactivate user because they own active projects. Transfer ownership first for:{Environment.NewLine}{projectNames}");
                 }
             }
 
             var accountDeactivated = await _userService.DeactivateUserAsync(trimmedUserId, ct);
-            _securityEvents.Write(new(SecurityAction.AccountDeactivated,
-                accountDeactivated ? SecurityOutcome.Succeeded : SecurityOutcome.NoChange,
-                trimmedUserId, ActorUserId: requestor));
+            var outcome = accountDeactivated
+                ? SecurityOutcome.Succeeded
+                : SecurityOutcome.NoChange;
+            _securityEvents.Write(new SecurityEvent(
+                Action: SecurityAction.AccountDeactivated,
+                Outcome: outcome,
+                UserId: trimmedUserId,
+                ActorUserId: requestor));
         }
 
         private static string FormatProjectNameForConflictMessage(string projectName)

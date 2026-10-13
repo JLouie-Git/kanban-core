@@ -1,5 +1,4 @@
 ﻿using KanbanCore.Application.Common.Abstractions;
-using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Common.Validations;
 
 namespace KanbanCore.Application.Features.Me.Update
@@ -25,22 +24,27 @@ namespace KanbanCore.Application.Features.Me.Update
                 ConcurrencyStamp: request.ConcurrencyStamp
             );
 
-            if (string.IsNullOrWhiteSpace(cleanedRequest.UserName))
-                throw new ArgumentException("Username is required.", nameof(cleanedRequest.UserName));
-
-            if (!ValidationHelper.IsValidUsername(cleanedRequest.UserName))
-                throw new ArgumentException("Invalid username.");
-
-            if (string.IsNullOrWhiteSpace(cleanedRequest.DisplayName))
-                throw new ArgumentException("Display name is required.", nameof(cleanedRequest.DisplayName));
-
-            if (string.IsNullOrWhiteSpace(cleanedRequest.PhoneNumber))
-                throw new ArgumentException("Phone number is required.", nameof(cleanedRequest.PhoneNumber));
-
-            if (!ValidationHelper.IsValidPhoneNumber(cleanedRequest.PhoneNumber))
-                throw new ArgumentException("Invalid phone number.");
+            ValidateProfileUpdate(cleanedRequest);
 
             await _userProfileService.UpdateProfileByIdAsync(cleanedRequest, userId, ct);
+        }
+
+        private static void ValidateProfileUpdate(UpdateMyProfileRequest request)
+        {
+            if (string.IsNullOrWhiteSpace(request.UserName))
+                throw new ArgumentException("Username is required.", nameof(request.UserName));
+
+            if (!ValidationHelper.IsValidUsername(request.UserName))
+                throw new ArgumentException("Invalid username.");
+
+            if (string.IsNullOrWhiteSpace(request.DisplayName))
+                throw new ArgumentException("Display name is required.", nameof(request.DisplayName));
+
+            if (string.IsNullOrWhiteSpace(request.PhoneNumber))
+                throw new ArgumentException("Phone number is required.", nameof(request.PhoneNumber));
+
+            if (!ValidationHelper.IsValidPhoneNumber(request.PhoneNumber))
+                throw new ArgumentException("Invalid phone number.");
         }
     }
 }

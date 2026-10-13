@@ -17,43 +17,44 @@ namespace KanbanCore.Infrastructure
     {
         public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration config)
         {
-            var conn = config.GetConnectionString("DefaultConnection")
+            var connectionString = config.GetConnectionString("DefaultConnection")
                 ?? throw new InvalidOperationException("Missing connection string: DefaultConnection");
 
             // Identity DbContext
-            services.AddDbContext<AppDbContext>(opt => opt.UseNpgsql(conn, x =>
+            services.AddDbContext<AppDbContext>(options => options.UseNpgsql(connectionString, postgresOptions =>
             {
-                x.MigrationsHistoryTable("__EFMigrationHistory_Identity");
-                x.EnableRetryOnFailure();
+                postgresOptions.MigrationsHistoryTable("__EFMigrationHistory_Identity");
+                postgresOptions.EnableRetryOnFailure();
             }));
 
             // Kanban DbContext
-            services.AddDbContext<KanbanDbContext>(opt => opt.UseNpgsql(conn, x => 
+            services.AddDbContext<KanbanDbContext>(options => options.UseNpgsql(connectionString, postgresOptions =>
             {
-                x.MigrationsHistoryTable("__EFMigrationHistory_Kanban");
-                x.EnableRetryOnFailure();
+                postgresOptions.MigrationsHistoryTable("__EFMigrationHistory_Kanban");
+                postgresOptions.EnableRetryOnFailure();
             }));
 
             services.AddOptions<RefreshTokenOptions>()
                 .Bind(config.GetSection(RefreshTokenOptions.SectionName))
-                .Validate(o => o.LifetimeDays > 0 && o.LifetimeDays <= 365,
+                .Validate(options => options.LifetimeDays > 0 && options.LifetimeDays <= 365,
                     "Refresh token lifetime must be between 1 and 365 days.")
                 .ValidateOnStart();
 
             services.AddOptions<AccountLockoutOptions>()
                 .Bind(config.GetSection(AccountLockoutOptions.SectionName))
-                .Validate(o => o.MaxFailedAccessAttempts > 0, "Lockout failure threshold must be positive.")
-                .Validate(o => o.InitialDuration > TimeSpan.Zero &&
-                    o.MaximumDuration >= o.InitialDuration && o.MaximumDuration <= TimeSpan.FromDays(365),
+                .Validate(options => options.MaxFailedAccessAttempts > 0, "Lockout failure threshold must be positive.")
+                .Validate(options => options.InitialDuration > TimeSpan.Zero &&
+                    options.MaximumDuration >= options.InitialDuration &&
+                    options.MaximumDuration <= TimeSpan.FromDays(365),
                     "Lockout durations must be positive, maximum >= initial, and maximum <= 365 days.")
                 .ValidateOnStart();
 
             services.AddOptions<IdentityOptions>()
-                .Configure<IOptions<AccountLockoutOptions>>((identity, configured) =>
+                .Configure<IOptions<AccountLockoutOptions>>((identityOptions, lockoutOptions) =>
                 {
-                    identity.Lockout.AllowedForNewUsers = true;
-                    identity.Lockout.MaxFailedAccessAttempts = configured.Value.MaxFailedAccessAttempts;
-                    identity.Lockout.DefaultLockoutTimeSpan = configured.Value.InitialDuration;
+                    identityOptions.Lockout.AllowedForNewUsers = true;
+                    identityOptions.Lockout.MaxFailedAccessAttempts = lockoutOptions.Value.MaxFailedAccessAttempts;
+                    identityOptions.Lockout.DefaultLockoutTimeSpan = lockoutOptions.Value.InitialDuration;
                 });
 
             services.AddHttpContextAccessor();

@@ -7,24 +7,23 @@ namespace KanbanCore.Api.Startup;
 
 public static class AuthenticationExtensions
 {
-    public static IServiceCollection AddApiAuthentication(this IServiceCollection services, IConfiguration configuration)
+    public static IServiceCollection AddApiAuthentication(
+        this IServiceCollection services,
+        IConfiguration configuration)
     {
         var jwtSection = configuration.GetSection("Jwt");
         var jwtKey = jwtSection["Key"];
-        if (string.IsNullOrWhiteSpace(jwtKey))
-        {
+        if (string.IsNullOrWhiteSpace(jwtKey)) {
             throw new Exception("JWT Key is not configured.");
         }
 
         var jwtIssuer = jwtSection["Issuer"];
-        if (string.IsNullOrWhiteSpace(jwtIssuer))
-        {
+        if (string.IsNullOrWhiteSpace(jwtIssuer)) {
             throw new Exception("JWT Issuer is not configured.");
         }
 
         var jwtAudience = jwtSection["Audience"];
-        if (string.IsNullOrWhiteSpace(jwtAudience))
-        {
+        if (string.IsNullOrWhiteSpace(jwtAudience)) {
             throw new Exception("JWT Audience is not configured.");
         }
 

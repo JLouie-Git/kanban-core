@@ -24,8 +24,7 @@ public sealed class SmtpEmailSender(IOptions<AuthenticationEmailOptions> options
 
         using var mail = new MailMessage(smtp.FromAddress, message.Recipient, message.Subject, message.Body);
         mail.BodyEncoding = Encoding.UTF8;
-        if (!string.IsNullOrWhiteSpace(message.HtmlBody))
-        {
+        if (!string.IsNullOrWhiteSpace(message.HtmlBody)) {
             mail.AlternateViews.Add(AlternateView.CreateAlternateViewFromString(
                 message.Body, Encoding.UTF8, MediaTypeNames.Text.Plain));
             mail.AlternateViews.Add(AlternateView.CreateAlternateViewFromString(
