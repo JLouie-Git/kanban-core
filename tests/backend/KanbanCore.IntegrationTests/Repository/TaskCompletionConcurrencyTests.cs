@@ -138,11 +138,14 @@ public sealed class TaskCompletionConcurrencyTests(PostgresContainerFixture post
             persisted.CompletedAt.Value.Kind.Should().Be(DateTimeKind.Utc);
     }
 
-    [Fact]
-    public async Task ConcurrentTaskCompletion_ShouldUseBothCommittedTaskStates()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ConcurrentTaskCompletion_ShouldUseBothCommittedTaskStates(bool reopenSecondTask)
     {
         Guid boardId;
         Guid doneId;
+        Guid openId;
         Guid firstId;
         Guid secondId;
         await using (var seed = CreateKanbanDbContext())
@@ -153,11 +156,13 @@ public sealed class TaskCompletionConcurrencyTests(PostgresContainerFixture post
             var open = board.AddStatus("Open");
             var done = board.AddStatus("Done", true);
             var first = new TaskItem(board.Id, column.Id, open.Id, "First", 1, DateTime.UtcNow);
-            var second = new TaskItem(board.Id, column.Id, open.Id, "Second", 2, DateTime.UtcNow);
+            var second = new TaskItem(board.Id, column.Id, reopenSecondTask ? done.Id : open.Id, "Second", 2, DateTime.UtcNow);
+            second.ApplyStatusCompletion(reopenSecondTask ? done : open);
             seed.AddRange(project, board, first, second);
             await seed.SaveChangesAsync();
             boardId = board.Id;
             doneId = done.Id;
+            openId = open.Id;
             firstId = first.Id;
             secondId = second.Id;
         }
@@ -169,11 +174,11 @@ public sealed class TaskCompletionConcurrencyTests(PostgresContainerFixture post
         var firstTask = await firstDb.TaskItems.SingleAsync(task => task.Id == firstId);
         var secondTask = await secondDb.TaskItems.SingleAsync(task => task.Id == secondId);
         firstTask.UpdateDetails(firstTask.Title, null, null, doneId, firstTask.DueDate);
-        secondTask.UpdateDetails(secondTask.Title, null, null, doneId, secondTask.DueDate);
+        secondTask.UpdateDetails(secondTask.Title, null, null, reopenSecondTask ? openId : doneId, secondTask.DueDate);
 
         await using var transaction = await firstDb.Database.BeginTransactionAsync();
         await new TaskRepository(firstDb, identityDb).SaveChangesAsync(CancellationToken.None);
-        (await firstDb.Boards.SingleAsync()).CompletedAt.Should().BeNull();
+        (await firstDb.Boards.SingleAsync()).CompletedAt.HasValue.Should().Be(reopenSecondTask);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var secondSave = new TaskRepository(secondDb, identityDb).SaveChangesAsync(timeout.Token);
         await WaitForStatusLockAsync("Boards");
@@ -183,9 +188,10 @@ public sealed class TaskCompletionConcurrencyTests(PostgresContainerFixture post
 
         await using var verify = CreateKanbanDbContext();
         var completedBoard = await verify.Boards.SingleAsync(board => board.Id == boardId);
-        completedBoard.CompletedAt.Should().NotBeNull();
-        completedBoard.CompletedAt!.Value.Kind.Should().Be(DateTimeKind.Utc);
-        (await verify.TaskItems.CountAsync(task => task.CompletedAt != null)).Should().Be(2);
+        completedBoard.CompletedAt.HasValue.Should().Be(!reopenSecondTask);
+        if (completedBoard.CompletedAt.HasValue)
+            completedBoard.CompletedAt.Value.Kind.Should().Be(DateTimeKind.Utc);
+        (await verify.TaskItems.CountAsync(task => task.CompletedAt != null)).Should().Be(reopenSecondTask ? 1 : 2);
     }
 
     private async Task WaitForStatusLockAsync(string lockClause = "FOR SHARE")

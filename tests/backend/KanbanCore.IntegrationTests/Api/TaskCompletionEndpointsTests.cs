@@ -111,13 +111,16 @@ public sealed class TaskCompletionEndpointsTests(PostgresContainerFixture postgr
         (await Summary()).Status.Should().Be(BoardStatus.Completed);
 
         var completedTask = await Details(createdDone.Id);
+        var taskCompletionBeforeDeactivation = completedTask.CompletedAt;
         (await ownerClient.PatchAsJsonAsync($"{tasksUrl}/{completedTask.Id}/active-state", new UpdateTaskActiveStateRequest(false, completedTask.Version)))
             .StatusCode.Should().Be(HttpStatusCode.NoContent);
         (await Summary()).Status.Should().Be(BoardStatus.Overdue);
         completedTask = await Details(completedTask.Id);
+        completedTask.CompletedAt.Should().Be(taskCompletionBeforeDeactivation);
         (await ownerClient.PatchAsJsonAsync($"{tasksUrl}/{completedTask.Id}/active-state", new UpdateTaskActiveStateRequest(true, completedTask.Version)))
             .StatusCode.Should().Be(HttpStatusCode.NoContent);
         var reactivatedCompletion = (await Summary()).CompletedAt;
+        (await Details(completedTask.Id)).CompletedAt.Should().Be(taskCompletionBeforeDeactivation);
         reactivatedCompletion.Should().NotBeNull();
         task = await Details(task.Id);
         (await ownerClient.PatchAsJsonAsync($"{tasksUrl}/{task.Id}/active-state", new UpdateTaskActiveStateRequest(true, task.Version)))

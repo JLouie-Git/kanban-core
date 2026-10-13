@@ -600,7 +600,7 @@ These checks prevent project-limit races, membership restoration after account d
 - Deleting a status is a hard delete.
 - Owners configure `IsCompleted` when creating or editing a status; multiple statuses can represent completion.
 - Status updates that omit `IsCompleted` or send `null` preserve the current completion setting; explicitly sending `false` reopens the status's active tasks.
-- Changing this setting reevaluates all active tasks assigned to the status atomically and updates their concurrency versions. Inactive tasks are reconciled when next saved or reactivated.
+- Changing this setting reevaluates all active tasks assigned to the status atomically and updates their concurrency versions. Inactive tasks retain their timestamps until reactivation.
 
 ### Tasks
 
@@ -624,8 +624,11 @@ These checks prevent project-limit races, membership restoration after account d
 - Boards persist nullable UTC `CompletedAt`: entering completion sets it, continuous completion preserves it, and reopening clears it. Completing again records a new time.
 - Task and status writes reevaluate board completion atomically. Board list, details, drawer, and workspace summary responses include `CompletedAt`.
 - Completed boards take precedence over date-based states, including overdue. Their original schedule remains unchanged; reopened boards resume normal date-based evaluation.
-- The board completion migration initializes already-completed boards with the migration time because their original completion time is unavailable.
-- The completion migration defaults existing statuses to `IsCompleted = false` and existing task timestamps to `null`; existing status names do not imply completion.
+- The task completion migration defaults existing statuses to `IsCompleted = false` and existing task timestamps to `null`; existing status names do not imply completion.
+- The board completion migration records the migration time for boards whose active tasks already all use explicitly configured completed statuses. Other boards retain `CompletedAt = null`; historical board completion times are unavailable.
+- Databases that already applied the board completion migration retain their existing timestamps. Updating the application does not rerun that migration or clear completion history.
+- Deactivation preserves task completion timestamps. Reactivation reconciles the timestamp with the current assigned status and reevaluates board completion.
+- Board activation changes preserve `CompletedAt`; task and status changes can still change the derived completion state of an inactive board.
 
 ### Database Enforcement
 
