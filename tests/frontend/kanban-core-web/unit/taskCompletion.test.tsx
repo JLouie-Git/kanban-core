@@ -6,8 +6,8 @@ import { BoardPage } from '@app/routes/pages/BoardPage'
 vi.mock('@app/realtime/useBoardRealtime', () => ({ useBoardRealtime: () => {} }))
 afterEach(() => vi.unstubAllGlobals())
 
-function setup(options: { rejectStatusUpdate?: boolean; rejectTaskUpdate?: boolean; rejectTaskMove?: boolean; failCompletionRefresh?: boolean } = {}) {
-  let completed = true
+function setup(options: { rejectStatusUpdate?: boolean; rejectTaskUpdate?: boolean; rejectTaskMove?: boolean; failCompletionRefresh?: boolean; inactiveBoard?: boolean; initiallyCompleted?: boolean } = {}) {
+  let completed = options.initiallyCompleted ?? true
   let taskRefreshFailed = false
   const task = () => ({
     id: 'task-a', boardId: 'board-a', columnId: 'column-a', statusId: 'status-a', title: 'Review release',
@@ -46,7 +46,7 @@ function setup(options: { rejectStatusUpdate?: boolean; rejectTaskUpdate?: boole
     }
     if (init?.method === 'POST') return json({ id: 'new-status', boardId: 'board-a', name: 'Accepted', version: 1, isActive: true, isCompleted: true })
     if (url.endsWith('/workspace-summary')) return json({
-      id: 'board-a', projectId: 'project-a', name: 'Release', isActive: true, isOwner: true,
+      id: 'board-a', projectId: 'project-a', name: 'Release', isActive: !options.inactiveBoard, isOwner: true,
       isActiveMember: true, isProjectActive: true, status: completed ? 'Completed' : 'Overdue',
     })
     if (url.endsWith('/columns')) return json([
@@ -74,6 +74,14 @@ function setup(options: { rejectStatusUpdate?: boolean; rejectTaskUpdate?: boole
   </MemoryRouter>)
   return fetcher
 }
+
+it.each([false, true])('presents an inactive board before its derived completion/date state (completed: %s)', async initiallyCompleted => {
+  setup({ inactiveBoard: true, initiallyCompleted })
+  const state = await screen.findByLabelText('Board state')
+  expect(within(state).getByText('Inactive')).toBeInTheDocument()
+  expect(within(state).queryByText('Completed')).not.toBeInTheDocument()
+  expect(within(state).queryByText('Overdue')).not.toBeInTheDocument()
+})
 
 it('shows completion before overdue styling and retains due date and completion time in the drawer', async () => {
   setup()

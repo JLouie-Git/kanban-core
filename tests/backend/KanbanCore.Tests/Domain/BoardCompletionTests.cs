@@ -6,6 +6,21 @@ namespace KanbanCore.Tests.Domain;
 public sealed class BoardCompletionTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ActivationChanges_ShouldPreserveCompletionTimestamp(bool isCompleted)
+    {
+        var board = new Board(Guid.NewGuid(), "Board");
+        board.ReevaluateCompletion([isCompleted]);
+        var completedAt = board.CompletedAt;
+
+        board.Deactivate();
+        board.CompletedAt.Should().Be(completedAt);
+        board.Activate();
+        board.CompletedAt.Should().Be(completedAt);
+    }
+
+    [Theory]
     [InlineData(new bool[0], false)]
     [InlineData(new[] { true }, true)]
     [InlineData(new[] { true, true }, true)]

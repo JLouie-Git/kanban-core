@@ -17,19 +17,6 @@ namespace KanbanCore.Infrastructure.Persistence.Migrations.KanbanDb
                 type: "timestamp with time zone",
                 nullable: true);
 
-            // Historical completion times are unavailable; record the migration time
-            // for boards whose current active tasks are already all completed.
-            migrationBuilder.Sql("""
-                UPDATE "Boards" AS board
-                SET "CompletedAt" = CURRENT_TIMESTAMP
-                WHERE EXISTS (
-                    SELECT 1 FROM "Tasks" AS task
-                    WHERE task."BoardId" = board."Id" AND task."IsActive")
-                  AND NOT EXISTS (
-                    SELECT 1 FROM "Tasks" AS task
-                    JOIN "Statuses" AS status ON status."Id" = task."StatusId"
-                    WHERE task."BoardId" = board."Id" AND task."IsActive" AND NOT status."IsCompleted");
-                """);
         }
 
         /// <inheritdoc />

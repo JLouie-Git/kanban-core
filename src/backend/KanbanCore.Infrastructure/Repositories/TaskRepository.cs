@@ -563,8 +563,11 @@ namespace KanbanCore.Infrastructure.Repositories
                 if (status.Id == completionStatusId)
                     assignedStatus = status;
 
-                foreach (var task in tasks.Where(task => task.StatusId == statusId))
-                    task.ApplyStatusCompletion(status);
+                // Activity changes must preserve inactive task history until reactivation.
+                foreach (var task in tasks.Where(task => task.StatusId == statusId)) {
+                    if (task.IsActive)
+                        task.ApplyStatusCompletion(status);
+                }
             }
 
             var boardId = tasks.FirstOrDefault()?.BoardId ?? _kanbanDbContext.ChangeTracker.Entries<TaskItem>()

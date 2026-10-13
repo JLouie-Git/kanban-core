@@ -9,10 +9,11 @@ namespace KanbanCore.IntegrationTests.Repository;
 
 public sealed class BoardCompletionMigrationTests(PostgresContainerFixture postgres) : IntegrationTestBase(postgres)
 {
-    [Fact]
-    public async Task Migration_ShouldInitializeOnlyBoardsWithCompletedActiveTasks()
+    [Theory]
+    [InlineData("20260727000000_AddWorkItemActiveState", false)]
+    [InlineData("20261010090313_SupportTaskCompletion", true)]
+    public async Task Migration_ShouldPreserveCompletionDefaultsWithoutBackfilling(string previousMigration, bool explicitlyCompleted)
     {
-        Guid completedBoardId;
         await using (var seed = CreateKanbanDbContext())
         {
             var project = new Project("Project", "Migration completion", "owner");
@@ -34,21 +35,20 @@ public sealed class BoardCompletionMigrationTests(PostgresContainerFixture postg
                 seed.AddRange(task, otherTask);
             }
             await seed.SaveChangesAsync();
-            completedBoardId = completed.Id;
         }
 
         await using var db = CreateKanbanDbContext();
         var migrator = db.GetService<IMigrator>();
-        var beforeMigration = DateTime.UtcNow;
         try
         {
-            await migrator.MigrateAsync("20261010090313_SupportTaskCompletion");
+            await migrator.MigrateAsync(previousMigration);
             await migrator.MigrateAsync();
             var boards = await db.Boards.AsNoTracking().ToListAsync();
-            var completedBoard = boards.Single(board => board.Id == completedBoardId);
-            completedBoard.CompletedAt.Should().BeOnOrAfter(beforeMigration);
-            completedBoard.CompletedAt!.Value.Kind.Should().Be(DateTimeKind.Utc);
-            boards.Where(board => board.Id != completedBoardId).Should().OnlyContain(board => board.CompletedAt == null);
+            boards.Should().OnlyContain(board => board.CompletedAt == null);
+            (await db.TaskItems.AsNoTracking().ToListAsync()).Should().OnlyContain(task => task.CompletedAt == null);
+            var statuses = await db.Statuses.AsNoTracking().ToListAsync();
+            statuses.Where(status => status.Name == "Done").Should().OnlyContain(status => status.IsCompleted == explicitlyCompleted);
+            statuses.Where(status => status.Name == "Open").Should().OnlyContain(status => !status.IsCompleted);
         }
         finally
         {
