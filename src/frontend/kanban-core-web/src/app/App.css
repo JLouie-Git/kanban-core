@@ -2655,13 +2655,17 @@ h1 {
   border-bottom: 0;
 }
 
-.board-drawer-facts-inactive div:nth-last-child(2) {
+.board-drawer-facts:has(> div:last-child:nth-child(odd)) > div:nth-last-child(2) {
   border-bottom: 1px solid var(--border);
 }
 
-.board-drawer-facts-inactive div:last-child {
-  grid-column: 1 / -1;
+.board-drawer-facts > div:last-child:nth-child(odd) {
   border-right: 0;
+}
+
+.board-drawer-facts:has(> div:last-child:nth-child(odd))::after {
+  content: '';
+  border-left: 1px solid var(--border);
 }
 
 .admin-user-drawer-facts-active div:nth-last-child(2) {
@@ -4120,6 +4124,11 @@ h1 {
   background: var(--success-soft);
 }
 
+.board-status-completed {
+  color: var(--text);
+  background: var(--success-soft);
+}
+
 .board-task-card-open.is-completed h3 {
   text-decoration: line-through;
 }
@@ -5319,6 +5328,10 @@ h1 {
 
   .project-drawer-facts {
     grid-template-columns: 1fr;
+  }
+
+  .board-drawer-facts::after {
+    display: none;
   }
 
   .project-drawer-facts div,

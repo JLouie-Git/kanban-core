@@ -123,6 +123,7 @@ npm run build
 - Owners can create, rename, reorder, activate, deactivate, and delete columns, and manage statuses.
 - Status create/edit forms let owners mark a status as representing completed tasks.
 - Completed task cards show **Completed** in place of overdue indicators. The details drawer retains the original due date and displays the completion time in the user's local timezone.
+- Completed boards display **Completed** instead of overdue state. The board drawer retains the original end date and shows the completion time in the user's local timezone. If changes to active tasks or their statuses make the board incomplete again, its completion date is cleared and hidden, and its status is recalculated from its start and end dates.
 - Reopening a task restores normal due-date evaluation. Completion-setting changes refresh task cards, open details, and board state while preserving open task edit drafts.
 - Status conflict recovery also refreshes completion views when it discovers a changed completion setting. If that refresh fails, status changes remain blocked until **Refresh statuses** succeeds.
 - Task conflict recovery and manual column refreshes reload board state alongside task cards so completion badges reflect the latest task state.

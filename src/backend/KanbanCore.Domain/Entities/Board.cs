@@ -18,6 +18,7 @@ namespace KanbanCore.Domain.Entities
         public DateTime CreatedAt { get; private set; }
         public DateTime UpdatedAt { get; private set; }
         public DateTime? DeactivatedAt { get; private set; }
+        public DateTime? CompletedAt { get; private set; }
 
         // Concurrency Token
         public uint Version { get; private set; }
@@ -129,6 +130,22 @@ namespace KanbanCore.Domain.Entities
             Statuses.Add(status);
 
             return status;
+        }
+
+        public void ReevaluateCompletion(IReadOnlyCollection<bool> activeTaskCompletionStates)
+        {
+            var isCompleted = activeTaskCompletionStates.Count > 0 && activeTaskCompletionStates.All(completed => completed);
+            DateTime? completedAt;
+            if (isCompleted) {
+                completedAt = CompletedAt ?? DateTime.UtcNow;
+            } else {
+                completedAt = null;
+            }
+            if (CompletedAt == completedAt)
+                return;
+
+            CompletedAt = completedAt;
+            Touch();
         }
 
         public BoardStatus GetStatus()

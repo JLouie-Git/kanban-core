@@ -202,6 +202,7 @@ namespace KanbanCore.Infrastructure.Repositories
 
         private void DetachChangedStatuses()
         {
+            BoardCompletionUpdater.DetachChanges(_kanbanDbContext);
             var changedStatusEntries = _kanbanDbContext.ChangeTracker
                 .Entries<Status>()
                 .Where(entry => entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted)
@@ -221,29 +222,29 @@ namespace KanbanCore.Infrastructure.Repositories
 
         private async Task ApplyCompletionChangesAsync(CancellationToken ct)
         {
-            var statuses = _kanbanDbContext.ChangeTracker
+            var status = _kanbanDbContext.ChangeTracker
                 .Entries<Status>()
-                .Where(entry =>
+                .FirstOrDefault(entry =>
                     entry.State == EntityState.Modified &&
                     entry.Property(status => status.IsCompleted).IsModified)
-                .Select(entry => entry.Entity)
-                .OrderBy(status => status.Id)
-                .ToList();
+                ?.Entity;
 
-            foreach (var status in statuses) {
-                if (_kanbanDbContext.Database.IsRelational()) {
-                    await _kanbanDbContext.Statuses
-                        .FromSqlInterpolated($"SELECT *, xmin FROM \"Statuses\" WHERE \"Id\" = {status.Id} FOR UPDATE")
-                        .AsNoTracking()
-                        .ToListAsync(ct);
-                }
+            if (status is null)
+                return;
 
-                var tasks = await _kanbanDbContext.TaskItems
-                    .Where(task => task.BoardId == status.BoardId && task.StatusId == status.Id && task.IsActive)
-                    .ToListAsync(ct);
-                foreach (var task in tasks)
-                    task.ApplyStatusCompletion(status);
+            if (_kanbanDbContext.Database.IsRelational()) {
+                await _kanbanDbContext.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT 1 FROM \"Statuses\" WHERE \"Id\" = {status.Id} FOR UPDATE",
+                    ct);
             }
+
+            var tasks = await _kanbanDbContext.TaskItems
+                .Where(task => task.BoardId == status.BoardId && task.StatusId == status.Id && task.IsActive)
+                .ToListAsync(ct);
+            foreach (var task in tasks)
+                task.ApplyStatusCompletion(status);
+
+            await BoardCompletionUpdater.ApplyAsync(_kanbanDbContext, status.BoardId, ct);
         }
     }
 }

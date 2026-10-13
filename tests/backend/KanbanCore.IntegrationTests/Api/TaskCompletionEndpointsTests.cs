@@ -3,6 +3,9 @@ using System.Net.Http.Json;
 using FluentAssertions;
 using KanbanCore.Application.Features.Boards.Create;
 using KanbanCore.Application.Features.Boards.GetDetails;
+using KanbanCore.Application.Features.Boards.GetDrawerDetails;
+using KanbanCore.Application.Features.Boards.GetProjectList;
+using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Boards.GetWorkspaceSummary;
 using KanbanCore.Application.Features.Columns.Create;
 using KanbanCore.Application.Features.Projects.Create;
@@ -31,7 +34,7 @@ public sealed class TaskCompletionEndpointsTests(PostgresContainerFixture postgr
         var owner = await RegisterAsync(ownerClient);
         Authenticate(ownerClient, owner.Token);
         var project = await PostJsonAsync<CreateProjectResponse>(ownerClient, "/api/projects", new CreateProjectRequest("Project", "Completion"));
-        var board = await PostJsonAsync<CreateBoardResponse>(ownerClient, $"/api/projects/{project.Id}/boards", new CreateBoardRequest("Board", null, null, null));
+        var board = await PostJsonAsync<CreateBoardResponse>(ownerClient, $"/api/projects/{project.Id}/boards", new CreateBoardRequest("Board", null, DateTime.UtcNow.Date.AddDays(-2), DateTime.UtcNow.Date.AddDays(-1)));
         var column = await PostJsonAsync<CreateColumnResponse>(ownerClient, $"/api/boards/{board.Id}/columns", new CreateColumnRequest("Tasks"));
         var statusesUrl = $"/api/boards/{board.Id}/statuses";
         var tasksUrl = $"/api/boards/{board.Id}/tasks";
@@ -39,7 +42,7 @@ public sealed class TaskCompletionEndpointsTests(PostgresContainerFixture postgr
         var active = await PostJsonAsync<CreateStatusResponse>(ownerClient, statusesUrl, new CreateStatusRequest("In progress"));
         var done = await PostJsonAsync<CreateStatusResponse>(ownerClient, statusesUrl, new CreateStatusRequest("Done", true));
         var verified = await PostJsonAsync<CreateStatusResponse>(ownerClient, statusesUrl, new CreateStatusRequest("Verified", true));
-        (await Summary()).Status.Should().Be(BoardStatus.Pending);
+        (await Summary()).Status.Should().Be(BoardStatus.Overdue);
         done.IsCompleted.Should().BeTrue();
         open.IsCompleted.Should().BeFalse();
         var createdDone = await PostJsonAsync<CreateTaskResponse>(ownerClient, tasksUrl,
@@ -47,11 +50,18 @@ public sealed class TaskCompletionEndpointsTests(PostgresContainerFixture postgr
         createdDone.IsCompleted.Should().BeTrue();
         createdDone.CompletedAt.Should().NotBeNull();
         createdDone.CompletedAt!.Value.Kind.Should().Be(DateTimeKind.Utc);
-        (await Summary()).Status.Should().Be(BoardStatus.Completed);
+        var initialBoardCompletion = (await Summary()).CompletedAt;
+        initialBoardCompletion.Should().NotBeNull();
+        var additionalDone = await PostJsonAsync<CreateTaskResponse>(ownerClient, tasksUrl,
+            new CreateTaskRequest(column.Id, "Additional done", null, null, 2, done.Id, DateTime.UtcNow.Date.AddDays(1)));
+        (await Summary()).CompletedAt.Should().Be(initialBoardCompletion);
+        (await ownerClient.PatchAsJsonAsync($"{tasksUrl}/{additionalDone.Id}/active-state", new UpdateTaskActiveStateRequest(false, additionalDone.Version)))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await Summary()).CompletedAt.Should().Be(initialBoardCompletion);
         var createdOpen = await PostJsonAsync<CreateTaskResponse>(ownerClient, tasksUrl,
             new CreateTaskRequest(column.Id, "Created open", null, null, 2, open.Id, DateTime.UtcNow.Date.AddDays(1)));
         createdOpen.CompletedAt.Should().BeNull();
-        (await Summary()).Status.Should().Be(BoardStatus.Pending);
+        (await Summary()).Status.Should().Be(BoardStatus.Overdue);
 
         var task = await Details(createdOpen.Id);
         task = await ChangeStatus(task, active.Id);
@@ -60,7 +70,10 @@ public sealed class TaskCompletionEndpointsTests(PostgresContainerFixture postgr
         var completedAt = task.CompletedAt;
         completedAt.Should().NotBeNull();
         (await Summary()).Status.Should().Be(BoardStatus.Completed);
+        var boardCompletion = (await Summary()).CompletedAt;
+        boardCompletion.Should().BeAfter(initialBoardCompletion!.Value);
         task = await ChangeStatus(task, verified.Id);
+        (await Summary()).CompletedAt.Should().Be(boardCompletion);
         task.CompletedAt.Should().Be(completedAt);
         (await ownerClient.PutAsJsonAsync($"{statusesUrl}/{verified.Id}", new UpdateStatusRequest("Reviewed", verified.Version, true)))
             .StatusCode.Should().Be(HttpStatusCode.NoContent);
@@ -74,7 +87,7 @@ public sealed class TaskCompletionEndpointsTests(PostgresContainerFixture postgr
         var reopened = await Details(task.Id);
         reopened.IsCompleted.Should().BeFalse();
         reopened.CompletedAt.Should().BeNull();
-        (await Summary()).Status.Should().Be(BoardStatus.Pending);
+        (await Summary()).Status.Should().Be(BoardStatus.Overdue);
         // The bulk completion change invalidates any task draft based on the previous version.
         (await ownerClient.PutAsJsonAsync($"{tasksUrl}/{task.Id}", new UpdateTaskRequest(task.Title, null, null, open.Id, task.DueDate, task.Version)))
             .StatusCode.Should().Be(HttpStatusCode.Conflict);
@@ -92,7 +105,7 @@ public sealed class TaskCompletionEndpointsTests(PostgresContainerFixture postgr
         task = await ChangeStatus(task, open.Id);
         task.CompletedAt.Should().BeNull();
         task.DueDate.Should().Be(createdOpen.DueDate);
-        (await Summary()).Status.Should().Be(BoardStatus.Pending);
+        (await Summary()).Status.Should().Be(BoardStatus.Overdue);
         (await ownerClient.PatchAsJsonAsync($"{tasksUrl}/{task.Id}/active-state", new UpdateTaskActiveStateRequest(false, task.Version)))
             .StatusCode.Should().Be(HttpStatusCode.NoContent);
         (await Summary()).Status.Should().Be(BoardStatus.Completed);
@@ -100,7 +113,20 @@ public sealed class TaskCompletionEndpointsTests(PostgresContainerFixture postgr
         var completedTask = await Details(createdDone.Id);
         (await ownerClient.PatchAsJsonAsync($"{tasksUrl}/{completedTask.Id}/active-state", new UpdateTaskActiveStateRequest(false, completedTask.Version)))
             .StatusCode.Should().Be(HttpStatusCode.NoContent);
-        (await Summary()).Status.Should().Be(BoardStatus.Pending);
+        (await Summary()).Status.Should().Be(BoardStatus.Overdue);
+        completedTask = await Details(completedTask.Id);
+        (await ownerClient.PatchAsJsonAsync($"{tasksUrl}/{completedTask.Id}/active-state", new UpdateTaskActiveStateRequest(true, completedTask.Version)))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        var reactivatedCompletion = (await Summary()).CompletedAt;
+        reactivatedCompletion.Should().NotBeNull();
+        task = await Details(task.Id);
+        (await ownerClient.PatchAsJsonAsync($"{tasksUrl}/{task.Id}/active-state", new UpdateTaskActiveStateRequest(true, task.Version)))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await Summary()).Status.Should().Be(BoardStatus.Overdue);
+        task = await Details(task.Id);
+        (await ownerClient.PatchAsJsonAsync($"{tasksUrl}/{task.Id}/active-state", new UpdateTaskActiveStateRequest(false, task.Version)))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await Summary()).CompletedAt.Should().BeAfter(reactivatedCompletion!.Value);
 
         Task<GetTaskDetailsResponse> Details(Guid id) => GetJsonAsync<GetTaskDetailsResponse>(ownerClient, $"{tasksUrl}/{id}");
         async Task<GetBoardWorkspaceSummaryResponse> Summary()
@@ -108,6 +134,16 @@ public sealed class TaskCompletionEndpointsTests(PostgresContainerFixture postgr
             var summary = await GetJsonAsync<GetBoardWorkspaceSummaryResponse>(ownerClient, $"/api/projects/{project.Id}/boards/{board.Id}/workspace-summary");
             var details = await GetJsonAsync<GetBoardDetailsResponse>(ownerClient, $"/api/projects/{project.Id}/boards/{board.Id}");
             details.Status.Should().Be(summary.Status);
+            details.EndDate.Should().Be(board.EndDate);
+            details.CompletedAt.Should().Be(summary.CompletedAt);
+            summary.CompletedAt.HasValue.Should().Be(summary.Status == BoardStatus.Completed);
+            if (summary.CompletedAt.HasValue)
+                summary.CompletedAt.Value.Kind.Should().Be(DateTimeKind.Utc);
+            var drawer = await GetJsonAsync<GetBoardDrawerDetailsResponse>(ownerClient, $"/api/projects/{project.Id}/boards/{board.Id}/drawer");
+            drawer.CompletedAt.Should().Be(summary.CompletedAt);
+            drawer.Status.Should().Be(summary.Status);
+            var boards = await GetJsonAsync<PagedResponse<GetProjectBoardListItemResponse>>(ownerClient, $"/api/projects/{project.Id}/boards/project-list");
+            boards.Items.Single(item => item.Id == board.Id).CompletedAt.Should().Be(summary.CompletedAt);
             return summary;
         }
         async Task<GetTaskDetailsResponse> ChangeStatus(GetTaskDetailsResponse item, Guid statusId)

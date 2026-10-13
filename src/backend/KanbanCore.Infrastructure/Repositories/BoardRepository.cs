@@ -79,7 +79,8 @@ namespace KanbanCore.Infrastructure.Repositories
                     b.TaskItems.Any(task => task.IsActive) &&
                         b.TaskItems
                             .Where(task => task.IsActive)
-                            .All(task => task.Status.IsCompleted)))
+                            .All(task => task.Status.IsCompleted),
+                    b.CompletedAt))
                 .ToListAsync(ct);
 
             return new PagedResponse<BoardListItemReadModel>(
@@ -125,7 +126,8 @@ namespace KanbanCore.Infrastructure.Repositories
                     b.TaskItems.Any(task => task.IsActive) &&
                         b.TaskItems
                             .Where(task => task.IsActive)
-                            .All(task => task.Status.IsCompleted)))
+                            .All(task => task.Status.IsCompleted),
+                    b.CompletedAt))
                 .ToListAsync(ct);
 
             return new PagedResponse<ProjectBoardListItemReadModel>(
@@ -164,7 +166,8 @@ namespace KanbanCore.Infrastructure.Repositories
                     b.TaskItems.Any(task => task.IsActive) &&
                         b.TaskItems
                             .Where(task => task.IsActive)
-                            .All(task => task.Status.IsCompleted)))
+                            .All(task => task.Status.IsCompleted),
+                    b.CompletedAt))
                 .FirstOrDefaultAsync(ct);
         }
 
@@ -194,7 +197,8 @@ namespace KanbanCore.Infrastructure.Repositories
                     b.TaskItems.Any(task => task.IsActive) &&
                         b.TaskItems
                             .Where(task => task.IsActive)
-                            .All(task => task.Status.IsCompleted)))
+                            .All(task => task.Status.IsCompleted),
+                    b.CompletedAt))
                 .FirstOrDefaultAsync(ct);
         }
 
@@ -222,7 +226,8 @@ namespace KanbanCore.Infrastructure.Repositories
                     b.TaskItems.Any(task => task.IsActive) &&
                         b.TaskItems
                             .Where(task => task.IsActive)
-                            .All(task => task.Status.IsCompleted)))
+                            .All(task => task.Status.IsCompleted),
+                    b.CompletedAt))
                 .FirstOrDefaultAsync(ct);
         }
 
