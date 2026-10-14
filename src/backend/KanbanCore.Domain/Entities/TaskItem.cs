@@ -124,6 +124,9 @@ namespace KanbanCore.Domain.Entities
                 finishedAt = null;
             } else if (previousOutcome == status.Outcome) {
                 finishedAt = FinishedAt;
+                // Reconcile a missing terminal timestamp when the task is active.
+                if (IsActive && finishedAt is null)
+                    finishedAt = DateTime.UtcNow;
             } else {
                 finishedAt = DateTime.UtcNow;
             }

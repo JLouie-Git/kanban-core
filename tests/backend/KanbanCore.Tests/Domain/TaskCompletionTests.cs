@@ -8,12 +8,38 @@ namespace KanbanCore.Tests.Domain;
 public sealed class TaskCompletionTests
 {
     [Fact]
-    public void SameTerminalOutcome_ShouldPreserveUnknownHistoricalTimestamp()
+    public void SameTerminalOutcome_ShouldPreserveUnknownHistoricalTimestampWhileInactive()
     {
         var status = new Status(Guid.NewGuid(), "Historical", StatusOutcome.Completed);
         var task = new TaskItem(status.BoardId, Guid.NewGuid(), status.Id, "Task", 1, DateTime.UtcNow);
+        task.SetActiveState(false);
         task.ApplyStatusOutcome(status, StatusOutcome.Completed);
         task.FinishedAt.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(StatusOutcome.Completed)]
+    [InlineData(StatusOutcome.Cancelled)]
+    [InlineData(StatusOutcome.Rejected)]
+    public void Reactivation_ShouldInitializeMissingTerminalTimestampAndPreserveItOnLaterSaves(StatusOutcome outcome)
+    {
+        var status = new Status(Guid.NewGuid(), "Terminal", outcome);
+        var task = new TaskItem(status.BoardId, Guid.NewGuid(), status.Id, "Legacy inactive task", 1, DateTime.UtcNow);
+        task.SetActiveState(false);
+        task.ApplyStatusOutcome(status, outcome);
+        task.FinishedAt.Should().BeNull();
+
+        var beforeReactivation = DateTime.UtcNow;
+        task.SetActiveState(true);
+        task.ApplyStatusOutcome(status, outcome);
+
+        task.FinishedAt.Should().BeOnOrAfter(beforeReactivation);
+        task.FinishedAt!.Value.Kind.Should().Be(DateTimeKind.Utc);
+        var finishedAt = task.FinishedAt;
+        var updatedAt = task.UpdatedAt;
+        task.ApplyStatusOutcome(status, outcome);
+        task.FinishedAt.Should().Be(finishedAt);
+        task.UpdatedAt.Should().Be(updatedAt);
     }
 
     public static IEnumerable<object[]> OutcomeTransitions =>
