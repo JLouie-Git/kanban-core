@@ -10,6 +10,6 @@ namespace KanbanCore.Application.Features.Boards.GetProjectList
         BoardStatus Status,
         bool IsActive,
         int TaskCount,
-        DateTime? CompletedAt = null
+        DateTime? FinishedAt = null
     );
 }

@@ -85,8 +85,8 @@ namespace KanbanCore.Application.Features.Tasks.Create
                 task.UpdatedAt,
                 task.Version,
                 task.IsActive,
-                assignedStatus.IsCompleted,
-                task.CompletedAt);
+                assignedStatus.Outcome,
+                task.FinishedAt);
         }
 
         private static void ValidateRoute(Guid boardId)

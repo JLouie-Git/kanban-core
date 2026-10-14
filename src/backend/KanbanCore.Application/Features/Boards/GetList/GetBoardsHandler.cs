@@ -63,10 +63,10 @@ namespace KanbanCore.Application.Features.Boards.GetList
                     board.Name,
                     board.StartDate,
                     board.EndDate,
-                    board.IsCompleted ? BoardStatus.Completed : BoardStatusCalculator.Calculate(board.StartDate, board.EndDate),
+                    board.IsFinished ? BoardStatus.Finished : BoardStatusCalculator.Calculate(board.StartDate, board.EndDate),
                     board.IsActive,
                     board.TaskCount,
-                    board.CompletedAt))
+                    board.FinishedAt))
                 .ToList();
 
             return new PagedResponse<GetBoardListItemResponse>(

@@ -1,3 +1,4 @@
+using KanbanCore.Domain.Enums;
 using FluentAssertions;
 using KanbanCore.Domain.Entities;
 using KanbanCore.IntegrationTests.Fixtures;
@@ -16,24 +17,24 @@ public sealed class BoardCompletionMigrationTests(PostgresContainerFixture postg
         var project = new Project("Project", "Existing completion history", "owner");
         var board = new Board(project.Id, "Board");
         var column = board.AddColumn("Tasks");
-        var done = board.AddStatus("Done", true);
+        var done = board.AddStatus("Done", StatusOutcome.Completed);
         var task = new TaskItem(board.Id, column.Id, done.Id, "Completed task", 1, DateTime.UtcNow);
-        task.ApplyStatusCompletion(done);
-        board.ReevaluateCompletion([true]);
+        task.ApplyStatusOutcome(done, StatusOutcome.None);
+        board.ReevaluateFinishedState([StatusOutcome.Completed]);
         db.AddRange(project, board, task);
         await db.SaveChangesAsync();
 
         var originalBoard = await db.Boards.AsNoTracking().SingleAsync();
         var originalTask = await db.TaskItems.AsNoTracking().SingleAsync();
-        originalBoard.CompletedAt.Should().NotBeNull();
-        originalTask.CompletedAt.Should().NotBeNull();
+        originalBoard.FinishedAt.Should().NotBeNull();
+        originalTask.FinishedAt.Should().NotBeNull();
 
         await db.GetService<IMigrator>().MigrateAsync();
 
         var updatedBoard = await db.Boards.AsNoTracking().SingleAsync();
         var updatedTask = await db.TaskItems.AsNoTracking().SingleAsync();
-        updatedBoard.CompletedAt.Should().Be(originalBoard.CompletedAt);
-        updatedTask.CompletedAt.Should().Be(originalTask.CompletedAt);
+        updatedBoard.FinishedAt.Should().Be(originalBoard.FinishedAt);
+        updatedTask.FinishedAt.Should().Be(originalTask.FinishedAt);
         updatedBoard.Version.Should().Be(originalBoard.Version);
         updatedTask.Version.Should().Be(originalTask.Version);
     }
@@ -56,7 +57,7 @@ public sealed class BoardCompletionMigrationTests(PostgresContainerFixture postg
             foreach (var board in new[] { completed, mixed, inactive })
             {
                 var column = board.AddColumn("Tasks");
-                var done = board.AddStatus("Done", true);
+                var done = board.AddStatus("Done", StatusOutcome.Completed);
                 var open = board.AddStatus("Open");
                 var task = new TaskItem(board.Id, column.Id, done.Id, "Done task", 1, DateTime.UtcNow);
                 task.SetActiveState(board != inactive);
@@ -78,16 +79,16 @@ public sealed class BoardCompletionMigrationTests(PostgresContainerFixture postg
             var boards = await db.Boards.AsNoTracking().ToListAsync();
             var completedBoard = boards.Single(board => board.Id == completedBoardId);
             if (explicitlyCompleted) {
-                completedBoard.CompletedAt.Should().BeOnOrAfter(beforeMigration);
-                completedBoard.CompletedAt!.Value.Kind.Should().Be(DateTimeKind.Utc);
+                completedBoard.FinishedAt.Should().BeOnOrAfter(beforeMigration);
+                completedBoard.FinishedAt!.Value.Kind.Should().Be(DateTimeKind.Utc);
             } else {
-                completedBoard.CompletedAt.Should().BeNull();
+                completedBoard.FinishedAt.Should().BeNull();
             }
-            boards.Where(board => board.Id != completedBoardId).Should().OnlyContain(board => board.CompletedAt == null);
-            (await db.TaskItems.AsNoTracking().ToListAsync()).Should().OnlyContain(task => task.CompletedAt == null);
+            boards.Where(board => board.Id != completedBoardId).Should().OnlyContain(board => board.FinishedAt == null);
+            (await db.TaskItems.AsNoTracking().ToListAsync()).Should().OnlyContain(task => task.FinishedAt == null);
             var statuses = await db.Statuses.AsNoTracking().ToListAsync();
-            statuses.Where(status => status.Name == "Done").Should().OnlyContain(status => status.IsCompleted == explicitlyCompleted);
-            statuses.Where(status => status.Name == "Open").Should().OnlyContain(status => !status.IsCompleted);
+            statuses.Where(status => status.Name == "Done").Should().OnlyContain(status => status.Outcome == (explicitlyCompleted ? StatusOutcome.Completed : StatusOutcome.None));
+            statuses.Where(status => status.Name == "Open").Should().OnlyContain(status => status.Outcome == StatusOutcome.None);
 
             // An already-applied migration must preserve its existing timestamps on update.
             await migrator.MigrateAsync();

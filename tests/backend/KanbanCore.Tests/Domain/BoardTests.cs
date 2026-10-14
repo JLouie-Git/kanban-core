@@ -192,13 +192,13 @@ namespace KanbanCore.Tests.Domain
 
         [Theory]
         [InlineData(true, BoardStatus.Pending)]
-        [InlineData(false, BoardStatus.Completed)]
+        [InlineData(false, BoardStatus.Finished)]
         public void GetStatus_ShouldIgnoreInactiveIncompleteTasks(
             bool incompleteTaskIsActive,
             BoardStatus expectedStatus)
         {
             var board = CreateValidBoard();
-            var done = board.AddStatus("Done", isCompleted: true);
+            var done = board.AddStatus("Done", outcome: StatusOutcome.Completed);
             var open = board.AddStatus("Open");
             AddTask(board, done, "Completed task");
             var incompleteTask = AddTask(board, open, "Incomplete task");
@@ -214,10 +214,10 @@ namespace KanbanCore.Tests.Domain
         {
             var startDate = DateTime.UtcNow.Date.AddDays(startDateOffsetDays);
             var board = CreateValidBoard(startDate: startDate, endDate: startDate.AddDays(1));
-            var done = board.AddStatus("Done", isCompleted: true);
+            var done = board.AddStatus("Done", outcome: StatusOutcome.Completed);
             AddTask(board, done, "Completed task");
 
-            board.GetStatus().Should().Be(BoardStatus.Completed);
+            board.GetStatus().Should().Be(BoardStatus.Finished);
         }
 
         [Fact]

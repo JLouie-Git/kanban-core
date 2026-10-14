@@ -1,3 +1,5 @@
+using KanbanCore.Domain.Enums;
+using KanbanCore.Domain.Services;
 using FluentAssertions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Domain.Entities;
@@ -57,7 +59,7 @@ public sealed class TaskCompletionConcurrencyTests(PostgresContainerFixture post
         Task<Status>? createTask = existingTask ? null : repository.AddAtOrderAsync(taskForUpdate, CancellationToken.None);
         var saveTask = existingTask ? repository.SaveChangesAsync(CancellationToken.None) : createTask!;
         await WaitForStatusLockAsync();
-        statusForUpdate.SetCompletionState(true);
+        statusForUpdate.SetOutcome(StatusOutcome.Completed);
         await new StatusRepository(configurationDb).SaveChangesAsync(CancellationToken.None);
         await transaction.CommitAsync();
 
@@ -74,22 +76,24 @@ public sealed class TaskCompletionConcurrencyTests(PostgresContainerFixture post
             await create.Should().ThrowAsync<ConcurrencyException>();
             var assignedStatus = await repository.AddAtOrderAsync(taskForUpdate, CancellationToken.None);
             assignedStatus.Id.Should().Be(statusId);
-            assignedStatus.IsCompleted.Should().BeTrue();
-            taskForUpdate.CompletedAt.Should().NotBeNull();
+            assignedStatus.Outcome.Should().Be(StatusOutcome.Completed);
+            taskForUpdate.FinishedAt.Should().NotBeNull();
         }
         await using var verify = CreateKanbanDbContext();
         var persisted = await verify.TaskItems.Include(task => task.Status).SingleAsync(task => task.Id == taskId);
-        persisted.Status.IsCompleted.Should().BeTrue();
-        persisted.CompletedAt.Should().NotBeNull();
-        persisted.CompletedAt!.Value.Kind.Should().Be(DateTimeKind.Utc);
-        (await verify.Boards.SingleAsync()).CompletedAt.Should().NotBeNull();
+        persisted.Status.Outcome.Should().Be(StatusOutcome.Completed);
+        persisted.FinishedAt.Should().NotBeNull();
+        persisted.FinishedAt!.Value.Kind.Should().Be(DateTimeKind.Utc);
+        (await verify.Boards.SingleAsync()).FinishedAt.Should().NotBeNull();
         if (existingTask) persisted.Title.Should().Be("Task");
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task StatusSave_ShouldWaitForTaskWriteAndReevaluateCommittedTask(bool initiallyCompleted)
+    [InlineData(StatusOutcome.None, StatusOutcome.Completed)]
+    [InlineData(StatusOutcome.Completed, StatusOutcome.None)]
+    [InlineData(StatusOutcome.Completed, StatusOutcome.Cancelled)]
+    [InlineData(StatusOutcome.Cancelled, StatusOutcome.Rejected)]
+    public async Task StatusSave_ShouldWaitForTaskWriteAndReevaluateCommittedTask(StatusOutcome previous, StatusOutcome next)
     {
         Guid boardId;
         Guid columnId;
@@ -99,7 +103,7 @@ public sealed class TaskCompletionConcurrencyTests(PostgresContainerFixture post
             var project = new Project("Project", "Task-first completion concurrency", "owner");
             var board = new Board(project.Id, "Board");
             var column = board.AddColumn("Tasks");
-            var status = board.AddStatus("Status", initiallyCompleted);
+            var status = board.AddStatus("Status", previous);
             seed.AddRange(project, board);
             await seed.SaveChangesAsync();
             boardId = board.Id;
@@ -112,14 +116,15 @@ public sealed class TaskCompletionConcurrencyTests(PostgresContainerFixture post
         await using var configurationDb = CreateKanbanDbContext();
         await using var identityDb = CreateAppDbContext();
         var statusForUpdate = await configurationDb.Statuses.SingleAsync(status => status.Id == statusId);
-        statusForUpdate.SetCompletionState(!initiallyCompleted);
+        statusForUpdate.SetOutcome(next);
         var task = new TaskItem(boardId, columnId, statusId, "Task", 1, DateTime.UtcNow);
         taskDb.Add(task);
 
         // Save the task while retaining its shared status lock until commit.
         await using var transaction = await taskDb.Database.BeginTransactionAsync();
         await new TaskRepository(taskDb, identityDb).SaveChangesAsync(CancellationToken.None);
-        task.CompletedAt.HasValue.Should().Be(initiallyCompleted);
+        task.FinishedAt.HasValue.Should().Be(previous.IsTerminal());
+        var beforeStatusChange = DateTime.UtcNow;
         var taskVersionBeforeStatusChange = task.Version;
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var statusSave = new StatusRepository(configurationDb).SaveChangesAsync(timeout.Token);
@@ -130,12 +135,15 @@ public sealed class TaskCompletionConcurrencyTests(PostgresContainerFixture post
 
         await using var verify = CreateKanbanDbContext();
         var persisted = await verify.TaskItems.Include(item => item.Status).SingleAsync(item => item.Id == task.Id);
-        persisted.Status.IsCompleted.Should().Be(!initiallyCompleted);
-        persisted.CompletedAt.HasValue.Should().Be(!initiallyCompleted);
+        persisted.Status.Outcome.Should().Be(next);
+        persisted.FinishedAt.HasValue.Should().Be(next.IsTerminal());
         persisted.Version.Should().NotBe(taskVersionBeforeStatusChange);
-        (await verify.Boards.SingleAsync()).CompletedAt.HasValue.Should().Be(!initiallyCompleted);
-        if (persisted.CompletedAt.HasValue)
-            persisted.CompletedAt.Value.Kind.Should().Be(DateTimeKind.Utc);
+        (await verify.Boards.SingleAsync()).FinishedAt.HasValue.Should().Be(next.IsTerminal());
+        if (persisted.FinishedAt.HasValue)
+        {
+            persisted.FinishedAt.Value.Kind.Should().Be(DateTimeKind.Utc);
+            persisted.FinishedAt.Value.Should().BeOnOrAfter(beforeStatusChange);
+        }
     }
 
     [Theory]
@@ -154,10 +162,10 @@ public sealed class TaskCompletionConcurrencyTests(PostgresContainerFixture post
             var board = new Board(project.Id, "Board");
             var column = board.AddColumn("Tasks");
             var open = board.AddStatus("Open");
-            var done = board.AddStatus("Done", true);
+            var done = board.AddStatus("Done", StatusOutcome.Completed);
             var first = new TaskItem(board.Id, column.Id, open.Id, "First", 1, DateTime.UtcNow);
             var second = new TaskItem(board.Id, column.Id, reopenSecondTask ? done.Id : open.Id, "Second", 2, DateTime.UtcNow);
-            second.ApplyStatusCompletion(reopenSecondTask ? done : open);
+            second.ApplyStatusOutcome(reopenSecondTask ? done : open, StatusOutcome.None);
             seed.AddRange(project, board, first, second);
             await seed.SaveChangesAsync();
             boardId = board.Id;
@@ -178,7 +186,7 @@ public sealed class TaskCompletionConcurrencyTests(PostgresContainerFixture post
 
         await using var transaction = await firstDb.Database.BeginTransactionAsync();
         await new TaskRepository(firstDb, identityDb).SaveChangesAsync(CancellationToken.None);
-        (await firstDb.Boards.SingleAsync()).CompletedAt.HasValue.Should().Be(reopenSecondTask);
+        (await firstDb.Boards.SingleAsync()).FinishedAt.HasValue.Should().Be(reopenSecondTask);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var secondSave = new TaskRepository(secondDb, identityDb).SaveChangesAsync(timeout.Token);
         await WaitForStatusLockAsync("Boards");
@@ -188,10 +196,10 @@ public sealed class TaskCompletionConcurrencyTests(PostgresContainerFixture post
 
         await using var verify = CreateKanbanDbContext();
         var completedBoard = await verify.Boards.SingleAsync(board => board.Id == boardId);
-        completedBoard.CompletedAt.HasValue.Should().Be(!reopenSecondTask);
-        if (completedBoard.CompletedAt.HasValue)
-            completedBoard.CompletedAt.Value.Kind.Should().Be(DateTimeKind.Utc);
-        (await verify.TaskItems.CountAsync(task => task.CompletedAt != null)).Should().Be(reopenSecondTask ? 1 : 2);
+        completedBoard.FinishedAt.HasValue.Should().Be(!reopenSecondTask);
+        if (completedBoard.FinishedAt.HasValue)
+            completedBoard.FinishedAt.Value.Kind.Should().Be(DateTimeKind.Utc);
+        (await verify.TaskItems.CountAsync(task => task.FinishedAt != null)).Should().Be(reopenSecondTask ? 1 : 2);
     }
 
     private async Task WaitForStatusLockAsync(string lockClause = "FOR SHARE")

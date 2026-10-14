@@ -11,5 +11,5 @@ namespace KanbanCore.Application.Features.Boards.GetWorkspaceSummary
         bool IsActiveMember,
         bool IsProjectActive,
         BoardStatus Status,
-        DateTime? CompletedAt = null);
+        DateTime? FinishedAt = null);
 }

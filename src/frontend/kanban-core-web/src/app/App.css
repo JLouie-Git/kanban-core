@@ -204,6 +204,7 @@
 .login-form button:focus-visible,
 .login-form input:focus-visible,
 .login-form textarea:focus-visible,
+.status-management-form select:focus-visible,
 .pagination-page-size select:focus-visible {
   outline: 3px solid var(--accent);
   outline-offset: 3px;
@@ -985,7 +986,8 @@ h1 {
 }
 
 .auth-form input,
-.login-form input {
+.login-form input,
+.status-management-form select {
   min-height: 44px;
   width: 100%;
   min-width: 0;
@@ -3706,6 +3708,11 @@ h1 {
   outline: none;
 }
 
+.status-management-form select:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
 .status-management-compact-section {
   display: grid;
   gap: 12px;
@@ -3784,6 +3791,13 @@ h1 {
   min-width: 0;
   color: var(--heading);
   overflow-wrap: anywhere;
+}
+
+.status-management-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
 }
 
 .status-management-empty {
@@ -4124,25 +4138,40 @@ h1 {
   background: var(--success-soft);
 }
 
-.board-status-completed {
-  color: var(--text);
+.board-status-overdue {
+  border-color: var(--danger);
+  color: color-mix(in srgb, var(--danger) 65%, var(--heading));
+  background: var(--danger-soft);
+}
+
+.board-status-finished {
+  border-color: var(--success);
+  color: var(--success);
   background: var(--success-soft);
 }
 
-.board-task-card-open.is-completed h3 {
+[data-theme='light'] .board-status-overdue {
+  border-color: var(--danger-hover);
+  color: var(--danger-hover);
+}
+
+[data-theme='light'] .board-status-finished {
+  border-color: var(--success-hover);
+  color: var(--success-hover);
+}
+
+.board-task-due-state.is-cancelled {
+  color: var(--text);
+  background: var(--panel-bg-soft);
+}
+
+.board-task-due-state.is-rejected {
+  color: var(--text);
+  background: var(--danger-soft);
+}
+
+.board-task-card-open.is-finished h3 {
   text-decoration: line-through;
-}
-
-.status-completion-field label {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.status-completion-field input[type='checkbox'] {
-  width: 1rem;
-  min-height: 1rem;
-  accent-color: var(--accent);
 }
 
 [data-theme='light'] .board-task-due-state.is-overdue {
@@ -4850,6 +4879,7 @@ h1 {
 .auth-form button,
 .login-form input,
 .login-form textarea,
+.status-management-form select,
 .login-form button,
 .primary-action-button,
 .button-link,

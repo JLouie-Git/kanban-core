@@ -1,4 +1,4 @@
-﻿using KanbanCore.Domain.Common;
+using KanbanCore.Domain.Common;
 using KanbanCore.Domain.Constants;
 using KanbanCore.Domain.Enums;
 using KanbanCore.Domain.Services;
@@ -18,7 +18,8 @@ namespace KanbanCore.Domain.Entities
         public DateTime CreatedAt { get; private set; }
         public DateTime UpdatedAt { get; private set; }
         public DateTime? DeactivatedAt { get; private set; }
-        public DateTime? CompletedAt { get; private set; }
+        public DateTime? FinishedAt { get; private set; }
+        public bool IsFinished => FinishedAt.HasValue;
 
         // Concurrency Token
         public uint Version { get; private set; }
@@ -124,37 +125,37 @@ namespace KanbanCore.Domain.Entities
             return column;
         }
 
-        public Status AddStatus(string name, bool isCompleted = false)
+        public Status AddStatus(string name, StatusOutcome outcome = StatusOutcome.None)
         {
-            var status = new Status(Id, name, isCompleted);
+            var status = new Status(Id, name, outcome);
             Statuses.Add(status);
 
             return status;
         }
 
-        public void ReevaluateCompletion(IReadOnlyCollection<bool> activeTaskCompletionStates)
+        public void ReevaluateFinishedState(IReadOnlyCollection<StatusOutcome> activeTaskOutcomes)
         {
-            var isCompleted = activeTaskCompletionStates.Count > 0 && activeTaskCompletionStates.All(completed => completed);
-            DateTime? completedAt;
-            if (isCompleted) {
-                completedAt = CompletedAt ?? DateTime.UtcNow;
+            var isFinished = activeTaskOutcomes.Count > 0 && activeTaskOutcomes.All(outcome => outcome.IsTerminal());
+            DateTime? finishedAt;
+            if (isFinished) {
+                finishedAt = FinishedAt ?? DateTime.UtcNow;
             } else {
-                completedAt = null;
+                finishedAt = null;
             }
-            if (CompletedAt == completedAt)
+            if (FinishedAt == finishedAt)
                 return;
 
-            CompletedAt = completedAt;
+            FinishedAt = finishedAt;
             Touch();
         }
 
         public BoardStatus GetStatus()
         {
-            var isCompleted = TaskItems.Any(task => task.IsActive) &&
-                TaskItems.Where(task => task.IsActive).All(task => task.Status.IsCompleted);
+            var isFinished = TaskItems.Any(task => task.IsActive) &&
+                TaskItems.Where(task => task.IsActive).All(task => task.Status.Outcome.IsTerminal());
 
-            if (isCompleted)
-                return BoardStatus.Completed;
+            if (isFinished)
+                return BoardStatus.Finished;
 
             return BoardStatusCalculator.Calculate(StartDate, EndDate);
         }

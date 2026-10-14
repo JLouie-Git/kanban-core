@@ -1,3 +1,5 @@
+using KanbanCore.Domain.Enums;
+
 namespace KanbanCore.Application.Features.Statuses.GetList
 {
     public sealed record StatusListItemReadModel(
@@ -6,5 +8,5 @@ namespace KanbanCore.Application.Features.Statuses.GetList
         string Name,
         uint Version,
         bool IsActive = true,
-        bool IsCompleted = false);
+        StatusOutcome Outcome = StatusOutcome.None);
 }

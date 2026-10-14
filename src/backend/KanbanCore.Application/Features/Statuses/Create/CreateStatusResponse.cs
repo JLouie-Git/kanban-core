@@ -1,3 +1,5 @@
+using KanbanCore.Domain.Enums;
+
 namespace KanbanCore.Application.Features.Statuses.Create
 {
     public sealed record CreateStatusResponse(
@@ -6,6 +8,6 @@ namespace KanbanCore.Application.Features.Statuses.Create
         string Name,
         uint Version,
         bool IsActive = true,
-        bool IsCompleted = false
+        StatusOutcome Outcome = StatusOutcome.None
     );
 }

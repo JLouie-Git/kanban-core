@@ -1,3 +1,4 @@
+using KanbanCore.Domain.Enums;
 using FluentAssertions;
 using KanbanCore.Domain.Entities;
 
@@ -11,27 +12,27 @@ public sealed class BoardCompletionTests
     public void ActivationChanges_ShouldPreserveCompletionTimestamp(bool isCompleted)
     {
         var board = new Board(Guid.NewGuid(), "Board");
-        board.ReevaluateCompletion([isCompleted]);
-        var completedAt = board.CompletedAt;
+        board.ReevaluateFinishedState([isCompleted ? StatusOutcome.Completed : StatusOutcome.None]);
+        var finishedAt = board.FinishedAt;
 
         board.Deactivate();
-        board.CompletedAt.Should().Be(completedAt);
+        board.FinishedAt.Should().Be(finishedAt);
         board.Activate();
-        board.CompletedAt.Should().Be(completedAt);
+        board.FinishedAt.Should().Be(finishedAt);
     }
 
     [Theory]
-    [InlineData(new bool[0], false)]
-    [InlineData(new[] { true }, true)]
-    [InlineData(new[] { true, true }, true)]
-    [InlineData(new[] { true, false }, false)]
-    public void Completion_ShouldRequireAtLeastOneTaskAndAllCompleted(bool[] completionStates, bool expected)
+    [InlineData(new StatusOutcome[0], false)]
+    [InlineData(new[] { StatusOutcome.Rejected }, true)]
+    [InlineData(new[] { StatusOutcome.Completed, StatusOutcome.Cancelled, StatusOutcome.Rejected }, true)]
+    [InlineData(new[] { StatusOutcome.Completed, StatusOutcome.None }, false)]
+    public void Completion_ShouldRequireAtLeastOneTaskAndAllCompleted(StatusOutcome[] completionStates, bool expected)
     {
         var board = new Board(Guid.NewGuid(), "Board");
-        board.ReevaluateCompletion(completionStates);
-        board.CompletedAt.HasValue.Should().Be(expected);
+        board.ReevaluateFinishedState(completionStates);
+        board.FinishedAt.HasValue.Should().Be(expected);
         if (expected)
-            board.CompletedAt!.Value.Kind.Should().Be(DateTimeKind.Utc);
+            board.FinishedAt!.Value.Kind.Should().Be(DateTimeKind.Utc);
     }
 
     [Fact]
@@ -39,19 +40,19 @@ public sealed class BoardCompletionTests
     {
         var dueDate = DateTime.UtcNow.Date.AddDays(-1);
         var board = new Board(Guid.NewGuid(), "Board", startDate: dueDate.AddDays(-1), endDate: dueDate);
-        board.ReevaluateCompletion([true]);
-        var firstCompletion = board.CompletedAt;
+        board.ReevaluateFinishedState([StatusOutcome.Completed]);
+        var firstCompletion = board.FinishedAt;
         var updatedAt = board.UpdatedAt;
 
-        board.ReevaluateCompletion([true, true]);
-        board.CompletedAt.Should().Be(firstCompletion);
+        board.ReevaluateFinishedState([StatusOutcome.Completed, StatusOutcome.Cancelled]);
+        board.FinishedAt.Should().Be(firstCompletion);
         board.UpdatedAt.Should().Be(updatedAt);
-        board.ReevaluateCompletion([true, false]);
-        board.CompletedAt.Should().BeNull();
-        board.ReevaluateCompletion([true]);
-        board.CompletedAt.Should().BeAfter(firstCompletion!.Value);
+        board.ReevaluateFinishedState([StatusOutcome.Completed, StatusOutcome.None]);
+        board.FinishedAt.Should().BeNull();
+        board.ReevaluateFinishedState([StatusOutcome.Completed]);
+        board.FinishedAt.Should().BeAfter(firstCompletion!.Value);
         board.EndDate.Should().Be(dueDate);
-        board.ReevaluateCompletion([]);
-        board.CompletedAt.Should().BeNull();
+        board.ReevaluateFinishedState([]);
+        board.FinishedAt.Should().BeNull();
     }
 }

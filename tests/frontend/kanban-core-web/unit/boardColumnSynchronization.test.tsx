@@ -21,7 +21,7 @@ describe('board column synchronization through REST', () => {
     const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } })
     const column = [{ id: 'column-a', boardId: 'board-a', name: 'Column', order: 1, version: 3, isActive: true }]
     const status = (name: string, isActive = true) => [{
-      id: 'status-a', boardId: 'board-a', name, order: 1, version: 3, isActive, isDefault: false, isCompleted: false,
+      id: 'status-a', boardId: 'board-a', name, order: 1, version: 3, isActive, isDefault: false, outcome: 'None',
     }]
     vi.stubGlobal('fetch', vi.fn<typeof fetch>(async input => {
       const url = String(input)
@@ -98,7 +98,7 @@ describe('board column synchronization through REST', () => {
       }
       if (url.endsWith('/statuses')) return json([{
         id: 'status-a', boardId: 'board-a', name: 'Ready for review', order: 1, version: 3,
-        isActive: true, isDefault: true, isCompleted: false,
+        isActive: true, isDefault: true, outcome: 'None',
       }])
       return json([])
     }))

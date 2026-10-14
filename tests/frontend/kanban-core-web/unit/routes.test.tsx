@@ -3074,26 +3074,26 @@ describe('KanbanCore routing', () => {
     expect(await screen.findByRole('heading', { name: /^todo$/i })).toBeInTheDocument()
   })
 
-  it.each(['Completed', 'Overdue'])('shows the board completion date only for Completed boards (%s)', async status => {
+  it.each(['Finished', 'Overdue'])('shows the board finished date only for Finished boards (%s)', async status => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
       .mockResolvedValueOnce(projectBoardsResponse())
       .mockResolvedValueOnce(projectMembersResponse())
-      .mockResolvedValueOnce(boardDetailsResponse({ status, completedAt: '2026-10-13T01:00:00Z' }))
+      .mockResolvedValueOnce(boardDetailsResponse({ status, finishedAt: '2026-10-13T01:00:00Z' }))
     vi.stubGlobal('fetch', fetcher)
     renderRoute('/projects/11111111-1111-1111-1111-111111111111')
     const boardList = await screen.findByRole('list', { name: /project boards/i })
     fireEvent.click(within(boardList).getByRole('button', { name: /delivery board/i }))
     const drawer = await screen.findByRole('dialog', { name: /delivery board/i })
     await waitFor(() => expect(within(drawer).getByText('Coordinate delivery tasks.')).toBeInTheDocument())
-    expect(within(drawer).queryByText('Completed at') !== null).toBe(status === 'Completed')
+    expect(within(drawer).queryByText('Finished at') !== null).toBe(status === 'Finished')
     expect(within(drawer).getAllByText(status).length).toBeGreaterThan(0)
-    if (status === 'Completed') {
+    if (status === 'Finished') {
       expect(within(drawer).getByText(new Date('2026-10-13T01:00:00Z').toLocaleString())).toBeInTheDocument()
       expect(within(drawer).queryByText('Overdue')).not.toBeInTheDocument()
-      expect(drawer.querySelector('.board-status-completed')).toBeInTheDocument()
+      expect(drawer.querySelector('.board-status-finished')).toBeInTheDocument()
       expect(drawer.querySelector('.board-status-overdue')).not.toBeInTheDocument()
     }
   })
@@ -6261,11 +6261,11 @@ describe('KanbanCore routing', () => {
     expect(screen.getByRole('region', { name: /board columns/i })).toBeInTheDocument()
     expect(fetcher).toHaveBeenCalledWith(
       'https://localhost:7195/api/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/statuses',
-      expect.objectContaining({ method: 'POST', body: JSON.stringify({ name: 'Review', isCompleted: false }) }),
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ name: 'Review', outcome: 'None' }) }),
     )
     expect(fetcher).toHaveBeenCalledWith(
       'https://localhost:7195/api/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/statuses/status-review',
-      expect.objectContaining({ method: 'PUT', body: JSON.stringify({ name: 'Ready for Review', version: 1, isCompleted: false }) }),
+      expect.objectContaining({ method: 'PUT', body: JSON.stringify({ name: 'Ready for Review', version: 1, outcome: 'None' }) }),
     )
     expect(fetcher).toHaveBeenCalledWith(
       'https://localhost:7195/api/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/statuses/status-progress?version=1',

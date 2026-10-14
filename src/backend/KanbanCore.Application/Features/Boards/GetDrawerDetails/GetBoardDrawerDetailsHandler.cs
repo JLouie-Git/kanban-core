@@ -60,11 +60,11 @@ namespace KanbanCore.Application.Features.Boards.GetDrawerDetails
                 board.StartDate,
                 board.EndDate,
                 board.IsActive,
-                board.IsCompleted ? BoardStatus.Completed : BoardStatusCalculator.Calculate(board.StartDate, board.EndDate),
+                board.IsFinished ? BoardStatus.Finished : BoardStatusCalculator.Calculate(board.StartDate, board.EndDate),
                 board.CreatedAt,
                 board.UpdatedAt,
                 board.Version,
-                board.CompletedAt);
+                board.FinishedAt);
         }
     }
 }

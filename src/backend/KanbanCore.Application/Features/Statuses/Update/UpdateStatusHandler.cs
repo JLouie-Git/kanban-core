@@ -47,8 +47,8 @@ namespace KanbanCore.Application.Features.Statuses.Update
             if (!status.Board.IsActive)
                 throw new ConflictException("Board is inactive.");
 
-            var isCompleted = request.IsCompleted ?? status.IsCompleted;
-            if (status.Name == name && status.IsCompleted == isCompleted)
+            var outcome = request.Outcome ?? status.Outcome;
+            if (status.Name == name && status.Outcome == outcome)
                 throw new InvalidInputException("No changes detected.");
 
             var nameExists = await _statusRepository.StatusNameExistsAsync(status.BoardId, name, status.Id, ct);
@@ -56,7 +56,7 @@ namespace KanbanCore.Application.Features.Statuses.Update
                 throw new ConflictException("Status name already exists.");
 
             status.Rename(name);
-            status.SetCompletionState(isCompleted);
+            status.SetOutcome(outcome);
 
             _statusRepository.SetOriginalXmin(status, request.Version);
 
