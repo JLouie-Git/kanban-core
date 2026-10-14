@@ -1,3 +1,4 @@
+using KanbanCore.Domain.Enums;
 using FluentAssertions;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
@@ -273,8 +274,8 @@ namespace KanbanCore.Tests.Application
             var columnId = Guid.NewGuid();
             var statusId = Guid.NewGuid();
             var board = CreateBoardContext(columnId, statusId, null);
-            board.Statuses.Single().SetCompletionState(!isCompleted);
-            var assignedStatus = new Status(board.Id, "Open", isCompleted);
+            board.Statuses.Single().SetOutcome(!isCompleted ? StatusOutcome.Completed : StatusOutcome.None);
+            var assignedStatus = new Status(board.Id, "Open", isCompleted ? StatusOutcome.Completed : StatusOutcome.None);
             SetPrivateProperty(assignedStatus, nameof(Status.Id), statusId);
             var repository = new Mock<ITaskRepository>();
             repository.Setup(repo => repo.GetBoardForTaskCreateAsync(board.Id, columnId, "user-id", It.IsAny<CancellationToken>()))
@@ -289,7 +290,7 @@ namespace KanbanCore.Tests.Application
 
             // The response flag comes from the transaction's status, independently of the
             // earlier validation snapshot and the timestamp populated by persistence.
-            response.IsCompleted.Should().Be(isCompleted);
+            response.Outcome.Should().Be(isCompleted ? StatusOutcome.Completed : StatusOutcome.None);
         }
 
         private static void SetPrivateProperty<T>(object target, string propertyName, T value)

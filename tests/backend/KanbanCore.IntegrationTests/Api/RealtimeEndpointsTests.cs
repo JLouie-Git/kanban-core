@@ -399,7 +399,7 @@ public sealed class RealtimeEndpointsTests(PostgresContainerFixture postgres) : 
             unrelated.StatusNotifications.Should().BeEmpty();
         }
         async Task<GetStatusListItemResponse> ReadStatus(Guid id) =>
-            (await client.GetFromJsonAsync<List<GetStatusListItemResponse>>(endpoint))!.Single(c => c.Id == id);
+            (await GetJsonAsync<List<GetStatusListItemResponse>>(client, endpoint)).Single(c => c.Id == id);
 
         var first = await PostJsonAsync<CreateStatusResponse>(client, endpoint, new CreateStatusRequest("Backlog"));
         (await ReadStatus(first.Id)).Name.Should().Be("Backlog");
@@ -418,7 +418,7 @@ public sealed class RealtimeEndpointsTests(PostgresContainerFixture postgres) : 
         }
         (await client.DeleteAsync($"{statusEndpoint}?version={(await ReadStatus(first.Id)).Version}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
         await AssertNotification("deleted");
-        (await client.GetFromJsonAsync<List<GetStatusListItemResponse>>(endpoint))!.Should().NotContain(c => c.Id == first.Id);
+        (await GetJsonAsync<List<GetStatusListItemResponse>>(client, endpoint)).Should().NotContain(c => c.Id == first.Id);
 
         (await client.PostAsJsonAsync(endpoint, new CreateStatusRequest(""))).IsSuccessStatusCode.Should().BeFalse();
         (await outsiderClient.PostAsJsonAsync(endpoint, new CreateStatusRequest("Unauthorized"))).StatusCode.Should().Be(HttpStatusCode.NotFound);

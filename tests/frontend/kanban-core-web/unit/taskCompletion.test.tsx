@@ -1,26 +1,58 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, expect, it, vi } from 'vitest'
+import type { StatusOutcome } from '@app/boards/statusOutcomes'
 import { BoardPage } from '@app/routes/pages/BoardPage'
 
 vi.mock('@app/realtime/useBoardRealtime', () => ({ useBoardRealtime: () => {} }))
 afterEach(() => vi.unstubAllGlobals())
 
-function setup(options: { rejectStatusUpdate?: boolean; rejectTaskUpdate?: boolean; rejectTaskMove?: boolean; failCompletionRefresh?: boolean; inactiveBoard?: boolean; initiallyCompleted?: boolean } = {}) {
-  let completed = options.initiallyCompleted ?? true
+it.each(['Cancelled', 'Rejected'] as const)('shows %s as a distinct terminal outcome', async initialOutcome => {
+  setup({ initialOutcome })
+  const card = await screen.findByRole('article', { name: 'Review release' })
+  expect(within(card).getByText(initialOutcome)).toBeInTheDocument()
+  expect(within(card).queryByText('Completed')).not.toBeInTheDocument()
+  expect(card.querySelector('.is-overdue')).toBeNull()
+  expect(card.querySelector(`.is-${initialOutcome.toLowerCase()}`)).not.toBeNull()
+  expect(within(screen.getByLabelText('Board state')).getByText('Finished')).toBeInTheDocument()
+  fireEvent.click(within(card).getByRole('button'))
+  const facts = await screen.findByRole('region', { name: 'Task information' })
+  expect(within(facts).getByText(initialOutcome, { selector: 'dd' })).toBeInTheDocument()
+  expect(within(facts).getByText('Finished at').nextElementSibling).toHaveTextContent(new Date('2026-10-11T01:00:00Z').toLocaleString())
+})
+
+it.each(['Cancelled', 'Rejected'] as const)('refreshes cards and timestamps after a Completed to %s status change', async outcome => {
+  const fetcher = setup()
+  const card = await screen.findByRole('article', { name: 'Review release' })
+  fireEvent.click(within(card).getByRole('button'))
+  await screen.findByRole('region', { name: 'Task information' })
+  fireEvent.click(screen.getByRole('button', { name: 'Manage statuses' }))
+  fireEvent.click(within(screen.getByRole('list', { name: 'Task statuses' })).getByRole('button', { name: 'Edit' }))
+  fireEvent.change(screen.getByRole('combobox', { name: 'Outcome' }), { target: { value: outcome } })
+  fireEvent.click(screen.getByRole('button', { name: 'Update status' }))
+  await waitFor(() => expect(fetcher.mock.calls.some(([, init]) => init?.method === 'PUT'
+    && JSON.parse(String(init.body)).outcome === outcome)).toBe(true))
+  await waitFor(() => expect(within(screen.getByRole('article', { name: 'Review release' })).getByText(outcome)).toBeInTheDocument())
+  await waitFor(() => expect(within(screen.getByRole('region', { name: 'Task information' })).getByText('Finished at').nextElementSibling)
+    .toHaveTextContent(new Date('2026-10-11T01:00:00Z').toLocaleString()))
+  expect(within(screen.getByLabelText('Board state')).getByText('Finished')).toBeInTheDocument()
+})
+
+function setup(options: { rejectStatusUpdate?: boolean; rejectTaskUpdate?: boolean; rejectTaskMove?: boolean; failCompletionRefresh?: boolean; inactiveBoard?: boolean; initiallyCompleted?: boolean; initialOutcome?: StatusOutcome } = {}) {
+  let outcome: StatusOutcome = options.initialOutcome ?? ((options.initiallyCompleted ?? true) ? 'Completed' : 'None')
   let taskRefreshFailed = false
   const task = () => ({
     id: 'task-a', boardId: 'board-a', columnId: 'column-a', statusId: 'status-a', title: 'Review release',
     description: 'Final review', assigneeUserId: null, assigneeDisplayName: null, assigneeUserName: null,
     dueDate: '2020-01-01T00:00:00Z', createdAt: '2020-01-01T00:00:00Z', updatedAt: '2026-10-10T00:00:00Z',
-    order: 1, version: completed ? 2 : 3, isActive: true, isCompleted: completed,
-    completedAt: completed ? '2026-10-10T01:00:00Z' : null,
+    order: 1, version: outcome === 'Completed' ? 2 : 3, isActive: true, outcome,
+    finishedAt: outcome === 'None' ? null : outcome === 'Completed' ? '2026-10-10T01:00:00Z' : '2026-10-11T01:00:00Z',
   })
   const json = (value: unknown) => new Response(JSON.stringify(value), { headers: { 'content-type': 'application/json' } })
   const fetcher = vi.fn<typeof fetch>(async (input, init) => {
     const url = String(input)
     if (options.rejectTaskMove && init?.method === 'PATCH') {
-      completed = false
+      outcome = 'None'
       return new Response(JSON.stringify({ error: 'Task was modified by another user.' }), {
         status: 409,
         headers: { 'content-type': 'application/json' },
@@ -28,35 +60,35 @@ function setup(options: { rejectStatusUpdate?: boolean; rejectTaskUpdate?: boole
     }
     if (init?.method === 'PUT') {
       if (options.rejectTaskUpdate && url.endsWith('/tasks/task-a')) {
-        completed = false
+        outcome = 'None'
         return new Response(JSON.stringify({ error: 'Task was modified by another user.' }), {
           status: 409,
           headers: { 'content-type': 'application/json' },
         })
       }
       if (options.rejectStatusUpdate) {
-        completed = false
+        outcome = 'None'
         return new Response(JSON.stringify({ error: 'Status was modified by another user.' }), {
           status: 409,
           headers: { 'content-type': 'application/json' },
         })
       }
-      completed = JSON.parse(String(init.body)).isCompleted
+      outcome = JSON.parse(String(init.body)).outcome
       return new Response(null, { status: 204 })
     }
-    if (init?.method === 'POST') return json({ id: 'new-status', boardId: 'board-a', name: 'Accepted', version: 1, isActive: true, isCompleted: true })
+    if (init?.method === 'POST') return json({ id: 'new-status', boardId: 'board-a', name: 'Accepted', version: 1, isActive: true, outcome: 'Completed' })
     if (url.endsWith('/workspace-summary')) return json({
       id: 'board-a', projectId: 'project-a', name: 'Release', isActive: !options.inactiveBoard, isOwner: true,
-      isActiveMember: true, isProjectActive: true, status: completed ? 'Completed' : 'Overdue',
+      isActiveMember: true, isProjectActive: true, status: outcome !== 'None' ? 'Finished' : 'Overdue',
     })
     if (url.endsWith('/columns')) return json([
       { id: 'column-a', boardId: 'board-a', name: 'Tasks', order: 1, version: 1, isActive: true },
       ...(options.rejectTaskMove ? [{ id: 'column-b', boardId: 'board-a', name: 'Review', order: 2, version: 1, isActive: true }] : []),
     ])
-    if (url.endsWith('/statuses')) return json([{ id: 'status-a', boardId: 'board-a', name: 'Reviewed', version: 2, isActive: true, isCompleted: completed }])
+    if (url.endsWith('/statuses')) return json([{ id: 'status-a', boardId: 'board-a', name: 'Reviewed', version: 2, isActive: true, outcome }])
     if (url.includes('/tasks?')) {
       if (url.includes('columnId=column-b')) return json([])
-      if (options.failCompletionRefresh && !completed && !taskRefreshFailed) {
+      if (options.failCompletionRefresh && outcome === 'None' && !taskRefreshFailed) {
         taskRefreshFailed = true
         return new Response(JSON.stringify({ error: 'Unable to load tasks.' }), {
           status: 500,
@@ -92,7 +124,7 @@ it('shows completion before overdue styling and retains due date and completion 
   fireEvent.click(within(card).getByRole('button'))
   const facts = await screen.findByRole('region', { name: 'Task information' })
   expect(within(facts).getByText('Due date')).toBeInTheDocument()
-  expect(within(facts).getByText('Completed at')).toBeInTheDocument()
+  expect(within(facts).getByText('Finished at')).toBeInTheDocument()
   expect(within(facts).getByText(new Date('2026-10-10T01:00:00Z').toLocaleString())).toBeInTheDocument()
   expect(within(facts).getByText('Completed', { selector: 'dd' })).toBeInTheDocument()
 })
@@ -103,18 +135,18 @@ it('updates completion configuration and immediately restores overdue display wi
   fireEvent.click(screen.getByRole('button', { name: 'Manage statuses' }))
   const list = screen.getByRole('list', { name: 'Task statuses' })
   fireEvent.click(within(list).getByRole('button', { name: 'Edit' }))
-  const checkbox = screen.getByRole('checkbox', { name: 'Tasks in this status are completed' })
-  expect(checkbox).toBeChecked()
-  fireEvent.click(checkbox)
+  const outcome = screen.getByRole('combobox', { name: 'Outcome' })
+  expect(outcome).toHaveValue('Completed')
+  fireEvent.change(outcome, { target: { value: 'None' } })
   fireEvent.click(screen.getByRole('button', { name: 'Update status' }))
   await waitFor(() => expect(fetcher.mock.calls.some(([, init]) => init?.method === 'PUT'
-    && JSON.parse(String(init.body)).isCompleted === false)).toBe(true))
+    && JSON.parse(String(init.body)).outcome === 'None')).toBe(true))
   await waitFor(() => expect(screen.getByRole('article', { name: 'Review release' }).querySelector('.is-overdue')).not.toBeNull())
   expect(screen.getByText('Overdue')).toBeInTheDocument()
   expect(within(screen.getByRole('article', { name: 'Review release' })).queryByText('Completed')).not.toBeInTheDocument()
   fireEvent.click(within(screen.getByRole('article', { name: 'Review release' })).getByRole('button'))
   const facts = await screen.findByRole('region', { name: 'Task information' })
-  expect(within(facts).getByText('Completed at').nextElementSibling).toHaveTextContent('—')
+  expect(within(facts).getByText('Finished at').nextElementSibling).toHaveTextContent('—')
 })
 
 it('includes the chosen completion setting when creating a status', async () => {
@@ -123,10 +155,10 @@ it('includes the chosen completion setting when creating a status', async () => 
   fireEvent.click(screen.getByRole('button', { name: 'Manage statuses' }))
   fireEvent.click(screen.getByRole('button', { name: 'Add status' }))
   fireEvent.change(screen.getByRole('textbox', { name: 'Status name' }), { target: { value: 'Accepted' } })
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Tasks in this status are completed' }))
+  fireEvent.change(screen.getByRole('combobox', { name: 'Outcome' }), { target: { value: 'Completed' } })
   fireEvent.click(screen.getByRole('button', { name: 'Create status' }))
   await waitFor(() => expect(fetcher.mock.calls.some(([, init]) => init?.method === 'POST'
-    && JSON.parse(String(init.body)).name === 'Accepted' && JSON.parse(String(init.body)).isCompleted === true)).toBe(true))
+    && JSON.parse(String(init.body)).name === 'Accepted' && JSON.parse(String(init.body)).outcome === 'Completed')).toBe(true))
 })
 
 it.each([false, true])('refreshes board completion after a task conflict (refresh initially fails: %s)', async (failCompletionRefresh) => {
@@ -184,7 +216,7 @@ it.each([false, true])('reconciles completion after a status conflict without lo
   if (editing) {
     expect(screen.getByRole('textbox', { name: 'Task title' })).toHaveValue('My unsaved title')
   } else {
-    await waitFor(() => expect(within(screen.getByRole('region', { name: 'Task information' })).getByText('Not completed')).toBeInTheDocument())
+    await waitFor(() => expect(within(screen.getByRole('region', { name: 'Task information' })).getByText('None')).toBeInTheDocument())
   }
 })
 

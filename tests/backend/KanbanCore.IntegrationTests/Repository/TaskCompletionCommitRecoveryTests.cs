@@ -1,3 +1,4 @@
+using KanbanCore.Domain.Enums;
 using System.Data.Common;
 using FluentAssertions;
 using KanbanCore.Application.Common.Abstractions;
@@ -30,7 +31,7 @@ public sealed class TaskCompletionCommitRecoveryTests(PostgresContainerFixture p
         var board = new Board(project.Id, "Board");
         var column = board.AddColumn("Tasks");
         var open = board.AddStatus("Open");
-        var done = board.AddStatus("Done", true);
+        var done = board.AddStatus("Done", StatusOutcome.Completed);
         var task = new TaskItem(board.Id, column.Id, open.Id, "Task", 1, DateTime.UtcNow);
         await using (var seed = CreateKanbanDbContext())
         {
@@ -45,7 +46,7 @@ public sealed class TaskCompletionCommitRecoveryTests(PostgresContainerFixture p
             if (configureStatus)
             {
                 var status = await competingDb.Statuses.SingleAsync(item => item.Id == open.Id);
-                status.SetCompletionState(true);
+                status.SetOutcome(StatusOutcome.Completed);
                 await new StatusRepository(competingDb).SaveChangesAsync(CancellationToken.None);
             }
             else
@@ -64,7 +65,7 @@ public sealed class TaskCompletionCommitRecoveryTests(PostgresContainerFixture p
         if (configureStatus)
         {
             var status = await db.Statuses.SingleAsync(item => item.Id == open.Id);
-            status.SetCompletionState(true);
+            status.SetOutcome(StatusOutcome.Completed);
             save = () => new StatusRepository(db).SaveChangesAsync(CancellationToken.None);
         }
         else
@@ -82,8 +83,8 @@ public sealed class TaskCompletionCommitRecoveryTests(PostgresContainerFixture p
         db.ChangeTracker.HasChanges().Should().BeFalse();
         await using var verify = CreateKanbanDbContext();
         var persisted = await verify.TaskItems.Include(item => item.Status).SingleAsync(item => item.Id == task.Id);
-        persisted.Status.IsCompleted.Should().BeTrue();
-        persisted.CompletedAt.Should().NotBeNull();
+        persisted.Status.Outcome.Should().Be(StatusOutcome.Completed);
+        persisted.FinishedAt.Should().NotBeNull();
         persisted.Title.Should().Be(configureStatus ? "Task" : "Edited task");
     }
 
