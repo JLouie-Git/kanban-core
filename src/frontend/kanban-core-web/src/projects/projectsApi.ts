@@ -39,7 +39,7 @@ export type ProjectBoard = {
   startDate: string | null
   endDate: string | null
   status: string
-  completedAt?: string | null
+  finishedAt?: string | null
   isActive: boolean
   taskCount: number
 }
@@ -54,7 +54,7 @@ export type BoardDrawerDetails = {
   endDate: string | null
   isActive: boolean
   status: string
-  completedAt?: string | null
+  finishedAt?: string | null
   createdAt: string
   updatedAt: string
   version: number

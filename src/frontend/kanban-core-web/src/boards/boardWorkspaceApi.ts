@@ -1,4 +1,5 @@
 import { apiClient } from '../lib/api'
+import type { StatusOutcome } from './statusOutcomes'
 
 export type BoardWorkspaceSummary = {
   id: string
@@ -9,7 +10,7 @@ export type BoardWorkspaceSummary = {
   isActiveMember: boolean
   isProjectActive: boolean
   status: string
-  completedAt?: string | null
+  finishedAt?: string | null
 }
 
 export type BoardColumn = {
@@ -22,7 +23,7 @@ export type BoardColumn = {
 }
 
 export type BoardStatus = {
-  isCompleted: boolean
+  outcome: StatusOutcome
   id: string
   boardId: string
   name: string
@@ -31,8 +32,8 @@ export type BoardStatus = {
 }
 
 export type BoardTask = {
-  isCompleted: boolean
-  completedAt: string | null
+  outcome: StatusOutcome
+  finishedAt: string | null
   id: string
   boardId: string
   columnId: string
@@ -70,7 +71,7 @@ export type CreateColumnRequest = {
 export type CreateColumnResponse = BoardColumn
 
 export type CreateStatusRequest = {
-  isCompleted: boolean
+  outcome: StatusOutcome
   name: string
 }
 
@@ -82,7 +83,7 @@ export type UpdateColumnRequest = {
 }
 
 export type UpdateStatusRequest = {
-  isCompleted?: boolean | null
+  outcome?: StatusOutcome | null
   name: string
   version: number
 }

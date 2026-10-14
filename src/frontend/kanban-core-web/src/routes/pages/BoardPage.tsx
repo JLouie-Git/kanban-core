@@ -1,3 +1,4 @@
+import { isTerminalOutcome, getOutcomeLabel, type StatusOutcome } from '../../boards/statusOutcomes'
 import { type DragEvent, type FormEvent, type KeyboardEvent, type PointerEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useBoardRealtime } from '../../realtime/useBoardRealtime'
@@ -1430,11 +1431,11 @@ function StatusManagementModal({
   onActiveState: (status: BoardStatus) => Promise<void>
   onEdit: (status: BoardStatus) => void
   onRefresh: () => Promise<void>
-  onSubmit: (name: string, isCompleted: boolean) => Promise<void>
+  onSubmit: (name: string, outcome: StatusOutcome) => Promise<void>
   statuses: BoardStatus[]
 }) {
   const [name, setName] = useState(editingStatus?.name ?? '')
-  const [isCompleted, setIsCompleted] = useState(editingStatus?.isCompleted ?? false)
+  const [outcome, setOutcome] = useState<StatusOutcome>(editingStatus?.outcome ?? 'None')
   const [nameError, setNameError] = useState('')
   const [formError, setFormError] = useState('')
   const isEditing = Boolean(editingStatus)
@@ -1485,9 +1486,9 @@ function StatusManagementModal({
     setFormError('')
 
     try {
-      await onSubmit(name.trim(), isCompleted)
+      await onSubmit(name.trim(), outcome)
       setName('')
-      setIsCompleted(false)
+      setOutcome('None')
       if (isEditing) {
         setIsCreatingStatus(false)
         setIsClosingStatusForm(false)
@@ -1563,7 +1564,7 @@ function StatusManagementModal({
                 disabled={isSaving || isDeleting || isStatusMutationBlocked || !isCompactCreateAvailable}
                 onClick={() => {
                   setName('')
-                  setIsCompleted(false)
+                  setOutcome('None')
                   setNameError('')
                   setFormError('')
                   clearCloseStatusFormTimeout()
@@ -1611,14 +1612,17 @@ function StatusManagementModal({
                     ) : null}
                   </div>
 
-                  <div className="form-field status-completion-field">
-                    <label htmlFor="status-is-completed">
-                      <input id="status-is-completed" type="checkbox" checked={isCompleted}
-                        disabled={isSaving || isDeleting || isStatusMutationBlocked}
-                        onChange={event => setIsCompleted(event.target.checked)} />
-                      Tasks in this status are completed
-                    </label>
-                    <p className="field-hint">Changing this setting updates all active tasks using this status.</p>
+                  <div className="form-field">
+                    <label htmlFor="status-outcome">Outcome</label>
+                    <select id="status-outcome" value={outcome}
+                      disabled={isSaving || isDeleting || isStatusMutationBlocked}
+                      onChange={event => setOutcome(event.target.value as StatusOutcome)}>
+                      <option value="None">None (nonterminal)</option>
+                      <option value="Completed">Completed</option>
+                      <option value="Cancelled">Cancelled</option>
+                      <option value="Rejected">Rejected</option>
+                    </select>
+                    <p className="field-hint">Changing the outcome updates all tasks using this status.</p>
                   </div>
 
                   <div className="form-actions">
@@ -1632,7 +1636,7 @@ function StatusManagementModal({
                         disabled={isSaving || isDeleting || isStatusMutationBlocked}
                         onClick={() => {
                           setName('')
-                          setIsCompleted(false)
+                          setOutcome('None')
                           setNameError('')
                           setFormError('')
                           setIsCreatingStatus(false)
@@ -1649,7 +1653,7 @@ function StatusManagementModal({
                         disabled={isSaving || isDeleting || isStatusMutationBlocked}
                         onClick={() => {
                           setName('')
-                          setIsCompleted(false)
+                          setOutcome('None')
                           setNameError('')
                           setFormError('')
                           closeCreateStatusForm()
@@ -1690,7 +1694,7 @@ function StatusManagementModal({
                   >
                     <div className="status-management-summary">
                       <strong>{status.name}</strong>
-                      {status.isCompleted ? <span className="member-badge">Completed tasks</span> : null}
+                      {isTerminalOutcome(status.outcome) ? <span className="member-badge">{getOutcomeLabel(status.outcome)}</span> : null}
                       <span className="member-badge">{status.isActive === false ? 'Inactive' : 'Active'}</span>
                     </div>
                     <div className="status-management-actions" aria-label={`${status.name} status actions`}>
@@ -1699,7 +1703,7 @@ function StatusManagementModal({
                         label="Edit"
                         onClick={() => {
                           setName(status.name)
-                          setIsCompleted(status.isCompleted ?? false)
+                          setOutcome(status.outcome ?? 'None')
                           setNameError('')
                           setFormError('')
                           clearCloseStatusFormTimeout()
@@ -1725,7 +1729,7 @@ function StatusManagementModal({
                         label="Delete"
                         onClick={() => {
                           setName('')
-                          setIsCompleted(false)
+                          setOutcome('None')
                           setNameError('')
                           setFormError('')
                           clearCloseStatusFormTimeout()
@@ -2137,8 +2141,8 @@ function TaskDetailsDrawer({
                     <div><dt>Status</dt><dd>{getTaskStatusName(task, statuses)}</dd></div>
                     <div><dt>Column</dt><dd>{columnName}</dd></div>
                     <div><dt>Assignee</dt><dd>{getTaskAssigneeLabel(task)}</dd></div>
-                    <div><dt>Completion</dt><dd>{task.isCompleted ? 'Completed' : 'Not completed'}</dd></div>
-                    <div><dt>Completed at</dt><dd>{task.isCompleted && task.completedAt ? new Date(task.completedAt).toLocaleString() : '—'}</dd></div>
+                    <div><dt>Outcome</dt><dd>{getOutcomeLabel(task.outcome)}</dd></div>
+                    <div><dt>Finished at</dt><dd>{isTerminalOutcome(task.outcome) && task.finishedAt ? new Date(task.finishedAt).toLocaleString() : '—'}</dd></div>
                     <div><dt>Due date</dt><dd>{formatScheduleDate(task.dueDate)}</dd></div>
                     <div><dt>Created</dt><dd>{formatScheduleDate(task.createdAt)}</dd></div>
                     <div><dt>Updated</dt><dd>{formatScheduleDate(task.updatedAt)}</dd></div>
@@ -2174,8 +2178,8 @@ function BoardTaskCard({
   statuses: BoardStatus[]
   task: BoardTask
 }) {
-  const dueDateState = task.isCompleted ? 'Completed' : getDueDateState(task.dueDate)
-  const dueDateStateClass = task.isCompleted ? 'is-completed' : dueDateState === 'Overdue' ? 'is-overdue' : 'is-on-track'
+  const dueDateState = isTerminalOutcome(task.outcome) ? getOutcomeLabel(task.outcome) : getDueDateState(task.dueDate)
+  const dueDateStateClass = isTerminalOutcome(task.outcome) ? `is-${task.outcome.toLowerCase()}` : dueDateState === 'Overdue' ? 'is-overdue' : 'is-on-track'
   const formattedDueDate = formatScheduleDate(task.dueDate)
   const assigneeText = getTaskAssigneeLabel(task)
   const statusName = getTaskStatusName(task, statuses)
@@ -2189,7 +2193,7 @@ function BoardTaskCard({
       onDragEnd={onDragEnd}
       onDragStart={(event) => onDragStart(event, task)}
     >
-      <button type="button" className={`board-task-card-open${task.isCompleted ? ' is-completed' : ''}`} aria-label={accessibleLabel} onClick={() => onOpen(task.id)}>
+      <button type="button" className={`board-task-card-open${isTerminalOutcome(task.outcome) ? ' is-finished' : ''}`} aria-label={accessibleLabel} onClick={() => onOpen(task.id)}>
         <div className="board-task-card-header">
           <h3>{task.title}</h3>
           {task.isActive === false ? <span className="member-badge">Inactive</span> : null}
@@ -2200,7 +2204,7 @@ function BoardTaskCard({
             <span className="board-task-status-badge" title={statusName}>{statusName}</span>
             <span className={`board-task-due-state ${dueDateStateClass}`} title={`Due ${formattedDueDate}`}>
               <DueDateIcon />
-              <span>{task.isCompleted ? 'Completed' : formattedDueDate}</span>
+              <span>{isTerminalOutcome(task.outcome) ? getOutcomeLabel(task.outcome) : formattedDueDate}</span>
             </span>
           </div>
 
@@ -2279,7 +2283,7 @@ export function BoardPage() {
   // Workspace and post-mutation refreshes share the same displayed column state.
   const columnRefreshVersion = useRef(0)
   const statusRefreshVersion = useRef(0)
-  const statusCompletionRefreshRequired = useRef(false)
+  const statusOutcomeRefreshRequired = useRef(false)
   const latestWorkspaceStatuses = useRef<{ routeKey: string; statuses: BoardStatus[] } | null>(null)
   const workspaceNeedsReload = useRef(true)
   const activeWorkspaceRouteKey = useRef<string | null>(null)
@@ -2337,7 +2341,7 @@ export function BoardPage() {
       columnRefreshVersion.current += 1
       statusRefreshVersion.current += 1
       latestWorkspaceStatuses.current = null
-      statusCompletionRefreshRequired.current = false
+      statusOutcomeRefreshRequired.current = false
       replaceColumnRefresh(null)
       workspaceNeedsReload.current = true
     }
@@ -2655,10 +2659,10 @@ export function BoardPage() {
     const previousStatuses = latestWorkspaceStatuses.current?.routeKey === workspaceRouteKey
       ? latestWorkspaceStatuses.current.statuses
       : []
-    const previousCompletionStates = new Map(previousStatuses.map(status => [status.id, Boolean(status.isCompleted)]))
-    if (nextStatuses.some(status => previousCompletionStates.has(status.id)
-      && previousCompletionStates.get(status.id) !== Boolean(status.isCompleted))) {
-      statusCompletionRefreshRequired.current = true
+    const previousOutcomes = new Map(previousStatuses.map(status => [status.id, (status.outcome ?? 'None')]))
+    if (nextStatuses.some(status => previousOutcomes.has(status.id)
+      && previousOutcomes.get(status.id) !== (status.outcome ?? 'None'))) {
+      statusOutcomeRefreshRequired.current = true
     }
     latestWorkspaceStatuses.current = { routeKey: workspaceRouteKey, statuses: nextStatuses }
     setWorkspace(currentWorkspace => currentWorkspace
@@ -2667,15 +2671,15 @@ export function BoardPage() {
           statuses: nextStatuses,
         }
       : currentWorkspace)
-    // Conflict recovery can discover completion changes made by another session.
+    // Conflict recovery can discover outcome changes made by another session.
     // Reconcile task cards, board state, and non-editing drawers together.
-    if (statusCompletionRefreshRequired.current) {
+    if (statusOutcomeRefreshRequired.current) {
       if (await reloadColumns() === false) return false
       if (!await reloadWorkspaceSummary()) return false
       if (activeWorkspaceRouteKey.current !== workspaceRouteKey
         || refreshVersion !== statusRefreshVersion.current) return false
       setTaskRefreshRevision(revision => revision + 1)
-      statusCompletionRefreshRequired.current = false
+      statusOutcomeRefreshRequired.current = false
     }
     return true
   }, [boardId, reloadColumns, reloadWorkspaceSummary, setWorkspace, workspaceRouteKey])
@@ -2710,8 +2714,8 @@ export function BoardPage() {
       try {
         return await reloadStatuses()
       } catch {
-        // Board metadata alone cannot reconcile cards after a completion change.
-        if (statusCompletionRefreshRequired.current) return false
+        // Board metadata alone cannot reconcile cards after an outcome change.
+        if (statusOutcomeRefreshRequired.current) return false
         return reloadWorkspaceSummary()
       }
     }
@@ -3404,7 +3408,7 @@ export function BoardPage() {
     setDeleteStatusError('')
   }
 
-  async function handleStatusFormSubmit(name: string, isCompleted: boolean) {
+  async function handleStatusFormSubmit(name: string, outcome: StatusOutcome) {
     if (!boardId || !canManageStatuses) {
       setStatusActionError('Statuses cannot be modified for this board.')
       return
@@ -3423,16 +3427,16 @@ export function BoardPage() {
         await updateBoardStatus(boardId, editingStatus.id, {
           name,
           version: editingStatus.version,
-          isCompleted,
+          outcome,
         })
       } else {
-        const createdStatus = await createBoardStatus(boardId, { name, isCompleted })
+        const createdStatus = await createBoardStatus(boardId, { name, outcome })
         createdStatusId = createdStatus.id
       }
 
       try {
-        if (editingStatus && Boolean(editingStatus.isCompleted) !== isCompleted) {
-          statusCompletionRefreshRequired.current = true
+        if (editingStatus && (editingStatus.outcome ?? 'None') !== outcome) {
+          statusOutcomeRefreshRequired.current = true
         }
         await reloadStatuses()
       } catch (refreshError) {
@@ -3489,11 +3493,11 @@ export function BoardPage() {
       }
 
       if (recovery === 'statuses') {
-        const completionRefreshFailed = !didRecover && statusCompletionRefreshRequired.current
-        setStatusActionError(completionRefreshFailed
-          ? `${errorMessage} Refresh statuses to see the latest task completion state.`
+        const outcomeRefreshFailed = !didRecover && statusOutcomeRefreshRequired.current
+        setStatusActionError(outcomeRefreshFailed
+          ? `${errorMessage} Refresh statuses to see the latest task outcomes.`
           : didRecover ? errorMessage : '')
-        setIsStatusRefreshRequired(completionRefreshFailed)
+        setIsStatusRefreshRequired(outcomeRefreshFailed)
         throw error
       }
 
@@ -4212,7 +4216,7 @@ export function BoardPage() {
           <div className="board-workspace-toolbar">
             <div className="board-workspace-status-stack" aria-label="Board state">
               {board.isActive ? (
-                <span className={`member-badge board-workspace-status${board.status?.toLowerCase() === 'completed' ? ' board-status-completed' : ''}`}>
+                <span className={`member-badge board-workspace-status${board.status?.toLowerCase() === 'finished' ? ' board-status-finished' : ''}`}>
                   {formatBoardStatus(board.status)}
                 </span>
               ) : null}

@@ -1720,10 +1720,10 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
                       <dt>Active state</dt>
                       <dd>{selectedBoardDetails.isActive ? 'Active' : 'Inactive'}</dd>
                     </div>
-                    {selectedBoardDetails.status?.toLowerCase() === 'completed' && selectedBoardDetails.completedAt && (
+                    {selectedBoardDetails.status?.toLowerCase() === 'finished' && selectedBoardDetails.finishedAt && (
                       <div>
-                        <dt>Completed at</dt>
-                        <dd>{new Date(selectedBoardDetails.completedAt).toLocaleString()}</dd>
+                        <dt>Finished at</dt>
+                        <dd>{new Date(selectedBoardDetails.finishedAt).toLocaleString()}</dd>
                       </div>
                     )}
                     <div>
@@ -1861,10 +1861,10 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
                       <dt>Active state</dt>
                       <dd>{selectedBoardDetails.isActive ? 'Active' : 'Inactive'}</dd>
                     </div>
-                    {selectedBoardDetails.status?.toLowerCase() === 'completed' && selectedBoardDetails.completedAt && (
+                    {selectedBoardDetails.status?.toLowerCase() === 'finished' && selectedBoardDetails.finishedAt && (
                       <div>
-                        <dt>Completed at</dt>
-                        <dd>{new Date(selectedBoardDetails.completedAt).toLocaleString()}</dd>
+                        <dt>Finished at</dt>
+                        <dd>{new Date(selectedBoardDetails.finishedAt).toLocaleString()}</dd>
                       </div>
                     )}
                     <div>
