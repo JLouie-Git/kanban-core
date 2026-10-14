@@ -1694,8 +1694,10 @@ function StatusManagementModal({
                   >
                     <div className="status-management-summary">
                       <strong>{status.name}</strong>
-                      {isTerminalOutcome(status.outcome) ? <span className="member-badge">{getOutcomeLabel(status.outcome)}</span> : null}
-                      <span className="member-badge">{status.isActive === false ? 'Inactive' : 'Active'}</span>
+                      <div className="status-management-badges">
+                        {isTerminalOutcome(status.outcome) ? <span className="member-badge">{getOutcomeLabel(status.outcome)}</span> : null}
+                        <span className="member-badge">{status.isActive === false ? 'Inactive' : 'Active'}</span>
+                      </div>
                     </div>
                     <div className="status-management-actions" aria-label={`${status.name} status actions`}>
                       <ColumnIconButton

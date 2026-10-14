@@ -204,6 +204,7 @@
 .login-form button:focus-visible,
 .login-form input:focus-visible,
 .login-form textarea:focus-visible,
+.status-management-form select:focus-visible,
 .pagination-page-size select:focus-visible {
   outline: 3px solid var(--accent);
   outline-offset: 3px;
@@ -985,7 +986,8 @@ h1 {
 }
 
 .auth-form input,
-.login-form input {
+.login-form input,
+.status-management-form select {
   min-height: 44px;
   width: 100%;
   min-width: 0;
@@ -3706,6 +3708,11 @@ h1 {
   outline: none;
 }
 
+.status-management-form select:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
 .status-management-compact-section {
   display: grid;
   gap: 12px;
@@ -3784,6 +3791,13 @@ h1 {
   min-width: 0;
   color: var(--heading);
   overflow-wrap: anywhere;
+}
+
+.status-management-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
 }
 
 .status-management-empty {
@@ -4848,6 +4862,7 @@ h1 {
 .auth-form button,
 .login-form input,
 .login-form textarea,
+.status-management-form select,
 .login-form button,
 .primary-action-button,
 .button-link,
