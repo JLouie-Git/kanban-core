@@ -4138,9 +4138,26 @@ h1 {
   background: var(--success-soft);
 }
 
+.board-status-overdue {
+  border-color: var(--danger);
+  color: color-mix(in srgb, var(--danger) 65%, var(--heading));
+  background: var(--danger-soft);
+}
+
 .board-status-finished {
-  color: var(--text);
-  background: var(--panel-bg-soft);
+  border-color: var(--success);
+  color: var(--success);
+  background: var(--success-soft);
+}
+
+[data-theme='light'] .board-status-overdue {
+  border-color: var(--danger-hover);
+  color: var(--danger-hover);
+}
+
+[data-theme='light'] .board-status-finished {
+  border-color: var(--success-hover);
+  color: var(--success-hover);
 }
 
 .board-task-due-state.is-cancelled {

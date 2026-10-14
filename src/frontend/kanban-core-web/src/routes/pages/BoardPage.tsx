@@ -4218,7 +4218,7 @@ export function BoardPage() {
           <div className="board-workspace-toolbar">
             <div className="board-workspace-status-stack" aria-label="Board state">
               {board.isActive ? (
-                <span className={`member-badge board-workspace-status${board.status?.toLowerCase() === 'finished' ? ' board-status-finished' : ''}`}>
+                <span className={`member-badge board-workspace-status board-status-${board.status?.toLowerCase() || 'unknown'}`}>
                   {formatBoardStatus(board.status)}
                 </span>
               ) : null}
