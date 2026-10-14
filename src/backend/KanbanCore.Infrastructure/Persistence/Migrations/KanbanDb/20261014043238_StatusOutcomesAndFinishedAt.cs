@@ -42,6 +42,21 @@ namespace KanbanCore.Infrastructure.Persistence.Migrations.KanbanDb
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            // Keep status outcomes stable through the check and schema rollback.
+            // The legacy schema cannot preserve cancellation or rejection history.
+            migrationBuilder.Sql("""
+                LOCK TABLE "Statuses" IN ACCESS EXCLUSIVE MODE;
+                DO $rollback$
+                BEGIN
+                    IF EXISTS (SELECT 1 FROM "Statuses" WHERE "Outcome" IN (2, 3)) THEN
+                        RAISE EXCEPTION 'Cannot roll back status outcomes while Cancelled or Rejected statuses exist.'
+                            USING ERRCODE = '23514',
+                                  HINT = 'Change these statuses to None or Completed through the application before retrying rollback.';
+                    END IF;
+                END;
+                $rollback$;
+                """);
+
             migrationBuilder.DropCheckConstraint(
                 name: "CK_Statuses_Outcome",
                 table: "Statuses");
@@ -63,7 +78,7 @@ namespace KanbanCore.Infrastructure.Persistence.Migrations.KanbanDb
                 nullable: false,
                 defaultValue: false);
 
-            // The old schema cannot represent cancellation or rejection as distinct outcomes.
+            // Only legacy-compatible outcomes remain after the guard.
             migrationBuilder.Sql("""
                 UPDATE "Statuses" SET "IsCompleted" = ("Outcome" = 1);
                 """);

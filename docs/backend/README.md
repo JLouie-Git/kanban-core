@@ -634,6 +634,7 @@ These checks prevent project-limit races, membership restoration after account d
 - Board list, details, drawer, and workspace summary responses include `FinishedAt`. Finalization takes precedence over date-based states; the original schedule is preserved.
 - Task and board deactivation alone preserves timestamps. Outcome changes still update inactive tasks and can change the finished state of inactive boards.
 - The outcome migration converts explicit `IsCompleted = true` to `Completed` and `false` to `None`, and renames task and board `CompletedAt` columns to `FinishedAt` without losing timestamps. Status names never imply outcomes.
+- Rolling back the outcome migration is blocked while any status has a `Cancelled` or `Rejected` outcome, including inactive or unused statuses. The database retains its current schema, outcomes, and timestamps. Before an intentional rollback, explicitly change these statuses to `None` or `Completed` through the application so task timestamps and board state are reconciled.
 - Earlier board-completion backfills used migration time because historical transitions were unavailable. Existing timestamps are retained.
 - API consumers must use `outcome`, `finishedAt`, and board state `Finished` in place of the old completion contract. Deploy the migration, backend, and frontend together.
 
