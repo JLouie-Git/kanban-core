@@ -60,8 +60,8 @@ namespace KanbanCore.Application.Features.Tasks.GetList
                     task.DueDate,
                     task.Version,
                     task.IsActive,
-                    task.IsCompleted,
-                    task.CompletedAt))
+                    task.Outcome,
+                    task.FinishedAt))
                 .ToList();
         }
     }

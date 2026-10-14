@@ -13,6 +13,6 @@ namespace KanbanCore.Application.Features.Boards.GetDrawerDetails
         DateTime CreatedAt,
         DateTime UpdatedAt,
         uint Version,
-        DateTime? CompletedAt = null
+        DateTime? FinishedAt = null
     );
 }

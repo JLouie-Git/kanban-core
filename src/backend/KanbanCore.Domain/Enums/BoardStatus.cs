@@ -5,6 +5,6 @@ namespace KanbanCore.Domain.Enums
         Pending,
         Ongoing,
         Overdue,
-        Completed
+        Finished
     }
 }

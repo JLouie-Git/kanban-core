@@ -1,5 +1,6 @@
 using KanbanCore.Domain.Common;
 using KanbanCore.Domain.Constants;
+using KanbanCore.Domain.Enums;
 using KanbanCore.Domain.Services;
 
 namespace KanbanCore.Domain.Entities
@@ -18,7 +19,7 @@ namespace KanbanCore.Domain.Entities
         public DateTime DueDate { get; private set; }
         public DateTime CreatedAt { get; private set; }
         public DateTime UpdatedAt { get; private set; }
-        public DateTime? CompletedAt { get; private set; }
+        public DateTime? FinishedAt { get; private set; }
         public bool IsActive { get; private set; }
 
         public uint Version { get; private set; }
@@ -112,22 +113,25 @@ namespace KanbanCore.Domain.Entities
             Touch();
         }
 
-        public void ApplyStatusCompletion(Status status)
+        public void ApplyStatusOutcome(Status status, StatusOutcome previousOutcome)
         {
             if (status.Id != StatusId || status.BoardId != BoardId)
                 throw new ArgumentException("Status must be the task's assigned board status.", nameof(status));
 
-            DateTime? completedAt;
-            if (status.IsCompleted) {
-                completedAt = CompletedAt ?? DateTime.UtcNow;
+            DateTime? finishedAt;
+            StatusOutcomeRules.Validate(previousOutcome);
+            if (!status.Outcome.IsTerminal()) {
+                finishedAt = null;
+            } else if (previousOutcome == status.Outcome) {
+                finishedAt = FinishedAt;
             } else {
-                completedAt = null;
+                finishedAt = DateTime.UtcNow;
             }
 
-            if (CompletedAt == completedAt)
+            if (FinishedAt == finishedAt)
                 return;
 
-            CompletedAt = completedAt;
+            FinishedAt = finishedAt;
             Touch();
         }
 

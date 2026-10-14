@@ -79,8 +79,8 @@ namespace KanbanCore.Infrastructure.Repositories
                     b.TaskItems.Any(task => task.IsActive) &&
                         b.TaskItems
                             .Where(task => task.IsActive)
-                            .All(task => task.Status.IsCompleted),
-                    b.CompletedAt))
+                            .All(task => StatusOutcomeRules.TerminalOutcomes.Contains(task.Status.Outcome)),
+                    b.FinishedAt))
                 .ToListAsync(ct);
 
             return new PagedResponse<BoardListItemReadModel>(
@@ -126,8 +126,8 @@ namespace KanbanCore.Infrastructure.Repositories
                     b.TaskItems.Any(task => task.IsActive) &&
                         b.TaskItems
                             .Where(task => task.IsActive)
-                            .All(task => task.Status.IsCompleted),
-                    b.CompletedAt))
+                            .All(task => StatusOutcomeRules.TerminalOutcomes.Contains(task.Status.Outcome)),
+                    b.FinishedAt))
                 .ToListAsync(ct);
 
             return new PagedResponse<ProjectBoardListItemReadModel>(
@@ -166,8 +166,8 @@ namespace KanbanCore.Infrastructure.Repositories
                     b.TaskItems.Any(task => task.IsActive) &&
                         b.TaskItems
                             .Where(task => task.IsActive)
-                            .All(task => task.Status.IsCompleted),
-                    b.CompletedAt))
+                            .All(task => StatusOutcomeRules.TerminalOutcomes.Contains(task.Status.Outcome)),
+                    b.FinishedAt))
                 .FirstOrDefaultAsync(ct);
         }
 
@@ -197,8 +197,8 @@ namespace KanbanCore.Infrastructure.Repositories
                     b.TaskItems.Any(task => task.IsActive) &&
                         b.TaskItems
                             .Where(task => task.IsActive)
-                            .All(task => task.Status.IsCompleted),
-                    b.CompletedAt))
+                            .All(task => StatusOutcomeRules.TerminalOutcomes.Contains(task.Status.Outcome)),
+                    b.FinishedAt))
                 .FirstOrDefaultAsync(ct);
         }
 
@@ -226,8 +226,8 @@ namespace KanbanCore.Infrastructure.Repositories
                     b.TaskItems.Any(task => task.IsActive) &&
                         b.TaskItems
                             .Where(task => task.IsActive)
-                            .All(task => task.Status.IsCompleted),
-                    b.CompletedAt))
+                            .All(task => StatusOutcomeRules.TerminalOutcomes.Contains(task.Status.Outcome)),
+                    b.FinishedAt))
                 .FirstOrDefaultAsync(ct);
         }
 

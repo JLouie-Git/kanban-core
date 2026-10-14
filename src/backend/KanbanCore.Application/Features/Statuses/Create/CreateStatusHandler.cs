@@ -50,7 +50,7 @@ namespace KanbanCore.Application.Features.Statuses.Create
             if (board.Statuses.Any(status => status.NormalizedName == normalizedName))
                 throw new ConflictException("Status name already exists.");
 
-            var status = board.AddStatus(name, request.IsCompleted);
+            var status = board.AddStatus(name, request.Outcome);
 
             await _statusRepository.AddAsync(status, ct);
             await _statusRepository.SaveChangesAsync(ct);
@@ -68,7 +68,7 @@ namespace KanbanCore.Application.Features.Statuses.Create
                 status.Name,
                 status.Version,
                 status.IsActive,
-                status.IsCompleted);
+                status.Outcome);
         }
     }
 }

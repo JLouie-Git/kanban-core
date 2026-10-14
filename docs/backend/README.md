@@ -598,9 +598,10 @@ These checks prevent project-limit races, membership restoration after account d
 - Status names are unique per board, case-insensitive.
 - Statuses cannot be deleted while used by tasks.
 - Deleting a status is a hard delete.
-- Owners configure `IsCompleted` when creating or editing a status; multiple statuses can represent completion.
-- Status updates that omit `IsCompleted` or send `null` preserve the current completion setting; explicitly sending `false` reopens the status's active tasks.
-- Changing this setting reevaluates all active tasks assigned to the status atomically and updates their concurrency versions. Inactive tasks retain their timestamps until reactivation.
+- Owners configure `Outcome` as `None`, `Completed`, `Cancelled`, or `Rejected`; multiple statuses may share an outcome.
+- `None` is nonterminal; the other three outcomes are terminal. Undefined outcomes are rejected by domain validation and a database constraint.
+- Status updates that omit `Outcome` or send `null` preserve its current value.
+- Changing an outcome updates all assigned tasks, including inactive tasks, atomically with the status and board state. Task concurrency versions change when their timestamps change.
 
 ### Tasks
 
@@ -612,23 +613,29 @@ These checks prevent project-limit races, membership restoration after account d
 - `CreatedAt` and `UpdatedAt` are stored in UTC.
 - Deleting a task is a hard delete.
 
-### Task and Board Completion
+### Task Outcomes and Board Finalization
 
-- Task completion is derived from the assigned status's `IsCompleted`, independently of task activation and column position.
-- Task responses include derived `IsCompleted` and nullable UTC `CompletedAt`.
-- Creating a task in a completed status or entering a completed status sets `CompletedAt`. Moving between completed statuses preserves it; reopening clears it.
-- Renaming a status without changing `IsCompleted` preserves task timestamps.
-- Task and status updates can recover from a lost commit acknowledgement by verifying their written database version. A competing writer's matching result does not confirm the original request's success.
-- A board is `Completed` when it contains at least one active task and all active tasks use completed statuses. Inactive tasks are ignored; all other boards retain their date-based state.
-- Board reads reevaluate completion from current task/status data, including after task creation, editing, activation changes, or deletion.
-- Boards persist nullable UTC `CompletedAt`: entering completion sets it, continuous completion preserves it, and reopening clears it. Completing again records a new time.
-- Task and status writes reevaluate board completion atomically. Board list, details, drawer, and workspace summary responses include `CompletedAt`.
-- Completed boards take precedence over date-based states, including overdue. Their original schedule remains unchanged; reopened boards resume normal date-based evaluation.
-- The task completion migration defaults existing statuses to `IsCompleted = false` and existing task timestamps to `null`; existing status names do not imply completion.
-- The board completion migration records the migration time for boards whose active tasks already all use explicitly configured completed statuses. Other boards retain `CompletedAt = null`; historical board completion times are unavailable.
-- Databases that already applied the board completion migration retain their existing timestamps. Updating the application does not rerun that migration or clear completion history.
-- Deactivation preserves task completion timestamps. Reactivation reconciles the timestamp with the current assigned status and reevaluates board completion.
-- Board activation changes preserve `CompletedAt`; task and status changes can still change the derived completion state of an inactive board.
+- Task responses expose the assigned status's `Outcome` and nullable UTC `FinishedAt`, independently of column position or task activation. API enum values are returned as strings.
+- `FinishedAt` records entry into the current terminal outcome:
+
+  | Transition | `FinishedAt` |
+  |---|---|
+  | `None` → `None` | Null |
+  | `None` → terminal | Current UTC |
+  | Terminal → `None` | Cleared |
+  | Terminal → same outcome | Preserved, including moves between statuses sharing that outcome |
+  | Terminal → different outcome | Current UTC |
+
+- Status outcome changes apply the same rules to all assigned tasks. Renaming a status preserves timestamps.
+- Task and status updates retain optimistic concurrency, transactional board recalculation, and recovery from lost commit acknowledgements using the written database version.
+- A board is `Finished` when at least one active task exists and every active task has a terminal outcome. Inactive tasks are ignored; empty boards and boards with nonterminal active tasks use their date-based state.
+- Cancelled and rejected tasks count toward board finalization but retain their distinct outcomes and are never labelled successfully completed.
+- Boards persist nullable UTC `FinishedAt`: entering finalization sets it, continuous finalization preserves it (including terminal outcome changes), and reopening clears it. Finalizing again records a new time.
+- Board list, details, drawer, and workspace summary responses include `FinishedAt`. Finalization takes precedence over date-based states; the original schedule is preserved.
+- Task and board deactivation alone preserves timestamps. Outcome changes still update inactive tasks and can change the finished state of inactive boards.
+- The outcome migration converts explicit `IsCompleted = true` to `Completed` and `false` to `None`, and renames task and board `CompletedAt` columns to `FinishedAt` without losing timestamps. Status names never imply outcomes.
+- Earlier board-completion backfills used migration time because historical transitions were unavailable. Existing timestamps are retained.
+- API consumers must use `outcome`, `finishedAt`, and board state `Finished` in place of the old completion contract. Deploy the migration, backend, and frontend together.
 
 ### Database Enforcement
 

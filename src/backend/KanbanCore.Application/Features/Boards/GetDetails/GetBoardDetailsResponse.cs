@@ -15,6 +15,6 @@ namespace KanbanCore.Application.Features.Boards.GetDetails
         DateTime UpdatedAt,
         DateTime? DeactivatedAt,
         uint Version,
-        DateTime? CompletedAt = null
+        DateTime? FinishedAt = null
     );
 }

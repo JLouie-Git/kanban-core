@@ -53,7 +53,7 @@ namespace KanbanCore.Infrastructure.Repositories
                         s.Name,
                         s.Version,
                         s.IsActive,
-                        s.IsCompleted))
+                        s.Outcome))
                     .ToList())
                 .FirstOrDefaultAsync(ct);
         }
@@ -108,7 +108,7 @@ namespace KanbanCore.Infrastructure.Repositories
                 if (!_kanbanDbContext.Database.IsRelational() ||
                     _kanbanDbContext.Database.CurrentTransaction is not null)
                 {
-                    await ApplyCompletionChangesAsync(ct);
+                    await ApplyOutcomeChangesAsync(ct);
                     await _kanbanDbContext.SaveChangesAsync(ct);
                 } else {
                     await SaveChangesInTransactionAsync(ct);
@@ -156,11 +156,11 @@ namespace KanbanCore.Infrastructure.Repositories
             var strategy = _kanbanDbContext.Database.CreateExecutionStrategy();
             (Guid Id, uint Version, bool IsDeleted)? writtenStatus = null;
 
-            // Save status and task completion changes together, retaining state until commit is confirmed.
+            // Save status and task outcome changes together, retaining state until commit is confirmed.
             async Task<int> SaveStatusChangesAsync(CancellationToken transactionCt)
             {
                 writtenStatus = null;
-                await ApplyCompletionChangesAsync(transactionCt);
+                await ApplyOutcomeChangesAsync(transactionCt);
                 var changes = await _kanbanDbContext.SaveChangesAsync(acceptAllChangesOnSuccess: false, transactionCt);
 
                 var changedStatusEntry = _kanbanDbContext.ChangeTracker
@@ -202,7 +202,7 @@ namespace KanbanCore.Infrastructure.Repositories
 
         private void DetachChangedStatuses()
         {
-            BoardCompletionUpdater.DetachChanges(_kanbanDbContext);
+            BoardFinishedStateUpdater.DetachChanges(_kanbanDbContext);
             var changedStatusEntries = _kanbanDbContext.ChangeTracker
                 .Entries<Status>()
                 .Where(entry => entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted)
@@ -220,17 +220,19 @@ namespace KanbanCore.Infrastructure.Repositories
                 entry.State = EntityState.Detached;
         }
 
-        private async Task ApplyCompletionChangesAsync(CancellationToken ct)
+        private async Task ApplyOutcomeChangesAsync(CancellationToken ct)
         {
-            var status = _kanbanDbContext.ChangeTracker
+            var statusEntry = _kanbanDbContext.ChangeTracker
                 .Entries<Status>()
-                .FirstOrDefault(entry =>
+                .SingleOrDefault(entry =>
                     entry.State == EntityState.Modified &&
-                    entry.Property(status => status.IsCompleted).IsModified)
-                ?.Entity;
+                    entry.Property(status => status.Outcome).IsModified);
 
-            if (status is null)
+            if (statusEntry is null)
                 return;
+
+            var status = statusEntry.Entity;
+            var previousOutcome = statusEntry.Property(status => status.Outcome).OriginalValue;
 
             if (_kanbanDbContext.Database.IsRelational()) {
                 await _kanbanDbContext.Database.ExecuteSqlInterpolatedAsync(
@@ -239,12 +241,12 @@ namespace KanbanCore.Infrastructure.Repositories
             }
 
             var tasks = await _kanbanDbContext.TaskItems
-                .Where(task => task.BoardId == status.BoardId && task.StatusId == status.Id && task.IsActive)
+                .Where(task => task.BoardId == status.BoardId && task.StatusId == status.Id)
                 .ToListAsync(ct);
             foreach (var task in tasks)
-                task.ApplyStatusCompletion(status);
+                task.ApplyStatusOutcome(status, previousOutcome);
 
-            await BoardCompletionUpdater.ApplyAsync(_kanbanDbContext, status.BoardId, ct);
+            await BoardFinishedStateUpdater.ApplyAsync(_kanbanDbContext, status.BoardId, ct);
         }
     }
 }

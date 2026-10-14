@@ -8,6 +8,6 @@ namespace KanbanCore.Application.Features.Boards.GetWorkspaceSummary
         DateTime? EndDate,
         bool IsActiveMember,
         bool IsActive,
-        bool IsCompleted = false,
-        DateTime? CompletedAt = null);
+        bool IsFinished = false,
+        DateTime? FinishedAt = null);
 }

@@ -1,5 +1,6 @@
 using KanbanCore.Domain.Common;
 using KanbanCore.Domain.Constants;
+using KanbanCore.Domain.Enums;
 using KanbanCore.Domain.Services;
 
 namespace KanbanCore.Domain.Entities
@@ -11,7 +12,7 @@ namespace KanbanCore.Domain.Entities
         public string Name { get; private set; } = default!;
         public string NormalizedName { get; private set; } = default!;
         public bool IsActive { get; private set; }
-        public bool IsCompleted { get; private set; }
+        public StatusOutcome Outcome { get; private set; }
 
         public uint Version { get; private set; }
 
@@ -20,17 +21,18 @@ namespace KanbanCore.Domain.Entities
 
         private Status() { }
 
-        public Status(Guid boardId, string name, bool isCompleted = false)
+        public Status(Guid boardId, string name, StatusOutcome outcome = StatusOutcome.None)
         {
             DomainGuard.AgainstEmptyGuid(boardId, nameof(boardId), "Board ID is required.");
             ValidateName(name);
+            StatusOutcomeRules.Validate(outcome);
 
             Id = Guid.NewGuid();
             BoardId = boardId;
             Name = name;
             NormalizedName = NameNormalizer.Normalize(name);
             IsActive = true;
-            IsCompleted = isCompleted;
+            Outcome = outcome;
         }
 
         public void Rename(string name)
@@ -42,7 +44,11 @@ namespace KanbanCore.Domain.Entities
 
         public void SetActiveState(bool isActive) => IsActive = isActive;
 
-        public void SetCompletionState(bool isCompleted) => IsCompleted = isCompleted;
+        public void SetOutcome(StatusOutcome outcome)
+        {
+            StatusOutcomeRules.Validate(outcome);
+            Outcome = outcome;
+        }
 
         private static void ValidateName(string name)
         {

@@ -121,12 +121,12 @@ npm run build
 
 - Project owners can create, edit, deactivate, and reactivate boards.
 - Owners can create, rename, reorder, activate, deactivate, and delete columns, and manage statuses.
-- Status create/edit forms let owners mark a status as representing completed tasks.
-- Completed task cards show **Completed** in place of overdue indicators. The details drawer retains the original due date and displays the completion time in the user's local timezone.
-- Completed boards display **Completed** instead of overdue state. The board drawer retains the original end date and shows the completion time in the user's local timezone. If changes to active tasks or their statuses make the board incomplete again, its completion date is cleared and hidden, and its status is recalculated from its start and end dates.
-- Reopening a task restores normal due-date evaluation. Completion-setting changes refresh task cards, open details, and board state while preserving open task edit drafts.
-- Status conflict recovery also refreshes completion views when it discovers a changed completion setting. If that refresh fails, status changes remain blocked until **Refresh statuses** succeeds.
-- Task conflict recovery and manual column refreshes reload board state alongside task cards so completion badges reflect the latest task state.
+- Status create/edit forms let owners choose **None**, **Completed**, **Cancelled**, or **Rejected**; several statuses may share an outcome.
+- Terminal task cards show their distinct outcome in place of overdue indicators. The details drawer retains the original due date and displays **Finished at** in the user's local timezone.
+- Boards with at least one active task and all active tasks in terminal outcomes display **Finished** instead of overdue state. The board drawer retains the original end date and shows **Finished at** in the user's local timezone. If changes to active tasks or their statuses reopen the board, its finished date is cleared and hidden, and its status is recalculated from its start and end dates.
+- Reopening a task restores normal due-date evaluation. Outcome changes refresh task cards, open details, and board state while preserving open task edit drafts.
+- Status conflict recovery also refreshes outcome views when it discovers a changed outcome. If that refresh fails, status changes remain blocked until **Refresh statuses** succeeds.
+- Task conflict recovery and manual column refreshes reload board state alongside task cards so outcome and finished badges reflect the latest task state.
 - Active project members can create, view, update, move, activate, deactivate, and delete tasks.
 - Task details are displayed in a drawer; create and edit actions use focused forms and dialogs.
 - Drag-and-drop task movement preserves the latest server version and recovers from stale or failed moves by reloading authoritative board state.

@@ -1,7 +1,9 @@
+using KanbanCore.Domain.Enums;
+
 namespace KanbanCore.Application.Features.Statuses.Create
 {
     public sealed record CreateStatusRequest(
         string Name,
-        bool IsCompleted = false
+        StatusOutcome Outcome = StatusOutcome.None
     );
 }

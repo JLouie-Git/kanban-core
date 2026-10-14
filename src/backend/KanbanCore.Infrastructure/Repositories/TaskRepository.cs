@@ -1,3 +1,4 @@
+using KanbanCore.Domain.Enums;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.Tasks.GetDetails;
 using KanbanCore.Application.Features.Tasks.GetList;
@@ -72,8 +73,8 @@ namespace KanbanCore.Infrastructure.Repositories
                     t.UpdatedAt,
                     t.Version,
                     t.IsActive,
-                    t.Status.IsCompleted,
-                    t.CompletedAt))
+                    t.Status.Outcome,
+                    t.FinishedAt))
                 .FirstOrDefaultAsync(ct);
 
             if (task?.AssigneeUserId is null)
@@ -119,8 +120,8 @@ namespace KanbanCore.Infrastructure.Repositories
                         t.DueDate,
                         t.Version,
                         t.IsActive,
-                        t.Status.IsCompleted,
-                        t.CompletedAt))
+                        t.Status.Outcome,
+                        t.FinishedAt))
                     .ToList())
                 .FirstOrDefaultAsync(ct);
 
@@ -241,7 +242,7 @@ namespace KanbanCore.Infrastructure.Repositories
                     task.SetOrder(targetOrder);
 
                     await _kanbanDbContext.TaskItems.AddAsync(task, ct);
-                    assignedStatus = await SaveChangesWithCompletionAsync(task.StatusId, ct);
+                    assignedStatus = await SaveChangesWithOutcomeAsync(task.StatusId, ct);
                 }
 
                 await ExecuteSerializableTransactionAsync(
@@ -363,7 +364,7 @@ namespace KanbanCore.Infrastructure.Repositories
 
         public async Task SaveChangesAsync(CancellationToken ct)
         {
-            await SaveChangesWithCompletionAsync(completionStatusId: null, ct);
+            await SaveChangesWithOutcomeAsync(assignedStatusId: null, ct);
         }
 
         private async Task ExecuteSerializableTransactionAsync(
@@ -448,16 +449,16 @@ namespace KanbanCore.Infrastructure.Repositories
                 .SingleAsync(task => task.Id == taskId, ct);
         }
 
-        private async Task<Status?> SaveChangesWithCompletionAsync(Guid? completionStatusId, CancellationToken ct)
+        private async Task<Status?> SaveChangesWithOutcomeAsync(Guid? assignedStatusId, CancellationToken ct)
         {
             try {
                 if (!_kanbanDbContext.Database.IsRelational() || _kanbanDbContext.Database.CurrentTransaction is not null) {
-                    var assignedStatus = await ApplyCompletionAsync(completionStatusId, ct);
+                    var assignedStatus = await ApplyOutcomeAsync(assignedStatusId, ct);
                     await _kanbanDbContext.SaveChangesAsync(ct);
                     return assignedStatus;
                 }
 
-                return await SaveTaskChangesInTransactionAsync(completionStatusId, ct);
+                return await SaveTaskChangesInTransactionAsync(assignedStatusId, ct);
             } catch (DbUpdateConcurrencyException) {
                 DetachChangedTasks();
                 throw new ConcurrencyException("Task was modified by another user.");
@@ -484,17 +485,17 @@ namespace KanbanCore.Infrastructure.Repositories
             }
         }
 
-        private async Task<Status?> SaveTaskChangesInTransactionAsync(Guid? completionStatusId, CancellationToken ct)
+        private async Task<Status?> SaveTaskChangesInTransactionAsync(Guid? assignedStatusId, CancellationToken ct)
         {
             var strategy = _kanbanDbContext.Database.CreateExecutionStrategy();
             Status? assignedStatus = null;
             (Guid Id, uint Version)? writtenTask = null;
 
-            // Apply completion and retain the written task version for commit verification.
+            // Apply outcomes and retain the written task version for commit verification.
             async Task<int> SaveTaskChangesAsync(CancellationToken transactionCt)
             {
                 writtenTask = null;
-                assignedStatus = await ApplyCompletionAsync(completionStatusId, transactionCt);
+                assignedStatus = await ApplyOutcomeAsync(assignedStatusId, transactionCt);
                 var changes = await _kanbanDbContext.SaveChangesAsync(acceptAllChangesOnSuccess: false, transactionCt);
 
                 var changedTaskEntry = _kanbanDbContext.ChangeTracker.Entries<TaskItem>()
@@ -528,7 +529,7 @@ namespace KanbanCore.Infrastructure.Repositories
 
         private void DetachChangedTasks()
         {
-            BoardCompletionUpdater.DetachChanges(_kanbanDbContext);
+            BoardFinishedStateUpdater.DetachChanges(_kanbanDbContext);
             var changedTaskEntries = _kanbanDbContext.ChangeTracker
                 .Entries<TaskItem>()
                 .Where(entry => entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted)
@@ -538,7 +539,7 @@ namespace KanbanCore.Infrastructure.Repositories
                 entry.State = EntityState.Detached;
         }
 
-        private async Task<Status?> ApplyCompletionAsync(Guid? completionStatusId, CancellationToken ct)
+        private async Task<Status?> ApplyOutcomeAsync(Guid? assignedStatusId, CancellationToken ct)
         {
             Status? assignedStatus = null;
             var tasks = _kanbanDbContext.ChangeTracker.Entries<TaskItem>()
@@ -549,7 +550,11 @@ namespace KanbanCore.Infrastructure.Repositories
                 .Select(entry => entry.Entity)
                 .ToList();
 
-            foreach (var statusId in tasks.Select(task => task.StatusId).Distinct().Order())
+            var originalStatusIds = tasks.Where(task => _kanbanDbContext.Entry(task).State != EntityState.Added)
+                .Select(task => _kanbanDbContext.Entry(task).Property(task => task.StatusId).OriginalValue);
+            var statuses = new Dictionary<Guid, Status>();
+
+            foreach (var statusId in tasks.Select(task => task.StatusId).Concat(originalStatusIds).Distinct().Order())
             {
                 // Hold the status stable until task writes commit. Status configuration writes
                 // take the exclusive counterpart before reevaluating the assigned tasks.
@@ -560,20 +565,24 @@ namespace KanbanCore.Infrastructure.Repositories
                 if (status is null)
                     throw new ConflictException("Status no longer exists.");
 
-                if (status.Id == completionStatusId)
+                if (status.Id == assignedStatusId)
                     assignedStatus = status;
 
-                // Activity changes must preserve inactive task history until reactivation.
-                foreach (var task in tasks.Where(task => task.StatusId == statusId)) {
-                    if (task.IsActive)
-                        task.ApplyStatusCompletion(status);
-                }
+                statuses[statusId] = status;
+            }
+
+            foreach (var task in tasks) {
+                var entry = _kanbanDbContext.Entry(task);
+                var previousOutcome = entry.State == EntityState.Added
+                    ? StatusOutcome.None
+                    : statuses[entry.Property(task => task.StatusId).OriginalValue].Outcome;
+                task.ApplyStatusOutcome(statuses[task.StatusId], previousOutcome);
             }
 
             var boardId = tasks.FirstOrDefault()?.BoardId ?? _kanbanDbContext.ChangeTracker.Entries<TaskItem>()
                 .FirstOrDefault(entry => entry.State == EntityState.Deleted)?.Entity.BoardId;
             if (boardId.HasValue)
-                await BoardCompletionUpdater.ApplyAsync(_kanbanDbContext, boardId.Value, ct);
+                await BoardFinishedStateUpdater.ApplyAsync(_kanbanDbContext, boardId.Value, ct);
 
             return assignedStatus;
         }
