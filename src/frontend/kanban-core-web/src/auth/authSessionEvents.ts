@@ -2,6 +2,20 @@ const PASSWORD_CHANGE_SIGN_OUT_CHANNEL = 'kanban-core-password-change-sign-out'
 const PASSWORD_CHANGE_SIGN_OUT_STORAGE_KEY = 'kanban-core-password-change-sign-out'
 const LOGIN_REVISION_STORAGE_KEY = 'kanban-core-login-revision'
 let fallbackLoginRevision = 0
+const signOutRequestListeners = new Set<() => boolean>()
+
+// Only voluntary sign-out can be cancelled; forced session clearing bypasses this request.
+export function requestSignOut() {
+  for (const canSignOut of signOutRequestListeners) {
+    if (!canSignOut()) return false
+  }
+  return true
+}
+
+export function subscribeToSignOutRequest(canSignOut: () => boolean) {
+  signOutRequestListeners.add(canSignOut)
+  return () => { signOutRequestListeners.delete(canSignOut) }
+}
 
 export function getLoginRevision() {
   try {

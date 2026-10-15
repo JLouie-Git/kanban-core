@@ -1,6 +1,7 @@
 import { isTerminalOutcome, getOutcomeLabel, type StatusOutcome } from '../../boards/statusOutcomes'
 import { type DragEvent, type FormEvent, type KeyboardEvent, type PointerEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useBlocker, useParams } from 'react-router-dom'
+import { subscribeToSignOutRequest } from '../../auth/authSessionEvents'
 import { useBoardRealtime } from '../../realtime/useBoardRealtime'
 import {
   createBoardColumn,
@@ -2445,12 +2446,17 @@ export function BoardPage() {
   const [taskFormColumnId, setTaskFormColumnId] = useState<string | null>(null)
   const [taskRefreshRevision, setTaskRefreshRevision] = useState(0)
   const taskDraftDirty = useRef(false)
+  const confirmDiscardTaskDraft = useCallback(
+    () => !taskDraftDirty.current || window.confirm('Discard unsaved task changes?'),
+    [],
+  )
+  useEffect(() => subscribeToSignOutRequest(confirmDiscardTaskDraft), [confirmDiscardTaskDraft])
   const navigationBlocker = useBlocker(() => taskDraftDirty.current)
   useEffect(() => {
     if (navigationBlocker.state !== 'blocked') return
-    if (window.confirm('Discard unsaved task changes?')) navigationBlocker.proceed()
+    if (confirmDiscardTaskDraft()) navigationBlocker.proceed()
     else navigationBlocker.reset()
-  }, [navigationBlocker])
+  }, [confirmDiscardTaskDraft, navigationBlocker])
   const [taskWorkspaceUnavailable, setTaskWorkspaceUnavailable] = useState(false)
   const handleTaskDraftDirtyChange = useCallback((dirty: boolean) => { taskDraftDirty.current = dirty }, [])
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null)

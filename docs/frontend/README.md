@@ -219,7 +219,7 @@ Update tests in the external frontend test workspace when behavior changes.
 
 ## Known Limitations
 
-- Task edit drafts stay in the active editing session during realtime updates, stale saves, and failed requests. Closing, cancelling, or navigating away from an editor with unsaved changes asks before discarding them, including browser Back navigation.
+- Task edit drafts stay in the active editing session during realtime updates, stale saves, and failed requests. Closing, cancelling, signing out, or navigating away from an editor with unsaved changes asks before discarding them, including browser Back navigation. Session expiry and other forced sign-outs still clear authentication immediately.
 - A newer Task version blocks saving until **Review updates** fetches that Task and compares the original, draft, and server values. Only changed fields appear; outcome, finished time, and other server-controlled fields are read-only.
 - Every review requires confirmation. User-only changes remain in the draft, server-only changes use the server value, identical changes agree automatically, and different changes to the same field require a choice.
 - Confirming a review updates the editing baseline and concurrency version without saving. Another detected update requires another review. Deleted, inactive, or inaccessible tasks preserve the draft and block unsafe saves.

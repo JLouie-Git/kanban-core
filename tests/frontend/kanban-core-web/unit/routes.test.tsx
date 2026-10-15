@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthProvider } from '@app/auth/AuthContext'
 import { clearAuthSession, loadAuthSession } from '@app/auth/authStorage'
 import { getLoginRevision } from '@app/auth/authSessionEvents'
+import { handleUnauthorized } from '@app/auth/authUnauthorized'
 import { getRefreshDelay } from '@app/auth/refreshSchedule'
 import { AppActions } from '@app/app/App'
 import { AppRoutes } from '@app/routes/AppRoutes'
@@ -14352,6 +14353,70 @@ describe('KanbanCore routing', () => {
     )
   })
 
+  it.each(['cancel then confirm', 'clean task', 'session expiry'] as const)('handles %s sign-out while a task editor is open', async scenario => {
+    const fetcher = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input)
+      if (url.endsWith('/auth/refresh')) return jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' })
+      if (url.endsWith('/me')) return profileResponse()
+      if (url.endsWith('/workspace-summary')) return boardWorkspaceSummaryResponse({ isActiveMember: true })
+      if (url.endsWith('/columns')) return boardColumnsResponse()
+      if (url.endsWith('/statuses')) return boardStatusesResponse()
+      if (url.includes('/tasks?columnId=column-todo')) return boardTasksResponse()
+      if (url.includes('/tasks?')) return boardTasksResponse([])
+      if (url.endsWith('/tasks/task-one')) return boardTaskDetailsResponse({ dueDate: '2099-01-01T09:30:00.000Z' })
+      if (url.includes('/members?')) return activeProjectMembersResponse()
+      if (url.endsWith('/auth/logout')) return new Response(null, { status: 204 })
+      return jsonResponse({ error: `Unhandled request: ${url}` }, { status: 500 })
+    })
+    vi.stubGlobal('fetch', fetcher)
+    const boardPath = '/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
+    renderRouteWithPathProbe(boardPath)
+    fireEvent.click(await screen.findByRole('button', { name: /open draft launch plan details/i }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit task' }))
+    if (scenario !== 'clean task') {
+      fireEvent.change(screen.getByLabelText('Task title'), { target: { value: 'Unsaved sign-out draft' } })
+    }
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    confirm.mockClear()
+
+    if (scenario === 'session expiry') {
+      await act(async () => { handleUnauthorized('/boards', 'refreshed-token') })
+      await screen.findByRole('heading', { name: /sign in to kanbancore/i })
+      expect(confirm).not.toHaveBeenCalled()
+      expect(loadAuthSession()).toBeNull()
+      confirm.mockRestore()
+      return
+    }
+
+    if (scenario === 'clean task') {
+      fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+      await screen.findByRole('heading', { name: /sign in to kanbancore/i })
+      expect(confirm).not.toHaveBeenCalled()
+      expect(loadAuthSession()).toBeNull()
+      expect(fetcher.mock.calls.some(([url]) => String(url).endsWith('/auth/logout'))).toBe(true)
+      confirm.mockRestore()
+      return
+    }
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(screen.getByLabelText('Task title')).toHaveValue('Unsaved sign-out draft')
+    expect(screen.getByLabelText('Current path')).toHaveTextContent(boardPath)
+    expect(loadAuthSession()).not.toBeNull()
+    expect(fetcher.mock.calls.some(([url]) => String(url).endsWith('/auth/logout'))).toBe(false)
+
+    confirm.mockReturnValue(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+    await screen.findByRole('heading', { name: /sign in to kanbancore/i })
+    expect(confirm).toHaveBeenCalledTimes(2)
+    expect(loadAuthSession()).toBeNull()
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/api/auth/logout',
+      expect.objectContaining({ credentials: 'include', method: 'POST' }),
+    )
+    confirm.mockRestore()
+  })
+
   it('logout revokes the refresh cookie and clears memory state', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
@@ -14366,12 +14431,15 @@ describe('KanbanCore routing', () => {
 
     renderRoute('/profile')
 
+    const confirm = vi.spyOn(window, 'confirm')
+    confirm.mockClear()
     fireEvent.click(await screen.findByRole('button', { name: /sign out/i }))
 
     expect(
       await screen.findByRole('heading', { name: /sign in to kanbancore/i }),
     ).toBeInTheDocument()
     expect(loadAuthSession()).toBeNull()
+    expect(confirm).not.toHaveBeenCalled()
     expect(fetcher).toHaveBeenCalledWith(
       'https://localhost:7195/api/auth/logout',
       expect.objectContaining({ credentials: 'include', method: 'POST' }),

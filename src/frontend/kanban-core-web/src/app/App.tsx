@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { createBrowserRouter, Link, NavLink, RouterProvider, useNavigate } from 'react-router-dom'
 import { AuthProvider } from '../auth/AuthContext'
 import { useAuth } from '../auth/useAuth'
+import { requestSignOut } from '../auth/authSessionEvents'
 import { AppRoutes } from '../routes/AppRoutes'
 import './App.css'
 
@@ -55,6 +56,7 @@ export function AppActions({ nextTheme, onToggleTheme }: AppActionsProps) {
   const displayName = user?.displayName || user?.userName || user?.email || 'Workspace'
 
   async function handleLogout() {
+    if (!requestSignOut()) return
     await logout()
     navigate('/login', { replace: true })
   }
