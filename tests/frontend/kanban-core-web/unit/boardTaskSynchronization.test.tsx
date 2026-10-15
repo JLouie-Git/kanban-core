@@ -1,5 +1,6 @@
+import { TestRouter as MemoryRouter } from './TestRouter'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom'
+import { Route, Routes, useNavigate } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BoardPage } from '@app/routes/pages/BoardPage'
 import type { BoardInvalidation } from '@app/realtime/boardRealtime'

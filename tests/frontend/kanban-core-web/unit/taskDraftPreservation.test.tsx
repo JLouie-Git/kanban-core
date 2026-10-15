@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { createMemoryRouter, Link, RouterProvider } from 'react-router-dom'
 import { afterEach, expect, it, vi } from 'vitest'
 import { BoardPage } from '@app/routes/pages/BoardPage'
 import type { BoardInvalidation } from '@app/realtime/boardRealtime'
@@ -55,31 +55,79 @@ async function setup() {
     return json({ items: [] })
   })
   vi.stubGlobal('fetch', fetcher)
-  render(<MemoryRouter initialEntries={['/projects/project-a/boards/board-a']}>
-    <Routes><Route path="/projects/:projectId/boards/:boardId" element={<BoardPage />} /></Routes>
-  </MemoryRouter>)
+  const router = createMemoryRouter([
+    { path: '/projects/:projectId/boards/:boardId', element: <><Link to="/destination">Other page</Link><BoardPage /></> },
+    { path: '*', element: <p>Another page</p> },
+  ], { initialEntries: ['/previous', '/projects/project-a/boards/board-a'] })
+  render(<RouterProvider router={router} />)
   fireEvent.click(await screen.findByRole('button', { name: /Open Original task details/ }))
   await screen.findByRole('region', { name: 'Task information' })
   fireEvent.click(screen.getByRole('button', { name: 'Edit task' }))
   fireEvent.change(screen.getByLabelText('Task title'), { target: { value: 'My draft' } })
-  function notify() {
-    act(() => realtime.listener({ reason: 'tasks-change', notification: {
+  async function notify() {
+    const columnReads = fetcher.mock.calls.filter(([url]) => String(url).endsWith('/columns')).length
+    await act(async () => realtime.listener({ reason: 'tasks-change', notification: {
       projectId: 'project-a', boardId: 'board-a', taskId: 'task-a', reason: 'updated',
     } }))
+    await waitFor(() => expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/columns')).length).toBeGreaterThan(columnReads))
   }
   async function review() {
     const button = await screen.findByRole('button', { name: 'Review updates', exact: true })
+    await waitFor(() => expect(button).toBeEnabled())
     await act(async () => { fireEvent.click(button) })
     return await screen.findByRole('dialog', { name: 'Review task updates' })
   }
   const save = () => fireEvent.click(screen.getByRole('button', { name: 'Confirm task changes' }))
-  return { state, fetcher, json, notify, review, save }
+  return { state, fetcher, json, notify, review, save, router }
 }
+
+it.each(['link', 'back'] as const)('guards unsaved drafts during %s navigation', async navigation => {
+  const context = await setup()
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+  async function navigate() {
+    await act(async () => {
+      if (navigation === 'link') fireEvent.click(screen.getByRole('link', { name: 'Other page' }))
+      else await context.router.navigate(-1)
+    })
+  }
+  await navigate()
+  expect(confirm).toHaveBeenCalledTimes(1)
+  expect(context.router.state.location.pathname).toBe('/projects/project-a/boards/board-a')
+  expect(screen.getByLabelText('Task title')).toHaveValue('My draft')
+  confirm.mockReturnValue(true)
+  await navigate()
+  await screen.findByText('Another page')
+  expect(context.router.state.location.pathname).toBe(navigation === 'link' ? '/destination' : '/previous')
+  expect(confirm).toHaveBeenCalledTimes(2)
+})
+
+it.each([false, true])('shows the fetched server values after cancelling a stale edit (review applied: %s)', async apply => {
+  const context = await setup()
+  context.state.task = { ...context.state.task, title: 'Server title', version: 3 }
+  context.state.putError = 409
+  context.save()
+  await screen.findByText('This task changed while you were editing.')
+  const modal = await context.review()
+  if (apply) {
+    fireEvent.click(within(modal).getByLabelText('Keep my title'))
+    fireEvent.click(within(modal).getByRole('button', { name: 'Apply reviewed updates' }))
+  } else {
+    fireEvent.click(within(modal).getByRole('button', { name: 'Keep editing' }))
+  }
+  expect(screen.getByLabelText('Task title')).toHaveValue('My draft')
+  vi.spyOn(window, 'confirm').mockReturnValue(true)
+  const taskReads = context.fetcher.mock.calls.filter(([url, init]) => String(url).endsWith('/tasks/task-a') && !init?.method).length
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel task changes' }))
+  await screen.findByRole('heading', { name: 'Server title', level: 2 })
+  fireEvent.click(screen.getByRole('button', { name: 'Edit task' }))
+  expect(screen.getByLabelText('Task title')).toHaveValue('Server title')
+  expect(context.fetcher.mock.calls.filter(([url, init]) => String(url).endsWith('/tasks/task-a') && !init?.method)).toHaveLength(taskReads)
+})
 
 it('preserves a realtime draft, confirms a non-conflicting merge, and saves the reviewed version', async () => {
   const context = await setup()
   context.state.task = { ...context.state.task, description: 'Server text', outcome: 'Completed', finishedAt: '2026-10-14T00:00:00Z', version: 3 }
-  context.notify()
+  await context.notify()
   await screen.findByText('This task changed while you were editing.')
   await waitFor(() => expect(screen.getByRole('button', { name: 'Confirm task changes' })).toBeEnabled())
   const callsBeforeReview = context.fetcher.mock.calls.length
@@ -106,7 +154,7 @@ it('expands long review descriptions without changing the merged text', async ()
   const context = await setup()
   const description = 'A detailed server description. '.repeat(20)
   context.state.task = { ...context.state.task, description, version: 3 }
-  context.notify()
+  await context.notify()
   const modal = await context.review()
   expect(within(modal).queryByText(description.trim())).not.toBeInTheDocument()
   const expand = within(modal).getByRole('button', { name: 'See more' })
@@ -151,20 +199,20 @@ it('preserves stale-save drafts and requires explicit conflict choices', async (
 it('rejects an obsolete review and compares again from the confirmed baseline', async () => {
   const context = await setup()
   context.state.task = { ...context.state.task, description: 'First server text', version: 3 }
-  context.notify()
+  await context.notify()
   let modal = await context.review()
   fireEvent.click(within(modal).getByRole('button', { name: 'Apply reviewed updates' }))
   fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'My second text' } })
   context.state.task = { ...context.state.task, description: 'Second server text', version: 4 }
-  context.notify()
+  await context.notify()
   modal = await context.review()
   expect(within(modal).getByText('First server text')).toBeInTheDocument()
   expect(within(modal).getByLabelText('Keep my description')).toBeInTheDocument()
   context.state.task = { ...context.state.task, description: 'Third server text', version: 5 }
-  context.notify()
+  await context.notify()
   await within(modal).findByText('Another update arrived. Review updates again before confirming.')
   expect(within(modal).getByRole('button', { name: 'Apply reviewed updates' })).toBeDisabled()
-  fireEvent.click(within(modal).getByRole('button', { name: 'Review updates again' }))
+  await act(async () => { fireEvent.click(within(modal).getByRole('button', { name: 'Review updates again' })) })
   modal = await screen.findByRole('dialog', { name: 'Review task updates' })
   expect(within(modal).getByText('Third server text')).toBeInTheDocument()
 })
@@ -172,7 +220,7 @@ it('rejects an obsolete review and compares again from the confirmed baseline', 
 it.each([404, 500])('preserves the draft on a failed refresh (%s) and allows retry', async status => {
   const context = await setup()
   context.state.task = { ...context.state.task, description: 'Server text', version: 3 }
-  context.notify()
+  await context.notify()
   await screen.findByText('This task changed while you were editing.')
   context.state.getError = status
   fireEvent.click(screen.getByRole('button', { name: 'Review updates' }))
@@ -203,14 +251,14 @@ it('preserves the draft on save failure and warns before cancel or close', async
 it('discards a review response started before another realtime update', async () => {
   const context = await setup()
   context.state.task = { ...context.state.task, version: 3 }
-  context.notify()
+  await context.notify()
   await screen.findByText('This task changed while you were editing.')
   let finish: (response: Response) => void = () => {}
   context.state.pendingRead = new Promise(resolve => { finish = resolve })
   fireEvent.click(screen.getByRole('button', { name: 'Review updates' }))
   await screen.findByRole('button', { name: 'Loading updates...' })
   context.state.task = { ...context.state.task, title: 'Newest task', version: 4 }
-  context.notify()
+  await context.notify()
   await screen.findByRole('article', { name: 'Newest task' })
   await act(async () => finish(context.json({ ...context.state.task, title: 'Obsolete title', version: 3 })))
   expect(screen.queryByRole('dialog', { name: 'Review task updates' })).not.toBeInTheDocument()
@@ -233,7 +281,7 @@ it('does not report the current editor’s successful save as a concurrent updat
   context.save()
   await waitFor(() => expect(context.fetcher.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(true))
   context.state.task = { ...context.state.task, title: 'My draft', version: 3 }
-  context.notify()
+  await context.notify()
   await screen.findByRole('article', { name: 'My draft' })
   expect(screen.queryByText('This task changed while you were editing.')).not.toBeInTheDocument()
   await act(async () => finish(new Response(null, { status: 204 })))
@@ -244,7 +292,7 @@ it('does not report the current editor’s successful save as a concurrent updat
 it('shows deactivation as read-only, preserves the draft, and blocks saving', async () => {
   const context = await setup()
   context.state.task = { ...context.state.task, isActive: false, version: 3 }
-  context.notify()
+  await context.notify()
   const modal = await context.review()
   expect(within(modal).getByText('Active state (server controlled)')).toBeInTheDocument()
   fireEvent.click(within(modal).getByRole('button', { name: 'Apply reviewed updates' }))
@@ -260,7 +308,7 @@ it('warns on browser unload and dismisses a comparison without discarding the dr
   window.dispatchEvent(unload)
   expect(unload.defaultPrevented).toBe(true)
   context.state.task = { ...context.state.task, description: 'Server text', version: 3 }
-  context.notify()
+  await context.notify()
   const modal = await context.review()
   expect(modal).toHaveFocus()
   fireEvent.keyDown(modal, { key: 'Escape' })

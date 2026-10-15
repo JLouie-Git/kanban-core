@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { BrowserRouter, Link, NavLink, useNavigate } from 'react-router-dom'
+import { createBrowserRouter, Link, NavLink, RouterProvider, useNavigate } from 'react-router-dom'
 import { AuthProvider } from '../auth/AuthContext'
 import { useAuth } from '../auth/useAuth'
 import { AppRoutes } from '../routes/AppRoutes'
@@ -7,7 +7,13 @@ import './App.css'
 
 type Theme = 'dark' | 'light'
 
+const router = createBrowserRouter([{ path: '*', element: <AppContent /> }])
+
 function App() {
+  return <RouterProvider router={router} />
+}
+
+function AppContent() {
   const [theme, setTheme] = useState<Theme>(() => {
     const storedTheme = localStorage.getItem('kanban-core-theme')
 
@@ -24,17 +30,15 @@ function App() {
   const nextTheme = theme === 'dark' ? 'light' : 'dark'
 
   return (
-    <BrowserRouter>
-      <AuthProvider>
-        <div className="app-shell">
-          <AppActions
-            nextTheme={nextTheme}
-            onToggleTheme={() => setTheme(nextTheme)}
-          />
-          <AppRoutes />
-        </div>
-      </AuthProvider>
-    </BrowserRouter>
+    <AuthProvider>
+      <div className="app-shell">
+        <AppActions
+          nextTheme={nextTheme}
+          onToggleTheme={() => setTheme(nextTheme)}
+        />
+        <AppRoutes />
+      </div>
+    </AuthProvider>
   )
 }
 

@@ -1,5 +1,6 @@
+import { TestRouter as MemoryRouter } from './TestRouter'
 import { act, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthProvider } from '@app/auth/AuthContext'
 import { clearAuthSession, loadAuthSession } from '@app/auth/authStorage'
@@ -3332,6 +3333,8 @@ describe('KanbanCore routing', () => {
     fireEvent.click(await screen.findByRole('button', { name: /open draft launch plan details/i }))
     const drawer = await screen.findByRole('dialog', { name: /draft launch plan/i })
 
+    expect(within(drawer).queryByText(longDescription)).not.toBeInTheDocument()
+    fireEvent.click(within(drawer).getByRole('button', { name: 'See more' }))
     expect(within(drawer).getByText(longDescription)).toBeInTheDocument()
     expect(within(drawer).getByText(/^todo$/i)).toBeInTheDocument()
     expect(within(drawer).getByText(/ada owner/i)).toBeInTheDocument()
@@ -5024,7 +5027,10 @@ describe('KanbanCore routing', () => {
     expect(fetcher.mock.calls.filter(([url]) => (
       String(url).endsWith('/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/columns')
     ))).toHaveLength(2)
-    await waitFor(() => expect(within(editDrawer).getByRole('button', { name: /confirm task changes/i })).toBeDisabled())
+    await waitFor(() => expect(within(editDrawer).getByRole('button', { name: /confirm task changes/i })).toBeEnabled())
+    fireEvent.click(within(editDrawer).getByRole('button', { name: /confirm task changes/i }))
+    await screen.findByRole('dialog', { name: 'Review task updates' })
+    expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'PATCH')).toHaveLength(1)
   })
 
   it('/projects/:projectId/boards/:boardId keeps failed post-update refresh recovery inside the task drawer', async () => {
@@ -5468,8 +5474,8 @@ describe('KanbanCore routing', () => {
 
     await within(editDrawer).findByText('This task changed while you were editing.')
     expect(within(editDrawer).getByLabelText(/task title/i)).toHaveValue('My stale update')
-    await waitFor(() => expect(within(editDrawer).getByRole('button', { name: /confirm task changes/i })).toBeDisabled())
-    fireEvent.click(within(editDrawer).getByRole('button', { name: 'Review updates' }))
+    await waitFor(() => expect(within(editDrawer).getByRole('button', { name: /confirm task changes/i })).toBeEnabled())
+    fireEvent.click(within(editDrawer).getByRole('button', { name: /confirm task changes/i }))
     const comparison = await screen.findByRole('dialog', { name: 'Review task updates' })
     expect(within(comparison).getByRole('button', { name: 'Apply reviewed updates' })).toBeDisabled()
     fireEvent.click(within(comparison).getByLabelText('Keep my title'))

@@ -1,5 +1,6 @@
+import { TestRouter as MemoryRouter } from './TestRouter'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { Route, Routes } from 'react-router-dom'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { StatusOutcome } from '@app/boards/statusOutcomes'
 import { BoardPage } from '@app/routes/pages/BoardPage'

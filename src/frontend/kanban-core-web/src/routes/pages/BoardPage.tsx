@@ -1,6 +1,6 @@
 import { isTerminalOutcome, getOutcomeLabel, type StatusOutcome } from '../../boards/statusOutcomes'
 import { type DragEvent, type FormEvent, type KeyboardEvent, type PointerEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useBlocker, useParams } from 'react-router-dom'
 import { useBoardRealtime } from '../../realtime/useBoardRealtime'
 import {
   createBoardColumn,
@@ -1034,6 +1034,7 @@ function TaskFormModal({
   saveBlocked = false,
   onDirtyChange,
   onSaveBlockedChange,
+  onReviewLoaded,
 }: {
   columns: BoardColumnWithTasks[]
   initialColumnId: string
@@ -1049,6 +1050,7 @@ function TaskFormModal({
   saveBlocked?: boolean
   onDirtyChange?: (dirty: boolean) => void
   onSaveBlockedChange?: (blocked: boolean) => void
+  onReviewLoaded?: (task: BoardTaskDetails) => void
 }) {
   const [values, setValues] = useState<TaskFormValues>({
     assigneeUserId: initialTask?.assigneeUserId ?? '',
@@ -1108,6 +1110,12 @@ function TaskFormModal({
   useEffect(() => { onSaveBlockedChange?.(Boolean(savingBlocked)) }, [onSaveBlockedChange, savingBlocked])
   const dirty = Boolean(baseline && compareTaskDraft(toTaskDraft(baseline), values, toTaskDraft(baseline)).length)
   useEffect(() => { onDirtyChange?.(dirty) }, [dirty, onDirtyChange])
+  const navigationBlocker = useBlocker(dirty)
+  useEffect(() => {
+    if (navigationBlocker.state !== 'blocked') return
+    if (window.confirm('Discard unsaved task changes?')) navigationBlocker.proceed()
+    else navigationBlocker.reset()
+  }, [navigationBlocker])
   useEffect(() => {
     function warnBeforeLeaving(event: BeforeUnloadEvent) {
       if (dirty) { event.preventDefault(); event.returnValue = '' }
@@ -1126,6 +1134,7 @@ function TaskFormModal({
     try {
       const server = await getBoardTask(baseline.boardId, baseline.id)
       if (request !== reviewRequest.current || revision !== currentRevision.current) return
+      onReviewLoaded?.(server)
       setReview({ task: server, revision })
       setChoices({})
     } catch (error) {
@@ -2051,7 +2060,7 @@ function TaskDetailsDrawer({
   const taskDeleteRequestPendingRef = useRef(false)
   const isTaskActionPending = isUpdatingTaskState || isPermanentlyDeletingTask
   const loadTask = useCallback(() => getBoardTask(boardId, taskId), [boardId, taskId])
-  const { data: task, error, isLoading, reload } = useRequestQuery<BoardTaskDetails>({
+  const { data: task, error, isLoading, reload, reset: resetTask } = useRequestQuery<BoardTaskDetails>({
     clearDataOnLoad: true,
     getErrorMessage: toReadableTaskDetailsError,
     load: loadTask,
@@ -2298,6 +2307,7 @@ function TaskDetailsDrawer({
                   saveBlocked={!canEdit || isColumnRefreshRequired || latestVisibleTask?.isActive === false}
                   onDirtyChange={setIsDraftDirty}
                   onSaveBlockedChange={setIsTaskSaveBlocked}
+                  onReviewLoaded={resetTask}
                   onClose={() => { if (confirmDiscardDraft()) setIsEditing(false) }}
                   onSubmit={handleEditSubmit}
                   projectId={projectId}
@@ -4343,9 +4353,7 @@ export function BoardPage() {
       <header className="board-workspace-header">
         <div className="board-workspace-title-group">
           <div className="board-workspace-primary-actions" aria-label="Board actions">
-            <Link className="board-workspace-back-link" onClick={event => {
-              if (taskDraftDirty.current && !window.confirm('Discard unsaved task changes?')) event.preventDefault()
-            }} to={projectId ? `/projects/${projectId}` : '/projects'}>
+            <Link className="board-workspace-back-link" to={projectId ? `/projects/${projectId}` : '/projects'}>
               <BackToProjectIcon />
               Back to projects
             </Link>
