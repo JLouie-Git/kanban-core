@@ -112,20 +112,30 @@ namespace KanbanCore.Infrastructure.Repositories
             var committed = false;
             (uint Version, int Order)? writtenOrder = null;
 
-            // Reorder within each retry transaction, holding the board lock through commit.
+            // Match task and outcome writes: lock statuses before the board, retaining locks through commit.
             async Task ReorderStatusesAsync(CancellationToken transactionCt)
             {
                 writtenOrder = null;
                 if (attempt++ > 0)
                     _kanbanDbContext.ChangeTracker.Clear();
 
+                var statusQuery = _kanbanDbContext.Database.IsRelational()
+                    ? _kanbanDbContext.Statuses.FromSqlInterpolated(
+                        $"SELECT *, xmin FROM \"Statuses\" WHERE \"BoardId\" = {status.BoardId} ORDER BY \"Id\" FOR UPDATE")
+                    : _kanbanDbContext.Statuses.Where(candidate => candidate.BoardId == status.BoardId);
+                statuses = await statusQuery.ToListAsync(transactionCt);
+
                 await LockBoardOrderAsync(status.BoardId, transactionCt);
-                statuses = await _kanbanDbContext.Statuses
-                    .Where(candidate => candidate.BoardId == status.BoardId)
-                    .OrderBy(candidate => candidate.Order)
+                // Creation can finish while we wait for the board. Never update a row we did not lock first.
+                var currentStatusCount = await _kanbanDbContext.Statuses
+                    .CountAsync(candidate => candidate.BoardId == status.BoardId, transactionCt);
+                if (currentStatusCount != statuses.Count)
+                    throw new ConcurrencyException("Status order was modified by another user.");
+
+                statuses = statuses.OrderBy(candidate => candidate.Order)
                     .ThenBy(candidate => candidate.Name)
                     .ThenBy(candidate => candidate.Id)
-                    .ToListAsync(transactionCt);
+                    .ToList();
                 var moving = statuses.SingleOrDefault(candidate => candidate.Id == status.Id);
                 if (moving is null)
                     throw new ConcurrencyException("Status was modified by another user.");
@@ -207,6 +217,7 @@ namespace KanbanCore.Infrastructure.Repositories
                     // Intermediate saves accept versions that a rolled-back transaction never committed.
                     foreach (var candidate in statuses)
                         _kanbanDbContext.Entry(candidate).State = EntityState.Detached;
+                    _kanbanDbContext.Entry(status).State = EntityState.Detached;
                 }
             }
         }

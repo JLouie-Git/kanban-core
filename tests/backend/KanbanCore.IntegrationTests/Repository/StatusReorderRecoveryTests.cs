@@ -20,10 +20,10 @@ namespace KanbanCore.IntegrationTests.Repository;
 public sealed class StatusReorderRecoveryTests(PostgresContainerFixture postgres) : IntegrationTestBase(postgres)
 {
     [Fact]
-    public async Task DeletedDuringReload_RejectsReorderWithoutChangingOtherPositionsOrPublishing()
+    public async Task DeletedBeforeLock_RejectsReorderWithoutChangingOtherPositionsOrPublishing()
     {
         var (boardId, movingId, version) = await SeedBoardAsync();
-        var deletion = new DeleteBeforeReload(movingId, async () => {
+        var deletion = new DeleteBeforeLock(async () => {
             await using var competing = CreateKanbanDbContext();
             await competing.Statuses.Where(status => status.Id == movingId).ExecuteDeleteAsync();
         });
@@ -122,7 +122,7 @@ public sealed class StatusReorderRecoveryTests(PostgresContainerFixture postgres
         public Task NotifyAsync(BoardTasksChanged notification, CancellationToken ct = default) => throw new NotSupportedException();
     }
 
-    private sealed class DeleteBeforeReload(Guid statusId, Func<Task> deleteStatus) : DbCommandInterceptor
+    private sealed class DeleteBeforeLock(Func<Task> deleteStatus) : DbCommandInterceptor
     {
         public bool FaultInjected { get; private set; }
 
@@ -130,10 +130,9 @@ public sealed class StatusReorderRecoveryTests(PostgresContainerFixture postgres
             DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
             CancellationToken cancellationToken = default)
         {
-            // Exclude the joined authorization read and board-wide list; intercept only the row reload.
-            if (!FaultInjected && command.CommandText.Contains("FROM \"Statuses\" AS s") &&
-                command.CommandText.Contains("WHERE s.\"Id\"") && !command.CommandText.Contains("JOIN") &&
-                command.Parameters.Cast<DbParameter>().Any(parameter => Equals(parameter.Value, statusId)))
+            // Delete after the authorization read but before reorder acquires its status locks.
+            if (!FaultInjected && command.CommandText.Contains("FROM \"Statuses\"") &&
+                command.CommandText.Contains("FOR UPDATE"))
             {
                 FaultInjected = true;
                 await deleteStatus();
