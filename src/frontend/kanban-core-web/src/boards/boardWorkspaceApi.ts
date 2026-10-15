@@ -23,6 +23,7 @@ export type BoardColumn = {
 }
 
 export type BoardStatus = {
+  order: number
   outcome: StatusOutcome
   id: string
   boardId: string
@@ -170,6 +171,10 @@ export async function createBoardStatus(boardId: string, request: CreateStatusRe
 
 export async function updateBoardStatus(boardId: string, statusId: string, request: UpdateStatusRequest) {
   return apiClient.put<void>(`/boards/${boardId}/statuses/${statusId}`, request)
+}
+
+export async function reorderBoardStatus(boardId: string, statusId: string, request: { order: number; version: number }) {
+  return apiClient.patch<void>(`/boards/${boardId}/statuses/${statusId}/order`, request)
 }
 
 export async function deleteBoardStatus(boardId: string, statusId: string, version: number) {

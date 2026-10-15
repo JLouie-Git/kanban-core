@@ -31,23 +31,30 @@ public sealed class StatusOutcomeMigrationTests(PostgresContainerFixture postgre
         db.AddRange(project, board, activeTask, inactiveTask);
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
-        var originalStatus = await db.Statuses.AsNoTracking().SingleAsync();
+        var migrator = db.GetService<IMigrator>();
+        // Exercise the outcome migration independently of later schema additions.
+        await migrator.MigrateAsync("20261014043238_StatusOutcomesAndFinishedAt");
+        var originalStatus = await db.Statuses.AsNoTracking()
+            .Select(status => new { status.Id, status.BoardId, status.Name, status.NormalizedName, status.IsActive, status.Outcome, status.Version })
+            .SingleAsync();
         var originalTasks = await db.TaskItems.AsNoTracking().OrderBy(task => task.Id).ToListAsync();
         var originalBoard = await db.Boards.AsNoTracking().SingleAsync();
         var originalMigrations = await db.Database.GetAppliedMigrationsAsync();
-        var migrator = db.GetService<IMigrator>();
         try {
             var rollback = () => migrator.MigrateAsync("20261013023501_AutoBoardCompletion");
             var failure = await rollback.Should().ThrowAsync<PostgresException>();
             failure.Which.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
             failure.Which.MessageText.Should().Contain("Cancelled or Rejected statuses exist");
 
-            (await db.Statuses.AsNoTracking().SingleAsync()).Should().BeEquivalentTo(originalStatus);
+            (await db.Statuses.AsNoTracking()
+                .Select(status => new { status.Id, status.BoardId, status.Name, status.NormalizedName, status.IsActive, status.Outcome, status.Version })
+                .SingleAsync()).Should().BeEquivalentTo(originalStatus);
             (await db.TaskItems.AsNoTracking().OrderBy(task => task.Id).ToListAsync()).Should().BeEquivalentTo(originalTasks);
             (await db.Boards.AsNoTracking().SingleAsync()).Should().BeEquivalentTo(originalBoard);
             (await db.Database.GetAppliedMigrationsAsync()).Should().Equal(originalMigrations);
 
             // Resolve unsupported outcomes through the normal workflow before an intentional rollback.
+            await migrator.MigrateAsync();
             var statusForUpdate = await db.Statuses.SingleAsync();
             statusForUpdate.SetOutcome(StatusOutcome.None);
             await new StatusRepository(db).SaveChangesAsync(CancellationToken.None);
@@ -77,10 +84,12 @@ public sealed class StatusOutcomeMigrationTests(PostgresContainerFixture postgre
         db.ChangeTracker.Clear();
         var migrator = db.GetService<IMigrator>();
         try {
+            await migrator.MigrateAsync("20261014043238_StatusOutcomesAndFinishedAt");
             var rollback = () => migrator.MigrateAsync("20261013023501_AutoBoardCompletion");
             var failure = await rollback.Should().ThrowAsync<PostgresException>();
             failure.Which.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
-            var persistedStatus = await db.Statuses.AsNoTracking().SingleAsync();
+            var persistedStatus = await db.Statuses.AsNoTracking()
+                .Select(status => new { status.Outcome, status.IsActive }).SingleAsync();
             persistedStatus.Outcome.Should().Be(outcome);
             persistedStatus.IsActive.Should().BeFalse();
         } finally {

@@ -6,6 +6,7 @@ using KanbanCore.Application.Features.Statuses.ActiveState;
 using KanbanCore.Application.Features.Statuses.Create;
 using KanbanCore.Application.Features.Statuses.Delete;
 using KanbanCore.Application.Features.Statuses.Update;
+using KanbanCore.Application.Features.Statuses.Reorder;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
 using Moq;
@@ -17,6 +18,7 @@ public sealed class StatusNotificationTests
     [Theory]
     [InlineData("created")]
     [InlineData("updated")]
+    [InlineData("reordered")]
     [InlineData("deactivated")]
     [InlineData("reactivated")]
     [InlineData("deleted")]
@@ -41,6 +43,7 @@ public sealed class StatusNotificationTests
     [Theory]
     [InlineData("created")]
     [InlineData("updated")]
+    [InlineData("reordered")]
     [InlineData("deactivated")]
     [InlineData("reactivated")]
     [InlineData("deleted")]
@@ -57,11 +60,13 @@ public sealed class StatusNotificationTests
     [Theory]
     [InlineData("created", false)]
     [InlineData("updated", false)]
+    [InlineData("reordered", false)]
     [InlineData("deactivated", false)]
     [InlineData("reactivated", false)]
     [InlineData("deleted", false)]
     [InlineData("created", true)]
     [InlineData("updated", true)]
+    [InlineData("reordered", true)]
     [InlineData("deactivated", true)]
     [InlineData("reactivated", true)]
     [InlineData("deleted", true)]
@@ -92,6 +97,17 @@ public sealed class StatusNotificationTests
         context.Notifier.Verify(n => n.NotifyAsync(It.IsAny<BoardStatusesChanged>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    [Fact]
+    public async Task InvalidOrder_DoesNotPublish()
+    {
+        var context = new TestContext("reordered");
+        var handler = new ReorderStatusHandler(context.Statuses.Object,
+            Mock.Of<ICurrentUser>(user => user.UserId == "owner"), context.Notifier.Object);
+        var act = () => handler.HandleAsync(context.Board.Id, context.Status.Id, new ReorderStatusRequest(0, 1), CancellationToken.None);
+        await act.Should().ThrowAsync<ArgumentException>();
+        context.Notifier.Verify(n => n.NotifyAsync(It.IsAny<BoardStatusesChanged>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
     private sealed class TestContext
     {
         public Mock<IStatusRepository> Statuses { get; } = new();
@@ -119,6 +135,8 @@ public sealed class StatusNotificationTests
                     .HandleAsync(Board.Id, new CreateStatusRequest(invalidInput ? "" : "Ready"), CancellationToken.None); },
                 "updated" => () => new UpdateStatusHandler(Statuses.Object, user, Notifier.Object)
                     .HandleAsync(Board.Id, Status.Id, new UpdateStatusRequest(invalidInput ? "" : "Ready", 1), CancellationToken.None),
+                "reordered" => () => new ReorderStatusHandler(Statuses.Object, user, Notifier.Object)
+                    .HandleAsync(Board.Id, Status.Id, new ReorderStatusRequest(2, 1), CancellationToken.None),
                 "deactivated" or "reactivated" => () => new UpdateStatusActiveStateHandler(Statuses.Object, user, Notifier.Object)
                     .HandleAsync(Board.Id, Status.Id, new UpdateStatusActiveStateRequest(operation == "reactivated", 1), CancellationToken.None),
                 "deleted" => () => new DeleteStatusHandler(Statuses.Object, user, Notifier.Object)
@@ -131,6 +149,7 @@ public sealed class StatusNotificationTests
         {
             Statuses.Setup(r => r.SaveChangesAsync(It.IsAny<CancellationToken>())).Returns(save);
             Statuses.Setup(r => r.DeleteAsync(Status, It.IsAny<uint>(), It.IsAny<CancellationToken>())).Returns(save);
+            Statuses.Setup(r => r.ReorderAsync(Status, It.IsAny<int>(), It.IsAny<uint>(), It.IsAny<CancellationToken>())).Returns(save);
         }
     }
 }

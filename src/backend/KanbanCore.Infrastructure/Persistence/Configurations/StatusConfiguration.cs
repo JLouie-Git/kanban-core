@@ -29,6 +29,7 @@ namespace KanbanCore.Infrastructure.Persistence.Configurations
             b.Property(s => s.IsActive).HasDefaultValue(true).IsRequired();
 
             b.Property(s => s.Outcome).HasConversion<int>().HasDefaultValue(StatusOutcome.None).IsRequired();
+            b.Property(s => s.Order).IsRequired();
 
             b.Property(s => s.Version)
                 .HasColumnName("xmin")
@@ -42,6 +43,9 @@ namespace KanbanCore.Infrastructure.Persistence.Configurations
                 .OnDelete(DeleteBehavior.Cascade);
 
             b.HasIndex(s => new { s.BoardId, s.NormalizedName })
+                .IsUnique();
+
+            b.HasIndex(s => new { s.BoardId, s.Order })
                 .IsUnique();
         }
     }

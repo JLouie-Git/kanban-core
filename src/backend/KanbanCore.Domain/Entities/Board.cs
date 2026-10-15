@@ -127,7 +127,12 @@ namespace KanbanCore.Domain.Entities
 
         public Status AddStatus(string name, StatusOutcome outcome = StatusOutcome.None)
         {
+            var nextOrder = 1;
+            if (Statuses.Count > 0)
+                nextOrder = Statuses.Max(existing => existing.Order) + 1;
+
             var status = new Status(Id, name, outcome);
+            status.SetOrder(nextOrder);
             Statuses.Add(status);
 
             return status;

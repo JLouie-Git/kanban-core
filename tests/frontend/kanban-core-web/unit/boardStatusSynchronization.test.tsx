@@ -13,6 +13,42 @@ vi.mock('@app/realtime/useBoardRealtime', () => ({
 afterEach(() => vi.unstubAllGlobals())
 
 describe('board status synchronization through REST', () => {
+  it.each([false, true])('persists status ordering or recovers the server order on conflict (conflict: %s)', async conflict => {
+    let statuses = [
+      { id: 'status-a', boardId: 'board-a', name: 'Zebra', version: 2, isActive: true, outcome: 'None', order: 1 },
+      { id: 'status-b', boardId: 'board-a', name: 'Alpha', version: 3, isActive: true, outcome: 'Completed', order: 2 },
+    ]
+    const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+    const fetcher = vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input)
+      if (url.endsWith('/workspace-summary')) return json({
+        id: 'board-a', projectId: 'project-a', name: 'Board', isActive: true,
+        isOwner: true, isActiveMember: true, isProjectActive: true, status: 'Ongoing',
+      })
+      if (url.endsWith('/statuses/status-a/order')) {
+        expect(init?.method).toBe('PATCH')
+        expect(JSON.parse(String(init?.body))).toEqual({ order: 2, version: 2 })
+        statuses = [statuses[1], statuses[0]].map((status, index) => ({ ...status, order: index + 1, version: 4 }))
+        return conflict ? json({ title: 'Status was modified by another user.' }, 409) : new Response(null, { status: 204 })
+      }
+      if (url.endsWith('/statuses')) return json(statuses)
+      return json([])
+    })
+    vi.stubGlobal('fetch', fetcher)
+    render(<MemoryRouter initialEntries={['/projects/project-a/boards/board-a']}>
+      <Routes><Route path="/projects/:projectId/boards/:boardId" element={<BoardPage />} /></Routes>
+    </MemoryRouter>)
+    fireEvent.click(await screen.findByRole('button', { name: 'Manage statuses' }))
+    const list = screen.getByRole('list', { name: 'Task statuses' })
+    const zebraActions = within(list).getAllByRole('listitem')[0]
+    expect(within(zebraActions).getByRole('button', { name: 'Move up' })).toBeDisabled()
+    fireEvent.click(within(zebraActions).getByRole('button', { name: 'Move down' }))
+    await waitFor(() => expect(within(list).getAllByRole('listitem')[0]).toHaveTextContent('Alpha'))
+    expect(within(list).getAllByRole('listitem')).toHaveLength(2)
+    if (!conflict) expect(await screen.findByText('Status reordered.')).toBeInTheDocument()
+    else expect(await screen.findByText('Status was modified by another user.')).toBeInTheDocument()
+  })
+
   it.each(['created', 'updated', 'deactivated', 'reactivated', 'deleted', 'reordered', 'completion-changed'])('reloads statuses and dependent task and board data for %s', async reason => {
     let changed = false
     const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } })

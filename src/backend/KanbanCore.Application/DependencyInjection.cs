@@ -37,6 +37,7 @@ using KanbanCore.Application.Features.Projects.Update;
 using KanbanCore.Application.Features.Statuses.Create;
 using KanbanCore.Application.Features.Statuses.ActiveState;
 using KanbanCore.Application.Features.Statuses.Delete;
+using KanbanCore.Application.Features.Statuses.Reorder;
 using Microsoft.Extensions.DependencyInjection;
 using KanbanCore.Application.Features.Admin.Projects.GetAll;
 using KanbanCore.Application.Features.Admin.Projects.GetDetails;
@@ -97,6 +98,7 @@ namespace KanbanCore.Application
 
             // Statuses
             services.AddScoped<CreateStatusHandler>();
+            services.AddScoped<ReorderStatusHandler>();
             services.AddScoped<DeleteStatusHandler>();
             services.AddScoped<GetStatusesHandler>();
             services.AddScoped<UpdateStatusHandler>();

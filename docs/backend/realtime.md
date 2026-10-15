@@ -66,11 +66,11 @@ The server emits `BoardResourceChanged` with these JSON fields:
 
 ### Status notifications
 
-- `BoardStatusesChanged` contains only `projectId`, `boardId`, and `reason` (`created`, `updated`, `deactivated`, `reactivated`, or `deleted`). No status collection is transmitted.
+- `BoardStatusesChanged` contains only `projectId`, `boardId`, and `reason` (`created`, `updated`, `deactivated`, `reactivated`, `deleted`, or `reordered`). No status collection is transmitted.
 - Create, rename, deactivate/reactivate, and permanent delete publish only after successful persistence. Validation, authorization, and persistence failures do not publish.
 - Columns and statuses share `BoardNotificationQueue<TNotification>` and `BoardNotificationHostedService<TNotification>`, with a separate queue and worker registration for each payload type. Coalescing a status hint cannot overwrite a column hint for the same board. Both use the capacity, background delivery, and timeout behavior below. Enqueueing after commit is independent of request cancellation.
 - All authorized sessions viewing the affected board, including the sender, reload statuses, tasks, and board metadata through the existing REST workspace APIs. Repeated hints are safe; editor drafts and displayed data are preserved during ordinary reloads.
-- Status ordering and a completion flag are not supported by the current status API. Tasks have no completion state; board status is calculated from its dates. The workspace reload also reconciles dependent resources without implementing business rules in SignalR.
+- Status reordering publishes `BoardStatusesChanged` with reason `reordered` after the order commits. Clients reload the existing REST workspace, including status order and dependent task/board state, without implementing outcome rules in SignalR.
 
 ### Column notifications
 

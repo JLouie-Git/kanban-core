@@ -68,7 +68,8 @@ namespace KanbanCore.Application.Features.Statuses.Create
                 status.Name,
                 status.Version,
                 status.IsActive,
-                status.Outcome);
+                status.Outcome,
+                status.Order);
         }
     }
 }

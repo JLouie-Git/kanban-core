@@ -595,6 +595,9 @@ These checks prevent project-limit races, membership restoration after account d
 
 ### Statuses
 
+- Owners reorder statuses from **Manage statuses** using Move up/Move down. The saved order also applies to status selectors and synchronizes across connected sessions.
+- New statuses are appended. Inactive statuses retain their position; deleting a status preserves the relative order of the remaining statuses.
+- Status positions are unique within each board and enforced by the database.
 - Status names are unique per board, case-insensitive.
 - Statuses cannot be deleted while used by tasks.
 - Deleting a status is a hard delete.
@@ -647,6 +650,7 @@ The database backs important invariants with unique indexes:
 - Columns: unique normalized column name per board.
 - Columns: unique order per board.
 - Statuses: unique normalized status name per board.
+- Statuses: unique order per board.
 - Tasks: unique normalized task title per board.
 - Tasks: unique order per column.
 
@@ -720,6 +724,7 @@ The database backs important invariants with unique indexes:
 | `GET` | `/api/boards/{boardId}/statuses` | List statuses. |
 | `POST` | `/api/boards/{boardId}/statuses` | Create a status. |
 | `PUT` | `/api/boards/{boardId}/statuses/{statusId}` | Update a status. |
+| `PATCH` | `/api/boards/{boardId}/statuses/{statusId}/order` | Reorder a status using its current version. |
 | `DELETE` | `/api/boards/{boardId}/statuses/{statusId}?version={version}` | Delete a status. |
 | `PATCH` | `/api/boards/{boardId}/statuses/{statusId}/active-state` | Activate or deactivate a status. |
 | `GET` | `/api/boards/{boardId}/tasks?columnId={columnId}` | List tasks in a column. |
