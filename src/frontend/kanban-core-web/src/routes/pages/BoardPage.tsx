@@ -198,6 +198,7 @@ function getStatusMutationRecovery(error: unknown): StatusMutationRecovery {
     message === 'status not found'
     || message === 'status contains tasks'
     || message === 'status was modified by another user'
+    || message === 'status order was modified by another user'
     || message === 'status is already active'
     || message === 'status is already inactive'
     || message === 'status must be inactive before it can be permanently deleted'

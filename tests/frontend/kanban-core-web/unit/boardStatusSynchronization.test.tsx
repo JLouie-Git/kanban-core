@@ -13,7 +13,11 @@ vi.mock('@app/realtime/useBoardRealtime', () => ({
 afterEach(() => vi.unstubAllGlobals())
 
 describe('board status synchronization through REST', () => {
-  it.each([false, true])('persists status ordering or recovers the server order on conflict (conflict: %s)', async conflict => {
+  it.each([
+    null,
+    'Status was modified by another user.',
+    'Status order was modified by another user.',
+  ])('persists status ordering or recovers the server order on conflict (message: %s)', async conflictMessage => {
     let statuses = [
       { id: 'status-a', boardId: 'board-a', name: 'Zebra', version: 2, isActive: true, outcome: 'None', order: 1 },
       { id: 'status-b', boardId: 'board-a', name: 'Alpha', version: 3, isActive: true, outcome: 'Completed', order: 2 },
@@ -29,7 +33,8 @@ describe('board status synchronization through REST', () => {
         expect(init?.method).toBe('PATCH')
         expect(JSON.parse(String(init?.body))).toEqual({ order: 2, version: 2 })
         statuses = [statuses[1], statuses[0]].map((status, index) => ({ ...status, order: index + 1, version: 4 }))
-        return conflict ? json({ title: 'Status was modified by another user.' }, 409) : new Response(null, { status: 204 })
+        if (conflictMessage) return json({ title: conflictMessage }, 409)
+        return new Response(null, { status: 204 })
       }
       if (url.endsWith('/statuses')) return json(statuses)
       return json([])
@@ -45,8 +50,9 @@ describe('board status synchronization through REST', () => {
     fireEvent.click(within(zebraActions).getByRole('button', { name: 'Move down' }))
     await waitFor(() => expect(within(list).getAllByRole('listitem')[0]).toHaveTextContent('Alpha'))
     expect(within(list).getAllByRole('listitem')).toHaveLength(2)
-    if (!conflict) expect(await screen.findByText('Status reordered.')).toBeInTheDocument()
-    else expect(await screen.findByText('Status was modified by another user.')).toBeInTheDocument()
+    expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/statuses'))).toHaveLength(2)
+    if (conflictMessage) expect(await screen.findByText(conflictMessage)).toBeInTheDocument()
+    else expect(await screen.findByText('Status reordered.')).toBeInTheDocument()
   })
 
   it.each(['created', 'updated', 'deactivated', 'reactivated', 'deleted', 'reordered', 'completion-changed'])('reloads statuses and dependent task and board data for %s', async reason => {
