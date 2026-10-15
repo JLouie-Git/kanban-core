@@ -1,5 +1,6 @@
+import { TestRouter as MemoryRouter } from './TestRouter'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { Route, Routes } from 'react-router-dom'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { StatusOutcome } from '@app/boards/statusOutcomes'
 import { BoardPage } from '@app/routes/pages/BoardPage'
@@ -172,7 +173,7 @@ it.each([false, true])('refreshes board completion after a task conflict (refres
 
   await screen.findAllByText('Task was modified by another user.')
   if (failCompletionRefresh) {
-    const refresh = await screen.findByRole('button', { name: 'Refresh task details' })
+    const refresh = await screen.findByRole('button', { name: 'Refresh columns' })
     expect(within(screen.getByRole('article', { name: 'Review release' })).getByText('Completed')).toBeInTheDocument()
     fireEvent.click(refresh)
   }

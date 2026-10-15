@@ -129,6 +129,7 @@ npm run build
 - Task conflict recovery and manual column refreshes reload board state alongside task cards so outcome and finished badges reflect the latest task state.
 - Active project members can create, view, update, move, activate, deactivate, and delete tasks.
 - Task details are displayed in a drawer; create and edit actions use focused forms and dialogs.
+- Long task descriptions have **See more** and **See less** controls in the drawer and update review.
 - Drag-and-drop task movement preserves the latest server version and recovers from stale or failed moves by reloading authoritative board state.
 
 ### Administration
@@ -218,7 +219,11 @@ Update tests in the external frontend test workspace when behavior changes.
 
 ## Known Limitations
 
-- Ordinary realtime updates preserve open task edit drafts. If saving a task returns a stale-version conflict, recovery reloads the latest server values and replaces the unsaved edits. Draft comparison and merging are not currently supported.
+- Task edit drafts stay in the active editing session during realtime updates, stale saves, and failed requests. Closing, cancelling, signing out, or navigating away from an editor with unsaved changes asks before discarding them, including browser Back navigation. Session expiry and other forced sign-outs still clear authentication immediately.
+- A newer Task version blocks saving until **Review updates** fetches that Task and compares the original, draft, and server values. Only changed fields appear; outcome, finished time, and other server-controlled fields are read-only.
+- Every review requires confirmation. User-only changes remain in the draft, server-only changes use the server value, identical changes agree automatically, and different changes to the same field require a choice.
+- Confirming a review updates the editing baseline and concurrency version without saving. Another detected update requires another review. Deleted, inactive, or inaccessible tasks preserve the draft and block unsafe saves.
+- Projects, boards, columns, and statuses retain their existing reload-based recovery; Task comparison does not apply to these entities.
 
 ## Production Notes
 

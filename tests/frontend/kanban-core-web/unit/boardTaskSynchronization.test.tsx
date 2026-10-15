@@ -1,5 +1,6 @@
+import { TestRouter as MemoryRouter } from './TestRouter'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom'
+import { Route, Routes, useNavigate } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BoardPage } from '@app/routes/pages/BoardPage'
 import type { BoardInvalidation } from '@app/realtime/boardRealtime'
@@ -410,11 +411,12 @@ describe('board task synchronization through REST', () => {
     await screen.findByRole('article', { name: 'Latest task' })
     if (editing) {
       expect(screen.getByLabelText('Task title')).toHaveValue('Unsaved draft')
-      expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/tasks/task-a'))).toHaveLength(1)
+      await waitFor(() => expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/tasks/task-a'))).toHaveLength(2))
+      vi.spyOn(window, 'confirm').mockReturnValueOnce(true)
       fireEvent.click(screen.getByRole('button', { name: 'Cancel task changes' }))
     }
     expect(await screen.findByText('Latest description')).toBeInTheDocument()
-    await waitFor(() => expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/tasks/task-a'))).toHaveLength(2))
+    await waitFor(() => expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/tasks/task-a'))).toHaveLength(editing ? 3 : 2))
   })
 
 })

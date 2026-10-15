@@ -4053,6 +4053,7 @@ h1 {
 .task-details-description-section p {
   margin: 0;
   line-height: 1.55;
+  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
@@ -5717,4 +5718,110 @@ h1 {
     scroll-behavior: auto !important;
     transition-duration: 1ms !important;
   }
+}
+.task-review-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.task-review-notice p {
+  margin: 0;
+}
+
+.task-review-notice button {
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+.task-review-modal {
+  width: min(100%, 520px);
+  max-height: calc(100dvh - 48px);
+  overflow-y: auto;
+}
+
+.task-review-modal fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 12px 16px 16px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel-bg-soft);
+}
+
+.task-review-modal legend {
+  padding: 0 6px;
+  color: var(--heading);
+  font-weight: 800;
+}
+
+.task-review-modal dl {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+}
+
+.task-review-modal dl > div + div {
+  padding-top: 12px;
+  border-top: 1px solid var(--border-strong);
+}
+
+.task-review-modal dt {
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.task-review-modal dd {
+  margin: 4px 0 0;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.task-review-choices {
+  display: grid;
+  gap: 10px;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.task-description-toggle {
+  display: block;
+  margin-top: 6px;
+  padding: 0;
+  border: 0;
+  color: var(--accent-strong);
+  background: transparent;
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.task-description-toggle:hover {
+  color: var(--heading);
+}
+
+.task-review-choices label {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.task-review-choices input {
+  flex: 0 0 auto;
+  margin: 5px 0 0;
+  accent-color: var(--button-bg);
+}
+
+.task-review-modal .form-actions {
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
 }
