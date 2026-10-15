@@ -101,6 +101,33 @@ it.each(['link', 'back'] as const)('guards unsaved drafts during %s navigation',
   expect(confirm).toHaveBeenCalledTimes(2)
 })
 
+it.each(['link', 'back'] as const)('guards a dirty drawer during %s navigation with Create task open', async navigation => {
+  const context = await setup()
+  const draftTitle = screen.getByLabelText('Task title')
+  const warn = vi.spyOn(console, 'warn')
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Add task' })) })
+  await screen.findByRole('dialog', { name: 'Create task' })
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+  async function navigate() {
+    await act(async () => {
+      if (navigation === 'link') fireEvent.click(screen.getByRole('link', { name: 'Other page' }))
+      else await context.router.navigate(-1)
+    })
+  }
+  await navigate()
+  expect(confirm).toHaveBeenCalledTimes(1)
+  expect(context.router.state.location.pathname).toBe('/projects/project-a/boards/board-a')
+  expect(draftTitle).toBeInTheDocument()
+  expect(draftTitle).toHaveValue('My draft')
+  expect(screen.getByRole('dialog', { name: 'Create task' })).toBeInTheDocument()
+  expect(warn).not.toHaveBeenCalledWith('A router only supports one blocker at a time')
+  confirm.mockReturnValue(true)
+  await navigate()
+  await screen.findByText('Another page')
+  expect(context.router.state.location.pathname).toBe(navigation === 'link' ? '/destination' : '/previous')
+  expect(confirm).toHaveBeenCalledTimes(2)
+})
+
 it.each([false, true])('shows the fetched server values after cancelling a stale edit (review applied: %s)', async apply => {
   const context = await setup()
   context.state.task = { ...context.state.task, title: 'Server title', version: 3 }

@@ -1110,12 +1110,6 @@ function TaskFormModal({
   useEffect(() => { onSaveBlockedChange?.(Boolean(savingBlocked)) }, [onSaveBlockedChange, savingBlocked])
   const dirty = Boolean(baseline && compareTaskDraft(toTaskDraft(baseline), values, toTaskDraft(baseline)).length)
   useEffect(() => { onDirtyChange?.(dirty) }, [dirty, onDirtyChange])
-  const navigationBlocker = useBlocker(dirty)
-  useEffect(() => {
-    if (navigationBlocker.state !== 'blocked') return
-    if (window.confirm('Discard unsaved task changes?')) navigationBlocker.proceed()
-    else navigationBlocker.reset()
-  }, [navigationBlocker])
   useEffect(() => {
     function warnBeforeLeaving(event: BeforeUnloadEvent) {
       if (dirty) { event.preventDefault(); event.returnValue = '' }
@@ -2451,6 +2445,12 @@ export function BoardPage() {
   const [taskFormColumnId, setTaskFormColumnId] = useState<string | null>(null)
   const [taskRefreshRevision, setTaskRefreshRevision] = useState(0)
   const taskDraftDirty = useRef(false)
+  const navigationBlocker = useBlocker(() => taskDraftDirty.current)
+  useEffect(() => {
+    if (navigationBlocker.state !== 'blocked') return
+    if (window.confirm('Discard unsaved task changes?')) navigationBlocker.proceed()
+    else navigationBlocker.reset()
+  }, [navigationBlocker])
   const [taskWorkspaceUnavailable, setTaskWorkspaceUnavailable] = useState(false)
   const handleTaskDraftDirtyChange = useCallback((dirty: boolean) => { taskDraftDirty.current = dirty }, [])
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null)
