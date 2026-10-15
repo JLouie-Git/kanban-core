@@ -110,58 +110,82 @@ namespace KanbanCore.Infrastructure.Repositories
             var attempt = 0;
             List<Status> statuses = [];
             var committed = false;
+            (uint Version, int Order)? writtenOrder = null;
+
+            // Reorder within each retry transaction, holding the board lock through commit.
+            async Task ReorderStatusesAsync(CancellationToken transactionCt)
+            {
+                writtenOrder = null;
+                if (attempt++ > 0)
+                    _kanbanDbContext.ChangeTracker.Clear();
+
+                await LockBoardOrderAsync(status.BoardId, transactionCt);
+                statuses = await _kanbanDbContext.Statuses
+                    .Where(candidate => candidate.BoardId == status.BoardId)
+                    .OrderBy(candidate => candidate.Order)
+                    .ThenBy(candidate => candidate.Name)
+                    .ThenBy(candidate => candidate.Id)
+                    .ToListAsync(transactionCt);
+                var moving = statuses.SingleOrDefault(candidate => candidate.Id == status.Id);
+                if (moving is null)
+                    throw new ConcurrencyException("Status was modified by another user.");
+
+                // The handler may have loaded this entity before waiting for the board lock.
+                var movingEntry = _kanbanDbContext.Entry(moving);
+                await movingEntry.ReloadAsync(transactionCt);
+                if (movingEntry.State == EntityState.Detached || moving.Version != version)
+                    throw new ConcurrencyException("Status was modified by another user.");
+
+                statuses.Remove(moving);
+                var targetIndex = Math.Min(order - 1, statuses.Count);
+                statuses.Insert(targetIndex, moving);
+
+                // Free the moving status's position, as in task reordering. Zero is transaction-local.
+                movingEntry.Property(candidate => candidate.Order).CurrentValue = 0;
+                await _kanbanDbContext.SaveChangesAsync(transactionCt);
+
+                // Shift toward larger positions from the bottom to avoid unique-index collisions.
+                for (var index = statuses.Count - 1; index >= 0; index--) {
+                    var candidate = statuses[index];
+                    if (candidate.Id == moving.Id || candidate.Order >= index + 1) continue;
+                    candidate.SetOrder(index + 1);
+                    await _kanbanDbContext.SaveChangesAsync(transactionCt);
+                }
+
+                // Shift toward smaller positions from the top, also closing gaps left by deletion.
+                for (var index = 0; index < statuses.Count; index++) {
+                    var candidate = statuses[index];
+                    if (candidate.Id == moving.Id || candidate.Order <= index + 1) continue;
+                    candidate.SetOrder(index + 1);
+                    await _kanbanDbContext.SaveChangesAsync(transactionCt);
+                }
+
+                moving.SetOrder(targetIndex + 1);
+                await _kanbanDbContext.SaveChangesAsync(transactionCt);
+                writtenOrder = (moving.Version, moving.Order);
+            }
+
+            // Confirm this transaction's moving-row version, not merely another writer's matching order.
+            async Task<bool> VerifyReorderCommittedAsync(CancellationToken verificationCt)
+            {
+                if (writtenOrder is null)
+                    return false;
+
+                var savedOrder = writtenOrder.Value;
+                return await _kanbanDbContext.Statuses
+                    .AsNoTracking()
+                    .AnyAsync(candidate =>
+                        candidate.Id == status.Id &&
+                        candidate.Version == savedOrder.Version &&
+                        candidate.Order == savedOrder.Order,
+                        verificationCt);
+            }
+
             try {
-                await strategy.ExecuteAsync(async () =>
-                {
-                    if (attempt++ > 0)
-                        _kanbanDbContext.ChangeTracker.Clear();
-
-                    await using var transaction = await _kanbanDbContext.Database.BeginTransactionAsync(ct);
-                    // Serialize ordering and append allocation for this board through commit.
-                    await LockBoardOrderAsync(status.BoardId, ct);
-                    statuses = await _kanbanDbContext.Statuses
-                        .Where(candidate => candidate.BoardId == status.BoardId)
-                        .OrderBy(candidate => candidate.Order)
-                        .ThenBy(candidate => candidate.Name)
-                        .ThenBy(candidate => candidate.Id)
-                        .ToListAsync(ct);
-                    var moving = statuses.SingleOrDefault(candidate => candidate.Id == status.Id);
-                    if (moving is null)
-                        throw new ConcurrencyException("Status was modified by another user.");
-
-                    // The handler may have loaded this entity before waiting for the board lock.
-                    await _kanbanDbContext.Entry(moving).ReloadAsync(ct);
-                    if (moving.Version != version)
-                        throw new ConcurrencyException("Status was modified by another user.");
-
-                    statuses.Remove(moving);
-                    var targetIndex = Math.Min(order - 1, statuses.Count);
-                    statuses.Insert(targetIndex, moving);
-
-                    // Free the moving status's position, as in task reordering. Zero is transaction-local.
-                    _kanbanDbContext.Entry(moving).Property(candidate => candidate.Order).CurrentValue = 0;
-                    await _kanbanDbContext.SaveChangesAsync(ct);
-
-                    // Shift toward larger positions from the bottom to avoid unique-index collisions.
-                    for (var index = statuses.Count - 1; index >= 0; index--) {
-                        var candidate = statuses[index];
-                        if (candidate.Id == moving.Id || candidate.Order >= index + 1) continue;
-                        candidate.SetOrder(index + 1);
-                        await _kanbanDbContext.SaveChangesAsync(ct);
-                    }
-
-                    // Shift toward smaller positions from the top, also closing gaps left by deletion.
-                    for (var index = 0; index < statuses.Count; index++) {
-                        var candidate = statuses[index];
-                        if (candidate.Id == moving.Id || candidate.Order <= index + 1) continue;
-                        candidate.SetOrder(index + 1);
-                        await _kanbanDbContext.SaveChangesAsync(ct);
-                    }
-
-                    moving.SetOrder(targetIndex + 1);
-                    await _kanbanDbContext.SaveChangesAsync(ct);
-                    await transaction.CommitAsync(ct);
-                });
+                await strategy.ExecuteInTransactionAsync(
+                    operation: ReorderStatusesAsync,
+                    verifySucceeded: VerifyReorderCommittedAsync,
+                    cancellationToken: ct);
                 committed = true;
             } catch (DbUpdateConcurrencyException) {
                 throw new ConcurrencyException("Status was modified by another user.");
