@@ -172,7 +172,7 @@ it.each([false, true])('refreshes board completion after a task conflict (refres
 
   await screen.findAllByText('Task was modified by another user.')
   if (failCompletionRefresh) {
-    const refresh = await screen.findByRole('button', { name: 'Refresh task details' })
+    const refresh = await screen.findByRole('button', { name: 'Refresh columns' })
     expect(within(screen.getByRole('article', { name: 'Review release' })).getByText('Completed')).toBeInTheDocument()
     fireEvent.click(refresh)
   }

@@ -5020,11 +5020,11 @@ describe('KanbanCore routing', () => {
     fireEvent.click(await within(editDrawer).findByRole('option', { name: /^doing$/i }))
     fireEvent.click(within(editDrawer).getByRole('button', { name: /confirm task changes/i }))
 
-    expect(await within(editDrawer).findByRole('alert')).toHaveTextContent(/task was modified by another user/i)
+    expect((await within(editDrawer).findAllByRole('alert')).map(alert => alert.textContent).join(' ')).toMatch(/task was modified by another user/i)
     expect(fetcher.mock.calls.filter(([url]) => (
       String(url).endsWith('/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/columns')
     ))).toHaveLength(2)
-    expect(within(editDrawer).getByRole('button', { name: /confirm task changes/i })).toBeEnabled()
+    await waitFor(() => expect(within(editDrawer).getByRole('button', { name: /confirm task changes/i })).toBeDisabled())
   })
 
   it('/projects/:projectId/boards/:boardId keeps failed post-update refresh recovery inside the task drawer', async () => {
@@ -5043,12 +5043,6 @@ describe('KanbanCore routing', () => {
         { error: 'Unable to refresh columns.' },
         { status: 500, statusText: 'Internal Server Error' },
       ))
-      .mockResolvedValueOnce(boardTaskDetailsResponse({
-        title: 'Updated launch plan',
-        dueDate: '2099-01-01T09:30:00.000Z',
-        version: 4,
-      }))
-      .mockResolvedValueOnce(activeProjectMembersResponse())
       .mockResolvedValueOnce(jsonResponse(
         { error: 'Unable to refresh columns.' },
         { status: 500, statusText: 'Internal Server Error' },
@@ -5065,7 +5059,7 @@ describe('KanbanCore routing', () => {
     fireEvent.change(within(editDrawer).getByLabelText(/task title/i), { target: { value: 'Updated launch plan' } })
     fireEvent.click(within(editDrawer).getByRole('button', { name: /confirm task changes/i }))
 
-    expect(await within(editDrawer).findByRole('alert')).toHaveTextContent(
+    expect((await within(editDrawer).findAllByRole('alert')).map(alert => alert.textContent).join(' ')).toMatch(
       /task updated\. refresh columns to see the latest board state/i,
     )
     expect(within(editDrawer).getByRole('button', { name: /refresh columns/i })).toBeInTheDocument()
@@ -5079,6 +5073,7 @@ describe('KanbanCore routing', () => {
     })
     expect(within(editDrawer).getByRole('button', { name: /refresh columns/i })).toBeInTheDocument()
     expect(within(editDrawer).getByRole('button', { name: /confirm task changes/i })).toBeDisabled()
+    vi.spyOn(window, 'confirm').mockReturnValueOnce(true)
     fireEvent.click(within(editDrawer).getByRole('button', { name: /cancel task changes/i }))
     expect(within(editDrawer).getByRole('button', { name: /refresh columns/i })).toBeInTheDocument()
     expect(within(editDrawer).getByRole('button', { name: /edit task/i })).toBeDisabled()
@@ -5116,10 +5111,10 @@ describe('KanbanCore routing', () => {
     fireEvent.change(within(editDrawer).getByLabelText(/task title/i), { target: { value: 'Unsaved launch plan' } })
     fireEvent.click(within(editDrawer).getByRole('button', { name: /confirm task changes/i }))
 
-    expect(await within(editDrawer).findByRole('alert')).toHaveTextContent(/board is inactive/i)
+    expect((await within(editDrawer).findAllByRole('alert')).map(alert => alert.textContent).join(' ')).toMatch(/board is inactive/i)
     expect(within(editDrawer).queryByRole('button', { name: /edit task/i })).not.toBeInTheDocument()
-    expect(within(editDrawer).getByText(/^draft launch plan$/i)).toBeInTheDocument()
-    expect(within(editDrawer).queryByDisplayValue(/unsaved launch plan/i)).not.toBeInTheDocument()
+    expect(within(editDrawer).getByLabelText(/task title/i)).toHaveValue('Unsaved launch plan')
+    await waitFor(() => expect(within(editDrawer).getByRole('button', { name: /confirm task changes/i })).toBeDisabled())
   })
 
   it('/projects/:projectId/boards/:boardId keeps workspace recovery errors visible after a drawer refresh', async () => {
@@ -5138,12 +5133,6 @@ describe('KanbanCore routing', () => {
         { error: 'Unable to refresh columns.' },
         { status: 500, statusText: 'Internal Server Error' },
       ))
-      .mockResolvedValueOnce(boardTaskDetailsResponse({
-        title: 'Updated launch plan',
-        dueDate: '2099-01-01T09:30:00.000Z',
-        version: 4,
-      }))
-      .mockResolvedValueOnce(activeProjectMembersResponse())
       .mockResolvedValueOnce(jsonResponse(
         { error: 'Board is inactive.' },
         { status: 409, statusText: 'Conflict' },
@@ -5159,7 +5148,7 @@ describe('KanbanCore routing', () => {
     fireEvent.click(within(drawer).getByRole('button', { name: /edit task/i }))
     const editDrawer = await screen.findByRole('dialog', { name: /edit task/i })
     fireEvent.change(within(editDrawer).getByLabelText(/task title/i), { target: { value: 'Updated launch plan' } })
-    // Finish the save and automatic drawer reload before consuming the manual refresh responses.
+    // Settle the save before retrying the board refresh; the Task draft remains mounted.
     await act(async () => {
       fireEvent.click(within(editDrawer).getByRole('button', { name: /confirm task changes/i }))
     })
@@ -5168,7 +5157,7 @@ describe('KanbanCore routing', () => {
     fireEvent.click(within(editDrawer).getByRole('button', { name: /refresh columns/i }))
 
     await waitFor(() => {
-      expect(within(editDrawer).getByRole('alert')).toHaveTextContent(/board is inactive/i)
+      expect(within(editDrawer).getAllByRole('alert').map(alert => alert.textContent).join(' ')).toMatch(/board is inactive/i)
     })
     expect(within(editDrawer).queryByRole('button', { name: /refresh columns/i })).not.toBeInTheDocument()
     expect(within(editDrawer).queryByRole('button', { name: /edit task/i })).not.toBeInTheDocument()
@@ -5190,12 +5179,6 @@ describe('KanbanCore routing', () => {
         { error: 'Unable to refresh columns.' },
         { status: 500, statusText: 'Internal Server Error' },
       ))
-      .mockResolvedValueOnce(boardTaskDetailsResponse({
-        title: 'Updated launch plan',
-        dueDate: '2099-01-01T09:30:00.000Z',
-        version: 4,
-      }))
-      .mockResolvedValueOnce(activeProjectMembersResponse())
       .mockResolvedValueOnce(jsonResponse(
         { error: 'Board is inactive.' },
         { status: 409, statusText: 'Conflict' },
@@ -5214,7 +5197,7 @@ describe('KanbanCore routing', () => {
     fireEvent.click(within(drawer).getByRole('button', { name: /edit task/i }))
     const editDrawer = await screen.findByRole('dialog', { name: /edit task/i })
     fireEvent.change(within(editDrawer).getByLabelText(/task title/i), { target: { value: 'Updated launch plan' } })
-    // Finish the save and automatic drawer reload before consuming the manual refresh responses.
+    // Settle the save before retrying the board refresh; the Task draft remains mounted.
     await act(async () => {
       fireEvent.click(within(editDrawer).getByRole('button', { name: /confirm task changes/i }))
     })
@@ -5223,7 +5206,7 @@ describe('KanbanCore routing', () => {
     fireEvent.click(within(editDrawer).getByRole('button', { name: /refresh columns/i }))
 
     await waitFor(() => {
-      expect(within(editDrawer).getByRole('alert')).toHaveTextContent(/unable to refresh board state/i)
+      expect(within(editDrawer).getAllByRole('alert').map(alert => alert.textContent).join(' ')).toMatch(/unable to refresh board state/i)
     })
     expect(within(editDrawer).queryByRole('button', { name: /refresh columns/i })).not.toBeInTheDocument()
   })
@@ -5245,12 +5228,6 @@ describe('KanbanCore routing', () => {
         { status: 409, statusText: 'Conflict' },
       ))
       .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActive: false, isActiveMember: true }))
-      .mockResolvedValueOnce(boardTaskDetailsResponse({
-        title: 'Updated launch plan',
-        dueDate: '2099-01-01T09:30:00.000Z',
-        version: 4,
-      }))
-      .mockResolvedValueOnce(activeProjectMembersResponse())
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
@@ -5263,10 +5240,10 @@ describe('KanbanCore routing', () => {
     fireEvent.change(within(editDrawer).getByLabelText(/task title/i), { target: { value: 'Updated launch plan' } })
     fireEvent.click(within(editDrawer).getByRole('button', { name: /confirm task changes/i }))
 
-    expect(await within(editDrawer).findByRole('alert')).toHaveTextContent(
+    expect((await within(editDrawer).findAllByRole('alert')).map(alert => alert.textContent).join(' ')).toMatch(
       /task updated, but the board state could not be refreshed\. board is inactive/i,
     )
-    expect(within(editDrawer).getByText(/^updated launch plan$/i)).toBeInTheDocument()
+    expect(within(editDrawer).getByLabelText(/task title/i)).toHaveValue('Updated launch plan')
     expect(within(editDrawer).queryByRole('button', { name: /edit task/i })).not.toBeInTheDocument()
   })
 
@@ -5309,7 +5286,7 @@ describe('KanbanCore routing', () => {
     fireEvent.click(await within(editDrawer).findByRole('option', { name: /^doing$/i }))
     fireEvent.click(within(editDrawer).getByRole('button', { name: /confirm task changes/i }))
 
-    expect(await within(editDrawer).findByRole('alert')).toHaveTextContent(/^task was modified by another user\./i)
+    expect((await within(editDrawer).findAllByRole('alert')).map(alert => alert.textContent).join(' ')).toMatch(/task was modified by another user after its details were saved/i)
     expect(fetcher.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(false)
     expect(fetcher.mock.calls.filter(([url]) => (
       String(url).endsWith('/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/columns')
@@ -5355,12 +5332,6 @@ describe('KanbanCore routing', () => {
         { error: 'Unable to refresh columns.' },
         { status: 500, statusText: 'Internal Server Error' },
       ))
-      .mockResolvedValueOnce(boardTaskDetailsResponse({
-        title: 'Updated launch plan',
-        dueDate: '2099-01-01T09:30:00.000Z',
-        version: 4,
-      }))
-      .mockResolvedValueOnce(activeProjectMembersResponse())
       .mockResolvedValueOnce(boardColumnsResponse())
       .mockResolvedValueOnce(boardTasksResponse([updatedTask]))
       .mockResolvedValueOnce(boardTasksResponse([]))
@@ -5379,16 +5350,16 @@ describe('KanbanCore routing', () => {
     fireEvent.click(await within(editDrawer).findByRole('option', { name: /^doing$/i }))
     fireEvent.click(within(editDrawer).getByRole('button', { name: /confirm task changes/i }))
 
-    expect(await within(editDrawer).findByRole('alert')).toHaveTextContent(
+    expect((await within(editDrawer).findAllByRole('alert')).map(alert => alert.textContent).join(' ')).toMatch(
       /task details were saved, but the column could not be changed/i,
     )
     expect(within(editDrawer).getByLabelText(/task title/i)).toHaveValue('Updated launch plan')
-    expect(within(editDrawer).getByLabelText(/column/i)).toHaveTextContent(/^todo$/i)
+    expect(within(editDrawer).getByLabelText(/column/i)).toHaveTextContent(/^doing$/i)
     expect(within(editDrawer).getByRole('button', { name: /confirm task changes/i })).toBeDisabled()
     fireEvent.click(within(editDrawer).getByRole('button', { name: /refresh columns/i }))
     await waitFor(() => {
-      expect(within(editDrawer).queryByRole('alert')).not.toBeInTheDocument()
-      expect(within(editDrawer).getByRole('button', { name: /confirm task changes/i })).toBeEnabled()
+      expect(within(editDrawer).getByText('This task changed while you were editing.')).toBeInTheDocument()
+      expect(within(editDrawer).getByRole('button', { name: /confirm task changes/i })).toBeDisabled()
     })
   })
 
@@ -5495,28 +5466,21 @@ describe('KanbanCore routing', () => {
     fireEvent.change(within(editDrawer).getByLabelText(/task title/i), { target: { value: 'My stale update' } })
     fireEvent.click(within(editDrawer).getByRole('button', { name: /confirm task changes/i }))
 
-    const conflictAlert = await within(editDrawer).findByRole('alert')
-    expect(conflictAlert).toHaveTextContent(/^task was modified by another user\./i)
-    expect(conflictAlert).toHaveClass('board-action-error')
-    expect(within(conflictAlert).getByRole('button', { name: /refresh task details/i })).toBeInTheDocument()
-    expect(within(editDrawer).getByLabelText(/task title/i)).toHaveValue('Launch plan updated elsewhere')
+    await within(editDrawer).findByText('This task changed while you were editing.')
+    expect(within(editDrawer).getByLabelText(/task title/i)).toHaveValue('My stale update')
+    await waitFor(() => expect(within(editDrawer).getByRole('button', { name: /confirm task changes/i })).toBeDisabled())
+    fireEvent.click(within(editDrawer).getByRole('button', { name: 'Review updates' }))
+    const comparison = await screen.findByRole('dialog', { name: 'Review task updates' })
+    expect(within(comparison).getByRole('button', { name: 'Apply reviewed updates' })).toBeDisabled()
+    fireEvent.click(within(comparison).getByLabelText('Keep my title'))
+    fireEvent.click(within(comparison).getByRole('button', { name: 'Apply reviewed updates' }))
+    expect(within(editDrawer).getByLabelText(/task title/i)).toHaveValue('My stale update')
     expect(within(editDrawer).getByLabelText(/column/i)).toHaveTextContent(/^doing$/i)
-    const board = screen.getByRole('region', { name: /board columns/i })
-    const todoColumn = within(board).getByRole('heading', { name: /^todo$/i }).closest('section')
-    const doingColumn = within(board).getByRole('heading', { name: /^doing$/i }).closest('section')
-    expect(todoColumn).not.toBeNull()
-    expect(doingColumn).not.toBeNull()
-    expect(within(todoColumn as HTMLElement).queryByText(/launch plan updated elsewhere/i)).not.toBeInTheDocument()
-    expect(within(doingColumn as HTMLElement).getByText(/launch plan updated elsewhere/i)).toBeInTheDocument()
-    expect(within(editDrawer).getByRole('button', { name: /confirm task changes/i })).toBeEnabled()
+    await waitFor(() => expect(within(editDrawer).getByRole('button', { name: /confirm task changes/i })).toBeEnabled())
     expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'PUT')).toHaveLength(1)
-    fireEvent.click(within(conflictAlert).getByRole('button', { name: /refresh task details/i }))
-    await waitFor(() => {
-      expect(within(editDrawer).queryByRole('alert')).not.toBeInTheDocument()
-    })
   })
 
-  it('/projects/:projectId/boards/:boardId closes a stale drawer when the task was deleted elsewhere', async () => {
+  it('/projects/:projectId/boards/:boardId preserves a stale draft when the task was deleted elsewhere', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
       .mockResolvedValueOnce(profileResponse())
@@ -5548,11 +5512,12 @@ describe('KanbanCore routing', () => {
     fireEvent.click(within(editDrawer).getByRole('button', { name: /confirm task changes/i }))
 
     expect(await screen.findByText(/^task not found\.$/i)).toBeInTheDocument()
-    expect(screen.queryByRole('dialog', { name: /edit task/i })).not.toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: /edit task/i })).toBeInTheDocument()
+    await waitFor(() => expect(within(editDrawer).getByRole('button', { name: /confirm task changes/i })).toBeDisabled())
     expect(screen.queryByRole('article', { name: /draft launch plan/i })).not.toBeInTheDocument()
   })
 
-  it('/projects/:projectId/boards/:boardId prioritizes deletion recovery after task details were saved', async () => {
+  it('/projects/:projectId/boards/:boardId preserves the intended draft when deletion follows a partial save', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
       .mockResolvedValueOnce(profileResponse())
@@ -5586,7 +5551,8 @@ describe('KanbanCore routing', () => {
     fireEvent.click(within(editDrawer).getByRole('button', { name: /confirm task changes/i }))
 
     expect(await screen.findByText(/^task not found\.$/i)).toBeInTheDocument()
-    expect(screen.queryByRole('dialog', { name: /edit task/i })).not.toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: /edit task/i })).toBeInTheDocument()
+    await waitFor(() => expect(within(editDrawer).getByRole('button', { name: /confirm task changes/i })).toBeDisabled())
     expect(screen.queryByText(/task details were saved, but the column could not be changed/i)).not.toBeInTheDocument()
     expect(screen.queryByRole('article', { name: /draft launch plan/i })).not.toBeInTheDocument()
   })
