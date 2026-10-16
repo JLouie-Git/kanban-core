@@ -57,57 +57,49 @@ namespace KanbanCore.Infrastructure.Repositories
         {
             var strategy = _kanbanDbContext.Database.CreateExecutionStrategy();
             var attempt = 0;
-            // Delete the column and close the order gap within each transaction attempt.
-            async Task DeleteColumnAndCompactAsync(CancellationToken transactionCt)
-            {
-                var isRetry = attempt++ > 0;
-                if (isRetry)
-                    _kanbanDbContext.ChangeTracker.Clear();
-
-                var columnForAttempt = isRetry
-                    ? await LoadColumnForRetryAsync(column.Id, transactionCt)
-                    : column;
-
-                SetOriginalXmin(columnForAttempt, version);
-                var deletedOrder = columnForAttempt.Order;
-                var boardId = columnForAttempt.BoardId;
-
-                _kanbanDbContext.Columns.Remove(columnForAttempt);
-                await SaveChangesAsync(transactionCt);
-
-                var columnsToCompact = await _kanbanDbContext.Columns
-                    .Where(c => c.BoardId == boardId && c.Order > deletedOrder)
-                    .OrderBy(c => c.Order)
-                    .ThenBy(c => c.Id)
-                    .ToListAsync(transactionCt);
-
-                foreach (var remainingColumn in columnsToCompact)
-                    remainingColumn.SetOrder(remainingColumn.Order - 1);
-
-                await SaveChangesAsync(transactionCt);
-            }
-
-            // Confirm deletion using fresh state after an uncertain commit.
-            async Task<bool> VerifyColumnDeletedAsync(CancellationToken verificationCt)
-            {
-                _kanbanDbContext.ChangeTracker.Clear();
-                return !await _kanbanDbContext.Columns
-                    .AsNoTracking()
-                    .AnyAsync(existingColumn => existingColumn.Id == column.Id, verificationCt);
-            }
-
             await strategy.ExecuteInTransactionAsync(
-                operation: DeleteColumnAndCompactAsync,
-                verifySucceeded: VerifyColumnDeletedAsync,
-                cancellationToken: ct);
+                async transactionCt =>
+                {
+                    var isRetry = attempt++ > 0;
+                    if (isRetry)
+                        _kanbanDbContext.ChangeTracker.Clear();
+
+                    var columnForAttempt = isRetry
+                        ? await LoadColumnForRetryAsync(column.Id, transactionCt)
+                        : column;
+
+                    SetOriginalXmin(columnForAttempt, version);
+                    var deletedOrder = columnForAttempt.Order;
+                    var boardId = columnForAttempt.BoardId;
+
+                    _kanbanDbContext.Columns.Remove(columnForAttempt);
+                    await SaveChangesAsync(transactionCt);
+
+                    var columnsToCompact = await _kanbanDbContext.Columns
+                        .Where(c => c.BoardId == boardId && c.Order > deletedOrder)
+                        .OrderBy(c => c.Order)
+                        .ThenBy(c => c.Id)
+                        .ToListAsync(transactionCt);
+
+                    foreach (var remainingColumn in columnsToCompact)
+                        remainingColumn.SetOrder(remainingColumn.Order - 1);
+
+                    await SaveChangesAsync(transactionCt);
+                },
+                async verificationCt =>
+                {
+                    _kanbanDbContext.ChangeTracker.Clear();
+                    return !await _kanbanDbContext.Columns
+                        .AsNoTracking()
+                        .AnyAsync(existingColumn => existingColumn.Id == column.Id, verificationCt);
+                },
+                ct);
         }
 
         public async Task ReorderAsync(Column column, int order, uint version, CancellationToken ct)
         {
             var strategy = _kanbanDbContext.Database.CreateExecutionStrategy();
             var attempt = 0;
-
-            // Reorder the column and its neighbors within each retry transaction.
             await strategy.ExecuteAsync(async () =>
             {
                 var isRetry = attempt++ > 0;

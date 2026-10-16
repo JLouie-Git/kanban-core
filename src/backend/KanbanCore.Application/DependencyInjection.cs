@@ -17,11 +17,9 @@ using KanbanCore.Application.Features.Columns.GetList;
 using KanbanCore.Application.Features.Columns.Reorder;
 using KanbanCore.Application.Features.Columns.Update;
 using KanbanCore.Application.Features.Auth.Register;
-using KanbanCore.Application.Features.Auth.EmailVerification;
 using KanbanCore.Application.Features.Me.ChangePassword;
 using KanbanCore.Application.Features.Me.GetMyProfile;
 using KanbanCore.Application.Features.Me.Update;
-using KanbanCore.Application.Features.Me.ChangeEmail;
 using KanbanCore.Application.Features.ProjectMembers.AddMember;
 using KanbanCore.Application.Features.ProjectMembers.AddMembers;
 using KanbanCore.Application.Features.ProjectMembers.GetAvailableUsers;
@@ -37,7 +35,6 @@ using KanbanCore.Application.Features.Projects.Update;
 using KanbanCore.Application.Features.Statuses.Create;
 using KanbanCore.Application.Features.Statuses.ActiveState;
 using KanbanCore.Application.Features.Statuses.Delete;
-using KanbanCore.Application.Features.Statuses.Reorder;
 using Microsoft.Extensions.DependencyInjection;
 using KanbanCore.Application.Features.Admin.Projects.GetAll;
 using KanbanCore.Application.Features.Admin.Projects.GetDetails;
@@ -98,7 +95,6 @@ namespace KanbanCore.Application
 
             // Statuses
             services.AddScoped<CreateStatusHandler>();
-            services.AddScoped<ReorderStatusHandler>();
             services.AddScoped<DeleteStatusHandler>();
             services.AddScoped<GetStatusesHandler>();
             services.AddScoped<UpdateStatusHandler>();
@@ -117,12 +113,10 @@ namespace KanbanCore.Application
             services.AddScoped<GetMyProfileHandler>();
             services.AddScoped<UpdateMyProfileHandler>();
             services.AddScoped<ChangeMyPasswordHandler>();
-            services.AddScoped<ChangeMyEmailHandler>();
 
             // Auth
             services.AddScoped<RegisterHandler>();
             services.AddScoped<LoginHandler>();
-            services.AddScoped<ConfirmEmailHandler>();
 
             // Project Members
             services.AddScoped<GetAvailableUsersHandler>();

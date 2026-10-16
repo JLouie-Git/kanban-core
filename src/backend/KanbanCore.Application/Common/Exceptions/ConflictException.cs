@@ -1,6 +1,6 @@
-namespace KanbanCore.Application.Common.Exceptions
+﻿namespace KanbanCore.Application.Common.Exceptions
 {
-    public sealed class ConflictException : ExpectedApplicationException
+    public sealed class ConflictException : Exception
     {
         public ConflictException(string message) : base(message) { }
     }

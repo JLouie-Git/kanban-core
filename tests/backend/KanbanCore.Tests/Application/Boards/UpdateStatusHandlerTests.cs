@@ -23,7 +23,7 @@ namespace KanbanCore.Tests.Application.Boards
 
             _currentUser.Setup(x => x.UserId).Returns(OwnerId);
 
-            _handler = new UpdateStatusHandler(_statusRepository.Object, _currentUser.Object, Mock.Of<IBoardChangeNotifier>());
+            _handler = new UpdateStatusHandler(_statusRepository.Object, _currentUser.Object);
         }
 
         [Fact]

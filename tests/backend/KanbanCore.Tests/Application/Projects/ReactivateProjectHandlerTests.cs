@@ -1,4 +1,4 @@
-using FluentAssertions;
+﻿using FluentAssertions;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Constants;
 using KanbanCore.Application.Common.Exceptions;
@@ -31,7 +31,7 @@ namespace KanbanCore.Tests.Application.Projects
                     It.IsAny<int>(),
                     It.IsAny<CancellationToken>()))
                 .Callback<Project, int, CancellationToken>((project, _, _) => project.Activate())
-                .ReturnsAsync(true);
+                .Returns(Task.CompletedTask);
 
             _currentUser.Setup(x => x.UserId).Returns(_userId);
 

@@ -8,14 +8,11 @@ namespace KanbanCore.Application.Features.Columns.Reorder
     {
         private readonly IColumnRepository _columnRepository;
         private readonly ICurrentUser _currentUser;
-        private readonly IBoardChangeNotifier _notifier;
 
-        public ReorderColumnHandler(IColumnRepository columnRepository, ICurrentUser currentUser,
-            IBoardChangeNotifier notifier)
+        public ReorderColumnHandler(IColumnRepository columnRepository, ICurrentUser currentUser)
         {
             _columnRepository = columnRepository;
             _currentUser = currentUser;
-            _notifier = notifier;
         }
 
         public async Task HandleAsync(Guid boardId, Guid columnId, ReorderColumnRequest request, CancellationToken ct)
@@ -48,13 +45,6 @@ namespace KanbanCore.Application.Features.Columns.Reorder
             {
                 throw new ConcurrencyException("Column order was modified by another user.");
             }
-
-            var notification = new BoardColumnsChanged(
-                ProjectId: column.Board.ProjectId,
-                BoardId: boardId,
-                Reason: BoardColumnChangeReasons.Reordered);
-
-            await _notifier.NotifyAsync(notification, CancellationToken.None);
         }
     }
 }

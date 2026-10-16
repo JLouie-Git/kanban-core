@@ -119,12 +119,8 @@ namespace KanbanCore.Infrastructure.Repositories
                 .OriginalValue = version;
         }
 
-        public async Task<bool> IsProjectOwnerAsync(Guid projectId, string userId, CancellationToken ct)
-        {
-            return await _kanbanDbContext.Projects
-                .AsNoTracking()
-                .AnyAsync(p => p.Id == projectId && p.OwnerUserId == userId, ct);
-        }
+        public async Task<bool> IsProjectOwnerAsync(Guid projectId, string userId, CancellationToken ct) 
+            => await _kanbanDbContext.Projects.AsNoTracking().AnyAsync(p => p.Id == projectId && p.OwnerUserId == userId, ct);
 
         public async Task<bool> CanAccessProjectAsync(Guid projectId, string userId, CancellationToken ct)
         {
@@ -173,13 +169,7 @@ namespace KanbanCore.Infrastructure.Repositories
                 .FirstOrDefaultAsync(ct);
         }
 
-        public async Task<PagedResponse<ProjectDetailsDto>> GetAllProjectsAsync(
-            string? search,
-            bool? isActive,
-            string? ownerId,
-            int page,
-            int pageSize,
-            CancellationToken ct)
+        public async Task<PagedResponse<ProjectDetailsDto>> GetAllProjectsAsync(string? search, bool? isActive, string? ownerId, int page, int pageSize, CancellationToken ct)
         {
             var projectsQuery = _kanbanDbContext.Projects
                 .AsNoTracking();
@@ -194,7 +184,22 @@ namespace KanbanCore.Infrastructure.Repositories
             var trimmedSearch = search?.Trim();
             if (!string.IsNullOrWhiteSpace(trimmedSearch))
             {
-                projectsQuery = await ApplyProjectSearchAsync(projectsQuery, trimmedSearch, ct);
+                var normalizedSearch = NameNormalizer.Normalize(trimmedSearch);
+                var normalizedUserSearch = UserSearchNormalizer.Normalize(trimmedSearch);
+                var matchingOwnerIds = await _appDbContext.Users
+                    .AsNoTracking()
+                    .Where(u =>
+                        (u.DisplayName != null && u.DisplayName.ToUpper().Contains(normalizedUserSearch)) ||
+                        (u.NormalizedUserName != null && u.NormalizedUserName.Contains(normalizedUserSearch)) ||
+                        (u.NormalizedEmail != null && u.NormalizedEmail.Contains(normalizedUserSearch)))
+                    .Select(u => u.Id)
+                    .ToListAsync(ct);
+
+                projectsQuery = projectsQuery.Where(p =>
+                    p.NormalizedName.Contains(normalizedSearch) ||
+                    p.Description.ToUpper().Contains(normalizedUserSearch) ||
+                    p.OwnerUserId.ToUpper().Contains(normalizedUserSearch) ||
+                    matchingOwnerIds.Contains(p.OwnerUserId));
             }
 
             var totalCount = await projectsQuery.CountAsync(ct);
@@ -395,29 +400,6 @@ namespace KanbanCore.Infrastructure.Repositories
                 .OrderBy(p => p.Name)
                 .Select(p => new ActiveOwnedProjectDto(p.Id, p.Name))
                 .ToListAsync(ct);
-        }
-
-        private async Task<IQueryable<Project>> ApplyProjectSearchAsync(
-            IQueryable<Project> projectsQuery,
-            string search,
-            CancellationToken ct)
-        {
-            var normalizedSearch = NameNormalizer.Normalize(search);
-            var normalizedUserSearch = UserSearchNormalizer.Normalize(search);
-            var matchingOwnerIds = await _appDbContext.Users
-                .AsNoTracking()
-                .Where(u =>
-                    (u.DisplayName != null && u.DisplayName.ToUpper().Contains(normalizedUserSearch)) ||
-                    (u.NormalizedUserName != null && u.NormalizedUserName.Contains(normalizedUserSearch)) ||
-                    (u.NormalizedEmail != null && u.NormalizedEmail.Contains(normalizedUserSearch)))
-                .Select(u => u.Id)
-                .ToListAsync(ct);
-
-            return projectsQuery.Where(p =>
-                p.NormalizedName.Contains(normalizedSearch) ||
-                p.Description.ToUpper().Contains(normalizedUserSearch) ||
-                p.OwnerUserId.ToUpper().Contains(normalizedUserSearch) ||
-                matchingOwnerIds.Contains(p.OwnerUserId));
         }
     }
 }

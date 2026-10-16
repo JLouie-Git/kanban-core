@@ -1,6 +1,5 @@
 ﻿using KanbanCore.Application.Features.Me.ChangePassword;
 using KanbanCore.Application.Features.Me.GetMyProfile;
-using KanbanCore.Application.Features.Me.ChangeEmail;
 using KanbanCore.Application.Features.Me.Update;
 
 namespace KanbanCore.Application.Common.Abstractions
@@ -12,11 +11,6 @@ namespace KanbanCore.Application.Common.Abstractions
         Task UpdateProfileByIdAsync(UpdateMyProfileRequest request, string userId, CancellationToken ct);
 
         Task ChangeMyPasswordAsync(ChangeMyPasswordRequest request, string userId, CancellationToken ct);
-
-        Task ChangeMyEmailAsync(
-            ChangeMyEmailRequest request,
-            string userId,
-            CancellationToken ct);
 
         Task<IList<string>> GetUserRolesAsync(string userId);
     }

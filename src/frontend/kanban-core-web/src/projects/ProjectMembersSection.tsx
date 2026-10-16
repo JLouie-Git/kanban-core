@@ -1292,7 +1292,7 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
                   ) : (
                     <button
                       type="button"
-                      className="primary-action-button"
+                      className="success-button"
                       disabled={Boolean(updatingUserId)}
                       onClick={() => {
                         setActionError('')

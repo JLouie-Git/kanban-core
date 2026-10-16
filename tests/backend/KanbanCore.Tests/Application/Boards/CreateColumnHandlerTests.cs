@@ -27,7 +27,7 @@ namespace KanbanCore.Tests.Application.Boards
             _handler = new CreateColumnHandler(
                 _boardRepository.Object,
                 _columnRepository.Object,
-                _currentUser.Object, Mock.Of<IBoardChangeNotifier>());
+                _currentUser.Object);
         }
 
         [Fact]

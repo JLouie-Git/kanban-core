@@ -1,5 +1,3 @@
-using KanbanCore.Domain.Enums;
-
 namespace KanbanCore.Application.Features.Statuses.GetList
 {
     public sealed record GetStatusListItemResponse(
@@ -7,7 +5,5 @@ namespace KanbanCore.Application.Features.Statuses.GetList
         Guid BoardId,
         string Name,
         uint Version,
-        bool IsActive,
-        StatusOutcome Outcome,
-        int Order);
+        bool IsActive = true);
 }

@@ -21,25 +21,19 @@ namespace KanbanCore.Infrastructure.Services
             var strategy = _db.Database.CreateExecutionStrategy();
             T? operationResult = default;
 
-            // Clear tracked state before each transaction attempt.
-            async Task<bool> ExecuteOperationAsync(CancellationToken transactionCt)
-            {
-                _db.ChangeTracker.Clear();
-                operationResult = await operation(transactionCt);
-                return true;
-            }
-
-            // Verify commit success using fresh database state.
-            async Task<bool> VerifyOperationCommittedAsync(CancellationToken verificationCt)
-            {
-                _db.ChangeTracker.Clear();
-                return await verifySucceeded(verificationCt);
-            }
-
             await strategy.ExecuteInTransactionAsync(
-                operation: ExecuteOperationAsync,
-                verifySucceeded: VerifyOperationCommittedAsync,
-                cancellationToken: ct);
+                async transactionCt =>
+                {
+                    _db.ChangeTracker.Clear();
+                    operationResult = await operation(transactionCt);
+                    return true;
+                },
+                async verificationCt =>
+                {
+                    _db.ChangeTracker.Clear();
+                    return await verifySucceeded(verificationCt);
+                },
+                ct);
 
             return operationResult!;
         }

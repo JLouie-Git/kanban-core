@@ -8,15 +8,12 @@ namespace KanbanCore.Application.Features.Tasks.Delete
     {
         private readonly ICurrentUser _currentUser;
         private readonly ITaskRepository _taskRepository;
-        private readonly IBoardChangeNotifier _notifier;
 
         public DeleteTaskHandler(
             ICurrentUser currentUser,
-            ITaskRepository taskRepository,
-            IBoardChangeNotifier notifier)
+            ITaskRepository taskRepository)
         {
             _currentUser = currentUser;
-            _notifier = notifier;
             _taskRepository = taskRepository;
         }
 
@@ -46,15 +43,6 @@ namespace KanbanCore.Application.Features.Tasks.Delete
                 throw new ConflictException("Task must be inactive before it can be permanently deleted.");
 
             await _taskRepository.DeleteAndCompactAsync(task, version, ct);
-
-            var changeReason = BoardTaskChangeReasons.Deleted;
-            var notification = new BoardTasksChanged(
-                ProjectId: task.Board.ProjectId,
-                BoardId: boardId,
-                TaskId: task.Id,
-                Reason: changeReason);
-
-            await _notifier.NotifyAsync(notification, CancellationToken.None);
         }
 
         private static void ValidateRoute(Guid boardId, Guid taskId)

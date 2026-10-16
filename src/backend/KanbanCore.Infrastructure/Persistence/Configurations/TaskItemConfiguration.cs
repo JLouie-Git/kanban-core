@@ -41,8 +41,6 @@ namespace KanbanCore.Infrastructure.Persistence.Configurations
             b.Property(t => t.DueDate)
                 .IsRequired();
 
-            b.Property(t => t.FinishedAt).HasColumnType("timestamp with time zone");
-
             b.Property(t => t.CreatedAt)
                 .IsRequired();
 

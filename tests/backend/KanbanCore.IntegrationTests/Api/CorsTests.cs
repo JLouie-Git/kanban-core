@@ -17,7 +17,7 @@ namespace KanbanCore.IntegrationTests.Api
         {
             await using var factory = new KanbanApiFactory(ConnectionString);
             using var client = CreateClient(factory);
-            using var request = new HttpRequestMessage(HttpMethod.Options, "/api/auth/login");
+            using var request = new HttpRequestMessage(HttpMethod.Options, "/auth/login");
 
             request.Headers.Add("Origin", "http://localhost:5173");
             request.Headers.Add("Access-Control-Request-Method", "POST");
@@ -41,7 +41,7 @@ namespace KanbanCore.IntegrationTests.Api
         {
             await using var factory = new KanbanApiFactory(ConnectionString, environmentName: "Production");
             using var client = CreateClient(factory);
-            using var request = new HttpRequestMessage(HttpMethod.Options, "/api/auth/login");
+            using var request = new HttpRequestMessage(HttpMethod.Options, "/auth/login");
 
             request.Headers.Add("Origin", "https://example.test");
             request.Headers.Add("Access-Control-Request-Method", "POST");

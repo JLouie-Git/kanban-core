@@ -15,7 +15,6 @@ namespace KanbanCore.Tests.Application.AdminUsers
         private readonly Mock<ICurrentUser> _currentUser;
         private readonly Mock<IUserService> _userService;
         private readonly ReactivateUserHandler _handler;
-        private readonly Mock<ISecurityEventWriter> _securityEvents = new();
 
         public ReactivateUserHandlerTests()
         {
@@ -24,14 +23,11 @@ namespace KanbanCore.Tests.Application.AdminUsers
 
             _currentUser.Setup(x => x.UserId).Returns(AdminUserId);
 
-            _handler = new ReactivateUserHandler(_currentUser.Object, _userService.Object, _securityEvents.Object);
+            _handler = new ReactivateUserHandler(_currentUser.Object, _userService.Object);
         }
 
-        [Theory]
-        [InlineData(true, SecurityOutcome.Succeeded)]
-        [InlineData(false, SecurityOutcome.NoChange)]
-        public async Task HandleAsync_ShouldUsePersistedOutcome_WhenTargetWasInitiallyInactive(
-            bool accountReactivated, SecurityOutcome outcome)
+        [Fact]
+        public async Task HandleAsync_ShouldReactivateUser_WhenTargetIsInactive()
         {
             _userService.Setup(x => x.IsActiveUserAsync(AdminUserId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(true);
@@ -40,14 +36,11 @@ namespace KanbanCore.Tests.Application.AdminUsers
             _userService.Setup(x => x.GetUserStatusAsync(TargetUserId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new ExistingUserStatusDto(TargetUserId, false, false));
             _userService.Setup(x => x.ReactivateUserAsync(TargetUserId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(accountReactivated);
+                .Returns(Task.CompletedTask);
 
             await _handler.HandleAsync(TargetUserId, CancellationToken.None);
 
             _userService.Verify(x => x.ReactivateUserAsync(TargetUserId, It.IsAny<CancellationToken>()), Times.Once);
-            _securityEvents.Verify(x => x.Write(new SecurityEvent(
-                SecurityAction.AccountReactivated, outcome, TargetUserId, AdminUserId)), Times.Once);
-            _securityEvents.VerifyNoOtherCalls();
         }
 
         [Fact]

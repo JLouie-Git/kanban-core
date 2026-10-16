@@ -1,4 +1,4 @@
-using FluentAssertions;
+﻿using FluentAssertions;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.Auth.Common;
@@ -54,7 +54,7 @@ namespace KanbanCore.Tests.Application.Auth
                     It.IsAny<string>(), 
                     It.IsAny<string>(), 
                     It.IsAny<string>(), 
-                    It.IsAny<IReadOnlyList<string>>(), It.IsAny<string>()),
+                    It.IsAny<IReadOnlyList<string>>()),
                 Times.Never);
         }
 
@@ -82,7 +82,7 @@ namespace KanbanCore.Tests.Application.Auth
                     It.IsAny<string>(), 
                     It.IsAny<string>(), 
                     It.IsAny<string>(), 
-                    It.IsAny<List<string>>(), It.IsAny<string>()))
+                    It.IsAny<List<string>>()))
                 .ReturnsAsync(response);
 
             var result = await _handler.HandleAsync(request);
@@ -101,7 +101,7 @@ namespace KanbanCore.Tests.Application.Auth
                     loginUserInfo.Id, 
                     loginUserInfo.Email, 
                     loginUserInfo.UserName, 
-                    roles, loginUserInfo.SecurityStamp),
+                    roles), 
                 Times.Once);
         }
 
@@ -128,7 +128,7 @@ namespace KanbanCore.Tests.Application.Auth
                     loginUserInfo.Id,
                     loginUserInfo.Email,
                     loginUserInfo.UserName,
-                    roles, loginUserInfo.SecurityStamp))
+                    roles))
                 .ReturnsAsync(expectedResponse);
 
             var result = await _handler.HandleAsync(request);
@@ -143,7 +143,7 @@ namespace KanbanCore.Tests.Application.Auth
                     loginUserInfo.Id,
                     loginUserInfo.Email,
                     loginUserInfo.UserName,
-                    roles, loginUserInfo.SecurityStamp),
+                    roles),
                 Times.Once);
         }
     }

@@ -55,7 +55,7 @@ namespace KanbanCore.Tests.Application.AdminProjects
                 _currentUser.Object,
                 _userService.Object,
                 _projectRepository.Object,
-                _projectMemberRepository.Object, Mock.Of<ISecurityEventWriter>());
+                _projectMemberRepository.Object);
         }
 
         [Fact]

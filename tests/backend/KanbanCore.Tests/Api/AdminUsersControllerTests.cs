@@ -102,7 +102,7 @@ namespace KanbanCore.Tests.Api
             projectRepository.Setup(x => x.GetActiveProjectsOwnedByUserAsync(TargetUserId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(Array.Empty<ActiveOwnedProjectDto>());
 
-            var handler = new DeactivateUserHandler(currentUser.Object, userService.Object, projectRepository.Object, Mock.Of<ISecurityEventWriter>());
+            var handler = new DeactivateUserHandler(currentUser.Object, userService.Object, projectRepository.Object);
             var controller = new AdminUsersController();
 
             var result = await controller.Deactivate(TargetUserId, handler, CancellationToken.None);
@@ -124,7 +124,7 @@ namespace KanbanCore.Tests.Api
             userService.Setup(x => x.GetUserStatusAsync(TargetUserId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new ExistingUserStatusDto(TargetUserId, false, false));
 
-            var handler = new ReactivateUserHandler(currentUser.Object, userService.Object, Mock.Of<ISecurityEventWriter>());
+            var handler = new ReactivateUserHandler(currentUser.Object, userService.Object);
             var controller = new AdminUsersController();
 
             var result = await controller.Reactivate(TargetUserId, handler, CancellationToken.None);

@@ -45,9 +45,7 @@ namespace KanbanCore.Tests.Application.Boards
             _projectRepository.Setup(x => x.GetProjectStatusAsync(projectId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync((true, true));
             _boardRepository.Setup(x => x.GetBoardDetailsForUserAsync(projectId, board.Id, UserId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new BoardDetailsReadModel(
-                    board.Id, board.ProjectId, board.Name, board.Description, board.StartDate, board.EndDate,
-                    board.IsActive, board.CreatedAt, board.UpdatedAt, board.DeactivatedAt, board.Version));
+                .ReturnsAsync(board);
 
             var result = await _handler.HandleAsync(projectId, board.Id, CancellationToken.None);
 
@@ -77,7 +75,7 @@ namespace KanbanCore.Tests.Application.Boards
             _projectRepository.Setup(x => x.GetProjectStatusAsync(projectId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync((true, true));
             _boardRepository.Setup(x => x.GetBoardDetailsForUserAsync(projectId, boardId, UserId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync((BoardDetailsReadModel?)null);
+                .ReturnsAsync((Board?)null);
 
             var act = async () => await _handler.HandleAsync(projectId, boardId, CancellationToken.None);
 
@@ -98,9 +96,7 @@ namespace KanbanCore.Tests.Application.Boards
             _projectRepository.Setup(x => x.IsProjectOwnerAsync(projectId, UserId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(true);
             _boardRepository.Setup(x => x.GetBoardDetailsForUserAsync(projectId, board.Id, UserId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new BoardDetailsReadModel(
-                    board.Id, board.ProjectId, board.Name, board.Description, board.StartDate, board.EndDate,
-                    board.IsActive, board.CreatedAt, board.UpdatedAt, board.DeactivatedAt, board.Version));
+                .ReturnsAsync(board);
 
             var result = await _handler.HandleAsync(projectId, board.Id, CancellationToken.None);
 

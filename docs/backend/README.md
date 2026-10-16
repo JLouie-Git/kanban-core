@@ -1,16 +1,6 @@
 # Kanban Core
 
-Kanban Core is an ASP.NET Core Web API for project-based Kanban boards.
-
-- Supports authentication, project membership, and Kanban workflows.
-- Supports email verification and resend from the signed-in profile; unverified users can still sign in.
-- Manages boards, columns, statuses, tasks, ordering, and movement.
-- Uses PostgreSQL with optimistic concurrency.
-
-See [authentication email delivery](authentication-email.md) for provider configuration, link URLs, local development, and test replacements.
-See [board real-time infrastructure](realtime.md) for the authenticated SignalR hub, notifications after committed column changes, and delivery limitations.
-
----
+Kanban Core is an ASP.NET Core Web API for project-based Kanban boards. It includes authentication, project membership, boards, columns, statuses, tasks, ordering, movement, and optimistic concurrency support backed by PostgreSQL.
 
 ## Tech Stack
 
@@ -22,23 +12,18 @@ See [board real-time infrastructure](realtime.md) for the authenticated SignalR 
 - JWT bearer authentication
 - xUnit test suite
 
----
-
 ## Architecture Overview
 
-- The solution follows Clean Architecture.
-- API controllers delegate workflows to the Application layer.
-- Application owns use cases and abstractions; Domain owns business rules.
-- Infrastructure implements persistence, Identity, JWT, and email delivery.
-- The diagram shows project references. Arrows point from a project to its dependency.
+The solution follows Clean Architecture. The API layer is thin, the application layer owns use cases, the domain layer owns business rules, and infrastructure owns external concerns such as EF Core, PostgreSQL, Identity, and JWT services.
 
 ```mermaid
 graph LR
-    API[API] --> APP[Application]
-    API --> INF[Infrastructure]
+    C[Client] --> API[API]
+    API --> APP[Application]
     APP --> DOM[Domain]
-    INF --> APP
+    APP --> INF[Infrastructure]
     INF --> DOM
+    INF --> DB[PostgreSQL]
 ```
 
 ### Projects
@@ -63,17 +48,7 @@ Each context has its own migration history table:
 - `__EFMigrationHistory_Identity`
 - `__EFMigrationHistory_Kanban`
 
----
-
 ## Setup Instructions
-
-Run commands from the repository root. Follow these steps in order:
-
-1. Install the prerequisites.
-2. Start PostgreSQL with Docker.
-3. Configure development secrets.
-4. Apply migrations for both DbContexts.
-5. Start the API using the instructions below.
 
 ### Prerequisites
 
@@ -117,8 +92,7 @@ Host=localhost;Port=5432;Database=<database>;Username=<user>;Password=<password>
 
 ### Configure Development Secrets
 
-- The API requires a connection string and JWT settings before it can start.
-- Configure local credentials through the API project's user secrets:
+The API requires a connection string and JWT settings before it can start. Use user secrets from the API project:
 
 ```powershell
 dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Host=localhost;Port=5432;Database=<database>;Username=<user>;Password=<password>" --project src\backend\KanbanCore.Api
@@ -155,11 +129,6 @@ dotnet user-secrets set "Seeding:DefaultAdmin:Password" "<strong-admin-password>
 | `Jwt:Key` | Yes | HMAC signing key; keep it outside committed configuration. |
 | `Jwt:Issuer` | Yes | Expected JWT issuer. |
 | `Jwt:Audience` | Yes | Expected JWT audience. |
-| `Authentication:Email:Provider` | Built-in delivery | `Disabled` in Development; `Smtp` elsewhere. |
-| `Authentication:Email:VerificationUrl` | Yes | Full frontend verification URL. |
-| `Authentication:Email:PasswordRecoveryUrl` | Yes | Full frontend password-recovery URL. |
-| `Authentication:PasswordRecovery:QueueCapacity` | No | Maximum pending recovery requests per API instance; defaults to `100`. Pending requests are lost on restart; new requests are dropped when full. |
-| `Authentication:Email:Smtp` | When using SMTP | Host, sender, transport settings, and optional secret credentials. |
 | `Cors:AllowedOrigins` | Deployment-dependent | Exact frontend origins allowed to make credentialed cross-origin requests. |
 | `ForwardedHeaders:KnownProxies` | Proxy deployments | Trusted reverse-proxy IP addresses. |
 | `ForwardedHeaders:KnownNetworks` | Proxy deployments | Trusted reverse-proxy networks in CIDR notation. |
@@ -169,72 +138,21 @@ dotnet user-secrets set "Seeding:DefaultAdmin:Password" "<strong-admin-password>
 | `Seeding:DefaultAdmin:Email` | When enabled | Seed administrator email. |
 | `Seeding:DefaultAdmin:Password` | When enabled | Seed administrator password; store as a secret. |
 
-- Development settings include disabled email delivery and local link URLs.
-- Built-in delivery outside Development requires SMTP settings before startup.
-- HTTPS link URLs are required outside Development, including with a replacement sender.
-- Keep SMTP credentials outside committed settings.
-- See [authentication email delivery](authentication-email.md) for the complete configuration table.
-
 ### Apply Database Migrations
 
-1. Apply Identity migrations:
+Apply Identity migrations:
 
-   ```powershell
-   dotnet ef database update --context AppDbContext --project src\backend\KanbanCore.Infrastructure --startup-project src\backend\KanbanCore.Api
-   ```
+```powershell
+dotnet ef database update --context AppDbContext --project src\backend\KanbanCore.Infrastructure --startup-project src\backend\KanbanCore.Api
+```
 
-2. Apply Kanban migrations:
+Apply Kanban migrations:
 
-   ```powershell
-   dotnet ef database update --context KanbanDbContext --project src\backend\KanbanCore.Infrastructure --startup-project src\backend\KanbanCore.Api
-   ```
+```powershell
+dotnet ef database update --context KanbanDbContext --project src\backend\KanbanCore.Infrastructure --startup-project src\backend\KanbanCore.Api
+```
 
-### Production Hosts And HTTPS
-
-#### Hosts and TLS
-
-- Set `ASPNETCORE_ENVIRONMENT=Production`.
-- Set `AllowedHosts` to the deployment's actual hostnames, separated by semicolons.
-- Example: `AllowedHosts=api.example.com;kanban.example.com`.
-- Production rejects the shared `*` default, wildcard IP addresses, URLs, and ports.
-- Development, Staging, and custom environments allow the shared host default.
-- HTTP redirects to HTTPS before CORS or authentication.
-- The public HTTPS port defaults to 443; override it with `HttpsRedirection__HttpsPort`.
-- Configure a certificate and HTTPS listener in Kestrel, or terminate TLS at a trusted proxy.
-- The redirect-port setting does not create a TLS listener.
-
-#### HSTS
-
-- The application owns HSTS by default, with a 30-day lifetime (`max-age=2592000`).
-- Subdomain inclusion and preload are disabled.
-- Emit the header from only one owner: the application or the public proxy.
-- For proxy-owned HSTS, set `Hsts__ManagedByProxy=true`.
-- Configure that proxy to emit HSTS on public HTTPS responses, including errors.
-- The application cannot verify the proxy's HSTS policy.
-- Non-Production environments do not emit application HSTS.
-
-#### Public proxy
-
-- Accept only configured public hostnames.
-- Redirect or reject HTTP before forwarding requests.
-- Restrict backend network access to the trusted proxy.
-- Preserve the public `Host` header.
-- Overwrite `X-Forwarded-Host` and `X-Forwarded-Proto` with validated public values.
-- Both the incoming and effective forwarded host must be allowed; unknown hosts return 400.
-- Configure trusted proxy addresses below to avoid HTTPS redirect loops.
-- Do not enable blanket forwarded-header trust.
-
-#### Deployment checks
-
-1. Confirm allowed HTTPS requests succeed with exactly one HSTS header.
-2. Confirm HTTP redirects or is rejected.
-3. Confirm unknown hosts fail.
-4. Confirm spoofed forwarded headers from untrusted sources cannot bypass HTTPS.
-5. Configure health probes with an allowed hostname and HTTPS, directly or through the trusted proxy.
-
-See Microsoft's [HTTPS and HSTS guidance](https://learn.microsoft.com/en-us/aspnet/core/security/enforcing-ssl?view=aspnetcore-10.0) and [trusted proxy configuration](https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/proxy-load-balancer?view=aspnetcore-10.0).
-
-### Trusted Proxy Addresses
+### Configure A Reverse Proxy
 
 When HTTPS terminates at a reverse proxy, configure the proxy address or network so ASP.NET Core can safely use the forwarded public scheme and host:
 
@@ -245,17 +163,7 @@ When HTTPS terminates at a reverse proxy, configure the proxy address or network
 }
 ```
 
-- Replace these documentation addresses with the deployment's actual trusted proxy values.
-- Forwarded headers are processed before CORS, HTTPS redirection, and authentication.
-- Headers from untrusted addresses are ignored.
-- `KnownNetworks` entries use CIDR notation.
-- Forwarded processing is limited to one proxy hop.
-
-- For a frontend API URL such as `https://example.test/kanban/api`, forward `/kanban/api/*` to the API's `/api/*` routes.
-- When stripping `/kanban`, the trusted proxy must supply `X-Forwarded-Prefix: /kanban`. ASP.NET Core uses it to set `Request.PathBase`, which determines the refresh-cookie path.
-- Configure the proxy to overwrite forwarded headers from clients. A hosting integration that already sets `Request.PathBase` also supports prefixed cookies.
-
----
+The addresses above come from ranges reserved for documentation; replace them with the deployment's actual trusted proxy values. Forwarded headers are processed before CORS, HTTPS redirection, and authentication. Headers from untrusted addresses are ignored. `KnownNetworks` entries use CIDR notation, and forwarded processing is limited to one proxy hop.
 
 ## How To Run The API
 
@@ -263,10 +171,16 @@ When HTTPS terminates at a reverse proxy, configure the proxy address or network
 dotnet run --project src\backend\KanbanCore.Api
 ```
 
-- Development enables Swagger UI.
-- Console output shows the local HTTP/HTTPS URLs.
+In development, Swagger UI is enabled. The console output will show the local HTTP/HTTPS URLs.
 
-Complete the [setup instructions](#setup-instructions) before starting the API.
+Common development flow:
+
+```powershell
+docker compose up -d
+dotnet ef database update --context AppDbContext --project src\backend\KanbanCore.Infrastructure --startup-project src\backend\KanbanCore.Api
+dotnet ef database update --context KanbanDbContext --project src\backend\KanbanCore.Infrastructure --startup-project src\backend\KanbanCore.Api
+dotnet run --project src\backend\KanbanCore.Api
+```
 
 Run tests:
 
@@ -277,70 +191,9 @@ dotnet test tests\backend\KanbanCore.IntegrationTests\KanbanCore.IntegrationTest
 
 The integration suite starts a disposable PostgreSQL container. Docker must be running.
 
----
-
 ## Auth Flow
 
-Authentication uses ASP.NET Core Identity for user storage and password verification.
-
-Successful registration, login, and refresh operations:
-
-- Return a short-lived JWT access token.
-- Issue a refresh token through an HTTP-only cookie.
-- Store only the refresh token's hash on the server.
-
-**Refresh-token lifetime**
-
-- `Authentication:RefreshToken:LifetimeDays` controls the refresh cookie and server-side token lifetime, including rotated tokens.
-- The default is `14` days. Valid values are whole days from `1` to `365`.
-- Invalid values prevent the application from starting.
-- Override the value through appsettings or `Authentication__RefreshToken__LifetimeDays`, then restart the API.
-- The cookie path is the external path base plus `/api/auth`.
-- All application API endpoints use `/api`, including authentication, account settings, and administration. The former `/auth`, `/me`, and `/admin` URLs are not supported.
-- Cookies at the old root and authentication paths are expired on issuance and cleanup. Existing sessions may require sign-in after this URL change.
-- Examples: `/api/auth` at the root, or `/kanban/api/auth` for a `/kanban` deployment.
-- Cookies retain `HttpOnly`, `Secure`, and `SameSite=None`.
-- Issuance and authentication cleanup use the same prefixed cookie path and also expire legacy refresh cookies at `Path=/` and the old prefixed `/auth` path.
-- Existing tokens keep their stored expiration. New tokens and cookies use the configured lifetime.
-- Cleanup also uses this duration as its expired-ancestor retention window. Reducing it shortens replay-history retention.
-
-**Lockout configuration**
-
-Account lockout protects individual accounts and works alongside endpoint rate limits. Settings belong under `Authentication:Lockout`:
-
-- `MaxFailedAccessAttempts`: failed passwords allowed before lockout. Default: `5`.
-- `InitialDuration`: duration of the first lockout. Default: `00:05:00` (5 minutes).
-- `MaximumDuration`: longest duration of any single lockout. Default: `00:30:00` (30 minutes).
-- Use TimeSpan format for durations, such as `01:00:00` for one hour.
-- The failure threshold and initial duration must be positive.
-- The maximum duration must be at least the initial duration and no greater than 365 days.
-- Invalid settings prevent the application from starting.
-- Environment variables use double underscores. For example, `Authentication__Lockout__MaximumDuration=01:00:00` sets the maximum to one hour.
-
-**Lockout behavior**
-
-- With the defaults, the fifth wrong password triggers a 5-minute lockout.
-- After it expires, another five wrong passwords trigger a 10-minute lockout.
-- Further lockouts increase to 20 minutes, then stay at 30 minutes until a successful login resets the escalation.
-- Attempts during a lockout are rejected, even with the correct password. They do not extend the lockout.
-- Expiration allows another login attempt. It does not reset the escalation level.
-- A successful login clears failed attempts and escalation history. The next lockout starts at the initial duration again.
-- Username and email login share the same account counter.
-- Missing accounts, inactive accounts, locked accounts, and wrong passwords receive the same generic invalid-credentials response.
-- Accounts with `LockoutEnabled` set to `false` are exempt from account lockout.
-- Lockout does not revoke existing sessions.
-
-**State storage and concurrent updates**
-
-- `LockoutLevel` stores the escalation level across requests and application restarts.
-- Identity's existing columns store the failed-attempt count and lockout expiry.
-- Escalation and expiry are saved together. Identity checks whether another request has changed the account before saving.
-- A successful password check must save the reset before a session can be issued.
-- If another request changes the account at the same time, the login may be rejected. The client can retry.
-
-- An attacker who knows an account identifier can trigger lockouts to temporarily block its owner.
-- Each lockout lasts no longer than the configured maximum duration.
-- Further failed attempts after expiration can trigger another lockout.
+Authentication uses ASP.NET Core Identity for user storage and password verification. Successful registration, login, and refresh operations return a short-lived JWT access token, issue a refresh token through an HTTP-only cookie, and store only its hash server-side.
 
 ```mermaid
 sequenceDiagram
@@ -366,25 +219,13 @@ sequenceDiagram
 
 ### Endpoints
 
-- `POST /api/auth/register`
-- `POST /api/auth/login`
-- `POST /api/auth/refresh`
-- `POST /api/auth/logout`
-- `POST /api/auth/confirm-email`
-- `GET /api/me`
-- `PUT /api/me`
-- `POST /api/me/change-password`
-- `POST /api/me/change-email`
-- `POST /api/me/email-verification`
-
-### Profile and email changes
-
-- `PUT /api/me` updates `userName`, `displayName`, and `phoneNumber` with `concurrencyStamp`. Email is excluded; requests containing the old `email` field are rejected with HTTP 400.
-- Use the Change email action in the profile action rail, or `POST /api/me/change-email` with `email`, `currentPassword`, and `concurrencyStamp`.
-- The current password must be correct before an email change is allowed. The address must be valid, different, and available.
-- A successful change sets `EmailConfirmed` to false. Normal login remains available; use the new email or the unchanged username.
-- Concurrent password/profile changes reject the email write with HTTP 409. Reload the profile before retrying.
-- Email changes share the per-user password-change rate limit (`RateLimiting:Auth:ChangePassword`).
+- `POST /auth/register`
+- `POST /auth/login`
+- `POST /auth/refresh`
+- `POST /auth/logout`
+- `GET /me`
+- `PUT /me`
+- `POST /me/change-password`
 
 Login accepts an `Identifier`, which may be username or email depending on the service lookup.
 
@@ -394,84 +235,19 @@ Authenticated requests use:
 Authorization: Bearer <token>
 ```
 
-### Security event logging
-
-#### Collection and investigation
-
-- Security events use the `KanbanCore.Security` category and stable IDs from 1000 to 1012.
-- Structured fields include `SecurityAction`, `Outcome`, `UserId`, `ActorUserId`, and `ResourceId`.
-- Console output is JSON with UTC timestamps.
-- Keep this category at `Information` or lower to retain successful changes.
-- Rejected credential checks are recorded at Warning.
-- Group repeated failures by internal user ID; unknown accounts have a null user ID.
-- Submitted usernames and email addresses are omitted.
-- Persisted lockouts include their failure threshold and expiry.
-- Attempts against locked accounts do not extend or re-record the lockout.
-- Replay detection is recorded at Warning before descendant revocation.
-- Password and administrative changes are recorded after successful persistence.
-- Ownership events identify the recipient, actor, and project.
-- Rejected operations do not emit success events.
-- Administrative read-only queries are not logged as changes.
-
-#### Limits and sensitive data
-
-- Events contain identifiers and bounded metadata only.
-- Never include request/response bodies, passwords, tokens, token hashes, or security stamps.
-- Never include cookies, authorization headers, or exception payloads.
-- Authentication request and response records redact their diagnostic string representations, including MVC action-argument logs at Trace level. JSON API contracts are unchanged.
-- These operational logs are not a transactional or tamper-evident audit ledger.
-- Process termination or logging-provider failure can lose events.
-- Separate repeated requests can emit repeated events.
-- Configure durable collection, access controls, retention, and alerting in the deployment's logging system.
-- Logging-provider failures do not interrupt authentication or account changes.
-- No fallback logs provider exceptions, which may contain sensitive data or cause recursive failures.
-- Monitor logging availability through the deployment's collection system.
-
-#### Security event codes
-
-| Event ID | Action | Level |
-| --- | --- | --- |
-| 1000 | Authentication failure | Warning |
-| 1001 | Account lockout | Warning |
-| 1002 | Refresh-token replay detection | Warning |
-| 1003 | Password change | Information |
-| 1004 | Administrator account deactivation | Information |
-| 1005 | Administrator account reactivation | Information |
-| 1006 | Administrator project reactivation | Information |
-| 1007 | Administrator ownership transfer | Information |
-| 1008 | Project owner ownership transfer | Information |
-| 1009 | Email verification request | Information |
-| 1010 | Email verification confirmation | Information |
-| 1011 | Password recovery request | Information |
-| 1012 | Password reset rejection | Information |
-
-- Event IDs identify actions; `Outcome` identifies the result.
-- These IDs are independent of HTTP status codes.
-- `Detected` confirms replay detection, not successful cleanup.
-- `NoChange` identifies an operation that found the resource already in the requested state.
-- Filter by category, event ID, user, actor, resource, and time when investigating changes.
-- See the [security event reference](security-events.md) for emission rules and commit-recovery details.
-
 ### Refresh-Token Security
 
 - Refresh tokens are stored as hashes and rotated on every successful refresh.
-- Each token is bound to the Identity security stamp captured during credential verification.
-- Password changes invalidate tokens issued from the previous credential state.
-- This includes tokens created during a concurrent login race.
+- Each token is bound to the Identity security stamp captured when credentials are verified. Password changes therefore invalidate tokens issued from the previous credential state, including tokens created during a concurrent login race.
 - Replaying an already-rotated token revokes its reachable replacement chain while replay evidence remains within the configured validity window.
 - Cleanup retains recent expired ancestors needed for replay detection, but applies an absolute cutoff so long-lived sessions cannot retain an unbounded token history.
-- Authenticated password changes revoke active refresh tokens and complete in the same transactional workflow as the Identity password update.
+- Password changes revoke active refresh tokens and complete in the same transactional workflow as the Identity password update.
 
 Cookie-issuing endpoints validate the request origin. Same-origin deployments behind a trusted TLS-terminating proxy use the forwarded public scheme and host for this check.
 
 ### Active User Validation
 
-- JWT validation checks the account's active state and credential version using the existing account lookup.
-- Access tokens carry a derived `credential_version` claim, without exposing the raw Identity security stamp.
-- Password changes and resets invalidate earlier access tokens on subsequent authenticated requests, including tokens issued by delayed login or refresh requests using old credentials.
-- **Known limitation:** Password changes and resets do not cancel requests already authorized before the password update. Those requests may finish; subsequent authenticated requests reject the previous tokens.
-- Tokens missing the credential-version claim are rejected; signing in again obtains a current token.
-- A token for a deactivated user is rejected even if its signature and expiry are valid.
+JWT validation includes an active-user check. A token for a deactivated user is rejected even if the token signature and expiry are valid.
 
 ### Identity Rules
 
@@ -483,8 +259,6 @@ Cookie-issuing endpoints validate the request origin. Same-origin deployments be
 ### Development Seed Users
 
 On startup, the API seeds application roles and may seed development users depending on environment configuration. Do not use seeded development credentials in production.
-
----
 
 ## Concurrency
 
@@ -520,8 +294,6 @@ b.Property(t => t.Version)
 
 This prevents lost updates without locking rows for the whole user workflow.
 
----
-
 ## Project And Membership Rules
 
 Projects are owned by one user. The owner is automatically added as a project member with the `Owner` project role.
@@ -546,14 +318,11 @@ Projects are owned by one user. The owner is automatically added as a project me
 
 Membership additions, rejoins, ownership transfers, and project reactivation enforce the project limit through per-user membership guards.
 
-- Guard rows are created before serializable membership transactions begin.
-- Concurrent first-time guard inserts cannot leave that transaction in PostgreSQL's aborted state.
-- Ownership transfer guards the supplied owner, persisted owner, and transfer target.
-- Each retry verifies the owner loaded for that attempt before locking its guard.
+- Guard rows are created through EF Core before serializable membership transactions begin, so concurrent first-time inserts cannot leave a transaction in PostgreSQL's aborted state.
+- Ownership transfer creates guards for the supplied owner, currently persisted owner, and transfer target. Each retry also verifies the owner loaded for that attempt before locking its guard.
 - Membership mutations recheck the target account's active state inside the transaction shared by `AppDbContext` and `KanbanDbContext`.
 - Retry attempts reload projects whose aggregates were detached by an earlier retry or ambiguous-commit verification.
-- A failed confirmation read does not establish that a membership transaction succeeded.
-- Success requires verification of the requested membership and the target account's active state.
+- If the database connection fails while confirming a membership transaction, the operation is treated as successful only after verifying that the requested membership was persisted and the target Identity account remains active.
 
 These checks prevent project-limit races, membership restoration after account deactivation, and bulk responses that report a membership which was not persisted.
 
@@ -564,8 +333,6 @@ These checks prevent project-limit races, membership restoration after account d
 - Column/status/task read access: owner and active members.
 - Task create/update/move/delete: owner and active members.
 - Admin endpoints: admin role. Admin role alone does not bypass normal project or workflow authorization.
-
----
 
 ## Kanban Workflow Rules
 
@@ -595,16 +362,9 @@ These checks prevent project-limit races, membership restoration after account d
 
 ### Statuses
 
-- Owners reorder statuses from **Manage statuses** using Move up/Move down. The saved order also applies to status selectors and synchronizes across connected sessions.
-- New statuses are appended. Inactive statuses retain their position; deleting a status preserves the relative order of the remaining statuses.
-- Status positions are unique within each board and enforced by the database.
 - Status names are unique per board, case-insensitive.
 - Statuses cannot be deleted while used by tasks.
 - Deleting a status is a hard delete.
-- Owners configure `Outcome` as `None`, `Completed`, `Cancelled`, or `Rejected`; multiple statuses may share an outcome.
-- `None` is nonterminal; the other three outcomes are terminal. Undefined outcomes are rejected by domain validation and a database constraint.
-- Status updates that omit `Outcome` or send `null` preserve its current value.
-- Changing an outcome updates all assigned tasks, including inactive tasks, atomically with the status and board state. Task concurrency versions change when their timestamps change.
 
 ### Tasks
 
@@ -616,31 +376,6 @@ These checks prevent project-limit races, membership restoration after account d
 - `CreatedAt` and `UpdatedAt` are stored in UTC.
 - Deleting a task is a hard delete.
 
-### Task Outcomes and Board Finalization
-
-- Task responses expose the assigned status's `Outcome` and nullable UTC `FinishedAt`, independently of column position or task activation. API enum values are returned as strings.
-- `FinishedAt` records entry into the current terminal outcome:
-
-  | Transition | `FinishedAt` |
-  |---|---|
-  | `None` → `None` | Null |
-  | `None` → terminal | Current UTC |
-  | Terminal → `None` | Cleared |
-  | Terminal → same outcome | Preserved, including moves between statuses sharing that outcome |
-  | Terminal → different outcome | Current UTC |
-
-- Status outcome changes apply the same rules to all assigned tasks. Renaming a status preserves timestamps.
-- Task and status updates retain optimistic concurrency, transactional board recalculation, and recovery from lost commit acknowledgements using the written database version.
-- A board is `Finished` when at least one active task exists and every active task has a terminal outcome. Inactive tasks are ignored; empty boards and boards with nonterminal active tasks use their date-based state.
-- Cancelled and rejected tasks count toward board finalization but retain their distinct outcomes and are never labelled successfully completed.
-- Boards persist nullable UTC `FinishedAt`: entering finalization sets it, continuous finalization preserves it (including terminal outcome changes), and reopening clears it. Finalizing again records a new time.
-- Board list, details, drawer, and workspace summary responses include `FinishedAt`. Finalization takes precedence over date-based states; the original schedule is preserved.
-- Task and board deactivation alone preserves timestamps. Outcome changes still update inactive tasks and can change the finished state of inactive boards.
-- The outcome migration converts explicit `IsCompleted = true` to `Completed` and `false` to `None`, and renames task and board `CompletedAt` columns to `FinishedAt` without losing timestamps. Status names never imply outcomes.
-- Rolling back the outcome migration is blocked while any status has a `Cancelled` or `Rejected` outcome, including inactive or unused statuses. The database retains its current schema, outcomes, and timestamps. Before an intentional rollback, explicitly change these statuses to `None` or `Completed` through the application so task timestamps and board state are reconciled.
-- Earlier board-completion backfills used migration time because historical transitions were unavailable. Existing timestamps are retained.
-- API consumers must use `outcome`, `finishedAt`, and board state `Finished` in place of the old completion contract. Deploy the migration, backend, and frontend together.
-
 ### Database Enforcement
 
 The database backs important invariants with unique indexes:
@@ -650,33 +385,24 @@ The database backs important invariants with unique indexes:
 - Columns: unique normalized column name per board.
 - Columns: unique order per board.
 - Statuses: unique normalized status name per board.
-- Statuses: unique order per board.
 - Tasks: unique normalized task title per board.
 - Tasks: unique order per column.
 
----
-
 ## API Surface
 
-- All routes except registration, login, refresh, and logout require a bearer token.
-- Application handlers enforce resource-level authorization in addition to authentication.
+All routes except registration, login, refresh, and logout require a bearer token. Resource-level authorization is applied by application handlers rather than inferred from authentication alone.
 
 ### Authentication And Profile
 
 | Method | Route | Purpose |
 |---|---|---|
-| `POST` | `/api/auth/register` | Create a user and authenticated session. |
-| `POST` | `/api/auth/login` | Authenticate by username or email. |
-| `POST` | `/api/auth/refresh` | Rotate the refresh cookie and return a new access token. |
-| `POST` | `/api/auth/logout` | Revoke the presented refresh token and clear its cookie. |
-| `POST` | `/api/auth/confirm-email` | Confirm a valid email token for the signed-in account. |
-| `GET` | `/api/me` | Get the current user's profile. |
-| `PUT` | `/api/me` | Update username, display name, and phone number; email is excluded. |
-| `POST` | `/api/auth/forgot-password` | Request recovery for an active account with verified email; generic response. |
-| `POST` | `/api/auth/reset-password` | Reset using an Identity token; invalidate existing refresh sessions. |
-| `POST` | `/api/me/change-password` | Change password, revoke refresh sessions, and clear the current cookie. |
-| `POST` | `/api/me/change-email` | Change email after current-password confirmation; reset email verification. |
-| `POST` | `/api/me/email-verification` | Request or resend verification for the current account's email. |
+| `POST` | `/auth/register` | Create a user and authenticated session. |
+| `POST` | `/auth/login` | Authenticate by username or email. |
+| `POST` | `/auth/refresh` | Rotate the refresh cookie and return a new access token. |
+| `POST` | `/auth/logout` | Revoke the presented refresh token and clear its cookie. |
+| `GET` | `/me` | Get the current user's profile. |
+| `PUT` | `/me` | Update the current user's profile. |
+| `POST` | `/me/change-password` | Change password, revoke refresh sessions, and clear the current cookie. |
 
 ### Projects And Members
 
@@ -724,7 +450,6 @@ The database backs important invariants with unique indexes:
 | `GET` | `/api/boards/{boardId}/statuses` | List statuses. |
 | `POST` | `/api/boards/{boardId}/statuses` | Create a status. |
 | `PUT` | `/api/boards/{boardId}/statuses/{statusId}` | Update a status. |
-| `PATCH` | `/api/boards/{boardId}/statuses/{statusId}/order` | Reorder a status using its current version. |
 | `DELETE` | `/api/boards/{boardId}/statuses/{statusId}?version={version}` | Delete a status. |
 | `PATCH` | `/api/boards/{boardId}/statuses/{statusId}/active-state` | Activate or deactivate a status. |
 | `GET` | `/api/boards/{boardId}/tasks?columnId={columnId}` | List tasks in a column. |
@@ -741,53 +466,27 @@ Administrator routes require the application admin role.
 
 | Method | Route | Purpose |
 |---|---|---|
-| `GET` | `/api/admin/users` | Search, filter, and paginate users. |
-| `GET` | `/api/admin/users/lookup` | Get compact active-user selection results. |
-| `GET` | `/api/admin/users/{userId}` | Get user details. |
-| `DELETE` | `/api/admin/users/{userId}` | Deactivate a user and revoke active sessions. |
-| `PATCH` | `/api/admin/users/{userId}/reactivate` | Reactivate a user. |
-| `GET` | `/api/admin/projects` | Search, filter, and paginate projects. |
-| `GET` | `/api/admin/projects/lookup` | Get compact active-project selection results. |
-| `GET` | `/api/admin/projects/{projectId}` | Get project details as an administrator. |
-| `GET` | `/api/admin/projects/{projectId}/members` | Get project members as an administrator. |
-| `PATCH` | `/api/admin/projects/{projectId}/{userId}/ownership` | Transfer project ownership. |
-| `PATCH` | `/api/admin/projects/{projectId}/reactivate` | Reactivate a project. |
-
----
+| `GET` | `/admin/users` | Search, filter, and paginate users. |
+| `GET` | `/admin/users/lookup` | Get compact active-user selection results. |
+| `GET` | `/admin/users/{userId}` | Get user details. |
+| `DELETE` | `/admin/users/{userId}` | Deactivate a user and revoke active sessions. |
+| `PATCH` | `/admin/users/{userId}/reactivate` | Reactivate a user. |
+| `GET` | `/admin/projects` | Search, filter, and paginate projects. |
+| `GET` | `/admin/projects/lookup` | Get compact active-project selection results. |
+| `GET` | `/admin/projects/{projectId}` | Get project details as an administrator. |
+| `GET` | `/admin/projects/{projectId}/members` | Get project members as an administrator. |
+| `PATCH` | `/admin/projects/{projectId}/{userId}/ownership` | Transfer project ownership. |
+| `PATCH` | `/admin/projects/{projectId}/reactivate` | Reactivate a project. |
 
 ## Responses, Pagination, And Errors
 
-- The following `GET` endpoints accept pagination parameters and return `PagedResponse`:
-
-| Area | Paginated endpoints |
-| --- | --- |
-| Projects | `/api/projects` |
-| Membership | `/api/projects/{projectId}/members`, `/api/projects/{projectId}/members/available-users` |
-| Ownership candidates | `/api/projects/{projectId}/transfer-owner/candidates` |
-| Boards | `/api/projects/{projectId}/boards`, `/api/projects/{projectId}/boards/project-list` |
-| Administration users | `/api/admin/users`, `/api/admin/users/lookup` |
-| Administration projects | `/api/admin/projects`, `/api/admin/projects/lookup`, `/api/admin/projects/{projectId}/members` |
-
-- Column, status, and task lists return `IReadOnlyList<...>` without pagination.
-- Task lists require the `columnId` query parameter.
-- Successful mutations generally return `204 No Content`.
-- Create and read operations return their response DTOs.
+- These `GET` endpoints accept pagination query parameters and return the shared `PagedResponse` contract: `/api/projects`, `/api/projects/{projectId}/members`, `/api/projects/{projectId}/members/available-users`, `/api/projects/{projectId}/transfer-owner/candidates`, `/api/projects/{projectId}/boards`, `/api/projects/{projectId}/boards/project-list`, `/admin/users`, `/admin/users/lookup`, `/admin/projects`, `/admin/projects/lookup`, and `/admin/projects/{projectId}/members`.
+- Column and status lists return `IReadOnlyList<...>` without pagination. The task list also returns `IReadOnlyList<...>` and is filtered by its required `columnId` query parameter.
+- Successful mutations generally return `204 No Content`; create and read operations return their response DTOs.
 - Model-binding failures return `400 application/problem+json` with field-keyed validation messages.
 - Domain and application errors return `{ "error": "message" }` with an appropriate status.
+- Common statuses are `400` for invalid input, `401` for invalid credentials or authentication, `403` for denied access, `404` for missing resources, and `409` for conflicts or stale versions.
 - Unexpected exceptions return a generic `500` message and do not expose server details.
-- Expected business rejections derive from `ExpectedApplicationException`: invalid credentials/input, forbidden access, missing resources, and identity/business/concurrency conflicts. When handled with a non-500 response, they suppress middleware exception diagnostics (including its misleading unhandled-exception log). Security events remain enabled.
-- Framework exceptions and internal application operation failures retain middleware diagnostics. New expected exception types must explicitly derive from `ExpectedApplicationException` and have an API status mapping; unmapped exceptions returning `500` remain logged.
-
-| Status | Meaning |
-| --- | --- |
-| `400` | Invalid input |
-| `401` | Invalid credentials or authentication |
-| `403` | Denied access |
-| `404` | Missing resource |
-| `409` | Business conflict or stale version |
-| `500` | Unexpected server error |
-
----
 
 ## Testing Strategy
 
@@ -798,18 +497,3 @@ Administrator routes require the application admin role.
 - PostgreSQL integration tests cover migrations, constraints, concurrency, retryable transactions, ambiguous-commit verification, and cross-context membership workflows.
 
 Prefer behavior-level integration coverage for workflows that depend on PostgreSQL locking, execution strategies, or both DbContexts.
-
-## Troubleshooting
-
-| Symptom | Check or action |
-| --- | --- |
-| API fails with missing connection string or JWT settings | Configure the keys in the configuration reference. User secrets are loaded in Development. |
-| Startup rejects authentication email settings | Check link URLs and the selected provider's settings. Built-in delivery requires `Smtp` outside Development. See the [email guide](authentication-email.md). |
-| PostgreSQL connection fails | Start Docker and run `docker compose up -d`. Match the API connection string to the database credentials. |
-| Database tables or columns are missing | Apply migrations for both `AppDbContext` and `KanbanDbContext`. |
-| Integration tests cannot start their container | Start Docker Desktop and confirm `docker info` succeeds. |
-| Production rejects requests with an unknown host | Set `AllowedHosts` to the actual public hostnames and use an allowed host for probes. |
-| HTTPS redirect loops behind a proxy | Configure the trusted proxy address and have it overwrite `X-Forwarded-Proto`. |
-| Refresh requests fail behind a path prefix | Forward the auth routes and supply `X-Forwarded-Prefix` when stripping the public prefix. |
-
-- Do not copy passwords, tokens, cookies, or authorization headers into troubleshooting logs.

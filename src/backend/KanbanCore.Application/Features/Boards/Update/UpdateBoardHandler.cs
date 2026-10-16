@@ -11,21 +11,14 @@ namespace KanbanCore.Application.Features.Boards.Update
         private readonly IProjectRepository _projectRepository;
         private readonly ICurrentUser _currentUser;
 
-        public UpdateBoardHandler(
-            IBoardRepository boardRepository,
-            IProjectRepository projectRepository,
-            ICurrentUser currentUser)
+        public UpdateBoardHandler(IBoardRepository boardRepository, IProjectRepository projectRepository, ICurrentUser currentUser)
         {
             _boardRepository = boardRepository;
             _projectRepository = projectRepository;
             _currentUser = currentUser;
         }
 
-        public async Task HandleAsync(
-            Guid projectId,
-            Guid boardId,
-            UpdateBoardRequest request,
-            CancellationToken ct)
+        public async Task HandleAsync(Guid projectId, Guid boardId, UpdateBoardRequest request, CancellationToken ct)
         {
             if (projectId == Guid.Empty)
                 throw new ArgumentException("Project ID is required.", nameof(projectId));
@@ -67,12 +60,7 @@ namespace KanbanCore.Application.Features.Boards.Update
             await _boardRepository.SaveChangesAsync(ct);
         }
 
-        private static bool HasNoChanges(
-            Board board,
-            string name,
-            string? description,
-            DateTime? startDate,
-            DateTime? endDate)
+        private static bool HasNoChanges(Board board, string name, string? description, DateTime? startDate, DateTime? endDate)
         {
             return board.Name == name &&
                 board.Description == description &&

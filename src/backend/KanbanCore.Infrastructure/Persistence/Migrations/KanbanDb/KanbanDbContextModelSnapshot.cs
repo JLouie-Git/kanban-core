@@ -41,9 +41,6 @@ namespace KanbanCore.Infrastructure.Persistence.Migrations.KanbanDb
                     b.Property<DateTime?>("EndDate")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<DateTime?>("FinishedAt")
-                        .HasColumnType("timestamp with time zone");
-
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
 
@@ -251,14 +248,6 @@ namespace KanbanCore.Infrastructure.Persistence.Migrations.KanbanDb
                         .HasMaxLength(25)
                         .HasColumnType("character varying(25)");
 
-                    b.Property<int>("Order")
-                        .HasColumnType("integer");
-
-                    b.Property<int>("Outcome")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("integer")
-                        .HasDefaultValue(0);
-
                     b.Property<uint>("Version")
                         .IsConcurrencyToken()
                         .ValueGeneratedOnAddOrUpdate()
@@ -270,13 +259,7 @@ namespace KanbanCore.Infrastructure.Persistence.Migrations.KanbanDb
                     b.HasIndex("BoardId", "NormalizedName")
                         .IsUnique();
 
-                    b.HasIndex("BoardId", "Order")
-                        .IsUnique();
-
-                    b.ToTable("Statuses", null, t =>
-                        {
-                            t.HasCheckConstraint("CK_Statuses_Outcome", "\"Outcome\" IN (0, 1, 2, 3)");
-                        });
+                    b.ToTable("Statuses", (string)null);
                 });
 
             modelBuilder.Entity("KanbanCore.Domain.Entities.TaskItem", b =>
@@ -294,6 +277,11 @@ namespace KanbanCore.Infrastructure.Persistence.Migrations.KanbanDb
                     b.Property<Guid>("ColumnId")
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true);
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -303,14 +291,6 @@ namespace KanbanCore.Infrastructure.Persistence.Migrations.KanbanDb
 
                     b.Property<DateTime>("DueDate")
                         .HasColumnType("timestamp with time zone");
-
-                    b.Property<DateTime?>("FinishedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<bool>("IsActive")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("boolean")
-                        .HasDefaultValue(true);
 
                     b.Property<string>("NormalizedTitle")
                         .IsRequired()

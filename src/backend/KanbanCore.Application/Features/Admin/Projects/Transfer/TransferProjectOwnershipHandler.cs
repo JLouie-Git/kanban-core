@@ -7,7 +7,6 @@ namespace KanbanCore.Application.Features.Admin.Projects.Transfer
 {
     public sealed class TransferProjectOwnershipHandler
     {
-        private readonly ISecurityEventWriter _securityEvents;
         private readonly ICurrentUser _currentUser;
         private readonly IUserService _userService;
         private readonly IProjectRepository _projectRepository;
@@ -17,10 +16,8 @@ namespace KanbanCore.Application.Features.Admin.Projects.Transfer
             ICurrentUser currentUser,
             IUserService userService,
             IProjectRepository projectRepository,
-            IProjectMemberRepository projectMemberRepository,
-            ISecurityEventWriter securityEvents)
+            IProjectMemberRepository projectMemberRepository)
         {
-            _securityEvents = securityEvents;
             _currentUser = currentUser;
             _userService = userService;
             _projectRepository = projectRepository;
@@ -59,13 +56,6 @@ namespace KanbanCore.Application.Features.Admin.Projects.Transfer
                 transferAsAdmin: true,
                 Constants.MaxProjects,
                 ct);
-
-            _securityEvents.Write(new SecurityEvent(
-                Action: SecurityAction.AdminProjectOwnershipTransferred,
-                Outcome: SecurityOutcome.Succeeded,
-                UserId: trimmedUserId,
-                ActorUserId: requestor,
-                ResourceId: projectId));
         }
     }
 }

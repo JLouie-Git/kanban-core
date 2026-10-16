@@ -1,7 +1,7 @@
 ﻿namespace KanbanCore.Application.Features.Me.Update
 {
-    [System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
     public sealed record UpdateMyProfileRequest(
+        string Email,
         string UserName,
         string DisplayName,
         string PhoneNumber,

@@ -1,4 +1,4 @@
-using KanbanCore.Application.Common.Abstractions;
+﻿using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Common.Validations;
 using KanbanCore.Application.Features.Auth.Common;
@@ -32,13 +32,24 @@ namespace KanbanCore.Application.Features.Auth.Register
             var email = request.Email.Trim();
             var username = request.Username.Trim();
 
-            await ValidateRegistrationAsync(email, username);
+            if (!ValidationHelper.IsValidEmail(email))
+                throw new InvalidInputException("Invalid Email");
+
+            if (!ValidationHelper.IsValidUsername(username))
+                throw new InvalidInputException("Invalid Username");
+
+            var existingEmail = await _authService.EmailExistAsync(email);
+            if (existingEmail)
+                throw new IdentityConflictException("Unable to complete registration.");
+
+            var existingUsername = await _authService.UsernameExistAsync(username);
+            if (existingUsername)
+                throw new IdentityConflictException("Unable to complete registration.");
 
             var cleanedRequest = new RegisterRequest(email, username, request.Password);
             string? createdUserId = null;
 
-            // Create the account and session within the registration transaction.
-            async Task<RegisterSessionResult> CreateRegistrationSessionAsync(CancellationToken transactionCt)
+            return await _authTransaction.ExecuteAsync(async transactionCt =>
             {
                 createdUserId = await _authService.CreateUserWithDefaultRoleAsync(cleanedRequest);
                 var userRoles = await _userProfileService.GetUserRolesAsync(createdUserId);
@@ -50,34 +61,9 @@ namespace KanbanCore.Application.Features.Auth.Register
                 var refreshToken = await _refreshTokenService.CreateAsync(createdUserId, transactionCt);
 
                 return new RegisterSessionResult(auth, refreshToken);
-            }
-
-            // Confirm the created account after an uncertain transaction commit.
-            async Task<bool> VerifyRegistrationCommittedAsync(CancellationToken verificationCt)
-                => createdUserId is not null &&
-                    await _authService.RegisteredUserMatchesAsync(createdUserId, email, username);
-
-            return await _authTransaction.ExecuteAsync(
-                operation: CreateRegistrationSessionAsync,
-                verifySucceeded: VerifyRegistrationCommittedAsync,
+            }, async verificationCt => createdUserId is not null &&
+                await _authService.RegisteredUserMatchesAsync(createdUserId, email, username),
                 ct);
-        }
-
-        private async Task ValidateRegistrationAsync(string email, string username)
-        {
-            if (!ValidationHelper.IsValidEmail(email))
-                throw new InvalidInputException("Invalid Email");
-
-            if (!ValidationHelper.IsValidUsername(username))
-                throw new InvalidInputException("Invalid Username");
-
-            var emailExists = await _authService.EmailExistAsync(email);
-            if (emailExists)
-                throw new IdentityConflictException("Unable to complete registration.");
-
-            var usernameExists = await _authService.UsernameExistAsync(username);
-            if (usernameExists)
-                throw new IdentityConflictException("Unable to complete registration.");
         }
     }
 }

@@ -130,7 +130,7 @@ namespace KanbanCore.Tests.Api
                 repository.Object,
                 projectMemberRepository.Object,
                 userService.Object,
-                currentUser.Object, Mock.Of<ISecurityEventWriter>());
+                currentUser.Object);
             var controller = new ProjectsController();
 
             var result = await controller.TransferOwner(

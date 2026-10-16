@@ -18,9 +18,9 @@ namespace KanbanCore.Tests.Infrastructure
                 ["Jwt:Audience"] = "KanbanClient"
             });
 
-            var service = new JwtTokenService(config, null!);
+            var service = new JwtTokenService(config);
 
-            var result = await service.CreateTokenAsync("user-1", "user@test.com", "test-user", ["User", "Admin"], "private-security-stamp");
+            var result = await service.CreateTokenAsync("user-1", "user@test.com", "test-user", ["User", "Admin"]);
 
             var token = new JwtSecurityTokenHandler().ReadJwtToken(result.Token);
 
@@ -31,9 +31,6 @@ namespace KanbanCore.Tests.Infrastructure
             token.Claims.Should().Contain(x => x.Type == ClaimTypes.Name && x.Value == "test-user");
             token.Claims.Should().Contain(x => x.Type == ClaimTypes.Role && x.Value == "User");
             token.Claims.Should().Contain(x => x.Type == ClaimTypes.Role && x.Value == "Admin");
-            token.Claims.Should().Contain(x => x.Type == KanbanCore.Infrastructure.Identity.AccessTokenCredentialVersion.ClaimType &&
-                x.Value == KanbanCore.Infrastructure.Identity.AccessTokenCredentialVersion.Create("user-1", "private-security-stamp"));
-            token.Claims.Should().NotContain(x => x.Value.Contains("private-security-stamp"));
             result.ExpiresAt.Should().BeAfter(DateTime.UtcNow.AddMinutes(4));
             result.ExpiresAt.Should().BeBefore(DateTime.UtcNow.AddMinutes(6));
         }
@@ -47,7 +44,7 @@ namespace KanbanCore.Tests.Infrastructure
                 ["Jwt:Audience"] = "KanbanClient"
             });
 
-            var act = () => new JwtTokenService(config, null!);
+            var act = () => new JwtTokenService(config);
 
             act.Should().Throw<InvalidOperationException>()
                 .WithMessage("JWT Key is not configured.");
