@@ -3,6 +3,7 @@ using KanbanCore.Application.Features.Statuses.Create;
 using KanbanCore.Application.Features.Statuses.Delete;
 using KanbanCore.Application.Features.Statuses.GetList;
 using KanbanCore.Application.Features.Statuses.Update;
+using KanbanCore.Application.Features.Statuses.Reorder;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -40,6 +41,18 @@ namespace KanbanCore.Api.Controllers
             [FromRoute] Guid statusId,
             [FromServices] UpdateStatusHandler handler,
             [FromBody] UpdateStatusRequest request,
+            CancellationToken ct)
+        {
+            await handler.HandleAsync(boardId, statusId, request, ct);
+            return NoContent();
+        }
+
+        [HttpPatch("{statusId:guid}/order")]
+        public async Task<ActionResult> Reorder(
+            [FromRoute] Guid boardId,
+            [FromRoute] Guid statusId,
+            [FromServices] ReorderStatusHandler handler,
+            [FromBody] ReorderStatusRequest request,
             CancellationToken ct)
         {
             await handler.HandleAsync(boardId, statusId, request, ct);

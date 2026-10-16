@@ -3813,6 +3813,12 @@ h1 {
   justify-content: flex-end;
 }
 
+@media (max-width: 480px) {
+  .status-management-item {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .status-delete-panel {
   grid-column: 1 / -1;
   display: grid;

@@ -7,6 +7,7 @@ using KanbanCore.Application.Features.Statuses.GetList;
 using KanbanCore.Application.Features.Statuses.Update;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
+using KanbanCore.Domain.Enums;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Moq;
@@ -35,8 +36,8 @@ namespace KanbanCore.Tests.Api
             statusRepository.Setup(x => x.GetStatusesForBoardForUserAsync(boardId, OwnerId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new List<StatusListItemReadModel>
                 {
-                    new(Guid.NewGuid(), boardId, "Blocked", 11),
-                    new(Guid.NewGuid(), boardId, "Open", 12)
+                    new(Guid.NewGuid(), boardId, "Blocked", 11, true, StatusOutcome.None, 2),
+                    new(Guid.NewGuid(), boardId, "Open", 12, true, StatusOutcome.None, 5)
                 });
 
             var handler = new GetStatusesHandler(
@@ -51,6 +52,7 @@ namespace KanbanCore.Tests.Api
             var response = okResult.Value.Should().BeAssignableTo<IReadOnlyList<GetStatusListItemResponse>>().Subject;
             response.Select(x => x.Name).Should().Equal("Blocked", "Open");
             response.Select(x => x.Version).Should().Equal(11, 12);
+            response.Select(x => x.Order).Should().Equal(2, 5);
         }
 
         [Fact]

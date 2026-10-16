@@ -18,6 +18,7 @@ import {
   getBoardTasks,
   moveBoardTask,
   reorderBoardColumn,
+  reorderBoardStatus,
   updateBoardTask,
   updateBoardTaskActiveState,
   updateBoardColumn,
@@ -197,6 +198,7 @@ function getStatusMutationRecovery(error: unknown): StatusMutationRecovery {
     message === 'status not found'
     || message === 'status contains tasks'
     || message === 'status was modified by another user'
+    || message === 'status order was modified by another user'
     || message === 'status is already active'
     || message === 'status is already inactive'
     || message === 'status must be inactive before it can be permanently deleted'
@@ -1607,6 +1609,7 @@ function StatusManagementModal({
   onConfirmDelete,
   onDelete,
   onActiveState,
+  onReorder,
   onEdit,
   onRefresh,
   onSubmit,
@@ -1632,6 +1635,7 @@ function StatusManagementModal({
   onConfirmDelete: () => Promise<void>
   onDelete: (status: BoardStatus) => void
   onActiveState: (status: BoardStatus) => Promise<void>
+  onReorder: (status: BoardStatus, order: number) => Promise<void>
   onEdit: (status: BoardStatus) => void
   onRefresh: () => Promise<void>
   onSubmit: (name: string, outcome: StatusOutcome) => Promise<void>
@@ -1878,11 +1882,13 @@ function StatusManagementModal({
           <h3 id="status-list-section-title">Status list</h3>
           <div className="status-management-list" role="list" aria-label="Task statuses">
             {statuses.length > 0 ? (
-              statuses.map(status => {
+              statuses.map((status, index) => {
                 const isAddedStatus = addedStatusId === status.id
                 const isClosingDeletedStatus = closingDeletedStatusId === status.id
                 const isRemovingDeletedStatus = removingDeletedStatusId === status.id
                 const isDeletingThisStatus = deletingStatus?.id === status.id || isClosingDeletedStatus
+                const isReorderingDisabled = !canManageStatuses || isSaving || isDeleting || isStatusMutationBlocked
+                  || Boolean(editingStatus) || Boolean(deletingStatus)
 
                 return (
                   <article
@@ -1903,6 +1909,24 @@ function StatusManagementModal({
                       </div>
                     </div>
                     <div className="status-management-actions" aria-label={`${status.name} status actions`}>
+                      <ColumnIconButton
+                        disabled={isReorderingDisabled || index === 0}
+                        label="Move up"
+                        onClick={() => void onReorder(status, index)}
+                      >
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                          <path d="m6 14 6-6 6 6" />
+                        </svg>
+                      </ColumnIconButton>
+                      <ColumnIconButton
+                        disabled={isReorderingDisabled || index === statuses.length - 1}
+                        label="Move down"
+                        onClick={() => void onReorder(status, index + 2)}
+                      >
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                          <path d="m6 10 6 6 6-6" />
+                        </svg>
+                      </ColumnIconButton>
                       <ColumnIconButton
                         disabled={!canManageStatuses || isSaving || isDeleting || isStatusMutationBlocked}
                         label="Edit"
@@ -3598,6 +3622,40 @@ export function BoardPage() {
     setDeleteStatusError('')
   }
 
+  async function handleStatusReorder(status: BoardStatus, order: number) {
+    if (!boardId || !canManageStatuses || isSavingStatus || isDeletingStatus || isUpdatingStatusLifecycle || isStatusRefreshRequired) return
+    const routeKey = workspaceRouteKey
+    setIsSavingStatus(true)
+    setStatusActionError('')
+    setStatusActionMessage('')
+    let didReorder = false
+    try {
+      await reorderBoardStatus(boardId, status.id, { order, version: status.version })
+      didReorder = true
+      await reloadStatuses()
+      if (activeWorkspaceRouteKey.current !== routeKey) return
+      setStatusActionMessage('Status reordered.')
+      setIsStatusRefreshRequired(false)
+    } catch (error) {
+      if (activeWorkspaceRouteKey.current !== routeKey) return
+      const recovery = getStatusMutationRecovery(error)
+      const didRecover = await recoverFromStatusMutationError(error)
+      if (activeWorkspaceRouteKey.current !== routeKey) return
+      if (recovery === 'workspace') {
+        setIsStatusManagementOpen(false)
+        setColumnActionError(didRecover ? toReadableStatusMutationError(error, 'Unable to reorder status.') : '')
+      } else if (didReorder) {
+        setStatusActionError('Status reordered. Refresh statuses to see the latest order.')
+        setIsStatusRefreshRequired(true)
+      } else {
+        setStatusActionError(toReadableStatusMutationError(error, 'Unable to reorder status. Please try again.'))
+        setIsStatusRefreshRequired(recovery === 'statuses' && !didRecover)
+      }
+    } finally {
+      setIsSavingStatus(false)
+    }
+  }
+
   async function handleStatusFormSubmit(name: string, outcome: StatusOutcome) {
     if (!boardId || !canManageStatuses) {
       setStatusActionError('Statuses cannot be modified for this board.')
@@ -4697,6 +4755,7 @@ export function BoardPage() {
           onConfirmDelete={handleDeleteStatusConfirm}
           onDelete={openDeleteStatusConfirmation}
           onActiveState={handleStatusActiveState}
+          onReorder={handleStatusReorder}
           onEdit={startEditStatus}
           onRefresh={handleRefreshStatusesRequest}
           onSubmit={handleStatusFormSubmit}

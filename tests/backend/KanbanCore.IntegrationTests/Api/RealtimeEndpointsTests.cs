@@ -20,6 +20,7 @@ using KanbanCore.Application.Features.Boards.Create;
 using KanbanCore.Application.Features.Columns.Create;
 using KanbanCore.Application.Features.Statuses.Create;
 using KanbanCore.Application.Features.Statuses.GetList;
+using KanbanCore.Application.Features.Statuses.Reorder;
 using KanbanCore.Application.Features.Statuses.Update;
 using KanbanCore.Application.Features.Statuses.ActiveState;
 using KanbanCore.Application.Features.Columns.GetList;
@@ -410,6 +411,11 @@ public sealed class RealtimeEndpointsTests(PostgresContainerFixture postgres) : 
         (await client.PutAsJsonAsync(statusEndpoint, new UpdateStatusRequest("Todo", (await ReadStatus(first.Id)).Version))).StatusCode.Should().Be(HttpStatusCode.NoContent);
         (await ReadStatus(first.Id)).Name.Should().Be("Todo");
         await AssertNotification("updated");
+        (await client.PatchAsJsonAsync($"{statusEndpoint}/order", new ReorderStatusRequest(2, (await ReadStatus(first.Id)).Version)))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await GetJsonAsync<List<GetStatusListItemResponse>>(client, endpoint)).Select(status => status.Id)
+            .Should().Equal(second.Id, first.Id);
+        await AssertNotification("reordered");
         foreach (var active in new[] { false, true, false })
         {
             (await client.PatchAsJsonAsync($"{statusEndpoint}/active-state", new UpdateStatusActiveStateRequest(active, (await ReadStatus(first.Id)).Version))).StatusCode.Should().Be(HttpStatusCode.NoContent);
@@ -424,6 +430,7 @@ public sealed class RealtimeEndpointsTests(PostgresContainerFixture postgres) : 
         (await outsiderClient.PostAsJsonAsync(endpoint, new CreateStatusRequest("Unauthorized"))).StatusCode.Should().Be(HttpStatusCode.NotFound);
         // Stale xmin must fail persistence without publishing.
         (await client.PutAsJsonAsync($"{endpoint}/{second.Id}", new UpdateStatusRequest("Stale", 0))).IsSuccessStatusCode.Should().BeFalse();
+        (await client.PatchAsJsonAsync($"{endpoint}/{second.Id}/order", new ReorderStatusRequest(1, 0))).StatusCode.Should().Be(HttpStatusCode.Conflict);
         foreach (var socket in new[] { origin, secondSession, unrelated }) await socket.Barrier();
         origin.StatusNotifications.Should().HaveCount(count);
         secondSession.StatusNotifications.Should().HaveCount(count);

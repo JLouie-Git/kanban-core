@@ -251,6 +251,9 @@ namespace KanbanCore.Infrastructure.Persistence.Migrations.KanbanDb
                         .HasMaxLength(25)
                         .HasColumnType("character varying(25)");
 
+                    b.Property<int>("Order")
+                        .HasColumnType("integer");
+
                     b.Property<int>("Outcome")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("integer")
@@ -265,6 +268,9 @@ namespace KanbanCore.Infrastructure.Persistence.Migrations.KanbanDb
                     b.HasKey("Id");
 
                     b.HasIndex("BoardId", "NormalizedName")
+                        .IsUnique();
+
+                    b.HasIndex("BoardId", "Order")
                         .IsUnique();
 
                     b.ToTable("Statuses", null, t =>

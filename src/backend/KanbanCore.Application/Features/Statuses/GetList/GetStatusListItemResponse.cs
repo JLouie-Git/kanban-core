@@ -7,6 +7,7 @@ namespace KanbanCore.Application.Features.Statuses.GetList
         Guid BoardId,
         string Name,
         uint Version,
-        bool IsActive = true,
-        StatusOutcome Outcome = StatusOutcome.None);
+        bool IsActive,
+        StatusOutcome Outcome,
+        int Order);
 }

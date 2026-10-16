@@ -13,6 +13,7 @@ namespace KanbanCore.Domain.Entities
         public string NormalizedName { get; private set; } = default!;
         public bool IsActive { get; private set; }
         public StatusOutcome Outcome { get; private set; }
+        public int Order { get; private set; } = 1;
 
         public uint Version { get; private set; }
 
@@ -43,6 +44,14 @@ namespace KanbanCore.Domain.Entities
         }
 
         public void SetActiveState(bool isActive) => IsActive = isActive;
+
+        public void SetOrder(int order)
+        {
+            if (order < 1)
+                throw new ArgumentException("Order must be greater than or equal to 1.", nameof(order));
+
+            Order = order;
+        }
 
         public void SetOutcome(StatusOutcome outcome)
         {

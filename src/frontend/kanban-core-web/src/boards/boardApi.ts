@@ -28,6 +28,7 @@ export {
   getBoardWorkspaceSummary,
   moveBoardTask,
   reorderBoardColumn,
+  reorderBoardStatus,
   updateBoardColumn,
   updateBoardColumnActiveState,
   updateBoardStatus,

@@ -61,16 +61,16 @@ The server emits `BoardResourceChanged` with these JSON fields:
 - Task hints received within a fixed 50 ms window share one REST workspace refresh, including hints for different tasks or workflow reasons. Continuous notifications cannot extend the window indefinitely. A hint immediately invalidates older workspace, column, and status reads; delayed results and errors cannot replace the newer state. Navigation cancels scheduled refreshes.
 - Ordinary realtime workspace refreshes wait while a task or column is being dragged or its drop mutation is pending. Repeated hints share one pending refresh, applied after drop or cancellation. A workspace response already in flight at drag start is invalidated and refreshed after the interaction. Subscription revocation still clears the workspace immediately.
 - Dragging retains the task's original concurrency version. If another user changes that same task, the drop can return a concurrency conflict; existing recovery reloads the latest task data instead of overwriting the other user's change.
-- Tasks have no completion/reopen state and do not calculate automatic board completion. Board status remains date-based; the workspace refresh retrieves its current value.
+- Task finalization and reopening follow the assigned status's `Outcome` and update `FinishedAt`. Task changes, including activation/deactivation, reevaluate board finalization: a board is `Finished` when it has at least one active task and all active tasks have terminal outcomes (`Completed`, `Cancelled`, or `Rejected`). The REST workspace refresh retrieves the resulting task and board state. See [Task Outcomes and Board Finalization](README.md#task-outcomes-and-board-finalization) for timestamp and transition rules.
 - Move, reorder, and combined move/reorder use the same `moved` reason; status changes use `updated`. Moving a task does not change its status. A status named `Done` has no special completion behavior.
 
 ### Status notifications
 
-- `BoardStatusesChanged` contains only `projectId`, `boardId`, and `reason` (`created`, `updated`, `deactivated`, `reactivated`, or `deleted`). No status collection is transmitted.
+- `BoardStatusesChanged` contains only `projectId`, `boardId`, and `reason` (`created`, `updated`, `deactivated`, `reactivated`, `deleted`, or `reordered`). No status collection is transmitted.
 - Create, rename, deactivate/reactivate, and permanent delete publish only after successful persistence. Validation, authorization, and persistence failures do not publish.
 - Columns and statuses share `BoardNotificationQueue<TNotification>` and `BoardNotificationHostedService<TNotification>`, with a separate queue and worker registration for each payload type. Coalescing a status hint cannot overwrite a column hint for the same board. Both use the capacity, background delivery, and timeout behavior below. Enqueueing after commit is independent of request cancellation.
 - All authorized sessions viewing the affected board, including the sender, reload statuses, tasks, and board metadata through the existing REST workspace APIs. Repeated hints are safe; editor drafts and displayed data are preserved during ordinary reloads.
-- Status ordering and a completion flag are not supported by the current status API. Tasks have no completion state; board status is calculated from its dates. The workspace reload also reconciles dependent resources without implementing business rules in SignalR.
+- Status reordering publishes `BoardStatusesChanged` with reason `reordered` after the order commits. Clients reload the existing REST workspace, including status order and dependent task/board state, without implementing outcome rules in SignalR.
 
 ### Column notifications
 

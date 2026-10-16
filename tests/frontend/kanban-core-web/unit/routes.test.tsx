@@ -848,7 +848,10 @@ describe('KanbanCore routing', () => {
       return profileResponse({ emailConfirmed: false })
     })
     vi.stubGlobal('fetch', fetcher)
-    renderRoute(refreshSource === 'verification' ? '/profile?refreshVerification=1' : '/profile')
+    // Flush authentication and the focus-listener effect before dispatching focus.
+    await act(async () => {
+      renderRoute(refreshSource === 'verification' ? '/profile?refreshVerification=1' : '/profile')
+    })
     await screen.findByRole('button', { name: 'Edit Profile' })
     if (refreshSource === 'focus') fireEvent(window, new Event('focus'))
     await waitFor(() => expect(profileRequests).toBe(2))
@@ -882,7 +885,10 @@ describe('KanbanCore routing', () => {
       return profileResponse({ displayName: saved ? 'Saved display name' : 'Kanban User', concurrencyStamp: saved ? 'saved-stamp' : 'stamp' })
     })
     vi.stubGlobal('fetch', fetcher)
-    renderRoute(refreshSource === 'verification' ? '/profile?refreshVerification=1' : '/profile')
+    // Flush authentication and the focus-listener effect before dispatching focus.
+    await act(async () => {
+      renderRoute(refreshSource === 'verification' ? '/profile?refreshVerification=1' : '/profile')
+    })
     await screen.findByRole('button', { name: 'Edit Profile' })
     if (refreshSource === 'focus') fireEvent(window, new Event('focus'))
     await waitFor(() => expect(profileRequests).toBe(2))
