@@ -1,5 +1,6 @@
 using KanbanCore.Domain.Constants;
 using KanbanCore.Domain.Entities;
+using KanbanCore.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -9,7 +10,7 @@ namespace KanbanCore.Infrastructure.Persistence.Configurations
     {
         public void Configure(EntityTypeBuilder<Status> b)
         {
-            b.ToTable("Statuses");
+            b.ToTable("Statuses", table => table.HasCheckConstraint("CK_Statuses_Outcome", "\"Outcome\" IN (0, 1, 2, 3)"));
 
             b.HasKey(s => s.Id);
             b.HasAlternateKey(s => new { s.BoardId, s.Id });
@@ -27,6 +28,9 @@ namespace KanbanCore.Infrastructure.Persistence.Configurations
 
             b.Property(s => s.IsActive).HasDefaultValue(true).IsRequired();
 
+            b.Property(s => s.Outcome).HasConversion<int>().HasDefaultValue(StatusOutcome.None).IsRequired();
+            b.Property(s => s.Order).IsRequired();
+
             b.Property(s => s.Version)
                 .HasColumnName("xmin")
                 .HasColumnType("xid")
@@ -39,6 +43,9 @@ namespace KanbanCore.Infrastructure.Persistence.Configurations
                 .OnDelete(DeleteBehavior.Cascade);
 
             b.HasIndex(s => new { s.BoardId, s.NormalizedName })
+                .IsUnique();
+
+            b.HasIndex(s => new { s.BoardId, s.Order })
                 .IsUnique();
         }
     }

@@ -1,5 +1,7 @@
+using KanbanCore.Infrastructure.Options;
 using KanbanCore.Infrastructure.Identity;
 using KanbanCore.Infrastructure.Persistence;
+using Microsoft.Extensions.Options;
 using Microsoft.EntityFrameworkCore;
 
 namespace KanbanCore.Infrastructure.Services
@@ -8,17 +10,22 @@ namespace KanbanCore.Infrastructure.Services
     {
         private readonly AppDbContext _db;
         private readonly TimeProvider _timeProvider;
+        private readonly TimeSpan _refreshTokenLifetime;
 
-        public RefreshTokenCleanupService(AppDbContext db, TimeProvider timeProvider)
+        public RefreshTokenCleanupService(
+            AppDbContext db,
+            TimeProvider timeProvider,
+            IOptions<RefreshTokenOptions> options)
         {
             _db = db;
             _timeProvider = timeProvider;
+            _refreshTokenLifetime = TimeSpan.FromDays(options.Value.LifetimeDays);
         }
 
         public async Task<int> CleanupAsync(CancellationToken ct = default)
         {
             var now = _timeProvider.GetUtcNow().UtcDateTime;
-            var ancestorCutoff = now.Subtract(RefreshTokenService.RefreshTokenLifetime);
+            var ancestorCutoff = now.Subtract(_refreshTokenLifetime);
             var deletedCount = await DeleteTokensAsync(
                 _db.RefreshTokens.Where(token => token.ExpiresAt <= ancestorCutoff),
                 ct);
@@ -46,10 +53,8 @@ namespace KanbanCore.Infrastructure.Services
             var pendingTokens = new Queue<TokenLink>(
                 tokens.Where(token => retainedTokenIds.Contains(token.Id)));
 
-            while (pendingTokens.TryDequeue(out var token))
-            {
-                foreach (var predecessor in predecessorsByReplacement[(token.UserId, token.TokenHash)])
-                {
+            while (pendingTokens.TryDequeue(out var token)) {
+                foreach (var predecessor in predecessorsByReplacement[(token.UserId, token.TokenHash)]) {
                     if (retainedTokenIds.Add(predecessor.Id))
                         pendingTokens.Enqueue(predecessor);
                 }
@@ -73,8 +78,7 @@ namespace KanbanCore.Infrastructure.Services
             IQueryable<RefreshToken> tokenQuery,
             CancellationToken ct)
         {
-            if (_db.Database.IsRelational())
-            {
+            if (_db.Database.IsRelational()) {
                 return await tokenQuery.ExecuteDeleteAsync(ct);
             }
 

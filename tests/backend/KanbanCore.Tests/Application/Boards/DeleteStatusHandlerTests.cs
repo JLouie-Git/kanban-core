@@ -22,7 +22,7 @@ namespace KanbanCore.Tests.Application.Boards
 
             _currentUser.Setup(x => x.UserId).Returns(OwnerId);
 
-            _handler = new DeleteStatusHandler(_statusRepository.Object, _currentUser.Object);
+            _handler = new DeleteStatusHandler(_statusRepository.Object, _currentUser.Object, Mock.Of<IBoardChangeNotifier>());
         }
 
         [Fact]

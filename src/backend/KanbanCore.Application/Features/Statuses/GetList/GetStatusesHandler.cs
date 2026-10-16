@@ -47,7 +47,9 @@ namespace KanbanCore.Application.Features.Statuses.GetList
                     status.BoardId,
                     status.Name,
                     status.Version,
-                    status.IsActive))
+                    status.IsActive,
+                    status.Outcome,
+                    status.Order))
                 .ToList();
         }
     }

@@ -44,16 +44,9 @@ namespace KanbanCore.Application.Features.ProjectMembers.GetMembers
             if (!projectStatus.IsActive && !isOwner)
                 throw new ConflictException("Project is inactive.");
 
-            var members = isOwner
-                ? await _projectMemberRepository.GetProjectMembersForOwnerAsync(
-                    projectId,
-                    pagination.Page,
-                    pagination.PageSize,
-                    isActive,
-                    request.Search,
-                    ct
-                )
-                : await _projectMemberRepository.GetProjectMembersForActiveMemberAsync(
+            PagedResponse<ProjectMemberReadModel> members;
+            if (isOwner) {
+                members = await _projectMemberRepository.GetProjectMembersForOwnerAsync(
                     projectId,
                     pagination.Page,
                     pagination.PageSize,
@@ -61,6 +54,16 @@ namespace KanbanCore.Application.Features.ProjectMembers.GetMembers
                     request.Search,
                     ct
                 );
+            } else {
+                members = await _projectMemberRepository.GetProjectMembersForActiveMemberAsync(
+                    projectId,
+                    pagination.Page,
+                    pagination.PageSize,
+                    isActive,
+                    request.Search,
+                    ct
+                );
+            }
 
             var items = members.Items
                 .Select(member => new ProjectMemberDto(

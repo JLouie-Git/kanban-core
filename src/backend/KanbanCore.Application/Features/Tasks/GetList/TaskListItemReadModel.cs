@@ -1,3 +1,5 @@
+using KanbanCore.Domain.Enums;
+
 namespace KanbanCore.Application.Features.Tasks.GetList
 {
     public sealed record TaskListItemReadModel(
@@ -12,5 +14,7 @@ namespace KanbanCore.Application.Features.Tasks.GetList
         int Order,
         DateTime DueDate,
         uint Version,
-        bool IsActive = true);
+        bool IsActive = true,
+        StatusOutcome Outcome = StatusOutcome.None,
+        DateTime? FinishedAt = null);
 }

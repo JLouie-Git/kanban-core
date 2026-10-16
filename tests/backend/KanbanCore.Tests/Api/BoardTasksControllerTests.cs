@@ -41,7 +41,7 @@ namespace KanbanCore.Tests.Api
             taskRepository.Setup(x => x.MoveToPositionAsync(task, targetColumn.Id, 2, version, It.IsAny<CancellationToken>()))
                 .Returns(Task.CompletedTask);
 
-            var handler = new UpdateTaskPositionHandler(currentUser.Object, columnRepository.Object, taskRepository.Object);
+            var handler = new UpdateTaskPositionHandler(currentUser.Object, columnRepository.Object, taskRepository.Object, Mock.Of<IBoardChangeNotifier>());
             var controller = new BoardTasksController();
 
             var result = await controller.UpdatePosition(
@@ -78,7 +78,7 @@ namespace KanbanCore.Tests.Api
             taskRepository.Setup(x => x.DeleteAndCompactAsync(task, version, It.IsAny<CancellationToken>()))
                 .Returns(Task.CompletedTask);
 
-            var handler = new DeleteTaskHandler(currentUser.Object, taskRepository.Object);
+            var handler = new DeleteTaskHandler(currentUser.Object, taskRepository.Object, Mock.Of<IBoardChangeNotifier>());
             var controller = new BoardTasksController();
 
             var result = await controller.Delete(

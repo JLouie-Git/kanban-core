@@ -1,4 +1,5 @@
 using FluentAssertions;
+using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Domain.Entities;
 using KanbanCore.Infrastructure.Identity;
 using KanbanCore.Infrastructure.Identity.Constants;
@@ -7,6 +8,9 @@ using KanbanCore.Infrastructure.Services;
 using KanbanCore.IntegrationTests.Fixtures;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using System.Data.Common;
+using Npgsql;
 
 namespace KanbanCore.IntegrationTests.Services
 {
@@ -145,6 +149,35 @@ namespace KanbanCore.IntegrationTests.Services
             }
         }
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task UserSearch_ShouldRequireAllTermsAcrossIdentityFields(bool useLookup)
+        {
+            await using var appDb = CreateAppDbContext();
+            await SeedUserAsync(appDb, "target-match", true, "Bravo User");
+            await SeedUserAsync(appDb, "target-only", true, "Charlie User");
+            await SeedUserAsync(appDb, "other-user", true, "Bravo User");
+            await SeedUserAsync(appDb, "target-inactive", false, "Bravo User");
+
+            await using var kanbanDb = CreateKanbanDbContext();
+            var service = new UserService(kanbanDb, appDb);
+            const string search = "  TaRgEt   bRaVo  ";
+
+            if (useLookup)
+            {
+                var result = await service.GetUserLookupAsync(search, 1, 10, CancellationToken.None);
+                result.TotalCount.Should().Be(1);
+                result.Items.Select(user => user.Id).Should().Equal("target-match");
+            }
+            else
+            {
+                var result = await service.GetAllUsersAsync(search, true, 1, 10, CancellationToken.None);
+                result.TotalCount.Should().Be(1);
+                result.Items.Select(user => user.UserId).Should().Equal("target-match");
+            }
+        }
+
         [Fact]
         public async Task DeactivateUserAsync_ShouldMarkUserInactive()
         {
@@ -158,7 +191,8 @@ namespace KanbanCore.IntegrationTests.Services
             {
                 var service = new UserService(actionKanbanDb, actionAppDb);
 
-                await service.DeactivateUserAsync("target-user", CancellationToken.None);
+                var accountDeactivated = await service.DeactivateUserAsync("target-user", CancellationToken.None);
+                accountDeactivated.Should().BeTrue();
             }
 
             await using (var verifyAppDb = CreateAppDbContext())
@@ -183,7 +217,7 @@ namespace KanbanCore.IntegrationTests.Services
             {
                 var service = new UserService(actionKanbanDb, actionAppDb);
 
-                await service.ReactivateUserAsync("target-user", CancellationToken.None);
+                (await service.ReactivateUserAsync("target-user", CancellationToken.None)).Should().BeTrue();
             }
 
             await using (var verifyAppDb = CreateAppDbContext())
@@ -193,6 +227,40 @@ namespace KanbanCore.IntegrationTests.Services
                 user.IsActive.Should().BeTrue();
                 user.DeactivatedAt.Should().BeNull();
             }
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task ReactivateUserAsync_ShouldNotClaimAnotherRequestsTransition(bool trackInactiveUser)
+        {
+            await using (var seedDb = CreateAppDbContext())
+                await SeedUserAsync(seedDb, "target-user", false);
+
+            await using var firstApp = CreateAppDbContext();
+            await using var firstKanban = CreateKanbanDbContext();
+            await using var secondApp = CreateAppDbContext();
+            await using var secondKanban = CreateKanbanDbContext();
+            var first = new UserService(firstKanban, firstApp);
+            var second = new UserService(secondKanban, secondApp);
+            (await second.GetUserStatusAsync("target-user", CancellationToken.None))!.IsActive.Should().BeFalse();
+            if (trackInactiveUser)
+                await secondApp.Users.SingleAsync(u => u.Id == "target-user");
+
+            (await first.ReactivateUserAsync("target-user", CancellationToken.None)).Should().BeTrue();
+
+            if (trackInactiveUser)
+            {
+                var competingSave = () => second.ReactivateUserAsync("target-user", CancellationToken.None);
+                await competingSave.Should().ThrowAsync<ConcurrencyException>();
+            }
+            else
+            {
+                (await second.ReactivateUserAsync("target-user", CancellationToken.None)).Should().BeFalse();
+            }
+
+            await using var verification = CreateAppDbContext();
+            (await verification.Users.SingleAsync(u => u.Id == "target-user")).IsActive.Should().BeTrue();
         }
 
         [Fact]
@@ -217,7 +285,179 @@ namespace KanbanCore.IntegrationTests.Services
             {
                 var service = new UserService(actionKanbanDb, actionAppDb);
 
-                await service.DeactivateUserAsync("inactive-admin", CancellationToken.None);
+                var accountDeactivated = await service.DeactivateUserAsync("inactive-admin", CancellationToken.None);
+                accountDeactivated.Should().BeFalse();
+            }
+        }
+
+        [Fact]
+        public async Task DeactivateUserAsync_ShouldReportChange_WhenReactivatedAfterInitialStatusRead()
+        {
+            await using (var seedDb = CreateAppDbContext())
+                await SeedUserAsync(seedDb, "target-user", false);
+
+            await using var actionAppDb = CreateAppDbContext();
+            await using var actionKanbanDb = CreateKanbanDbContext();
+            var service = new UserService(actionKanbanDb, actionAppDb);
+            var initialStatus = await service.GetUserStatusAsync("target-user", CancellationToken.None);
+            initialStatus!.IsActive.Should().BeFalse();
+
+            // A separate request commits reactivation after the handler's status
+            // read, but before the authoritative deactivation transaction begins.
+            await using (var otherAppDb = CreateAppDbContext())
+            await using (var otherKanbanDb = CreateKanbanDbContext())
+                await new UserService(otherKanbanDb, otherAppDb).ReactivateUserAsync("target-user", CancellationToken.None);
+
+            var accountDeactivated = await service.DeactivateUserAsync("target-user", CancellationToken.None);
+
+            accountDeactivated.Should().BeTrue();
+            await using var verifyDb = CreateAppDbContext();
+            (await verifyDb.Users.SingleAsync(u => u.Id == "target-user")).IsActive.Should().BeFalse();
+        }
+
+        [Theory]
+        [InlineData(true, true)]
+        [InlineData(false, true)]
+        [InlineData(true, false)]
+        [InlineData(false, false)]
+        public async Task DeactivateUserAsync_ShouldPreserveOutcome_WhenCommitFails(
+            bool initiallyActive, bool failureAfterCommit)
+        {
+            await using (var seedDb = CreateAppDbContext())
+            {
+                await SeedUserAsync(seedDb, "target-user", initiallyActive);
+                seedDb.RefreshTokens.Add(new RefreshToken
+                {
+                    Id = Guid.NewGuid(), UserId = "target-user", TokenHash = "test-token-hash",
+                    CreatedAt = DateTime.UtcNow, ExpiresAt = DateTime.UtcNow.AddDays(1)
+                });
+                await seedDb.SaveChangesAsync();
+            }
+
+            var failure = new CommitFailureInterceptor(failureAfterCommit);
+            var options = new DbContextOptionsBuilder<AppDbContext>()
+                .UseNpgsql(ConnectionString, pg => pg.EnableRetryOnFailure())
+                .AddInterceptors(failure).Options;
+            await using var appDb = new AppDbContext(options);
+            await using var kanbanDb = CreateKanbanDbContext();
+
+            var changed = await new UserService(kanbanDb, appDb).DeactivateUserAsync("target-user", CancellationToken.None);
+
+            changed.Should().Be(initiallyActive);
+            var commitVerified = failureAfterCommit && initiallyActive;
+            failure.CommitAttempts.Should().Be(commitVerified ? 1 : 2);
+            failure.CompletedCommits.Should().Be(failureAfterCommit && !initiallyActive ? 2 : 1);
+            await using var verification = CreateAppDbContext();
+            (await verification.Users.SingleAsync(u => u.Id == "target-user")).IsActive.Should().BeFalse();
+            (await verification.RefreshTokens.SingleAsync()).RevokedAt.Should().NotBeNull();
+        }
+
+        [Fact]
+        public async Task DeactivateUserAsync_ShouldPreserveCommitEvidence_WhenAnotherRequestFindsAccountInactive()
+        {
+            await using (var seedDb = CreateAppDbContext())
+                await SeedUserAsync(seedDb, "target-user", true);
+
+            var secondRequestRan = false;
+            var failure = new CommitFailureInterceptor(failureAfterCommit: true, afterCommit: async () =>
+            {
+                await using var otherApp = CreateAppDbContext();
+                await using var otherKanban = CreateKanbanDbContext();
+                var originalStamp = await otherApp.Users.AsNoTracking()
+                    .Where(u => u.Id == "target-user").Select(u => u.ConcurrencyStamp).SingleAsync();
+
+                var otherChanged = await new UserService(otherKanban, otherApp)
+                    .DeactivateUserAsync("target-user", CancellationToken.None);
+
+                otherChanged.Should().BeFalse();
+                var retainedStamp = await otherApp.Users.AsNoTracking()
+                    .Where(u => u.Id == "target-user").Select(u => u.ConcurrencyStamp).SingleAsync();
+                retainedStamp.Should().Be(originalStamp);
+                secondRequestRan = true;
+            });
+            var options = new DbContextOptionsBuilder<AppDbContext>()
+                .UseNpgsql(ConnectionString, pg => pg.EnableRetryOnFailure())
+                .AddInterceptors(failure).Options;
+            await using var appDb = new AppDbContext(options);
+            await using var kanbanDb = CreateKanbanDbContext();
+
+            var changed = await new UserService(kanbanDb, appDb)
+                .DeactivateUserAsync("target-user", CancellationToken.None);
+
+            secondRequestRan.Should().BeTrue();
+            changed.Should().BeTrue();
+            failure.CommitAttempts.Should().Be(1);
+            failure.CompletedCommits.Should().Be(1);
+            await using var verification = CreateAppDbContext();
+            (await verification.Users.SingleAsync(u => u.Id == "target-user")).IsActive.Should().BeFalse();
+        }
+
+        [Theory]
+        [InlineData(false, false)]
+        [InlineData(false, true)]
+        [InlineData(true, false)]
+        [InlineData(true, true)]
+        public async Task ReactivateUserAsync_ShouldPreserveOutcome_AfterCommitFailure(bool initiallyActive, bool failureAfterCommit)
+        {
+            await using (var seedDb = CreateAppDbContext())
+                await SeedUserAsync(seedDb, "target-user", initiallyActive);
+
+            var failure = new CommitFailureInterceptor(failureAfterCommit, afterCommit: async () =>
+            {
+                // An idempotent request must not overwrite the original commit evidence.
+                await using var otherApp = CreateAppDbContext();
+                await using var otherKanban = CreateKanbanDbContext();
+                (await new UserService(otherKanban, otherApp).ReactivateUserAsync("target-user", CancellationToken.None))
+                    .Should().BeFalse();
+            });
+            var options = new DbContextOptionsBuilder<AppDbContext>()
+                .UseNpgsql(ConnectionString, pg => pg.EnableRetryOnFailure())
+                .AddInterceptors(failure).Options;
+            await using var appDb = new AppDbContext(options);
+            await using var kanbanDb = CreateKanbanDbContext();
+
+            var changed = await new UserService(kanbanDb, appDb).ReactivateUserAsync("target-user", CancellationToken.None);
+
+            changed.Should().Be(!initiallyActive);
+            failure.CommitAttempts.Should().Be(failureAfterCommit && !initiallyActive ? 1 : 2);
+            failure.CompletedCommits.Should().Be(failureAfterCommit && initiallyActive ? 2 : 1);
+            await using var verification = CreateAppDbContext();
+            var persisted = await verification.Users.SingleAsync(u => u.Id == "target-user");
+            persisted.IsActive.Should().BeTrue();
+            persisted.DeactivatedAt.Should().BeNull();
+        }
+
+        private sealed class CommitFailureInterceptor(bool failureAfterCommit, Func<Task>? afterCommit = null) : DbTransactionInterceptor
+        {
+            private bool _armed = true;
+            public int CommitAttempts { get; private set; }
+            public int CompletedCommits { get; private set; }
+
+            public override ValueTask<InterceptionResult> TransactionCommittingAsync(
+                DbTransaction transaction, TransactionEventData eventData, InterceptionResult result,
+                CancellationToken cancellationToken = default)
+            {
+                CommitAttempts++;
+                if (_armed && !failureAfterCommit)
+                {
+                    _armed = false;
+                    throw new NpgsqlException("Simulated failure before commit.", new IOException());
+                }
+                return ValueTask.FromResult(result);
+            }
+
+            public override async Task TransactionCommittedAsync(
+                DbTransaction transaction, TransactionEndEventData eventData,
+                CancellationToken cancellationToken = default)
+            {
+                CompletedCommits++;
+                if (_armed && failureAfterCommit)
+                {
+                    _armed = false;
+                    if (afterCommit is not null)
+                        await afterCommit();
+                    throw new NpgsqlException("Simulated lost commit acknowledgement.", new IOException());
+                }
             }
         }
 

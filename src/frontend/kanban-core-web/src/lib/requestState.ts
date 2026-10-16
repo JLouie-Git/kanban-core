@@ -61,7 +61,7 @@ export function useRequestQuery<TData>({
   const [isLoading, setIsLoading] = useState(enabled)
   const requestVersion = useRef(0)
 
-  const reload = useCallback(async () => {
+  const reload = useCallback(async (options?: { preserveData?: boolean }) => {
     if (!enabled) {
       if (clearDataOnLoad) {
         setData(null)
@@ -78,7 +78,7 @@ export function useRequestQuery<TData>({
     setIsLoading(true)
     setError('')
 
-    if (clearDataOnLoad) {
+    if (clearDataOnLoad && !options?.preserveData) {
       setData(null)
     }
 
@@ -109,6 +109,11 @@ export function useRequestQuery<TData>({
       }
     }
   }, [clearDataOnLoad, enabled, getErrorMessage, load, onError, onSuccess])
+
+  const invalidatePendingRequest = useCallback(() => {
+    requestVersion.current += 1
+    setIsLoading(false)
+  }, [])
 
   const reset = useCallback((nextData: TData | null = initialData) => {
     requestVersion.current += 1
@@ -141,6 +146,7 @@ export function useRequestQuery<TData>({
     error,
     isLoading,
     reload,
+    invalidatePendingRequest,
     reset,
     setData,
     setError,

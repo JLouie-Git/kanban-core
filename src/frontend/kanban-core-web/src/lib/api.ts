@@ -75,7 +75,16 @@ async function parseResponseBody(response: Response) {
   }
 
   if (isJsonResponse(contentType)) {
-    return JSON.parse(text)
+    try {
+      return JSON.parse(text)
+    } catch (error) {
+      if (response.ok || !(error instanceof SyntaxError)) {
+        throw error
+      }
+
+      // A malformed error body must not hide the HTTP failure status.
+      return undefined
+    }
   }
 
   return text
@@ -132,13 +141,13 @@ export function createApiClient(options: ApiClientOptions = {}) {
       headers,
       body,
     })
+    if (response.status === 401) {
+      options.onUnauthorized?.(path, token ?? null)
+    }
+
     const responseBody = await parseResponseBody(response)
 
     if (!response.ok) {
-      if (response.status === 401) {
-        options.onUnauthorized?.(path, token ?? null)
-      }
-
       throw new ApiError({
         status: response.status,
         statusText: response.statusText,

@@ -1,13 +1,24 @@
+import { TestRouter as MemoryRouter } from './TestRouter'
 import { act, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthProvider } from '@app/auth/AuthContext'
 import { clearAuthSession, loadAuthSession } from '@app/auth/authStorage'
+import { getLoginRevision } from '@app/auth/authSessionEvents'
+import { handleUnauthorized } from '@app/auth/authUnauthorized'
 import { getRefreshDelay } from '@app/auth/refreshSchedule'
 import { AppActions } from '@app/app/App'
 import { AppRoutes } from '@app/routes/AppRoutes'
 import { getTaskMutationRecovery } from '@app/boards/boardTaskRecovery'
 import { ApiError } from '@app/lib/api'
+import type { BoardInvalidation } from '@app/realtime/boardRealtime'
+
+const realtime = vi.hoisted(() => ({ invalidate: undefined as undefined | ((event: BoardInvalidation) => void) }))
+vi.mock('@app/realtime/useBoardRealtime', () => ({
+  useBoardRealtime: (_boardId: string | undefined, onInvalidate: (event: BoardInvalidation) => void) => {
+    realtime.invalidate = onInvalidate
+  },
+}))
 
 function renderRoute(path: string) {
   return render(
@@ -601,6 +612,7 @@ describe('KanbanCore routing', () => {
   })
 
   beforeEach(() => {
+    realtime.invalidate = undefined
     clearAuthSession()
     window.localStorage.removeItem('kanban-core-password-change-sign-out')
     vi.unstubAllGlobals()
@@ -620,6 +632,70 @@ describe('KanbanCore routing', () => {
     expect(
       screen.getByRole('heading', { name: /sign in to kanbancore/i }),
     ).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /verify your email/i })).not.toBeInTheDocument()
+  })
+
+  it('/profile sends verification for its stored email and refreshes verified status on return', async () => {
+    let confirmed = false
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async (input) => {
+      const url = String(input)
+      if (url.endsWith('/auth/refresh')) return jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00Z' })
+      if (url.endsWith('/me/email-verification')) return jsonResponse({ message: 'If your email needs verification, a verification email will be sent.' }, { status: 202 })
+      return profileResponse({ emailConfirmed: confirmed })
+    })
+    vi.stubGlobal('fetch', fetcher)
+    renderRoute('/profile')
+    expect(await screen.findByRole('button', { name: 'Verify email' })).toBeInTheDocument()
+    expect(screen.getByText('Confirm that this email address belongs to you.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Verify email' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('A verification email has been sent. Check your inbox.')
+    expect(screen.getByRole('button', { name: 'Resend verification' })).toBeInTheDocument()
+    const verificationCall = fetcher.mock.calls.find(([input]) => String(input).endsWith('/me/email-verification'))
+    expect(verificationCall?.[1]?.method).toBe('POST')
+    expect(verificationCall?.[1]?.body).toBeUndefined()
+    const editDialog = await openEditProfileModal()
+    expect(within(editDialog).queryByLabelText('Email')).not.toBeInTheDocument()
+    expect(within(editDialog).queryByRole('button', { name: /verify email|resend verification/i })).not.toBeInTheDocument()
+    expect(within(editDialog).queryByText('A verification email has been sent. Check your inbox.')).not.toBeInTheDocument()
+    fireEvent.click(within(editDialog).getByRole('button', { name: /cancel/i }))
+    confirmed = true
+    fireEvent(window, new Event('focus'))
+    expect(await screen.findByRole('img', { name: 'Email verified' })).toBeInTheDocument()
+    expect(screen.queryByText('Confirm that this email address belongs to you.')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Resend verification' })).not.toBeInTheDocument()
+  })
+
+  it('/profile can verify and resend for an email without a dotted domain', async () => {
+    let verificationRequests = 0
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async input => {
+      const url = String(input)
+      if (url.endsWith('/auth/refresh')) return jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00Z' })
+      if (url.endsWith('/me/email-verification')) {
+        verificationRequests += 1
+        return verificationRequests === 1
+          ? jsonResponse({ message: 'If your email needs verification, a verification email will be sent.' }, { status: 202 })
+          : jsonResponse({ error: 'Please try again later.' }, { status: 429 })
+      }
+      return profileResponse({ email: 'user@localhost', emailConfirmed: false })
+    })
+    vi.stubGlobal('fetch', fetcher)
+    renderRoute('/profile')
+    fireEvent.click(await screen.findByRole('button', { name: 'Verify email' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('A verification email has been sent.')
+    fireEvent.click(screen.getByRole('button', { name: 'Resend verification' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Please try again later.')
+    expect(verificationRequests).toBe(2)
+  })
+
+  it.each([null, '', '   '])('/profile hides verification when no email is stored: %s', async email => {
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockImplementation(async input =>
+      String(input).endsWith('/auth/refresh')
+        ? jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00Z' })
+        : profileResponse({ email, emailConfirmed: false }),
+    ))
+    renderRoute('/profile')
+    await screen.findByRole('button', { name: 'Change email' })
+    expect(screen.queryByRole('button', { name: 'Verify email' })).not.toBeInTheDocument()
   })
 
   it('/login does not render the authenticated navigation placeholder', () => {
@@ -628,6 +704,214 @@ describe('KanbanCore routing', () => {
     expect(
       screen.queryByRole('navigation', { name: /primary navigation/i }),
     ).not.toBeInTheDocument()
+  })
+
+  it('requires login for verification and preserves its link parameters after login', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async (input) => {
+      const url = String(input)
+      if (url.endsWith('/auth/refresh')) return jsonResponse({ error: 'Unauthorized' }, { status: 401 })
+      if (url.endsWith('/auth/login')) return jsonResponse({ token: 'signed-in-token', expiresAt: '2099-01-01T00:00:00Z' })
+      if (url.endsWith('/auth/confirm-email')) return new Response(null, { status: 204 })
+      return profileResponse()
+    })
+    vi.stubGlobal('fetch', fetcher)
+    renderRoute('/verify-email#userId=user&token=a%2Bb%2Fc%3D')
+    expect(await screen.findByRole('heading', { name: /sign in to kanbancore/i })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Confirm email' })).not.toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Email or username'), { target: { value: 'user@example.com' } })
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'Password123!' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirm email' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('Your email address is verified')
+    const confirmation = fetcher.mock.calls.find(([input]) => String(input).endsWith('/auth/confirm-email'))
+    expect(new URL(String(confirmation?.[0]), 'https://app.example.test').pathname).toBe('/api/auth/confirm-email')
+    expect(JSON.parse(confirmation?.[1]?.body as string)).toEqual({ userId: 'user', token: 'a+b/c=' })
+    expect(new Headers(confirmation?.[1]?.headers).get('authorization')).toBe('Bearer signed-in-token')
+  })
+
+  it.each([true, false])('/profile changes email only after correct password confirmation: %s', async (correctPassword) => {
+    let email = 'user@example.com'
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async (input, options) => {
+      const url = String(input)
+      if (url.endsWith('/auth/refresh')) return jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00Z' })
+      if (url.endsWith('/me/change-email')) {
+        expect(JSON.parse(options?.body as string)).toEqual({ email: 'changed@example.test', currentPassword: 'entered-password', concurrencyStamp: 'stamp' })
+        if (!correctPassword) return jsonResponse({ error: 'Current password is incorrect.' }, { status: 400 })
+        email = 'changed@example.test'
+        return new Response(null, { status: 204 })
+      }
+      return profileResponse({ email, emailConfirmed: email === 'user@example.com' })
+    })
+    vi.stubGlobal('fetch', fetcher)
+    renderRoute('/profile')
+    fireEvent.click(await screen.findByRole('button', { name: 'Change email' }))
+    const dialog = screen.getByRole('dialog', { name: 'Change email' })
+    fireEvent.change(within(dialog).getByLabelText('New email'), { target: { value: 'changed@example.test' } })
+    fireEvent.change(within(dialog).getByLabelText('Current password'), { target: { value: 'entered-password' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Update email' }))
+    if (correctPassword) {
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Change email' })).not.toBeInTheDocument())
+      expect(await screen.findByText('changed@example.test')).toBeInTheDocument()
+      expect(screen.getByText('Unverified')).toBeInTheDocument()
+    } else {
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent('Current password is incorrect.')
+      expect(screen.getByText('user@example.com')).toBeInTheDocument()
+      expect(within(dialog).getByLabelText('Current password')).toHaveValue('')
+    }
+  })
+
+  it('/profile retries an email change with the refreshed stamp after a conflict', async () => {
+    let stamp = 'stamp'
+    let email = 'user@example.com'
+    const attempts: unknown[] = []
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async (input, options) => {
+      const url = String(input)
+      if (url.endsWith('/auth/refresh')) return jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00Z' })
+      if (url.endsWith('/me/change-email')) {
+        attempts.push(JSON.parse(options?.body as string))
+        if (attempts.length === 1) {
+          stamp = 'refreshed-stamp'
+          return jsonResponse({ error: 'User was modified by another request.' }, { status: 409 })
+        }
+        email = 'changed@example.test'
+        return new Response(null, { status: 204 })
+      }
+      return profileResponse({ email, concurrencyStamp: stamp })
+    })
+    vi.stubGlobal('fetch', fetcher)
+    renderRoute('/profile')
+    fireEvent.click(await screen.findByRole('button', { name: 'Change email' }))
+    const dialog = screen.getByRole('dialog', { name: 'Change email' })
+    fireEvent.change(within(dialog).getByLabelText('New email'), { target: { value: 'changed@example.test' } })
+    fireEvent.change(within(dialog).getByLabelText('Current password'), { target: { value: 'first-password' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Update email' }))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('User was modified by another request.')
+    expect(within(dialog).getByLabelText('New email')).toHaveValue('changed@example.test')
+    expect(within(dialog).getByLabelText('Current password')).toHaveValue('')
+    fireEvent.change(within(dialog).getByLabelText('Current password'), { target: { value: 'retry-password' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Update email' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Change email' })).not.toBeInTheDocument())
+    expect(attempts).toEqual([
+      { email: 'changed@example.test', currentPassword: 'first-password', concurrencyStamp: 'stamp' },
+      { email: 'changed@example.test', currentPassword: 'retry-password', concurrencyStamp: 'refreshed-stamp' },
+    ])
+    expect(await screen.findByText('changed@example.test')).toBeInTheDocument()
+  })
+
+  it('/profile ignores a delayed verification refresh after changing email', async () => {
+    let profileRequests = 0
+    let resolveVerificationRefresh!: (response: Response) => void
+    const delayedRefresh = new Promise<Response>(resolve => { resolveVerificationRefresh = resolve })
+    let email = 'user@example.com'
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async input => {
+      const url = String(input)
+      if (url.endsWith('/auth/refresh')) return jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00Z' })
+      if (url.endsWith('/me/change-email')) {
+        email = 'changed@example.test'
+        return new Response(null, { status: 204 })
+      }
+      profileRequests += 1
+      if (profileRequests === 2) return delayedRefresh
+      return profileResponse({ email, emailConfirmed: false, concurrencyStamp: email === 'user@example.com' ? 'stamp' : 'new-stamp' })
+    })
+    vi.stubGlobal('fetch', fetcher)
+    renderRoute('/profile?refreshVerification=1')
+    fireEvent.click(await screen.findByRole('button', { name: 'Change email' }))
+    await waitFor(() => expect(profileRequests).toBe(2))
+    const dialog = screen.getByRole('dialog', { name: 'Change email' })
+    fireEvent.change(within(dialog).getByLabelText('New email'), { target: { value: 'changed@example.test' } })
+    fireEvent.change(within(dialog).getByLabelText('Current password'), { target: { value: 'entered-password' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Update email' }))
+    expect(await screen.findByText('changed@example.test')).toBeInTheDocument()
+    await act(async () => {
+      resolveVerificationRefresh(profileResponse({ email: 'user@example.com', emailConfirmed: true, concurrencyStamp: 'stamp' }))
+    })
+    expect(screen.getByText('changed@example.test')).toBeInTheDocument()
+    expect(screen.getByText('Unverified')).toBeInTheDocument()
+    expect(screen.queryByText('user@example.com')).not.toBeInTheDocument()
+  })
+
+  it.each(['focus', 'verification'])('/profile preserves unsaved edits during a delayed %s refresh', async refreshSource => {
+    let profileRequests = 0
+    let resolveRefresh!: (response: Response) => void
+    const delayedRefresh = new Promise<Response>(resolve => { resolveRefresh = resolve })
+    let submittedProfile: unknown
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async (input, options) => {
+      const url = String(input)
+      if (url.endsWith('/auth/refresh')) return jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00Z' })
+      if (options?.method === 'PUT') {
+        submittedProfile = JSON.parse(options.body as string)
+        return new Response(null, { status: 204 })
+      }
+      profileRequests += 1
+      if (profileRequests === 2) return delayedRefresh
+      return profileResponse({ emailConfirmed: false })
+    })
+    vi.stubGlobal('fetch', fetcher)
+    // Flush authentication and the focus-listener effect before dispatching focus.
+    await act(async () => {
+      renderRoute(refreshSource === 'verification' ? '/profile?refreshVerification=1' : '/profile')
+    })
+    await screen.findByRole('button', { name: 'Edit Profile' })
+    if (refreshSource === 'focus') fireEvent(window, new Event('focus'))
+    await waitFor(() => expect(profileRequests).toBe(2))
+    const dialog = await openEditProfileModal()
+    fireEvent.change(within(dialog).getByLabelText(/display name/i), { target: { value: 'Unsaved display name' } })
+    await act(async () => {
+      resolveRefresh(profileResponse({ displayName: 'Server display name', emailConfirmed: true, concurrencyStamp: 'new-stamp' }))
+    })
+    expect(within(dialog).getByLabelText(/display name/i)).toHaveValue('Unsaved display name')
+    expect(screen.getByRole('img', { name: 'Email verified' })).toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole('button', { name: /save/i }))
+    await waitFor(() => expect(submittedProfile).toEqual({
+      userName: 'kanban-user', displayName: 'Unsaved display name', phoneNumber: '+15551234567', concurrencyStamp: 'stamp',
+    }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  })
+
+  it.each(['focus', 'verification'])('/profile ignores a delayed %s refresh after saving edits', async refreshSource => {
+    let profileRequests = 0
+    let resolveRefresh!: (response: Response) => void
+    const delayedRefresh = new Promise<Response>(resolve => { resolveRefresh = resolve })
+    let saved = false
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async (input, options) => {
+      if (String(input).endsWith('/auth/refresh')) return jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00Z' })
+      if (options?.method === 'PUT') {
+        saved = true
+        return new Response(null, { status: 204 })
+      }
+      profileRequests += 1
+      if (profileRequests === 2) return delayedRefresh
+      return profileResponse({ displayName: saved ? 'Saved display name' : 'Kanban User', concurrencyStamp: saved ? 'saved-stamp' : 'stamp' })
+    })
+    vi.stubGlobal('fetch', fetcher)
+    // Flush authentication and the focus-listener effect before dispatching focus.
+    await act(async () => {
+      renderRoute(refreshSource === 'verification' ? '/profile?refreshVerification=1' : '/profile')
+    })
+    await screen.findByRole('button', { name: 'Edit Profile' })
+    if (refreshSource === 'focus') fireEvent(window, new Event('focus'))
+    await waitFor(() => expect(profileRequests).toBe(2))
+    const dialog = await openEditProfileModal()
+    fireEvent.change(within(dialog).getByLabelText(/display name/i), { target: { value: 'Saved display name' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: /save/i }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(screen.getAllByText('Saved display name').length).toBeGreaterThan(0)
+    await act(async () => { resolveRefresh(profileResponse()) })
+    expect(screen.getAllByText('Saved display name').length).toBeGreaterThan(0)
+    const reopenedDialog = await openEditProfileModal()
+    expect(within(reopenedDialog).getByLabelText(/display name/i)).toHaveValue('Saved display name')
+    fireEvent.click(within(reopenedDialog).getByRole('button', { name: /cancel/i }))
+    fireEvent.click(screen.getByRole('button', { name: 'Change email' }))
+    const emailDialog = screen.getByRole('dialog', { name: 'Change email' })
+    fireEvent.change(within(emailDialog).getByLabelText('New email'), { target: { value: 'next@example.test' } })
+    fireEvent.change(within(emailDialog).getByLabelText('Current password'), { target: { value: 'entered-password' } })
+    fireEvent.click(within(emailDialog).getByRole('button', { name: 'Update email' }))
+    await waitFor(() => {
+      const changeEmailCall = fetcher.mock.calls.find(([input]) => String(input).endsWith('/me/change-email'))
+      expect(JSON.parse(changeEmailCall?.[1]?.body as string).concurrencyStamp).toBe('saved-stamp')
+    })
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
 
   it('/register renders the Register page', () => {
@@ -674,7 +958,7 @@ describe('KanbanCore routing', () => {
     expect(container.querySelector('.authenticated-layout')).toBeInTheDocument()
     expect(container.querySelector('.layout-content')).toBeInTheDocument()
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/auth/refresh',
+      'https://localhost:7195/api/auth/refresh',
       expect.objectContaining({ credentials: 'include', method: 'POST' }),
     )
   })
@@ -820,7 +1104,7 @@ describe('KanbanCore routing', () => {
     expect(await screen.findByText(/alan turing/i)).toBeInTheDocument()
     await waitFor(() => {
       expect(fetcher).toHaveBeenCalledWith(
-        'https://localhost:7195/admin/users?page=1&pageSize=20&status=all&search=alan',
+        'https://localhost:7195/api/admin/users?page=1&pageSize=20&status=all&search=alan',
         expect.objectContaining({ method: 'GET' }),
       )
     })
@@ -832,7 +1116,7 @@ describe('KanbanCore routing', () => {
     expect(await screen.findByText(/no users found/i)).toBeInTheDocument()
     await waitFor(() => {
       expect(fetcher).toHaveBeenCalledWith(
-        'https://localhost:7195/admin/users?page=1&pageSize=20&status=inactive&search=alan',
+        'https://localhost:7195/api/admin/users?page=1&pageSize=20&status=inactive&search=alan',
         expect.objectContaining({ method: 'GET' }),
       )
     })
@@ -893,7 +1177,7 @@ describe('KanbanCore routing', () => {
     ).toBeTruthy()
     expect(await screen.findByRole('button', { name: /reactivate ada lovelace/i })).toBeInTheDocument()
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/admin/users/ada-user',
+      'https://localhost:7195/api/admin/users/ada-user',
       expect.objectContaining({ method: 'DELETE' }),
     )
   })
@@ -1073,7 +1357,7 @@ describe('KanbanCore routing', () => {
     expect(within(drawer).getByText(/^inactive memberships$/i)).toBeInTheDocument()
     expect(within(drawer).getByText(/^deactivated projects history$/i)).toBeInTheDocument()
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/admin/users/alan-user',
+      'https://localhost:7195/api/admin/users/alan-user',
       expect.objectContaining({ method: 'GET' }),
     )
 
@@ -1084,7 +1368,7 @@ describe('KanbanCore routing', () => {
     expect(await screen.findByText(/user reactivated/i)).toBeInTheDocument()
     expect(within(drawer).getAllByText(/^active$/i).length).toBeGreaterThan(0)
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/admin/users/alan-user/reactivate',
+      'https://localhost:7195/api/admin/users/alan-user/reactivate',
       expect.objectContaining({ method: 'PATCH' }),
     )
   })
@@ -1270,7 +1554,7 @@ describe('KanbanCore routing', () => {
     expect(await screen.findByRole('heading', { name: /^projects$/i })).toBeInTheDocument()
     await waitFor(() => {
       expect(fetcher).toHaveBeenCalledWith(
-        'https://localhost:7195/admin/projects?page=1&pageSize=20&status=all&ownerId=ada-user',
+        'https://localhost:7195/api/admin/projects?page=1&pageSize=20&status=all&ownerId=ada-user',
         expect.objectContaining({ method: 'GET' }),
       )
     })
@@ -1282,7 +1566,7 @@ describe('KanbanCore routing', () => {
       '/administration/projects?ownerId=ada-user',
     )
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/admin/users?page=2&pageSize=10&status=active&search=ada',
+      'https://localhost:7195/api/admin/users?page=2&pageSize=10&status=active&search=ada',
       expect.objectContaining({ method: 'GET' }),
     )
   })
@@ -1357,7 +1641,7 @@ describe('KanbanCore routing', () => {
     expect(screen.queryByRole('dialog', { name: /ada lovelace/i })).not.toBeInTheDocument()
     await waitFor(() => {
       expect(fetcher).toHaveBeenCalledWith(
-        'https://localhost:7195/admin/users?page=1&pageSize=20&status=all',
+        'https://localhost:7195/api/admin/users?page=1&pageSize=20&status=all',
         expect.objectContaining({ method: 'GET' }),
       )
     })
@@ -1414,7 +1698,7 @@ describe('KanbanCore routing', () => {
     })
     await waitFor(() => {
       expect(fetcher).toHaveBeenCalledWith(
-        'https://localhost:7195/admin/projects?page=1&pageSize=20&status=all',
+        'https://localhost:7195/api/admin/projects?page=1&pageSize=20&status=all',
         expect.objectContaining({ method: 'GET' }),
       )
     })
@@ -1489,7 +1773,7 @@ describe('KanbanCore routing', () => {
     expect(screen.getAllByText(/inactive owner/i).length).toBeGreaterThan(0)
     expect(screen.queryByRole('link', { name: /boards/i })).not.toBeInTheDocument()
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/admin/projects?page=1&pageSize=20&status=all',
+      'https://localhost:7195/api/admin/projects?page=1&pageSize=20&status=all',
       expect.objectContaining({ method: 'GET' }),
     )
 
@@ -1503,7 +1787,7 @@ describe('KanbanCore routing', () => {
       '/administration/projects/11111111-1111-1111-1111-111111111111',
     )
     expect(fetcher).not.toHaveBeenCalledWith(
-      'https://localhost:7195/admin/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=20&status=all',
+      'https://localhost:7195/api/admin/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=20&status=all',
       expect.objectContaining({ method: 'GET' }),
     )
 
@@ -1519,7 +1803,7 @@ describe('KanbanCore routing', () => {
 
     await waitFor(() => {
       expect(fetcher).toHaveBeenCalledWith(
-        'https://localhost:7195/admin/projects?page=1&pageSize=20&status=inactive&search=archive',
+        'https://localhost:7195/api/admin/projects?page=1&pageSize=20&status=inactive&search=archive',
         expect.objectContaining({ method: 'GET' }),
       )
     })
@@ -1664,11 +1948,11 @@ describe('KanbanCore routing', () => {
       .toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /boards/i })).not.toBeInTheDocument()
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/admin/projects/11111111-1111-1111-1111-111111111111',
+      'https://localhost:7195/api/admin/projects/11111111-1111-1111-1111-111111111111',
       expect.objectContaining({ method: 'GET' }),
     )
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/admin/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=20&status=all',
+      'https://localhost:7195/api/admin/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=20&status=all',
       expect.objectContaining({ method: 'GET' }),
     )
 
@@ -1677,7 +1961,7 @@ describe('KanbanCore routing', () => {
     })
     await waitFor(() => {
       expect(fetcher).toHaveBeenCalledWith(
-        'https://localhost:7195/admin/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=50&status=all',
+        'https://localhost:7195/api/admin/projects/11111111-1111-1111-1111-111111111111/members?page=1&pageSize=50&status=all',
         expect.objectContaining({ method: 'GET' }),
       )
     })
@@ -1686,7 +1970,7 @@ describe('KanbanCore routing', () => {
     const ownershipModal = await screen.findByRole('dialog', { name: /^transfer ownership$/i })
     expect(within(ownershipModal).getByLabelText(/find active users/i)).toBeInTheDocument()
     expect(fetcher).not.toHaveBeenCalledWith(
-      'https://localhost:7195/admin/users/lookup?page=1&pageSize=10',
+      'https://localhost:7195/api/admin/users/lookup?page=1&pageSize=10',
       expect.objectContaining({ method: 'GET' }),
     )
 
@@ -1698,7 +1982,7 @@ describe('KanbanCore routing', () => {
     })
     await waitFor(() => {
       expect(fetcher).toHaveBeenCalledWith(
-        'https://localhost:7195/admin/users/lookup?page=1&pageSize=10&search=former',
+        'https://localhost:7195/api/admin/users/lookup?page=1&pageSize=10&search=former',
         expect.objectContaining({ method: 'GET' }),
       )
     })
@@ -1713,7 +1997,7 @@ describe('KanbanCore routing', () => {
 
     expect(await screen.findByText(/project owner updated/i)).toBeInTheDocument()
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/admin/projects/11111111-1111-1111-1111-111111111111/former-member/ownership',
+      'https://localhost:7195/api/admin/projects/11111111-1111-1111-1111-111111111111/former-member/ownership',
       expect.objectContaining({ method: 'PATCH' }),
     )
   })
@@ -1818,7 +2102,7 @@ describe('KanbanCore routing', () => {
     expect(within(ownershipModal).queryByRole('navigation', { name: /ownership candidate pagination/i }))
       .not.toBeInTheDocument()
     expect(fetcher).not.toHaveBeenCalledWith(
-      'https://localhost:7195/admin/users/lookup?page=1&pageSize=10',
+      'https://localhost:7195/api/admin/users/lookup?page=1&pageSize=10',
       expect.objectContaining({ method: 'GET' }),
     )
   })
@@ -1872,7 +2156,7 @@ describe('KanbanCore routing', () => {
 
     await waitFor(() => {
       expect(fetcher).toHaveBeenCalledWith(
-        'https://localhost:7195/admin/users/lookup?page=2&pageSize=10&search=member',
+        'https://localhost:7195/api/admin/users/lookup?page=2&pageSize=10&search=member',
         expect.objectContaining({ method: 'GET' }),
       )
     })
@@ -2798,6 +3082,30 @@ describe('KanbanCore routing', () => {
     expect(await screen.findByRole('heading', { name: /^todo$/i })).toBeInTheDocument()
   })
 
+  it.each(['Finished', 'Overdue'])('shows the board finished date only for Finished boards (%s)', async status => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(boardDetailsResponse({ status, finishedAt: '2026-10-13T01:00:00Z' }))
+    vi.stubGlobal('fetch', fetcher)
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+    const boardList = await screen.findByRole('list', { name: /project boards/i })
+    fireEvent.click(within(boardList).getByRole('button', { name: /delivery board/i }))
+    const drawer = await screen.findByRole('dialog', { name: /delivery board/i })
+    await waitFor(() => expect(within(drawer).getByText('Coordinate delivery tasks.')).toBeInTheDocument())
+    expect(within(drawer).queryByText('Finished at') !== null).toBe(status === 'Finished')
+    expect(within(drawer).getAllByText(status).length).toBeGreaterThan(0)
+    if (status === 'Finished') {
+      expect(within(drawer).getByText(new Date('2026-10-13T01:00:00Z').toLocaleString())).toBeInTheDocument()
+      expect(within(drawer).queryByText('Overdue')).not.toBeInTheDocument()
+      expect(drawer.querySelector('.board-status-finished')).toBeInTheDocument()
+      expect(drawer.querySelector('.board-status-overdue')).not.toBeInTheDocument()
+    }
+  })
+
   it('/projects/:id closes the board drawer with Escape', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
@@ -2822,6 +3130,55 @@ describe('KanbanCore routing', () => {
     fireEvent.keyDown(document, { key: 'Escape' })
 
     expect(screen.queryByRole('dialog', { name: /delivery board/i })).not.toBeInTheDocument()
+  })
+
+  it.each(['reconnected', 'change'] as const)('preserves a task draft during a %s board refresh', async reason => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(activeProjectMembersResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+    vi.stubGlobal('fetch', fetcher)
+    const boardId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
+    renderRoute(`/projects/11111111-1111-1111-1111-111111111111/boards/${boardId}`)
+    await screen.findByRole('region', { name: /board columns/i })
+    fireEvent.click(screen.getByRole('button', { name: /^add task$/i }))
+    const dialog = screen.getByRole('dialog', { name: /create task/i })
+    fireEvent.change(within(dialog).getByLabelText(/task title/i), { target: { value: 'Unsaved task draft' } })
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(8))
+    await act(async () => realtime.invalidate?.(reason === 'reconnected'
+      ? { reason, boardId }
+      : { reason, notification: { eventId: 'refresh-event', boardId, resourceType: 'task', resourceId: null, changeType: 'updated', occurredAt: '2026-10-07T00:00:00Z' } }))
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(13))
+    expect(screen.getByRole('dialog', { name: /create task/i })).toBe(dialog)
+    expect(within(dialog).getByLabelText(/task title/i)).toHaveValue('Unsaved task draft')
+  })
+
+  it.each(['subscription-unavailable', 'reconnected'] as const)('clears protected board content when a %s reload is denied by REST', async reason => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse())
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse())
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockImplementation(() => Promise.resolve(jsonResponse({ title: 'Not found', status: 404 }, { status: 404 })))
+    vi.stubGlobal('fetch', fetcher)
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+    expect(await screen.findByRole('heading', { name: /delivery board/i })).toBeInTheDocument()
+    await act(async () => realtime.invalidate?.({ reason, boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' }))
+    await waitFor(() => expect(screen.queryByRole('heading', { name: /delivery board/i })).not.toBeInTheDocument())
+    expect(await screen.findByText('This board could not be loaded.')).toBeInTheDocument()
   })
 
   it('/projects/:projectId/boards/:boardId shows columns and tasks in a full board workspace', async () => {
@@ -2900,6 +3257,11 @@ describe('KanbanCore routing', () => {
     board.scrollLeft = 0
     fireEvent.wheel(board, { deltaY: 120 })
     expect(board.scrollLeft).toBe(120)
+    fireEvent.wheel(board, { deltaX: 40, deltaY: 120 })
+    expect(board.scrollLeft).toBe(160)
+    Object.defineProperty(board, 'scrollWidth', { configurable: true, value: 1000 })
+    fireEvent.wheel(board, { deltaY: 120 })
+    expect(board.scrollLeft).toBe(160)
     const todoColumn = within(board).getByRole('region', { name: /todo/i })
     const doingColumn = within(board).getByRole('region', { name: /doing/i })
     const doneColumn = within(board).getByRole('region', { name: /done/i })
@@ -2922,12 +3284,12 @@ describe('KanbanCore routing', () => {
     expect(within(todoTask).getByRole('button', {
       name: `Open Draft launch plan details. Status: ${longStatusName}. Overdue, due ${expectedDueDate}.`,
     })).toBeInTheDocument()
-    expect(todoTask.querySelector('.board-task-due-marker')).toHaveTextContent('!')
+    expect(todoTask.querySelector('.board-task-due-state')).not.toHaveTextContent(/[!✓]/)
     expect(within(todoTask).getByLabelText(/task status and schedule/i)).toBeInTheDocument()
     expect(within(todoColumn).queryByRole('article', { name: /review launch checklist/i })).not.toBeInTheDocument()
     const doingTask = within(doingColumn).getByRole('article', { name: /review launch checklist/i })
     expect(doingTask).toHaveTextContent(/in progress/i)
-    expect(doingTask.querySelector('.board-task-due-marker')).toHaveTextContent('✓')
+    expect(doingTask.querySelector('.board-task-due-state')).not.toHaveTextContent(/[!✓]/)
     expect(within(doingColumn).queryByRole('article', { name: /draft launch plan/i })).not.toBeInTheDocument()
     expect(within(doneColumn).getByText(/no tasks in this column yet/i)).toBeInTheDocument()
     expect(within(doneColumn).getByText(/tasks moved into this stage will appear here/i)).toBeInTheDocument()
@@ -2978,6 +3340,8 @@ describe('KanbanCore routing', () => {
     fireEvent.click(await screen.findByRole('button', { name: /open draft launch plan details/i }))
     const drawer = await screen.findByRole('dialog', { name: /draft launch plan/i })
 
+    expect(within(drawer).queryByText(longDescription)).not.toBeInTheDocument()
+    fireEvent.click(within(drawer).getByRole('button', { name: 'See more' }))
     expect(within(drawer).getByText(longDescription)).toBeInTheDocument()
     expect(within(drawer).getByText(/^todo$/i)).toBeInTheDocument()
     expect(within(drawer).getByText(/ada owner/i)).toBeInTheDocument()
@@ -3022,6 +3386,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(boardColumnsResponse())
       .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
@@ -3085,6 +3450,7 @@ describe('KanbanCore routing', () => {
       ]))
       .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
@@ -3257,6 +3623,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(boardColumnsResponse())
       .mockResolvedValueOnce(boardTasksResponse([inactiveTask]))
       .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
       .mockResolvedValueOnce(boardTaskDetailsResponse({ isActive: false, version: 4 }))
     vi.stubGlobal('fetch', fetcher)
 
@@ -3408,6 +3775,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(boardColumnsResponse())
       .mockResolvedValueOnce(boardTasksResponse([inactiveTask]))
       .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
       .mockResolvedValueOnce(boardTaskDetailsResponse({ version: 4, isActive: false }))
     vi.stubGlobal('fetch', fetcher)
 
@@ -3718,6 +4086,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(boardColumnsResponse())
       .mockResolvedValueOnce(boardTasksResponse([inactiveTask]))
       .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
       .mockResolvedValueOnce(boardTaskDetailsResponse({ isActive: false, version: 4 }))
     vi.stubGlobal('fetch', fetcher)
 
@@ -3774,6 +4143,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(boardColumnsResponse())
       .mockResolvedValueOnce(boardTasksResponse())
       .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
       .mockResolvedValueOnce(boardTaskDetailsResponse({ isActive: true, version: 4 }))
     vi.stubGlobal('fetch', fetcher)
 
@@ -3887,6 +4257,7 @@ describe('KanbanCore routing', () => {
       ]))
       .mockResolvedValueOnce(boardTasksResponse([inactiveTask]))
       .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
       .mockResolvedValueOnce(boardTaskDetailsResponse({ isActive: false }))
     vi.stubGlobal('fetch', fetcher)
 
@@ -4001,6 +4372,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(boardColumnsResponse())
       .mockResolvedValueOnce(boardTasksResponse([refreshedTask]))
       .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
       .mockResolvedValueOnce(boardTaskDetailsResponse({
         isActive: refreshedIsActive,
         version: refreshedVersion,
@@ -4009,6 +4381,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(boardColumnsResponse())
       .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
@@ -4236,6 +4609,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(boardColumnsResponse())
       .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(boardTasksResponse([concurrentlyMovedTask]))
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
@@ -4637,6 +5011,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(boardColumnsResponse())
       .mockResolvedValueOnce(boardTasksResponse())
       .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
       .mockResolvedValueOnce(boardTaskDetailsResponse({
         dueDate: '2099-01-01T09:30:00.000Z',
         version: 4,
@@ -4655,11 +5030,14 @@ describe('KanbanCore routing', () => {
     fireEvent.click(await within(editDrawer).findByRole('option', { name: /^doing$/i }))
     fireEvent.click(within(editDrawer).getByRole('button', { name: /confirm task changes/i }))
 
-    expect(await within(editDrawer).findByRole('alert')).toHaveTextContent(/task was modified by another user/i)
+    expect((await within(editDrawer).findAllByRole('alert')).map(alert => alert.textContent).join(' ')).toMatch(/task was modified by another user/i)
     expect(fetcher.mock.calls.filter(([url]) => (
       String(url).endsWith('/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/columns')
     ))).toHaveLength(2)
-    expect(within(editDrawer).getByRole('button', { name: /confirm task changes/i })).toBeEnabled()
+    await waitFor(() => expect(within(editDrawer).getByRole('button', { name: /confirm task changes/i })).toBeEnabled())
+    fireEvent.click(within(editDrawer).getByRole('button', { name: /confirm task changes/i }))
+    await screen.findByRole('dialog', { name: 'Review task updates' })
+    expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'PATCH')).toHaveLength(1)
   })
 
   it('/projects/:projectId/boards/:boardId keeps failed post-update refresh recovery inside the task drawer', async () => {
@@ -4678,12 +5056,6 @@ describe('KanbanCore routing', () => {
         { error: 'Unable to refresh columns.' },
         { status: 500, statusText: 'Internal Server Error' },
       ))
-      .mockResolvedValueOnce(boardTaskDetailsResponse({
-        title: 'Updated launch plan',
-        dueDate: '2099-01-01T09:30:00.000Z',
-        version: 4,
-      }))
-      .mockResolvedValueOnce(activeProjectMembersResponse())
       .mockResolvedValueOnce(jsonResponse(
         { error: 'Unable to refresh columns.' },
         { status: 500, statusText: 'Internal Server Error' },
@@ -4700,7 +5072,7 @@ describe('KanbanCore routing', () => {
     fireEvent.change(within(editDrawer).getByLabelText(/task title/i), { target: { value: 'Updated launch plan' } })
     fireEvent.click(within(editDrawer).getByRole('button', { name: /confirm task changes/i }))
 
-    expect(await within(editDrawer).findByRole('alert')).toHaveTextContent(
+    expect((await within(editDrawer).findAllByRole('alert')).map(alert => alert.textContent).join(' ')).toMatch(
       /task updated\. refresh columns to see the latest board state/i,
     )
     expect(within(editDrawer).getByRole('button', { name: /refresh columns/i })).toBeInTheDocument()
@@ -4714,6 +5086,7 @@ describe('KanbanCore routing', () => {
     })
     expect(within(editDrawer).getByRole('button', { name: /refresh columns/i })).toBeInTheDocument()
     expect(within(editDrawer).getByRole('button', { name: /confirm task changes/i })).toBeDisabled()
+    vi.spyOn(window, 'confirm').mockReturnValueOnce(true)
     fireEvent.click(within(editDrawer).getByRole('button', { name: /cancel task changes/i }))
     expect(within(editDrawer).getByRole('button', { name: /refresh columns/i })).toBeInTheDocument()
     expect(within(editDrawer).getByRole('button', { name: /edit task/i })).toBeDisabled()
@@ -4751,10 +5124,10 @@ describe('KanbanCore routing', () => {
     fireEvent.change(within(editDrawer).getByLabelText(/task title/i), { target: { value: 'Unsaved launch plan' } })
     fireEvent.click(within(editDrawer).getByRole('button', { name: /confirm task changes/i }))
 
-    expect(await within(editDrawer).findByRole('alert')).toHaveTextContent(/board is inactive/i)
+    expect((await within(editDrawer).findAllByRole('alert')).map(alert => alert.textContent).join(' ')).toMatch(/board is inactive/i)
     expect(within(editDrawer).queryByRole('button', { name: /edit task/i })).not.toBeInTheDocument()
-    expect(within(editDrawer).getByText(/^draft launch plan$/i)).toBeInTheDocument()
-    expect(within(editDrawer).queryByDisplayValue(/unsaved launch plan/i)).not.toBeInTheDocument()
+    expect(within(editDrawer).getByLabelText(/task title/i)).toHaveValue('Unsaved launch plan')
+    await waitFor(() => expect(within(editDrawer).getByRole('button', { name: /confirm task changes/i })).toBeDisabled())
   })
 
   it('/projects/:projectId/boards/:boardId keeps workspace recovery errors visible after a drawer refresh', async () => {
@@ -4773,12 +5146,6 @@ describe('KanbanCore routing', () => {
         { error: 'Unable to refresh columns.' },
         { status: 500, statusText: 'Internal Server Error' },
       ))
-      .mockResolvedValueOnce(boardTaskDetailsResponse({
-        title: 'Updated launch plan',
-        dueDate: '2099-01-01T09:30:00.000Z',
-        version: 4,
-      }))
-      .mockResolvedValueOnce(activeProjectMembersResponse())
       .mockResolvedValueOnce(jsonResponse(
         { error: 'Board is inactive.' },
         { status: 409, statusText: 'Conflict' },
@@ -4794,13 +5161,16 @@ describe('KanbanCore routing', () => {
     fireEvent.click(within(drawer).getByRole('button', { name: /edit task/i }))
     const editDrawer = await screen.findByRole('dialog', { name: /edit task/i })
     fireEvent.change(within(editDrawer).getByLabelText(/task title/i), { target: { value: 'Updated launch plan' } })
-    fireEvent.click(within(editDrawer).getByRole('button', { name: /confirm task changes/i }))
+    // Settle the save before retrying the board refresh; the Task draft remains mounted.
+    await act(async () => {
+      fireEvent.click(within(editDrawer).getByRole('button', { name: /confirm task changes/i }))
+    })
 
     expect(await within(editDrawer).findByRole('button', { name: /refresh columns/i })).toBeInTheDocument()
     fireEvent.click(within(editDrawer).getByRole('button', { name: /refresh columns/i }))
 
     await waitFor(() => {
-      expect(within(editDrawer).getByRole('alert')).toHaveTextContent(/board is inactive/i)
+      expect(within(editDrawer).getAllByRole('alert').map(alert => alert.textContent).join(' ')).toMatch(/board is inactive/i)
     })
     expect(within(editDrawer).queryByRole('button', { name: /refresh columns/i })).not.toBeInTheDocument()
     expect(within(editDrawer).queryByRole('button', { name: /edit task/i })).not.toBeInTheDocument()
@@ -4822,12 +5192,6 @@ describe('KanbanCore routing', () => {
         { error: 'Unable to refresh columns.' },
         { status: 500, statusText: 'Internal Server Error' },
       ))
-      .mockResolvedValueOnce(boardTaskDetailsResponse({
-        title: 'Updated launch plan',
-        dueDate: '2099-01-01T09:30:00.000Z',
-        version: 4,
-      }))
-      .mockResolvedValueOnce(activeProjectMembersResponse())
       .mockResolvedValueOnce(jsonResponse(
         { error: 'Board is inactive.' },
         { status: 409, statusText: 'Conflict' },
@@ -4846,13 +5210,16 @@ describe('KanbanCore routing', () => {
     fireEvent.click(within(drawer).getByRole('button', { name: /edit task/i }))
     const editDrawer = await screen.findByRole('dialog', { name: /edit task/i })
     fireEvent.change(within(editDrawer).getByLabelText(/task title/i), { target: { value: 'Updated launch plan' } })
-    fireEvent.click(within(editDrawer).getByRole('button', { name: /confirm task changes/i }))
+    // Settle the save before retrying the board refresh; the Task draft remains mounted.
+    await act(async () => {
+      fireEvent.click(within(editDrawer).getByRole('button', { name: /confirm task changes/i }))
+    })
 
     expect(await within(editDrawer).findByRole('button', { name: /refresh columns/i })).toBeInTheDocument()
     fireEvent.click(within(editDrawer).getByRole('button', { name: /refresh columns/i }))
 
     await waitFor(() => {
-      expect(within(editDrawer).getByRole('alert')).toHaveTextContent(/unable to refresh board state/i)
+      expect(within(editDrawer).getAllByRole('alert').map(alert => alert.textContent).join(' ')).toMatch(/unable to refresh board state/i)
     })
     expect(within(editDrawer).queryByRole('button', { name: /refresh columns/i })).not.toBeInTheDocument()
   })
@@ -4874,12 +5241,6 @@ describe('KanbanCore routing', () => {
         { status: 409, statusText: 'Conflict' },
       ))
       .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActive: false, isActiveMember: true }))
-      .mockResolvedValueOnce(boardTaskDetailsResponse({
-        title: 'Updated launch plan',
-        dueDate: '2099-01-01T09:30:00.000Z',
-        version: 4,
-      }))
-      .mockResolvedValueOnce(activeProjectMembersResponse())
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
@@ -4892,10 +5253,10 @@ describe('KanbanCore routing', () => {
     fireEvent.change(within(editDrawer).getByLabelText(/task title/i), { target: { value: 'Updated launch plan' } })
     fireEvent.click(within(editDrawer).getByRole('button', { name: /confirm task changes/i }))
 
-    expect(await within(editDrawer).findByRole('alert')).toHaveTextContent(
+    expect((await within(editDrawer).findAllByRole('alert')).map(alert => alert.textContent).join(' ')).toMatch(
       /task updated, but the board state could not be refreshed\. board is inactive/i,
     )
-    expect(within(editDrawer).getByText(/^updated launch plan$/i)).toBeInTheDocument()
+    expect(within(editDrawer).getByLabelText(/task title/i)).toHaveValue('Updated launch plan')
     expect(within(editDrawer).queryByRole('button', { name: /edit task/i })).not.toBeInTheDocument()
   })
 
@@ -4921,6 +5282,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(boardColumnsResponse())
       .mockResolvedValueOnce(boardTasksResponse())
       .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
       .mockResolvedValueOnce(boardTaskDetailsResponse(concurrentlyMovedTask))
       .mockResolvedValueOnce(activeProjectMembersResponse())
     vi.stubGlobal('fetch', fetcher)
@@ -4937,7 +5299,7 @@ describe('KanbanCore routing', () => {
     fireEvent.click(await within(editDrawer).findByRole('option', { name: /^doing$/i }))
     fireEvent.click(within(editDrawer).getByRole('button', { name: /confirm task changes/i }))
 
-    expect(await within(editDrawer).findByRole('alert')).toHaveTextContent(/^task was modified by another user\./i)
+    expect((await within(editDrawer).findAllByRole('alert')).map(alert => alert.textContent).join(' ')).toMatch(/task was modified by another user after its details were saved/i)
     expect(fetcher.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(false)
     expect(fetcher.mock.calls.filter(([url]) => (
       String(url).endsWith('/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/columns')
@@ -4983,15 +5345,10 @@ describe('KanbanCore routing', () => {
         { error: 'Unable to refresh columns.' },
         { status: 500, statusText: 'Internal Server Error' },
       ))
-      .mockResolvedValueOnce(boardTaskDetailsResponse({
-        title: 'Updated launch plan',
-        dueDate: '2099-01-01T09:30:00.000Z',
-        version: 4,
-      }))
-      .mockResolvedValueOnce(activeProjectMembersResponse())
       .mockResolvedValueOnce(boardColumnsResponse())
       .mockResolvedValueOnce(boardTasksResponse([updatedTask]))
       .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
@@ -5006,16 +5363,16 @@ describe('KanbanCore routing', () => {
     fireEvent.click(await within(editDrawer).findByRole('option', { name: /^doing$/i }))
     fireEvent.click(within(editDrawer).getByRole('button', { name: /confirm task changes/i }))
 
-    expect(await within(editDrawer).findByRole('alert')).toHaveTextContent(
+    expect((await within(editDrawer).findAllByRole('alert')).map(alert => alert.textContent).join(' ')).toMatch(
       /task details were saved, but the column could not be changed/i,
     )
     expect(within(editDrawer).getByLabelText(/task title/i)).toHaveValue('Updated launch plan')
-    expect(within(editDrawer).getByLabelText(/column/i)).toHaveTextContent(/^todo$/i)
+    expect(within(editDrawer).getByLabelText(/column/i)).toHaveTextContent(/^doing$/i)
     expect(within(editDrawer).getByRole('button', { name: /confirm task changes/i })).toBeDisabled()
     fireEvent.click(within(editDrawer).getByRole('button', { name: /refresh columns/i }))
     await waitFor(() => {
-      expect(within(editDrawer).queryByRole('alert')).not.toBeInTheDocument()
-      expect(within(editDrawer).getByRole('button', { name: /confirm task changes/i })).toBeEnabled()
+      expect(within(editDrawer).getByText('This task changed while you were editing.')).toBeInTheDocument()
+      expect(within(editDrawer).getByRole('button', { name: /confirm task changes/i })).toBeDisabled()
     })
   })
 
@@ -5083,40 +5440,33 @@ describe('KanbanCore routing', () => {
       order: 1,
       dueDate: '2099-01-01T09:30:00.000Z',
     }
-    const fetcher = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
-      .mockResolvedValueOnce(profileResponse())
-      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
-      .mockResolvedValueOnce(boardColumnsResponse())
-      .mockResolvedValueOnce(boardStatusesResponse())
-      .mockResolvedValueOnce(boardTasksResponse())
-      .mockResolvedValueOnce(boardTasksResponse([]))
-      .mockResolvedValueOnce(boardTaskDetailsResponse({ dueDate: '2099-01-01T09:30:00.000Z' }))
-      .mockResolvedValueOnce(activeProjectMembersResponse())
-      .mockResolvedValueOnce(jsonResponse(
-        { error: 'Task was modified by another user.' },
-        { status: 409, statusText: 'Conflict' },
-      ))
-      .mockResolvedValueOnce(boardColumnsResponse())
-      .mockResolvedValueOnce(boardTasksResponse([]))
-      .mockResolvedValueOnce(boardTasksResponse([concurrentlyMovedTask]))
-      .mockResolvedValueOnce(boardTaskDetailsResponse({
-        columnId: 'column-doing',
-        title: 'Launch plan updated elsewhere',
-        dueDate: '2099-01-01T09:30:00.000Z',
-        version: 4,
-      }))
-      .mockResolvedValueOnce(activeProjectMembersResponse())
-      .mockResolvedValueOnce(boardColumnsResponse())
-      .mockResolvedValueOnce(boardTasksResponse([]))
-      .mockResolvedValueOnce(boardTasksResponse([concurrentlyMovedTask]))
-      .mockResolvedValueOnce(boardTaskDetailsResponse({
-        columnId: 'column-doing',
-        title: 'Launch plan updated elsewhere',
-        dueDate: '2099-01-01T09:30:00.000Z',
-        version: 4,
-      }))
-      .mockResolvedValueOnce(activeProjectMembersResponse())
+    let taskWasChanged = false
+    const fetcher = vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input)
+      if (url.includes('/auth/refresh')) {
+        return jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' })
+      }
+      if (url.endsWith('/me')) return profileResponse()
+      if (url.endsWith('/workspace-summary')) return boardWorkspaceSummaryResponse({ isActiveMember: true })
+      if (url.endsWith('/columns')) return boardColumnsResponse()
+      if (url.endsWith('/statuses')) return boardStatusesResponse()
+      if (url.includes('/members?')) return activeProjectMembersResponse()
+      if (url.endsWith('/tasks/task-one')) {
+        if (init?.method === 'PUT') {
+          taskWasChanged = true
+          return jsonResponse({ error: 'Task was modified by another user.' }, { status: 409, statusText: 'Conflict' })
+        }
+        return boardTaskDetailsResponse(taskWasChanged ? {
+          columnId: 'column-doing',
+          title: 'Launch plan updated elsewhere',
+          dueDate: '2099-01-01T09:30:00.000Z',
+          version: 4,
+        } : { dueDate: '2099-01-01T09:30:00.000Z' })
+      }
+      if (url.includes('/tasks?columnId=column-todo')) return taskWasChanged ? boardTasksResponse([]) : boardTasksResponse()
+      if (url.includes('/tasks?columnId=column-doing')) return boardTasksResponse(taskWasChanged ? [concurrentlyMovedTask] : [])
+      return jsonResponse({ error: `Unhandled request: ${url}` }, { status: 500 })
+    })
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
@@ -5129,28 +5479,21 @@ describe('KanbanCore routing', () => {
     fireEvent.change(within(editDrawer).getByLabelText(/task title/i), { target: { value: 'My stale update' } })
     fireEvent.click(within(editDrawer).getByRole('button', { name: /confirm task changes/i }))
 
-    const conflictAlert = await within(editDrawer).findByRole('alert')
-    expect(conflictAlert).toHaveTextContent(/^task was modified by another user\./i)
-    expect(conflictAlert).toHaveClass('board-action-error')
-    expect(within(conflictAlert).getByRole('button', { name: /refresh task details/i })).toBeInTheDocument()
-    expect(within(editDrawer).getByLabelText(/task title/i)).toHaveValue('Launch plan updated elsewhere')
+    await within(editDrawer).findByText('This task changed while you were editing.')
+    expect(within(editDrawer).getByLabelText(/task title/i)).toHaveValue('My stale update')
+    await waitFor(() => expect(within(editDrawer).getByRole('button', { name: /confirm task changes/i })).toBeEnabled())
+    fireEvent.click(within(editDrawer).getByRole('button', { name: /confirm task changes/i }))
+    const comparison = await screen.findByRole('dialog', { name: 'Review task updates' })
+    expect(within(comparison).getByRole('button', { name: 'Apply reviewed updates' })).toBeDisabled()
+    fireEvent.click(within(comparison).getByLabelText('Keep my title'))
+    fireEvent.click(within(comparison).getByRole('button', { name: 'Apply reviewed updates' }))
+    expect(within(editDrawer).getByLabelText(/task title/i)).toHaveValue('My stale update')
     expect(within(editDrawer).getByLabelText(/column/i)).toHaveTextContent(/^doing$/i)
-    const board = screen.getByRole('region', { name: /board columns/i })
-    const todoColumn = within(board).getByRole('heading', { name: /^todo$/i }).closest('section')
-    const doingColumn = within(board).getByRole('heading', { name: /^doing$/i }).closest('section')
-    expect(todoColumn).not.toBeNull()
-    expect(doingColumn).not.toBeNull()
-    expect(within(todoColumn as HTMLElement).queryByText(/launch plan updated elsewhere/i)).not.toBeInTheDocument()
-    expect(within(doingColumn as HTMLElement).getByText(/launch plan updated elsewhere/i)).toBeInTheDocument()
-    expect(within(editDrawer).getByRole('button', { name: /confirm task changes/i })).toBeEnabled()
+    await waitFor(() => expect(within(editDrawer).getByRole('button', { name: /confirm task changes/i })).toBeEnabled())
     expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'PUT')).toHaveLength(1)
-    fireEvent.click(within(conflictAlert).getByRole('button', { name: /refresh task details/i }))
-    await waitFor(() => {
-      expect(within(editDrawer).queryByRole('alert')).not.toBeInTheDocument()
-    })
   })
 
-  it('/projects/:projectId/boards/:boardId closes a stale drawer when the task was deleted elsewhere', async () => {
+  it('/projects/:projectId/boards/:boardId preserves a stale draft when the task was deleted elsewhere', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
       .mockResolvedValueOnce(profileResponse())
@@ -5168,6 +5511,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(boardColumnsResponse())
       .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
@@ -5181,11 +5525,12 @@ describe('KanbanCore routing', () => {
     fireEvent.click(within(editDrawer).getByRole('button', { name: /confirm task changes/i }))
 
     expect(await screen.findByText(/^task not found\.$/i)).toBeInTheDocument()
-    expect(screen.queryByRole('dialog', { name: /edit task/i })).not.toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: /edit task/i })).toBeInTheDocument()
+    await waitFor(() => expect(within(editDrawer).getByRole('button', { name: /confirm task changes/i })).toBeDisabled())
     expect(screen.queryByRole('article', { name: /draft launch plan/i })).not.toBeInTheDocument()
   })
 
-  it('/projects/:projectId/boards/:boardId prioritizes deletion recovery after task details were saved', async () => {
+  it('/projects/:projectId/boards/:boardId preserves the intended draft when deletion follows a partial save', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
       .mockResolvedValueOnce(profileResponse())
@@ -5219,7 +5564,8 @@ describe('KanbanCore routing', () => {
     fireEvent.click(within(editDrawer).getByRole('button', { name: /confirm task changes/i }))
 
     expect(await screen.findByText(/^task not found\.$/i)).toBeInTheDocument()
-    expect(screen.queryByRole('dialog', { name: /edit task/i })).not.toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: /edit task/i })).toBeInTheDocument()
+    await waitFor(() => expect(within(editDrawer).getByRole('button', { name: /confirm task changes/i })).toBeDisabled())
     expect(screen.queryByText(/task details were saved, but the column could not be changed/i)).not.toBeInTheDocument()
     expect(screen.queryByRole('article', { name: /draft launch plan/i })).not.toBeInTheDocument()
   })
@@ -5894,11 +6240,11 @@ describe('KanbanCore routing', () => {
     expect(screen.getByRole('region', { name: /board columns/i })).toBeInTheDocument()
     expect(fetcher).toHaveBeenCalledWith(
       'https://localhost:7195/api/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/statuses',
-      expect.objectContaining({ method: 'POST', body: JSON.stringify({ name: 'Review' }) }),
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ name: 'Review', outcome: 'None' }) }),
     )
     expect(fetcher).toHaveBeenCalledWith(
       'https://localhost:7195/api/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/statuses/status-review',
-      expect.objectContaining({ method: 'PUT', body: JSON.stringify({ name: 'Ready for Review', version: 1 }) }),
+      expect.objectContaining({ method: 'PUT', body: JSON.stringify({ name: 'Ready for Review', version: 1, outcome: 'None' }) }),
     )
     expect(fetcher).toHaveBeenCalledWith(
       'https://localhost:7195/api/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/statuses/status-progress?version=1',
@@ -6292,6 +6638,7 @@ describe('KanbanCore routing', () => {
         },
       ]))
       .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
@@ -6312,7 +6659,7 @@ describe('KanbanCore routing', () => {
 
     expect(await screen.findByRole('heading', { name: /^ready$/i })).toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-    expect(fetcher.mock.calls.filter(([url]) => String(url).includes('/workspace-summary'))).toHaveLength(1)
+    expect(fetcher.mock.calls.filter(([url]) => String(url).includes('/workspace-summary'))).toHaveLength(2)
     expect(fetcher.mock.calls.filter(([url]) => String(url).includes('/statuses'))).toHaveLength(1)
   })
 
@@ -6602,6 +6949,7 @@ describe('KanbanCore routing', () => {
         },
       ]))
       .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
@@ -6663,6 +7011,7 @@ describe('KanbanCore routing', () => {
       ]))
       .mockResolvedValueOnce(boardTasksResponse([]))
       .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isOwner: true }))
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
@@ -12309,7 +12658,7 @@ describe('KanbanCore routing', () => {
     const editDialog = await openEditProfileModal()
 
     expect(within(editDialog).getByLabelText(/display name/i)).toHaveValue('Kanban User')
-    expect(within(editDialog).getByLabelText(/email/i)).toHaveValue('user@example.com')
+    expect(within(editDialog).queryByLabelText(/email/i)).not.toBeInTheDocument()
     expect(within(editDialog).getByLabelText(/username/i)).toHaveValue('kanban-user')
     expect(within(editDialog).getByLabelText(/phone number/i)).toHaveValue('+15551234567')
     expect(within(editDialog).getByRole('button', { name: /^cancel$/i }))
@@ -12433,9 +12782,6 @@ describe('KanbanCore routing', () => {
 
     const editDialog = await openEditProfileModal()
 
-    fireEvent.change(within(editDialog).getByLabelText(/email/i), {
-      target: { value: 'updated@example.com' },
-    })
     fireEvent.change(within(editDialog).getByLabelText(/username/i), {
       target: { value: 'updated-user' },
     })
@@ -12451,10 +12797,9 @@ describe('KanbanCore routing', () => {
     expect(screen.queryByRole('dialog', { name: /edit profile/i })).not.toBeInTheDocument()
     expect(screen.getAllByText(/updated user/i).length).toBeGreaterThan(0)
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/me',
+      'https://localhost:7195/api/me',
       expect.objectContaining({
         body: JSON.stringify({
-          email: 'updated@example.com',
           userName: 'updated-user',
           displayName: 'Updated User',
           phoneNumber: '+15559876543',
@@ -12522,7 +12867,7 @@ describe('KanbanCore routing', () => {
     )
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/me',
+      'https://localhost:7195/api/me',
       expect.objectContaining({ method: 'PUT' }),
     )
   })
@@ -13057,6 +13402,161 @@ describe('KanbanCore routing', () => {
       .toBe('P')
   })
 
+  it('/reset-password clears the authenticated session and broadcasts sign-out after success', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    vi.stubGlobal('fetch', fetcher)
+    vi.stubGlobal('BroadcastChannel', undefined)
+    renderRoute('/reset-password#userId=user&token=valid')
+    await waitFor(() => expect(loadAuthSession()).not.toBeNull())
+    for (const label of ['New password', 'Confirm password'])
+      fireEvent.change(screen.getByLabelText(label), { target: { value: 'Recovered123!' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Reset password' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('Your password has been reset')
+    expect(loadAuthSession()).toBeNull()
+    expect(window.localStorage.getItem('kanban-core-password-change-sign-out')).not.toBeNull()
+    fireEvent.click(screen.getByRole('link', { name: 'Return to sign in' }))
+    expect(await screen.findByRole('heading', { name: /sign in to kanbancore/i })).toBeInTheDocument()
+    expect(fetcher).not.toHaveBeenCalledWith('https://localhost:7195/api/auth/logout', expect.anything())
+  })
+
+  it('/reset-password signs out the original session after navigation while reset is pending', async () => {
+    let completeReset!: (response: Response) => void
+    const pendingReset = new Promise<Response>(resolve => { completeReset = resolve })
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async input => {
+      const url = String(input)
+      if (url.endsWith('/auth/reset-password')) return pendingReset
+      if (url.endsWith('/auth/refresh'))
+        return jsonResponse({ token: 'original-token', expiresAt: '2099-01-01T00:00:00.000Z' })
+      return profileResponse()
+    })
+    vi.stubGlobal('fetch', fetcher)
+    vi.stubGlobal('BroadcastChannel', undefined)
+    renderRoute('/reset-password#userId=user&token=valid')
+    await waitFor(() => expect(loadAuthSession()?.token).toBe('original-token'))
+    for (const label of ['New password', 'Confirm password'])
+      fireEvent.change(screen.getByLabelText(label), { target: { value: 'Recovered123!' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Reset password' }))
+    await waitFor(() => expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/api/auth/reset-password', expect.anything(),
+    ))
+    fireEvent.click(screen.getByRole('link', { name: 'Return to sign in' }))
+    await screen.findByRole('button', { name: /^change password$/i })
+
+    await act(async () => { completeReset(new Response(null, { status: 204 })); await pendingReset })
+
+    expect(loadAuthSession()).toBeNull()
+    expect(window.localStorage.getItem('kanban-core-password-change-sign-out')).not.toBeNull()
+    expect(await screen.findByRole('heading', { name: /sign in to kanbancore/i })).toBeInTheDocument()
+  })
+
+  it.each(['storage', 'broadcast'] as const)('preserves a newer login when delayed reset sign-out arrives through %s', async transport => {
+    const cutoff = getLoginRevision()
+    let receiveBroadcast!: (event: MessageEvent) => void
+    class TestBroadcastChannel {
+      addEventListener(_type: string, handler: (event: MessageEvent) => void) { receiveBroadcast = handler }
+      removeEventListener() {}
+      close() {}
+    }
+    vi.stubGlobal('BroadcastChannel', transport === 'broadcast' ? TestBroadcastChannel : undefined)
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async input => {
+      if (String(input).endsWith('/auth/refresh')) return jsonResponse({}, { status: 401 })
+      if (String(input).endsWith('/auth/login'))
+        return jsonResponse({ token: 'new-login-token', expiresAt: '2099-01-01T00:00:00.000Z' })
+      return profileResponse()
+    })
+    vi.stubGlobal('fetch', fetcher)
+    renderRoute('/login')
+    await waitFor(() => expect(fetcher).toHaveBeenCalled())
+    fireEvent.change(screen.getByLabelText('Email or username'), { target: { value: 'user@example.com' } })
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'Login123!' } })
+    fireEvent.click(screen.getByRole('button', { name: /^sign in$/i }))
+    await screen.findByRole('button', { name: /^change password$/i })
+    expect(getLoginRevision()).toBeGreaterThan(cutoff)
+    act(() => {
+      const message = { throughLoginRevision: cutoff }
+      if (transport === 'broadcast') receiveBroadcast(new MessageEvent('message', { data: message }))
+      else window.dispatchEvent(new StorageEvent('storage', {
+        key: 'kanban-core-password-change-sign-out',
+        newValue: JSON.stringify({ message, nonce: 'delayed-reset' }),
+      }))
+    })
+    expect(loadAuthSession()?.token).toBe('new-login-token')
+    expect(screen.queryByRole('heading', { name: /sign in to kanbancore/i })).not.toBeInTheDocument()
+  })
+
+  it('clears an older session when scoped reset sign-out arrives from another tab', async () => {
+    vi.stubGlobal('BroadcastChannel', undefined)
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockImplementation(async input => {
+      if (String(input).endsWith('/auth/refresh'))
+        return jsonResponse({ token: 'old-token', expiresAt: '2099-01-01T00:00:00.000Z' })
+      return profileResponse()
+    }))
+    renderRoute('/profile')
+    await screen.findByRole('button', { name: /^change password$/i })
+    act(() => window.dispatchEvent(new StorageEvent('storage', {
+      key: 'kanban-core-password-change-sign-out',
+      newValue: JSON.stringify({ message: { throughLoginRevision: getLoginRevision() }, nonce: 'reset' }),
+    })))
+    expect(loadAuthSession()).toBeNull()
+    expect(await screen.findByRole('heading', { name: /sign in to kanbancore/i })).toBeInTheDocument()
+  })
+
+  it('/reset-password ignores stale success after navigation and a new login', async () => {
+    const cutoff = getLoginRevision()
+    let completeReset!: (response: Response) => void
+    const pendingReset = new Promise<Response>(resolve => { completeReset = resolve })
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async input => {
+      const url = String(input)
+      if (url.endsWith('/auth/reset-password')) return pendingReset
+      if (url.endsWith('/auth/refresh')) return jsonResponse({}, { status: 401 })
+      if (url.endsWith('/auth/login'))
+        return jsonResponse({ token: 'new-login-token', expiresAt: '2099-01-01T00:00:00.000Z' })
+      return profileResponse()
+    })
+    vi.stubGlobal('fetch', fetcher)
+    vi.stubGlobal('BroadcastChannel', undefined)
+    renderRoute('/reset-password#userId=user&token=valid')
+    for (const label of ['New password', 'Confirm password'])
+      fireEvent.change(screen.getByLabelText(label), { target: { value: 'Recovered123!' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Reset password' }))
+    await waitFor(() => expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/api/auth/reset-password', expect.anything(),
+    ))
+    fireEvent.click(screen.getByRole('link', { name: 'Return to sign in' }))
+    await screen.findByRole('heading', { name: /sign in to kanbancore/i })
+    fireEvent.change(screen.getByLabelText('Email or username'), { target: { value: 'user@example.com' } })
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'Login123!' } })
+    fireEvent.click(screen.getByRole('button', { name: /^sign in$/i }))
+    await waitFor(() => expect(loadAuthSession()?.token).toBe('new-login-token'))
+
+    await act(async () => { completeReset(new Response(null, { status: 204 })); await pendingReset })
+
+    expect(loadAuthSession()?.token).toBe('new-login-token')
+    expect(JSON.parse(window.localStorage.getItem('kanban-core-password-change-sign-out')!).message)
+      .toEqual({ throughLoginRevision: cutoff })
+    expect(screen.queryByRole('heading', { name: /sign in to kanbancore/i })).not.toBeInTheDocument()
+  })
+
+  it('/reset-password preserves the authenticated session when the reset fails', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(jsonResponse({ error: 'Invalid reset token.' }, { status: 400 }))
+    vi.stubGlobal('fetch', fetcher)
+    vi.stubGlobal('BroadcastChannel', undefined)
+    renderRoute('/reset-password#userId=user&token=invalid')
+    await waitFor(() => expect(loadAuthSession()).not.toBeNull())
+    for (const label of ['New password', 'Confirm password'])
+      fireEvent.change(screen.getByLabelText(label), { target: { value: 'Recovered123!' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Reset password' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Invalid reset token')
+    expect(loadAuthSession()).not.toBeNull()
+    expect(window.localStorage.getItem('kanban-core-password-change-sign-out')).toBeNull()
+  })
+
   it('/profile signs out immediately after a successful password change', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
@@ -13094,7 +13594,7 @@ describe('KanbanCore routing', () => {
       window.localStorage.getItem('kanban-core-password-change-sign-out'),
     ).not.toBeNull()
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/me/change-password',
+      'https://localhost:7195/api/me/change-password',
       expect.objectContaining({
         body: JSON.stringify({
           currentPassword: 'CurrentPassword123!',
@@ -13104,7 +13604,7 @@ describe('KanbanCore routing', () => {
       }),
     )
     expect(fetcher).not.toHaveBeenCalledWith(
-      'https://localhost:7195/auth/logout',
+      'https://localhost:7195/api/auth/logout',
       expect.anything(),
     )
   })
@@ -13232,7 +13732,7 @@ describe('KanbanCore routing', () => {
     })
 
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/auth/login',
+      'https://localhost:7195/api/auth/login',
       expect.objectContaining({
         body: JSON.stringify({
           identifier: 'kanban-user',
@@ -13471,7 +13971,7 @@ describe('KanbanCore routing', () => {
       expect(loadAuthSession()?.token).toBe('renewed-token')
     })
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/auth/refresh',
+      'https://localhost:7195/api/auth/refresh',
       expect.objectContaining({ credentials: 'include', method: 'POST' }),
     )
     expect(fetcher).toHaveBeenCalledTimes(4)
@@ -13764,7 +14264,7 @@ describe('KanbanCore routing', () => {
     })
 
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/auth/register',
+      'https://localhost:7195/api/auth/register',
       expect.objectContaining({
         body: JSON.stringify({
           email: 'new@example.com',
@@ -13859,6 +14359,70 @@ describe('KanbanCore routing', () => {
     )
   })
 
+  it.each(['cancel then confirm', 'clean task', 'session expiry'] as const)('handles %s sign-out while a task editor is open', async scenario => {
+    const fetcher = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input)
+      if (url.endsWith('/auth/refresh')) return jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' })
+      if (url.endsWith('/me')) return profileResponse()
+      if (url.endsWith('/workspace-summary')) return boardWorkspaceSummaryResponse({ isActiveMember: true })
+      if (url.endsWith('/columns')) return boardColumnsResponse()
+      if (url.endsWith('/statuses')) return boardStatusesResponse()
+      if (url.includes('/tasks?columnId=column-todo')) return boardTasksResponse()
+      if (url.includes('/tasks?')) return boardTasksResponse([])
+      if (url.endsWith('/tasks/task-one')) return boardTaskDetailsResponse({ dueDate: '2099-01-01T09:30:00.000Z' })
+      if (url.includes('/members?')) return activeProjectMembersResponse()
+      if (url.endsWith('/auth/logout')) return new Response(null, { status: 204 })
+      return jsonResponse({ error: `Unhandled request: ${url}` }, { status: 500 })
+    })
+    vi.stubGlobal('fetch', fetcher)
+    const boardPath = '/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
+    renderRouteWithPathProbe(boardPath)
+    fireEvent.click(await screen.findByRole('button', { name: /open draft launch plan details/i }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit task' }))
+    if (scenario !== 'clean task') {
+      fireEvent.change(screen.getByLabelText('Task title'), { target: { value: 'Unsaved sign-out draft' } })
+    }
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    confirm.mockClear()
+
+    if (scenario === 'session expiry') {
+      await act(async () => { handleUnauthorized('/boards', 'refreshed-token') })
+      await screen.findByRole('heading', { name: /sign in to kanbancore/i })
+      expect(confirm).not.toHaveBeenCalled()
+      expect(loadAuthSession()).toBeNull()
+      confirm.mockRestore()
+      return
+    }
+
+    if (scenario === 'clean task') {
+      fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+      await screen.findByRole('heading', { name: /sign in to kanbancore/i })
+      expect(confirm).not.toHaveBeenCalled()
+      expect(loadAuthSession()).toBeNull()
+      expect(fetcher.mock.calls.some(([url]) => String(url).endsWith('/auth/logout'))).toBe(true)
+      confirm.mockRestore()
+      return
+    }
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(screen.getByLabelText('Task title')).toHaveValue('Unsaved sign-out draft')
+    expect(screen.getByLabelText('Current path')).toHaveTextContent(boardPath)
+    expect(loadAuthSession()).not.toBeNull()
+    expect(fetcher.mock.calls.some(([url]) => String(url).endsWith('/auth/logout'))).toBe(false)
+
+    confirm.mockReturnValue(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+    await screen.findByRole('heading', { name: /sign in to kanbancore/i })
+    expect(confirm).toHaveBeenCalledTimes(2)
+    expect(loadAuthSession()).toBeNull()
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/api/auth/logout',
+      expect.objectContaining({ credentials: 'include', method: 'POST' }),
+    )
+    confirm.mockRestore()
+  })
+
   it('logout revokes the refresh cookie and clears memory state', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
@@ -13873,14 +14437,17 @@ describe('KanbanCore routing', () => {
 
     renderRoute('/profile')
 
+    const confirm = vi.spyOn(window, 'confirm')
+    confirm.mockClear()
     fireEvent.click(await screen.findByRole('button', { name: /sign out/i }))
 
     expect(
       await screen.findByRole('heading', { name: /sign in to kanbancore/i }),
     ).toBeInTheDocument()
     expect(loadAuthSession()).toBeNull()
+    expect(confirm).not.toHaveBeenCalled()
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/auth/logout',
+      'https://localhost:7195/api/auth/logout',
       expect.objectContaining({ credentials: 'include', method: 'POST' }),
     )
   })
@@ -13979,7 +14546,7 @@ describe('KanbanCore routing', () => {
     )
     expect(loadAuthSession()).toBeNull()
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/auth/logout',
+      'https://localhost:7195/api/auth/logout',
       expect.objectContaining({ credentials: 'include', method: 'POST' }),
     )
   })

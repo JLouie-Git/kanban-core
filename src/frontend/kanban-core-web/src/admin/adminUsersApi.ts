@@ -34,7 +34,7 @@ export type AdminUserLookup = {
 export type AdminUserLookupPageResult = PageResult<AdminUserLookup>
 
 const adminApiClient = createApiClient({
-  baseUrl: env.apiRootUrl,
+  baseUrl: env.apiBaseUrl,
   tokenProvider: () => loadAuthSession()?.token,
   onUnauthorized: handleUnauthorized,
 })

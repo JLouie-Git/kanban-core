@@ -1,6 +1,8 @@
+using KanbanCore.Infrastructure.Options;
 using FluentAssertions;
 using KanbanCore.Api.Controllers;
 using KanbanCore.Application.Common.Abstractions;
+using Microsoft.Extensions.Options;
 using KanbanCore.Application.Features.Me.ChangePassword;
 using KanbanCore.Application.Features.Me.GetMyProfile;
 using KanbanCore.Application.Features.Me.Update;
@@ -51,7 +53,6 @@ namespace KanbanCore.Tests.Api
             var userId = "user-1";
             var ct = new CancellationTokenSource().Token;
             var request = new UpdateMyProfileRequest(
-                "test@example.com",
                 "testuser",
                 "Test User",
                 "09123456789",
@@ -75,7 +76,6 @@ namespace KanbanCore.Tests.Api
             userProfileService.Verify(
                 x => x.UpdateProfileByIdAsync(
                     It.Is<UpdateMyProfileRequest>(r =>
-                        r.Email == request.Email &&
                         r.UserName == request.UserName &&
                         r.DisplayName == request.DisplayName &&
                         r.PhoneNumber == request.PhoneNumber &&
@@ -98,10 +98,11 @@ namespace KanbanCore.Tests.Api
             userProfileService.Setup(x => x.ChangeMyPasswordAsync(request, userId, ct))
                 .Returns(Task.CompletedTask);
 
-            var handler = new ChangeMyPasswordHandler(currentUser.Object, userProfileService.Object);
+            var handler = new ChangeMyPasswordHandler(currentUser.Object, userProfileService.Object, Mock.Of<ISecurityEventWriter>());
             var httpContext = new DefaultHttpContext();
             var refreshTokenCookie = new KanbanCore.Api.Auth.RefreshTokenCookie(
-                new HttpContextAccessor { HttpContext = httpContext });
+                new HttpContextAccessor { HttpContext = httpContext },
+                Options.Create(new RefreshTokenOptions()));
             var controller = new MeController();
 
             var result = await controller.ChangePassword(handler, refreshTokenCookie, request, ct);
@@ -110,6 +111,7 @@ namespace KanbanCore.Tests.Api
             httpContext.Response.Headers.SetCookie.ToString()
                 .Should().Contain("kanban_core_refresh_token=");
             userProfileService.Verify(x => x.ChangeMyPasswordAsync(request, userId, ct), Times.Once);
+            RefreshCookieAssertions.AssertOptions(httpContext, string.Empty);
         }
 
         [Fact]

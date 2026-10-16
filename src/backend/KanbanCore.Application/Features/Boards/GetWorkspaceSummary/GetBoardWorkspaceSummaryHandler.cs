@@ -1,6 +1,7 @@
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Persistence;
+using KanbanCore.Domain.Enums;
 using KanbanCore.Domain.Services;
 
 namespace KanbanCore.Application.Features.Boards.GetWorkspaceSummary
@@ -43,11 +44,8 @@ namespace KanbanCore.Application.Features.Boards.GetWorkspaceSummary
 
             var isOwner = await _projectRepository.IsProjectOwnerAsync(projectId, userId, ct);
 
-            if (!projectStatus.IsActive)
-            {
-                if (!isOwner)
-                    throw new ConflictException("Project is inactive.");
-            }
+            if (!projectStatus.IsActive && !isOwner)
+                throw new ConflictException("Project is inactive.");
 
             var board = await _boardRepository.GetBoardWorkspaceSummaryForUserAsync(projectId, boardId, userId, ct);
             if (board is null)
@@ -61,7 +59,8 @@ namespace KanbanCore.Application.Features.Boards.GetWorkspaceSummary
                 isOwner,
                 board.IsActiveMember,
                 projectStatus.IsActive,
-                BoardStatusCalculator.Calculate(board.StartDate, board.EndDate));
+                board.IsFinished ? BoardStatus.Finished : BoardStatusCalculator.Calculate(board.StartDate, board.EndDate),
+                board.FinishedAt);
         }
     }
 }
