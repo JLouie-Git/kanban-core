@@ -1,6 +1,5 @@
 using KanbanCore.Domain.Common;
 using KanbanCore.Domain.Constants;
-using KanbanCore.Domain.Enums;
 using KanbanCore.Domain.Services;
 
 namespace KanbanCore.Domain.Entities
@@ -19,7 +18,6 @@ namespace KanbanCore.Domain.Entities
         public DateTime DueDate { get; private set; }
         public DateTime CreatedAt { get; private set; }
         public DateTime UpdatedAt { get; private set; }
-        public DateTime? FinishedAt { get; private set; }
         public bool IsActive { get; private set; }
 
         public uint Version { get; private set; }
@@ -63,12 +61,7 @@ namespace KanbanCore.Domain.Entities
             IsActive = true;
         }
 
-        public void UpdateDetails(
-            string title,
-            string? description,
-            string? assigneeUserId,
-            Guid statusId,
-            DateTime dueDate)
+        public void UpdateDetails(string title, string? description, string? assigneeUserId, Guid statusId, DateTime dueDate)
         {
             DomainGuard.AgainstEmptyGuid(statusId, nameof(statusId), "Status ID is required.");
             ValidateTitle(title);
@@ -110,31 +103,6 @@ namespace KanbanCore.Domain.Entities
         public void SetActiveState(bool isActive)
         {
             IsActive = isActive;
-            Touch();
-        }
-
-        public void ApplyStatusOutcome(Status status, StatusOutcome previousOutcome)
-        {
-            if (status.Id != StatusId || status.BoardId != BoardId)
-                throw new ArgumentException("Status must be the task's assigned board status.", nameof(status));
-
-            DateTime? finishedAt;
-            StatusOutcomeRules.Validate(previousOutcome);
-            if (!status.Outcome.IsTerminal()) {
-                finishedAt = null;
-            } else if (previousOutcome == status.Outcome) {
-                finishedAt = FinishedAt;
-                // Reconcile a missing terminal timestamp when the task is active.
-                if (IsActive && finishedAt is null)
-                    finishedAt = DateTime.UtcNow;
-            } else {
-                finishedAt = DateTime.UtcNow;
-            }
-
-            if (FinishedAt == finishedAt)
-                return;
-
-            FinishedAt = finishedAt;
             Touch();
         }
 

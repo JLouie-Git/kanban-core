@@ -1,6 +1,5 @@
 ﻿using KanbanCore.Application.Features.Projects.Create;
 using KanbanCore.Application.Common.Pagination;
-using KanbanCore.Application.Features.ProjectMembers.GetAvailableUsers;
 using KanbanCore.Application.Features.Projects.GetDetails;
 using KanbanCore.Application.Features.Projects.GetMine;
 using KanbanCore.Application.Features.Projects.Update;
@@ -98,7 +97,7 @@ namespace KanbanCore.Api.Controllers
         }
 
         [HttpGet("{projectId:guid}/transfer-owner/candidates")]
-        public async Task<ActionResult<PagedResponse<AvailableUserDto>>> GetTransferOwnerCandidates(
+        public async Task<ActionResult<PagedResponse<KanbanCore.Application.Features.ProjectMembers.GetAvailableUsers.AvailableUserDto>>> GetTransferOwnerCandidates(
             [FromRoute] Guid projectId,
             [FromServices] GetProjectOwnerTransferCandidatesHandler handler,
             [FromQuery] GetProjectOwnerTransferCandidatesRequest request,

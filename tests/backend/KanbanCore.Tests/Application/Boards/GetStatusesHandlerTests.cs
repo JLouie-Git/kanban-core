@@ -3,7 +3,6 @@ using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.Statuses.GetList;
 using KanbanCore.Application.Persistence;
-using KanbanCore.Domain.Enums;
 using Moq;
 
 namespace KanbanCore.Tests.Application.Boards
@@ -46,15 +45,15 @@ namespace KanbanCore.Tests.Application.Boards
             _statusRepository.Setup(x => x.GetStatusesForBoardForUserAsync(boardId, UserId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new List<StatusListItemReadModel>
                 {
-                    new(firstStatusId, boardId, "Blocked", 11, true, StatusOutcome.None, 2),
-                    new(secondStatusId, boardId, "Open", 12, true, StatusOutcome.Completed, 5)
+                    new(firstStatusId, boardId, "Blocked", 11),
+                    new(secondStatusId, boardId, "Open", 12)
                 });
 
             var result = await _handler.HandleAsync(boardId, CancellationToken.None);
 
             result.Should().Equal(
-                new GetStatusListItemResponse(firstStatusId, boardId, "Blocked", 11, true, StatusOutcome.None, 2),
-                new GetStatusListItemResponse(secondStatusId, boardId, "Open", 12, true, StatusOutcome.Completed, 5));
+                new GetStatusListItemResponse(firstStatusId, boardId, "Blocked", 11),
+                new GetStatusListItemResponse(secondStatusId, boardId, "Open", 12));
         }
 
         [Fact]

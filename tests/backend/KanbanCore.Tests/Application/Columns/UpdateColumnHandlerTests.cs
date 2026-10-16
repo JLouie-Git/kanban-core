@@ -23,7 +23,7 @@ namespace KanbanCore.Tests.Application.Columns
 
             _currentUser.Setup(x => x.UserId).Returns(OwnerId);
 
-            _handler = new UpdateColumnHandler(_columnRepository.Object, _currentUser.Object, Mock.Of<IBoardChangeNotifier>());
+            _handler = new UpdateColumnHandler(_columnRepository.Object, _currentUser.Object);
         }
 
         [Fact]

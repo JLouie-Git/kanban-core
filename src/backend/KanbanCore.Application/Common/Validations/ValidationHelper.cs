@@ -5,11 +5,6 @@ namespace KanbanCore.Application.Common.Validations
 {
     public static class ValidationHelper
     {
-        private const int MinimumPhoneNumberDigits = 7;
-        private const int MaximumPhoneNumberDigits = 15;
-        private const int MinimumUsernameLength = 3;
-        private const int MaximumUsernameLength = 32;
-
         public static bool IsValidPhoneNumber(string phone)
         {
             if (string.IsNullOrWhiteSpace(phone))
@@ -25,7 +20,7 @@ namespace KanbanCore.Application.Common.Validations
                 return false;
 
             var digitCount = phone.Count(char.IsDigit);
-            return digitCount >= MinimumPhoneNumberDigits && digitCount <= MaximumPhoneNumberDigits;
+            return digitCount >= 7 && digitCount <= 15;
         }
 
         public static bool IsValidEmail(string email)
@@ -35,8 +30,8 @@ namespace KanbanCore.Application.Common.Validations
 
             try
             {
-                var mailAddress = new MailAddress(email);
-                return mailAddress.Address == email;
+                var addr = new MailAddress(email);
+                return addr.Address == email;
             }
             catch
             {
@@ -49,7 +44,7 @@ namespace KanbanCore.Application.Common.Validations
             if (string.IsNullOrWhiteSpace(userName))
                 return false;
 
-            if (userName.Length < MinimumUsernameLength || userName.Length > MaximumUsernameLength)
+            if (userName.Length < 3 || userName.Length > 32)
                 return false;
 
             if (!Regex.IsMatch(userName, @"^[a-zA-Z0-9\-._]+$"))

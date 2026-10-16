@@ -29,10 +29,9 @@ namespace KanbanCore.Tests.Api
         public async Task ValidateAsync_ShouldPass_WhenUserIsActive()
         {
             var userManager = CreateUserManagerMock();
-            var user = new ApplicationUser { Id = "active-user", UserName = "active", Email = "active@test.com", SecurityStamp = "current-stamp" };
+            var user = new ApplicationUser { Id = "active-user", UserName = "active", Email = "active@test.com" };
             var principal = new ClaimsPrincipal(new ClaimsIdentity(
-                [new Claim(ClaimTypes.NameIdentifier, "active-user"),
-                 new Claim(AccessTokenCredentialVersion.ClaimType, AccessTokenCredentialVersion.Create(user.Id, user.SecurityStamp))],
+                [new Claim(ClaimTypes.NameIdentifier, "active-user")],
                 "Bearer"));
 
             userManager.Setup(x => x.FindByIdAsync("active-user"))
@@ -43,22 +42,6 @@ namespace KanbanCore.Tests.Api
             var act = () => validator.ValidateAsync(principal);
 
             await act.Should().NotThrowAsync();
-        }
-
-        [Theory]
-        [InlineData(null)]
-        [InlineData("old-stamp")]
-        public async Task ValidateAsync_ShouldRejectMissingOrOldCredentialVersion(string? tokenStamp)
-        {
-            var userManager = CreateUserManagerMock();
-            var user = new ApplicationUser { Id = "user-id", SecurityStamp = "current-stamp" };
-            var claims = new List<Claim> { new(ClaimTypes.NameIdentifier, user.Id) };
-            if (tokenStamp is not null)
-                claims.Add(new(AccessTokenCredentialVersion.ClaimType, AccessTokenCredentialVersion.Create(user.Id, tokenStamp)));
-            userManager.Setup(x => x.FindByIdAsync(user.Id)).ReturnsAsync(user);
-            var validator = new ActiveUserTokenValidator(userManager.Object);
-            await FluentActions.Awaiting(() => validator.ValidateAsync(new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer"))))
-                .Should().ThrowAsync<UnauthorizedAccessException>().WithMessage("Invalid token.");
         }
 
         [Fact]

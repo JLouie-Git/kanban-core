@@ -5,12 +5,12 @@ namespace KanbanCore.Api.Auth
     public sealed class CookieAuthOriginValidator
     {
         private readonly IConfiguration _configuration;
-        private readonly IHttpContextAccessor _httpContextAccessor;
+        private readonly IHttpContextAccessor _http;
 
         public CookieAuthOriginValidator(IConfiguration configuration, IHttpContextAccessor http)
         {
             _configuration = configuration;
-            _httpContextAccessor = http;
+            _http = http;
         }
 
         public bool IsAllowed()
@@ -64,6 +64,6 @@ namespace KanbanCore.Api.Auth
         }
 
         private HttpContext HttpContext =>
-            _httpContextAccessor.HttpContext ?? throw new InvalidOperationException("No HttpContext");
+            _http.HttpContext ?? throw new InvalidOperationException("No HttpContext");
     }
 }

@@ -10,6 +10,16 @@ namespace KanbanCore.Tests.Domain
         private readonly string _projectDescription = "Test Description";
         private readonly string _ownerId = "User-123";
 
+        private static Project CreateValidProject(
+            string name = "Test Project",
+            string description = "Test Description",
+            string ownerUserId = "User-123",
+            DateTime? startDate = null,
+            DateTime? endDate = null)
+        {
+            return new Project(name, description, ownerUserId, startDate, endDate);
+        }
+
         [Fact]
         public void Ctor_ShouldCreateActiveProject_WithTimestamps_AndAtLeastOneMember()
         {
@@ -644,72 +654,6 @@ namespace KanbanCore.Tests.Domain
             newOwner.ProjectRole.Should().Be(ProjectRoles.Owner);
         }
 
-        [Theory]
-        [InlineData(false)]
-        [InlineData(true)]
-        public void TransferOwnership_ShouldDemoteAllOtherOwners_AndPreserveUnrelatedMembers(bool asAdmin)
-        {
-            var project = CreateValidProject();
-            const string newOwnerId = "NewOwner";
-            const string additionalOwnerId = "AdditionalOwner";
-            const string unrelatedMemberId = "UnrelatedMember";
-            project.AddMember(newOwnerId);
-            project.AddMember(additionalOwnerId);
-            project.AddMember(unrelatedMemberId);
-
-            var additionalOwner = project.Members.Single(m => m.UserId == additionalOwnerId);
-            additionalOwner.ChangeRole("oWnEr");
-            var unrelatedMember = project.Members.Single(m => m.UserId == unrelatedMemberId);
-            var unrelatedJoinedAt = unrelatedMember.JoinedAt;
-
-            if (asAdmin)
-            {
-                project.TransferOwnershipAsAdmin(newOwnerId);
-            }
-            else
-            {
-                project.TransferOwnership(newOwnerId);
-            }
-
-            project.OwnerUserId.Should().Be(newOwnerId);
-            project.Members.Should().ContainSingle(m => m.ProjectRole == ProjectRoles.Owner)
-                .Which.UserId.Should().Be(newOwnerId);
-            project.Members.Single(m => m.UserId == _ownerId).ProjectRole.Should().Be(ProjectRoles.Member);
-            additionalOwner.ProjectRole.Should().Be(ProjectRoles.Member);
-            project.Members.Should().OnlyContain(m => m.IsActive && m.LeftAt == null);
-            unrelatedMember.ProjectRole.Should().Be(ProjectRoles.Member);
-            unrelatedMember.JoinedAt.Should().Be(unrelatedJoinedAt);
-        }
-
-        [Fact]
-        public void TransferOwnership_ShouldPreserveState_WhenAnotherOwnerMembershipIsInactive()
-        {
-            var project = CreateValidProject();
-            const string newOwnerId = "NewOwner";
-            const string additionalOwnerId = "AdditionalOwner";
-            project.AddMember(newOwnerId);
-            project.AddMember(additionalOwnerId);
-
-            var additionalOwner = project.Members.Single(m => m.UserId == additionalOwnerId);
-            additionalOwner.ChangeRole(ProjectRoles.Owner);
-            additionalOwner.Leave();
-            var leftAt = additionalOwner.LeftAt;
-            var updatedAt = project.UpdatedAt;
-
-            var act = () => project.TransferOwnership(newOwnerId);
-
-            act.Should().Throw<InvalidOperationException>()
-                .WithMessage("Cannot transfer ownership while an inactive member has the owner role.");
-            project.OwnerUserId.Should().Be(_ownerId);
-            project.UpdatedAt.Should().Be(updatedAt);
-            project.Members.Should().HaveCount(3);
-            project.Members.Single(m => m.UserId == _ownerId).ProjectRole.Should().Be(ProjectRoles.Owner);
-            project.Members.Single(m => m.UserId == newOwnerId).ProjectRole.Should().Be(ProjectRoles.Member);
-            additionalOwner.ProjectRole.Should().Be(ProjectRoles.Owner);
-            additionalOwner.IsActive.Should().BeFalse();
-            additionalOwner.LeftAt.Should().Be(leftAt);
-        }
-
         [Fact]
         public void RemoveMember_ShouldRemoveMember_WithoutTouchingUpdatedAt()
         {
@@ -820,16 +764,6 @@ namespace KanbanCore.Tests.Domain
             act.Should()
                 .Throw<InvalidOperationException>()
                 .WithMessage("*Owner cannot be rejoined*");
-        }
-
-        private static Project CreateValidProject(
-            string name = "Test Project",
-            string description = "Test Description",
-            string ownerUserId = "User-123",
-            DateTime? startDate = null,
-            DateTime? endDate = null)
-        {
-            return new Project(name, description, ownerUserId, startDate, endDate);
         }
     }
 }

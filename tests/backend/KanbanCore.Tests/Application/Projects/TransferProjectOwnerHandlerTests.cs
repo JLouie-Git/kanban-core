@@ -49,7 +49,7 @@ namespace KanbanCore.Tests.Application.Projects
                 _repository.Object,
                 _projectMemberRepository.Object,
                 _userService.Object,
-                _currentUser.Object, Mock.Of<ISecurityEventWriter>());
+                _currentUser.Object);
         }
 
         [Fact]
@@ -276,39 +276,6 @@ namespace KanbanCore.Tests.Application.Projects
                 .WithMessage("User not found.");
             project.OwnerUserId.Should().Be(OwnerId);
             _repository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
-        }
-
-        [Fact]
-        public async Task HandleAsync_ShouldRejectActiveUserWhoIsNotAProjectMember()
-        {
-            var project = new Project("Project", "Description", OwnerId);
-            _repository.Setup(x => x.GetByIdForOwnedProjectWithMembersAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(project);
-            _userService.Setup(x => x.GetUserStatusAsync(TargetUserId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new ExistingUserStatusDto(TargetUserId, true, false));
-            var securityEvents = new Mock<ISecurityEventWriter>();
-            var handler = new TransferProjectOwnerHandler(
-                _repository.Object,
-                _projectMemberRepository.Object,
-                _userService.Object,
-                _currentUser.Object,
-                securityEvents.Object);
-
-            var act = () => handler.HandleAsync(
-                project.Id,
-                new TransferProjectOwnerRequest(TargetUserId),
-                CancellationToken.None);
-
-            await act.Should().ThrowAsync<InvalidOperationException>()
-                .WithMessage("Member not found in this project.");
-            project.OwnerUserId.Should().Be(OwnerId);
-            _projectMemberRepository.Verify(x => x.TransferOwnershipWithDemotedOwnerLimitAsync(
-                It.IsAny<Project>(),
-                It.IsAny<string>(),
-                It.IsAny<bool>(),
-                It.IsAny<int>(),
-                It.IsAny<CancellationToken>()), Times.Never);
-            securityEvents.VerifyNoOtherCalls();
         }
 
         [Fact]

@@ -39,13 +39,13 @@ namespace KanbanCore.Tests.Api
             projectMemberRepository
                 .Setup(x => x.ReactivateProjectWithMemberLimitAsync(project, It.IsAny<int>(), It.IsAny<CancellationToken>()))
                 .Callback<Project, int, CancellationToken>((reactivatedProject, _, _) => reactivatedProject.Activate())
-                .ReturnsAsync(true);
+                .Returns(Task.CompletedTask);
 
             var handler = new ReactivateProjectAsAdminHandler(
                 currentUser.Object,
                 userService.Object,
                 projectRepository.Object,
-                projectMemberRepository.Object, Mock.Of<ISecurityEventWriter>());
+                projectMemberRepository.Object);
             var controller = new AdminProjectsController();
 
             var result = await controller.ReactivateProject(project.Id, handler, CancellationToken.None);

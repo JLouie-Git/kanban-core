@@ -9,16 +9,13 @@ namespace KanbanCore.Application.Features.Tasks.Position
         private readonly ICurrentUser _currentUser;
         private readonly IColumnRepository _columnRepository;
         private readonly ITaskRepository _taskRepository;
-        private readonly IBoardChangeNotifier _notifier;
 
         public UpdateTaskPositionHandler(
             ICurrentUser currentUser,
             IColumnRepository columnRepository,
-            ITaskRepository taskRepository,
-            IBoardChangeNotifier notifier)
+            ITaskRepository taskRepository)
         {
             _currentUser = currentUser;
-            _notifier = notifier;
             _columnRepository = columnRepository;
             _taskRepository = taskRepository;
         }
@@ -64,15 +61,6 @@ namespace KanbanCore.Application.Features.Tasks.Position
                 request.Order,
                 request.Version,
                 ct);
-
-            var changeReason = BoardTaskChangeReasons.Moved;
-            var notification = new BoardTasksChanged(
-                ProjectId: task.Board.ProjectId,
-                BoardId: boardId,
-                TaskId: task.Id,
-                Reason: changeReason);
-
-            await _notifier.NotifyAsync(notification, CancellationToken.None);
         }
 
         private static void ValidateRoute(Guid boardId, Guid taskId)

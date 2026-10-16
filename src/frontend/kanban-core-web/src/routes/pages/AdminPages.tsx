@@ -859,7 +859,7 @@ export function AdminUsersPage() {
           }}
         >
           <aside
-            className="project-details-drawer admin-user-drawer"
+            className="project-details-drawer"
             aria-labelledby="admin-user-drawer-title"
             aria-modal="true"
             role="dialog"
@@ -988,7 +988,7 @@ export function AdminUsersPage() {
                   {canReactivateSelectedUser ? (
                     <button
                       type="button"
-                      className="primary-action-button"
+                      className="success-button"
                       aria-label="Reactivate user"
                       disabled={isUpdatingUser}
                       onClick={() => {
@@ -1385,7 +1385,7 @@ export function AdminProjectsPage() {
           }}
         >
           <aside
-            className="project-details-drawer admin-project-drawer"
+            className="project-details-drawer"
             aria-labelledby="admin-project-drawer-title"
             aria-modal="true"
             role="dialog"

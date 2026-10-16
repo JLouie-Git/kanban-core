@@ -25,26 +25,36 @@ namespace KanbanCore.Api.Auth
             await RunCleanupAsync(stoppingToken);
 
             using var timer = new PeriodicTimer(CleanupInterval, _timeProvider);
-            try {
-                while (await timer.WaitForNextTickAsync(stoppingToken)) {
+            try
+            {
+                while (await timer.WaitForNextTickAsync(stoppingToken))
+                {
                     await RunCleanupAsync(stoppingToken);
                 }
-            } catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) {
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
             }
         }
 
         private async Task RunCleanupAsync(CancellationToken stoppingToken)
         {
-            try {
+            try
+            {
                 using var scope = _scopeFactory.CreateScope();
                 var cleanupService = scope.ServiceProvider.GetRequiredService<RefreshTokenCleanupService>();
                 var deletedCount = await cleanupService.CleanupAsync(stoppingToken);
 
-                if (deletedCount > 0) {
+                if (deletedCount > 0)
+                {
                     _logger.LogInformation("Deleted {DeletedCount} stale refresh tokens.", deletedCount);
                 }
-            } catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) {
-            } catch (Exception ex) {
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+            }
+            catch (Exception ex)
+            {
                 _logger.LogError(ex, "Refresh token cleanup failed.");
             }
         }

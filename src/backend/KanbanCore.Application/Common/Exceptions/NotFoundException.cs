@@ -1,6 +1,6 @@
-namespace KanbanCore.Application.Common.Exceptions
+﻿namespace KanbanCore.Application.Common.Exceptions
 {
-    public sealed class NotFoundException : ExpectedApplicationException
+    public sealed class NotFoundException : Exception
     {
         public NotFoundException(string message) : base(message) { }
     }

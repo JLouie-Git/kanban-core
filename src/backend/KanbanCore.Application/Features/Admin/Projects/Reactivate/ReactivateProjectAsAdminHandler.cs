@@ -7,7 +7,6 @@ namespace KanbanCore.Application.Features.Admin.Projects.Reactivate
 {
     public sealed class ReactivateProjectAsAdminHandler
     {
-        private readonly ISecurityEventWriter _securityEvents;
         private readonly ICurrentUser _currentUser;
         private readonly IUserService _userService;
         private readonly IProjectRepository _projectRepository;
@@ -17,10 +16,8 @@ namespace KanbanCore.Application.Features.Admin.Projects.Reactivate
             ICurrentUser currentUser,
             IUserService userService,
             IProjectRepository projectRepository,
-            IProjectMemberRepository projectMemberRepository,
-            ISecurityEventWriter securityEvents)
+            IProjectMemberRepository projectMemberRepository)
         {
-            _securityEvents = securityEvents;
             _currentUser = currentUser;
             _userService = userService;
             _projectRepository = projectRepository;
@@ -43,27 +40,12 @@ namespace KanbanCore.Application.Features.Admin.Projects.Reactivate
                 throw new NotFoundException("Project not found.");
 
             if (project.IsActive)
-            {
-                _securityEvents.Write(new SecurityEvent(
-                    Action: SecurityAction.AdminProjectReactivated,
-                    Outcome: SecurityOutcome.NoChange,
-                    ActorUserId: requestor,
-                    ResourceId: projectId));
                 return;
-            }
 
-            var projectReactivated = await _projectMemberRepository.ReactivateProjectWithMemberLimitAsync(
+            await _projectMemberRepository.ReactivateProjectWithMemberLimitAsync(
                 project,
                 Constants.MaxProjects,
                 ct);
-            var outcome = projectReactivated
-                ? SecurityOutcome.Succeeded
-                : SecurityOutcome.NoChange;
-            _securityEvents.Write(new SecurityEvent(
-                Action: SecurityAction.AdminProjectReactivated,
-                Outcome: outcome,
-                ActorUserId: requestor,
-                ResourceId: projectId));
         }
     }
 }

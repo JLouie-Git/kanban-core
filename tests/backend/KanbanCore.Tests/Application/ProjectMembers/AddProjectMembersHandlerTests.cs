@@ -171,33 +171,6 @@ namespace KanbanCore.Tests.Application.ProjectMembers
             _projectRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
         }
 
-        [Fact]
-        public async Task HandleAsync_ShouldReportProjectLimit_WhenAtomicAddRejectsEligibleUser()
-        {
-            var project = CreateOwnedProject();
-            const string memberId = "eligible-user";
-            _projectAccessService.Setup(x => x.GetActiveOwnedProjectWithMembersAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(project);
-            _userService.Setup(x => x.GetExistingUsersStatusAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new List<ExistingUserStatusDto> { new(memberId, true, false) });
-            _projectMemberRepository.Setup(x => x.GetJoinedProjectCountsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new Dictionary<string, int>());
-            _projectMemberRepository.Setup(x => x.AddMemberIfWithinProjectLimitAsync(project, memberId, Constants.MaxProjects, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(false);
-
-            var result = await _handler.HandleAsync(
-                project.Id,
-                new AddProjectMembersRequest(new[] { memberId }),
-                CancellationToken.None);
-
-            result.Results.Should().ContainSingle()
-                .Which.Should().Be(new AddProjectMemberResult(memberId, AddProjectMemberStatus.ProjectLimitReached));
-            project.Members.Should().NotContain(member => member.UserId == memberId);
-            _projectRepository.Verify(
-                x => x.GetByIdForOwnedProjectWithMembersNoTrackingAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
-                Times.Never);
-        }
-
         private static Project CreateOwnedProject(Guid? projectId = null)
         {
             var project = new Project("Project", "Description", OwnerId);

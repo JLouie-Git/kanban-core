@@ -59,38 +59,6 @@ describe('request state utilities', () => {
 })
 
 describe('useRequestQuery', () => {
-  it.each(['success', 'failure'])('invalidates a pending %s without clearing displayed data or firing callbacks', async outcome => {
-    let finishPending: (value: string) => void = () => {}
-    let failPending: (error: Error) => void = () => {}
-    const pending = new Promise<string>((resolve, reject) => { finishPending = resolve; failPending = reject })
-    const load = vi.fn().mockResolvedValueOnce('displayed').mockReturnValueOnce(pending).mockResolvedValueOnce('latest')
-    const onSuccess = vi.fn()
-    const onError = vi.fn()
-    const { result } = renderHook(() => useRequestQuery({ load, clearDataOnLoad: true, onSuccess, onError }))
-    await waitFor(() => expect(result.current.data).toBe('displayed'))
-    onSuccess.mockClear()
-    let reload: Promise<boolean>
-    act(() => { reload = result.current.reload({ preserveData: true }) })
-    expect(result.current.isLoading).toBe(true)
-
-    act(() => result.current.invalidatePendingRequest())
-    expect(result.current.isLoading).toBe(false)
-    expect(result.current.data).toBe('displayed')
-    await act(async () => {
-      if (outcome === 'failure') failPending(new Error('Delayed failure.'))
-      else finishPending('stale')
-      expect(await reload).toBe(false)
-    })
-    expect(result.current.data).toBe('displayed')
-    expect(result.current.error).toBe('')
-    expect(onSuccess).not.toHaveBeenCalled()
-    expect(onError).not.toHaveBeenCalled()
-
-    await act(async () => { await result.current.reload({ preserveData: true }) })
-    expect(result.current.data).toBe('latest')
-    expect(onSuccess).toHaveBeenCalledWith('latest')
-  })
-
   it('loads data, exposes standardized loading state, and retries failures', async () => {
     const getErrorMessage = () => 'Readable failure.'
     const load = vi.fn()

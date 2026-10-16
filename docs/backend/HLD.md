@@ -186,7 +186,7 @@ sequenceDiagram
     API-->>Browser: Authorized response
 ```
 
-Password changes update the Identity security stamp and revoke refresh tokens transactionally. Password changes and resets also invalidate earlier access tokens: bearer validation compares the token's derived credential version with the account's current stamp. Refresh-token replay follows replacement hashes to revoke reachable successors. A hosted cleanup service retains replay evidence for the required validity window while applying an absolute ancestor cutoff.
+Password changes update the Identity security stamp and revoke refresh tokens transactionally. Refresh-token replay follows replacement hashes to revoke reachable successors. A hosted cleanup service retains replay evidence for the required validity window while applying an absolute ancestor cutoff.
 
 ## Consistency And Concurrency
 

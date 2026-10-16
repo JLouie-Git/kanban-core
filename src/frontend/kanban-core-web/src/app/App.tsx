@@ -1,20 +1,13 @@
 import { useEffect, useState } from 'react'
-import { createBrowserRouter, Link, NavLink, RouterProvider, useNavigate } from 'react-router-dom'
+import { BrowserRouter, Link, NavLink, useNavigate } from 'react-router-dom'
 import { AuthProvider } from '../auth/AuthContext'
 import { useAuth } from '../auth/useAuth'
-import { requestSignOut } from '../auth/authSessionEvents'
 import { AppRoutes } from '../routes/AppRoutes'
 import './App.css'
 
 type Theme = 'dark' | 'light'
 
-const router = createBrowserRouter([{ path: '*', element: <AppContent /> }])
-
 function App() {
-  return <RouterProvider router={router} />
-}
-
-function AppContent() {
   const [theme, setTheme] = useState<Theme>(() => {
     const storedTheme = localStorage.getItem('kanban-core-theme')
 
@@ -31,15 +24,17 @@ function AppContent() {
   const nextTheme = theme === 'dark' ? 'light' : 'dark'
 
   return (
-    <AuthProvider>
-      <div className="app-shell">
-        <AppActions
-          nextTheme={nextTheme}
-          onToggleTheme={() => setTheme(nextTheme)}
-        />
-        <AppRoutes />
-      </div>
-    </AuthProvider>
+    <BrowserRouter>
+      <AuthProvider>
+        <div className="app-shell">
+          <AppActions
+            nextTheme={nextTheme}
+            onToggleTheme={() => setTheme(nextTheme)}
+          />
+          <AppRoutes />
+        </div>
+      </AuthProvider>
+    </BrowserRouter>
   )
 }
 
@@ -56,7 +51,6 @@ export function AppActions({ nextTheme, onToggleTheme }: AppActionsProps) {
   const displayName = user?.displayName || user?.userName || user?.email || 'Workspace'
 
   async function handleLogout() {
-    if (!requestSignOut()) return
     await logout()
     navigate('/login', { replace: true })
   }

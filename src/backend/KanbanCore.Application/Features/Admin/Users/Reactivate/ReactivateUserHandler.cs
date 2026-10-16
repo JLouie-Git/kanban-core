@@ -1,20 +1,15 @@
-using KanbanCore.Application.Common.Abstractions;
+﻿using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 
 namespace KanbanCore.Application.Features.Admin.Users.Reactivate
 {
     public sealed class ReactivateUserHandler
     {
-        private readonly ISecurityEventWriter _securityEvents;
         private readonly ICurrentUser _currentUser;
         private readonly IUserService _userService;
 
-        public ReactivateUserHandler(
-            ICurrentUser currentUser,
-            IUserService userService,
-            ISecurityEventWriter securityEvents)
+        public ReactivateUserHandler(ICurrentUser currentUser, IUserService userService)
         {
-            _securityEvents = securityEvents;
             _currentUser = currentUser;
             _userService = userService;
         }
@@ -38,15 +33,7 @@ namespace KanbanCore.Application.Features.Admin.Users.Reactivate
             if (userStatus.IsActive)
                 throw new InvalidOperationException("User is already active.");
 
-            var accountReactivated = await _userService.ReactivateUserAsync(trimmedUserId, ct);
-            var outcome = accountReactivated
-                ? SecurityOutcome.Succeeded
-                : SecurityOutcome.NoChange;
-            _securityEvents.Write(new SecurityEvent(
-                Action: SecurityAction.AccountReactivated,
-                Outcome: outcome,
-                UserId: trimmedUserId,
-                ActorUserId: requestor));
+            await _userService.ReactivateUserAsync(trimmedUserId, ct);
         }
     }
 }

@@ -27,7 +27,7 @@ namespace KanbanCore.Tests.Application.Boards
             _handler = new CreateStatusHandler(
                 _boardRepository.Object,
                 _statusRepository.Object,
-                _currentUser.Object, Mock.Of<IBoardChangeNotifier>());
+                _currentUser.Object);
         }
 
         [Fact]

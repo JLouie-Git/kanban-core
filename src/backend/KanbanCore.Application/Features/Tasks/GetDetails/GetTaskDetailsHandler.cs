@@ -61,9 +61,7 @@ namespace KanbanCore.Application.Features.Tasks.GetDetails
                 task.CreatedAt,
                 task.UpdatedAt,
                 task.Version,
-                task.IsActive,
-                task.Outcome,
-                task.FinishedAt);
+                task.IsActive);
         }
     }
 }

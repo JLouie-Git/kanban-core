@@ -1,5 +1,3 @@
-using KanbanCore.Domain.Enums;
-
 namespace KanbanCore.Application.Features.Tasks.Create
 {
     public sealed record CreateTaskResponse(
@@ -17,7 +15,5 @@ namespace KanbanCore.Application.Features.Tasks.Create
         DateTime CreatedAt,
         DateTime UpdatedAt,
         uint Version,
-        bool IsActive = true,
-        StatusOutcome Outcome = StatusOutcome.None,
-        DateTime? FinishedAt = null);
+        bool IsActive = true);
 }

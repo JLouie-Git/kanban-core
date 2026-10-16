@@ -28,12 +28,7 @@ namespace KanbanCore.Application.Features.Auth.Login
             var userInfo = await _authService.VerifyLoginCredentialsAsync(cleanedRequest);
             var roles = await _userProfileService.GetUserRolesAsync(userInfo.Id);
 
-            var auth = await _jwt.CreateTokenAsync(
-                userInfo.Id,
-                userInfo.Email,
-                userInfo.UserName,
-                roles,
-                userInfo.SecurityStamp);
+            var auth = await _jwt.CreateTokenAsync(userInfo.Id, userInfo.Email, userInfo.UserName, roles);
             return auth with { SecurityStamp = userInfo.SecurityStamp };
         }
     }

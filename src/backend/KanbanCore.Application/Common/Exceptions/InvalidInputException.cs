@@ -1,6 +1,6 @@
-namespace KanbanCore.Application.Common.Exceptions
+﻿namespace KanbanCore.Application.Common.Exceptions
 {
-    public sealed class InvalidInputException : ExpectedApplicationException
+    public sealed class InvalidInputException : Exception
     {
         public InvalidInputException(string message) : base(message) { }
     }

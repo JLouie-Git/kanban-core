@@ -8,7 +8,6 @@ export type AuthContextValue = {
   status: AuthStatus
   session: AuthSession | null
   sessionGeneration: number
-  getSessionGeneration: () => number
   user: AuthUser | null
   isAdmin: boolean
   profile: ProfileResponse | null

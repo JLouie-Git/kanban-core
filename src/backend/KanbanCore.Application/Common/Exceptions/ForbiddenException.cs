@@ -1,6 +1,6 @@
-namespace KanbanCore.Application.Common.Exceptions
+﻿namespace KanbanCore.Application.Common.Exceptions
 {
-    public sealed class ForbiddenException : ExpectedApplicationException
+    public sealed class ForbiddenException : Exception
     {
         public ForbiddenException(string message) : base(message) { }
     }

@@ -59,9 +59,7 @@ namespace KanbanCore.Application.Features.Tasks.GetList
                     task.Order,
                     task.DueDate,
                     task.Version,
-                    task.IsActive,
-                    task.Outcome,
-                    task.FinishedAt))
+                    task.IsActive))
                 .ToList();
         }
     }

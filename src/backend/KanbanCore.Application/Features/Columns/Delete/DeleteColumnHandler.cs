@@ -8,14 +8,11 @@ namespace KanbanCore.Application.Features.Columns.Delete
     {
         private readonly IColumnRepository _columnRepository;
         private readonly ICurrentUser _currentUser;
-        private readonly IBoardChangeNotifier _notifier;
 
-        public DeleteColumnHandler(IColumnRepository columnRepository, ICurrentUser currentUser,
-            IBoardChangeNotifier notifier)
+        public DeleteColumnHandler(IColumnRepository columnRepository, ICurrentUser currentUser)
         {
             _columnRepository = columnRepository;
             _currentUser = currentUser;
-            _notifier = notifier;
         }
 
         public async Task HandleAsync(Guid boardId, Guid columnId, uint version, CancellationToken ct)
@@ -44,13 +41,6 @@ namespace KanbanCore.Application.Features.Columns.Delete
                 throw new ConflictException("Column contains tasks.");
 
             await _columnRepository.DeleteAndCompactAsync(column, version, ct);
-
-            var notification = new BoardColumnsChanged(
-                ProjectId: column.Board.ProjectId,
-                BoardId: boardId,
-                Reason: BoardColumnChangeReasons.Deleted);
-
-            await _notifier.NotifyAsync(notification, CancellationToken.None);
         }
     }
 }

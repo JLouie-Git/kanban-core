@@ -1,4 +1,4 @@
-using KanbanCore.Domain.Constants;
+﻿using KanbanCore.Domain.Constants;
 using KanbanCore.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -37,7 +37,6 @@ namespace KanbanCore.Infrastructure.Persistence.Configurations
                 .IsRequired();
 
             b.Property(b => b.DeactivatedAt);
-            b.Property(b => b.FinishedAt).HasColumnType("timestamp with time zone");
 
             // Concurrency
             b.Property(b => b.Version)

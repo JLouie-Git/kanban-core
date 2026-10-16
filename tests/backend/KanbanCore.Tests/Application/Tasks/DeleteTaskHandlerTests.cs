@@ -20,7 +20,7 @@ namespace KanbanCore.Tests.Application.Tasks
             var currentUser = new Mock<ICurrentUser>();
             currentUser.Setup(x => x.UserId).Returns(OwnerId);
 
-            _handler = new DeleteTaskHandler(currentUser.Object, _taskRepository.Object, Mock.Of<IBoardChangeNotifier>());
+            _handler = new DeleteTaskHandler(currentUser.Object, _taskRepository.Object);
         }
 
         [Fact]

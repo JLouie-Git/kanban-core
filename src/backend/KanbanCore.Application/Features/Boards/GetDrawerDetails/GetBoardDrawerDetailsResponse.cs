@@ -12,7 +12,6 @@ namespace KanbanCore.Application.Features.Boards.GetDrawerDetails
         BoardStatus Status,
         DateTime CreatedAt,
         DateTime UpdatedAt,
-        uint Version,
-        DateTime? FinishedAt = null
+        uint Version
     );
 }

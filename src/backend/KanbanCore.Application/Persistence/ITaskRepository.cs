@@ -47,7 +47,7 @@ namespace KanbanCore.Application.Persistence
             string userId,
             CancellationToken ct);
 
-        Task<Status> AddAtOrderAsync(TaskItem task, CancellationToken ct);
+        Task AddAtOrderAsync(TaskItem task, CancellationToken ct);
 
         Task MoveToPositionAsync(
             TaskItem task,

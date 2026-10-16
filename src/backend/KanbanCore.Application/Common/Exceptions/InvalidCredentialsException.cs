@@ -1,6 +1,6 @@
-namespace KanbanCore.Application.Common.Exceptions
+﻿namespace KanbanCore.Application.Common.Exceptions
 {
-    public sealed class InvalidCredentialsException : ExpectedApplicationException
+    public sealed class InvalidCredentialsException : Exception
     {
         public InvalidCredentialsException(string message)
             : base(message)

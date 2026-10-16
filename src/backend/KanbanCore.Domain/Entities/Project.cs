@@ -133,7 +133,7 @@ namespace KanbanCore.Domain.Entities
 
             var member = GetRequiredMember(targetUserId, "Member not found in this project.");
 
-            // Ownership changes must use the transfer workflow.
+            // disallow changing owner role if self is the owner.
             if (targetUserId == OwnerUserId)
                 throw new InvalidOperationException("Cannot change role of the project owner.");
 
@@ -166,7 +166,23 @@ namespace KanbanCore.Domain.Entities
 
         public void TransferOwnershipAsAdmin(string targetUserId, bool deactivateDemotedOwners = false)
         {
-            var (newOwner, ownersToDemote) = PrepareAdminOwnershipTransfer(targetUserId);
+            DomainGuard.AgainstNullOrWhiteSpace(targetUserId, nameof(targetUserId), "Target user ID is required.");
+
+            if (targetUserId == OwnerUserId)
+                throw new InvalidOperationException("Target user is already the project owner.");
+
+            var newOwner = Members.FirstOrDefault(m => m.UserId == targetUserId);
+            if (newOwner is null)
+            {
+                newOwner = new ProjectMember(Id, targetUserId, ProjectRoles.Member);
+                Members.Add(newOwner);
+            }
+
+            var ownersToDemote = Members
+                .Where(m =>
+                    m.UserId != targetUserId &&
+                    string.Equals(m.ProjectRole, ProjectRoles.Owner, StringComparison.OrdinalIgnoreCase))
+                .ToList();
 
             ApplyOwnershipTransfer(
                 targetUserId,
@@ -235,34 +251,13 @@ namespace KanbanCore.Domain.Entities
             if (!allowInactiveTargetMember && !newOwner.IsActive)
                 throw new InvalidOperationException("Cannot transfer ownership to an inactive member.");
 
-            return (newOwner, GetOwnersToDemote(targetUserId));
-        }
-
-        private (ProjectMember NewOwner, List<ProjectMember> OwnersToDemote) PrepareAdminOwnershipTransfer(
-            string targetUserId)
-        {
-            DomainGuard.AgainstNullOrWhiteSpace(targetUserId, nameof(targetUserId), "Target user ID is required.");
-
-            if (targetUserId == OwnerUserId)
-                throw new InvalidOperationException("Target user is already the project owner.");
-
-            var newOwner = Members.FirstOrDefault(m => m.UserId == targetUserId);
-            if (newOwner is null)
-            {
-                newOwner = new ProjectMember(Id, targetUserId, ProjectRoles.Member);
-                Members.Add(newOwner);
-            }
-
-            return (newOwner, GetOwnersToDemote(targetUserId));
-        }
-
-        private List<ProjectMember> GetOwnersToDemote(string targetUserId)
-        {
-            return Members
+            var ownersToDemote = Members
                 .Where(m =>
                     m.UserId != targetUserId &&
                     string.Equals(m.ProjectRole, ProjectRoles.Owner, StringComparison.OrdinalIgnoreCase))
                 .ToList();
+
+            return (newOwner, ownersToDemote);
         }
 
         private void EnsureOwnerMembershipsCanBeDemoted(IReadOnlyCollection<ProjectMember> ownersToDemote)

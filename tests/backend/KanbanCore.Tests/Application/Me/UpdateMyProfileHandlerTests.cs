@@ -1,4 +1,4 @@
-using FluentAssertions;
+﻿using FluentAssertions;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Features.Me.Update;
 using Moq;
@@ -23,7 +23,58 @@ namespace KanbanCore.Tests.Application.Me
             _handler = new UpdateMyProfileHandler(_currentUser.Object, _userProfileService.Object);
         }
 
+        [Theory]
+        [InlineData("")]
+        [InlineData("   ")]
+        public async Task HandleAsync_ShouldThrow_WhenEmailIsNullOrWhitespace(string email)
+        {
+            var request = new UpdateMyProfileRequest(
+                email, 
+                "username",
+                "display name",
+                "1234567890",
+                "some stamp"
+            );
 
+            _userProfileService.Setup(x => x.UpdateProfileByIdAsync(request, _userId, It.IsAny<CancellationToken>()))
+                .Returns(Task.CompletedTask);
+
+            Func<Task> act = () => _handler.HandleAsync(request, CancellationToken.None);
+
+            await act.Should().ThrowAsync<ArgumentException>()
+                .WithMessage("*required*");
+
+            _userProfileService.Verify(x => x.UpdateProfileByIdAsync(It.IsAny<UpdateMyProfileRequest>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Theory]
+        [InlineData("test")]
+        [InlineData("test@")]
+        [InlineData("test@domain..com")]
+        [InlineData("@domain.com")]
+        [InlineData("test space@domain.com")]
+        [InlineData("test@@domain.com")]
+        [InlineData("John Doe <test@domain.com>")]
+        public async Task HandleAsync_ShouldThrow_WhenEmailIsInvalid(string email)
+        {
+            var request = new UpdateMyProfileRequest(
+                email,
+                "username",
+                "display name",
+                "1234567890",
+                "some stamp"
+            );
+
+            _userProfileService.Setup(x => x.UpdateProfileByIdAsync(request, _userId, It.IsAny<CancellationToken>()))
+                .Returns(Task.CompletedTask);
+
+            Func<Task> act = () => _handler.HandleAsync(request, CancellationToken.None);
+
+            await act.Should().ThrowAsync<ArgumentException>()
+                .WithMessage("*Invalid email format*");
+
+            _userProfileService.Verify(x => x.UpdateProfileByIdAsync(It.IsAny<UpdateMyProfileRequest>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        }
 
         [Theory]
         [InlineData("")]
@@ -31,6 +82,7 @@ namespace KanbanCore.Tests.Application.Me
         public async Task HandleAsync_ShouldThrow_WhenUsernameIsNullOrWhitespace(string username)
         {
             var request = new UpdateMyProfileRequest(
+                "test@test.com",
                 username,
                 "display name",
                 "1234567890",
@@ -62,6 +114,7 @@ namespace KanbanCore.Tests.Application.Me
         public async Task HandleAsync_ShouldThrow_WhenUsernameIsInvalid(string username)
         {
             var request = new UpdateMyProfileRequest(
+                "test@test.com",
                 username,
                 "display name",
                 "1234567890",
@@ -85,6 +138,7 @@ namespace KanbanCore.Tests.Application.Me
         public async Task HandleAsync_ShouldThrow_WhenDisplayNameIsNullOrWhitespace(string displayName)
         {
             var request = new UpdateMyProfileRequest(
+                "test@test.com",
                 "username",
                 displayName,
                 "1234567890",
@@ -108,6 +162,7 @@ namespace KanbanCore.Tests.Application.Me
         public async Task HandleAsync_ShouldThrow_WhenPhoneNumberIsNullOrWhitespace(string phoneNumber)
         {
             var request = new UpdateMyProfileRequest(
+                "test@test.com",
                 "username",
                 "display Name",
                 phoneNumber,
@@ -141,6 +196,7 @@ namespace KanbanCore.Tests.Application.Me
         public async Task HandleAsync_ShouldThrow_WhenPhoneNumberIsInvalid(string phoneNumber)
         {
             var request = new UpdateMyProfileRequest(
+                "test@test.com",
                 "username",
                 "display Name",
                 phoneNumber,
@@ -159,35 +215,10 @@ namespace KanbanCore.Tests.Application.Me
         }
 
         [Fact]
-        public async Task HandleAsync_ShouldTrimProfileFields_AndPreserveConcurrencyStamp()
-        {
-            using var cancellation = new CancellationTokenSource();
-            var request = new UpdateMyProfileRequest(
-                " username ",
-                " display Name ",
-                " 09123456789 ",
-                " some stamp ");
-            var cleanedRequest = new UpdateMyProfileRequest(
-                "username",
-                "display Name",
-                "09123456789",
-                request.ConcurrencyStamp);
-
-            _userProfileService.Setup(x => x.UpdateProfileByIdAsync(cleanedRequest, _userId, cancellation.Token))
-                .Returns(Task.CompletedTask);
-
-            await _handler.HandleAsync(request, cancellation.Token);
-
-            _userProfileService.Verify(
-                x => x.UpdateProfileByIdAsync(cleanedRequest, _userId, cancellation.Token),
-                Times.Once);
-            _userProfileService.VerifyNoOtherCalls();
-        }
-
-        [Fact]
         public async Task HandleAsync_Should_UpdateUserProfile()
         {
             var request = new UpdateMyProfileRequest(
+                "test@test.com",
                 "username",
                 "display Name",
                 "09123456789",
