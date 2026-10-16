@@ -11,18 +11,7 @@ export default defineConfig({
       '/api': {
         target: 'http://localhost:5102',
         changeOrigin: true,
-      },
-      '/auth': {
-        target: 'http://localhost:5102',
-        changeOrigin: true,
-      },
-      '/me': {
-        target: 'http://localhost:5102',
-        changeOrigin: true,
-      },
-      '/admin': {
-        target: 'http://localhost:5102',
-        changeOrigin: true,
+        ws: true,
       },
     },
   },

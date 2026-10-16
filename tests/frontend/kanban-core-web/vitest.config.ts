@@ -52,6 +52,7 @@ export default {
   resolve: {
     alias: {
       '@app': appSrc,
+      '@microsoft/signalr': fileURLToPath(new URL('../../../src/frontend/kanban-core-web/node_modules/@microsoft/signalr/dist/esm/index.js', import.meta.url)),
       '@testing-library/jest-dom/vitest': jestDomVitest,
       '@testing-library/react': testingLibraryReact,
       'react/jsx-dev-runtime': reactJsxDevRuntime,

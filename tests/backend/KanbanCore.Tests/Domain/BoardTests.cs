@@ -8,16 +8,6 @@ namespace KanbanCore.Tests.Domain
     public class BoardTests
     {
         private static readonly Guid ProjectId = Guid.NewGuid();
-        private static Board CreateValidBoard(
-            Guid? projectId = null,
-            string name = "Test Board",
-            string? description = "Test Description",
-            DateTime? startDate = null,
-            DateTime? endDate = null)
-        {
-            return new Board(projectId ?? ProjectId, name, description, startDate, endDate);
-        }
-
         [Fact]
         public void Ctor_ShouldCreateActiveBoard_WithTimestamps()
         {
@@ -200,6 +190,36 @@ namespace KanbanCore.Tests.Domain
             status.Should().Be(BoardStatus.Overdue);
         }
 
+        [Theory]
+        [InlineData(true, BoardStatus.Pending)]
+        [InlineData(false, BoardStatus.Finished)]
+        public void GetStatus_ShouldIgnoreInactiveIncompleteTasks(
+            bool incompleteTaskIsActive,
+            BoardStatus expectedStatus)
+        {
+            var board = CreateValidBoard();
+            var done = board.AddStatus("Done", outcome: StatusOutcome.Completed);
+            var open = board.AddStatus("Open");
+            AddTask(board, done, "Completed task");
+            var incompleteTask = AddTask(board, open, "Incomplete task");
+            incompleteTask.SetActiveState(incompleteTaskIsActive);
+
+            board.GetStatus().Should().Be(expectedStatus);
+        }
+
+        [Theory]
+        [InlineData(-2)]
+        [InlineData(2)]
+        public void GetStatus_ShouldPrioritizeCompletionOverSchedule(int startDateOffsetDays)
+        {
+            var startDate = DateTime.UtcNow.Date.AddDays(startDateOffsetDays);
+            var board = CreateValidBoard(startDate: startDate, endDate: startDate.AddDays(1));
+            var done = board.AddStatus("Done", outcome: StatusOutcome.Completed);
+            AddTask(board, done, "Completed task");
+
+            board.GetStatus().Should().Be(BoardStatus.Finished);
+        }
+
         [Fact]
         public void AddStatus_ShouldCreateStatusForBoard()
         {
@@ -210,6 +230,25 @@ namespace KanbanCore.Tests.Domain
             status.BoardId.Should().Be(board.Id);
             status.Name.Should().Be("Open");
             board.Statuses.Should().ContainSingle(s => s.Id == status.Id);
+        }
+
+        private static Board CreateValidBoard(
+            Guid? projectId = null,
+            string name = "Test Board",
+            string? description = "Test Description",
+            DateTime? startDate = null,
+            DateTime? endDate = null)
+        {
+            return new Board(projectId ?? ProjectId, name, description, startDate, endDate);
+        }
+
+        private static TaskItem AddTask(Board board, Status status, string title)
+        {
+            var task = new TaskItem(board.Id, Guid.NewGuid(), status.Id, title, 1, DateTime.UtcNow);
+            // Persistence populates the status navigation when reading a board.
+            typeof(TaskItem).GetProperty(nameof(TaskItem.Status))!.SetValue(task, status);
+            board.TaskItems.Add(task);
+            return task;
         }
     }
 }

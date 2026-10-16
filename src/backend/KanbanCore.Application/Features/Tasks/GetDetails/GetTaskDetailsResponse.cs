@@ -1,3 +1,5 @@
+using KanbanCore.Domain.Enums;
+
 namespace KanbanCore.Application.Features.Tasks.GetDetails
 {
     public sealed record GetTaskDetailsResponse(
@@ -15,5 +17,7 @@ namespace KanbanCore.Application.Features.Tasks.GetDetails
         DateTime CreatedAt,
         DateTime UpdatedAt,
         uint Version,
-        bool IsActive = true);
+        bool IsActive = true,
+        StatusOutcome Outcome = StatusOutcome.None,
+        DateTime? FinishedAt = null);
 }

@@ -1,4 +1,4 @@
-﻿using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Persistence;
 
@@ -6,6 +6,7 @@ namespace KanbanCore.Application.Features.Admin.Users.Deactivate
 {
     public sealed class DeactivateUserHandler
     {
+        private readonly ISecurityEventWriter _securityEvents;
         private readonly ICurrentUser _currentUser;
         private readonly IUserService _userService;
         private readonly IProjectRepository _projectRepository;
@@ -13,8 +14,10 @@ namespace KanbanCore.Application.Features.Admin.Users.Deactivate
         public DeactivateUserHandler(
             ICurrentUser currentUser,
             IUserService userService,
-            IProjectRepository projectRepository)
+            IProjectRepository projectRepository,
+            ISecurityEventWriter securityEvents)
         {
+            _securityEvents = securityEvents;
             _currentUser = currentUser;
             _userService = userService;
             _projectRepository = projectRepository;
@@ -44,13 +47,23 @@ namespace KanbanCore.Application.Features.Admin.Users.Deactivate
                 var activeOwnedProjects = await _projectRepository.GetActiveProjectsOwnedByUserAsync(trimmedUserId, ct);
                 if (activeOwnedProjects.Count > 0)
                 {
-                    var projectNames = string.Join(Environment.NewLine, activeOwnedProjects.Select(p => FormatProjectNameForConflictMessage(p.ProjectName)));
+                    var projectNames = string.Join(
+                        Environment.NewLine,
+                        activeOwnedProjects.Select(project => FormatProjectNameForConflictMessage(project.ProjectName)));
                     throw new ConflictException(
                         $"Cannot deactivate user because they own active projects. Transfer ownership first for:{Environment.NewLine}{projectNames}");
                 }
             }
 
-            await _userService.DeactivateUserAsync(trimmedUserId, ct);
+            var accountDeactivated = await _userService.DeactivateUserAsync(trimmedUserId, ct);
+            var outcome = accountDeactivated
+                ? SecurityOutcome.Succeeded
+                : SecurityOutcome.NoChange;
+            _securityEvents.Write(new SecurityEvent(
+                Action: SecurityAction.AccountDeactivated,
+                Outcome: outcome,
+                UserId: trimmedUserId,
+                ActorUserId: requestor));
         }
 
         private static string FormatProjectNameForConflictMessage(string projectName)

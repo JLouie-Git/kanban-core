@@ -25,6 +25,14 @@ namespace KanbanCore.Api.Auth
             var user = await _userManager.FindByIdAsync(userId);
             if (user is null || !user.IsActive)
                 throw new UnauthorizedAccessException("User account is inactive.");
+
+            var credentialVersion = principal.FindFirstValue(AccessTokenCredentialVersion.ClaimType);
+            if (string.IsNullOrWhiteSpace(user.SecurityStamp) ||
+                !string.Equals(
+                    credentialVersion,
+                    AccessTokenCredentialVersion.Create(user.Id, user.SecurityStamp),
+                    StringComparison.Ordinal))
+                throw new UnauthorizedAccessException("Invalid token.");
         }
     }
 }

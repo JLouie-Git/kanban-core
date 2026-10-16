@@ -21,7 +21,10 @@ export function LoginPage() {
   const [errorMessage, setErrorMessage] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
 
-  const from = (location.state as LoginLocationState | null)?.from?.pathname ?? '/profile'
+  const returnLocation = (location.state as LoginLocationState | null)?.from
+  const from = returnLocation
+    ? `${returnLocation.pathname}${returnLocation.search}${returnLocation.hash}`
+    : '/profile'
 
   if (status === 'authenticated') {
     return <Navigate to={from} replace />
@@ -77,7 +80,12 @@ export function LoginPage() {
         </div>
 
         <div className="auth-field">
-          <label htmlFor="password">Password</label>
+          <div className="auth-field-heading">
+            <label htmlFor="password">Password</label>
+            <Link className="auth-recovery-link" to="/forgot-password">
+              Forgot your password?
+            </Link>
+          </div>
           <input
             id="password"
             type="password"
@@ -93,7 +101,7 @@ export function LoginPage() {
           {isSubmitting ? 'Signing in...' : 'Sign in'}
         </button>
 
-        <p className="auth-switch">
+        <p className="auth-switch auth-switch-centered">
           Need an account? <Link to="/register">Create one</Link>
         </p>
       </form>

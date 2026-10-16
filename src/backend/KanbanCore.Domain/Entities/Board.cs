@@ -1,4 +1,4 @@
-﻿using KanbanCore.Domain.Common;
+using KanbanCore.Domain.Common;
 using KanbanCore.Domain.Constants;
 using KanbanCore.Domain.Enums;
 using KanbanCore.Domain.Services;
@@ -18,6 +18,8 @@ namespace KanbanCore.Domain.Entities
         public DateTime CreatedAt { get; private set; }
         public DateTime UpdatedAt { get; private set; }
         public DateTime? DeactivatedAt { get; private set; }
+        public DateTime? FinishedAt { get; private set; }
+        public bool IsFinished => FinishedAt.HasValue;
 
         // Concurrency Token
         public uint Version { get; private set; }
@@ -123,16 +125,45 @@ namespace KanbanCore.Domain.Entities
             return column;
         }
 
-        public Status AddStatus(string name)
+        public Status AddStatus(string name, StatusOutcome outcome = StatusOutcome.None)
         {
-            var status = new Status(Id, name);
+            var nextOrder = 1;
+            if (Statuses.Count > 0)
+                nextOrder = Statuses.Max(existing => existing.Order) + 1;
+
+            var status = new Status(Id, name, outcome);
+            status.SetOrder(nextOrder);
             Statuses.Add(status);
 
             return status;
         }
 
+        public void ReevaluateFinishedState(IReadOnlyCollection<StatusOutcome> activeTaskOutcomes)
+        {
+            var isFinished = activeTaskOutcomes.Count > 0 && activeTaskOutcomes.All(outcome => outcome.IsTerminal());
+            DateTime? finishedAt;
+            if (isFinished) {
+                finishedAt = FinishedAt ?? DateTime.UtcNow;
+            } else {
+                finishedAt = null;
+            }
+            if (FinishedAt == finishedAt)
+                return;
+
+            FinishedAt = finishedAt;
+            Touch();
+        }
+
         public BoardStatus GetStatus()
-            => BoardStatusCalculator.Calculate(StartDate, EndDate);
+        {
+            var isFinished = TaskItems.Any(task => task.IsActive) &&
+                TaskItems.Where(task => task.IsActive).All(task => task.Status.Outcome.IsTerminal());
+
+            if (isFinished)
+                return BoardStatus.Finished;
+
+            return BoardStatusCalculator.Calculate(StartDate, EndDate);
+        }
 
         private void Touch()
         {

@@ -75,7 +75,7 @@ namespace KanbanCore.Application.Persistence
             int maxProjects,
             CancellationToken ct);
 
-        Task ReactivateProjectWithMemberLimitAsync(
+        Task<bool> ReactivateProjectWithMemberLimitAsync(
             Project project,
             int maxProjects,
             CancellationToken ct);

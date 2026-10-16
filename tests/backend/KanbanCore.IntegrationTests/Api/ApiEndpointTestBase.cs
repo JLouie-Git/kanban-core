@@ -42,7 +42,7 @@ namespace KanbanCore.IntegrationTests.Api
 
             var auth = await PostJsonAsync<AuthResponse>(
                 client,
-                "/auth/register",
+                "/api/auth/register",
                 new RegisterRequest(email, username, Password));
 
             var token = new JwtSecurityTokenHandler().ReadJwtToken(auth.Token);
@@ -58,7 +58,7 @@ namespace KanbanCore.IntegrationTests.Api
         {
             return await PostJsonAsync<AuthResponse>(
                 client,
-                "/auth/login",
+                "/api/auth/login",
                 new LoginRequest(identifier, password));
         }
 

@@ -1,4 +1,5 @@
-﻿using FluentAssertions;
+using KanbanCore.Infrastructure.Options;
+using FluentAssertions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.Auth.Login;
 using KanbanCore.Application.Features.Auth.Register;
@@ -28,7 +29,7 @@ namespace KanbanCore.IntegrationTests.Services
             {
                 var userManager = CreateUserManager(db);
                 var roleManager = CreateRoleManager(db);
-                var service = new AuthService(userManager, roleManager);
+                var service = new AuthService(userManager, roleManager, new SecurityEventLogger(Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance));
 
                 var request = new RegisterRequest(
                     Email: "newuser@example.com",
@@ -61,7 +62,7 @@ namespace KanbanCore.IntegrationTests.Services
 
             var userManager = CreateUserManager(db);
             var roleManager = CreateRoleManager(db);
-            var service = new AuthService(userManager, roleManager);
+            var service = new AuthService(userManager, roleManager, new SecurityEventLogger(Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance));
 
             var request = new RegisterRequest(
                 Email: "rolecreate@example.com",
@@ -101,7 +102,7 @@ namespace KanbanCore.IntegrationTests.Services
             {
                 var userManager = CreateUserManager(verifyDb);
                 var roleManager = CreateRoleManager(verifyDb);
-                var service = new AuthService(userManager, roleManager);
+                var service = new AuthService(userManager, roleManager, new SecurityEventLogger(Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance));
 
                 var request = new LoginRequest("emailuser@example.com", "Password123!");
 
@@ -140,7 +141,7 @@ namespace KanbanCore.IntegrationTests.Services
             {
                 var userManager = CreateUserManager(verifyDb);
                 var roleManager = CreateRoleManager(verifyDb);
-                var service = new AuthService(userManager, roleManager);
+                var service = new AuthService(userManager, roleManager, new SecurityEventLogger(Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance));
 
                 var request = new LoginRequest("usernameuser", "Password123!");
 
@@ -160,7 +161,7 @@ namespace KanbanCore.IntegrationTests.Services
 
             var userManager = CreateUserManager(db);
             var roleManager = CreateRoleManager(db);
-            var service = new AuthService(userManager, roleManager);
+            var service = new AuthService(userManager, roleManager, new SecurityEventLogger(Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance));
 
             var request = new LoginRequest("missing@example.com", "Password123!");
 
@@ -192,7 +193,7 @@ namespace KanbanCore.IntegrationTests.Services
             {
                 var userManager = CreateUserManager(verifyDb);
                 var roleManager = CreateRoleManager(verifyDb);
-                var service = new AuthService(userManager, roleManager);
+                var service = new AuthService(userManager, roleManager, new SecurityEventLogger(Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance));
 
                 var request = new LoginRequest("wrongpassword@example.com", "WrongPassword123!");
 
@@ -226,7 +227,7 @@ namespace KanbanCore.IntegrationTests.Services
             {
                 var userManager = CreateUserManager(verifyDb);
                 var roleManager = CreateRoleManager(verifyDb);
-                var service = new AuthService(userManager, roleManager);
+                var service = new AuthService(userManager, roleManager, new SecurityEventLogger(Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance));
 
                 var request = new LoginRequest("inactiveuser@example.com", "Password123!");
 
@@ -259,7 +260,7 @@ namespace KanbanCore.IntegrationTests.Services
             {
                 var userManager = CreateUserManager(verifyDb);
                 var roleManager = CreateRoleManager(verifyDb);
-                var service = new AuthService(userManager, roleManager);
+                var service = new AuthService(userManager, roleManager, new SecurityEventLogger(Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance));
 
                 var result = await service.UsernameExistAsync("existinguser");
 
@@ -274,7 +275,7 @@ namespace KanbanCore.IntegrationTests.Services
 
             var userManager = CreateUserManager(db);
             var roleManager = CreateRoleManager(db);
-            var service = new AuthService(userManager, roleManager);
+            var service = new AuthService(userManager, roleManager, new SecurityEventLogger(Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance));
 
             var result = await service.UsernameExistAsync("missinguser");
 
@@ -303,7 +304,7 @@ namespace KanbanCore.IntegrationTests.Services
             {
                 var userManager = CreateUserManager(verifyDb);
                 var roleManager = CreateRoleManager(verifyDb);
-                var service = new AuthService(userManager, roleManager);
+                var service = new AuthService(userManager, roleManager, new SecurityEventLogger(Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance));
 
                 var result = await service.EmailExistAsync("emailcheck@example.com");
 
@@ -318,7 +319,7 @@ namespace KanbanCore.IntegrationTests.Services
 
             var userManager = CreateUserManager(db);
             var roleManager = CreateRoleManager(db);
-            var service = new AuthService(userManager, roleManager);
+            var service = new AuthService(userManager, roleManager, new SecurityEventLogger(Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance));
 
             var result = await service.EmailExistAsync("missing@example.com");
 
@@ -327,9 +328,8 @@ namespace KanbanCore.IntegrationTests.Services
 
         private static UserManager<ApplicationUser> CreateUserManager(AppDbContext dbContext)
         {
-            var store = new UserStore<ApplicationUser, IdentityRole, AppDbContext, string>(dbContext);
-
             var options = Options.Create(new IdentityOptions());
+            var store = new ApplicationUserStore(dbContext, Options.Create(new AccountLockoutOptions()), options);
             var passwordHasher = new PasswordHasher<ApplicationUser>();
 
             var userValidators = new List<IUserValidator<ApplicationUser>>

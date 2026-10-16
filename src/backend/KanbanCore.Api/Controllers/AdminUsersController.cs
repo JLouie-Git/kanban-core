@@ -10,7 +10,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace KanbanCore.Api.Controllers
 {
     [ApiController]
-    [Route("admin/users")]
+    [Route("api/admin/users")]
     [Authorize]
     public class AdminUsersController : ControllerBase
     {

@@ -1,4 +1,5 @@
-﻿using FluentAssertions;
+using KanbanCore.Infrastructure.Options;
+using FluentAssertions;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.Auth.Common;
@@ -35,7 +36,8 @@ namespace KanbanCore.IntegrationTests.Services
             (await userManager.CreateAsync(user, "Password123!"))
                 .Succeeded.Should().BeTrue();
 
-            var service = new RefreshTokenService(db, new StubJwtTokenService(), userManager);
+            var service = new RefreshTokenService(db, new StubJwtTokenService(), userManager,
+                Options.Create(new RefreshTokenOptions()), new SecurityEventLogger(Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance));
 
             var original = await service.CreateAsync(user.Id);
             var firstRotation = await service.RotateAsync(original);
@@ -56,6 +58,9 @@ namespace KanbanCore.IntegrationTests.Services
 
         private sealed class StubJwtTokenService : IJwtTokenService
         {
+            public Task<AuthResponse> CreateTokenAsync(string userId, string email, string userName,
+                IEnumerable<string> roles, string securityStamp) => CreateTokenAsync(userId, email, userName, roles);
+
             public Task<AuthResponse> CreateTokenAsync(
                 string userId,
                 string email,
@@ -151,7 +156,6 @@ namespace KanbanCore.IntegrationTests.Services
                 var service = new UserProfileService(userManager, verifyDb);
 
                 var request = new UpdateMyProfileRequest(
-                    Email: "new@example.com",
                     UserName: "newuser",
                     DisplayName: "New Name",
                     PhoneNumber: "09179999999",
@@ -165,9 +169,9 @@ namespace KanbanCore.IntegrationTests.Services
             {
                 var updated = await assertDb.Users.SingleAsync(x => x.Id == userId);
 
-                updated.Email.Should().Be("new@example.com");
-                updated.NormalizedEmail.Should().Be("NEW@EXAMPLE.COM");
-                updated.EmailConfirmed.Should().BeFalse();
+                updated.Email.Should().Be("old@example.com");
+                updated.NormalizedEmail.Should().Be("OLD@EXAMPLE.COM");
+                updated.EmailConfirmed.Should().BeTrue();
 
                 updated.UserName.Should().Be("newuser");
                 updated.NormalizedUserName.Should().Be("NEWUSER");
@@ -189,7 +193,6 @@ namespace KanbanCore.IntegrationTests.Services
             var service = new UserProfileService(userManager, db);
 
             var request = new UpdateMyProfileRequest(
-                Email: "new@example.com",
                 UserName: "newuser",
                 DisplayName: "New Name",
                 PhoneNumber: "09179999999",
@@ -203,7 +206,7 @@ namespace KanbanCore.IntegrationTests.Services
         }
 
         [Fact]
-        public async Task UpdateProfileByIdAsync_Should_Update_UpdatedAt_When_Only_Email_Changes()
+        public async Task ChangeMyEmailAsync_Should_Update_UpdatedAt_When_Only_Email_Changes()
         {
             string userId;
             string concurrencyStamp;
@@ -236,15 +239,11 @@ namespace KanbanCore.IntegrationTests.Services
                 var userManager = CreateUserManager(verifyDb);
                 var service = new UserProfileService(userManager, verifyDb);
 
-                var request = new UpdateMyProfileRequest(
-                    Email: "updated@example.com",
-                    UserName: "sameuser",
-                    DisplayName: "Same Name",
-                    PhoneNumber: "09170000000",
+                var request = new KanbanCore.Application.Features.Me.ChangeEmail.ChangeMyEmailRequest(Email: "updated@example.com", CurrentPassword: "Password123!",
                     ConcurrencyStamp: concurrencyStamp
                 );
 
-                await service.UpdateProfileByIdAsync(request, userId, CancellationToken.None);
+                await service.ChangeMyEmailAsync(request, userId, CancellationToken.None);
             }
 
             await using (var assertDb = CreateAppDbContext())
@@ -285,7 +284,6 @@ namespace KanbanCore.IntegrationTests.Services
                 var service = new UserProfileService(userManager, verifyDb);
 
                 var request = new UpdateMyProfileRequest(
-                    Email: "new@example.com",
                     UserName: "newuser",
                     DisplayName: "New Name",
                     PhoneNumber: "09179999999",
@@ -300,7 +298,7 @@ namespace KanbanCore.IntegrationTests.Services
         }
 
         [Fact]
-        public async Task UpdateProfileByIdAsync_Should_Throw_Conflict_When_Email_Is_Already_Taken()
+        public async Task ChangeMyEmailAsync_Should_Throw_Conflict_When_Email_Is_Already_Taken()
         {
             string user1Id;
             string user1ConcurrencyStamp;
@@ -335,15 +333,11 @@ namespace KanbanCore.IntegrationTests.Services
                 var userManager = CreateUserManager(verifyDb);
                 var service = new UserProfileService(userManager, verifyDb);
 
-                var request = new UpdateMyProfileRequest(
-                    Email: "user2@example.com",
-                    UserName: "user1",
-                    DisplayName: "Updated User One",
-                    PhoneNumber: "",
+                var request = new KanbanCore.Application.Features.Me.ChangeEmail.ChangeMyEmailRequest(Email: "user2@example.com", CurrentPassword: "Password123!",
                     ConcurrencyStamp: user1ConcurrencyStamp
                 );
 
-                var act = async () => await service.UpdateProfileByIdAsync(request, user1Id, CancellationToken.None);
+                var act = async () => await service.ChangeMyEmailAsync(request, user1Id, CancellationToken.None);
 
                 await act.Should().ThrowAsync<ConflictException>()
                     .WithMessage("Email is already taken.");
@@ -387,7 +381,6 @@ namespace KanbanCore.IntegrationTests.Services
                 var service = new UserProfileService(userManager, verifyDb);
 
                 var request = new UpdateMyProfileRequest(
-                    Email: "user1@example.com",
                     UserName: "user2",
                     DisplayName: "Updated User One",
                     PhoneNumber: "",
@@ -435,7 +428,6 @@ namespace KanbanCore.IntegrationTests.Services
                 var service2 = new UserProfileService(userManager2, db2);
 
                 var request1 = new UpdateMyProfileRequest(
-                    Email: "updated1@example.com",
                     UserName: "concurrencyuser",
                     DisplayName: "Updated Once",
                     PhoneNumber: "",
@@ -445,7 +437,6 @@ namespace KanbanCore.IntegrationTests.Services
                 await service1.UpdateProfileByIdAsync(request1, userId, CancellationToken.None);
 
                 var request2 = new UpdateMyProfileRequest(
-                    Email: "updated2@example.com",
                     UserName: "concurrencyuser",
                     DisplayName: "Updated Twice",
                     PhoneNumber: "",
@@ -457,6 +448,32 @@ namespace KanbanCore.IntegrationTests.Services
                 await act.Should().ThrowAsync<ConcurrencyException>()
                     .WithMessage("User was modified by another request.");
             }
+        }
+
+        [Fact]
+        public async Task ChangeMyEmail_RejectsPasswordChangeAfterPasswordWasChecked()
+        {
+            await using var db = CreateAppDbContext();
+            var realUsers = CreateUserManager(db);
+            var user = new ApplicationUser { UserName = "emailrace", Email = "original@example.test", EmailConfirmed = true };
+            (await realUsers.CreateAsync(user, "Password123!")).Succeeded.Should().BeTrue();
+            var stamp = user.ConcurrencyStamp!;
+            using var users = new PasswordCheckedUserManager(db, async () =>
+            {
+                await using var otherDb = CreateAppDbContext();
+                var otherUsers = CreateUserManager(otherDb);
+                var otherUser = (await otherUsers.FindByIdAsync(user.Id))!;
+                (await otherUsers.ChangePasswordAsync(otherUser, "Password123!", "ChangedPassword123!")).Succeeded.Should().BeTrue();
+            });
+            var service = new UserProfileService(users, db);
+            var act = () => service.ChangeMyEmailAsync(
+                new KanbanCore.Application.Features.Me.ChangeEmail.ChangeMyEmailRequest("next@example.test", "Password123!", stamp),
+                user.Id, CancellationToken.None);
+            await act.Should().ThrowAsync<ConcurrencyException>();
+            await using var verifyDb = CreateAppDbContext();
+            var stored = await verifyDb.Users.SingleAsync(u => u.Id == user.Id);
+            stored.Email.Should().Be("original@example.test");
+            stored.EmailConfirmed.Should().BeTrue();
         }
 
         [Fact]
@@ -718,6 +735,23 @@ namespace KanbanCore.IntegrationTests.Services
 
             await act.Should().ThrowAsync<NotFoundException>()
                 .WithMessage("*not found*");
+        }
+
+        private sealed class PasswordCheckedUserManager(AppDbContext db, Func<Task> afterPasswordChecked)
+            : UserManager<ApplicationUser>(
+                new UserStore<ApplicationUser, IdentityRole, AppDbContext>(db),
+                Microsoft.Extensions.Options.Options.Create(new IdentityOptions()), new PasswordHasher<ApplicationUser>(),
+                [new UserValidator<ApplicationUser>()], [new PasswordValidator<ApplicationUser>()],
+                new UpperInvariantLookupNormalizer(), new IdentityErrorDescriber(),
+                new ServiceCollection().BuildServiceProvider(),
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<UserManager<ApplicationUser>>.Instance)
+        {
+            public override async Task<bool> CheckPasswordAsync(ApplicationUser user, string password)
+            {
+                var correct = await base.CheckPasswordAsync(user, password);
+                await afterPasswordChecked();
+                return correct;
+            }
         }
 
         private static UserManager<ApplicationUser> CreateUserManager(AppDbContext dbContext)

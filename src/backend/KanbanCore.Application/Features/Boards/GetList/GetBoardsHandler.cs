@@ -3,6 +3,7 @@ using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Common.Validations;
 using KanbanCore.Application.Persistence;
+using KanbanCore.Domain.Enums;
 using KanbanCore.Domain.Services;
 
 namespace KanbanCore.Application.Features.Boards.GetList
@@ -62,9 +63,10 @@ namespace KanbanCore.Application.Features.Boards.GetList
                     board.Name,
                     board.StartDate,
                     board.EndDate,
-                    BoardStatusCalculator.Calculate(board.StartDate, board.EndDate),
+                    board.IsFinished ? BoardStatus.Finished : BoardStatusCalculator.Calculate(board.StartDate, board.EndDate),
                     board.IsActive,
-                    board.TaskCount))
+                    board.TaskCount,
+                    board.FinishedAt))
                 .ToList();
 
             return new PagedResponse<GetBoardListItemResponse>(

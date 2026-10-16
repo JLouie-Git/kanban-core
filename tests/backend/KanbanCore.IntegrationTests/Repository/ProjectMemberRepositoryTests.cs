@@ -5,12 +5,136 @@ using KanbanCore.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 using KanbanCore.Infrastructure.Repositories;
 using KanbanCore.IntegrationTests.Fixtures;
+using KanbanCore.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using System.Data.Common;
+using Npgsql;
 
 namespace KanbanCore.IntegrationTests.Repository
 {
     public sealed class ProjectMemberRepositoryTests : IntegrationTestBase
     {
         public ProjectMemberRepositoryTests(PostgresContainerFixture postgres) : base(postgres) { }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task OwnershipCommitVerification_ShouldOnlyConfirmThisTransactionsUpdate(bool ownCommitSucceeded)
+        {
+            var project = new Project("Commit verification", "Description", "original-owner");
+            await using (var seed = CreateKanbanDbContext())
+            await using (var users = CreateAppDbContext())
+            {
+                seed.Projects.Add(project);
+                users.Users.Add(CreateUser("target-owner"));
+                await users.SaveChangesAsync();
+                await seed.SaveChangesAsync();
+            }
+
+            var failure = new OwnershipCommitFailure(ownCommitSucceeded, async () =>
+            {
+                await using var otherDb = CreateKanbanDbContext();
+                await using var otherUsers = CreateAppDbContext();
+                var otherProject = await otherDb.Projects.Include(p => p.Members).SingleAsync(p => p.Id == project.Id);
+                await new ProjectMemberRepository(otherDb, otherUsers).TransferOwnershipWithDemotedOwnerLimitAsync(
+                    otherProject, "target-owner", true, Constants.MaxProjects, CancellationToken.None);
+            });
+            var options = new DbContextOptionsBuilder<KanbanDbContext>()
+                .UseNpgsql(ConnectionString, pg => pg.EnableRetryOnFailure())
+                .AddInterceptors(failure).Options;
+            await using var db = new KanbanDbContext(options);
+            await using var appDb = CreateAppDbContext();
+            var loaded = await db.Projects.Include(p => p.Members).SingleAsync(p => p.Id == project.Id);
+            var transfer = () => new ProjectMemberRepository(db, appDb).TransferOwnershipWithDemotedOwnerLimitAsync(
+                loaded, "target-owner", true, Constants.MaxProjects, CancellationToken.None);
+
+            if (ownCommitSucceeded)
+                await transfer.Should().NotThrowAsync();
+            else
+                await transfer.Should().ThrowAsync<InvalidOperationException>()
+                    .WithMessage("Target user is already the project owner.");
+
+            failure.FaultInjected.Should().BeTrue();
+            await using var verification = CreateKanbanDbContext();
+            var persisted = await verification.Projects.Include(p => p.Members).SingleAsync(p => p.Id == project.Id);
+            persisted.OwnerUserId.Should().Be("target-owner");
+            persisted.Members.Single(m => m.UserId == "target-owner").ProjectRole.Should().Be("Owner");
+        }
+
+        [Theory]
+        [InlineData(true, false)]
+        [InlineData(false, false)]
+        [InlineData(false, true)]
+        public async Task ProjectReactivation_ShouldReportOnlyItsOwnTransition(bool ownCommitSucceeded, bool competingActivation)
+        {
+            var project = new Project("Reactivation commit verification", "Description", "owner");
+            project.Deactivate();
+            await using (var seed = CreateKanbanDbContext())
+            {
+                seed.Projects.Add(project);
+                await seed.SaveChangesAsync();
+            }
+
+            uint? competingVersion = null;
+            var failure = new OwnershipCommitFailure(ownCommitSucceeded, async () =>
+            {
+                if (!competingActivation)
+                    return;
+                await using var otherDb = CreateKanbanDbContext();
+                await using var otherUsers = CreateAppDbContext();
+                var otherProject = await otherDb.Projects.Include(p => p.Members).SingleAsync(p => p.Id == project.Id);
+                (await new ProjectMemberRepository(otherDb, otherUsers).ReactivateProjectWithMemberLimitAsync(
+                    otherProject, Constants.MaxProjects, CancellationToken.None)).Should().BeTrue();
+                competingVersion = otherProject.Version;
+            });
+            var options = new DbContextOptionsBuilder<KanbanDbContext>()
+                .UseNpgsql(ConnectionString, pg => pg.EnableRetryOnFailure())
+                .AddInterceptors(failure).Options;
+            await using var db = new KanbanDbContext(options);
+            await using var appDb = CreateAppDbContext();
+            var loaded = await db.Projects.Include(p => p.Members).SingleAsync(p => p.Id == project.Id);
+
+            var changed = await new ProjectMemberRepository(db, appDb).ReactivateProjectWithMemberLimitAsync(
+                loaded, Constants.MaxProjects, CancellationToken.None);
+
+            changed.Should().Be(!competingActivation);
+            failure.FaultInjected.Should().BeTrue();
+            await using var verification = CreateKanbanDbContext();
+            var persisted = await verification.Projects.SingleAsync(p => p.Id == project.Id);
+            persisted.IsActive.Should().BeTrue();
+            if (competingActivation)
+                persisted.Version.Should().Be(competingVersion!.Value, "a no-change retry must not update the competing activation");
+        }
+
+        private sealed class OwnershipCommitFailure(bool ownCommitSucceeded, Func<Task> competingTransfer) : DbTransactionInterceptor
+        {
+            public bool FaultInjected { get; private set; }
+
+            public override async ValueTask<InterceptionResult> TransactionCommittingAsync(
+                DbTransaction transaction, TransactionEventData eventData, InterceptionResult result,
+                CancellationToken cancellationToken = default)
+            {
+                if (!FaultInjected && !ownCommitSucceeded)
+                {
+                    FaultInjected = true;
+                    await transaction.RollbackAsync(cancellationToken);
+                    await competingTransfer();
+                    throw new NpgsqlException("Simulated uncertain commit with a competing transfer.", new IOException());
+                }
+                return result;
+            }
+
+            public override Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData eventData,
+                CancellationToken cancellationToken = default)
+            {
+                if (!FaultInjected && ownCommitSucceeded)
+                {
+                    FaultInjected = true;
+                    throw new NpgsqlException("Simulated lost commit acknowledgement.", new IOException());
+                }
+                return Task.CompletedTask;
+            }
+        }
 
         [Fact]
         public async Task GetJoinedProjectCountsAsync_ShouldCountOnlyActiveMemberships_OnActiveNonOwnedProjects()

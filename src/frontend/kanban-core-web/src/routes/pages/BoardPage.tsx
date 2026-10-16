@@ -1,5 +1,8 @@
+import { isTerminalOutcome, getOutcomeLabel, type StatusOutcome } from '../../boards/statusOutcomes'
 import { type DragEvent, type FormEvent, type KeyboardEvent, type PointerEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useBlocker, useParams } from 'react-router-dom'
+import { subscribeToSignOutRequest } from '../../auth/authSessionEvents'
+import { useBoardRealtime } from '../../realtime/useBoardRealtime'
 import {
   createBoardColumn,
   createBoardStatus,
@@ -15,6 +18,7 @@ import {
   getBoardTasks,
   moveBoardTask,
   reorderBoardColumn,
+  reorderBoardStatus,
   updateBoardTask,
   updateBoardTaskActiveState,
   updateBoardColumn,
@@ -42,6 +46,7 @@ import {
   toUtcIsoDate,
   toReadableBoardResourceMutationError,
 } from '../../boards/boardForms'
+import { compareTaskDraft, mergeTaskDraft, taskServerFields, toTaskDraft, type TaskDraft } from '../../boards/taskDraft'
 import { getTaskMutationRecovery } from '../../boards/boardTaskRecovery'
 import { EmptyState, ErrorState, LoadingState } from '../../components/StateComponents'
 import { ApiError } from '../../lib/api'
@@ -51,6 +56,7 @@ import { getProjectMembers, type ProjectMember } from '../../projects/projectMem
 
 const STATUS_ROW_ANIMATION_MS = 420
 const COLUMN_LANE_ANIMATION_MS = 280
+const TASK_REALTIME_REFRESH_WINDOW_MS = 50
 const COLUMN_EDGE_SCROLL_ZONE_PX = 80
 const COLUMN_EDGE_SCROLL_MAX_SPEED = 4
 const COLUMN_EDGE_SCROLL_DELAY_MS = 280
@@ -192,6 +198,7 @@ function getStatusMutationRecovery(error: unknown): StatusMutationRecovery {
     message === 'status not found'
     || message === 'status contains tasks'
     || message === 'status was modified by another user'
+    || message === 'status order was modified by another user'
     || message === 'status is already active'
     || message === 'status is already inactive'
     || message === 'status must be inactive before it can be permanently deleted'
@@ -544,17 +551,6 @@ function CancelActionIcon() {
   )
 }
 
-function RefreshTaskDetailsIcon() {
-  return (
-    <svg className="project-side-action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-      <path d="M20 6v5h-5" />
-      <path d="M4 18v-5h5" />
-      <path d="M18.2 10A7 7 0 0 0 6.5 6.8L4 9" />
-      <path d="M5.8 14A7 7 0 0 0 17.5 17.2L20 15" />
-    </svg>
-  )
-}
-
 function ExpandingActionButton({
   children,
   className = '',
@@ -796,14 +792,7 @@ function ColumnFormModal({
   )
 }
 
-type TaskFormValues = {
-  assigneeUserId: string
-  columnId: string
-  description: string
-  dueDate: string
-  statusId: string
-  title: string
-}
+type TaskFormValues = TaskDraft
 
 type TaskFormErrors = Partial<Record<keyof TaskFormValues | 'form', string>>
 
@@ -1009,6 +998,30 @@ function TaskSelectDropdown({
   )
 }
 
+const taskDescriptionPreviewLength = 240
+const taskDescriptionPreviewLines = 3
+
+function ExpandableTaskDescription({ value }: { value: string }) {
+  const [isExpanded, setIsExpanded] = useState(false)
+  const preview = value.split('\n').slice(0, taskDescriptionPreviewLines).join('\n')
+    .slice(0, taskDescriptionPreviewLength)
+  const isLongDescription = preview.length < value.length
+
+  return <>
+    <span>{isLongDescription && !isExpanded ? `${preview.trimEnd()}…` : value}</span>
+    {isLongDescription ? (
+      <button
+        type="button"
+        className="task-description-toggle"
+        aria-expanded={isExpanded}
+        onClick={() => setIsExpanded(current => !current)}
+      >
+        {isExpanded ? 'See less' : 'See more'}
+      </button>
+    ) : null}
+  </>
+}
+
 function TaskFormModal({
   columns,
   initialColumnId,
@@ -1019,25 +1032,150 @@ function TaskFormModal({
   projectId,
   statuses,
   variant = 'modal',
+  latestTask,
+  refreshRevision = 0,
+  saveBlocked = false,
+  onDirtyChange,
+  onSaveBlockedChange,
+  onReviewLoaded,
 }: {
   columns: BoardColumnWithTasks[]
   initialColumnId: string
   initialTask?: BoardTaskDetails | null
   isSaving: boolean
   onClose: () => void
-  onSubmit: (values: TaskFormValues) => Promise<void>
+  onSubmit: (values: TaskFormValues, baseline?: BoardTaskDetails) => Promise<void>
   projectId: string
   statuses: BoardStatus[]
   variant?: 'modal' | 'drawer'
+  latestTask?: BoardTask
+  refreshRevision?: number
+  saveBlocked?: boolean
+  onDirtyChange?: (dirty: boolean) => void
+  onSaveBlockedChange?: (blocked: boolean) => void
+  onReviewLoaded?: (task: BoardTaskDetails) => void
 }) {
   const [values, setValues] = useState<TaskFormValues>({
     assigneeUserId: initialTask?.assigneeUserId ?? '',
     columnId: initialTask?.columnId ?? (initialColumnId || columns[0]?.id || ''),
     description: initialTask?.description ?? '',
     dueDate: initialTask?.dueDate.slice(0, 10) ?? '',
-    statusId: initialTask?.statusId ?? (statuses[0]?.id || ''),
+    statusId: initialTask && statuses.find(status => status.id === initialTask.statusId)?.isActive === false
+      ? statuses.find(status => status.isActive !== false)?.id ?? initialTask.statusId
+      : initialTask?.statusId ?? (statuses[0]?.id || ''),
     title: initialTask?.title ?? '',
   })
+  const [baseline, setBaseline] = useState(initialTask)
+  const [needsReview, setNeedsReview] = useState(false)
+  const [review, setReview] = useState<{ task: BoardTaskDetails; revision: number } | null>(null)
+  const [choices, setChoices] = useState<Partial<Record<keyof TaskDraft, 'draft' | 'server'>>>({})
+  const [reviewError, setReviewError] = useState('')
+  const [unavailable, setUnavailable] = useState(false)
+  const [isReviewLoading, setIsReviewLoading] = useState(false)
+  const reviewDialog = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (!review) return
+    const previousFocus = document.activeElement
+    reviewDialog.current?.focus()
+    return () => { if (previousFocus instanceof HTMLElement) previousFocus.focus() }
+  }, [review])
+  const reviewRequest = useRef(0)
+  const currentRevision = useRef(refreshRevision)
+  useEffect(() => {
+    currentRevision.current = refreshRevision
+    return () => { reviewRequest.current += 1 }
+  }, [refreshRevision])
+  const hasNewVersion = Boolean(baseline && latestTask && latestTask.version > baseline.version)
+  const reviewRequired = needsReview || hasNewVersion
+  const detectionRevision = useRef(refreshRevision)
+  const [isCheckingUpdate, setIsCheckingUpdate] = useState(false)
+  useEffect(() => {
+    if (!baseline || isSaving || detectionRevision.current === refreshRevision) {
+      setIsCheckingUpdate(false)
+      return
+    }
+    detectionRevision.current = refreshRevision
+    let cancelled = false
+    setIsCheckingUpdate(true)
+    void getBoardTask(baseline.boardId, baseline.id).then(server => {
+      if (!cancelled && server.version > baseline.version) setNeedsReview(true)
+      if (!cancelled && !server.isActive) setUnavailable(true)
+    }).catch(error => {
+      if (!cancelled) {
+        setNeedsReview(true)
+        setReviewError(toReadableTaskDetailsError(error))
+        if (error instanceof ApiError && [403, 404].includes(error.status)) setUnavailable(true)
+      }
+    }).finally(() => { if (!cancelled) setIsCheckingUpdate(false) })
+    return () => { cancelled = true }
+  }, [baseline, isSaving, refreshRevision])
+  const savingBlocked = saveBlocked || unavailable || baseline?.isActive === false || isReviewLoading || isCheckingUpdate
+  useEffect(() => { onSaveBlockedChange?.(Boolean(savingBlocked)) }, [onSaveBlockedChange, savingBlocked])
+  const dirty = Boolean(baseline && compareTaskDraft(toTaskDraft(baseline), values, toTaskDraft(baseline)).length)
+  useEffect(() => { onDirtyChange?.(dirty) }, [dirty, onDirtyChange])
+  useEffect(() => {
+    function warnBeforeLeaving(event: BeforeUnloadEvent) {
+      if (dirty) { event.preventDefault(); event.returnValue = '' }
+    }
+    window.addEventListener('beforeunload', warnBeforeLeaving)
+    return () => window.removeEventListener('beforeunload', warnBeforeLeaving)
+  }, [dirty])
+
+  async function reviewUpdates() {
+    if (!baseline || isReviewLoading) return
+    const request = ++reviewRequest.current
+    const revision = currentRevision.current
+    setIsReviewLoading(true)
+    setReviewError('')
+    setReview(null)
+    try {
+      const server = await getBoardTask(baseline.boardId, baseline.id)
+      if (request !== reviewRequest.current || revision !== currentRevision.current) return
+      onReviewLoaded?.(server)
+      setReview({ task: server, revision })
+      setChoices({})
+    } catch (error) {
+      if (request === reviewRequest.current) {
+        setReviewError(toReadableTaskDetailsError(error))
+        if (error instanceof ApiError && [403, 404].includes(error.status)) setUnavailable(true)
+      }
+    } finally {
+      setIsReviewLoading(false)
+    }
+  }
+
+  function confirmReview() {
+    if (!review || !baseline || review.revision !== currentRevision.current
+      || (latestTask && latestTask.version > review.task.version)) return
+    const merged = mergeTaskDraft(toTaskDraft(baseline), values, toTaskDraft(review.task), choices)
+    setValues(merged)
+    setBaseline(review.task)
+    setUnavailable(!review.task.isActive)
+    if (merged.assigneeUserId === (review.task.assigneeUserId ?? '')) setSelectedAssigneeLabel(getTaskAssigneeLabel(review.task))
+    setNeedsReview(false)
+    setReview(null)
+    setErrors({})
+  }
+
+  function handleReviewKeyDown(event: KeyboardEvent<HTMLElement>) {
+    if (event.key === 'Escape') {
+      event.stopPropagation()
+      setReview(null)
+      return
+    }
+    if (event.key !== 'Tab') return
+    const controls = event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled)')
+    const first = controls[0]
+    const last = controls[controls.length - 1]
+    if (event.shiftKey && (document.activeElement === first || document.activeElement === event.currentTarget)) {
+      event.preventDefault()
+      last?.focus()
+    } else if (!event.shiftKey && (document.activeElement === last || document.activeElement === event.currentTarget)) {
+      event.preventDefault()
+      first?.focus()
+    }
+  }
+
   const [errors, setErrors] = useState<TaskFormErrors>({})
   const [hasSubmitted, setHasSubmitted] = useState(false)
   const [assigneeSearch, setAssigneeSearch] = useState('')
@@ -1050,31 +1188,31 @@ function TaskFormModal({
     id: column.id,
     name: column.name,
   }))
-  if (initialTask && !columnOptions.some(column => column.id === initialTask.columnId)) {
+  if (baseline && !columnOptions.some(column => column.id === baseline.columnId)) {
     columnOptions.unshift({
-      id: initialTask.columnId,
+      id: baseline.columnId,
       name: 'Current column',
     })
   }
   const selectedColumnId = columnOptions.some(column => column.id === values.columnId)
     ? values.columnId
-    : initialTask?.columnId || columnOptions[0]?.id || ''
+    : baseline ? values.columnId : columnOptions[0]?.id || ''
   const statusOptions = statuses.filter(status => status.isActive !== false).map(status => ({
     id: status.id,
     name: status.name,
   }))
-  const currentStatus = initialTask
-    ? statuses.find(status => status.id === initialTask.statusId)
+  const currentStatus = baseline
+    ? statuses.find(status => status.id === baseline.statusId)
     : undefined
-  if (initialTask && !currentStatus) {
+  if (baseline && !currentStatus) {
     statusOptions.unshift({
-      id: initialTask.statusId,
+      id: baseline.statusId,
       name: 'Current status',
     })
   }
   const selectedStatusId = statusOptions.some(status => status.id === values.statusId)
     ? values.statusId
-    : statusOptions[0]?.id || ''
+    : baseline ? values.statusId : statusOptions[0]?.id || ''
   const resolvedValues = {
     ...values,
     columnId: selectedColumnId,
@@ -1095,7 +1233,7 @@ function TaskFormModal({
   })
   const assigneeOptions = assigneesPage?.items ?? []
   const todayDateInputValue = getTodayDateInputValue()
-  const initialDueDateValue = initialTask?.dueDate.slice(0, 10) ?? ''
+  const initialDueDateValue = baseline?.dueDate.slice(0, 10) ?? ''
   const minimumDueDate = initialDueDateValue && initialDueDateValue < todayDateInputValue
     ? initialDueDateValue
     : todayDateInputValue
@@ -1113,11 +1251,11 @@ function TaskFormModal({
       nextErrors.description = descriptionError
     }
 
-    if (!resolvedValues.columnId) {
+    if (!resolvedValues.columnId || columns.find(column => column.id === resolvedValues.columnId)?.isActive === false) {
       nextErrors.columnId = 'Column is required.'
     }
 
-    if (!resolvedValues.statusId) {
+    if (!resolvedValues.statusId || statuses.find(status => status.id === resolvedValues.statusId)?.isActive === false) {
       nextErrors.statusId = 'Status is required.'
     }
 
@@ -1174,6 +1312,11 @@ function TaskFormModal({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (savingBlocked) return
+    if (reviewRequired) {
+      await reviewUpdates()
+      return
+    }
     setHasSubmitted(true)
 
     const nextErrors = validateForm()
@@ -1185,10 +1328,18 @@ function TaskFormModal({
     setErrors({})
 
     try {
-      await onSubmit(resolvedValues)
+      await onSubmit(resolvedValues, baseline ?? undefined)
     } catch (error) {
+      if (baseline) {
+        if (error instanceof MissingTaskUpdateError || (error instanceof ApiError && [403, 404].includes(error.status))) setUnavailable(true)
+        if (error instanceof MissingTaskUpdateError || getTaskMutationRecovery(error) !== 'none') setNeedsReview(true)
+        if (error instanceof StaleTaskUpdateError || error instanceof PartialTaskUpdateError
+          || error instanceof TaskWorkspaceRecoveryError || error instanceof InactiveTaskFormStateError || isTaskConcurrencyError(error)) setNeedsReview(true)
+      }
       setErrors({
-        form: toReadableTaskMutationError(error, `Unable to ${initialTask ? 'update' : 'create'} task. Please try again.`),
+        form: error instanceof Error && !(error instanceof ApiError)
+          ? error.message
+          : toReadableTaskMutationError(error, `Unable to ${initialTask ? 'update' : 'create'} task. Please try again.`),
       })
     }
   }
@@ -1355,7 +1506,64 @@ function TaskFormModal({
   )
 
   if (variant === 'drawer') {
-    return <section className="task-details-edit-form" aria-label="Edit task">{form}</section>
+    const changedFields = baseline && review
+      ? compareTaskDraft(toTaskDraft(baseline), values, toTaskDraft(review.task)) : []
+    const outdatedReview = Boolean(review && (review.revision !== refreshRevision
+      || (latestTask && latestTask.version > review.task.version)))
+    function displayValue(key: keyof TaskDraft, value: string) {
+      if (!value) return '(cleared)'
+      if (key === 'description') return <ExpandableTaskDescription value={value} />
+      if (key === 'columnId') return columns.find(column => column.id === value)?.name ?? value
+      if (key === 'statusId') return statuses.find(status => status.id === value)?.name ?? value
+      if (key === 'assigneeUserId') return assigneeOptions.find(member => member.userId === value)?.displayName
+        || (value === review?.task.assigneeUserId ? getTaskAssigneeLabel(review.task)
+          : value === baseline?.assigneeUserId ? getTaskAssigneeLabel(baseline) : selectedAssigneeLabel) || value
+      return value
+    }
+    return <section className="task-details-edit-form" aria-label="Edit task">
+      {reviewRequired && !isSaving ? <div className="form-error task-review-notice" role="alert">
+        <p>This task changed while you were editing.</p>
+        <button type="button" className="primary-action-button" disabled={isReviewLoading || isSaving} onClick={() => void reviewUpdates()}>
+          {isReviewLoading ? 'Loading updates...' : 'Review updates'}
+        </button>
+      </div> : null}
+      {saveBlocked || unavailable || baseline?.isActive === false ? <p role="alert">Saving is unavailable. The task, board, column, or your permissions may have changed. Your draft is preserved.</p> : null}
+      {reviewError ? <p className="form-error" role="alert">{reviewError} Review updates to retry.</p> : null}
+      {form}
+      {review && baseline ? <div className="modal-backdrop" role="presentation">
+        <section ref={reviewDialog} tabIndex={-1} className="create-project-modal task-review-modal" role="dialog" aria-modal="true" aria-labelledby="task-review-title" onKeyDown={handleReviewKeyDown}>
+          <div className="modal-header">
+            <h2 id="task-review-title">Review task updates</h2>
+          </div>
+          {outdatedReview ? <p role="alert">Another update arrived. Review updates again before confirming.</p> : null}
+          {changedFields.map(field => <fieldset key={field.key}>
+            <legend>{field.label}{field.conflict ? ' — conflict' : ''}</legend>
+            <dl>
+              <div><dt>Original</dt><dd>{displayValue(field.key, field.original)}</dd></div>
+              <div><dt>Your draft{field.userChanged ? ' (changed)' : ' (unchanged)'}</dt><dd>{displayValue(field.key, field.draft)}</dd></div>
+              <div><dt>Server{field.serverChanged ? ' (changed)' : ' (unchanged)'}</dt><dd>{displayValue(field.key, field.server)}</dd></div>
+            </dl>
+            {field.conflict ? <div className="task-review-choices">
+              <label><input type="radio" name={`merge-${field.key}`} checked={choices[field.key] === 'draft'} onChange={() => setChoices(current => ({ ...current, [field.key]: 'draft' }))} />Keep my {field.label.toLowerCase()}</label>
+              <label><input type="radio" name={`merge-${field.key}`} checked={choices[field.key] === 'server'} onChange={() => setChoices(current => ({ ...current, [field.key]: 'server' }))} />Use server {field.label.toLowerCase()}</label>
+            </div> : null}
+          </fieldset>)}
+          {taskServerFields.filter(field => baseline[field.key] !== review.task[field.key]).map(field => <fieldset key={field.key}>
+            <legend>{field.label} (server controlled)</legend>
+            <dl>
+              <div><dt>Original</dt><dd>{String(baseline[field.key] ?? '(cleared)')}</dd></div>
+              <div><dt>Server</dt><dd>{String(review.task[field.key] ?? '(cleared)')}</dd></div>
+            </dl>
+          </fieldset>)}
+          {!changedFields.length ? <p>No editable fields changed.</p> : null}
+          <div className="form-actions">
+            <button type="button" className="primary-action-button" disabled={outdatedReview || changedFields.some(field => field.conflict && !choices[field.key])} onClick={confirmReview}>Apply reviewed updates</button>
+            <button type="button" className="cancel-button" onClick={() => setReview(null)}>Keep editing</button>
+            {outdatedReview ? <button type="button" className="secondary-button" disabled={isReviewLoading} onClick={() => void reviewUpdates()}>Review updates again</button> : null}
+          </div>
+        </section>
+      </div> : null}
+    </section>
   }
 
   return (
@@ -1401,6 +1609,7 @@ function StatusManagementModal({
   onConfirmDelete,
   onDelete,
   onActiveState,
+  onReorder,
   onEdit,
   onRefresh,
   onSubmit,
@@ -1426,12 +1635,14 @@ function StatusManagementModal({
   onConfirmDelete: () => Promise<void>
   onDelete: (status: BoardStatus) => void
   onActiveState: (status: BoardStatus) => Promise<void>
+  onReorder: (status: BoardStatus, order: number) => Promise<void>
   onEdit: (status: BoardStatus) => void
   onRefresh: () => Promise<void>
-  onSubmit: (name: string) => Promise<void>
+  onSubmit: (name: string, outcome: StatusOutcome) => Promise<void>
   statuses: BoardStatus[]
 }) {
   const [name, setName] = useState(editingStatus?.name ?? '')
+  const [outcome, setOutcome] = useState<StatusOutcome>(editingStatus?.outcome ?? 'None')
   const [nameError, setNameError] = useState('')
   const [formError, setFormError] = useState('')
   const isEditing = Boolean(editingStatus)
@@ -1482,8 +1693,9 @@ function StatusManagementModal({
     setFormError('')
 
     try {
-      await onSubmit(name.trim())
+      await onSubmit(name.trim(), outcome)
       setName('')
+      setOutcome('None')
       if (isEditing) {
         setIsCreatingStatus(false)
         setIsClosingStatusForm(false)
@@ -1559,6 +1771,7 @@ function StatusManagementModal({
                 disabled={isSaving || isDeleting || isStatusMutationBlocked || !isCompactCreateAvailable}
                 onClick={() => {
                   setName('')
+                  setOutcome('None')
                   setNameError('')
                   setFormError('')
                   clearCloseStatusFormTimeout()
@@ -1606,6 +1819,19 @@ function StatusManagementModal({
                     ) : null}
                   </div>
 
+                  <div className="form-field">
+                    <label htmlFor="status-outcome">Outcome</label>
+                    <select id="status-outcome" value={outcome}
+                      disabled={isSaving || isDeleting || isStatusMutationBlocked}
+                      onChange={event => setOutcome(event.target.value as StatusOutcome)}>
+                      <option value="None">None (nonterminal)</option>
+                      <option value="Completed">Completed</option>
+                      <option value="Cancelled">Cancelled</option>
+                      <option value="Rejected">Rejected</option>
+                    </select>
+                    <p className="field-hint">Changing the outcome updates all tasks using this status.</p>
+                  </div>
+
                   <div className="form-actions">
                     <button type="submit" disabled={isSaving || isDeleting || isStatusMutationBlocked}>
                       {isSaving ? 'Saving...' : isEditing ? 'Update status' : 'Create status'}
@@ -1617,6 +1843,7 @@ function StatusManagementModal({
                         disabled={isSaving || isDeleting || isStatusMutationBlocked}
                         onClick={() => {
                           setName('')
+                          setOutcome('None')
                           setNameError('')
                           setFormError('')
                           setIsCreatingStatus(false)
@@ -1633,6 +1860,7 @@ function StatusManagementModal({
                         disabled={isSaving || isDeleting || isStatusMutationBlocked}
                         onClick={() => {
                           setName('')
+                          setOutcome('None')
                           setNameError('')
                           setFormError('')
                           closeCreateStatusForm()
@@ -1654,11 +1882,13 @@ function StatusManagementModal({
           <h3 id="status-list-section-title">Status list</h3>
           <div className="status-management-list" role="list" aria-label="Task statuses">
             {statuses.length > 0 ? (
-              statuses.map(status => {
+              statuses.map((status, index) => {
                 const isAddedStatus = addedStatusId === status.id
                 const isClosingDeletedStatus = closingDeletedStatusId === status.id
                 const isRemovingDeletedStatus = removingDeletedStatusId === status.id
                 const isDeletingThisStatus = deletingStatus?.id === status.id || isClosingDeletedStatus
+                const isReorderingDisabled = !canManageStatuses || isSaving || isDeleting || isStatusMutationBlocked
+                  || Boolean(editingStatus) || Boolean(deletingStatus)
 
                 return (
                   <article
@@ -1673,14 +1903,36 @@ function StatusManagementModal({
                   >
                     <div className="status-management-summary">
                       <strong>{status.name}</strong>
-                      <span className="member-badge">{status.isActive === false ? 'Inactive' : 'Active'}</span>
+                      <div className="status-management-badges">
+                        {isTerminalOutcome(status.outcome) ? <span className="member-badge">{getOutcomeLabel(status.outcome)}</span> : null}
+                        <span className="member-badge">{status.isActive === false ? 'Inactive' : 'Active'}</span>
+                      </div>
                     </div>
                     <div className="status-management-actions" aria-label={`${status.name} status actions`}>
+                      <ColumnIconButton
+                        disabled={isReorderingDisabled || index === 0}
+                        label="Move up"
+                        onClick={() => void onReorder(status, index)}
+                      >
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                          <path d="m6 14 6-6 6 6" />
+                        </svg>
+                      </ColumnIconButton>
+                      <ColumnIconButton
+                        disabled={isReorderingDisabled || index === statuses.length - 1}
+                        label="Move down"
+                        onClick={() => void onReorder(status, index + 2)}
+                      >
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                          <path d="m6 10 6 6 6-6" />
+                        </svg>
+                      </ColumnIconButton>
                       <ColumnIconButton
                         disabled={!canManageStatuses || isSaving || isDeleting || isStatusMutationBlocked}
                         label="Edit"
                         onClick={() => {
                           setName(status.name)
+                          setOutcome(status.outcome ?? 'None')
                           setNameError('')
                           setFormError('')
                           clearCloseStatusFormTimeout()
@@ -1706,6 +1958,7 @@ function StatusManagementModal({
                         label="Delete"
                         onClick={() => {
                           setName('')
+                          setOutcome('None')
                           setNameError('')
                           setFormError('')
                           clearCloseStatusFormTimeout()
@@ -1780,6 +2033,8 @@ function TaskDetailsDrawer({
   projectId,
   statuses,
   taskId,
+  refreshRevision,
+  onDraftDirtyChange,
 }: {
   boardId: string
   canEdit: boolean
@@ -1797,11 +2052,23 @@ function TaskDetailsDrawer({
   projectId: string
   statuses: BoardStatus[]
   taskId: string
+  refreshRevision: number
+  onDraftDirtyChange: (dirty: boolean) => void
 }) {
   const [isEditing, setIsEditing] = useState(false)
+  const [isDraftDirty, setIsDraftDirty] = useState(false)
+  const [isTaskSaveBlocked, setIsTaskSaveBlocked] = useState(false)
+  useEffect(() => {
+    onDraftDirtyChange(isDraftDirty && isEditing)
+    return () => onDraftDirtyChange(false)
+  }, [isDraftDirty, isEditing, onDraftDirtyChange])
+  const confirmDiscardDraft = useCallback(
+    () => !isEditing || !isDraftDirty || window.confirm('Discard unsaved task changes?'),
+    [isDraftDirty, isEditing],
+  )
+  const closeDrawer = useCallback(() => { if (confirmDiscardDraft()) onClose() }, [confirmDiscardDraft, onClose])
   const [editSessionId, setEditSessionId] = useState(0)
   const [editRecoveryError, setEditRecoveryError] = useState('')
-  const [isEditConflict, setIsEditConflict] = useState(false)
   const [didAttemptColumnRefresh, setDidAttemptColumnRefresh] = useState(false)
   const [isDeleteConfirming, setIsDeleteConfirming] = useState(false)
   const [didDeleteTask, setDidDeleteTask] = useState(false)
@@ -1812,15 +2079,27 @@ function TaskDetailsDrawer({
   const taskDeleteRequestPendingRef = useRef(false)
   const isTaskActionPending = isUpdatingTaskState || isPermanentlyDeletingTask
   const loadTask = useCallback(() => getBoardTask(boardId, taskId), [boardId, taskId])
-  const { data: task, error, isLoading, reload } = useRequestQuery<BoardTaskDetails>({
+  const { data: task, error, isLoading, reload, reset: resetTask } = useRequestQuery<BoardTaskDetails>({
     clearDataOnLoad: true,
     getErrorMessage: toReadableTaskDetailsError,
     load: loadTask,
   })
+  const lastRefreshRevision = useRef(refreshRevision)
+  useEffect(() => {
+    // Keep the editor mounted with its original version while the user has a draft.
+    if (isEditing || isSaving || isTaskActionPending || lastRefreshRevision.current === refreshRevision) return
+    lastRefreshRevision.current = refreshRevision
+    void reload({ preserveData: true })
+  }, [isEditing, isSaving, isTaskActionPending, refreshRevision, reload])
+  let latestVisibleTask: BoardTask | undefined
+  for (const column of columns) {
+    latestVisibleTask = column.tasks.find(item => item.id === taskId)
+    if (latestVisibleTask) break
+  }
   const columnName = columns.find(column => column.id === task?.columnId)?.name ?? 'Column unavailable'
   const isCurrentColumnActive = columns.find(column => column.id === task?.columnId)?.isActive !== false
   const isCurrentStatusActive = statuses.find(status => status.id === task?.statusId)?.isActive !== false
-  const isTaskEditing = isEditing && canEdit && task?.isActive !== false && isCurrentColumnActive
+  const isTaskEditing = isEditing
   const taskReactivationUnavailableMessage = task?.isActive === false
     ? !isCurrentColumnActive
       ? 'This task cannot be reactivated until its column is active.'
@@ -1834,53 +2113,24 @@ function TaskDetailsDrawer({
       if (event.key !== 'Escape' || isSaving || isTaskActionPending) return
 
       if (isTaskEditing) {
-        setIsEditing(false)
+        if (confirmDiscardDraft()) setIsEditing(false)
       } else {
-        onClose()
+        closeDrawer()
       }
     }
 
     document.addEventListener('keydown', handleTaskDetailsKeyDown)
     return () => document.removeEventListener('keydown', handleTaskDetailsKeyDown)
-  }, [isSaving, isTaskActionPending, isTaskEditing, onClose])
+  }, [isSaving, isTaskActionPending, isTaskEditing, closeDrawer, confirmDiscardDraft])
 
-  async function handleEditSubmit(values: TaskFormValues) {
+  async function handleEditSubmit(values: TaskFormValues, baseline?: BoardTaskDetails) {
     if (!task) return
 
-    setEditRecoveryError('')
-    setIsEditConflict(false)
-
-    try {
-      await onSubmit(task, values)
-      setIsEditing(false)
-      await reload()
-    } catch (error) {
-      if (error instanceof MissingTaskUpdateError) {
-        onClose()
-        return
-      }
-
-      if (
-        !(error instanceof PartialTaskUpdateError)
-        && !(error instanceof StaleTaskUpdateError)
-        && !(error instanceof TaskWorkspaceRecoveryError)
-        && !(error instanceof InactiveTaskFormStateError)
-      ) {
-        throw error
-      }
-
-      if (error instanceof InactiveTaskFormStateError) {
-        setIsEditing(false)
-        setEditRecoveryError(error.message)
-        await reload()
-        return
-      }
-
-      const isStaleTaskConflict = error instanceof StaleTaskUpdateError
-      setEditRecoveryError(isStaleTaskConflict ? 'Task was modified by another user.' : error.message)
-      setIsEditConflict(isStaleTaskConflict)
-      await reload()
-    }
+    if (!canEdit || isColumnRefreshRequired) throw new Error('Task changes cannot be saved in the current board state.')
+    await onSubmit(baseline ?? task, values)
+    setIsDraftDirty(false)
+    setIsEditing(false)
+    await reload()
   }
 
   async function handleDrawerRefreshColumns() {
@@ -1896,11 +2146,7 @@ function TaskDetailsDrawer({
         setDidUpdateTaskState(false)
       }
 
-      if (isEditConflict) {
-        await reload()
-      }
       setEditRecoveryError('')
-      setIsEditConflict(false)
       setDidAttemptColumnRefresh(false)
     } else {
       setDidAttemptColumnRefresh(true)
@@ -1958,20 +2204,20 @@ function TaskDetailsDrawer({
 
   return (
     <div className="project-drawer-backdrop task-details-drawer-backdrop" role="presentation" onMouseDown={(event) => {
-      if (event.target === event.currentTarget && !isSaving && !isTaskActionPending) onClose()
+      if (event.target === event.currentTarget && !isSaving && !isTaskActionPending) closeDrawer()
     }}>
       <aside className="project-details-drawer board-details-drawer task-details-drawer" role="dialog" aria-modal="true" aria-labelledby="task-details-title">
         <header className="project-drawer-header task-details-drawer-header">
           <div>
             <h2 id="task-details-title">{isTaskEditing ? 'Edit task' : task?.title ?? 'Loading task...'}</h2>
           </div>
-          <button type="button" className="project-drawer-close" aria-label="Close task details" disabled={isSaving || isTaskActionPending} onClick={onClose}>
+          <button type="button" className="project-drawer-close" aria-label="Close task details" disabled={isSaving || isTaskActionPending} onClick={closeDrawer}>
             <CloseModalIcon />
           </button>
         </header>
 
         <div className="board-drawer-body">
-          {task && canEdit ? (
+          {task && (canEdit || isEditing) ? (
             <nav className="board-drawer-action-rail" aria-label="Task actions">
               {isTaskEditing ? (
                 <>
@@ -1982,7 +2228,7 @@ function TaskDetailsDrawer({
                     className="project-side-action board-rail-confirm-action"
                     aria-label="Confirm task changes"
                     title="Confirm task changes"
-                    disabled={isSaving || isColumnRefreshRequired}
+                    disabled={isSaving || isColumnRefreshRequired || isTaskSaveBlocked}
                   >
                     <ConfirmActionIcon />
                   </button>
@@ -1993,7 +2239,7 @@ function TaskDetailsDrawer({
                     aria-label="Cancel task changes"
                     title="Cancel task changes"
                     disabled={isSaving}
-                    onClick={() => setIsEditing(false)}
+                    onClick={() => { if (confirmDiscardDraft()) setIsEditing(false) }}
                   >
                     <CancelActionIcon />
                   </button>
@@ -2014,7 +2260,6 @@ function TaskDetailsDrawer({
                     event.stopPropagation()
                     onEditStart()
                     setEditRecoveryError('')
-                    setIsEditConflict(false)
                     setDidAttemptColumnRefresh(false)
                     setEditSessionId(currentSessionId => currentSessionId + 1)
                     setIsEditing(true)
@@ -2055,24 +2300,9 @@ function TaskDetailsDrawer({
               <p className="member-action-hint" role="note">{taskReactivationUnavailableMessage}</p>
             ) : null}
             {drawerRefreshError || editRecoveryError || isColumnRefreshRequired ? (
-              <div className={`form-error${isEditConflict ? ' board-action-error' : ''}`} role="alert">
-                {isEditConflict ? (
-                  <p>{drawerRefreshError || editRecoveryError}</p>
-                ) : (
-                  drawerRefreshError || editRecoveryError || 'Board columns may be out of date. Refresh columns before editing task details.'
-                )}
-                {isEditConflict ? (
-                  <button
-                    type="button"
-                    className="board-details-refresh-button"
-                    aria-label={isRefreshingColumns ? 'Refreshing task details' : 'Refresh task details'}
-                    title={isRefreshingColumns ? 'Refreshing task details' : 'Refresh task details'}
-                    disabled={isRefreshingColumns}
-                    onClick={() => void handleDrawerRefreshColumns()}
-                  >
-                    <RefreshTaskDetailsIcon />
-                  </button>
-                ) : isColumnRefreshRequired ? (
+              <div className="form-error" role="alert">
+                {drawerRefreshError || editRecoveryError || 'Board columns may be out of date. Refresh columns before editing task details.'}
+                {isColumnRefreshRequired ? (
                   <button type="button" className="secondary-button" disabled={isRefreshingColumns} onClick={() => void handleDrawerRefreshColumns()}>
                     {isRefreshingColumns ? 'Refreshing...' : 'Refresh columns'}
                   </button>
@@ -2086,12 +2316,18 @@ function TaskDetailsDrawer({
             ) : task && isTaskEditing ? (
               <>
                 <TaskFormModal
-                  key={`${task.id}:${task.version}:${editSessionId}`}
+                  key={`${task.id}:${editSessionId}`}
                   columns={columns}
                   initialColumnId={task.columnId}
                   initialTask={task}
                   isSaving={isSaving}
-                  onClose={() => setIsEditing(false)}
+                  latestTask={latestVisibleTask}
+                  refreshRevision={refreshRevision}
+                  saveBlocked={!canEdit || isColumnRefreshRequired || latestVisibleTask?.isActive === false}
+                  onDirtyChange={setIsDraftDirty}
+                  onSaveBlockedChange={setIsTaskSaveBlocked}
+                  onReviewLoaded={resetTask}
+                  onClose={() => { if (confirmDiscardDraft()) setIsEditing(false) }}
                   onSubmit={handleEditSubmit}
                   projectId={projectId}
                   statuses={statuses}
@@ -2101,13 +2337,15 @@ function TaskDetailsDrawer({
             ) : task ? (
               <>
                 <section className="task-details-section task-details-description-section" aria-label="Description">
-                  <p>{task.description?.trim() || 'No description provided.'}</p>
+                  <p><ExpandableTaskDescription key={task.id} value={task.description?.trim() || 'No description provided.'} /></p>
                 </section>
                 <section className="task-details-section task-details-facts-section" aria-label="Task information">
                   <dl className="project-drawer-facts task-details-facts">
                     <div><dt>Status</dt><dd>{getTaskStatusName(task, statuses)}</dd></div>
                     <div><dt>Column</dt><dd>{columnName}</dd></div>
                     <div><dt>Assignee</dt><dd>{getTaskAssigneeLabel(task)}</dd></div>
+                    <div><dt>Outcome</dt><dd>{getOutcomeLabel(task.outcome)}</dd></div>
+                    <div><dt>Finished at</dt><dd>{isTerminalOutcome(task.outcome) && task.finishedAt ? new Date(task.finishedAt).toLocaleString() : '—'}</dd></div>
                     <div><dt>Due date</dt><dd>{formatScheduleDate(task.dueDate)}</dd></div>
                     <div><dt>Created</dt><dd>{formatScheduleDate(task.createdAt)}</dd></div>
                     <div><dt>Updated</dt><dd>{formatScheduleDate(task.updatedAt)}</dd></div>
@@ -2143,9 +2381,8 @@ function BoardTaskCard({
   statuses: BoardStatus[]
   task: BoardTask
 }) {
-  const dueDateState = getDueDateState(task.dueDate)
-  const dueDateStateClass = dueDateState === 'Overdue' ? 'is-overdue' : 'is-on-track'
-  const dueDateStateMarker = dueDateState === 'Overdue' ? '!' : '✓'
+  const dueDateState = isTerminalOutcome(task.outcome) ? getOutcomeLabel(task.outcome) : getDueDateState(task.dueDate)
+  const dueDateStateClass = isTerminalOutcome(task.outcome) ? `is-${task.outcome.toLowerCase()}` : dueDateState === 'Overdue' ? 'is-overdue' : 'is-on-track'
   const formattedDueDate = formatScheduleDate(task.dueDate)
   const assigneeText = getTaskAssigneeLabel(task)
   const statusName = getTaskStatusName(task, statuses)
@@ -2159,7 +2396,7 @@ function BoardTaskCard({
       onDragEnd={onDragEnd}
       onDragStart={(event) => onDragStart(event, task)}
     >
-      <button type="button" className="board-task-card-open" aria-label={accessibleLabel} onClick={() => onOpen(task.id)}>
+      <button type="button" className={`board-task-card-open${isTerminalOutcome(task.outcome) ? ' is-finished' : ''}`} aria-label={accessibleLabel} onClick={() => onOpen(task.id)}>
         <div className="board-task-card-header">
           <h3>{task.title}</h3>
           {task.isActive === false ? <span className="member-badge">Inactive</span> : null}
@@ -2168,10 +2405,9 @@ function BoardTaskCard({
         <div className="board-task-card-details" aria-label={`${task.title} task details`}>
           <div className="board-task-card-badges" aria-label="Task status and schedule">
             <span className="board-task-status-badge" title={statusName}>{statusName}</span>
-            <span className={`board-task-due-state ${dueDateStateClass}`}>
+            <span className={`board-task-due-state ${dueDateStateClass}`} title={`Due ${formattedDueDate}`}>
               <DueDateIcon />
-              <span className="board-task-due-marker" aria-hidden="true">{dueDateStateMarker}</span>
-              <span>{formattedDueDate}</span>
+              <span>{isTerminalOutcome(task.outcome) ? getOutcomeLabel(task.outcome) : formattedDueDate}</span>
             </span>
           </div>
 
@@ -2232,6 +2468,21 @@ export function BoardPage() {
   const [isDeletingStatus, setIsDeletingStatus] = useState(false)
   const [isUpdatingStatusLifecycle, setIsUpdatingStatusLifecycle] = useState(false)
   const [taskFormColumnId, setTaskFormColumnId] = useState<string | null>(null)
+  const [taskRefreshRevision, setTaskRefreshRevision] = useState(0)
+  const taskDraftDirty = useRef(false)
+  const confirmDiscardTaskDraft = useCallback(
+    () => !taskDraftDirty.current || window.confirm('Discard unsaved task changes?'),
+    [],
+  )
+  useEffect(() => subscribeToSignOutRequest(confirmDiscardTaskDraft), [confirmDiscardTaskDraft])
+  const navigationBlocker = useBlocker(() => taskDraftDirty.current)
+  useEffect(() => {
+    if (navigationBlocker.state !== 'blocked') return
+    if (confirmDiscardTaskDraft()) navigationBlocker.proceed()
+    else navigationBlocker.reset()
+  }, [confirmDiscardTaskDraft, navigationBlocker])
+  const [taskWorkspaceUnavailable, setTaskWorkspaceUnavailable] = useState(false)
+  const handleTaskDraftDirtyChange = useCallback((dirty: boolean) => { taskDraftDirty.current = dirty }, [])
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null)
   const [isSavingTask, setIsSavingTask] = useState(false)
   const [draggingTaskId, setDraggingTaskId] = useState<string | null>(null)
@@ -2246,9 +2497,24 @@ export function BoardPage() {
     columns: BoardColumnWithTasks[]
   }>({ routeKey: '', columns: [] })
   const columnBoardRef = useRef<HTMLElement | null>(null)
+  // Workspace and post-mutation refreshes share the same displayed column state.
+  const columnRefreshVersion = useRef(0)
+  const statusRefreshVersion = useRef(0)
+  const statusOutcomeRefreshRequired = useRef(false)
+  const latestWorkspaceStatuses = useRef<{ routeKey: string; statuses: BoardStatus[] } | null>(null)
+  const workspaceNeedsReload = useRef(true)
+  const activeWorkspaceRouteKey = useRef<string | null>(null)
+  const latestColumnRefresh = useRef<{
+    routeKey: string
+    columns: Promise<BoardColumnWithTasks[]>
+    superseded: Promise<void>
+    supersede: () => void
+  } | null>(null)
   const addedColumnTimeoutRef = useRef<number | null>(null)
   const draggingColumnIdRef = useRef<string | null>(null)
   const draggingTaskRef = useRef<BoardTask | null>(null)
+  const pendingRealtimeRefreshRoute = useRef<string | null>(null)
+  const taskRealtimeRefreshTimeout = useRef<number | null>(null)
   const columnLifecycleRequestPendingRef = useRef(false)
   const statusLifecycleRequestPendingRef = useRef(false)
   const edgeScrollFrameRef = useRef<number | null>(null)
@@ -2258,28 +2524,127 @@ export function BoardPage() {
   const edgeScrollSpeedRef = useRef(0)
   const workspaceRouteKey = `${projectId ?? ''}:${boardId ?? ''}`
 
+  const replaceColumnRefresh = useCallback((refresh: {
+    routeKey: string
+    columns: Promise<BoardColumnWithTasks[]>
+  } | null) => {
+    const previousRefresh = latestColumnRefresh.current
+    if (refresh) {
+      let supersede: () => void = () => {}
+      const superseded = new Promise<void>(resolve => { supersede = resolve })
+      latestColumnRefresh.current = { ...refresh, superseded, supersede }
+    } else {
+      latestColumnRefresh.current = null
+    }
+    previousRefresh?.supersede()
+  }, [])
+
   useEffect(() => {
+    activeWorkspaceRouteKey.current = workspaceRouteKey
     window.scrollTo({ top: 0, left: 0, behavior: 'auto' })
+    return () => {
+      activeWorkspaceRouteKey.current = null
+      pendingRealtimeRefreshRoute.current = null
+      if (taskRealtimeRefreshTimeout.current !== null) {
+        window.clearTimeout(taskRealtimeRefreshTimeout.current)
+        taskRealtimeRefreshTimeout.current = null
+      }
+      draggingTaskRef.current = null
+      draggingColumnIdRef.current = null
+      setDraggingTaskId(null)
+      setDraggingColumnId(null)
+      setTaskDropColumnId(null)
+      setDragOverColumnId(null)
+      columnRefreshVersion.current += 1
+      statusRefreshVersion.current += 1
+      latestWorkspaceStatuses.current = null
+      statusOutcomeRefreshRequired.current = false
+      replaceColumnRefresh(null)
+      workspaceNeedsReload.current = true
+    }
+  }, [replaceColumnRefresh, workspaceRouteKey])
+
+  const waitForLatestColumns = useCallback(async (): Promise<BoardColumnWithTasks[] | false> => {
+    while (latestColumnRefresh.current?.routeKey === workspaceRouteKey) {
+      const latestRefresh = latestColumnRefresh.current
+      try {
+        const nextColumns = await Promise.race([
+          latestRefresh.columns,
+          latestRefresh.superseded.then(() => false as const),
+        ])
+        if (latestRefresh === latestColumnRefresh.current) return nextColumns
+      } catch (error) {
+        if (latestRefresh === latestColumnRefresh.current) throw error
+      }
+    }
+    return false
   }, [workspaceRouteKey])
 
-  const handleWorkspaceLoaded = useCallback((nextWorkspace: BoardWorkspace) => {
-    setWorkspaceColumns({
-      routeKey: workspaceRouteKey,
-      columns: nextWorkspace.columns,
-    })
-  }, [workspaceRouteKey])
   const loadBoardWorkspace = useCallback(async () => {
+    if (activeWorkspaceRouteKey.current !== workspaceRouteKey) {
+      throw new Error('Board workspace is no longer active.')
+    }
     if (!projectId || !boardId) {
       throw new Error('Board route parameters are missing.')
     }
 
-    return getBoardWorkspace(projectId, boardId)
-  }, [boardId, projectId])
+    const refreshVersion = ++columnRefreshVersion.current
+    const statusesVersion = ++statusRefreshVersion.current
+    const workspaceRequest = getBoardWorkspace(projectId, boardId)
+    const columnsRequest = workspaceRequest.then(nextWorkspace => nextWorkspace.columns)
+    replaceColumnRefresh({ routeKey: workspaceRouteKey, columns: columnsRequest })
+    // The query handles workspace failures; this derived promise may have no waiting local caller.
+    void columnsRequest.catch(() => undefined)
+    const nextWorkspace = await workspaceRequest
+    if (refreshVersion === columnRefreshVersion.current) {
+      setWorkspaceColumns({
+        routeKey: workspaceRouteKey,
+        columns: nextWorkspace.columns,
+      })
+    }
+    if (statusesVersion === statusRefreshVersion.current) {
+      latestWorkspaceStatuses.current = { routeKey: workspaceRouteKey, statuses: nextWorkspace.statuses }
+    }
+    // A newer local status refresh may finish while columns/tasks are still loading.
+    return {
+      ...nextWorkspace,
+      statuses: latestWorkspaceStatuses.current?.routeKey === workspaceRouteKey
+        ? latestWorkspaceStatuses.current.statuses
+        : nextWorkspace.statuses,
+    }
+  }, [boardId, projectId, replaceColumnRefresh, workspaceRouteKey])
+  const closeBoardEditors = useCallback(() => {
+    if (!taskDraftDirty.current) setSelectedTaskId(null)
+    setColumnFormMode(null)
+    setEditingColumn(null)
+    setTaskFormColumnId(null)
+    setEditingStatus(null)
+    setDeletingColumn(null)
+    setDeletingStatus(null)
+    setIsStatusManagementOpen(false)
+  }, [])
+  const handleWorkspaceUnavailable = useCallback(() => {
+    setTaskWorkspaceUnavailable(true)
+    workspaceNeedsReload.current = true
+    pendingRealtimeRefreshRoute.current = null
+    draggingTaskRef.current = null
+    draggingColumnIdRef.current = null
+    setDraggingTaskId(null)
+    setDraggingColumnId(null)
+    setTaskDropColumnId(null)
+    setDragOverColumnId(null)
+    closeBoardEditors()
+  }, [closeBoardEditors])
+  const handleWorkspaceLoaded = useCallback(() => {
+    setTaskWorkspaceUnavailable(false)
+    workspaceNeedsReload.current = false
+  }, [])
   const {
     data: workspace,
     error,
     isLoading,
     reload,
+    invalidatePendingRequest,
     setData: setWorkspace,
     setError: setWorkspaceError,
   } = useRequestQuery<BoardWorkspace>({
@@ -2287,9 +2652,77 @@ export function BoardPage() {
     enabled: Boolean(projectId && boardId),
     getErrorMessage: toReadableBoardWorkspaceError,
     load: loadBoardWorkspace,
+    onError: handleWorkspaceUnavailable,
     onSuccess: handleWorkspaceLoaded,
   })
   const board = workspace?.board
+  useBoardRealtime(boardId, event => {
+    const eventBoardId = 'notification' in event ? event.notification.boardId : event.boardId
+    if (activeWorkspaceRouteKey.current !== workspaceRouteKey
+      || eventBoardId.toLowerCase() !== boardId?.toLowerCase()
+      || ('notification' in event && 'projectId' in event.notification
+        && event.notification.projectId.toLowerCase() !== projectId?.toLowerCase())) return
+    // Partial mutation refreshes must not discard state missed while disconnected.
+    // Only an accepted full workspace response clears this requirement.
+    if (event.reason === 'reconnected') workspaceNeedsReload.current = true
+    if (event.reason !== 'tasks-change' && taskRealtimeRefreshTimeout.current !== null) {
+      window.clearTimeout(taskRealtimeRefreshTimeout.current)
+      taskRealtimeRefreshTimeout.current = null
+    }
+    if (event.reason === 'subscription-unavailable') {
+      handleWorkspaceUnavailable()
+    } else {
+      if (draggingTaskRef.current || draggingColumnIdRef.current || movingTaskId || reorderingColumnId) {
+        pendingRealtimeRefreshRoute.current = workspaceRouteKey
+        return
+      }
+      if (event.reason === 'tasks-change') {
+        // Reject reads started before this hint, including during the consolidation window.
+        invalidatePendingRequest()
+        columnRefreshVersion.current += 1
+        statusRefreshVersion.current += 1
+        // Keep recovery callers waiting until the scheduled workspace read supersedes this entry.
+        replaceColumnRefresh({
+          routeKey: workspaceRouteKey,
+          columns: new Promise<BoardColumnWithTasks[]>(() => { /* Superseded when the next read starts. */ }),
+        })
+        if (taskRealtimeRefreshTimeout.current === null) {
+          // A fixed window bounds latency even under a continuous stream of mutations.
+          taskRealtimeRefreshTimeout.current = window.setTimeout(() => {
+            taskRealtimeRefreshTimeout.current = null
+            if (activeWorkspaceRouteKey.current !== workspaceRouteKey) return
+            setTaskRefreshRevision(revision => revision + 1)
+            void reload({ preserveData: true })
+          }, TASK_REALTIME_REFRESH_WINDOW_MS)
+        }
+        return
+      }
+      setTaskRefreshRevision(revision => revision + 1)
+    }
+    void reload({ preserveData: event.reason !== 'subscription-unavailable' })
+  })
+  useEffect(() => {
+    if (draggingTaskId || draggingColumnId || movingTaskId || reorderingColumnId) return
+    if (pendingRealtimeRefreshRoute.current !== workspaceRouteKey) return
+    pendingRealtimeRefreshRoute.current = null
+    setTaskRefreshRevision(revision => revision + 1)
+    void reload({ preserveData: true })
+  }, [draggingTaskId, draggingColumnId, movingTaskId, reorderingColumnId, reload, workspaceRouteKey])
+
+  function deferPendingWorkspaceRefreshForDrag() {
+    if (taskRealtimeRefreshTimeout.current !== null) {
+      window.clearTimeout(taskRealtimeRefreshTimeout.current)
+      taskRealtimeRefreshTimeout.current = null
+      pendingRealtimeRefreshRoute.current = workspaceRouteKey
+    }
+    if (!isLoading || !workspace) return
+    // A response started before the drag must not replace its source card or lane.
+    pendingRealtimeRefreshRoute.current = workspaceRouteKey
+    invalidatePendingRequest()
+    columnRefreshVersion.current += 1
+    statusRefreshVersion.current += 1
+    replaceColumnRefresh(null)
+  }
   const statuses = workspace?.statuses ?? []
   const columns = sortByOrder(workspaceColumns.routeKey === workspaceRouteKey ? workspaceColumns.columns : [])
   const canManageColumns = canManageBoardResources(board)
@@ -2337,7 +2770,12 @@ export function BoardPage() {
   }, [clearAddedColumnTimeout])
 
   const reloadWorkspaceSummary = useCallback(async () => {
+    if (activeWorkspaceRouteKey.current !== workspaceRouteKey) return false
+    // A summary cannot restore columns and statuses after the workspace was cleared.
+    if (workspaceNeedsReload.current) return reload({ preserveData: true })
+    const refreshVersion = columnRefreshVersion.current
     if (!projectId || !boardId) {
+      workspaceNeedsReload.current = true
       setWorkspace(null)
       setWorkspaceColumns({
         routeKey: workspaceRouteKey,
@@ -2349,14 +2787,31 @@ export function BoardPage() {
 
     try {
       const nextBoard = await getBoardWorkspaceSummary(projectId, boardId)
+      if (
+        activeWorkspaceRouteKey.current !== workspaceRouteKey
+        || refreshVersion !== columnRefreshVersion.current
+      ) return false
+      // Accepted recovery metadata supersedes any older workspace or column read.
+      invalidatePendingRequest()
+      columnRefreshVersion.current += 1
+      replaceColumnRefresh(null)
       setWorkspace(currentWorkspace => ({
         board: nextBoard,
         columns: currentWorkspace?.columns ?? [],
         statuses: currentWorkspace?.statuses ?? [],
       }))
       setWorkspaceError('')
+      workspaceNeedsReload.current = false
       return true
     } catch (refreshError) {
+      if (
+        activeWorkspaceRouteKey.current !== workspaceRouteKey
+        || refreshVersion !== columnRefreshVersion.current
+      ) return false
+      invalidatePendingRequest()
+      columnRefreshVersion.current += 1
+      replaceColumnRefresh(null)
+      workspaceNeedsReload.current = true
       setWorkspace(null)
       setWorkspaceColumns({
         routeKey: workspaceRouteKey,
@@ -2365,14 +2820,30 @@ export function BoardPage() {
       setWorkspaceError(toReadableBoardWorkspaceError(refreshError))
       return false
     }
-  }, [boardId, projectId, setWorkspace, setWorkspaceError, workspaceRouteKey])
+  }, [boardId, invalidatePendingRequest, projectId, reload, replaceColumnRefresh, setWorkspace, setWorkspaceError, workspaceRouteKey])
 
   const reloadColumns = useCallback(async (preserveScrollLeft?: number) => {
-    if (!boardId) {
+    if (!boardId || activeWorkspaceRouteKey.current !== workspaceRouteKey) {
       return false
     }
 
-    const nextColumns = await getBoardColumnsWithTasks(boardId)
+    // A column-only response cannot restore missing metadata or reconcile an outage.
+    if (workspaceNeedsReload.current) {
+      if (pendingRealtimeRefreshRoute.current === workspaceRouteKey) {
+        pendingRealtimeRefreshRoute.current = null
+        setTaskRefreshRevision(revision => revision + 1)
+      }
+      void reload({ preserveData: true })
+      return waitForLatestColumns()
+    }
+
+    const refreshVersion = ++columnRefreshVersion.current
+    // Local refreshes supersede pending workspace results, errors, and loading state.
+    invalidatePendingRequest()
+    const columnsRequest = getBoardColumnsWithTasks(boardId)
+    replaceColumnRefresh({ routeKey: workspaceRouteKey, columns: columnsRequest })
+    const nextColumns = await waitForLatestColumns()
+    if (nextColumns === false || refreshVersion !== columnRefreshVersion.current) return nextColumns
     setWorkspaceColumns({
       routeKey: workspaceRouteKey,
       columns: nextColumns,
@@ -2388,22 +2859,49 @@ export function BoardPage() {
     }
 
     return nextColumns
-  }, [boardId, workspaceRouteKey])
+  }, [boardId, invalidatePendingRequest, reload, replaceColumnRefresh, waitForLatestColumns, workspaceRouteKey])
 
   const reloadStatuses = useCallback(async () => {
-    if (!boardId) {
+    if (!boardId || activeWorkspaceRouteKey.current !== workspaceRouteKey) {
       return false
     }
 
-    const nextStatuses = await getBoardStatuses(boardId)
+    const refreshVersion = ++statusRefreshVersion.current
+    let nextStatuses: BoardStatus[]
+    try {
+      nextStatuses = await getBoardStatuses(boardId)
+    } catch (refreshError) {
+      if (refreshVersion !== statusRefreshVersion.current) return false
+      throw refreshError
+    }
+    if (refreshVersion !== statusRefreshVersion.current) return false
+    const previousStatuses = latestWorkspaceStatuses.current?.routeKey === workspaceRouteKey
+      ? latestWorkspaceStatuses.current.statuses
+      : []
+    const previousOutcomes = new Map(previousStatuses.map(status => [status.id, (status.outcome ?? 'None')]))
+    if (nextStatuses.some(status => previousOutcomes.has(status.id)
+      && previousOutcomes.get(status.id) !== (status.outcome ?? 'None'))) {
+      statusOutcomeRefreshRequired.current = true
+    }
+    latestWorkspaceStatuses.current = { routeKey: workspaceRouteKey, statuses: nextStatuses }
     setWorkspace(currentWorkspace => currentWorkspace
       ? {
           ...currentWorkspace,
           statuses: nextStatuses,
         }
       : currentWorkspace)
+    // Conflict recovery can discover outcome changes made by another session.
+    // Reconcile task cards, board state, and non-editing drawers together.
+    if (statusOutcomeRefreshRequired.current) {
+      if (await reloadColumns() === false) return false
+      if (!await reloadWorkspaceSummary()) return false
+      if (activeWorkspaceRouteKey.current !== workspaceRouteKey
+        || refreshVersion !== statusRefreshVersion.current) return false
+      setTaskRefreshRevision(revision => revision + 1)
+      statusOutcomeRefreshRequired.current = false
+    }
     return true
-  }, [boardId, setWorkspace])
+  }, [boardId, reloadColumns, reloadWorkspaceSummary, setWorkspace, workspaceRouteKey])
 
   const recoverFromColumnMutationError = useCallback(async (error: unknown, preserveScrollLeft?: number) => {
     const recovery = getColumnMutationRecovery(error)
@@ -2433,9 +2931,10 @@ export function BoardPage() {
 
     if (recovery === 'statuses') {
       try {
-        await reloadStatuses()
-        return true
+        return await reloadStatuses()
       } catch {
+        // Board metadata alone cannot reconcile cards after an outcome change.
+        if (statusOutcomeRefreshRequired.current) return false
         return reloadWorkspaceSummary()
       }
     }
@@ -2452,8 +2951,8 @@ export function BoardPage() {
 
     if (recovery === 'columns') {
       try {
-        await reloadColumns()
-        return true
+        if (await reloadColumns() === false) return false
+        return reloadWorkspaceSummary()
       } catch {
         return reloadWorkspaceSummary()
       }
@@ -2743,7 +3242,8 @@ export function BoardPage() {
     setIsRefreshingColumns(true)
 
     try {
-      await reloadColumns()
+      if (await reloadColumns() === false) return false
+      if (!await reloadWorkspaceSummary()) return false
       setColumnActionError('')
       setIsColumnRefreshRequired(false)
       return true
@@ -2877,6 +3377,7 @@ export function BoardPage() {
             if (!updateStillCurrent) {
               try {
                 await reloadColumns()
+                await reloadWorkspaceSummary()
                 setColumnActionError('')
                 setIsColumnRefreshRequired(false)
               } catch {
@@ -2885,7 +3386,7 @@ export function BoardPage() {
               }
 
               throw new StaleTaskUpdateError(
-                'Task was modified by another user after its details were saved. The task has been refreshed with the latest changes; review it and try again.',
+                'Task was modified by another user after its details were saved. Review updates before continuing.',
               )
             }
 
@@ -2918,6 +3419,7 @@ export function BoardPage() {
 
       try {
         await reloadColumns()
+        await reloadWorkspaceSummary()
       } catch (refreshError) {
         const recovery = getTaskMutationRecovery(refreshError)
         if (recovery === 'workspace') {
@@ -2964,6 +3466,7 @@ export function BoardPage() {
       if (taskToEdit && isMissingTaskError(error)) {
         try {
           await reloadColumns()
+          await reloadWorkspaceSummary()
           setColumnActionError(errorMessage)
           setIsColumnRefreshRequired(false)
         } catch {
@@ -2971,7 +3474,6 @@ export function BoardPage() {
           setColumnActionError(didRecover ? `${errorMessage} Refresh columns to see the latest board state.` : '')
           setIsColumnRefreshRequired(didRecover)
         }
-
         throw new MissingTaskUpdateError(errorMessage)
       }
 
@@ -2990,6 +3492,7 @@ export function BoardPage() {
 
         try {
           await reloadColumns()
+          await reloadWorkspaceSummary()
           setColumnActionError('')
           setIsColumnRefreshRequired(false)
         } catch {
@@ -2998,25 +3501,22 @@ export function BoardPage() {
         }
 
         throw new PartialTaskUpdateError(
-          `Task details were saved, but the column could not be changed. ${errorMessage} The task has been refreshed; review it and try the column change again.`,
+          `Task details were saved, but the column could not be changed. ${errorMessage} Review updates before trying the column change again.`,
         )
       }
 
       if (taskToEdit && isTaskConcurrencyError(error)) {
         try {
           await reloadColumns()
+          await reloadWorkspaceSummary()
           setColumnActionError('')
           setIsColumnRefreshRequired(false)
         } catch {
           setColumnActionError('Unable to refresh columns. Please try again.')
           setIsColumnRefreshRequired(true)
         }
-
-        throw new StaleTaskUpdateError(
-          `${errorMessage} The task has been refreshed with the latest changes; review it and try again.`,
-        )
+        throw new StaleTaskUpdateError(errorMessage)
       }
-
       const recovery = getTaskMutationRecovery(error)
       const didRecover = await recoverFromTaskMutationError(error)
 
@@ -3122,7 +3622,41 @@ export function BoardPage() {
     setDeleteStatusError('')
   }
 
-  async function handleStatusFormSubmit(name: string) {
+  async function handleStatusReorder(status: BoardStatus, order: number) {
+    if (!boardId || !canManageStatuses || isSavingStatus || isDeletingStatus || isUpdatingStatusLifecycle || isStatusRefreshRequired) return
+    const routeKey = workspaceRouteKey
+    setIsSavingStatus(true)
+    setStatusActionError('')
+    setStatusActionMessage('')
+    let didReorder = false
+    try {
+      await reorderBoardStatus(boardId, status.id, { order, version: status.version })
+      didReorder = true
+      await reloadStatuses()
+      if (activeWorkspaceRouteKey.current !== routeKey) return
+      setStatusActionMessage('Status reordered.')
+      setIsStatusRefreshRequired(false)
+    } catch (error) {
+      if (activeWorkspaceRouteKey.current !== routeKey) return
+      const recovery = getStatusMutationRecovery(error)
+      const didRecover = await recoverFromStatusMutationError(error)
+      if (activeWorkspaceRouteKey.current !== routeKey) return
+      if (recovery === 'workspace') {
+        setIsStatusManagementOpen(false)
+        setColumnActionError(didRecover ? toReadableStatusMutationError(error, 'Unable to reorder status.') : '')
+      } else if (didReorder) {
+        setStatusActionError('Status reordered. Refresh statuses to see the latest order.')
+        setIsStatusRefreshRequired(true)
+      } else {
+        setStatusActionError(toReadableStatusMutationError(error, 'Unable to reorder status. Please try again.'))
+        setIsStatusRefreshRequired(recovery === 'statuses' && !didRecover)
+      }
+    } finally {
+      setIsSavingStatus(false)
+    }
+  }
+
+  async function handleStatusFormSubmit(name: string, outcome: StatusOutcome) {
     if (!boardId || !canManageStatuses) {
       setStatusActionError('Statuses cannot be modified for this board.')
       return
@@ -3141,13 +3675,17 @@ export function BoardPage() {
         await updateBoardStatus(boardId, editingStatus.id, {
           name,
           version: editingStatus.version,
+          outcome,
         })
       } else {
-        const createdStatus = await createBoardStatus(boardId, { name })
+        const createdStatus = await createBoardStatus(boardId, { name, outcome })
         createdStatusId = createdStatus.id
       }
 
       try {
+        if (editingStatus && (editingStatus.outcome ?? 'None') !== outcome) {
+          statusOutcomeRefreshRequired.current = true
+        }
         await reloadStatuses()
       } catch (refreshError) {
         const recovery = getStatusMutationRecovery(refreshError)
@@ -3203,7 +3741,11 @@ export function BoardPage() {
       }
 
       if (recovery === 'statuses') {
-        setStatusActionError(didRecover ? errorMessage : '')
+        const outcomeRefreshFailed = !didRecover && statusOutcomeRefreshRequired.current
+        setStatusActionError(outcomeRefreshFailed
+          ? `${errorMessage} Refresh statuses to see the latest task outcomes.`
+          : didRecover ? errorMessage : '')
+        setIsStatusRefreshRequired(outcomeRefreshFailed)
         throw error
       }
 
@@ -3299,6 +3841,7 @@ export function BoardPage() {
       } else if (isTaskConcurrencyError(error) || getTaskMutationRecovery(error) === 'columns') {
         try {
           await reloadColumns()
+          await reloadWorkspaceSummary()
           setIsColumnRefreshRequired(false)
         } catch {
           setColumnActionMessage('')
@@ -3322,6 +3865,7 @@ export function BoardPage() {
 
     try {
       await reloadColumns()
+      await reloadWorkspaceSummary()
       setSelectedTaskId(task.id)
       setColumnActionError('')
       setColumnActionMessage(`Task ${actionPastTense}.`)
@@ -3343,6 +3887,7 @@ export function BoardPage() {
       if (isTaskDeleteConflict(error)) {
         try {
           await reloadColumns()
+          await reloadWorkspaceSummary()
           setIsColumnRefreshRequired(false)
         } catch {
           setColumnActionMessage('')
@@ -3356,6 +3901,7 @@ export function BoardPage() {
 
     try {
       await reloadColumns()
+      await reloadWorkspaceSummary()
       setSelectedTaskId(null)
       setColumnActionError('')
       setColumnActionMessage('Task permanently deleted.')
@@ -3496,6 +4042,7 @@ export function BoardPage() {
     stopColumnEdgeScroll()
     event.dataTransfer.effectAllowed = 'move'
     event.dataTransfer.setData('application/x-kanbancore-task', task.id)
+    deferPendingWorkspaceRefreshForDrag()
     draggingTaskRef.current = task
     setDraggingTaskId(task.id)
     setTaskDropColumnId(null)
@@ -3585,6 +4132,9 @@ export function BoardPage() {
       } else {
         try {
           await reloadColumns(preservedScrollLeft)
+          if (isTaskConcurrencyError(error) && pendingRealtimeRefreshRoute.current !== workspaceRouteKey) {
+            await reloadWorkspaceSummary()
+          }
           setColumnActionError(toReadableTaskMutationError(error, 'Unable to move task. Please try again.'))
           setIsColumnRefreshRequired(false)
         } catch {
@@ -3607,6 +4157,7 @@ export function BoardPage() {
     stopColumnEdgeScroll()
     event.dataTransfer.effectAllowed = 'move'
     event.dataTransfer.setData('text/plain', column.id)
+    deferPendingWorkspaceRefreshForDrag()
     draggingColumnIdRef.current = column.id
     setDraggingColumnId(column.id)
     setDragOverColumnId(null)
@@ -3819,8 +4370,8 @@ export function BoardPage() {
     updateColumnEdgeScroll(event.clientX)
   }
 
-  useEffect(() => {
-    const boardElement = columnBoardRef.current
+  const attachColumnBoard = useCallback((boardElement: HTMLElement | null) => {
+    columnBoardRef.current = boardElement
     if (!boardElement) {
       return undefined
     }
@@ -3855,8 +4406,9 @@ export function BoardPage() {
 
     return () => {
       scrollContainer.removeEventListener('wheel', handleColumnBoardWheel)
+      columnBoardRef.current = null
     }
-  }, [columns.length])
+  }, [])
 
   useEffect(() => stopColumnEdgeScroll, [stopColumnEdgeScroll])
 
@@ -3912,7 +4464,7 @@ export function BoardPage() {
           <div className="board-workspace-toolbar">
             <div className="board-workspace-status-stack" aria-label="Board state">
               {board.isActive ? (
-                <span className="member-badge board-workspace-status">
+                <span className={`member-badge board-workspace-status board-status-${board.status?.toLowerCase() || 'unknown'}`}>
                   {formatBoardStatus(board.status)}
                 </span>
               ) : null}
@@ -3988,7 +4540,7 @@ export function BoardPage() {
           ].filter(Boolean).join(' ')}
         >
           <section
-            ref={columnBoardRef}
+            ref={attachColumnBoard}
             className="board-column-board"
             aria-label="Board columns"
             onDragOver={handleColumnBoardDragOver}
@@ -4156,7 +4708,8 @@ export function BoardPage() {
       {selectedTaskId && boardId ? (
         <TaskDetailsDrawer
           boardId={boardId}
-          canEdit={canCreateTasks}
+          canEdit={canCreateTasks && !error && !taskWorkspaceUnavailable}
+          onDraftDirtyChange={handleTaskDraftDirtyChange}
           columns={columns}
           columnRefreshError={columnActionError}
           isColumnRefreshRequired={isColumnRefreshRequired}
@@ -4176,6 +4729,7 @@ export function BoardPage() {
           projectId={projectId ?? ''}
           statuses={statuses}
           taskId={selectedTaskId}
+          refreshRevision={taskRefreshRevision}
         />
       ) : null}
 
@@ -4201,6 +4755,7 @@ export function BoardPage() {
           onConfirmDelete={handleDeleteStatusConfirm}
           onDelete={openDeleteStatusConfirmation}
           onActiveState={handleStatusActiveState}
+          onReorder={handleStatusReorder}
           onEdit={startEditStatus}
           onRefresh={handleRefreshStatusesRequest}
           onSubmit={handleStatusFormSubmit}

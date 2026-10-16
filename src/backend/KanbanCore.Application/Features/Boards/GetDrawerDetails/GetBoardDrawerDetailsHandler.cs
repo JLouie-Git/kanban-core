@@ -1,6 +1,7 @@
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Persistence;
+using KanbanCore.Domain.Enums;
 using KanbanCore.Domain.Services;
 
 namespace KanbanCore.Application.Features.Boards.GetDrawerDetails
@@ -59,10 +60,11 @@ namespace KanbanCore.Application.Features.Boards.GetDrawerDetails
                 board.StartDate,
                 board.EndDate,
                 board.IsActive,
-                BoardStatusCalculator.Calculate(board.StartDate, board.EndDate),
+                board.IsFinished ? BoardStatus.Finished : BoardStatusCalculator.Calculate(board.StartDate, board.EndDate),
                 board.CreatedAt,
                 board.UpdatedAt,
-                board.Version);
+                board.Version,
+                board.FinishedAt);
         }
     }
 }

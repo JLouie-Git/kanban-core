@@ -20,6 +20,7 @@ namespace KanbanCore.Tests.Application.AdminProjects
         private readonly Mock<IProjectRepository> _projectRepository;
         private readonly Mock<IProjectMemberRepository> _projectMemberRepository;
         private readonly ReactivateProjectAsAdminHandler _handler;
+        private readonly Mock<ISecurityEventWriter> _securityEvents = new();
 
         public ReactivateProjectAsAdminHandlerTests()
         {
@@ -33,7 +34,7 @@ namespace KanbanCore.Tests.Application.AdminProjects
                     It.IsAny<int>(),
                     It.IsAny<CancellationToken>()))
                 .Callback<Project, int, CancellationToken>((project, _, _) => project.Activate())
-                .Returns(Task.CompletedTask);
+                .ReturnsAsync(true);
 
             _currentUser.Setup(x => x.UserId).Returns(AdminUserId);
 
@@ -41,11 +42,13 @@ namespace KanbanCore.Tests.Application.AdminProjects
                 _currentUser.Object,
                 _userService.Object,
                 _projectRepository.Object,
-                _projectMemberRepository.Object);
+                _projectMemberRepository.Object, _securityEvents.Object);
         }
 
-        [Fact]
-        public async Task HandleAsync_ShouldReactivateProject_WhenRequestorIsActiveAdmin()
+        [Theory]
+        [InlineData(true, SecurityOutcome.Succeeded)]
+        [InlineData(false, SecurityOutcome.NoChange)]
+        public async Task HandleAsync_ShouldUsePersistedOutcome_WhenRequestorIsActiveAdmin(bool changed, SecurityOutcome outcome)
         {
             var project = new Project("Project", "Description", OwnerId);
             project.Deactivate();
@@ -56,11 +59,17 @@ namespace KanbanCore.Tests.Application.AdminProjects
                 .ReturnsAsync(true);
             _projectRepository.Setup(x => x.GetProjectWithMembersAsync(project.Id, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(project);
+            _projectMemberRepository.Setup(x => x.ReactivateProjectWithMemberLimitAsync(
+                project, Constants.MaxProjects, It.IsAny<CancellationToken>()))
+                .Callback(() => project.Activate())
+                .ReturnsAsync(changed);
 
             await _handler.HandleAsync(project.Id, CancellationToken.None);
 
             project.IsActive.Should().BeTrue();
             project.DeactivatedAt.Should().BeNull();
+            _securityEvents.Verify(x => x.Write(new SecurityEvent(SecurityAction.AdminProjectReactivated,
+                outcome, null, AdminUserId, project.Id)), Times.Once);
             _projectMemberRepository.Verify(x => x.ReactivateProjectWithMemberLimitAsync(
                 project,
                 Constants.MaxProjects,

@@ -28,7 +28,7 @@ import {
   type AuthUser,
   type AuthSession,
 } from './authStorage'
-import { subscribeToPasswordChangeSignOut } from './authSessionEvents'
+import { advanceLoginRevision, getLoginRevision, subscribeToPasswordChangeSignOut } from './authSessionEvents'
 import {
   isUnauthorizedForCurrentSession,
   subscribeToUnauthorized,
@@ -93,7 +93,9 @@ export function AuthProvider({ children }: AuthProviderProps) {
   const [sessionGeneration, setSessionGeneration] = useState(0)
   const sessionRef = useRef<AuthSession | null>(session)
   const authGeneration = useRef(sessionGeneration)
+  const loginRevision = useRef(getLoginRevision())
   const pendingLogout = useRef<Promise<void> | null>(null)
+  const getSessionGeneration = useCallback(() => authGeneration.current, [])
 
   const advanceAuthGeneration = useCallback(() => {
     const nextGeneration = authGeneration.current + 1
@@ -194,7 +196,10 @@ export function AuthProvider({ children }: AuthProviderProps) {
   }), [clearSession])
 
   useEffect(
-    () => subscribeToPasswordChangeSignOut(clearLocalSession),
+    () => subscribeToPasswordChangeSignOut(throughLoginRevision => {
+      if (throughLoginRevision === undefined || loginRevision.current <= throughLoginRevision)
+        clearLocalSession()
+    }),
     [clearLocalSession],
   )
 
@@ -293,6 +298,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
           currentUserId !== refreshedUserId
         ) {
           const nextSessionGeneration = advanceAuthGeneration()
+          loginRevision.current = advanceLoginRevision()
           setProfileState(null)
           setIsProfileLoading(true)
           setSession(persistAuthenticatedSession(refreshedSession))
@@ -347,6 +353,21 @@ export function AuthProvider({ children }: AuthProviderProps) {
     status,
   ])
 
+  const completeAuthentication = useCallback(async (authResponse: AuthResponse) => {
+    const tokenSession = persistAuthenticatedSession(createTokenSession(authResponse))
+    loginRevision.current = advanceLoginRevision()
+    const nextSessionGeneration = advanceAuthGeneration()
+    setSession(tokenSession)
+    setStatus('authenticated')
+
+    setIsProfileLoading(true)
+    try {
+      applyProfileToAuthenticatedSession(nextSessionGeneration, await loadProfile())
+    } finally {
+      setIsProfileLoading(false)
+    }
+  }, [advanceAuthGeneration, applyProfileToAuthenticatedSession, setSession])
+
   const login = useCallback(async (credentials: LoginCredentials) => {
     let requestGeneration: number | null = null
 
@@ -358,17 +379,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
         () => authGeneration.current === requestGeneration,
       )
 
-      const tokenSession = persistAuthenticatedSession(createTokenSession(authResponse))
-      const nextSessionGeneration = advanceAuthGeneration()
-      setSession(tokenSession)
-      setStatus('authenticated')
-
-      setIsProfileLoading(true)
-      try {
-        applyProfileToAuthenticatedSession(nextSessionGeneration, await loadProfile())
-      } finally {
-        setIsProfileLoading(false)
-      }
+      await completeAuthentication(authResponse)
     } catch (error) {
       if (requestGeneration === null || authGeneration.current === requestGeneration) {
         clearFormAuthFailure()
@@ -384,10 +395,8 @@ export function AuthProvider({ children }: AuthProviderProps) {
       )
     }
   }, [
-    advanceAuthGeneration,
-    applyProfileToAuthenticatedSession,
     clearFormAuthFailure,
-    setSession,
+    completeAuthentication,
     waitForPendingLogout,
   ])
 
@@ -402,17 +411,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
         () => authGeneration.current === requestGeneration,
       )
 
-      const tokenSession = persistAuthenticatedSession(createTokenSession(authResponse))
-      const nextSessionGeneration = advanceAuthGeneration()
-      setSession(tokenSession)
-      setStatus('authenticated')
-
-      setIsProfileLoading(true)
-      try {
-        applyProfileToAuthenticatedSession(nextSessionGeneration, await loadProfile())
-      } finally {
-        setIsProfileLoading(false)
-      }
+      await completeAuthentication(authResponse)
     } catch (error) {
       if (requestGeneration === null || authGeneration.current === requestGeneration) {
         clearFormAuthFailure()
@@ -428,10 +427,8 @@ export function AuthProvider({ children }: AuthProviderProps) {
       )
     }
   }, [
-    advanceAuthGeneration,
-    applyProfileToAuthenticatedSession,
     clearFormAuthFailure,
-    setSession,
+    completeAuthentication,
     waitForPendingLogout,
   ])
 
@@ -440,6 +437,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
       status,
       session,
       sessionGeneration,
+      getSessionGeneration,
       user: session?.user ?? null,
       isAdmin: sessionHasRole(session, 'Admin'),
       profile,
@@ -459,6 +457,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
       register,
       session,
       sessionGeneration,
+      getSessionGeneration,
       setProfile,
       status,
     ],

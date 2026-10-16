@@ -277,6 +277,66 @@ describe('api client', () => {
     } satisfies Partial<ApiError>)
   })
 
+  it.each([
+    { status: 401, statusText: 'Unauthorized', contentType: 'application/json' },
+    { status: 500, statusText: 'Internal Server Error', contentType: 'application/problem+json' },
+  ])('preserves HTTP $status when its JSON error body is malformed', async ({ status, statusText, contentType }) => {
+    const onUnauthorized = vi.fn()
+    const client = createApiClient({
+      fetch: vi.fn<typeof fetch>().mockResolvedValue(new Response('{', {
+        status,
+        statusText,
+        headers: { 'content-type': contentType },
+      })),
+      tokenProvider: () => 'issued-token',
+      onUnauthorized,
+    })
+
+    await expect(client.get('/me')).rejects.toMatchObject({
+      name: 'ApiError',
+      status,
+      statusText,
+      message: statusText,
+      details: undefined,
+    } satisfies Partial<ApiError>)
+
+    if (status === 401) {
+      expect(onUnauthorized).toHaveBeenCalledExactlyOnceWith('/me', 'issued-token')
+    } else {
+      expect(onUnauthorized).not.toHaveBeenCalled()
+    }
+  })
+
+  it('still rejects malformed JSON in successful responses', async () => {
+    const client = createApiClient({
+      fetch: vi.fn<typeof fetch>().mockResolvedValue(new Response('{', {
+        headers: { 'content-type': 'application/json' },
+      })),
+    })
+
+    await expect(client.get('/me')).rejects.toBeInstanceOf(SyntaxError)
+  })
+
+  it.each([200, 401])('preserves body-read cancellation for HTTP %i', async status => {
+    const cancellationError = new DOMException('Body read aborted', 'AbortError')
+    const response = new Response(null, { status })
+    vi.spyOn(response, 'text').mockRejectedValue(cancellationError)
+    const onUnauthorized = vi.fn()
+    const client = createApiClient({
+      fetch: vi.fn<typeof fetch>().mockResolvedValue(response),
+      tokenProvider: () => 'issued-token',
+      onUnauthorized,
+    })
+
+    await expect(client.get('/me')).rejects.toBe(cancellationError)
+
+    if (status === 401) {
+      expect(onUnauthorized).toHaveBeenCalledExactlyOnceWith('/me', 'issued-token')
+    } else {
+      expect(onUnauthorized).not.toHaveBeenCalled()
+    }
+  })
+
   it('throws structured ApiError for empty JSON error responses', async () => {
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
       new Response(null, {
@@ -329,7 +389,7 @@ describe('auth API', () => {
 
     expect(fetcher).toHaveBeenCalledTimes(1)
     expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/auth/refresh',
+      'https://localhost:7195/api/auth/refresh',
       expect.objectContaining({ credentials: 'include', method: 'POST' }),
     )
   })
@@ -468,9 +528,9 @@ describe('auth API', () => {
     await supersededExpectation
     await expect(queuedLogin).resolves.toMatchObject({ token: 'new-access-token' })
     expect(fetcher.mock.calls.map(([url]) => url)).toEqual([
-      'https://localhost:7195/auth/login',
-      'https://localhost:7195/auth/logout',
-      'https://localhost:7195/auth/login',
+      'https://localhost:7195/api/auth/login',
+      'https://localhost:7195/api/auth/logout',
+      'https://localhost:7195/api/auth/login',
     ])
   })
 

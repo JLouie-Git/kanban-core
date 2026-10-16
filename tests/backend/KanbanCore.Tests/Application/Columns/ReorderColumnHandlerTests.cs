@@ -20,7 +20,7 @@ namespace KanbanCore.Tests.Application.Columns
             var currentUser = new Mock<ICurrentUser>();
             currentUser.Setup(x => x.UserId).Returns(OwnerId);
 
-            _handler = new ReorderColumnHandler(_columnRepository.Object, currentUser.Object);
+            _handler = new ReorderColumnHandler(_columnRepository.Object, currentUser.Object, Mock.Of<IBoardChangeNotifier>());
         }
 
         [Fact]
