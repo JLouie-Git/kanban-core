@@ -29,6 +29,7 @@ namespace KanbanCore.Infrastructure.Services
             var user = new ApplicationUser
             {
                 Email = request.Email,
+                EmailConfirmed = true,
                 UserName = request.Username
             };
 

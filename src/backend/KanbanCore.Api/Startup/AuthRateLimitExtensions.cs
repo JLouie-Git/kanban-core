@@ -23,6 +23,15 @@ public static class AuthRateLimitExtensions
         services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+            options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context => {
+                if (!context.Request.Path.StartsWithSegments("/api/auth/register"))
+                    return RateLimitPartition.GetNoLimiter("other-endpoints");
+                var limits = GetAuthRateLimitOptions(context).RegistrationGlobal;
+                return RateLimitPartition.GetFixedWindowLimiter("registration-global", _ => new FixedWindowRateLimiterOptions {
+                    PermitLimit = limits.PermitLimit, Window = TimeSpan.FromSeconds(limits.WindowSeconds),
+                    QueueLimit = 0, AutoReplenishment = true
+                });
+            });
 
             // Return the retry delay and generic response for rejected requests.
             async ValueTask WriteRateLimitRejectionAsync(OnRejectedContext context, CancellationToken cancellationToken)
@@ -51,6 +60,8 @@ public static class AuthRateLimitExtensions
                 CreateUserRateLimiter(context, GetAuthRateLimitOptions(context).EmailVerification));
             options.AddPolicy(AuthRateLimitPolicies.Register, context =>
                 CreateAuthRateLimiter(context, GetAuthRateLimitOptions(context).Register));
+            options.AddPolicy(AuthRateLimitPolicies.RegistrationOperations, context =>
+                CreateAuthRateLimiter(context, GetAuthRateLimitOptions(context).RegistrationOperations));
             options.AddPolicy(AuthRateLimitPolicies.Refresh, context =>
                 CreateAuthRateLimiter(context, GetAuthRateLimitOptions(context).Refresh));
             options.AddPolicy(AuthRateLimitPolicies.ChangePassword, context =>
@@ -108,6 +119,8 @@ public static class AuthRateLimitExtensions
     {
         return HasValidEndpointRateLimitOptions(options.Login) &&
             HasValidEndpointRateLimitOptions(options.Register) &&
+            HasValidEndpointRateLimitOptions(options.RegistrationOperations) &&
+            HasValidEndpointRateLimitOptions(options.RegistrationGlobal) &&
             HasValidEndpointRateLimitOptions(options.Refresh) &&
             HasValidEndpointRateLimitOptions(options.ChangePassword) &&
             HasValidEndpointRateLimitOptions(options.EmailVerification) &&

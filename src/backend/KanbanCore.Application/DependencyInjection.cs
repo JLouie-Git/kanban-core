@@ -1,4 +1,5 @@
-﻿using KanbanCore.Application.Features.Auth.Login;
+using KanbanCore.Application.Features.Auth.Login;
+using KanbanCore.Application.Features.Auth.Register;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Services;
 using KanbanCore.Application.Features.Boards.Create;
@@ -16,7 +17,6 @@ using KanbanCore.Application.Features.Columns.Delete;
 using KanbanCore.Application.Features.Columns.GetList;
 using KanbanCore.Application.Features.Columns.Reorder;
 using KanbanCore.Application.Features.Columns.Update;
-using KanbanCore.Application.Features.Auth.Register;
 using KanbanCore.Application.Features.Auth.EmailVerification;
 using KanbanCore.Application.Features.Me.ChangePassword;
 using KanbanCore.Application.Features.Me.GetMyProfile;
@@ -120,7 +120,10 @@ namespace KanbanCore.Application
             services.AddScoped<ChangeMyEmailHandler>();
 
             // Auth
-            services.AddScoped<RegisterHandler>();
+            services.AddScoped<StartRegistrationHandler>();
+            services.AddScoped<VerifyRegistrationHandler>();
+            services.AddScoped<ResendRegistrationHandler>();
+            services.AddScoped<CompleteRegistrationHandler>();
             services.AddScoped<LoginHandler>();
             services.AddScoped<ConfirmEmailHandler>();
 

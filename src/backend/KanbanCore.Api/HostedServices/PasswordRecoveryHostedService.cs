@@ -1,6 +1,6 @@
 using KanbanCore.Infrastructure.Services;
 
-namespace KanbanCore.Api.Auth;
+namespace KanbanCore.Api.HostedServices;
 
 public sealed class PasswordRecoveryHostedService(
     PasswordRecoveryQueue queue,

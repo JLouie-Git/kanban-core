@@ -9,7 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
-using KanbanCore.Api.Auth;
+using KanbanCore.Api.HostedServices;
 using KanbanCore.Infrastructure.Options;
 
 namespace KanbanCore.Tests.Infrastructure;

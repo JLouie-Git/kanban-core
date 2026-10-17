@@ -87,6 +87,21 @@ namespace KanbanCore.Infrastructure
             services.AddScoped<IJwtTokenService, JwtTokenService>();
 
             // Identity related services
+            services.AddOptions<RegistrationOptions>()
+                .Bind(config.GetSection(RegistrationOptions.SectionName))
+                .Validate(registrationOptions =>
+                    registrationOptions.OtpLifetimeMinutes is > 0 and <= 60 &&
+                    registrationOptions.SessionLifetimeMinutes is > 0 and <= 60 &&
+                    registrationOptions.MaxOtpAttempts is > 0 and <= 20 &&
+                    registrationOptions.MaxOtpResends is >= 0 and <= 10 &&
+                    registrationOptions.EmailCooldownSeconds > 0 &&
+                    registrationOptions.MaxEmailsPerHour > 0 &&
+                    registrationOptions.MaxPendingPerEmail > 0 &&
+                    registrationOptions.MaxPendingRegistrations > 0,
+                    "Registration lifetimes, attempt limits, throttles and capacity must be valid positive values.")
+                .ValidateOnStart();
+            services.AddScoped<RegistrationService>();
+            services.AddScoped<IRegistrationService>(provider => provider.GetRequiredService<RegistrationService>());
             services.AddScoped<ISecurityEventWriter, SecurityEventLogger>();
             services.AddScoped<IUserProfileService, UserProfileService>();
             services.AddScoped<IAuthService, AuthService>();

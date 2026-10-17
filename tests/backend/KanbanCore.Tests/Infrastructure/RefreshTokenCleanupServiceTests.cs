@@ -1,6 +1,6 @@
 using KanbanCore.Infrastructure.Options;
 using FluentAssertions;
-using KanbanCore.Api.Auth;
+using KanbanCore.Api.HostedServices;
 using Microsoft.Extensions.Options;
 using KanbanCore.Infrastructure.Identity;
 using KanbanCore.Infrastructure.Persistence;

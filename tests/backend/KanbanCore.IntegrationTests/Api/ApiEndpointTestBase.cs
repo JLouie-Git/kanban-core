@@ -10,6 +10,9 @@ using KanbanCore.Application.Features.Auth.Common;
 using KanbanCore.Application.Features.Auth.Login;
 using KanbanCore.Application.Features.Auth.Register;
 using KanbanCore.IntegrationTests.Fixtures;
+using KanbanCore.Infrastructure.Identity;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 
 namespace KanbanCore.IntegrationTests.Api
 {
@@ -40,10 +43,11 @@ namespace KanbanCore.IntegrationTests.Api
             var email = $"user-{unique}@example.test";
             var username = $"user-{unique}"[..16];
 
+            await SeedAccountAsync(email, username);
             var auth = await PostJsonAsync<AuthResponse>(
                 client,
-                "/api/auth/register",
-                new RegisterRequest(email, username, Password));
+                "/api/auth/login",
+                new LoginRequest(email, Password));
 
             var token = new JwtSecurityTokenHandler().ReadJwtToken(auth.Token);
             var userId = token.Claims.FirstOrDefault(x => x.Type == ClaimTypes.NameIdentifier)?.Value
@@ -54,6 +58,22 @@ namespace KanbanCore.IntegrationTests.Api
             return new TestUser(userId!, email, username, auth.Token);
         }
 
+        // Unrelated endpoint tests need an account fixture, not a dependency on OTP delivery.
+        // Keep it unverified to retain email-change and legacy account recovery coverage.
+        protected async Task SeedAccountAsync(string email, string username)
+        {
+            await using var db = CreateAppDbContext();
+            var user = new ApplicationUser {
+                Email = email, NormalizedEmail = email.ToUpperInvariant(),
+                UserName = username, NormalizedUserName = username.ToUpperInvariant(),
+                SecurityStamp = Guid.NewGuid().ToString(), LockoutEnabled = true
+            };
+            user.PasswordHash = new PasswordHasher<ApplicationUser>().HashPassword(user, Password);
+            db.Users.Add(user);
+            var role = await db.Roles.SingleAsync(x => x.Name == "User");
+            db.UserRoles.Add(new IdentityUserRole<string> { UserId = user.Id, RoleId = role.Id });
+            await db.SaveChangesAsync();
+        }
         protected static async Task<AuthResponse> LoginAsync(HttpClient client, string identifier, string password)
         {
             return await PostJsonAsync<AuthResponse>(

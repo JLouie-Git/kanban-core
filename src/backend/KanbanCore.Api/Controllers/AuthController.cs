@@ -57,20 +57,73 @@ namespace KanbanCore.Api.Controllers
         [HttpPost("register")]
         [AllowAnonymous]
         [EnableRateLimiting(AuthRateLimitPolicies.Register)]
-        public async Task<ActionResult<AuthResponse>> Register(
-            [FromServices] RegisterHandler handler,
+        public async Task<ActionResult<RegistrationStatus>> Register(
+            [FromServices] StartRegistrationHandler handler,
             [FromServices] CookieAuthOriginValidator originValidator,
-            [FromServices] RefreshTokenCookie refreshTokenCookie,
-            [FromBody] RegisterRequest request,
+            [FromServices] RegistrationCookie cookie,
+            [FromBody] StartRegistrationRequest request,
             CancellationToken ct)
         {
             if (!originValidator.IsAllowedForCookieIssue())
                 return StatusCode(StatusCodes.Status403Forbidden);
 
-            var session = await handler.HandlerAsync(request, ct);
-            refreshTokenCookie.Set(session.RefreshToken);
+            var result = await handler.HandleAsync(request, ct);
+            cookie.Set(result);
+            return Ok(result.Status);
+        }
 
-            return Ok(session.Auth);
+        [HttpPost("register/{registrationId:guid}/verify")]
+        [AllowAnonymous]
+        [EnableRateLimiting(AuthRateLimitPolicies.RegistrationOperations)]
+        public async Task<ActionResult> VerifyRegistration(
+            Guid registrationId,
+            [FromServices] VerifyRegistrationHandler handler,
+            [FromServices] CookieAuthOriginValidator originValidator,
+            [FromServices] RegistrationCookie cookie,
+            [FromBody] VerifyRegistrationRequest request,
+            CancellationToken ct)
+        {
+            if (!originValidator.IsAllowedForCookieIssue())
+                return StatusCode(StatusCodes.Status403Forbidden);
+            return await handler.HandleAsync(registrationId, cookie.Read(registrationId), request, ct)
+                ? NoContent()
+                : BadRequest(new { error = "Invalid or expired code or registration session." });
+        }
+
+        [HttpPost("register/{registrationId:guid}/resend")]
+        [AllowAnonymous]
+        [EnableRateLimiting(AuthRateLimitPolicies.RegistrationOperations)]
+        public async Task<ActionResult<RegistrationStatus>> ResendRegistration(
+            Guid registrationId,
+            [FromServices] ResendRegistrationHandler handler,
+            [FromServices] CookieAuthOriginValidator originValidator,
+            [FromServices] RegistrationCookie cookie,
+            CancellationToken ct)
+        {
+            if (!originValidator.IsAllowedForCookieIssue())
+                return StatusCode(StatusCodes.Status403Forbidden);
+            var result = await handler.HandleAsync(registrationId, cookie.Read(registrationId), ct);
+            return result is null
+                ? BadRequest(new { error = "Unable to resend. Wait for the code to expire or start a new registration." })
+                : Ok(result);
+        }
+
+        [HttpPost("register/{registrationId:guid}/complete")]
+        [AllowAnonymous]
+        [EnableRateLimiting(AuthRateLimitPolicies.RegistrationOperations)]
+        public async Task<ActionResult> CompleteRegistration(
+            Guid registrationId,
+            [FromServices] CompleteRegistrationHandler handler,
+            [FromServices] CookieAuthOriginValidator originValidator,
+            [FromServices] RegistrationCookie cookie,
+            [FromBody] CompleteRegistrationRequest request,
+            CancellationToken ct)
+        {
+            if (!originValidator.IsAllowedForCookieIssue())
+                return StatusCode(StatusCodes.Status403Forbidden);
+            await handler.HandleAsync(registrationId, cookie.Read(registrationId), request, ct);
+            cookie.Clear(registrationId);
+            return NoContent();
         }
 
         [HttpPost("login")]
