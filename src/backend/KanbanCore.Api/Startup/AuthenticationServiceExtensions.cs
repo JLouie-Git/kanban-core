@@ -19,6 +19,7 @@ public static class AuthenticationServiceExtensions
         services.AddHostedService<RefreshTokenCleanupHostedService>();
         services.AddHostedService<PasswordRecoveryHostedService>();
         services.AddHostedService<RegistrationCleanupHostedService>();
+        services.AddHostedService<RegistrationDeliveryHostedService>();
 
         return services;
     }

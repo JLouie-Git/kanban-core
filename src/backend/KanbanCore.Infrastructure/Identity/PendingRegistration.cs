@@ -11,6 +11,7 @@ public sealed class PendingRegistration
     public DateTimeOffset ExpiresAt { get; set; }
     public int FailedAttempts { get; set; }
     public int Resends { get; set; }
+    public uint Version { get; set; }
 }
 
 // Kept independently of pending attempts so deletion cannot reset email throttling.

@@ -60,8 +60,8 @@ Set these environment variables or equivalent deployment configuration:
 - Implicit TLS on port 465 and OAuth-only providers require a replacement adapter.
 - See the [Microsoft SMTP client documentation](https://learn.microsoft.com/en-us/dotnet/api/system.net.mail.smtpclient?view=net-10.0).
 
-- Delivery failures and cancellation propagate to the caller.
-- There is no queue or automatic retry.
+- The SMTP adapter propagates failures and cancellation; workflow services decide how to handle them.
+- The SMTP adapter itself does not queue or retry. Registration starts and password-recovery requests use separate workflow queues.
 - SMTP acceptance is not proof of inbox delivery.
 - An interrupted send may already have been accepted.
 - Account workflows must handle delivery failure after saving account state.
@@ -121,6 +121,7 @@ All four operations require a trusted Origin or Referer. Clients must include cr
 
 | Registration setting | Default |
 | --- | --- |
+| `QueueCapacity` | 100, pending start requests per API instance |
 | `OtpLifetimeMinutes` | 3 |
 | `SessionLifetimeMinutes` | 5, starting at OTP verification |
 | `MaxOtpAttempts` | 5, preserved across resends |
@@ -133,7 +134,12 @@ All four operations require a trusted Origin or Referer. Clients must include cr
 - Settings use the `Registration` section, or environment variables such as `Registration__OtpLifetimeMinutes`. Invalid limits prevent startup.
 - Only OTP and session hashes are stored. OTP hashing uses the random cookie secret as an HMAC key to resist offline guessing from a database dump.
 - The unverified abandonment deadline allows one code lifetime per remaining resend after the current code expires. Once the last code expires, no resend or verification succeeds. Successful verification replaces that deadline with the completion window.
-- Per-email PostgreSQL transaction advisory locks serialize verification, resend, and completion. A separate creation lock protects the total pending cap. Starts therefore serialize through SMTP delivery; this favors a strict capacity bound over registration throughput.
+- Start requests enter a bounded in-memory queue before account lookup. The public response does not wait for SMTP or disclose account eligibility through SMTP response timing.
+- `Registration:QueueCapacity` defaults to 100 per API instance. A full queue returns the same generic response without enqueueing another request. Queued starts are lost on restart; start again if no code arrives.
+- OTP deadlines are fixed when the request is accepted, including time spent in the queue. Requests whose code has expired before processing are discarded without sending an email or creating a pending record.
+- Per-email PostgreSQL transaction advisory locks serialize verification, resend, and completion. A separate creation lock protects the total pending cap. Background start processing serializes through SMTP delivery; public request handling remains independent of delivery.
+- Email throttle updates and cleanup use the same per-email transaction lock. Cleanup rechecks the last-send time after acquiring the lock, preserving records refreshed by an active registration.
+- Verification recovers its exact saved result after a lost commit acknowledgement. Correct codes remain consumed; replayed requests cannot verify again or extend the completion window.
 - SMTP failure rolls back the pending change and resend count. Provider exception details are discarded. The caller can retry; the UI offers Start again if no usable session was created.
 - SMTP acceptance and database commit are separate systems: interruption can leave an email containing an unusable code. Automatic transaction retries never send a second message after a send was attempted. Start again after an uncertain delivery failure.
 - IP and global request limits are per API process. Per-email delivery limits and pending capacity are stored in PostgreSQL. Centralized global email quotas are not implemented.

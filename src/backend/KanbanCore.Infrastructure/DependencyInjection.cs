@@ -90,6 +90,7 @@ namespace KanbanCore.Infrastructure
             services.AddOptions<RegistrationOptions>()
                 .Bind(config.GetSection(RegistrationOptions.SectionName))
                 .Validate(registrationOptions =>
+                    registrationOptions.QueueCapacity > 0 &&
                     registrationOptions.OtpLifetimeMinutes is > 0 and <= 60 &&
                     registrationOptions.SessionLifetimeMinutes is > 0 and <= 60 &&
                     registrationOptions.MaxOtpAttempts is > 0 and <= 20 &&
@@ -101,6 +102,7 @@ namespace KanbanCore.Infrastructure
                     "Registration lifetimes, attempt limits, throttles and capacity must be valid positive values.")
                 .ValidateOnStart();
             services.AddScoped<RegistrationService>();
+            services.AddSingleton<RegistrationQueue>();
             services.AddScoped<IRegistrationService>(provider => provider.GetRequiredService<RegistrationService>());
             services.AddScoped<ISecurityEventWriter, SecurityEventLogger>();
             services.AddScoped<IUserProfileService, UserProfileService>();

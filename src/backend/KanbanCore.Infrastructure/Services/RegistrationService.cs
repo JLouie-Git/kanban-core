@@ -21,6 +21,7 @@ public sealed class RegistrationService(
     UserManager<ApplicationUser> users,
     IAuthService auth,
     IAuthTransaction authTransaction,
+    RegistrationQueue queue,
     IEmailSender emailSender,
     IOptions<RegistrationOptions> options,
     TimeProvider clock,
@@ -29,8 +30,9 @@ public sealed class RegistrationService(
     private const string InvalidSessionMessage = "Invalid or expired registration. Please start again.";
     private readonly RegistrationOptions _options = options.Value;
 
-    public async Task<RegistrationStartResult> StartAsync(string email, CancellationToken ct = default)
+    public Task<RegistrationStartResult> StartAsync(string email, CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
         var normalizedEmail = users.NormalizeEmail(email)!;
         var secret = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
         var registration = new PendingRegistration {
@@ -39,6 +41,17 @@ public sealed class RegistrationService(
         };
         var otp = NewOtp();
         IssueOtp(registration, secret, otp, clock.GetUtcNow());
+        if (!queue.TryEnqueue(new RegistrationDeliveryRequest(registration, otp)))
+            logger.LogWarning("Registration queue is full; request was not queued.");
+
+        // Queue every address before account lookup so SMTP cannot reveal account eligibility.
+        return Task.FromResult(new RegistrationStartResult(Status(registration), secret));
+    }
+
+    public async Task DeliverStartAsync(RegistrationDeliveryRequest request, CancellationToken ct = default)
+    {
+        var registration = request.Registration;
+        var normalizedEmail = registration.NormalizedEmail;
         var deliveryAttempted = false;
 
         try {
@@ -53,45 +66,79 @@ public sealed class RegistrationService(
                     throw new DeliveryException();
                 }
                 var now = clock.GetUtcNow();
-                if (await db.Users.AnyAsync(x => x.NormalizedEmail == normalizedEmail, ct) ||
+                if (registration.OtpExpiresAt <= now ||
+                    await db.Users.AnyAsync(x => x.NormalizedEmail == normalizedEmail, ct) ||
                     await db.PendingRegistrations.CountAsync(x => x.NormalizedEmail == normalizedEmail && x.ExpiresAt > now, ct) >= _options.MaxPendingPerEmail ||
                     await db.PendingRegistrations.CountAsync(x => x.ExpiresAt > now, ct) >= _options.MaxPendingRegistrations ||
                     !await ReserveDeliveryAsync(normalizedEmail, now, ct))
                     return false;
 
-                IssueOtp(registration, secret, otp, now);
                 db.PendingRegistrations.Add(registration);
                 await db.SaveChangesAsync(ct);
                 deliveryAttempted = true;
-                await SendOtpAsync(email, otp, ct);
+                await SendOtpAsync(registration.Email, request.Otp, ct);
                 return true;
             }, ct);
         } catch (DeliveryException) {
             logger.LogWarning("Registration email delivery could not be completed.");
         }
-
-        // Use the same public shape and deadline durations for ineligible and failed requests.
-        return new RegistrationStartResult(Status(registration), secret);
     }
 
     public async Task<bool> VerifyAsync(Guid registrationId, string secret, string otp, CancellationToken ct = default)
     {
-        return await WithSessionAsync(registrationId, secret, async registration => {
+        var mutationSaved = false;
+        var registrationDeleted = false;
+        uint? writtenVersion = null;
+
+        // Persist exactly one verification result under the registration email lock.
+        async Task<bool> VerifyCodeAsync(CancellationToken transactionCt)
+        {
+            mutationSaved = false;
+            registrationDeleted = false;
+            writtenVersion = null;
+            var registration = await ReadSessionAsync(registrationId, secret, transactionCt);
             var now = clock.GetUtcNow();
-            if (registration.OtpHash is null || registration.OtpExpiresAt <= now)
+            if (registration is null || registration.OtpHash is null || registration.OtpExpiresAt <= now)
                 return false;
 
-            if (!Matches(registration.OtpHash, HashOtp(secret, otp))) {
+            var codeMatches = Matches(registration.OtpHash, HashOtp(secret, otp));
+            if (!codeMatches) {
                 registration.FailedAttempts++;
-                if (registration.FailedAttempts >= _options.MaxOtpAttempts)
+                if (registration.FailedAttempts >= _options.MaxOtpAttempts) {
                     db.PendingRegistrations.Remove(registration);
-                return false;
+                    registrationDeleted = true;
+                }
+            } else {
+                registration.OtpHash = null;
+                registration.ExpiresAt = now.AddMinutes(_options.SessionLifetimeMinutes);
             }
 
-            registration.OtpHash = null;
-            registration.ExpiresAt = now.AddMinutes(_options.SessionLifetimeMinutes);
-            return true;
-        }, false, ct);
+            await db.SaveChangesAsync(transactionCt);
+            mutationSaved = true;
+            if (!registrationDeleted)
+                writtenVersion = registration.Version;
+            return codeMatches;
+        }
+
+        // Recover only the result written by this invocation after an uncertain commit.
+        async Task<bool> VerifyResultCommittedAsync(CancellationToken verificationCt)
+        {
+            if (!mutationSaved)
+                return false;
+            if (registrationDeleted)
+                return !await db.PendingRegistrations.AnyAsync(registration => registration.Id == registrationId, verificationCt);
+
+            return writtenVersion.HasValue &&
+                await db.PendingRegistrations
+                    .Where(registration => registration.Id == registrationId)
+                    .Select(registration => (uint?)registration.Version)
+                    .SingleOrDefaultAsync(verificationCt) == writtenVersion;
+        }
+
+        return await authTransaction.ExecuteAsync(
+            operation: VerifyCodeAsync,
+            verifySucceeded: VerifyResultCommittedAsync,
+            ct: ct);
     }
 
     public async Task<RegistrationStatus?> ResendAsync(Guid registrationId, string secret, CancellationToken ct = default)
@@ -174,8 +221,21 @@ public sealed class RegistrationService(
         if (cooldown > throttleRetention)
             throttleRetention = cooldown;
         var throttleCutoff = now - throttleRetention;
-        await db.RegistrationEmailThrottles.Where(x => x.LastSentAt <= throttleCutoff)
-            .ExecuteDeleteAsync(ct);
+        var staleEmails = await db.RegistrationEmailThrottles
+            .Where(throttle => throttle.LastSentAt <= throttleCutoff)
+            .Select(throttle => throttle.NormalizedEmail)
+            .ToListAsync(ct);
+
+        foreach (var normalizedEmail in staleEmails) {
+            await InTransactionAsync(async () => {
+                // Share the delivery lock and recheck freshness after waiting for an active registration.
+                await LockAsync(normalizedEmail, ct);
+                return await db.RegistrationEmailThrottles
+                    .Where(throttle => throttle.NormalizedEmail == normalizedEmail && throttle.LastSentAt <= throttleCutoff)
+                    .ExecuteDeleteAsync(ct);
+            }, ct);
+        }
+
         return deleted;
     }
 
@@ -230,20 +290,29 @@ public sealed class RegistrationService(
 
     private async Task<bool> ReserveDeliveryAsync(string email, DateTimeOffset now, CancellationToken ct)
     {
-        var throttle = await db.RegistrationEmailThrottles.SingleOrDefaultAsync(x => x.NormalizedEmail == email, ct);
+        // Delivery and cleanup hold the same email lock until their transactions finish.
+        var throttle = await db.RegistrationEmailThrottles
+            .SingleOrDefaultAsync(throttle => throttle.NormalizedEmail == email, ct);
         if (throttle is null) {
-            throttle = new RegistrationEmailThrottle { NormalizedEmail = email, WindowStartedAt = now };
-            db.RegistrationEmailThrottles.Add(throttle);
-        } else {
-            if (throttle.LastSentAt.AddSeconds(_options.EmailCooldownSeconds) > now)
-                return false;
-            if (throttle.WindowStartedAt.AddHours(1) <= now) {
-                throttle.WindowStartedAt = now;
-                throttle.SentCount = 0;
-            }
-            if (throttle.SentCount >= _options.MaxEmailsPerHour)
-                return false;
+            db.RegistrationEmailThrottles.Add(new RegistrationEmailThrottle {
+                NormalizedEmail = email,
+                WindowStartedAt = now,
+                LastSentAt = now,
+                SentCount = 1
+            });
+            return true;
         }
+
+        if (throttle.LastSentAt > now.AddSeconds(-_options.EmailCooldownSeconds))
+            return false;
+
+        if (throttle.WindowStartedAt <= now.AddHours(-1)) {
+            throttle.WindowStartedAt = now;
+            throttle.SentCount = 0;
+        }
+        if (throttle.SentCount >= _options.MaxEmailsPerHour)
+            return false;
+
         throttle.LastSentAt = now;
         throttle.SentCount++;
         return true;

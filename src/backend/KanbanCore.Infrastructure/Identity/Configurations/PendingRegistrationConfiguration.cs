@@ -12,6 +12,11 @@ public sealed class PendingRegistrationConfiguration : IEntityTypeConfiguration<
         builder.Property(x => x.NormalizedEmail).HasMaxLength(256).IsRequired();
         builder.Property(x => x.SessionHash).HasMaxLength(64).IsRequired();
         builder.Property(x => x.OtpHash).HasMaxLength(64);
+        builder.Property(registration => registration.Version)
+            .HasColumnName("xmin")
+            .HasColumnType("xid")
+            .ValueGeneratedOnAddOrUpdate()
+            .IsConcurrencyToken();
         builder.HasIndex(x => x.NormalizedEmail);
         builder.HasIndex(x => x.ExpiresAt);
     }

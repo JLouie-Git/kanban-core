@@ -38,7 +38,18 @@ public sealed class RegistrationMailpitTests(PostgresContainerFixture postgres) 
         client.DefaultRequestHeaders.Add("Origin", "http://localhost:5173");
         var session = await PostJsonAsync<RegistrationStatus>(client, "/api/auth/register", new { email = "smtp@example.test" });
         using var inbox = new HttpClient { BaseAddress = new Uri($"http://{mailpit.Hostname}:{mailpit.GetMappedPublicPort(8025)}") };
-        using var message = await inbox.GetFromJsonAsync<JsonDocument>("/api/v1/message/latest");
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        JsonDocument? message = null;
+        while (message is null) {
+            using var response = await inbox.GetAsync("/api/v1/message/latest", deadline.Token);
+            if (response.StatusCode == HttpStatusCode.NotFound) {
+                await Task.Delay(TimeSpan.FromMilliseconds(50), deadline.Token);
+                continue;
+            }
+            response.EnsureSuccessStatusCode();
+            message = await response.Content.ReadFromJsonAsync<JsonDocument>(deadline.Token);
+        }
+        using var capturedMessage = message;
         message.Should().NotBeNull();
         message!.RootElement.GetProperty("To")[0].GetProperty("Address").GetString().Should().Be("smtp@example.test");
         var code = Regex.Match(message.RootElement.GetProperty("Text").GetString()!, @"\b\d{6}\b").Value;

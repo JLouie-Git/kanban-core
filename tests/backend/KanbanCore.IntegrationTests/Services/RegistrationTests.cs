@@ -5,6 +5,7 @@ using System.Net.Http.Json;
 using System.Text.RegularExpressions;
 using FluentAssertions;
 using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Api.HostedServices;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.Auth.Register;
 using KanbanCore.Infrastructure.Identity;
@@ -19,6 +20,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using KanbanCore.Application.Features.Auth.Login;
 using Npgsql;
 
@@ -33,6 +35,7 @@ public sealed class RegistrationTests(PostgresContainerFixture postgres) : ApiEn
         using var client = test.Client();
         using var otherClient = test.Client();
         var status = await PostJsonAsync<RegistrationStatus>(client, "/api/auth/register", new { email = "owner@example.test" });
+        await test.DeliverNextAsync();
         await using (var db = CreateAppDbContext()) {
             (await db.Users.AnyAsync(x => x.Email == "owner@example.test")).Should().BeFalse();
             var pending = await db.PendingRegistrations.SingleAsync();
@@ -296,6 +299,8 @@ public sealed class RegistrationTests(PostgresContainerFixture postgres) : ApiEn
     [InlineData("resend", false)]
     [InlineData("complete", true)]
     [InlineData("complete", false)]
+    [InlineData("verify", true)]
+    [InlineData("verify", false)]
     public async Task CommitRetry_DoesNotDuplicateEmailOrAccounts(string operation, bool committed)
     {
         var failure = new CommitFailure(committed);
@@ -313,6 +318,10 @@ public sealed class RegistrationTests(PostgresContainerFixture postgres) : ApiEn
                 failure.Armed = true;
                 var result = await test.Resend(session);
                 (result is not null).Should().Be(committed);
+            } else if (operation == "verify") {
+                failure.Armed = true;
+                (await test.Verify(session, test.Sender.Code())).Should().BeTrue();
+                (await test.Verify(session, test.Sender.Code())).Should().BeFalse();
             } else {
                 (await test.Verify(session, test.Sender.Code())).Should().BeTrue();
                 failure.Armed = true;
@@ -327,6 +336,8 @@ public sealed class RegistrationTests(PostgresContainerFixture postgres) : ApiEn
             (await db.PendingRegistrations.AnyAsync(x => x.Id == session.Status.RegistrationId)).Should().Be(committed);
         if (operation == "complete")
             (await db.PendingRegistrations.CountAsync()).Should().Be(0);
+        if (operation == "verify")
+            (await db.PendingRegistrations.SingleAsync()).OtpHash.Should().BeNull();
     }
 
     [Fact]
@@ -340,10 +351,169 @@ public sealed class RegistrationTests(PostgresContainerFixture postgres) : ApiEn
         second.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
     }
 
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 1)]
+    [InlineData(true, 5)]
+    [InlineData(false, 5)]
+    public async Task VerificationCommitRetry_CountsEachFailedRequestOnce(bool committed, int attemptNumber)
+    {
+        var failure = new CommitFailure(committed);
+        await using var test = new Harness(ConnectionString, configure: services =>
+            services.AddDbContext<AppDbContext>(builder => builder.AddInterceptors(failure)));
+        var session = await test.Start("verification-retry@example.test");
+        var wrongCode = test.Sender.Code() == "000000" ? "000001" : "000000";
+        for (var attempt = 1; attempt < attemptNumber; attempt++)
+            (await test.Verify(session, wrongCode)).Should().BeFalse();
+
+        failure.Armed = true;
+        (await test.Verify(session, wrongCode)).Should().BeFalse();
+        failure.Injected.Should().BeTrue();
+        await using var db = CreateAppDbContext();
+        var pending = await db.PendingRegistrations.SingleOrDefaultAsync();
+        if (attemptNumber == 5)
+            pending.Should().BeNull();
+        else
+            pending!.FailedAttempts.Should().Be(attemptNumber);
+    }
+
+    [Fact]
+    public async Task ThrottleCleanup_CannotAbortAConcurrentNewRegistration()
+    {
+        var reservation = new PauseThrottleReservation();
+        await using var test = new Harness(ConnectionString, configure: services =>
+            services.AddDbContext<AppDbContext>(builder => builder.AddInterceptors(reservation)));
+        await test.Start("cleanup-race@example.test");
+        test.Clock.Advance(TimeSpan.FromMinutes(61));
+        reservation.Armed = true;
+        var start = test.Start("cleanup-race@example.test");
+        Task<int>? cleanup = null;
+        try {
+            await reservation.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            cleanup = test.Run(service => ((RegistrationService)service).CleanupAsync());
+            await reservation.CleanupLockRequested.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            cleanup.IsCompleted.Should().BeFalse();
+        } finally {
+            reservation.Release.TrySetResult();
+        }
+
+        var session = await start.WaitAsync(TimeSpan.FromSeconds(10));
+        await cleanup!.WaitAsync(TimeSpan.FromSeconds(10));
+        test.Sender.Messages.Should().HaveCount(2);
+        await using var db = CreateAppDbContext();
+        (await db.PendingRegistrations.SingleAsync()).Id.Should().Be(session.Status.RegistrationId);
+        (await db.RegistrationEmailThrottles.SingleAsync()).SentCount.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task VerificationCommitRecovery_DoesNotMistakeAnotherFailureForItsOwnWrite()
+    {
+        var failure = new CommitFailure(false);
+        await using var test = new Harness(ConnectionString, configure: services =>
+            services.AddDbContext<AppDbContext>(builder => builder.AddInterceptors(failure)));
+        var session = await test.Start("competing-verification@example.test");
+        var wrongCode = test.Sender.Code() == "000000" ? "000001" : "000000";
+        failure.CompetingWrite = async () => (await test.Verify(session, wrongCode)).Should().BeFalse();
+        failure.Armed = true;
+
+        (await test.Verify(session, wrongCode)).Should().BeFalse();
+
+        failure.Injected.Should().BeTrue();
+        await using var db = CreateAppDbContext();
+        (await db.PendingRegistrations.SingleAsync()).FailedAttempts.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task PublicStarts_ForExistingAndNewAddresses_RespondWhileSmtpIsBlocked()
+    {
+        await using var test = new Harness(ConnectionString, automaticDelivery: true);
+        test.Sender.Block = true;
+        using var client = test.Client();
+        try {
+            await PostJsonAsync<RegistrationStatus>(client, "/api/auth/register", new { email = "blocked@example.test" })
+                .WaitAsync(TimeSpan.FromSeconds(10));
+            await test.Sender.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+            var existing = await PostJsonAsync<RegistrationStatus>(client, "/api/auth/register", new { email = "admin@local.test" })
+                .WaitAsync(TimeSpan.FromSeconds(5));
+            var unknown = await PostJsonAsync<RegistrationStatus>(client, "/api/auth/register", new { email = "other@example.test" })
+                .WaitAsync(TimeSpan.FromSeconds(5));
+            existing.RegistrationId.Should().NotBeEmpty();
+            unknown.RegistrationId.Should().NotBeEmpty();
+            test.Sender.Release.Task.IsCompleted.Should().BeFalse();
+        } finally {
+            test.Sender.Release.TrySetResult();
+        }
+    }
+
+    [Fact]
+    public async Task FullQueue_ReturnsGenericSessionWithoutCreatingAnExtraAttempt()
+    {
+        await using var test = new Harness(ConnectionString, new() { ["Registration:QueueCapacity"] = "1" });
+        var first = await test.Run(service => service.StartAsync("queued@example.test"));
+        var overflow = await test.Run(service => service.StartAsync("overflow@example.test"));
+        overflow.Status.RegistrationId.Should().NotBe(first.Status.RegistrationId);
+        test.Sender.Messages.Should().BeEmpty();
+
+        await test.DeliverNextAsync();
+
+        test.Sender.Messages.Should().HaveCount(1);
+        await using var db = CreateAppDbContext();
+        (await db.PendingRegistrations.SingleAsync()).Id.Should().Be(first.Status.RegistrationId);
+    }
+
+    [Fact]
+    public async Task QueuedStart_PastItsOtpDeadline_IsDiscardedWithoutSendingAnExpiredCode()
+    {
+        await using var test = new Harness(ConnectionString);
+        await test.Run(service => service.StartAsync("abandoned-queue@example.test"));
+        test.Clock.Advance(TimeSpan.FromMinutes(3));
+
+        await test.DeliverNextAsync();
+
+        test.Sender.Messages.Should().BeEmpty();
+        await using var db = CreateAppDbContext();
+        (await db.PendingRegistrations.CountAsync()).Should().Be(0);
+        (await db.RegistrationEmailThrottles.CountAsync()).Should().Be(0);
+    }
+
+    private sealed class PauseThrottleReservation : DbCommandInterceptor
+    {
+        public bool Armed { get; set; }
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource CleanupLockRequested { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(DbCommand command,
+            CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (Entered.Task.IsCompleted && command.CommandText.Contains("pg_advisory_xact_lock"))
+                CleanupLockRequested.TrySetResult();
+            return ValueTask.FromResult(result);
+        }
+
+        public override async ValueTask<DbDataReader> ReaderExecutedAsync(DbCommand command,
+            CommandExecutedEventData eventData, DbDataReader result, CancellationToken cancellationToken = default)
+        {
+            // Pause delivery after loading the stale throttle, while it still holds the email lock.
+            if (Armed && command.CommandText.Contains("FROM \"RegistrationEmailThrottles\""))
+                await PauseAsync(cancellationToken);
+            return result;
+        }
+
+        private async Task PauseAsync(CancellationToken ct)
+        {
+            Armed = false;
+            Entered.TrySetResult();
+            await Release.Task.WaitAsync(ct);
+        }
+    }
+
     private sealed class CommitFailure(bool committed) : DbTransactionInterceptor
     {
         public bool Armed { get; set; }
         public bool Injected { get; private set; }
+        public Func<Task>? CompetingWrite { get; set; }
 
         public override async ValueTask<InterceptionResult> TransactionCommittingAsync(DbTransaction transaction,
             TransactionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default)
@@ -351,6 +521,8 @@ public sealed class RegistrationTests(PostgresContainerFixture postgres) : ApiEn
             if (Armed && !Injected && !committed) {
                 Injected = true;
                 await transaction.RollbackAsync(cancellationToken);
+                if (CompetingWrite is not null)
+                    await CompetingWrite();
                 throw new NpgsqlException("Simulated failed commit.", new IOException());
             }
             return result;
@@ -382,16 +554,24 @@ public sealed class RegistrationTests(PostgresContainerFixture postgres) : ApiEn
     private sealed class Harness : IAsyncDisposable
     {
         private readonly KanbanApiFactory _base;
+        private readonly SemaphoreSlim _deliveryLock = new(1, 1);
         public WebApplicationFactory<Program> Factory { get; }
         public TestClock Clock { get; } = new();
         public RecordingSender Sender { get; } = new();
 
-        public Harness(string connection, Dictionary<string, string?>? overrides = null, Action<IServiceCollection>? configure = null)
+        public Harness(string connection, Dictionary<string, string?>? overrides = null,
+            Action<IServiceCollection>? configure = null, bool automaticDelivery = false)
         {
             _base = new KanbanApiFactory(connection, configurationOverrides: overrides);
             Factory = _base.WithWebHostBuilder(builder => builder.ConfigureTestServices(services => {
                 services.Replace(ServiceDescriptor.Singleton<TimeProvider>(Clock));
                 services.Replace(ServiceDescriptor.Singleton<IEmailSender>(Sender));
+                if (!automaticDelivery) {
+                    var registrationWorker = services.Single(descriptor =>
+                        descriptor.ServiceType == typeof(IHostedService) &&
+                        descriptor.ImplementationType == typeof(RegistrationDeliveryHostedService));
+                    services.Remove(registrationWorker);
+                }
                 configure?.Invoke(services);
             }));
         }
@@ -406,7 +586,28 @@ public sealed class RegistrationTests(PostgresContainerFixture postgres) : ApiEn
             await using var scope = Factory.Services.CreateAsyncScope();
             return await operation(scope.ServiceProvider.GetRequiredService<IRegistrationService>());
         }
-        public Task<RegistrationStartResult> Start(string email) => Run(service => new StartRegistrationHandler(service).HandleAsync(new StartRegistrationRequest(email)));
+        public async Task<RegistrationStartResult> Start(string email)
+        {
+            var result = await Run(service => new StartRegistrationHandler(service).HandleAsync(new StartRegistrationRequest(email)));
+            await DeliverNextAsync();
+            return result;
+        }
+        public async Task DeliverNextAsync()
+        {
+            await _deliveryLock.WaitAsync();
+            try {
+                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                var queue = Factory.Services.GetRequiredService<RegistrationQueue>();
+                await using var requests = queue.ReadAllAsync(deadline.Token).GetAsyncEnumerator(deadline.Token);
+                (await requests.MoveNextAsync()).Should().BeTrue();
+                await Run(async service => {
+                    await ((RegistrationService)service).DeliverStartAsync(requests.Current, deadline.Token);
+                    return true;
+                });
+            } finally {
+                _deliveryLock.Release();
+            }
+        }
         public Task<bool> Verify(RegistrationStartResult session, string code) => Run(service => new VerifyRegistrationHandler(service).HandleAsync(session.Status.RegistrationId, session.SessionSecret, new VerifyRegistrationRequest(code)));
         public Task<RegistrationStatus?> Resend(RegistrationStartResult session) => Run(service => new ResendRegistrationHandler(service).HandleAsync(session.Status.RegistrationId, session.SessionSecret));
         public Task Complete(RegistrationStartResult session, string username, string password = Password) => Run(async service => {
@@ -417,6 +618,7 @@ public sealed class RegistrationTests(PostgresContainerFixture postgres) : ApiEn
         {
             await Factory.DisposeAsync();
             await _base.DisposeAsync();
+            _deliveryLock.Dispose();
         }
     }
 
@@ -430,13 +632,18 @@ public sealed class RegistrationTests(PostgresContainerFixture postgres) : ApiEn
     {
         public ConcurrentQueue<EmailMessage> Messages { get; } = new();
         public bool Fail { get; set; }
+        public bool Block { get; set; }
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public string Code(int index = -1) => Regex.Match(index < 0 ? Messages.Last().Body : Messages.ElementAt(index).Body, @"\b\d{6}\b").Value;
-        public Task SendAsync(EmailMessage message, CancellationToken cancellationToken = default)
+        public async Task SendAsync(EmailMessage message, CancellationToken cancellationToken = default)
         {
             if (Fail) throw new InvalidOperationException("SMTP password secret code " + message.Body);
             Messages.Enqueue(message);
-            return Task.CompletedTask;
+            if (Block) {
+                Started.TrySetResult();
+                await Release.Task.WaitAsync(cancellationToken);
+            }
         }
     }
 }
-

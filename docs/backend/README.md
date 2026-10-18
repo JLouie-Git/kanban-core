@@ -45,7 +45,7 @@ graph LR
 
 - Backend solution: `src/backend/KanbanCore.slnx`
 - `KanbanCore.Api`: controllers, authentication middleware wiring, Swagger, global exception handling, startup seeding.
-- `KanbanCore.Api/HostedServices`: background workers for registration cleanup, refresh-token cleanup, password recovery, and board notifications.
+- `KanbanCore.Api/HostedServices`: background workers for registration delivery and cleanup, refresh-token cleanup, password recovery, and board notifications.
 - `KanbanCore.Application`: use-case handlers, DTOs, repository abstractions, validation flow, application exceptions.
 - `KanbanCore.Domain`: entities, constants, domain guards, normalized naming, core state changes.
 - `KanbanCore.Infrastructure`: EF Core DbContexts, entity mappings, migrations, repositories, Identity, JWT, user services.
@@ -370,6 +370,8 @@ sequenceDiagram
 
 - Email ownership must be verified before an Identity account is created. Start with email, verify the OTP, then submit username and password and sign in.
 - Registration handlers trim email and username before validating them; passwords are preserved exactly as submitted and checked using Identity password rules.
+- Start requests are queued before account lookup; responses do not wait for SMTP.
+- Queued starts are lost on restart. Full queues drop new requests; codes expired before processing are not sent. Start again if no code arrives.
 - Each attempt has its own secure, HttpOnly cookie and ID. Other attempts for the same email cannot verify or complete it.
 - OTPs expire after three minutes; five incorrect attempts exhaust the registration. Two resends are permitted, only after code expiry, without resetting failures.
 - Unverified attempts remain eligible for remaining resends until their abandonment deadline. Each issue allows one OTP lifetime per remaining resend; the final code's expiry is the final deadline.
@@ -388,6 +390,7 @@ Configure these settings under `Registration` in `appsettings.json` or environme
 
 | Setting | Default | What it does | Purpose |
 |---|---|---|---|
+| `QueueCapacity` | `100` | Limits waiting registration starts per API instance; a full queue returns the generic response without enqueueing more work. | Bounds memory use while SMTP is slow or unavailable. |
 | `EmailCooldownSeconds` | `30` | Requires at least 30 seconds between registration emails to the same normalized email, across initial requests and resends. Resends also require the current OTP to expire. | Prevents rapid repeated verification emails. |
 | `MaxEmailsPerHour` | `6` | Limits registration emails to six per normalized email within an hour, counting initial codes and resends together. | Limits inbox spam from repeatedly starting registrations. |
 | `MaxPendingPerEmail` | `3` | Allows up to three unexpired pending registrations for the same normalized email, including verified attempts awaiting account completion. | Supports independent concurrent attempts while limiting records for one address. |
@@ -702,7 +705,7 @@ The database backs important invariants with unique indexes:
 
 | Method | Route | Purpose |
 |---|---|---|
-| `POST` | `/api/auth/register` | Start an independent pending registration with an email and session cookie; returns attempt ID and deadlines. |
+| `POST` | `/api/auth/register` | Queue an independent registration start and issue its session cookie; returns attempt ID and deadlines without waiting for SMTP. |
 | `POST` | `/api/auth/register/{registrationId}/verify` | Verify a six-digit OTP with the matching session cookie. |
 | `POST` | `/api/auth/register/{registrationId}/resend` | Replace an expired OTP within resend limits. |
 | `POST` | `/api/auth/register/{registrationId}/complete` | Submit username/password during the verified window; creates a confirmed account and returns 204 without login tokens. |

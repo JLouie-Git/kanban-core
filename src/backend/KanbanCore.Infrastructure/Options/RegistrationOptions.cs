@@ -3,6 +3,7 @@ namespace KanbanCore.Infrastructure.Options;
 public sealed class RegistrationOptions
 {
     public const string SectionName = "Registration";
+    public int QueueCapacity { get; set; } = 100;
     public int OtpLifetimeMinutes { get; set; } = 3;
     public int SessionLifetimeMinutes { get; set; } = 5;
     public int MaxOtpAttempts { get; set; } = 5;
