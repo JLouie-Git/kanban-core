@@ -96,6 +96,7 @@ export function RegisterPage() {
             <div className="auth-field">
               <label htmlFor="username">Username</label>
               <input id="username" autoComplete="username" value={username} onChange={e => setUsername(e.target.value)} required />
+              <p>Use 3–32 letters, numbers, hyphens, periods, or underscores.</p>
             </div>
             <div className="auth-field">
               <label htmlFor="new-password">Password</label>
