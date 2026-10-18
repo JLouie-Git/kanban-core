@@ -14294,6 +14294,32 @@ describe('KanbanCore routing', () => {
     expect(screen.getByLabelText(/email/i)).toBeInTheDocument()
   })
 
+  it('keeps registration feedback mounted while retrying verification', async () => {
+    let finishVerification: ((response: Response) => void) | undefined
+    const errorMessage = "We couldn't verify your code. Check it and try again. If it still fails, select Start again."
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ error: 'Invalid refresh token.' }, { status: 401 }))
+      .mockResolvedValueOnce(jsonResponse({ registrationId: 'attempt-one', otpExpiresAt: '2099-01-01T00:00:00Z', expiresAt: '2099-01-01T00:09:00Z' }))
+      .mockResolvedValueOnce(jsonResponse({ error: errorMessage }, { status: 400 }))
+      .mockImplementationOnce(() => new Promise<Response>(resolve => { finishVerification = resolve })))
+    renderRoute('/register')
+    fireEvent.change(screen.getByLabelText(/email/i), { target: { value: 'new@example.com' } })
+    fireEvent.click(screen.getByRole('button', { name: /send verification code/i }))
+    fireEvent.change(await screen.findByLabelText(/verification code/i), { target: { value: '000000' } })
+    fireEvent.click(screen.getByRole('button', { name: /verify code/i }))
+    const feedback = await screen.findByRole('alert')
+
+    fireEvent.click(screen.getByRole('button', { name: /verify code/i }))
+    expect(screen.getByRole('alert')).toBe(feedback)
+    expect(feedback).toHaveTextContent(errorMessage)
+    expect(screen.getByRole('button', { name: /please wait/i })).toBeDisabled()
+    await waitFor(() => expect(finishVerification).toBeDefined())
+    await act(async () => { finishVerification!(jsonResponse({ error: errorMessage }, { status: 400 })) })
+
+    expect(screen.getByRole('alert')).toBe(feedback)
+    expect(screen.getByRole('button', { name: /verify code/i })).toBeEnabled()
+  })
+
   it('resends after a wrong code once the current code has expired', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(jsonResponse({ error: 'Invalid refresh token.' }, { status: 401 }))

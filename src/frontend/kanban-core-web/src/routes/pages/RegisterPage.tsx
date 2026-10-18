@@ -26,12 +26,12 @@ export function RegisterPage() {
   if (status === 'authenticated') return <Navigate to="/profile" replace />
 
   async function run(operation: () => Promise<void>) {
-    setErrorMessage('')
-    setNotice('')
     setIsSubmitting(true)
     try {
       await operation()
+      setErrorMessage('')
     } catch (error) {
+      setNotice('')
       setErrorMessage(error instanceof ApiError ? error.message :
         error instanceof Error ? error.message : 'Unable to continue registration. Please try again.')
     } finally {
@@ -73,7 +73,7 @@ export function RegisterPage() {
         <h1 id="register-title">Create your account</h1>
         <p className="intro">{verified ? 'Choose your username and password.' : 'Verify your email address to get started.'}</p>
       </div>
-      <form className="auth-form" onSubmit={handleSubmit}>
+      <form className="auth-form" onSubmit={handleSubmit} aria-busy={isSubmitting}>
         {errorMessage && <p className="form-error" role="alert">{errorMessage}</p>}
         {notice && !registrationExpired && <p role="status">{notice}</p>}
         {registrationExpired && <p role="status">This registration has expired. Select Start again to request a new code.</p>}
