@@ -5,9 +5,16 @@ using Microsoft.Extensions.Options;
 
 namespace KanbanCore.Infrastructure.Services;
 
-public sealed record RegistrationDeliveryRequest(PendingRegistration Registration, string Otp)
+public abstract record RegistrationDeliveryRequest;
+
+public sealed record RegistrationStartDeliveryRequest(PendingRegistration Registration, string Otp) : RegistrationDeliveryRequest
 {
-    public override string ToString() => "RegistrationDeliveryRequest { [REDACTED] }";
+    public override string ToString() => "RegistrationStartDeliveryRequest { [REDACTED] }";
+}
+
+public sealed record RegistrationResendDeliveryRequest(Guid RegistrationId, string SessionSecret, DateTimeOffset RequestedAt) : RegistrationDeliveryRequest
+{
+    public override string ToString() => "RegistrationResendDeliveryRequest { [REDACTED] }";
 }
 
 public sealed class RegistrationQueue(IOptions<RegistrationOptions> options)

@@ -103,9 +103,7 @@ namespace KanbanCore.Api.Controllers
             if (!originValidator.IsAllowedForCookieIssue())
                 return StatusCode(StatusCodes.Status403Forbidden);
             var result = await handler.HandleAsync(registrationId, cookie.Read(registrationId), ct);
-            return result is null
-                ? BadRequest(new { error = "We couldn't resend your code. Select Start again to request a new code." })
-                : Ok(result);
+            return Ok(result);
         }
 
         [HttpPost("register/{registrationId:guid}/complete")]

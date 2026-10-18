@@ -41,14 +41,45 @@ public sealed class RegistrationService(
         };
         var otp = NewOtp();
         IssueOtp(registration, secret, otp, clock.GetUtcNow());
-        if (!queue.TryEnqueue(new RegistrationDeliveryRequest(registration, otp)))
+        if (!queue.TryEnqueue(new RegistrationStartDeliveryRequest(registration, otp)))
             logger.LogWarning("Registration queue is full; request was not queued.");
 
         // Queue every address before account lookup so SMTP cannot reveal account eligibility.
         return Task.FromResult(new RegistrationStartResult(Status(registration), secret));
     }
 
-    public async Task DeliverStartAsync(RegistrationDeliveryRequest request, CancellationToken ct = default)
+    public async Task DeliverAsync(RegistrationDeliveryRequest request, CancellationToken ct = default)
+    {
+        switch (request) {
+            case RegistrationStartDeliveryRequest start:
+                await DeliverStartAsync(start, ct);
+                break;
+            case RegistrationResendDeliveryRequest resend:
+                if (resend.RequestedAt.AddMinutes(_options.OtpLifetimeMinutes) <= clock.GetUtcNow())
+                    return;
+                try {
+                    await DeliverResendAsync(resend.RegistrationId, resend.SessionSecret, ct, resend.RequestedAt);
+                } catch (InvalidInputException) {
+                    // Rejected delivery requests must not change the eligibility-neutral public response.
+                }
+                break;
+        }
+    }
+
+    public Task<RegistrationStatus> ResendAsync(Guid registrationId, string secret, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        var now = clock.GetUtcNow();
+        if (!queue.TryEnqueue(new RegistrationResendDeliveryRequest(registrationId, secret, now)))
+            logger.LogWarning("Registration queue is full; request was not queued.");
+
+        // These public retry deadlines never depend on account eligibility or pending database state.
+        var otpExpiresAt = now.AddMinutes(_options.OtpLifetimeMinutes);
+        var expiresAt = otpExpiresAt.AddMinutes(_options.MaxOtpResends * _options.OtpLifetimeMinutes);
+        return Task.FromResult(new RegistrationStatus(registrationId, otpExpiresAt, expiresAt));
+    }
+
+    public async Task DeliverStartAsync(RegistrationStartDeliveryRequest request, CancellationToken ct)
     {
         var registration = request.Registration;
         var normalizedEmail = registration.NormalizedEmail;
@@ -147,7 +178,8 @@ public sealed class RegistrationService(
             ct: ct);
     }
 
-    public async Task<RegistrationStatus?> ResendAsync(Guid registrationId, string secret, CancellationToken ct = default)
+    public async Task<RegistrationStatus?> DeliverResendAsync(Guid registrationId, string secret, CancellationToken ct = default,
+        DateTimeOffset? requestedAt = null)
     {
         var deliveryAttempted = false;
         string? issuedHash = null;
@@ -159,6 +191,8 @@ public sealed class RegistrationService(
                     throw new DeliveryException();
                 }
                 var now = clock.GetUtcNow();
+                if (requestedAt is not null && requestedAt.Value.AddMinutes(_options.OtpLifetimeMinutes) <= now)
+                    return null;
                 if (registration.OtpHash is null)
                     throw new InvalidInputException("Your email is already verified. Complete your account details.");
                 if (registration.OtpExpiresAt > now)
@@ -172,7 +206,7 @@ public sealed class RegistrationService(
                 var otp = NewOtp();
                 while (Matches(registration.OtpHash, HashOtp(secret, otp)))
                     otp = NewOtp();
-                IssueOtp(registration, secret, otp, now);
+                IssueOtp(registration, secret, otp, requestedAt ?? now);
                 await db.SaveChangesAsync(ct);
                 deliveryAttempted = true;
                 issuedHash = registration.OtpHash;

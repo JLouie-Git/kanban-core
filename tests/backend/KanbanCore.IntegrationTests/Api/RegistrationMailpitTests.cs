@@ -49,9 +49,7 @@ public sealed class RegistrationMailpitTests(PostgresContainerFixture postgres) 
         using var wrongCode = await client.PostAsJsonAsync(route + "/verify", new { otp = code == "000000" ? "000001" : "000000" });
         wrongCode.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         using var earlyResend = await client.PostAsync(route + "/resend", null);
-        earlyResend.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        var earlyError = await earlyResend.Content.ReadFromJsonAsync<JsonElement>();
-        earlyError.GetProperty("error").GetString().Should().Contain("hasn't expired yet");
+        earlyResend.StatusCode.Should().Be(HttpStatusCode.OK);
         clock.Advance(TimeSpan.FromMinutes(3));
         using var resent = await client.PostAsync(route + "/resend", null);
         resent.StatusCode.Should().Be(HttpStatusCode.OK);

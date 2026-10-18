@@ -370,11 +370,11 @@ sequenceDiagram
 
 - Email ownership must be verified before an Identity account is created. Start with email, verify the OTP, then submit username and password and sign in.
 - Registration handlers trim email and username before validating them; passwords are preserved exactly as submitted and checked using Identity password rules.
-- Start requests are queued before account lookup; responses do not wait for SMTP.
-- Queued starts are lost on restart. Full queues drop new requests; codes expired before processing are not sent. Start again if no code arrives.
+- Start and resend requests are queued before eligibility checks; responses do not wait for SMTP.
+- Queued starts and resends are lost on restart. Full queues drop new requests; codes expired before processing are not sent. Start again if no code arrives.
 - Each attempt has its own secure, HttpOnly cookie and ID. Other attempts for the same email cannot verify or complete it.
 - OTPs expire after three minutes; five incorrect attempts exhaust the registration. Two resends are permitted, only after code expiry, without resetting failures.
-- A wrong code does not enable early resend. Resend errors distinguish an active code, email delivery limits, and delivery failure; unusable attempts direct the user to Start again.
+- A wrong code does not enable early resend. Start and resend return eligibility-neutral responses before background delivery checks. A resend response does not confirm a valid attempt or successful delivery; session-specific rejection reasons are not returned.
 - Unverified attempts remain eligible for remaining resends until their abandonment deadline. Each issue allows one OTP lifetime per remaining resend; the final code's expiry is the final deadline.
 - Verification consumes the OTP and starts a five-minute completion window. Server deadlines are enforced before cleanup runs.
 - Retried verification does not count a wrong code twice, including when another request verifies the same attempt concurrently. Cleanup waits for active verification or resend and rechecks expiration before deleting the attempt.
@@ -392,7 +392,7 @@ Configure these settings under `Registration` in `appsettings.json` or environme
 
 | Setting | Default | What it does | Purpose |
 |---|---|---|---|
-| `QueueCapacity` | `100` | Limits waiting registration starts per API instance; a full queue returns the generic response without enqueueing more work. | Bounds memory use while SMTP is slow or unavailable. |
+| `QueueCapacity` | `100` | Limits waiting registration starts and resends per API instance; a full queue returns the generic response without enqueueing more work. | Bounds memory use while SMTP is slow or unavailable. |
 | `EmailCooldownSeconds` | `30` | Requires at least 30 seconds between registration emails to the same normalized email, across initial requests and resends. Resends also require the current OTP to expire. | Prevents rapid repeated verification emails. |
 | `MaxEmailsPerHour` | `6` | Limits registration emails to six per normalized email within an hour, counting initial codes and resends together. | Limits inbox spam from repeatedly starting registrations. |
 | `MaxPendingPerEmail` | `3` | Allows up to three unexpired pending registrations for the same normalized email, including verified attempts awaiting account completion. | Supports independent concurrent attempts while limiting records for one address. |

@@ -260,6 +260,7 @@ Update tests in the external frontend test workspace when behavior changes.
 
 - `/register` asks for email first, then a six-digit verification code. Username and password fields appear only after the server accepts the code for the current registration cookie.
 - Resend becomes available when the current OTP expires. The server enforces the resend limit, attempt count, and all deadlines.
+- Resend feedback is conditional: a successful HTTP response does not prove delivery or account eligibility. Start again or try signing in if no code arrives; the response's retry window does not extend the actual server-side session.
 - Successful account creation redirects to `/login`; registration never stores an access token or signs the user in.
 - Attempt IDs stay in page memory and session secrets stay in secure HttpOnly cookies. Reloading the page starts a new flow; use Start again when a session expires.
 - Resend remains disabled until the current code expires, including after a wrong code. Expired registration attempts disable verification and resend and direct the user to Start again. Failed operations clear earlier success notices.

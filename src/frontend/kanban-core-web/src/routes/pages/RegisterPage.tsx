@@ -110,7 +110,7 @@ export function RegisterPage() {
           <button type="button" disabled={isSubmitting || registrationExpired || secondsUntilResend > 0} onClick={() => void run(async () => {
             setRegistration(await resendRegistration(registration.registrationId))
             setOtp('')
-            setNotice('A new code has been sent. Previous codes no longer work.')
+            setNotice("If this request is eligible, we'll send a new code. Use the latest code you receive. If no code arrives, select Start again or try signing in.")
           })}>{secondsUntilResend > 0 ? `Resend available in ${secondsUntilResend}s` : 'Resend code'}</button>
         )}
         {registration && <button type="button" disabled={isSubmitting} onClick={() => {

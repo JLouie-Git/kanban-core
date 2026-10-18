@@ -115,13 +115,13 @@ Set these environment variables or equivalent deployment configuration:
 1. `POST /api/auth/register` with `{ "email": "you@example.test" }`. The response contains `registrationId`, `otpExpiresAt`, and `expiresAt`; a secure HttpOnly cookie carries that attempt's session secret. Existing accounts, delivery throttling, and failed delivery return the same public shape with unusable credentials.
 2. `POST /api/auth/register/{registrationId}/verify` with `{ "otp": "123456" }` and the cookie. Successful verification returns 204 and consumes the code.
 3. `POST /api/auth/register/{registrationId}/complete` with `{ "username": "you", "password": "..." }` and the cookie within five minutes. The account has confirmed email and the default User role; every pending attempt for that normalized email is deleted in the same transaction. The response is 204; sign in separately.
-4. When a code expires, `POST /api/auth/register/{registrationId}/resend` with the cookie replaces it. At most two resends are allowed; failed attempts remain counted.
+4. When a code expires, `POST /api/auth/register/{registrationId}/resend` with the cookie requests a replacement. The response is always HTTP 200 with a public retry window, regardless of account eligibility, cookie validity, expiry, resend limits, or SMTP outcome. The worker sends only for an eligible attempt. At most two actual resends are allowed; failed attempts remain counted.
 
 All four operations require a trusted Origin or Referer. Clients must include credentials; session secrets and codes must never appear in URLs or logs. Public responses never return either credential. Cookies are scoped to the external path base plus `/api/auth/register` and use a separate name per attempt.
 
 | Registration setting | Default |
 | --- | --- |
-| `QueueCapacity` | 100, pending start requests per API instance |
+| `QueueCapacity` | 100, pending start and resend requests per API instance |
 | `OtpLifetimeMinutes` | 3 |
 | `SessionLifetimeMinutes` | 5, starting at OTP verification |
 | `MaxOtpAttempts` | 5, preserved across resends |
@@ -134,9 +134,10 @@ All four operations require a trusted Origin or Referer. Clients must include cr
 - Settings use the `Registration` section, or environment variables such as `Registration__OtpLifetimeMinutes`. Invalid limits prevent startup.
 - Only OTP and session hashes are stored. OTP hashing uses the random cookie secret as an HMAC key to resist offline guessing from a database dump.
 - The unverified abandonment deadline allows one code lifetime per remaining resend after the current code expires. Once the last code expires, no resend or verification succeeds. Successful verification replaces that deadline with the completion window.
-- Start requests enter a bounded in-memory queue before account lookup. The public response does not wait for SMTP or disclose account eligibility through SMTP response timing.
-- `Registration:QueueCapacity` defaults to 100 per API instance. A full queue returns the same generic response without enqueueing another request. Queued starts are lost on restart; start again if no code arrives.
-- OTP deadlines are fixed when the request is accepted, including time spent in the queue. Requests whose code has expired before processing are discarded without sending an email or creating a pending record.
+- Start and resend requests enter the same bounded in-memory queue before account or pending-attempt lookup. Public responses do not wait for SMTP or reveal whether an attempt exists through response status, rejection messages, or SMTP response timing. Origin checks and request rate limits still apply.
+- Resend response deadlines are eligibility-independent retry hints, not proof of a valid session or its actual server-side expiry. The UI waits until the next code deadline and suggests Start again or sign-in if no code arrives. Invalid, exhausted, or expired attempts cannot send or verify codes even when resend returns HTTP 200.
+- `Registration:QueueCapacity` defaults to 100 per API instance. A full queue returns the same generic response without enqueueing another request. Queued starts and resends are lost on restart; start again if no code arrives.
+- OTP deadlines are fixed when the request is accepted, including time spent in the queue. Requests whose code has expired before processing are discarded without sending an email or changing a pending record.
 - Per-email PostgreSQL transaction advisory locks serialize verification, resend, and completion. A separate creation lock protects the total pending cap. Background start processing serializes through SMTP delivery; public request handling remains independent of delivery.
 - Email throttle updates and cleanup use the same per-email transaction lock. Cleanup rechecks the last-send time after acquiring the lock, preserving records refreshed by an active registration.
 - Verification retries recognize their saved request ID even when a concurrent verification updates the same attempt, so a lost commit acknowledgement does not count a wrong code twice. Correct codes remain consumed; replayed requests cannot verify again or extend the completion window.

@@ -46,17 +46,17 @@ public sealed class RegistrationTests(PostgresContainerFixture postgres) : ApiEn
         using var unauthorized = await otherClient.PostAsJsonAsync(route + "/verify", new { otp = test.Sender.Code() });
         unauthorized.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         using var unauthorizedResend = await otherClient.PostAsync(route + "/resend", null);
-        unauthorizedResend.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        var missingCookieError = await unauthorizedResend.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
-        missingCookieError.GetProperty("error").GetString().Should().Contain("Select Start again");
+        unauthorizedResend.StatusCode.Should().Be(HttpStatusCode.OK);
+        await test.DeliverNextAsync();
+        test.Sender.Messages.Should().HaveCount(1);
         using var premature = await client.PostAsJsonAsync(route + "/complete", new { username = "owner", password = Password });
         premature.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         using var verified = await client.PostAsJsonAsync(route + "/verify", new { otp = test.Sender.Code() });
         verified.StatusCode.Should().Be(HttpStatusCode.NoContent);
         using var verifiedResend = await client.PostAsync(route + "/resend", null);
-        verifiedResend.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        var verifiedError = await verifiedResend.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
-        verifiedError.GetProperty("error").GetString().Should().Contain("already verified");
+        verifiedResend.StatusCode.Should().Be(HttpStatusCode.OK);
+        await test.DeliverNextAsync();
+        test.Sender.Messages.Should().HaveCount(1);
         using var wrongSession = await otherClient.PostAsJsonAsync(route + "/complete", new { username = "owner", password = Password });
         wrongSession.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         using var complete = await client.PostAsJsonAsync(route + "/complete", new { username = "owner", password = Password });
@@ -515,7 +515,7 @@ public sealed class RegistrationTests(PostgresContainerFixture postgres) : ApiEn
         if (operation == "verify")
             request = test.Verify(session, test.Sender.Code());
         else
-            request = test.Run(async service => await service.ResendAsync(session.Status.RegistrationId, session.SessionSecret) is not null);
+            request = test.Run(async service => await ((RegistrationService)service).DeliverResendAsync(session.Status.RegistrationId, session.SessionSecret) is not null);
 
         Task<int>? cleanup = null;
         try {
@@ -560,6 +560,114 @@ public sealed class RegistrationTests(PostgresContainerFixture postgres) : ApiEn
         } finally {
             test.Sender.Release.TrySetResult();
         }
+    }
+
+    [Theory]
+    [InlineData("existing")]
+    [InlineData("cooldown")]
+    [InlineData("per-email-capacity")]
+    [InlineData("global-capacity")]
+    [InlineData("delivery-failure")]
+    [InlineData("queue-full")]
+    public async Task PublicResends_DoNotDistinguishRejectedStarts_FromRealAttempts(string rejection)
+    {
+        var overrides = new Dictionary<string, string?>();
+        if (rejection == "per-email-capacity")
+            overrides["Registration:MaxPendingPerEmail"] = "1";
+        if (rejection == "global-capacity")
+            overrides["Registration:MaxPendingRegistrations"] = "1";
+        if (rejection == "queue-full")
+            overrides["Registration:QueueCapacity"] = "1";
+        await using var test = new Harness(ConnectionString, overrides);
+        using var realClient = test.Client();
+        using var rejectedClient = test.Client();
+        var real = await PostJsonAsync<RegistrationStatus>(realClient, "/api/auth/register", new { email = "real@example.test" });
+        if (rejection != "queue-full")
+            await test.DeliverNextAsync();
+        if (rejection == "per-email-capacity")
+            test.Clock.Advance(TimeSpan.FromSeconds(31));
+        if (rejection == "delivery-failure")
+            test.Sender.Fail = true;
+        var rejectedEmail = rejection == "existing" ? "admin@local.test" : "rejected@example.test";
+        if (rejection is "cooldown" or "per-email-capacity")
+            rejectedEmail = "real@example.test";
+        var rejected = await PostJsonAsync<RegistrationStatus>(rejectedClient, "/api/auth/register", new { email = rejectedEmail });
+        await test.DeliverNextAsync();
+        test.Sender.Fail = false;
+        await using (var db = CreateAppDbContext()) {
+            (await db.PendingRegistrations.AnyAsync(registration => registration.Id == rejected.RegistrationId)).Should().BeFalse();
+        }
+
+        // Compare before expiry, after expiry, after both resends, and after terminal expiry.
+        for (var attempt = 0; attempt < 4; attempt++) {
+            if (attempt > 0)
+                test.Clock.Advance(TimeSpan.FromMinutes(3));
+            var realResponse = await PostJsonAsync<RegistrationStatus>(realClient, $"/api/auth/register/{real.RegistrationId}/resend", new { });
+            await test.DeliverNextAsync();
+            var rejectedResponse = await PostJsonAsync<RegistrationStatus>(rejectedClient, $"/api/auth/register/{rejected.RegistrationId}/resend", new { });
+            await test.DeliverNextAsync();
+            (rejectedResponse with { RegistrationId = Guid.Empty }).Should().Be(realResponse with { RegistrationId = Guid.Empty });
+            test.Sender.Messages.Should().OnlyContain(message => message.Recipient == "real@example.test");
+        }
+        test.Sender.Messages.Should().HaveCount(3);
+    }
+
+    [Fact]
+    public async Task PublicResends_RespondWithoutWaitingForSmtp_AndCannotSendWithAnotherAttemptsSecret()
+    {
+        await using var test = new Harness(ConnectionString);
+        var session = await test.Start("resend-blocked@example.test");
+        var other = await test.Start("other-secret@example.test");
+        test.Clock.Advance(TimeSpan.FromMinutes(3));
+        test.Sender.Block = true;
+        var result = await test.Run(service => service.ResendAsync(session.Status.RegistrationId, session.SessionSecret));
+        result.Should().NotBeNull();
+        var delivery = test.DeliverNextAsync();
+        await test.Sender.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        try {
+            var wrongSecret = await test.Run(service => service.ResendAsync(session.Status.RegistrationId, other.SessionSecret))
+                .WaitAsync(TimeSpan.FromSeconds(5));
+            (wrongSecret with { RegistrationId = Guid.Empty }).Should().Be(result with { RegistrationId = Guid.Empty });
+            test.Sender.Release.Task.IsCompleted.Should().BeFalse();
+        } finally {
+            test.Sender.Release.TrySetResult();
+            await delivery;
+        }
+        await test.DeliverNextAsync();
+        test.Sender.Messages.Should().HaveCount(3);
+    }
+
+    [Fact]
+    public async Task PublicResends_WithAFullQueue_ReturnTheSameResponseWithoutAnotherDelivery()
+    {
+        await using var test = new Harness(ConnectionString, new() { ["Registration:QueueCapacity"] = "1" });
+        var session = await test.Start("resend-queue@example.test");
+        test.Clock.Advance(TimeSpan.FromMinutes(3));
+
+        var queued = await test.Run(service => service.ResendAsync(session.Status.RegistrationId, session.SessionSecret));
+        var dropped = await test.Run(service => service.ResendAsync(session.Status.RegistrationId, session.SessionSecret));
+
+        dropped.Should().Be(queued);
+        await test.DeliverNextAsync();
+        test.Sender.Messages.Should().HaveCount(2);
+        await using var db = CreateAppDbContext();
+        (await db.PendingRegistrations.SingleAsync()).Resends.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task QueuedResend_PastItsOtpDeadline_DoesNotSendOrConsumeAResend()
+    {
+        await using var test = new Harness(ConnectionString);
+        var session = await test.Start("resend-expired-queue@example.test");
+        test.Clock.Advance(TimeSpan.FromMinutes(3));
+        await test.Run(service => service.ResendAsync(session.Status.RegistrationId, session.SessionSecret));
+        test.Clock.Advance(TimeSpan.FromMinutes(3));
+
+        await test.DeliverNextAsync();
+
+        test.Sender.Messages.Should().HaveCount(1);
+        await using var db = CreateAppDbContext();
+        (await db.PendingRegistrations.SingleAsync()).Resends.Should().Be(0);
     }
 
     [Fact]
@@ -745,7 +853,7 @@ public sealed class RegistrationTests(PostgresContainerFixture postgres) : ApiEn
                 await using var requests = queue.ReadAllAsync(deadline.Token).GetAsyncEnumerator(deadline.Token);
                 (await requests.MoveNextAsync()).Should().BeTrue();
                 await Run(async service => {
-                    await ((RegistrationService)service).DeliverStartAsync(requests.Current, deadline.Token);
+                    await ((RegistrationService)service).DeliverAsync(requests.Current, deadline.Token);
                     return true;
                 });
             } finally {
@@ -753,7 +861,7 @@ public sealed class RegistrationTests(PostgresContainerFixture postgres) : ApiEn
             }
         }
         public Task<bool> Verify(RegistrationStartResult session, string code) => Run(service => new VerifyRegistrationHandler(service).HandleAsync(session.Status.RegistrationId, session.SessionSecret, new VerifyRegistrationRequest(code)));
-        public Task<RegistrationStatus?> Resend(RegistrationStartResult session) => Run(service => new ResendRegistrationHandler(service).HandleAsync(session.Status.RegistrationId, session.SessionSecret));
+        public Task<RegistrationStatus?> Resend(RegistrationStartResult session) => Run(service => ((RegistrationService)service).DeliverResendAsync(session.Status.RegistrationId, session.SessionSecret));
         public Task Complete(RegistrationStartResult session, string username, string password = Password) => Run(async service => {
             await new CompleteRegistrationHandler(service).HandleAsync(session.Status.RegistrationId, session.SessionSecret, new(username, password));
             return true;
