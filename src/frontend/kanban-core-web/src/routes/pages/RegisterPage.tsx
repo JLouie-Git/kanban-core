@@ -27,6 +27,7 @@ export function RegisterPage() {
 
   async function run(operation: () => Promise<void>) {
     setErrorMessage('')
+    setNotice('')
     setIsSubmitting(true)
     try {
       await operation()
@@ -40,6 +41,7 @@ export function RegisterPage() {
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (registrationExpired) return
     void run(async () => {
       if (!registration) {
         setRegistration(await startRegistration(email))
@@ -58,6 +60,7 @@ export function RegisterPage() {
   }
 
   const secondsUntilResend = registration ? Math.max(0, Math.ceil((Date.parse(registration.otpExpiresAt) - now) / 1000)) : 0
+  const registrationExpired = registration !== null && !verified && Date.parse(registration.expiresAt) <= now
   let submitLabel = 'Send verification code'
   if (registration) submitLabel = 'Verify code'
   if (verified) submitLabel = 'Create account'
@@ -72,7 +75,8 @@ export function RegisterPage() {
       </div>
       <form className="auth-form" onSubmit={handleSubmit}>
         {errorMessage && <p className="form-error" role="alert">{errorMessage}</p>}
-        {notice && <p role="status">{notice}</p>}
+        {notice && !registrationExpired && <p role="status">{notice}</p>}
+        {registrationExpired && <p role="status">This registration has expired. Select Start again to request a new code.</p>}
         {!registration && (
           <div className="auth-field">
             <label htmlFor="email">Email</label>
@@ -84,6 +88,7 @@ export function RegisterPage() {
             <label htmlFor="otp">Verification code</label>
             <input id="otp" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={otp} onChange={e => setOtp(e.target.value)} required />
             <p>Enter the six-digit code sent to {email}.</p>
+            {secondsUntilResend > 0 && !registrationExpired && <p>You can request another code when the resend countdown finishes.</p>}
           </div>
         )}
         {verified && (
@@ -99,9 +104,9 @@ export function RegisterPage() {
             </div>
           </>
         )}
-        <button type="submit" disabled={isSubmitting}>{submitLabel}</button>
+        <button type="submit" disabled={isSubmitting || registrationExpired}>{submitLabel}</button>
         {registration && !verified && (
-          <button type="button" disabled={isSubmitting || secondsUntilResend > 0} onClick={() => void run(async () => {
+          <button type="button" disabled={isSubmitting || registrationExpired || secondsUntilResend > 0} onClick={() => void run(async () => {
             setRegistration(await resendRegistration(registration.registrationId))
             setOtp('')
             setNotice('A new code has been sent. Previous codes no longer work.')

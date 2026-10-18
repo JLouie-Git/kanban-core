@@ -45,10 +45,18 @@ public sealed class RegistrationTests(PostgresContainerFixture postgres) : ApiEn
         var route = $"/api/auth/register/{status.RegistrationId}";
         using var unauthorized = await otherClient.PostAsJsonAsync(route + "/verify", new { otp = test.Sender.Code() });
         unauthorized.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        using var unauthorizedResend = await otherClient.PostAsync(route + "/resend", null);
+        unauthorizedResend.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var missingCookieError = await unauthorizedResend.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        missingCookieError.GetProperty("error").GetString().Should().Contain("Select Start again");
         using var premature = await client.PostAsJsonAsync(route + "/complete", new { username = "owner", password = Password });
         premature.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         using var verified = await client.PostAsJsonAsync(route + "/verify", new { otp = test.Sender.Code() });
         verified.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        using var verifiedResend = await client.PostAsync(route + "/resend", null);
+        verifiedResend.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var verifiedError = await verifiedResend.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        verifiedError.GetProperty("error").GetString().Should().Contain("already verified");
         using var wrongSession = await otherClient.PostAsJsonAsync(route + "/complete", new { username = "owner", password = Password });
         wrongSession.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         using var complete = await client.PostAsJsonAsync(route + "/complete", new { username = "owner", password = Password });
@@ -115,11 +123,20 @@ public sealed class RegistrationTests(PostgresContainerFixture postgres) : ApiEn
         await using var test = new Harness(ConnectionString);
         var session = await test.Start("resend@example.test");
         var oldCode = test.Sender.Code();
-        (await test.Resend(session)).Should().BeNull();
+        var earlyResend = () => test.Resend(session);
+        await earlyResend.Should().ThrowAsync<InvalidInputException>()
+            .WithMessage("Your current code hasn't expired yet. Wait for the resend countdown to finish.");
         (await test.Verify(session, oldCode == "000000" ? "000001" : "000000")).Should().BeFalse();
         test.Clock.Advance(TimeSpan.FromMinutes(3));
         (await test.Verify(session, oldCode)).Should().BeFalse();
-        var resends = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => test.Resend(session)));
+        var resends = await Task.WhenAll(Enumerable.Range(0, 6).Select(async _ => {
+            try {
+                return await test.Resend(session);
+            } catch (InvalidInputException exception) {
+                exception.Message.Should().Be("Your current code hasn't expired yet. Wait for the resend countdown to finish.");
+                return null;
+            }
+        }));
         resends.Count(x => x is not null).Should().Be(1);
         test.Sender.Messages.Should().HaveCount(2);
         test.Sender.Code().Should().NotBe(oldCode);
@@ -200,13 +217,31 @@ public sealed class RegistrationTests(PostgresContainerFixture postgres) : ApiEn
         var session = await test.Start("delivery@example.test");
         test.Clock.Advance(TimeSpan.FromMinutes(3));
         test.Sender.Fail = true;
-        (await test.Resend(session)).Should().BeNull();
+        var failedResend = () => test.Resend(session);
+        await failedResend.Should().ThrowAsync<InvalidInputException>()
+            .WithMessage("We couldn't send a new code. Please try again shortly.");
         await using (var db = CreateAppDbContext()) {
             (await db.PendingRegistrations.SingleAsync()).Resends.Should().Be(0);
         }
         test.Sender.Fail = false;
         (await test.Resend(session)).Should().NotBeNull();
         (await test.Verify(failed, test.Sender.Code())).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Resend_ExplainsTheEmailDeliveryLimit_WithoutSendingAnotherCode()
+    {
+        await using var test = new Harness(ConnectionString, new() { ["Registration:MaxEmailsPerHour"] = "1" });
+        var session = await test.Start("resend-limit@example.test");
+        test.Clock.Advance(TimeSpan.FromMinutes(3));
+
+        var resend = () => test.Resend(session);
+
+        await resend.Should().ThrowAsync<InvalidInputException>()
+            .WithMessage("Too many codes have been requested for this email. Please try again later.");
+        test.Sender.Messages.Should().HaveCount(1);
+        await using var db = CreateAppDbContext();
+        (await db.PendingRegistrations.SingleAsync()).Resends.Should().Be(0);
     }
 
     [Fact]
@@ -316,8 +351,13 @@ public sealed class RegistrationTests(PostgresContainerFixture postgres) : ApiEn
             if (operation == "resend") {
                 test.Clock.Advance(TimeSpan.FromMinutes(3));
                 failure.Armed = true;
-                var result = await test.Resend(session);
-                (result is not null).Should().Be(committed);
+                if (committed) {
+                    (await test.Resend(session)).Should().NotBeNull();
+                } else {
+                    var resend = () => test.Resend(session);
+                    await resend.Should().ThrowAsync<InvalidInputException>()
+                        .WithMessage("We couldn't send a new code. Please try again shortly.");
+                }
             } else if (operation == "verify") {
                 failure.Armed = true;
                 (await test.Verify(session, test.Sender.Code())).Should().BeTrue();

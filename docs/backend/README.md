@@ -374,6 +374,7 @@ sequenceDiagram
 - Queued starts are lost on restart. Full queues drop new requests; codes expired before processing are not sent. Start again if no code arrives.
 - Each attempt has its own secure, HttpOnly cookie and ID. Other attempts for the same email cannot verify or complete it.
 - OTPs expire after three minutes; five incorrect attempts exhaust the registration. Two resends are permitted, only after code expiry, without resetting failures.
+- A wrong code does not enable early resend. Resend errors distinguish an active code, email delivery limits, and delivery failure; unusable attempts direct the user to Start again.
 - Unverified attempts remain eligible for remaining resends until their abandonment deadline. Each issue allows one OTP lifetime per remaining resend; the final code's expiry is the final deadline.
 - Verification consumes the OTP and starts a five-minute completion window. Server deadlines are enforced before cleanup runs.
 - Retried verification does not count a wrong code twice, including when another request verifies the same attempt concurrently. Cleanup waits for active verification or resend and rechecks expiration before deleting the attempt.

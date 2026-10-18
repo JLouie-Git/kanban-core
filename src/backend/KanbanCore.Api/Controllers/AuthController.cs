@@ -87,7 +87,7 @@ namespace KanbanCore.Api.Controllers
                 return StatusCode(StatusCodes.Status403Forbidden);
             return await handler.HandleAsync(registrationId, cookie.Read(registrationId), request, ct)
                 ? NoContent()
-                : BadRequest(new { error = "Invalid or expired code or registration session." });
+                : BadRequest(new { error = "We couldn't verify your code. Check it and try again. If it still fails, select Start again." });
         }
 
         [HttpPost("register/{registrationId:guid}/resend")]
@@ -104,7 +104,7 @@ namespace KanbanCore.Api.Controllers
                 return StatusCode(StatusCodes.Status403Forbidden);
             var result = await handler.HandleAsync(registrationId, cookie.Read(registrationId), ct);
             return result is null
-                ? BadRequest(new { error = "Unable to resend. Wait for the code to expire or start a new registration." })
+                ? BadRequest(new { error = "We couldn't resend your code. Select Start again to request a new code." })
                 : Ok(result);
         }
 

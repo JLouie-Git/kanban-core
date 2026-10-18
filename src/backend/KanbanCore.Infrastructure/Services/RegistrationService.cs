@@ -159,10 +159,14 @@ public sealed class RegistrationService(
                     throw new DeliveryException();
                 }
                 var now = clock.GetUtcNow();
-                if (registration.OtpHash is null || registration.OtpExpiresAt > now ||
-                    registration.Resends >= _options.MaxOtpResends ||
-                    !await ReserveDeliveryAsync(registration.NormalizedEmail, now, ct))
-                    return null;
+                if (registration.OtpHash is null)
+                    throw new InvalidInputException("Your email is already verified. Complete your account details.");
+                if (registration.OtpExpiresAt > now)
+                    throw new InvalidInputException("Your current code hasn't expired yet. Wait for the resend countdown to finish.");
+                if (registration.Resends >= _options.MaxOtpResends)
+                    throw new InvalidInputException("You've used all resend attempts. Select Start again to request a new code.");
+                if (!await ReserveDeliveryAsync(registration.NormalizedEmail, now, ct))
+                    throw new InvalidInputException("Too many codes have been requested for this email. Please try again later.");
 
                 registration.Resends++;
                 var otp = NewOtp();
@@ -177,7 +181,7 @@ public sealed class RegistrationService(
             }, null, ct);
         } catch (DeliveryException) {
             logger.LogWarning("Registration email delivery could not be completed.");
-            return null;
+            throw new InvalidInputException("We couldn't send a new code. Please try again shortly.");
         }
     }
 
