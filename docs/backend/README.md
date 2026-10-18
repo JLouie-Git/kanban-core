@@ -376,6 +376,7 @@ sequenceDiagram
 - OTPs expire after three minutes; five incorrect attempts exhaust the registration. Two resends are permitted, only after code expiry, without resetting failures.
 - Unverified attempts remain eligible for remaining resends until their abandonment deadline. Each issue allows one OTP lifetime per remaining resend; the final code's expiry is the final deadline.
 - Verification consumes the OTP and starts a five-minute completion window. Server deadlines are enforced before cleanup runs.
+- Retried verification does not count a wrong code twice, including when another request verifies the same attempt concurrently. Cleanup waits for active verification or resend and rechecks expiration before deleting the attempt.
 - Account creation uses Identity password rules, confirms email, and atomically deletes all pending attempts for that normalized email. Pending attempts never reserve addresses.
 - `Registration` configures OTP/completion lifetimes, attempt/resend limits, per-email cooldown/hourly delivery limits, and pending capacity. Defaults are in `appsettings.json`.
 - `RateLimiting:Auth:Register` limits starts per IP; `RegistrationOperations` limits verify/resend/complete per IP; `RegistrationGlobal` limits all registration requests per API instance.

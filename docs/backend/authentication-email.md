@@ -139,11 +139,11 @@ All four operations require a trusted Origin or Referer. Clients must include cr
 - OTP deadlines are fixed when the request is accepted, including time spent in the queue. Requests whose code has expired before processing are discarded without sending an email or creating a pending record.
 - Per-email PostgreSQL transaction advisory locks serialize verification, resend, and completion. A separate creation lock protects the total pending cap. Background start processing serializes through SMTP delivery; public request handling remains independent of delivery.
 - Email throttle updates and cleanup use the same per-email transaction lock. Cleanup rechecks the last-send time after acquiring the lock, preserving records refreshed by an active registration.
-- Verification recovers its exact saved result after a lost commit acknowledgement. Correct codes remain consumed; replayed requests cannot verify again or extend the completion window.
+- Verification retries recognize their saved request ID even when a concurrent verification updates the same attempt, so a lost commit acknowledgement does not count a wrong code twice. Correct codes remain consumed; replayed requests cannot verify again or extend the completion window.
 - SMTP failure rolls back the pending change and resend count. Provider exception details are discarded. The caller can retry; the UI offers Start again if no usable session was created.
 - SMTP acceptance and database commit are separate systems: interruption can leave an email containing an unusable code. Automatic transaction retries never send a second message after a send was attempted. Start again after an uncertain delivery failure.
 - IP and global request limits are per API process. Per-email delivery limits and pending capacity are stored in PostgreSQL. Centralized global email quotas are not implemented.
-- Cleanup runs every minute. Expired sessions are rejected even before deletion; email throttle records survive pending deletion and are retained for at least an hour or the configured cooldown, whichever is longer.
+- Cleanup runs every minute. Pending deletion takes the same email lock as verification and resend, then rechecks expiration so it preserves an attempt whose deadline was extended by an active request. Expired sessions are rejected even before deletion; email throttle records survive pending deletion and are retained for at least an hour or the configured cooldown, whichever is longer.
 
 ### Local Mailpit
 

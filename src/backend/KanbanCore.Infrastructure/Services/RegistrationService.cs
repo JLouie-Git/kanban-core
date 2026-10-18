@@ -86,23 +86,30 @@ public sealed class RegistrationService(
 
     public async Task<bool> VerifyAsync(Guid registrationId, string secret, string otp, CancellationToken ct = default)
     {
+        var verificationRequestId = Guid.NewGuid();
         var mutationSaved = false;
         var registrationDeleted = false;
-        uint? writtenVersion = null;
+        var verificationSucceeded = false;
 
         // Persist exactly one verification result under the registration email lock.
         async Task<bool> VerifyCodeAsync(CancellationToken transactionCt)
         {
             mutationSaved = false;
             registrationDeleted = false;
-            writtenVersion = null;
             var registration = await ReadSessionAsync(registrationId, secret, transactionCt);
             var now = clock.GetUtcNow();
-            if (registration is null || registration.OtpHash is null || registration.OtpExpiresAt <= now)
+            if (registration is null)
                 return false;
 
-            var codeMatches = Matches(registration.OtpHash, HashOtp(secret, otp));
-            if (!codeMatches) {
+            if (registration.VerificationRequestIds.Contains(verificationRequestId)) {
+                mutationSaved = true;
+                return verificationSucceeded;
+            }
+            if (registration.OtpHash is null || registration.OtpExpiresAt <= now)
+                return false;
+
+            verificationSucceeded = Matches(registration.OtpHash, HashOtp(secret, otp));
+            if (!verificationSucceeded) {
                 registration.FailedAttempts++;
                 if (registration.FailedAttempts >= _options.MaxOtpAttempts) {
                     db.PendingRegistrations.Remove(registration);
@@ -113,11 +120,12 @@ public sealed class RegistrationService(
                 registration.ExpiresAt = now.AddMinutes(_options.SessionLifetimeMinutes);
             }
 
+            // Keep earlier request IDs when another verification changes the row; the attempt limit bounds this list.
+            if (!registrationDeleted)
+                registration.VerificationRequestIds = [.. registration.VerificationRequestIds, verificationRequestId];
             await db.SaveChangesAsync(transactionCt);
             mutationSaved = true;
-            if (!registrationDeleted)
-                writtenVersion = registration.Version;
-            return codeMatches;
+            return verificationSucceeded;
         }
 
         // Recover only the result written by this invocation after an uncertain commit.
@@ -128,11 +136,9 @@ public sealed class RegistrationService(
             if (registrationDeleted)
                 return !await db.PendingRegistrations.AnyAsync(registration => registration.Id == registrationId, verificationCt);
 
-            return writtenVersion.HasValue &&
-                await db.PendingRegistrations
-                    .Where(registration => registration.Id == registrationId)
-                    .Select(registration => (uint?)registration.Version)
-                    .SingleOrDefaultAsync(verificationCt) == writtenVersion;
+            return await db.PendingRegistrations.AnyAsync(registration =>
+                registration.Id == registrationId && registration.VerificationRequestIds.Contains(verificationRequestId),
+                verificationCt);
         }
 
         return await authTransaction.ExecuteAsync(
@@ -214,8 +220,22 @@ public sealed class RegistrationService(
     public async Task<int> CleanupAsync(CancellationToken ct = default)
     {
         var now = clock.GetUtcNow();
-        var deleted = await db.PendingRegistrations.Where(x => x.ExpiresAt <= now || x.FailedAttempts >= _options.MaxOtpAttempts)
-            .ExecuteDeleteAsync(ct);
+        var expiredEmails = await db.PendingRegistrations
+            .Where(registration => registration.ExpiresAt <= now || registration.FailedAttempts >= _options.MaxOtpAttempts)
+            .Select(registration => registration.NormalizedEmail)
+            .Distinct()
+            .ToListAsync(ct);
+        var deleted = 0;
+        foreach (var normalizedEmail in expiredEmails) {
+            deleted += await InTransactionAsync(async () => {
+                // Let active verification or resend finish, then recheck its possibly extended deadline.
+                await LockAsync(normalizedEmail, ct);
+                return await db.PendingRegistrations
+                    .Where(registration => registration.NormalizedEmail == normalizedEmail &&
+                        (registration.ExpiresAt <= now || registration.FailedAttempts >= _options.MaxOtpAttempts))
+                    .ExecuteDeleteAsync(ct);
+            }, ct);
+        }
         var throttleRetention = TimeSpan.FromHours(1);
         var cooldown = TimeSpan.FromSeconds(_options.EmailCooldownSeconds);
         if (cooldown > throttleRetention)

@@ -405,14 +405,20 @@ public sealed class RegistrationTests(PostgresContainerFixture postgres) : ApiEn
         (await db.RegistrationEmailThrottles.SingleAsync()).SentCount.Should().Be(1);
     }
 
-    [Fact]
-    public async Task VerificationCommitRecovery_DoesNotMistakeAnotherFailureForItsOwnWrite()
+    [Theory]
+    [InlineData(false, 0)]
+    [InlineData(true, 0)]
+    [InlineData(false, 3)]
+    [InlineData(true, 3)]
+    public async Task VerificationCommitRecovery_CountsBothRequestsOnceWhenAnotherFailureCommits(bool committed, int initialFailures)
     {
-        var failure = new CommitFailure(false);
+        var failure = new CommitFailure(committed);
         await using var test = new Harness(ConnectionString, configure: services =>
             services.AddDbContext<AppDbContext>(builder => builder.AddInterceptors(failure)));
         var session = await test.Start("competing-verification@example.test");
         var wrongCode = test.Sender.Code() == "000000" ? "000001" : "000000";
+        for (var attempt = 0; attempt < initialFailures; attempt++)
+            (await test.Verify(session, wrongCode)).Should().BeFalse();
         failure.CompetingWrite = async () => (await test.Verify(session, wrongCode)).Should().BeFalse();
         failure.Armed = true;
 
@@ -420,7 +426,77 @@ public sealed class RegistrationTests(PostgresContainerFixture postgres) : ApiEn
 
         failure.Injected.Should().BeTrue();
         await using var db = CreateAppDbContext();
-        (await db.PendingRegistrations.SingleAsync()).FailedAttempts.Should().Be(2);
+        var pending = await db.PendingRegistrations.SingleOrDefaultAsync();
+        if (initialFailures == 3)
+            pending.Should().BeNull();
+        else
+            pending!.FailedAttempts.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task VerificationCommitRecovery_DoesNotRepeatAFailedRequestAfterConcurrentResend()
+    {
+        var failure = new CommitFailure(true);
+        await using var test = new Harness(ConnectionString, configure: services =>
+            services.AddDbContext<AppDbContext>(builder => builder.AddInterceptors(failure)));
+        var session = await test.Start("verification-resend-race@example.test");
+        var wrongCode = test.Sender.Code() == "000000" ? "000001" : "000000";
+        test.Clock.Advance(TimeSpan.FromMinutes(3) - TimeSpan.FromSeconds(1));
+        failure.CompetingWrite = async () => {
+            test.Clock.Advance(TimeSpan.FromSeconds(2));
+            (await test.Resend(session)).Should().NotBeNull();
+        };
+        failure.Armed = true;
+
+        (await test.Verify(session, wrongCode)).Should().BeFalse();
+
+        failure.Injected.Should().BeTrue();
+        await using var db = CreateAppDbContext();
+        var pending = await db.PendingRegistrations.SingleAsync();
+        pending.FailedAttempts.Should().Be(1);
+        pending.Resends.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData("verify")]
+    [InlineData("resend")]
+    public async Task PendingCleanup_WaitsForActiveRequest_AndPreservesItsExtendedDeadline(string operation)
+    {
+        var pendingUpdate = new PausePendingUpdate();
+        var maxResends = operation == "verify" ? "0" : "2";
+        await using var test = new Harness(ConnectionString,
+            new() { ["Registration:MaxOtpResends"] = maxResends },
+            services => services.AddDbContext<AppDbContext>(builder => builder.AddInterceptors(pendingUpdate)));
+        var session = await test.Start("pending-cleanup-race@example.test");
+        var lifetime = session.Status.ExpiresAt - test.Clock.GetUtcNow();
+        test.Clock.Advance(lifetime - TimeSpan.FromSeconds(1));
+        pendingUpdate.Armed = true;
+        Task<bool> request;
+        if (operation == "verify")
+            request = test.Verify(session, test.Sender.Code());
+        else
+            request = test.Run(async service => await service.ResendAsync(session.Status.RegistrationId, session.SessionSecret) is not null);
+
+        Task<int>? cleanup = null;
+        try {
+            await pendingUpdate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            test.Clock.Advance(TimeSpan.FromSeconds(2));
+            cleanup = test.Run(service => ((RegistrationService)service).CleanupAsync());
+            await pendingUpdate.CleanupLockRequested.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            cleanup.IsCompleted.Should().BeFalse();
+        } finally {
+            pendingUpdate.Release.TrySetResult();
+        }
+
+        (await request.WaitAsync(TimeSpan.FromSeconds(10))).Should().BeTrue();
+        (await cleanup!.WaitAsync(TimeSpan.FromSeconds(10))).Should().Be(0);
+        await using var db = CreateAppDbContext();
+        var pending = await db.PendingRegistrations.SingleAsync();
+        pending.ExpiresAt.Should().BeAfter(test.Clock.GetUtcNow());
+        if (operation == "verify")
+            pending.OtpHash.Should().BeNull();
+        else
+            pending.Resends.Should().Be(1);
     }
 
     [Fact]
@@ -509,6 +585,33 @@ public sealed class RegistrationTests(PostgresContainerFixture postgres) : ApiEn
         }
     }
 
+    private sealed class PausePendingUpdate : DbCommandInterceptor
+    {
+        public bool Armed { get; set; }
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource CleanupLockRequested { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(DbCommand command,
+            CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (Entered.Task.IsCompleted && command.CommandText.Contains("pg_advisory_xact_lock"))
+                CleanupLockRequested.TrySetResult();
+            return ValueTask.FromResult(result);
+        }
+
+        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,
+            CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            if (Armed && command.CommandText.Contains("UPDATE \"PendingRegistrations\"")) {
+                Armed = false;
+                Entered.TrySetResult();
+                await Release.Task.WaitAsync(cancellationToken);
+            }
+            return result;
+        }
+    }
+
     private sealed class CommitFailure(bool committed) : DbTransactionInterceptor
     {
         public bool Armed { get; set; }
@@ -528,14 +631,15 @@ public sealed class RegistrationTests(PostgresContainerFixture postgres) : ApiEn
             return result;
         }
 
-        public override Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData eventData,
+        public override async Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData eventData,
             CancellationToken cancellationToken = default)
         {
             if (Armed && !Injected && committed) {
                 Injected = true;
+                if (CompetingWrite is not null)
+                    await CompetingWrite();
                 throw new NpgsqlException("Simulated lost commit acknowledgement.", new IOException());
             }
-            return Task.CompletedTask;
         }
     }
 
