@@ -14287,7 +14287,7 @@ describe('KanbanCore routing', () => {
     fireEvent.change(await screen.findByLabelText(/verification code/i), { target: { value: '000000' } })
     fireEvent.click(screen.getByRole('button', { name: /verify code/i }))
     expect(await screen.findByRole('alert')).toHaveTextContent(/couldn't verify your code/i)
-    expect(screen.queryByText(/a code has been sent/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/if this email is eligible for registration/i)).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: /resend available/i })).toBeDisabled()
     expect(screen.queryByLabelText(/^password$/i)).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /start again/i }))

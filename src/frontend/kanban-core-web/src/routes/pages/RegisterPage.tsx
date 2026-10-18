@@ -45,7 +45,7 @@ export function RegisterPage() {
     void run(async () => {
       if (!registration) {
         setRegistration(await startRegistration(email))
-        setNotice('If registration is available, a code has been sent. Check your inbox.')
+        setNotice("If this email is eligible for registration, we'll send a verification code. If no code arrives, you may already have an account. Try signing in or resetting your password.")
       } else if (!verified) {
         await verifyRegistration(registration.registrationId, otp)
         setVerified(true)
@@ -87,7 +87,7 @@ export function RegisterPage() {
           <div className="auth-field">
             <label htmlFor="otp">Verification code</label>
             <input id="otp" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={otp} onChange={e => setOtp(e.target.value)} required />
-            <p>Enter the six-digit code sent to {email}.</p>
+            <p>Enter the six-digit verification code for {email}.</p>
             {secondsUntilResend > 0 && !registrationExpired && <p>You can request another code when the resend countdown finishes.</p>}
           </div>
         )}
