@@ -83,6 +83,15 @@ npm run build
 - Cross-origin deployments must configure the backend CORS allowlist and HTTPS.
 - Refresh authentication uses a secure, HTTP-only cookie.
 
+### Cookies and Browser Storage
+
+- A notice in the shared application layout explains cookie and browser-storage use on every page.
+- Registration cookies bind email verification to the browser that started registration. They expire automatically, and successful account creation clears the current attempt's cookie.
+- The refresh-token cookie maintains sign-in across access-token expiry and page reloads. Signing out clears it.
+- Both cookie types use `Secure` and `HttpOnly`; frontend code cannot read their values.
+- The application currently sets no optional, analytics, or advertising cookies.
+- Local storage remembers the light/dark theme preference and coordinates sign-in changes and password-change sign-out across tabs. These entries are not cookies and do not contain access or refresh tokens.
+
 ## Application Routes
 
 | Route | Access | Purpose |
