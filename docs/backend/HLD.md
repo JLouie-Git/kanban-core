@@ -168,8 +168,8 @@ sequenceDiagram
     participant Tokens as JWT and Refresh Services
     participant Database
 
-    Browser->>API: Register or login
-    API->>Identity: Create user or verify credentials
+    Browser->>API: Login after email-verified registration
+    API->>Identity: Verify credentials
     Identity->>Database: Read or write Identity state
     Identity-->>API: User, roles, and security stamp
     API->>Tokens: Create access and refresh tokens

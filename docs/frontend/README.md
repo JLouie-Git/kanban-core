@@ -83,12 +83,21 @@ npm run build
 - Cross-origin deployments must configure the backend CORS allowlist and HTTPS.
 - Refresh authentication uses a secure, HTTP-only cookie.
 
+### Cookies and Browser Storage
+
+- A notice in the shared application layout explains cookie and browser-storage use on every page.
+- Registration cookies bind email verification to the browser that started registration. They expire automatically, and successful account creation clears the current attempt's cookie.
+- The refresh-token cookie maintains sign-in across access-token expiry and page reloads. Signing out clears it.
+- Both cookie types use `Secure` and `HttpOnly`; frontend code cannot read their values.
+- The application currently sets no optional, analytics, or advertising cookies.
+- Local storage remembers the light/dark theme preference and coordinates sign-in changes and password-change sign-out across tabs. These entries are not cookies and do not contain access or refresh tokens.
+
 ## Application Routes
 
 | Route | Access | Purpose |
 |---|---|---|
 | `/login` | Public | Sign in with username or email and password. |
-| `/register` | Public | Create an account and authenticated session. |
+| `/register` | Public | Verify email with an OTP, create an account, then sign in. |
 | `/forgot-password` | Public | Request a password reset email for a verified account. |
 | `/reset-password` | Public | Choose a new password using the recovery link. |
 | `/profile` | Authenticated | View and edit the current profile or change password. |
@@ -149,8 +158,8 @@ npm run build
 - Other refresh failures retry indefinitely with exponential backoff.
 - The retry delay is capped at five minutes.
 - Retries stop when refresh succeeds or the current session is replaced or cleared.
-- Login, registration, refresh, and logout serialize refresh-cookie mutations with the Web Locks API when available.
-- Authentication generations prevent late login, registration, refresh, or profile responses from restoring an older session.
+- Login, refresh, and logout serialize refresh-cookie mutations with the Web Locks API when available.
+- Authentication generations prevent late login, refresh, or profile responses from restoring an older session.
 
 ### Cross-Tab Behavior
 
@@ -158,7 +167,7 @@ All tabs share the origin-wide refresh cookie, although each tab keeps its own i
 
 - Password changes broadcast a local sign-out through `BroadcastChannel`, with a `localStorage` event fallback.
 - Successful password resets clear the original browser session and broadcast sign-out for sessions established before the reset request. A newer login in any tab is preserved using a shared login revision in browser storage. The confirmation page remains visible; Return to sign in opens the login form.
-- Logout cleanup finishes before a queued login or registration can replace the cookie.
+- Logout cleanup finishes before a queued login can replace the cookie.
 - If refresh returns a JWT for a different subject, the previous profile is cleared.
 - `/api/me` loads the new account before its profile is associated with the session.
 - Slow profile responses are ignored when their authentication generation is no longer current.
@@ -246,3 +255,14 @@ Update tests in the external frontend test workspace when behavior changes.
 | An update returns a concurrency-related `409` | Reload authoritative data before retrying the change. |
 
 - Do not include tokens, cookies, or authorization headers in diagnostic reports.
+
+### Registration
+
+- `/register` asks for email first, then a six-digit verification code. Username and password fields appear only after the server accepts the code for the current registration cookie.
+- Resend becomes available when the current OTP expires. The server enforces the resend limit, attempt count, and all deadlines.
+- Resend feedback is conditional: a successful HTTP response does not prove delivery or account eligibility. Start again or try signing in if no code arrives; the response's retry window does not extend the actual server-side session.
+- Successful account creation redirects to `/login`; registration never stores an access token or signs the user in.
+- Attempt IDs stay in page memory and session secrets stay in secure HttpOnly cookies. Reloading the page starts a new flow; use Start again when a session expires.
+- Resend remains disabled until the current code expires, including after a wrong code. Expired registration attempts disable verification and resend and direct the user to Start again. Failed operations clear earlier success notices.
+- Account creation shows validation and expiration messages from the API. Conflicts suggest another username or signing in with an existing account; server and network failures show generic retry guidance.
+- Local email is captured by Mailpit at [http://localhost:8025](http://localhost:8025); run Docker Compose and the API HTTPS profile.

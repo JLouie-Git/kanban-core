@@ -401,36 +401,20 @@ export function AuthProvider({ children }: AuthProviderProps) {
   ])
 
   const register = useCallback(async (credentials: RegisterCredentials) => {
-    let requestGeneration: number | null = null
-
     try {
-      await waitForPendingLogout()
-      requestGeneration = authGeneration.current
-      const authResponse = await registerRequest(
-        credentials,
-        () => authGeneration.current === requestGeneration,
-      )
-
-      await completeAuthentication(authResponse)
+      await registerRequest(credentials)
     } catch (error) {
-      if (requestGeneration === null || authGeneration.current === requestGeneration) {
-        clearFormAuthFailure()
+      let message = toReadableAuthError(error, "We couldn't create your account right now. Please try again.")
+      if (error instanceof ApiError) {
+        if (error.status === 400 || error.status === 429) {
+          message = error.message
+        } else if (error.status === 409) {
+          message = "We couldn't create your account. Try a different username. If you already registered this email, sign in instead."
+        }
       }
-
-      if (error instanceof SupersededAuthenticationError) {
-        throw error
-      }
-
-      throw new Error(
-        toReadableAuthError(error, 'Unable to create that account.'),
-        { cause: error },
-      )
+      throw new Error(message, { cause: error })
     }
-  }, [
-    clearFormAuthFailure,
-    completeAuthentication,
-    waitForPendingLogout,
-  ])
+  }, [])
 
   const value = useMemo<AuthContextValue>(
     () => ({

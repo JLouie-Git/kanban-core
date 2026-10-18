@@ -13,7 +13,7 @@
 ## Environment configuration
 
 - The API validates `Authentication:Email` on startup.
-- Development defaults to `Disabled`, which discards messages.
+- Development defaults to `Smtp` at local Mailpit (`localhost:1025`, no TLS or credentials). `Disabled` discards messages and prevents new registrations from completing.
 - Recipients, bodies, and tokens are not logged.
 - For local inbox inspection, select `Smtp` and configure a local SMTP capture server.
 - TLS may be disabled only in Development.
@@ -53,15 +53,15 @@ Set these environment variables or equivalent deployment configuration:
 - Each replacement must validate its own provider settings and enforce its transport security.
 - `IAuthenticationEmailSender` can also be mocked directly by workflow tests.
 - The API integration fixture replaces email delivery.
-- Tests never contact SMTP, including tests using the Production environment.
+- API tests normally replace SMTP, including tests using the Production environment. The dedicated Mailpit integration test exercises the real SMTP adapter against a disposable container.
 
 - The SMTP adapter uses the built-in `System.Net.Mail` client without adding packages.
 - It supports STARTTLS and username/password SMTP.
 - Implicit TLS on port 465 and OAuth-only providers require a replacement adapter.
 - See the [Microsoft SMTP client documentation](https://learn.microsoft.com/en-us/dotnet/api/system.net.mail.smtpclient?view=net-10.0).
 
-- Delivery failures and cancellation propagate to the caller.
-- There is no queue or automatic retry.
+- The SMTP adapter propagates failures and cancellation; workflow services decide how to handle them.
+- The SMTP adapter itself does not queue or retry. Registration starts and password-recovery requests use separate workflow queues.
 - SMTP acceptance is not proof of inbox delivery.
 - An interrupted send may already have been accepted.
 - Account workflows must handle delivery failure after saving account state.
@@ -87,7 +87,7 @@ Set these environment variables or equivalent deployment configuration:
 - The email-confirmation provider also binds tokens to the normalized email address, so a link sent before an email change cannot verify the new address.
 - Resending does not invalidate earlier unexpired tokens. Password/security-stamp changes invalidate existing tokens.
 - `RateLimiting:Auth:EmailVerification` configures both limits (default five requests per fifteen minutes): requests are limited per signed-in user, confirmations per IP.
-- Registration and normal login remain available without email verification. Registration does not send an email automatically.
+- New registration requires OTP verification before account creation. Existing unverified accounts can still log in and use this profile verification workflow.
 - Preserve and share data-protection keys between API instances and restarts so issued links remain usable.
 - `/verify-email` handles confirmation links and sends users back to their profile to request another email.
 
@@ -109,3 +109,51 @@ Set these environment variables or equivalent deployment configuration:
 - Reset does not sign the user in or remove an existing lockout. Sign in with the new password after any lockout expires.
 - `RateLimiting:Auth:PasswordRecovery` limits requests and resets per IP, sharing a default allowance of five requests per fifteen minutes.
 - Delivery failures log a generic warning without recipient or token details.
+
+## Registration before account creation
+
+1. `POST /api/auth/register` with `{ "email": "you@example.test" }`. The response contains `registrationId`, `otpExpiresAt`, and `expiresAt`; a secure HttpOnly cookie carries that attempt's session secret. Existing accounts, delivery throttling, and failed delivery return the same public shape with unusable credentials.
+2. `POST /api/auth/register/{registrationId}/verify` with `{ "otp": "123456" }` and the cookie. Successful verification returns 204 and consumes the code.
+3. `POST /api/auth/register/{registrationId}/complete` with `{ "username": "you", "password": "..." }` and the cookie within five minutes. The account has confirmed email and the default User role; every pending attempt for that normalized email is deleted in the same transaction. The response is 204; sign in separately.
+4. When a code expires, `POST /api/auth/register/{registrationId}/resend` with the cookie requests a replacement. The response is always HTTP 200 with a public retry window, regardless of account eligibility, cookie validity, expiry, resend limits, or SMTP outcome. The worker sends only for an eligible attempt. At most two actual resends are allowed; failed attempts remain counted.
+
+All four operations require a trusted Origin or Referer. Clients must include credentials; session secrets and codes must never appear in URLs or logs. Public responses never return either credential. Cookies are scoped to the external path base plus `/api/auth/register` and use a separate name per attempt.
+
+| Registration setting | Default |
+| --- | --- |
+| `QueueCapacity` | 100, pending start and resend requests per API instance |
+| `OtpLifetimeMinutes` | 3 |
+| `SessionLifetimeMinutes` | 5, starting at OTP verification |
+| `MaxOtpAttempts` | 5, preserved across resends |
+| `MaxOtpResends` | 2 |
+| `EmailCooldownSeconds` | 30, across attempts for the same normalized email |
+| `MaxEmailsPerHour` | 6, across starts and resends |
+| `MaxPendingPerEmail` | 3 |
+| `MaxPendingRegistrations` | 10000, across the database |
+
+- Settings use the `Registration` section, or environment variables such as `Registration__OtpLifetimeMinutes`. Invalid limits prevent startup.
+- Only OTP and session hashes are stored. OTP hashing uses the random cookie secret as an HMAC key to resist offline guessing from a database dump.
+- The unverified abandonment deadline allows one code lifetime per remaining resend after the current code expires. Once the last code expires, no resend or verification succeeds. Successful verification replaces that deadline with the completion window.
+- Start and resend requests enter the same bounded in-memory queue before account or pending-attempt lookup. Public responses do not wait for SMTP or reveal whether an attempt exists through response status, rejection messages, or SMTP response timing. Origin checks and request rate limits still apply.
+- Resend response deadlines are eligibility-independent retry hints, not proof of a valid session or its actual server-side expiry. The UI waits until the next code deadline and suggests Start again or sign-in if no code arrives. Invalid, exhausted, or expired attempts cannot send or verify codes even when resend returns HTTP 200.
+- `Registration:QueueCapacity` defaults to 100 per API instance. A full queue returns the same generic response without enqueueing another request. Queued starts and resends are lost on restart; start again if no code arrives.
+- OTP deadlines are fixed when the request is accepted, including time spent in the queue. Requests whose code has expired before processing are discarded without sending an email or changing a pending record.
+- Per-email PostgreSQL transaction advisory locks serialize verification, resend, and completion. A separate creation lock protects the total pending cap. Background start processing serializes through SMTP delivery; public request handling remains independent of delivery.
+- Email throttle updates and cleanup use the same per-email transaction lock. Cleanup rechecks the last-send time after acquiring the lock, preserving records refreshed by an active registration.
+- Verification retries recognize their saved request ID even when a concurrent verification updates the same attempt, so a lost commit acknowledgement does not count a wrong code twice. Correct codes remain consumed; replayed requests cannot verify again or extend the completion window.
+- SMTP failure rolls back the pending change and resend count. Provider exception details are discarded. The caller can retry; the UI offers Start again if no usable session was created.
+- SMTP acceptance and database commit are separate systems: interruption can leave an email containing an unusable code. Automatic transaction retries never send a second message after a send was attempted. Start again after an uncertain delivery failure.
+- IP and global request limits are per API process. Per-email delivery limits and pending capacity are stored in PostgreSQL. Centralized global email quotas are not implemented.
+- Cleanup runs every minute. Pending deletion takes the same email lock as verification and resend, then rechecks expiration so it preserves an attempt whose deadline was extended by an active request. Expired sessions are rejected even before deletion; email throttle records survive pending deletion and are retained for at least an hour or the configured cooldown, whichever is longer.
+
+### Local Mailpit
+
+```powershell
+docker compose up -d mailpit
+# API uses appsettings.Development.json for localhost:1025 SMTP.
+dotnet run --project src/backend/KanbanCore.Api --launch-profile https
+```
+
+Open [Mailpit inbox](http://localhost:8025) to read registration codes. Docker Compose binds SMTP and the inbox to `127.0.0.1`; neither is publicly exposed by default. No custom domain or external service is needed. If the API runs in a container, configure SMTP Host to `mailpit` instead of `localhost`.
+
+Change `Authentication:Email:Smtp` settings per environment to use another SMTP provider. Registration depends on `IEmailSender` and has no Mailpit-specific logic. Outside Development, SMTP requires TLS. Data protection and recovery link settings remain in effect for profile verification and password recovery.

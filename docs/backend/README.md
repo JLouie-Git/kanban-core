@@ -45,6 +45,7 @@ graph LR
 
 - Backend solution: `src/backend/KanbanCore.slnx`
 - `KanbanCore.Api`: controllers, authentication middleware wiring, Swagger, global exception handling, startup seeding.
+- `KanbanCore.Api/HostedServices`: background workers for registration delivery and cleanup, refresh-token cleanup, password recovery, and board notifications.
 - `KanbanCore.Application`: use-case handlers, DTOs, repository abstractions, validation flow, application exceptions.
 - `KanbanCore.Domain`: entities, constants, domain guards, normalized naming, core state changes.
 - `KanbanCore.Infrastructure`: EF Core DbContexts, entity mappings, migrations, repositories, Identity, JWT, user services.
@@ -70,7 +71,7 @@ Each context has its own migration history table:
 Run commands from the repository root. Follow these steps in order:
 
 1. Install the prerequisites.
-2. Start PostgreSQL with Docker.
+2. Start PostgreSQL and Mailpit with Docker.
 3. Configure development secrets.
 4. Apply migrations for both DbContexts.
 5. Start the API using the instructions below.
@@ -87,7 +88,7 @@ Install EF tools if needed:
 dotnet tool install --global dotnet-ef
 ```
 
-### Start PostgreSQL With Docker
+### Start PostgreSQL And Mailpit With Docker
 
 Create a repository-root `.env` file or provide the equivalent environment variables:
 
@@ -101,7 +102,7 @@ POSTGRES_PASSWORD=<strong-local-password>
 docker compose up -d
 ```
 
-This starts PostgreSQL with:
+This starts Mailpit SMTP at `localhost:1025`, its inbox at [http://localhost:8025](http://localhost:8025), and PostgreSQL with:
 
 - Host: `localhost`
 - Port: `5432`
@@ -155,7 +156,7 @@ dotnet user-secrets set "Seeding:DefaultAdmin:Password" "<strong-admin-password>
 | `Jwt:Key` | Yes | HMAC signing key; keep it outside committed configuration. |
 | `Jwt:Issuer` | Yes | Expected JWT issuer. |
 | `Jwt:Audience` | Yes | Expected JWT audience. |
-| `Authentication:Email:Provider` | Built-in delivery | `Disabled` in Development; `Smtp` elsewhere. |
+| `Authentication:Email:Provider` | Built-in delivery | `Smtp`; Development defaults to local Mailpit. `Disabled` discards mail and prevents completing new registrations. |
 | `Authentication:Email:VerificationUrl` | Yes | Full frontend verification URL. |
 | `Authentication:Email:PasswordRecoveryUrl` | Yes | Full frontend password-recovery URL. |
 | `Authentication:PasswordRecovery:QueueCapacity` | No | Maximum pending recovery requests per API instance; defaults to `100`. Pending requests are lost on restart; new requests are dropped when full. |
@@ -169,7 +170,7 @@ dotnet user-secrets set "Seeding:DefaultAdmin:Password" "<strong-admin-password>
 | `Seeding:DefaultAdmin:Email` | When enabled | Seed administrator email. |
 | `Seeding:DefaultAdmin:Password` | When enabled | Seed administrator password; store as a secret. |
 
-- Development settings include disabled email delivery and local link URLs.
+- Development settings use Mailpit without TLS or credentials and local link URLs. Mailpit ports bind only to localhost; start it with `docker compose up -d mailpit`.
 - Built-in delivery outside Development requires SMTP settings before startup.
 - HTTPS link URLs are required outside Development, including with a replacement sender.
 - Keep SMTP credentials outside committed settings.
@@ -283,7 +284,7 @@ The integration suite starts a disposable PostgreSQL container. Docker must be r
 
 Authentication uses ASP.NET Core Identity for user storage and password verification.
 
-Successful registration, login, and refresh operations:
+Successful login and refresh operations:
 
 - Return a short-lived JWT access token.
 - Issue a refresh token through an HTTP-only cookie.
@@ -349,12 +350,13 @@ sequenceDiagram
     participant ID as Identity
     participant JWT as JWT Service
 
-    C->>API: POST auth register
-    API->>ID: Create user with default role
-    ID-->>API: User created
-    API->>JWT: Create token
-    JWT-->>API: Token and expiry
-    API-->>C: Auth response
+    C->>API: Start registration with email
+    API-->>C: Attempt ID and secure session cookie
+    C->>API: Verify emailed OTP with session cookie
+    API-->>C: Verified completion window
+    C->>API: Submit username and password
+    API->>ID: Create confirmed account and delete email's pending attempts
+    API-->>C: Registration complete; sign in
 
     C->>API: POST auth login
     API->>ID: Verify credentials
@@ -364,9 +366,49 @@ sequenceDiagram
     API-->>C: Auth response
 ```
 
+### Registration
+
+- Email ownership must be verified before an Identity account is created. Start with email, verify the OTP, then submit username and password and sign in.
+- Registration handlers trim email and username before validating them; passwords are preserved exactly as submitted and checked using Identity password rules.
+- Start and resend requests are queued before eligibility checks; responses do not wait for SMTP.
+- Queued starts and resends are lost on restart. Full queues drop new requests; codes expired before processing are not sent. Start again if no code arrives.
+- Each attempt has its own secure, HttpOnly cookie and ID. Other attempts for the same email cannot verify or complete it.
+- OTPs expire after three minutes; five incorrect attempts exhaust the registration. Two resends are permitted, only after code expiry, without resetting failures.
+- A wrong code does not enable early resend. Start and resend return eligibility-neutral responses before background delivery checks. A resend response does not confirm a valid attempt or successful delivery; session-specific rejection reasons are not returned.
+- Unverified attempts remain eligible for remaining resends until their abandonment deadline. Each issue allows one OTP lifetime per remaining resend; the final code's expiry is the final deadline.
+- Verification consumes the OTP and starts a five-minute completion window. Server deadlines are enforced before cleanup runs.
+- Retried verification does not count a wrong code twice, including when another request verifies the same attempt concurrently. Cleanup waits for active verification or resend and rechecks expiration before deleting the attempt.
+- Account creation uses Identity password rules, confirms email, and atomically deletes all pending attempts for that normalized email. Pending attempts never reserve addresses.
+- `Registration` configures OTP/completion lifetimes, attempt/resend limits, per-email cooldown/hourly delivery limits, and pending capacity. Defaults are in `appsettings.json`.
+- `RateLimiting:Auth:Register` limits starts per IP; `RegistrationOperations` limits verify/resend/complete per IP; `RegistrationGlobal` limits all registration requests per API instance.
+- All registration POSTs require an allowed Origin or Referer, including start. Cookies use Secure and SameSite=None for the configured frontend; use the HTTPS API profile.
+- A hosted worker removes expired/exhausted attempts every minute and stale email throttle records after at least an hour (or a longer configured cooldown).
+- The Identity migration adds pending attempts and persistent email throttles. The normalized-email unique index already protects completed accounts.
+- See [registration and email delivery](authentication-email.md#registration-before-account-creation) for API payloads, SMTP configuration, and delivery limitations.
+
+#### Registration Abuse Protection Settings
+
+Configure these settings under `Registration` in `appsettings.json` or environment-specific configuration:
+
+| Setting | Default | What it does | Purpose |
+|---|---|---|---|
+| `QueueCapacity` | `100` | Limits waiting registration starts and resends per API instance; a full queue returns the generic response without enqueueing more work. | Bounds memory use while SMTP is slow or unavailable. |
+| `EmailCooldownSeconds` | `30` | Requires at least 30 seconds between registration emails to the same normalized email, across initial requests and resends. Resends also require the current OTP to expire. | Prevents rapid repeated verification emails. |
+| `MaxEmailsPerHour` | `6` | Limits registration emails to six per normalized email within an hour, counting initial codes and resends together. | Limits inbox spam from repeatedly starting registrations. |
+| `MaxPendingPerEmail` | `3` | Allows up to three unexpired pending registrations for the same normalized email, including verified attempts awaiting account completion. | Supports independent concurrent attempts while limiting records for one address. |
+| `MaxPendingRegistrations` | `10000` | Allows up to 10,000 unexpired pending registrations across the database. Expired records awaiting cleanup do not count. | Protects database capacity against excessive registrations across many addresses. |
+
+- Normalized email treats differently cased versions, such as `User@example.com` and `user@example.com`, as the same address.
+- These limits complement per-IP/global request limits and each registration's OTP attempt/resend limits.
+- Pending attempts remain independent; these limits do not reserve an email address or authorize another session.
+- Rejected starts retain the same generic response shape without creating another pending registration or sending an email.
+
 ### Endpoints
 
 - `POST /api/auth/register`
+- `POST /api/auth/register/{registrationId}/verify`
+- `POST /api/auth/register/{registrationId}/resend`
+- `POST /api/auth/register/{registrationId}/complete`
 - `POST /api/auth/login`
 - `POST /api/auth/refresh`
 - `POST /api/auth/logout`
@@ -665,7 +707,10 @@ The database backs important invariants with unique indexes:
 
 | Method | Route | Purpose |
 |---|---|---|
-| `POST` | `/api/auth/register` | Create a user and authenticated session. |
+| `POST` | `/api/auth/register` | Queue an independent registration start and issue its session cookie; returns attempt ID and deadlines without waiting for SMTP. |
+| `POST` | `/api/auth/register/{registrationId}/verify` | Verify a six-digit OTP with the matching session cookie. |
+| `POST` | `/api/auth/register/{registrationId}/resend` | Replace an expired OTP within resend limits. |
+| `POST` | `/api/auth/register/{registrationId}/complete` | Submit username/password during the verified window; creates a confirmed account and returns 204 without login tokens. |
 | `POST` | `/api/auth/login` | Authenticate by username or email. |
 | `POST` | `/api/auth/refresh` | Rotate the refresh cookie and return a new access token. |
 | `POST` | `/api/auth/logout` | Revoke the presented refresh token and clear its cookie. |
