@@ -1,5 +1,4 @@
-﻿using KanbanCore.Application.Common.Abstractions;
-using KanbanCore.Application.Common.Constants;
+using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Persistence;
 
@@ -13,7 +12,12 @@ namespace KanbanCore.Application.Features.ProjectMembers.Reactivate
         private readonly IProjectAccessService _projectAccessService;
         private readonly ICurrentUser _currentUser;
 
-        public ReactivateProjectMemberHandler(IUserService userService, IProjectRepository projectRepository, IProjectMemberRepository projectMemberRepository, IProjectAccessService projectAccessService, ICurrentUser currentUser)
+        public ReactivateProjectMemberHandler(
+            IUserService userService,
+            IProjectRepository projectRepository,
+            IProjectMemberRepository projectMemberRepository,
+            IProjectAccessService projectAccessService,
+            ICurrentUser currentUser)
         {
             _userService = userService;
             _projectRepository = projectRepository;
@@ -53,14 +57,13 @@ namespace KanbanCore.Application.Features.ProjectMembers.Reactivate
                 throw new InvalidOperationException("User is already a member.");
 
             // Check applies both for brand-new adds and reactivating inactive memberships.
-            var currentProjects = await _projectMemberRepository.GetJoinedProjectCountsAsync(memberId, ct);
-            if (currentProjects >= Constants.MaxProjects)
+            var hasReachedProjectLimit = await _projectMemberRepository.HasReachedProjectLimitAsync(memberId, ct);
+            if (hasReachedProjectLimit)
                 throw new InvalidOperationException("User has reached the maximum number of projects.");
 
             var rejoined = await _projectMemberRepository.RejoinMemberIfWithinProjectLimitAsync(
                 project,
                 memberId,
-                Constants.MaxProjects,
                 ct);
 
             if (!rejoined)

@@ -1,5 +1,4 @@
-﻿using KanbanCore.Application.Common.Abstractions;
-using KanbanCore.Application.Common.Constants;
+using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Persistence;
 
@@ -13,7 +12,12 @@ namespace KanbanCore.Application.Features.ProjectMembers.AddMember
         private readonly IProjectAccessService _projectAccessService;
         private readonly ICurrentUser _currentUser;
 
-        public AddProjectMemberHandler(IUserService userService, IProjectRepository projectRepository, IProjectMemberRepository projectMemberRepository, IProjectAccessService projectAccessService, ICurrentUser currentUser)
+        public AddProjectMemberHandler(
+            IUserService userService,
+            IProjectRepository projectRepository,
+            IProjectMemberRepository projectMemberRepository,
+            IProjectAccessService projectAccessService,
+            ICurrentUser currentUser)
         {
             _userService = userService;
             _projectRepository = projectRepository;
@@ -53,14 +57,13 @@ namespace KanbanCore.Application.Features.ProjectMembers.AddMember
                 throw new InvalidOperationException(
                     "User is an inactive former member. Use the reactivate member endpoint.");
 
-            var currentProjects = await _projectMemberRepository.GetJoinedProjectCountsAsync(newMemberId, ct);
-            if (currentProjects >= Constants.MaxProjects)
+            var hasReachedProjectLimit = await _projectMemberRepository.HasReachedProjectLimitAsync(newMemberId, ct);
+            if (hasReachedProjectLimit)
                 throw new InvalidOperationException("User has reached the maximum number of projects.");
 
             var added = await _projectMemberRepository.AddMemberIfWithinProjectLimitAsync(
                 project,
                 newMemberId,
-                Constants.MaxProjects,
                 ct);
 
             if (!added)

@@ -1,5 +1,4 @@
 using KanbanCore.Application.Common.Abstractions;
-using KanbanCore.Application.Common.Constants;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
@@ -49,7 +48,6 @@ namespace KanbanCore.Application.Features.Projects.Transfer
                 project,
                 newOwnerId,
                 transferAsAdmin: false,
-                Constants.MaxProjects,
                 ct);
 
             _securityEvents.Write(new SecurityEvent(

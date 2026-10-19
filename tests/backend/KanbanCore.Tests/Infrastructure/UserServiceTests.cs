@@ -1,3 +1,5 @@
+using KanbanCore.Infrastructure.Options;
+using Microsoft.Extensions.Options;
 using FluentAssertions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Domain.Entities;
@@ -90,7 +92,7 @@ namespace KanbanCore.Tests.Infrastructure
                 CreateUser("user-c", "charlie@test.com", "charlie", "Charlie User", updatedAt: now.AddMinutes(-5)));
             await appDb.SaveChangesAsync();
 
-            var service = new UserService(kanbanDb, appDb);
+            var service = new UserService(kanbanDb, appDb, Options.Create(new ProjectOptions()));
 
             var result = await service.GetAllUsersAsync(null, null, 1, 2, CancellationToken.None);
 
@@ -118,7 +120,7 @@ namespace KanbanCore.Tests.Infrastructure
                 CreateUser("user-c", "charlie@test.com", "charlie", "Charlie User"));
             await appDb.SaveChangesAsync();
 
-            var service = new UserService(kanbanDb, appDb);
+            var service = new UserService(kanbanDb, appDb, Options.Create(new ProjectOptions()));
 
             var result = await service.GetAllUsersAsync("alpha", false, 1, 10, CancellationToken.None);
 
@@ -140,7 +142,7 @@ namespace KanbanCore.Tests.Infrastructure
                 CreateUser("other-user", "other@test.com", "other", "Other User"));
             await appDb.SaveChangesAsync();
 
-            var service = new UserService(kanbanDb, appDb);
+            var service = new UserService(kanbanDb, appDb, Options.Create(new ProjectOptions()));
 
             var result = await service.GetAllUsersAsync("élodie", null, 1, 10, CancellationToken.None);
 
@@ -183,7 +185,7 @@ namespace KanbanCore.Tests.Infrastructure
                 deactivatedMembershipProject);
             await kanbanDb.SaveChangesAsync();
 
-            var service = new UserService(kanbanDb, appDb);
+            var service = new UserService(kanbanDb, appDb, Options.Create(new ProjectOptions()));
 
             var result = await service.GetAllUsersAsync(null, null, 1, 10, CancellationToken.None);
             var user = result.Items.Single();
@@ -211,7 +213,7 @@ namespace KanbanCore.Tests.Infrastructure
                 CreateUser("other-user", "other@test.com", "other", "Other User"));
             await appDb.SaveChangesAsync();
 
-            var service = new UserService(kanbanDb, appDb);
+            var service = new UserService(kanbanDb, appDb, Options.Create(new ProjectOptions()));
 
             var result = await service.GetUserLookupAsync("target", 1, 10, CancellationToken.None);
 
@@ -252,7 +254,7 @@ namespace KanbanCore.Tests.Infrastructure
 
             await appDb.SaveChangesAsync();
 
-            var service = new UserService(kanbanDb, appDb);
+            var service = new UserService(kanbanDb, appDb, Options.Create(new ProjectOptions()));
 
             var result = await service.CountActiveAdminsAsync(CancellationToken.None);
 
@@ -279,7 +281,7 @@ namespace KanbanCore.Tests.Infrastructure
             appDb.UserRoles.Add(new IdentityUserRole<string> { UserId = "active-admin", RoleId = "role-admin" });
             await appDb.SaveChangesAsync();
 
-            var service = new UserService(kanbanDb, appDb);
+            var service = new UserService(kanbanDb, appDb, Options.Create(new ProjectOptions()));
 
             var act = () => service.DeactivateUserAsync("active-admin", CancellationToken.None);
 
@@ -309,7 +311,7 @@ namespace KanbanCore.Tests.Infrastructure
             await appDb.SaveChangesAsync();
             var updatedAt = user.UpdatedAt;
 
-            var service = new UserService(kanbanDb, appDb);
+            var service = new UserService(kanbanDb, appDb, Options.Create(new ProjectOptions()));
 
             await service.DeactivateUserAsync("inactive-admin", CancellationToken.None);
 
@@ -331,7 +333,7 @@ namespace KanbanCore.Tests.Infrastructure
             appDb.Users.Add(user);
             await appDb.SaveChangesAsync();
 
-            var service = new UserService(kanbanDb, appDb);
+            var service = new UserService(kanbanDb, appDb, Options.Create(new ProjectOptions()));
 
             await service.DeactivateUserAsync("target-user", CancellationToken.None);
 
@@ -389,7 +391,7 @@ namespace KanbanCore.Tests.Infrastructure
                 });
             await appDb.SaveChangesAsync();
 
-            var service = new UserService(kanbanDb, appDb);
+            var service = new UserService(kanbanDb, appDb, Options.Create(new ProjectOptions()));
 
             await service.DeactivateUserAsync("target-user", CancellationToken.None);
 
@@ -422,7 +424,7 @@ namespace KanbanCore.Tests.Infrastructure
             await appDb.SaveChangesAsync();
             await kanbanDb.SaveChangesAsync();
 
-            var service = new UserService(kanbanDb, appDb);
+            var service = new UserService(kanbanDb, appDb, Options.Create(new ProjectOptions()));
 
             await service.DeactivateUserAsync("target-user", CancellationToken.None);
 
@@ -448,7 +450,7 @@ namespace KanbanCore.Tests.Infrastructure
             await appDb.SaveChangesAsync();
             await kanbanDb.SaveChangesAsync();
 
-            var service = new UserService(kanbanDb, appDb);
+            var service = new UserService(kanbanDb, appDb, Options.Create(new ProjectOptions()));
 
             var act = () => service.DeactivateUserAsync("target-user", CancellationToken.None);
 
@@ -475,7 +477,7 @@ namespace KanbanCore.Tests.Infrastructure
             await appDb.SaveChangesAsync();
             await kanbanDb.SaveChangesAsync();
 
-            var service = new UserService(kanbanDb, appDb);
+            var service = new UserService(kanbanDb, appDb, Options.Create(new ProjectOptions()));
 
             await service.DeactivateUserAsync("target-user", CancellationToken.None);
 
@@ -497,7 +499,7 @@ namespace KanbanCore.Tests.Infrastructure
             appDb.Users.Add(user);
             await appDb.SaveChangesAsync();
 
-            var service = new UserService(kanbanDb, appDb);
+            var service = new UserService(kanbanDb, appDb, Options.Create(new ProjectOptions()));
 
             await service.ReactivateUserAsync("target-user", CancellationToken.None);
 
@@ -519,7 +521,7 @@ namespace KanbanCore.Tests.Infrastructure
             await appDb.SaveChangesAsync();
             var updatedAt = user.UpdatedAt;
 
-            var service = new UserService(kanbanDb, appDb);
+            var service = new UserService(kanbanDb, appDb, Options.Create(new ProjectOptions()));
 
             await service.ReactivateUserAsync("target-user", CancellationToken.None);
 
@@ -548,7 +550,7 @@ namespace KanbanCore.Tests.Infrastructure
             await using var appDb = new SerializationFailureThrowingAppDbContext(appOptions);
             await using var kanbanDb = new KanbanDbContext(kanbanOptions);
 
-            var service = new UserService(kanbanDb, appDb);
+            var service = new UserService(kanbanDb, appDb, Options.Create(new ProjectOptions()));
 
             var act = () => service.DeactivateUserAsync("target-user", CancellationToken.None);
 

@@ -37,8 +37,8 @@ namespace KanbanCore.Tests.Api
             projectRepository.Setup(x => x.GetProjectWithMembersAsync(project.Id, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(project);
             projectMemberRepository
-                .Setup(x => x.ReactivateProjectWithMemberLimitAsync(project, It.IsAny<int>(), It.IsAny<CancellationToken>()))
-                .Callback<Project, int, CancellationToken>((reactivatedProject, _, _) => reactivatedProject.Activate())
+                .Setup(x => x.ReactivateProjectWithMemberLimitAsync(project, It.IsAny<CancellationToken>()))
+                .Callback<Project, CancellationToken>((reactivatedProject, _) => reactivatedProject.Activate())
                 .ReturnsAsync(true);
 
             var handler = new ReactivateProjectAsAdminHandler(
@@ -53,7 +53,6 @@ namespace KanbanCore.Tests.Api
             result.Should().BeOfType<NoContentResult>();
             projectMemberRepository.Verify(x => x.ReactivateProjectWithMemberLimitAsync(
                 project,
-                It.IsAny<int>(),
                 It.IsAny<CancellationToken>()), Times.Once);
         }
 

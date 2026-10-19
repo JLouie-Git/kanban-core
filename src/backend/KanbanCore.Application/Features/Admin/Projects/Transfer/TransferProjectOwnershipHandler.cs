@@ -1,5 +1,4 @@
 using KanbanCore.Application.Common.Abstractions;
-using KanbanCore.Application.Common.Constants;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Persistence;
 
@@ -57,7 +56,6 @@ namespace KanbanCore.Application.Features.Admin.Projects.Transfer
                 project,
                 trimmedUserId,
                 transferAsAdmin: true,
-                Constants.MaxProjects,
                 ct);
 
             _securityEvents.Write(new SecurityEvent(
