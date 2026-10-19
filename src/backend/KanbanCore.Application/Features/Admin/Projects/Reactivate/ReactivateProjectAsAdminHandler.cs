@@ -1,5 +1,4 @@
 using KanbanCore.Application.Common.Abstractions;
-using KanbanCore.Application.Common.Constants;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Persistence;
 
@@ -54,7 +53,6 @@ namespace KanbanCore.Application.Features.Admin.Projects.Reactivate
 
             var projectReactivated = await _projectMemberRepository.ReactivateProjectWithMemberLimitAsync(
                 project,
-                Constants.MaxProjects,
                 ct);
             var outcome = projectReactivated
                 ? SecurityOutcome.Succeeded

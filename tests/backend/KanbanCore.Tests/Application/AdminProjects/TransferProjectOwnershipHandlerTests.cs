@@ -1,6 +1,5 @@
 using FluentAssertions;
 using KanbanCore.Application.Common.Abstractions;
-using KanbanCore.Application.Common.Constants;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.Admin.Projects.Transfer;
 using KanbanCore.Application.Features.ProjectMembers.Common;
@@ -40,9 +39,8 @@ namespace KanbanCore.Tests.Application.AdminProjects
                     It.IsAny<Project>(),
                     It.IsAny<string>(),
                     It.IsAny<bool>(),
-                    It.IsAny<int>(),
                     It.IsAny<CancellationToken>()))
-                .Callback<Project, string, bool, int, CancellationToken>((project, newOwnerId, transferAsAdmin, _, _) =>
+                .Callback<Project, string, bool, CancellationToken>((project, newOwnerId, transferAsAdmin, _) =>
                 {
                     if (transferAsAdmin)
                         project.TransferOwnershipAsAdmin(newOwnerId);
@@ -80,7 +78,6 @@ namespace KanbanCore.Tests.Application.AdminProjects
                 project,
                 TargetUserId,
                 true,
-                Constants.MaxProjects,
                 It.IsAny<CancellationToken>()), Times.Once);
         }
 
@@ -97,9 +94,8 @@ namespace KanbanCore.Tests.Application.AdminProjects
                     project,
                     TargetUserId,
                     true,
-                    Constants.MaxProjects,
                     It.IsAny<CancellationToken>()))
-                .Callback<Project, string, bool, int, CancellationToken>((transferProject, newOwnerId, _, _, _) =>
+                .Callback<Project, string, bool, CancellationToken>((transferProject, newOwnerId, _, _) =>
                     transferProject.TransferOwnershipAsAdmin(newOwnerId, deactivateDemotedOwners: true))
                 .Returns(Task.CompletedTask);
 
@@ -115,7 +111,6 @@ namespace KanbanCore.Tests.Application.AdminProjects
                 project,
                 TargetUserId,
                 true,
-                Constants.MaxProjects,
                 It.IsAny<CancellationToken>()), Times.Once);
         }
 
@@ -141,7 +136,6 @@ namespace KanbanCore.Tests.Application.AdminProjects
                 project,
                 TargetUserId,
                 true,
-                Constants.MaxProjects,
                 It.IsAny<CancellationToken>()), Times.Once);
         }
 
@@ -167,7 +161,6 @@ namespace KanbanCore.Tests.Application.AdminProjects
                 project,
                 TargetUserId,
                 true,
-                Constants.MaxProjects,
                 It.IsAny<CancellationToken>()), Times.Once);
         }
 
@@ -197,7 +190,6 @@ namespace KanbanCore.Tests.Application.AdminProjects
                 project,
                 TargetUserId,
                 true,
-                Constants.MaxProjects,
                 It.IsAny<CancellationToken>()), Times.Once);
         }
 
@@ -215,9 +207,8 @@ namespace KanbanCore.Tests.Application.AdminProjects
                     project,
                     TargetUserId,
                     true,
-                    Constants.MaxProjects,
                     It.IsAny<CancellationToken>()))
-                .Callback<Project, string, bool, int, CancellationToken>((transferProject, newOwnerId, _, _, _) =>
+                .Callback<Project, string, bool, CancellationToken>((transferProject, newOwnerId, _, _) =>
                     transferProject.TransferOwnershipAsAdmin(newOwnerId, deactivateDemotedOwners: true))
                 .Returns(Task.CompletedTask);
 
@@ -237,7 +228,6 @@ namespace KanbanCore.Tests.Application.AdminProjects
                 project,
                 TargetUserId,
                 true,
-                Constants.MaxProjects,
                 It.IsAny<CancellationToken>()), Times.Once);
         }
 
@@ -262,7 +252,6 @@ namespace KanbanCore.Tests.Application.AdminProjects
                 project,
                 TargetUserId,
                 true,
-                Constants.MaxProjects,
                 It.IsAny<CancellationToken>()), Times.Once);
         }
 
@@ -289,7 +278,6 @@ namespace KanbanCore.Tests.Application.AdminProjects
                 project,
                 TargetUserId,
                 true,
-                Constants.MaxProjects,
                 It.IsAny<CancellationToken>()), Times.Once);
         }
 
@@ -358,7 +346,6 @@ namespace KanbanCore.Tests.Application.AdminProjects
                 project,
                 TargetUserId,
                 true,
-                Constants.MaxProjects,
                 It.IsAny<CancellationToken>()), Times.Once);
         }
 

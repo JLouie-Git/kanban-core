@@ -1,3 +1,5 @@
+using KanbanCore.Infrastructure.Options;
+using Microsoft.Extensions.Options;
 using FluentAssertions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Domain.Entities;
@@ -40,7 +42,7 @@ namespace KanbanCore.IntegrationTests.Services
             await using (var verifyKanbanDb = CreateKanbanDbContext())
             await using (var verifyAppDb = CreateAppDbContext())
             {
-                var service = new UserService(verifyKanbanDb, verifyAppDb);
+                var service = new UserService(verifyKanbanDb, verifyAppDb, Options.Create(new ProjectOptions()));
 
                 var result = await service.GetExistingUsersStatusAsync(
                     new[] { "active-user", "inactive-user", "admin-user", "missing-user" },
@@ -102,7 +104,7 @@ namespace KanbanCore.IntegrationTests.Services
             await using (var verifyKanbanDb = CreateKanbanDbContext())
             await using (var verifyAppDb = CreateAppDbContext())
             {
-                var service = new UserService(verifyKanbanDb, verifyAppDb);
+                var service = new UserService(verifyKanbanDb, verifyAppDb, Options.Create(new ProjectOptions()));
 
                 var result = await service.GetAvailableUsersForProjectAsync(
                     targetProjectId,
@@ -131,7 +133,7 @@ namespace KanbanCore.IntegrationTests.Services
             await using (var verifyKanbanDb = CreateKanbanDbContext())
             await using (var verifyAppDb = CreateAppDbContext())
             {
-                var service = new UserService(verifyKanbanDb, verifyAppDb);
+                var service = new UserService(verifyKanbanDb, verifyAppDb, Options.Create(new ProjectOptions()));
 
                 var result = await service.GetAllUsersAsync(
                     null,
@@ -161,7 +163,7 @@ namespace KanbanCore.IntegrationTests.Services
             await SeedUserAsync(appDb, "target-inactive", false, "Bravo User");
 
             await using var kanbanDb = CreateKanbanDbContext();
-            var service = new UserService(kanbanDb, appDb);
+            var service = new UserService(kanbanDb, appDb, Options.Create(new ProjectOptions()));
             const string search = "  TaRgEt   bRaVo  ";
 
             if (useLookup)
@@ -189,7 +191,7 @@ namespace KanbanCore.IntegrationTests.Services
             await using (var actionKanbanDb = CreateKanbanDbContext())
             await using (var actionAppDb = CreateAppDbContext())
             {
-                var service = new UserService(actionKanbanDb, actionAppDb);
+                var service = new UserService(actionKanbanDb, actionAppDb, Options.Create(new ProjectOptions()));
 
                 var accountDeactivated = await service.DeactivateUserAsync("target-user", CancellationToken.None);
                 accountDeactivated.Should().BeTrue();
@@ -215,7 +217,7 @@ namespace KanbanCore.IntegrationTests.Services
             await using (var actionKanbanDb = CreateKanbanDbContext())
             await using (var actionAppDb = CreateAppDbContext())
             {
-                var service = new UserService(actionKanbanDb, actionAppDb);
+                var service = new UserService(actionKanbanDb, actionAppDb, Options.Create(new ProjectOptions()));
 
                 (await service.ReactivateUserAsync("target-user", CancellationToken.None)).Should().BeTrue();
             }
@@ -241,8 +243,8 @@ namespace KanbanCore.IntegrationTests.Services
             await using var firstKanban = CreateKanbanDbContext();
             await using var secondApp = CreateAppDbContext();
             await using var secondKanban = CreateKanbanDbContext();
-            var first = new UserService(firstKanban, firstApp);
-            var second = new UserService(secondKanban, secondApp);
+            var first = new UserService(firstKanban, firstApp, Options.Create(new ProjectOptions()));
+            var second = new UserService(secondKanban, secondApp, Options.Create(new ProjectOptions()));
             (await second.GetUserStatusAsync("target-user", CancellationToken.None))!.IsActive.Should().BeFalse();
             if (trackInactiveUser)
                 await secondApp.Users.SingleAsync(u => u.Id == "target-user");
@@ -283,7 +285,7 @@ namespace KanbanCore.IntegrationTests.Services
             await using (var actionKanbanDb = CreateKanbanDbContext())
             await using (var actionAppDb = CreateAppDbContext())
             {
-                var service = new UserService(actionKanbanDb, actionAppDb);
+                var service = new UserService(actionKanbanDb, actionAppDb, Options.Create(new ProjectOptions()));
 
                 var accountDeactivated = await service.DeactivateUserAsync("inactive-admin", CancellationToken.None);
                 accountDeactivated.Should().BeFalse();
@@ -298,7 +300,7 @@ namespace KanbanCore.IntegrationTests.Services
 
             await using var actionAppDb = CreateAppDbContext();
             await using var actionKanbanDb = CreateKanbanDbContext();
-            var service = new UserService(actionKanbanDb, actionAppDb);
+            var service = new UserService(actionKanbanDb, actionAppDb, Options.Create(new ProjectOptions()));
             var initialStatus = await service.GetUserStatusAsync("target-user", CancellationToken.None);
             initialStatus!.IsActive.Should().BeFalse();
 
@@ -306,7 +308,7 @@ namespace KanbanCore.IntegrationTests.Services
             // read, but before the authoritative deactivation transaction begins.
             await using (var otherAppDb = CreateAppDbContext())
             await using (var otherKanbanDb = CreateKanbanDbContext())
-                await new UserService(otherKanbanDb, otherAppDb).ReactivateUserAsync("target-user", CancellationToken.None);
+                await new UserService(otherKanbanDb, otherAppDb, Options.Create(new ProjectOptions())).ReactivateUserAsync("target-user", CancellationToken.None);
 
             var accountDeactivated = await service.DeactivateUserAsync("target-user", CancellationToken.None);
 
@@ -341,7 +343,7 @@ namespace KanbanCore.IntegrationTests.Services
             await using var appDb = new AppDbContext(options);
             await using var kanbanDb = CreateKanbanDbContext();
 
-            var changed = await new UserService(kanbanDb, appDb).DeactivateUserAsync("target-user", CancellationToken.None);
+            var changed = await new UserService(kanbanDb, appDb, Options.Create(new ProjectOptions())).DeactivateUserAsync("target-user", CancellationToken.None);
 
             changed.Should().Be(initiallyActive);
             var commitVerified = failureAfterCommit && initiallyActive;
@@ -366,7 +368,7 @@ namespace KanbanCore.IntegrationTests.Services
                 var originalStamp = await otherApp.Users.AsNoTracking()
                     .Where(u => u.Id == "target-user").Select(u => u.ConcurrencyStamp).SingleAsync();
 
-                var otherChanged = await new UserService(otherKanban, otherApp)
+                var otherChanged = await new UserService(otherKanban, otherApp, Options.Create(new ProjectOptions()))
                     .DeactivateUserAsync("target-user", CancellationToken.None);
 
                 otherChanged.Should().BeFalse();
@@ -381,7 +383,7 @@ namespace KanbanCore.IntegrationTests.Services
             await using var appDb = new AppDbContext(options);
             await using var kanbanDb = CreateKanbanDbContext();
 
-            var changed = await new UserService(kanbanDb, appDb)
+            var changed = await new UserService(kanbanDb, appDb, Options.Create(new ProjectOptions()))
                 .DeactivateUserAsync("target-user", CancellationToken.None);
 
             secondRequestRan.Should().BeTrue();
@@ -407,7 +409,7 @@ namespace KanbanCore.IntegrationTests.Services
                 // An idempotent request must not overwrite the original commit evidence.
                 await using var otherApp = CreateAppDbContext();
                 await using var otherKanban = CreateKanbanDbContext();
-                (await new UserService(otherKanban, otherApp).ReactivateUserAsync("target-user", CancellationToken.None))
+                (await new UserService(otherKanban, otherApp, Options.Create(new ProjectOptions())).ReactivateUserAsync("target-user", CancellationToken.None))
                     .Should().BeFalse();
             });
             var options = new DbContextOptionsBuilder<AppDbContext>()
@@ -416,7 +418,7 @@ namespace KanbanCore.IntegrationTests.Services
             await using var appDb = new AppDbContext(options);
             await using var kanbanDb = CreateKanbanDbContext();
 
-            var changed = await new UserService(kanbanDb, appDb).ReactivateUserAsync("target-user", CancellationToken.None);
+            var changed = await new UserService(kanbanDb, appDb, Options.Create(new ProjectOptions())).ReactivateUserAsync("target-user", CancellationToken.None);
 
             changed.Should().Be(!initiallyActive);
             failure.CommitAttempts.Should().Be(failureAfterCommit && !initiallyActive ? 1 : 2);

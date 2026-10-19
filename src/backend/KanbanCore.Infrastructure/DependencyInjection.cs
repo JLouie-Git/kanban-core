@@ -34,6 +34,12 @@ namespace KanbanCore.Infrastructure
                 postgresOptions.EnableRetryOnFailure();
             }));
 
+            services.AddOptions<ProjectOptions>()
+                .Bind(config.GetSection(ProjectOptions.SectionName))
+                .Validate(options => options.MaxMembershipsPerUser > 0,
+                    "Projects:MaxMembershipsPerUser must be greater than zero.")
+                .ValidateOnStart();
+
             services.AddOptions<RefreshTokenOptions>()
                 .Bind(config.GetSection(RefreshTokenOptions.SectionName))
                 .Validate(options => options.LifetimeDays > 0 && options.LifetimeDays <= 365,

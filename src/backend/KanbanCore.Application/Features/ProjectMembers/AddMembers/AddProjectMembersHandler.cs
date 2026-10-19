@@ -1,5 +1,4 @@
-﻿using KanbanCore.Application.Common.Abstractions;
-using KanbanCore.Application.Common.Constants;
+using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.ProjectMembers.AddMembersBulk;
 using KanbanCore.Application.Persistence;
@@ -69,8 +68,8 @@ namespace KanbanCore.Application.Features.ProjectMembers.AddMembers
                     !inactiveFormerMemberUserIds.Contains(id))
                 .ToList();
 
-            var joinedProjectCounts = await _projectMemberRepository
-                .GetJoinedProjectCountsAsync(candidateMemberUserIds, ct);
+            var usersAtProjectLimit = await _projectMemberRepository
+                .GetUserIdsAtProjectLimitAsync(candidateMemberUserIds, ct);
 
             var statuses = new Dictionary<string, AddProjectMemberStatus>();
 
@@ -101,8 +100,7 @@ namespace KanbanCore.Application.Features.ProjectMembers.AddMembers
                     continue;
                 }
 
-                var numberOfProjects = joinedProjectCounts.GetValueOrDefault(id);
-                if (numberOfProjects >= Constants.MaxProjects) {
+                if (usersAtProjectLimit.Contains(id)) {
                     statuses[id] = AddProjectMemberStatus.ProjectLimitReached;
                     continue;
                 }
@@ -133,7 +131,6 @@ namespace KanbanCore.Application.Features.ProjectMembers.AddMembers
                 var added = await _projectMemberRepository.AddMemberIfWithinProjectLimitAsync(
                     project,
                     memberId,
-                    Constants.MaxProjects,
                     ct);
 
                 return added

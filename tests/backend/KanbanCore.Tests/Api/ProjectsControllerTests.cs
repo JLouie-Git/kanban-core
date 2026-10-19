@@ -113,9 +113,8 @@ namespace KanbanCore.Tests.Api
                     project,
                     targetUserId,
                     It.IsAny<bool>(),
-                    It.IsAny<int>(),
                     It.IsAny<CancellationToken>()))
-                .Callback<Project, string, bool, int, CancellationToken>((transferProject, newOwnerId, transferAsAdmin, _, _) =>
+                .Callback<Project, string, bool, CancellationToken>((transferProject, newOwnerId, transferAsAdmin, _) =>
                 {
                     if (transferAsAdmin)
                         transferProject.TransferOwnershipAsAdmin(newOwnerId);

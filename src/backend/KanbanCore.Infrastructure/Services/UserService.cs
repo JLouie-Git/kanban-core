@@ -1,5 +1,5 @@
 using KanbanCore.Application.Common.Abstractions;
-using KanbanCore.Application.Common.Constants;
+using KanbanCore.Infrastructure.Options;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Admin.Users.GetAll;
@@ -13,16 +13,22 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 using System.Data;
+using Microsoft.Extensions.Options;
 
 namespace KanbanCore.Infrastructure.Services
 {
     public sealed class UserService : IUserService
     {
+        private readonly int _maxMembershipsPerUser;
         private readonly KanbanDbContext _kanbanDbContext;
         private readonly AppDbContext _appDbContext;
 
-        public UserService(KanbanDbContext kanbanDbContext, AppDbContext appDbContext)
+        public UserService(
+            KanbanDbContext kanbanDbContext,
+            AppDbContext appDbContext,
+            IOptions<ProjectOptions> projectOptions)
         {
+            _maxMembershipsPerUser = projectOptions.Value.MaxMembershipsPerUser;
             _kanbanDbContext = kanbanDbContext;
             _appDbContext = appDbContext;
         }
@@ -53,7 +59,7 @@ namespace KanbanCore.Infrastructure.Services
                 )
                 .Where(x => x.OwnerUserId != x.UserId)
                 .GroupBy(x => x.UserId)
-                .Where(g => g.Select(x => x.ProjectId).Distinct().Count() >= Constants.MaxProjects)
+                .Where(g => g.Select(x => x.ProjectId).Distinct().Count() >= _maxMembershipsPerUser)
                 .Select(g => g.Key)
                 .ToListAsync(ct);
 

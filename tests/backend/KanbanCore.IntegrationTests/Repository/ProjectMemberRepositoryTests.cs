@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Options;
+using KanbanCore.Infrastructure.Options;
 using FluentAssertions;
 using KanbanCore.Application.Common.Constants;
 using KanbanCore.Application.Common.Exceptions;
@@ -36,8 +38,8 @@ namespace KanbanCore.IntegrationTests.Repository
                 await using var otherDb = CreateKanbanDbContext();
                 await using var otherUsers = CreateAppDbContext();
                 var otherProject = await otherDb.Projects.Include(p => p.Members).SingleAsync(p => p.Id == project.Id);
-                await new ProjectMemberRepository(otherDb, otherUsers).TransferOwnershipWithDemotedOwnerLimitAsync(
-                    otherProject, "target-owner", true, Constants.MaxProjects, CancellationToken.None);
+                await new ProjectMemberRepository(otherDb, otherUsers, Options.Create(new ProjectOptions())).TransferOwnershipWithDemotedOwnerLimitAsync(
+                    otherProject, "target-owner", true, CancellationToken.None);
             });
             var options = new DbContextOptionsBuilder<KanbanDbContext>()
                 .UseNpgsql(ConnectionString, pg => pg.EnableRetryOnFailure())
@@ -45,8 +47,8 @@ namespace KanbanCore.IntegrationTests.Repository
             await using var db = new KanbanDbContext(options);
             await using var appDb = CreateAppDbContext();
             var loaded = await db.Projects.Include(p => p.Members).SingleAsync(p => p.Id == project.Id);
-            var transfer = () => new ProjectMemberRepository(db, appDb).TransferOwnershipWithDemotedOwnerLimitAsync(
-                loaded, "target-owner", true, Constants.MaxProjects, CancellationToken.None);
+            var transfer = () => new ProjectMemberRepository(db, appDb, Options.Create(new ProjectOptions())).TransferOwnershipWithDemotedOwnerLimitAsync(
+                loaded, "target-owner", true, CancellationToken.None);
 
             if (ownCommitSucceeded)
                 await transfer.Should().NotThrowAsync();
@@ -83,8 +85,8 @@ namespace KanbanCore.IntegrationTests.Repository
                 await using var otherDb = CreateKanbanDbContext();
                 await using var otherUsers = CreateAppDbContext();
                 var otherProject = await otherDb.Projects.Include(p => p.Members).SingleAsync(p => p.Id == project.Id);
-                (await new ProjectMemberRepository(otherDb, otherUsers).ReactivateProjectWithMemberLimitAsync(
-                    otherProject, Constants.MaxProjects, CancellationToken.None)).Should().BeTrue();
+                (await new ProjectMemberRepository(otherDb, otherUsers, Options.Create(new ProjectOptions())).ReactivateProjectWithMemberLimitAsync(
+                    otherProject, CancellationToken.None)).Should().BeTrue();
                 competingVersion = otherProject.Version;
             });
             var options = new DbContextOptionsBuilder<KanbanDbContext>()
@@ -94,8 +96,8 @@ namespace KanbanCore.IntegrationTests.Repository
             await using var appDb = CreateAppDbContext();
             var loaded = await db.Projects.Include(p => p.Members).SingleAsync(p => p.Id == project.Id);
 
-            var changed = await new ProjectMemberRepository(db, appDb).ReactivateProjectWithMemberLimitAsync(
-                loaded, Constants.MaxProjects, CancellationToken.None);
+            var changed = await new ProjectMemberRepository(db, appDb, Options.Create(new ProjectOptions())).ReactivateProjectWithMemberLimitAsync(
+                loaded, CancellationToken.None);
 
             changed.Should().Be(!competingActivation);
             failure.FaultInjected.Should().BeTrue();
@@ -136,8 +138,10 @@ namespace KanbanCore.IntegrationTests.Repository
             }
         }
 
-        [Fact]
-        public async Task GetJoinedProjectCountsAsync_ShouldCountOnlyActiveMemberships_OnActiveNonOwnedProjects()
+        [Theory]
+        [InlineData(1, true)]
+        [InlineData(8, false)]
+        public async Task GetJoinedProjectCountsAsync_ShouldCountOnlyActiveMemberships_OnActiveNonOwnedProjects(int configuredLimit, bool expectedAtLimit)
         {
             const string countedUserId = "Counted-User";
             const string ownerId = "Owner-User";
@@ -164,10 +168,19 @@ namespace KanbanCore.IntegrationTests.Repository
             await using (var verifyDb = CreateKanbanDbContext())
             await using (var verifyAppDb = CreateAppDbContext())
             {
-                var repository = new ProjectMemberRepository(verifyDb, verifyAppDb);
+                var repository = new ProjectMemberRepository(verifyDb, verifyAppDb, Options.Create(new ProjectOptions { MaxMembershipsPerUser = configuredLimit }));
 
                 var count = await repository.GetJoinedProjectCountsAsync(countedUserId, CancellationToken.None);
                 var counts = await repository.GetJoinedProjectCountsAsync(new[] { countedUserId }, CancellationToken.None);
+
+                (await repository.HasReachedProjectLimitAsync(countedUserId, CancellationToken.None))
+                    .Should().Be(expectedAtLimit);
+                var usersAtLimit = await repository.GetUserIdsAtProjectLimitAsync(
+                    new[] { countedUserId, "Nonmember" }, CancellationToken.None);
+                usersAtLimit.Contains(countedUserId).Should().Be(expectedAtLimit);
+                usersAtLimit.Should().NotContain("Nonmember");
+                (await repository.GetUserIdsAtProjectLimitAsync(Array.Empty<string>(), CancellationToken.None))
+                    .Should().BeEmpty();
 
                 count.Should().Be(1);
                 counts.Should().ContainSingle()
@@ -196,7 +209,7 @@ namespace KanbanCore.IntegrationTests.Repository
             await using (var verifyDb = CreateKanbanDbContext())
             await using (var verifyAppDb = CreateAppDbContext())
             {
-                var repository = new ProjectMemberRepository(verifyDb, verifyAppDb);
+                var repository = new ProjectMemberRepository(verifyDb, verifyAppDb, Options.Create(new ProjectOptions()));
 
                 var result = await repository.GetUserIdsNotCurrentlyActiveMembersAsync(
                     projectId,
@@ -207,15 +220,17 @@ namespace KanbanCore.IntegrationTests.Repository
             }
         }
 
-        [Fact]
-        public async Task AddMemberIfWithinProjectLimitAsync_ShouldEnforceLimitAcrossConcurrentAdds()
+        [Theory]
+        [InlineData(1)]
+        [InlineData(8)]
+        public async Task AddMemberIfWithinProjectLimitAsync_ShouldEnforceLimitAcrossConcurrentAdds(int configuredLimit)
         {
             const string userId = "Limit-Race-User";
             var targetProjectIds = new List<Guid>();
 
             await using (var db = CreateKanbanDbContext())
             {
-                for (var i = 0; i < Constants.MaxProjects - 1; i++)
+                for (var i = 0; i < configuredLimit - 1; i++)
                 {
                     var project = new Project($"Existing Project {i}", "Description", $"Existing-Owner-{i}");
                     project.AddMember(userId);
@@ -251,22 +266,22 @@ namespace KanbanCore.IntegrationTests.Repository
                 .Include(p => p.Members)
                 .SingleAsync(p => p.Id == targetProjectIds[1]);
 
-            var repository1 = new ProjectMemberRepository(db1, appDb1);
-            var repository2 = new ProjectMemberRepository(db2, appDb2);
+            var repository1 = new ProjectMemberRepository(db1, appDb1, Options.Create(new ProjectOptions { MaxMembershipsPerUser = configuredLimit }));
+            var repository2 = new ProjectMemberRepository(db2, appDb2, Options.Create(new ProjectOptions { MaxMembershipsPerUser = configuredLimit }));
 
             var results = await Task.WhenAll(
-                repository1.AddMemberIfWithinProjectLimitAsync(project1, userId, Constants.MaxProjects, CancellationToken.None),
-                repository2.AddMemberIfWithinProjectLimitAsync(project2, userId, Constants.MaxProjects, CancellationToken.None));
+                repository1.AddMemberIfWithinProjectLimitAsync(project1, userId, CancellationToken.None),
+                repository2.AddMemberIfWithinProjectLimitAsync(project2, userId, CancellationToken.None));
 
             results.Should().ContainSingle(x => x);
             results.Should().ContainSingle(x => !x);
 
             await using var verifyDb = CreateKanbanDbContext();
             await using var verifyAppDb = CreateAppDbContext();
-            var verifyRepository = new ProjectMemberRepository(verifyDb, verifyAppDb);
+            var verifyRepository = new ProjectMemberRepository(verifyDb, verifyAppDb, Options.Create(new ProjectOptions { MaxMembershipsPerUser = configuredLimit }));
 
             var finalCount = await verifyRepository.GetJoinedProjectCountsAsync(userId, CancellationToken.None);
-            finalCount.Should().Be(Constants.MaxProjects);
+            finalCount.Should().Be(configuredLimit);
         }
 
         [Fact]
@@ -306,19 +321,19 @@ namespace KanbanCore.IntegrationTests.Repository
                 .Include(p => p.Members)
                 .SingleAsync(p => p.Id == targetProjectIds[1]);
 
-            var repository1 = new ProjectMemberRepository(db1, appDb1);
-            var repository2 = new ProjectMemberRepository(db2, appDb2);
+            var repository1 = new ProjectMemberRepository(db1, appDb1, Options.Create(new ProjectOptions { MaxMembershipsPerUser = 1 }));
+            var repository2 = new ProjectMemberRepository(db2, appDb2, Options.Create(new ProjectOptions { MaxMembershipsPerUser = 1 }));
 
             var results = await Task.WhenAll(
-                repository1.AddMemberIfWithinProjectLimitAsync(project1, userId, maxProjects: 1, CancellationToken.None),
-                repository2.AddMemberIfWithinProjectLimitAsync(project2, userId, maxProjects: 1, CancellationToken.None));
+                repository1.AddMemberIfWithinProjectLimitAsync(project1, userId, CancellationToken.None),
+                repository2.AddMemberIfWithinProjectLimitAsync(project2, userId, CancellationToken.None));
 
             results.Should().ContainSingle(x => x);
             results.Should().ContainSingle(x => !x);
 
             await using var verifyDb = CreateKanbanDbContext();
             await using var verifyAppDb = CreateAppDbContext();
-            var verifyRepository = new ProjectMemberRepository(verifyDb, verifyAppDb);
+            var verifyRepository = new ProjectMemberRepository(verifyDb, verifyAppDb, Options.Create(new ProjectOptions { MaxMembershipsPerUser = 1 }));
 
             var finalCount = await verifyRepository.GetJoinedProjectCountsAsync(userId, CancellationToken.None);
             finalCount.Should().Be(1);
@@ -370,8 +385,8 @@ namespace KanbanCore.IntegrationTests.Repository
                 .Include(p => p.Members)
                 .SingleAsync(p => p.Id == targetProjectId);
 
-            var repository1 = new ProjectMemberRepository(db1, appDb1);
-            var repository2 = new ProjectMemberRepository(db2, appDb2);
+            var repository1 = new ProjectMemberRepository(db1, appDb1, Options.Create(new ProjectOptions()));
+            var repository2 = new ProjectMemberRepository(db2, appDb2, Options.Create(new ProjectOptions()));
 
             var task1 = CaptureConcurrentAddResult(repository1, project1, userId);
             var task2 = CaptureConcurrentAddResult(repository2, project2, userId);
@@ -412,12 +427,11 @@ namespace KanbanCore.IntegrationTests.Repository
                 var project = await kanbanDb.Projects
                     .Include(currentProject => currentProject.Members)
                     .SingleAsync(currentProject => currentProject.Id == projectId);
-                var repository = new ProjectMemberRepository(kanbanDb, appDb);
+                var repository = new ProjectMemberRepository(kanbanDb, appDb, Options.Create(new ProjectOptions()));
 
                 (await repository.AddMemberIfWithinProjectLimitAsync(
                     project,
                     firstMemberId,
-                    Constants.MaxProjects,
                     CancellationToken.None)).Should().BeTrue();
 
                 kanbanDb.ChangeTracker.Clear();
@@ -426,7 +440,6 @@ namespace KanbanCore.IntegrationTests.Repository
                 (await repository.AddMemberIfWithinProjectLimitAsync(
                     project,
                     secondMemberId,
-                    Constants.MaxProjects,
                     CancellationToken.None)).Should().BeTrue();
             }
 
@@ -469,12 +482,11 @@ namespace KanbanCore.IntegrationTests.Repository
                 var project = await kanbanDb.Projects
                     .Include(currentProject => currentProject.Members)
                     .SingleAsync(currentProject => currentProject.Id == projectId);
-                var repository = new ProjectMemberRepository(kanbanDb, appDb);
+                var repository = new ProjectMemberRepository(kanbanDb, appDb, Options.Create(new ProjectOptions()));
 
                 var addMember = () => repository.AddMemberIfWithinProjectLimitAsync(
                     project,
                     inactiveUserId,
-                    Constants.MaxProjects,
                     CancellationToken.None);
 
                 await addMember.Should().ThrowAsync<InvalidOperationException>()
@@ -517,7 +529,7 @@ namespace KanbanCore.IntegrationTests.Repository
             await using (var verifyDb = CreateKanbanDbContext())
             await using (var verifyAppDb = CreateAppDbContext())
             {
-                var repository = new ProjectMemberRepository(verifyDb, verifyAppDb);
+                var repository = new ProjectMemberRepository(verifyDb, verifyAppDb, Options.Create(new ProjectOptions()));
 
                 var result = await repository.GetProjectMembersForActiveMemberAsync(
                     projectId,
@@ -565,7 +577,7 @@ namespace KanbanCore.IntegrationTests.Repository
             await using (var verifyDb = CreateKanbanDbContext())
             await using (var verifyAppDb = CreateAppDbContext())
             {
-                var repository = new ProjectMemberRepository(verifyDb, verifyAppDb);
+                var repository = new ProjectMemberRepository(verifyDb, verifyAppDb, Options.Create(new ProjectOptions()));
 
                 var result = await repository.GetProjectMembersForOwnerAsync(
                     projectId,
@@ -611,7 +623,7 @@ namespace KanbanCore.IntegrationTests.Repository
             await using (var verifyDb = CreateKanbanDbContext())
             await using (var verifyAppDb = CreateAppDbContext())
             {
-                var repository = new ProjectMemberRepository(verifyDb, verifyAppDb);
+                var repository = new ProjectMemberRepository(verifyDb, verifyAppDb, Options.Create(new ProjectOptions()));
 
                 var activeCandidates = await repository.GetOwnerTransferCandidatesAsync(
                     projectId,
@@ -671,7 +683,7 @@ namespace KanbanCore.IntegrationTests.Repository
             await using (var verifyDb = CreateKanbanDbContext())
             await using (var verifyAppDb = CreateAppDbContext())
             {
-                var repository = new ProjectMemberRepository(verifyDb, verifyAppDb);
+                var repository = new ProjectMemberRepository(verifyDb, verifyAppDb, Options.Create(new ProjectOptions()));
 
                 var result = await repository.GetOwnerTransferCandidatesAsync(
                     projectId,
@@ -719,7 +731,7 @@ namespace KanbanCore.IntegrationTests.Repository
             await using (var verifyDb = CreateKanbanDbContext())
             await using (var verifyAppDb = CreateAppDbContext())
             {
-                var repository = new ProjectMemberRepository(verifyDb, verifyAppDb);
+                var repository = new ProjectMemberRepository(verifyDb, verifyAppDb, Options.Create(new ProjectOptions()));
 
                 var result = await repository.GetOwnerTransferCandidatesAsync(
                     projectId,
@@ -765,7 +777,7 @@ namespace KanbanCore.IntegrationTests.Repository
             await using (var verifyDb = CreateKanbanDbContext())
             await using (var verifyAppDb = CreateAppDbContext())
             {
-                var repository = new ProjectMemberRepository(verifyDb, verifyAppDb);
+                var repository = new ProjectMemberRepository(verifyDb, verifyAppDb, Options.Create(new ProjectOptions()));
 
                 var result = await repository.GetProjectMembersForOwnerAsync(
                     projectId,
@@ -806,7 +818,7 @@ namespace KanbanCore.IntegrationTests.Repository
             await using (var verifyDb = CreateKanbanDbContext())
             await using (var verifyAppDb = CreateAppDbContext())
             {
-                var repository = new ProjectMemberRepository(verifyDb, verifyAppDb);
+                var repository = new ProjectMemberRepository(verifyDb, verifyAppDb, Options.Create(new ProjectOptions()));
 
                 var result = await repository.GetProjectMembersForOwnerAsync(
                     projectId,
@@ -853,7 +865,7 @@ namespace KanbanCore.IntegrationTests.Repository
             await using (var verifyDb = CreateKanbanDbContext())
             await using (var verifyAppDb = CreateAppDbContext())
             {
-                var repository = new ProjectMemberRepository(verifyDb, verifyAppDb);
+                var repository = new ProjectMemberRepository(verifyDb, verifyAppDb, Options.Create(new ProjectOptions()));
 
                 var result = await repository.GetProjectMembersForOwnerAsync(
                     projectId,
@@ -869,8 +881,10 @@ namespace KanbanCore.IntegrationTests.Repository
             }
         }
 
-        [Fact]
-        public async Task TransferOwnershipWithDemotedOwnerLimitAsync_ShouldDeactivatePreviousOwner_WhenAtProjectLimit()
+        [Theory]
+        [InlineData(1)]
+        [InlineData(8)]
+        public async Task TransferOwnershipWithDemotedOwnerLimitAsync_ShouldDeactivatePreviousOwner_WhenAtProjectLimit(int configuredLimit)
         {
             const string ownerId = "Transfer-Limit-Owner";
             const string newOwnerId = "Transfer-New-Owner";
@@ -883,7 +897,7 @@ namespace KanbanCore.IntegrationTests.Repository
                 project.AddMember(newOwnerId);
                 kanbanDb.Projects.Add(project);
 
-                for (var i = 0; i < Constants.MaxProjects; i++)
+                for (var i = 0; i < configuredLimit; i++)
                 {
                     var joinedProject = new Project($"Joined Project {i}", "Description", $"Other-Owner-{i}");
                     joinedProject.AddMember(ownerId);
@@ -902,13 +916,12 @@ namespace KanbanCore.IntegrationTests.Repository
                 var project = await verifyDb.Projects
                     .Include(p => p.Members)
                     .SingleAsync(p => p.Id == projectId);
-                var repository = new ProjectMemberRepository(verifyDb, verifyAppDb);
+                var repository = new ProjectMemberRepository(verifyDb, verifyAppDb, Options.Create(new ProjectOptions { MaxMembershipsPerUser = configuredLimit }));
 
                 await repository.TransferOwnershipWithDemotedOwnerLimitAsync(
                     project,
                     newOwnerId,
                     transferAsAdmin: false,
-                    Constants.MaxProjects,
                     CancellationToken.None);
 
                 var previousOwner = project.Members.Single(m => m.UserId == ownerId);
@@ -923,8 +936,10 @@ namespace KanbanCore.IntegrationTests.Repository
             }
         }
 
-        [Fact]
-        public async Task TransferOwnershipWithDemotedOwnerLimitAsync_ShouldKeepPreviousOwnerActive_WhenDemotionReachesProjectLimit()
+        [Theory]
+        [InlineData(1)]
+        [InlineData(8)]
+        public async Task TransferOwnershipWithDemotedOwnerLimitAsync_ShouldKeepPreviousOwnerActive_WhenDemotionReachesProjectLimit(int configuredLimit)
         {
             const string ownerId = "Transfer-Limit-Boundary-Owner";
             const string newOwnerId = "Transfer-Boundary-New-Owner";
@@ -937,7 +952,7 @@ namespace KanbanCore.IntegrationTests.Repository
                 project.AddMember(newOwnerId);
                 kanbanDb.Projects.Add(project);
 
-                for (var i = 0; i < Constants.MaxProjects - 1; i++)
+                for (var i = 0; i < configuredLimit - 1; i++)
                 {
                     var joinedProject = new Project($"Boundary Joined Project {i}", "Description", $"Boundary-Owner-{i}");
                     joinedProject.AddMember(ownerId);
@@ -956,13 +971,12 @@ namespace KanbanCore.IntegrationTests.Repository
                 var project = await verifyDb.Projects
                     .Include(p => p.Members)
                     .SingleAsync(p => p.Id == projectId);
-                var repository = new ProjectMemberRepository(verifyDb, verifyAppDb);
+                var repository = new ProjectMemberRepository(verifyDb, verifyAppDb, Options.Create(new ProjectOptions { MaxMembershipsPerUser = configuredLimit }));
 
                 await repository.TransferOwnershipWithDemotedOwnerLimitAsync(
                     project,
                     newOwnerId,
                     transferAsAdmin: false,
-                    Constants.MaxProjects,
                     CancellationToken.None);
 
                 var previousOwner = project.Members.Single(m => m.UserId == ownerId);
@@ -972,7 +986,7 @@ namespace KanbanCore.IntegrationTests.Repository
                 previousOwner.ProjectRole.Should().Be("Member");
                 previousOwner.IsActive.Should().BeTrue();
                 previousOwner.LeftAt.Should().BeNull();
-                activeProjectCount.Should().Be(Constants.MaxProjects);
+                activeProjectCount.Should().Be(configuredLimit);
             }
         }
 
@@ -1001,13 +1015,12 @@ namespace KanbanCore.IntegrationTests.Repository
                 var project = await verifyDb.Projects
                     .Include(p => p.Members)
                     .SingleAsync(p => p.Id == projectId);
-                var repository = new ProjectMemberRepository(verifyDb, verifyAppDb);
+                var repository = new ProjectMemberRepository(verifyDb, verifyAppDb, Options.Create(new ProjectOptions()));
 
                 await repository.TransferOwnershipWithDemotedOwnerLimitAsync(
                     project,
                     newOwnerId,
                     transferAsAdmin: true,
-                    Constants.MaxProjects,
                     CancellationToken.None);
 
                 var previousOwner = project.Members.Single(m => m.UserId == ownerId);
@@ -1059,13 +1072,12 @@ namespace KanbanCore.IntegrationTests.Repository
                 var project = await verifyDb.Projects
                     .Include(p => p.Members)
                     .SingleAsync(p => p.Id == projectId);
-                var repository = new ProjectMemberRepository(verifyDb, verifyAppDb);
+                var repository = new ProjectMemberRepository(verifyDb, verifyAppDb, Options.Create(new ProjectOptions()));
 
                 var act = () => repository.TransferOwnershipWithDemotedOwnerLimitAsync(
                     project,
                     newOwnerId,
                     transferAsAdmin: false,
-                    Constants.MaxProjects,
                     CancellationToken.None);
 
                 await act.Should().ThrowAsync<InvalidOperationException>()
@@ -1118,13 +1130,12 @@ namespace KanbanCore.IntegrationTests.Repository
             }
 
             operationDb.ChangeTracker.Clear();
-            var repository = new ProjectMemberRepository(operationDb, operationAppDb);
+            var repository = new ProjectMemberRepository(operationDb, operationAppDb, Options.Create(new ProjectOptions()));
 
             await repository.TransferOwnershipWithDemotedOwnerLimitAsync(
                 staleProject,
                 finalOwnerId,
                 transferAsAdmin: false,
-                Constants.MaxProjects,
                 CancellationToken.None);
 
             var persistedProject = await operationDb.Projects
@@ -1135,8 +1146,10 @@ namespace KanbanCore.IntegrationTests.Repository
                 .AnyAsync(guard => guard.UserId == currentOwnerId)).Should().BeTrue();
         }
 
-        [Fact]
-        public async Task ReactivateProjectWithMemberLimitAsync_ShouldDeactivateActiveNonOwner_WhenActivationWouldExceedProjectLimit()
+        [Theory]
+        [InlineData(1)]
+        [InlineData(8)]
+        public async Task ReactivateProjectWithMemberLimitAsync_ShouldDeactivateActiveNonOwner_WhenActivationWouldExceedProjectLimit(int configuredLimit)
         {
             const string ownerId = "Reactivation-Owner";
             const string memberId = "Reactivation-Limit-Member";
@@ -1150,7 +1163,7 @@ namespace KanbanCore.IntegrationTests.Repository
                 project.RejoinMember(memberId);
                 kanbanDb.Projects.Add(project);
 
-                for (var i = 0; i < Constants.MaxProjects; i++)
+                for (var i = 0; i < configuredLimit; i++)
                 {
                     var joinedProject = new Project($"Existing Active Project {i}", "Description", $"Existing-Owner-{i}");
                     joinedProject.AddMember(memberId);
@@ -1167,11 +1180,10 @@ namespace KanbanCore.IntegrationTests.Repository
                 var project = await verifyDb.Projects
                     .Include(p => p.Members)
                     .SingleAsync(p => p.Id == projectId);
-                var repository = new ProjectMemberRepository(verifyDb, verifyAppDb);
+                var repository = new ProjectMemberRepository(verifyDb, verifyAppDb, Options.Create(new ProjectOptions { MaxMembershipsPerUser = configuredLimit }));
 
                 await repository.ReactivateProjectWithMemberLimitAsync(
                     project,
-                    Constants.MaxProjects,
                     CancellationToken.None);
 
                 var member = project.Members.Single(m => m.UserId == memberId);
@@ -1212,7 +1224,6 @@ namespace KanbanCore.IntegrationTests.Repository
                 var added = await repository.AddMemberIfWithinProjectLimitAsync(
                     project,
                     userId,
-                    Constants.MaxProjects,
                     CancellationToken.None);
 
                 return added

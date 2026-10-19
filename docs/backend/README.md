@@ -156,6 +156,7 @@ dotnet user-secrets set "Seeding:DefaultAdmin:Password" "<strong-admin-password>
 | `Jwt:Key` | Yes | HMAC signing key; keep it outside committed configuration. |
 | `Jwt:Issuer` | Yes | Expected JWT issuer. |
 | `Jwt:Audience` | Yes | Expected JWT audience. |
+| `Projects:MaxMembershipsPerUser` | No | Maximum active joined projects per user; defaults to `5`. Must be a positive integer; owned projects are excluded. |
 | `Authentication:Email:Provider` | Built-in delivery | `Smtp`; Development defaults to local Mailpit. `Disabled` discards mail and prevents completing new registrations. |
 | `Authentication:Email:VerificationUrl` | Yes | Full frontend verification URL. |
 | `Authentication:Email:PasswordRecoveryUrl` | Yes | Full frontend password-recovery URL. |
@@ -581,7 +582,11 @@ Projects are owned by one user. The owner is automatically added as a project me
 - The project owner cannot be added as a regular member.
 - Inactive former members must be reactivated instead of re-added.
 - Inactive users cannot be added to projects.
-- A user can join at most 5 active projects.
+- `Projects:MaxMembershipsPerUser` limits how many active projects a user can join as a regular member (default: `5`; must be a positive integer).
+- Owned projects do not count toward this limit; project creation remains unlimited.
+- The same limit applies to single/bulk additions, member reactivation, project reactivation, and whether a former owner remains an active member after ownership transfer. Available-user lists exclude users who have reached the limit.
+- Set the value in application configuration or through `Projects__MaxMembershipsPerUser`, then restart the API. Invalid values prevent startup. Use the same value on every API instance.
+- Reducing the limit preserves existing memberships. Users at or above the new limit cannot gain another counted membership until their count drops below it.
 - Bulk add reports per-user statuses such as added, not found, inactive, already member, reactivate required, and project limit reached.
 
 ### Membership Transaction Safety
