@@ -1,6 +1,5 @@
 using FluentAssertions;
 using KanbanCore.Application.Common.Abstractions;
-using KanbanCore.Application.Common.Constants;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.Admin.Projects.Reactivate;
 using KanbanCore.Application.Features.ProjectMembers.Common;
@@ -31,9 +30,8 @@ namespace KanbanCore.Tests.Application.AdminProjects
             _projectMemberRepository
                 .Setup(x => x.ReactivateProjectWithMemberLimitAsync(
                     It.IsAny<Project>(),
-                    It.IsAny<int>(),
                     It.IsAny<CancellationToken>()))
-                .Callback<Project, int, CancellationToken>((project, _, _) => project.Activate())
+                .Callback<Project, CancellationToken>((project, _) => project.Activate())
                 .ReturnsAsync(true);
 
             _currentUser.Setup(x => x.UserId).Returns(AdminUserId);
@@ -60,7 +58,7 @@ namespace KanbanCore.Tests.Application.AdminProjects
             _projectRepository.Setup(x => x.GetProjectWithMembersAsync(project.Id, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(project);
             _projectMemberRepository.Setup(x => x.ReactivateProjectWithMemberLimitAsync(
-                project, Constants.MaxProjects, It.IsAny<CancellationToken>()))
+                project, It.IsAny<CancellationToken>()))
                 .Callback(() => project.Activate())
                 .ReturnsAsync(changed);
 
@@ -72,7 +70,6 @@ namespace KanbanCore.Tests.Application.AdminProjects
                 outcome, null, AdminUserId, project.Id)), Times.Once);
             _projectMemberRepository.Verify(x => x.ReactivateProjectWithMemberLimitAsync(
                 project,
-                Constants.MaxProjects,
                 It.IsAny<CancellationToken>()), Times.Once);
         }
 
@@ -96,7 +93,6 @@ namespace KanbanCore.Tests.Application.AdminProjects
             project.IsActive.Should().BeTrue();
             _projectMemberRepository.Verify(x => x.ReactivateProjectWithMemberLimitAsync(
                 project,
-                Constants.MaxProjects,
                 It.IsAny<CancellationToken>()), Times.Once);
             _userService.Verify(x => x.GetUserStatusAsync(OwnerId, It.IsAny<CancellationToken>()), Times.Never);
         }
@@ -120,7 +116,6 @@ namespace KanbanCore.Tests.Application.AdminProjects
             project.UpdatedAt.Should().Be(updatedAt);
             _projectMemberRepository.Verify(x => x.ReactivateProjectWithMemberLimitAsync(
                 It.IsAny<Project>(),
-                It.IsAny<int>(),
                 It.IsAny<CancellationToken>()), Times.Never);
         }
 
@@ -139,7 +134,6 @@ namespace KanbanCore.Tests.Application.AdminProjects
             _projectRepository.Verify(x => x.GetProjectWithMembersAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
             _projectMemberRepository.Verify(x => x.ReactivateProjectWithMemberLimitAsync(
                 It.IsAny<Project>(),
-                It.IsAny<int>(),
                 It.IsAny<CancellationToken>()), Times.Never);
         }
 
@@ -160,7 +154,6 @@ namespace KanbanCore.Tests.Application.AdminProjects
                 .WithMessage("Project not found.");
             _projectMemberRepository.Verify(x => x.ReactivateProjectWithMemberLimitAsync(
                 It.IsAny<Project>(),
-                It.IsAny<int>(),
                 It.IsAny<CancellationToken>()), Times.Never);
         }
     }

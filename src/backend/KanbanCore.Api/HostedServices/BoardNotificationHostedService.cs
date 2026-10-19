@@ -1,6 +1,7 @@
 using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Api.Realtime;
 
-namespace KanbanCore.Api.Realtime;
+namespace KanbanCore.Api.HostedServices;
 
 public sealed class BoardNotificationHostedService<TNotification>(
     BoardNotificationQueue<TNotification> queue,

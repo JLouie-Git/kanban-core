@@ -1,4 +1,4 @@
-﻿using KanbanCore.Application.Common.Pagination;
+using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.ProjectMembers.GetMembers;
 using KanbanCore.Domain.Entities;
 
@@ -38,7 +38,7 @@ namespace KanbanCore.Application.Persistence
             string? search,
             CancellationToken ct);
 
-        Task<Dictionary<string, int>> GetJoinedProjectCountsAsync(
+        Task<HashSet<string>> GetUserIdsAtProjectLimitAsync(
             IReadOnlyCollection<string> userIds,
             CancellationToken ct);
 
@@ -52,32 +52,28 @@ namespace KanbanCore.Application.Persistence
             string userId,
             CancellationToken ct);
 
-        Task<int> GetJoinedProjectCountsAsync(
+        Task<bool> HasReachedProjectLimitAsync(
             string userId, 
             CancellationToken ct);
 
         Task<bool> AddMemberIfWithinProjectLimitAsync(
             Project project,
             string userId,
-            int maxProjects,
             CancellationToken ct);
 
         Task<bool> RejoinMemberIfWithinProjectLimitAsync(
             Project project,
             string userId,
-            int maxProjects,
             CancellationToken ct);
 
         Task TransferOwnershipWithDemotedOwnerLimitAsync(
             Project project,
             string newOwnerId,
             bool transferAsAdmin,
-            int maxProjects,
             CancellationToken ct);
 
         Task<bool> ReactivateProjectWithMemberLimitAsync(
             Project project,
-            int maxProjects,
             CancellationToken ct);
     }
 }

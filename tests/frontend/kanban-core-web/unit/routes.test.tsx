@@ -14225,140 +14225,149 @@ describe('KanbanCore routing', () => {
     )
   })
 
-  it('submits register details, keeps token in memory, and redirects to profile', async () => {
+  it('verifies email before account details and redirects to login without a session', async () => {
     const fetcher = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(
-        jsonResponse(
-          { error: 'Invalid refresh token.' },
-          { status: 401, statusText: 'Unauthorized' },
-        ),
-      )
-      .mockResolvedValueOnce(
-        jsonResponse({
-          token: 'registered-token',
-          expiresAt: '2099-01-01T00:00:00.000Z',
-        }),
-      )
-      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(jsonResponse({ error: 'Invalid refresh token.' }, { status: 401 }))
+      .mockResolvedValueOnce(jsonResponse({ registrationId: 'attempt-one', otpExpiresAt: '2099-01-01T00:00:00Z', expiresAt: '2099-01-01T00:09:00Z' }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
     vi.stubGlobal('fetch', fetcher)
-
     renderRoute('/register')
-
-    fireEvent.change(screen.getByLabelText(/email/i), {
-      target: { value: 'new@example.com' },
-    })
-    fireEvent.change(screen.getByLabelText(/username/i), {
-      target: { value: 'new-user' },
-    })
-    fireEvent.change(screen.getByLabelText(/^password$/i), {
-      target: { value: 'Password123!' },
-    })
+    expect(screen.queryByLabelText(/username/i)).not.toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText(/email/i), { target: { value: 'new@example.com' } })
+    fireEvent.click(screen.getByRole('button', { name: /send verification code/i }))
+    fireEvent.change(await screen.findByLabelText(/verification code/i), { target: { value: '123456' } })
+    expect(screen.queryByLabelText(/^password$/i)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /resend available/i })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: /verify code/i }))
+    fireEvent.change(await screen.findByLabelText(/username/i), { target: { value: 'new-user' } })
+    fireEvent.change(screen.getByLabelText(/^password$/i), { target: { value: 'Password123!' } })
     fireEvent.click(screen.getByRole('button', { name: /create account/i }))
-
-    expect(
-      await screen.findByRole('heading', { name: /^profile$/i }),
-    ).toBeInTheDocument()
-
-    await waitFor(() => {
-      expect(loadAuthSession()?.token).toBe('registered-token')
-    })
-
-    expect(fetcher).toHaveBeenCalledWith(
-      'https://localhost:7195/api/auth/register',
-      expect.objectContaining({
-        body: JSON.stringify({
-          email: 'new@example.com',
-          username: 'new-user',
-          password: 'Password123!',
-        }),
-        credentials: 'include',
-        method: 'POST',
-      }),
-    )
-    expect((fetcher.mock.calls[2]?.[1]?.headers as Headers).get('authorization')).toBe(
-      'Bearer registered-token',
-    )
+    expect(await screen.findByRole('heading', { name: /sign in/i })).toBeInTheDocument()
+    expect(loadAuthSession()).toBeNull()
+    expect(fetcher).toHaveBeenCalledWith('https://localhost:7195/api/auth/register', expect.objectContaining({ body: JSON.stringify({ email: 'new@example.com' }), credentials: 'include' }))
+    expect(fetcher).toHaveBeenCalledWith('https://localhost:7195/api/auth/register/attempt-one/verify', expect.objectContaining({ body: JSON.stringify({ otp: '123456' }), credentials: 'include' }))
+    expect(fetcher).toHaveBeenCalledWith('https://localhost:7195/api/auth/register/attempt-one/complete', expect.objectContaining({ body: JSON.stringify({ username: 'new-user', password: 'Password123!' }), credentials: 'include' }))
   })
 
-  it('completes registration when profile loading fails after token issuance', async () => {
-    const fetcher = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(
-        jsonResponse(
-          { error: 'Invalid refresh token.' },
-          { status: 401, statusText: 'Unauthorized' },
-        ),
-      )
-      .mockResolvedValueOnce(
-        jsonResponse({
-          token: 'registered-token',
-          expiresAt: '2099-01-01T00:00:00.000Z',
-        }),
-      )
-      .mockResolvedValueOnce(
-        jsonResponse(
-          { error: 'Profile unavailable.' },
-          { status: 500, statusText: 'Internal Server Error' },
-        ),
-      )
-      .mockResolvedValueOnce(profileResponse())
-    vi.stubGlobal('fetch', fetcher)
-
+  it.each([
+    ['password rules', 400, 'Passwords must have at least one non alphanumeric character.', 'Passwords must have at least one non alphanumeric character.'],
+    ['expired registration', 400, 'Invalid or expired registration. Please start again.', 'Invalid or expired registration. Please start again.'],
+    ['account conflict', 409, 'Unable to complete registration.', "We couldn't create your account. Try a different username. If you already registered this email, sign in instead."],
+    ['rate limit', 429, 'Too many requests. Please try again later.', 'Too many requests. Please try again later.'],
+    ['server failure', 500, 'An unexpected error occurred.', "We couldn't create your account right now. Please try again."],
+  ] as const)('clarifies account creation errors for %s', async (_scenario, status, apiMessage, expectedMessage) => {
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ error: 'Invalid refresh token.' }, { status: 401 }))
+      .mockResolvedValueOnce(jsonResponse({ registrationId: 'attempt-one', otpExpiresAt: '2099-01-01T00:00:00Z', expiresAt: '2099-01-01T00:09:00Z' }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(jsonResponse({ error: apiMessage }, { status })))
     renderRoute('/register')
-
-    fireEvent.change(screen.getByLabelText(/email/i), {
-      target: { value: 'new@example.com' },
-    })
-    fireEvent.change(screen.getByLabelText(/username/i), {
-      target: { value: 'new-user' },
-    })
-    fireEvent.change(screen.getByLabelText(/^password$/i), {
-      target: { value: 'Password123!' },
-    })
+    fireEvent.change(screen.getByLabelText(/email/i), { target: { value: 'new@example.com' } })
+    fireEvent.click(screen.getByRole('button', { name: /send verification code/i }))
+    fireEvent.change(await screen.findByLabelText(/verification code/i), { target: { value: '123456' } })
+    fireEvent.click(screen.getByRole('button', { name: /verify code/i }))
+    fireEvent.change(await screen.findByLabelText(/username/i), { target: { value: 'new-user' } })
+    fireEvent.change(screen.getByLabelText(/^password$/i), { target: { value: 'Password123' } })
     fireEvent.click(screen.getByRole('button', { name: /create account/i }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(expectedMessage)
+    expect(screen.getByLabelText(/username/i)).toHaveValue('new-user')
+    expect(screen.getByRole('button', { name: /start again/i })).toBeEnabled()
+    expect(loadAuthSession()).toBeNull()
+  })
 
-    expect(
-      await screen.findByRole('heading', { name: /^profile$/i }),
-    ).toBeInTheDocument()
-    expect(loadAuthSession()?.token).toBe('registered-token')
+  it('keeps account details hidden when OTP verification fails and allows restarting', async () => {
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ error: 'Invalid refresh token.' }, { status: 401 }))
+      .mockResolvedValueOnce(jsonResponse({ registrationId: 'attempt-one', otpExpiresAt: '2099-01-01T00:00:00Z', expiresAt: '2099-01-01T00:09:00Z' }))
+      .mockResolvedValueOnce(jsonResponse({ error: "We couldn't verify your code. Check it and try again. If it still fails, select Start again." }, { status: 400 })))
+    renderRoute('/register')
+    fireEvent.change(screen.getByLabelText(/email/i), { target: { value: 'new@example.com' } })
+    fireEvent.click(screen.getByRole('button', { name: /send verification code/i }))
+    fireEvent.change(await screen.findByLabelText(/verification code/i), { target: { value: '000000' } })
+    fireEvent.click(screen.getByRole('button', { name: /verify code/i }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(/couldn't verify your code/i)
+    expect(screen.queryByText(/if this email is eligible for registration/i)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /resend available/i })).toBeDisabled()
+    expect(screen.queryByLabelText(/^password$/i)).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /start again/i }))
+    expect(screen.getByLabelText(/email/i)).toBeInTheDocument()
+  })
+
+  it('keeps registration feedback mounted while retrying verification', async () => {
+    let finishVerification: ((response: Response) => void) | undefined
+    const errorMessage = "We couldn't verify your code. Check it and try again. If it still fails, select Start again."
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ error: 'Invalid refresh token.' }, { status: 401 }))
+      .mockResolvedValueOnce(jsonResponse({ registrationId: 'attempt-one', otpExpiresAt: '2099-01-01T00:00:00Z', expiresAt: '2099-01-01T00:09:00Z' }))
+      .mockResolvedValueOnce(jsonResponse({ error: errorMessage }, { status: 400 }))
+      .mockImplementationOnce(() => new Promise<Response>(resolve => { finishVerification = resolve })))
+    renderRoute('/register')
+    fireEvent.change(screen.getByLabelText(/email/i), { target: { value: 'new@example.com' } })
+    fireEvent.click(screen.getByRole('button', { name: /send verification code/i }))
+    fireEvent.change(await screen.findByLabelText(/verification code/i), { target: { value: '000000' } })
+    fireEvent.click(screen.getByRole('button', { name: /verify code/i }))
+    const feedback = await screen.findByRole('alert')
+
+    fireEvent.click(screen.getByRole('button', { name: /verify code/i }))
+    expect(screen.getByRole('alert')).toBe(feedback)
+    expect(feedback).toHaveTextContent(errorMessage)
+    expect(screen.getByRole('button', { name: /please wait/i })).toBeDisabled()
+    await waitFor(() => expect(finishVerification).toBeDefined())
+    await act(async () => { finishVerification!(jsonResponse({ error: errorMessage }, { status: 400 })) })
+
+    expect(screen.getByRole('alert')).toBe(feedback)
+    expect(screen.getByRole('button', { name: /verify code/i })).toBeEnabled()
+  })
+
+  it('resends after a wrong code once the current code has expired', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ error: 'Invalid refresh token.' }, { status: 401 }))
+      .mockResolvedValueOnce(jsonResponse({ registrationId: 'attempt-one', otpExpiresAt: '2000-01-01T00:00:00Z', expiresAt: '2099-01-01T00:09:00Z' }))
+      .mockResolvedValueOnce(jsonResponse({ error: "We couldn't verify your code. Check it and try again. If it still fails, select Start again." }, { status: 400 }))
+      .mockResolvedValueOnce(jsonResponse({ registrationId: 'attempt-one', otpExpiresAt: '2099-01-01T00:00:00Z', expiresAt: '2099-01-01T00:09:00Z' }))
+    vi.stubGlobal('fetch', fetcher)
+    renderRoute('/register')
+    fireEvent.change(screen.getByLabelText(/email/i), { target: { value: 'new@example.com' } })
+    fireEvent.click(screen.getByRole('button', { name: /send verification code/i }))
+    fireEvent.change(await screen.findByLabelText(/verification code/i), { target: { value: '000000' } })
+    fireEvent.click(screen.getByRole('button', { name: /verify code/i }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(/couldn't verify your code/i)
+    fireEvent.click(screen.getByRole('button', { name: 'Resend code', exact: true }))
+    expect(await screen.findByRole('status')).toHaveTextContent(/if this request is eligible, we'll send a new code/i)
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByLabelText(/verification code/i)).toHaveValue('')
+    expect(screen.getByRole('button', { name: /resend available/i })).toBeDisabled()
+    expect(fetcher).toHaveBeenCalledWith('https://localhost:7195/api/auth/register/attempt-one/resend', expect.objectContaining({ method: 'POST', credentials: 'include' }))
   })
 
-  it('displays readable register errors', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn<typeof fetch>()
-        .mockResolvedValueOnce(
-          jsonResponse(
-            { error: 'Invalid refresh token.' },
-            { status: 401, statusText: 'Unauthorized' },
-          ),
-        )
-        .mockResolvedValueOnce(
-          jsonResponse(
-            { error: 'Email is already registered.' },
-            { status: 409, statusText: 'Conflict' },
-          ),
-        ),
-    )
-
+  it('shows a resend rate limit without retaining the earlier sent notice', async () => {
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ error: 'Invalid refresh token.' }, { status: 401 }))
+      .mockResolvedValueOnce(jsonResponse({ registrationId: 'attempt-one', otpExpiresAt: '2000-01-01T00:00:00Z', expiresAt: '2099-01-01T00:09:00Z' }))
+      .mockResolvedValueOnce(jsonResponse({ error: 'Too many requests. Please try again later.' }, { status: 429 })))
     renderRoute('/register')
-
-    fireEvent.change(screen.getByLabelText(/email/i), {
-      target: { value: 'taken@example.com' },
-    })
-    fireEvent.change(screen.getByLabelText(/username/i), {
-      target: { value: 'taken-user' },
-    })
-    fireEvent.change(screen.getByLabelText(/^password$/i), {
-      target: { value: 'Password123!' },
-    })
-    fireEvent.click(screen.getByRole('button', { name: /create account/i }))
-
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      /unable to create that account/i,
-    )
+    fireEvent.change(screen.getByLabelText(/email/i), { target: { value: 'new@example.com' } })
+    fireEvent.click(screen.getByRole('button', { name: /send verification code/i }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Resend code', exact: true }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(/too many requests/i)
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Resend code', exact: true })).toBeEnabled()
   })
 
+  it('directs expired registrations to start again instead of allowing failed resend requests', async () => {
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ error: 'Invalid refresh token.' }, { status: 401 }))
+      .mockResolvedValueOnce(jsonResponse({ registrationId: 'attempt-one', otpExpiresAt: '2000-01-01T00:00:00Z', expiresAt: '2000-01-01T00:09:00Z' })))
+    renderRoute('/register')
+    fireEvent.change(screen.getByLabelText(/email/i), { target: { value: 'new@example.com' } })
+    fireEvent.click(screen.getByRole('button', { name: /send verification code/i }))
+    expect(await screen.findByRole('status')).toHaveTextContent(/this registration has expired/i)
+    expect(screen.getByRole('button', { name: 'Verify code', exact: true })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Resend code', exact: true })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: /start again/i }))
+    expect(screen.getByLabelText(/email/i)).toBeInTheDocument()
+  })
   it.each(['cancel then confirm', 'clean task', 'session expiry'] as const)('handles %s sign-out while a task editor is open', async scenario => {
     const fetcher = vi.fn<typeof fetch>(async (input) => {
       const url = String(input)
@@ -14674,4 +14683,3 @@ describe('KanbanCore routing', () => {
     expect(profile.container.querySelector('.public-layout')).not.toBeInTheDocument()
   })
 })
-

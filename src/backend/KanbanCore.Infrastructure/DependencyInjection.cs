@@ -34,6 +34,12 @@ namespace KanbanCore.Infrastructure
                 postgresOptions.EnableRetryOnFailure();
             }));
 
+            services.AddOptions<ProjectOptions>()
+                .Bind(config.GetSection(ProjectOptions.SectionName))
+                .Validate(options => options.MaxMembershipsPerUser > 0,
+                    "Projects:MaxMembershipsPerUser must be greater than zero.")
+                .ValidateOnStart();
+
             services.AddOptions<RefreshTokenOptions>()
                 .Bind(config.GetSection(RefreshTokenOptions.SectionName))
                 .Validate(options => options.LifetimeDays > 0 && options.LifetimeDays <= 365,
@@ -87,6 +93,23 @@ namespace KanbanCore.Infrastructure
             services.AddScoped<IJwtTokenService, JwtTokenService>();
 
             // Identity related services
+            services.AddOptions<RegistrationOptions>()
+                .Bind(config.GetSection(RegistrationOptions.SectionName))
+                .Validate(registrationOptions =>
+                    registrationOptions.QueueCapacity > 0 &&
+                    registrationOptions.OtpLifetimeMinutes is > 0 and <= 60 &&
+                    registrationOptions.SessionLifetimeMinutes is > 0 and <= 60 &&
+                    registrationOptions.MaxOtpAttempts is > 0 and <= 20 &&
+                    registrationOptions.MaxOtpResends is >= 0 and <= 10 &&
+                    registrationOptions.EmailCooldownSeconds > 0 &&
+                    registrationOptions.MaxEmailsPerHour > 0 &&
+                    registrationOptions.MaxPendingPerEmail > 0 &&
+                    registrationOptions.MaxPendingRegistrations > 0,
+                    "Registration lifetimes, attempt limits, throttles and capacity must be valid positive values.")
+                .ValidateOnStart();
+            services.AddScoped<RegistrationService>();
+            services.AddSingleton<RegistrationQueue>();
+            services.AddScoped<IRegistrationService>(provider => provider.GetRequiredService<RegistrationService>());
             services.AddScoped<ISecurityEventWriter, SecurityEventLogger>();
             services.AddScoped<IUserProfileService, UserProfileService>();
             services.AddScoped<IAuthService, AuthService>();

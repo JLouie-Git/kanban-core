@@ -9,7 +9,7 @@ export type LoginCredentials = {
 }
 
 export type RegisterCredentials = {
-  email: string
+  registrationId: string
   username: string
   password: string
 }
@@ -121,28 +121,29 @@ export async function login(
   })
 }
 
-export async function register(
-  credentials: RegisterCredentials,
-  isAuthenticationCurrent: () => boolean = () => true,
-) {
-  const pendingRefresh = refreshBeforeNextAuthentication
-  if (pendingRefresh) {
-    await waitForRefreshBeforeAuthentication(pendingRefresh)
-  }
+export type RegistrationStatus = {
+  registrationId: string
+  otpExpiresAt: string
+  expiresAt: string
+}
 
-  return coordinateRefreshCookieMutation(async () => {
-    const response = await authApiClient.post<AuthResponse>('/auth/register', {
-      email: credentials.email,
-      username: credentials.username,
-      password: credentials.password,
-    }, { credentials: 'include' })
+export function startRegistration(email: string) {
+  return authApiClient.post<RegistrationStatus>('/auth/register', { email }, { credentials: 'include' })
+}
 
-    return acceptAuthenticationResponse(
-      response,
-      isAuthenticationCurrent,
-      'Registration was canceled because your session changed. Please try again.',
-    )
-  })
+export function verifyRegistration(registrationId: string, otp: string) {
+  return authApiClient.post<void>(`/auth/register/${registrationId}/verify`, { otp }, { credentials: 'include' })
+}
+
+export function resendRegistration(registrationId: string) {
+  return authApiClient.post<RegistrationStatus>(`/auth/register/${registrationId}/resend`, undefined, { credentials: 'include' })
+}
+
+export function register(credentials: RegisterCredentials) {
+  return authApiClient.post<void>(`/auth/register/${credentials.registrationId}/complete`, {
+    username: credentials.username,
+    password: credentials.password,
+  }, { credentials: 'include' })
 }
 
 export async function getMyProfile() {

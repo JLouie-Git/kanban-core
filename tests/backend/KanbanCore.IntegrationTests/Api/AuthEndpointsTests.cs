@@ -150,9 +150,9 @@ namespace KanbanCore.IntegrationTests.Api
             using var client = CreateClient(factory);
             client.DefaultRequestHeaders.Add("Origin", "http://localhost:5173");
             var email = $"verify-{Guid.NewGuid():N}@example.test";
-            using var register = await client.PostAsJsonAsync("/api/auth/register",
-                new RegisterRequest(email, $"verify-{Guid.NewGuid():N}"[..20], Password));
-            register.StatusCode.Should().Be(HttpStatusCode.OK);
+            await SeedAccountAsync(email, $"verify-{Guid.NewGuid():N}"[..20]);
+            using var firstLogin = await client.PostAsJsonAsync("/api/auth/login", new LoginRequest(email, Password));
+            firstLogin.StatusCode.Should().Be(HttpStatusCode.OK);
             using var login = await client.PostAsJsonAsync("/api/auth/login", new LoginRequest(email, Password));
             login.StatusCode.Should().Be(HttpStatusCode.OK);
 
@@ -242,15 +242,15 @@ namespace KanbanCore.IntegrationTests.Api
             var username = $"lifetime-{unique}"[..16];
             var expectedExpiration = DateTimeOffset.UtcNow.AddDays(lifetimeDays);
 
-            using var register = await client.PostAsJsonAsync("/api/auth/register",
-                new RegisterRequest($"lifetime-{unique}@example.test", username, Password));
-            register.StatusCode.Should().Be(HttpStatusCode.OK);
+            await SeedAccountAsync($"lifetime-{unique}@example.test", username);
+            using var firstLogin = await client.PostAsJsonAsync("/api/auth/login", new LoginRequest(username, Password));
+            firstLogin.StatusCode.Should().Be(HttpStatusCode.OK);
             using var login = await client.PostAsJsonAsync("/api/auth/login", new LoginRequest(username, Password));
             login.StatusCode.Should().Be(HttpStatusCode.OK);
             using var refresh = await client.PostAsync("/api/auth/refresh", null);
             refresh.StatusCode.Should().Be(HttpStatusCode.OK);
 
-            foreach (var response in new[] { register, login, refresh })
+            foreach (var response in new[] { firstLogin, login, refresh })
             {
                 var cookies = response.Headers.GetValues("Set-Cookie")
                     .Select(header => SetCookieHeaderValue.Parse(header)).ToArray();
@@ -274,7 +274,7 @@ namespace KanbanCore.IntegrationTests.Api
         }
 
         [Fact]
-        public async Task AuthEndpoints_ShouldRegisterAndLoginThroughHttp()
+        public async Task AuthEndpoints_ShouldLoginByEmailAndUsernameThroughHttp()
         {
             await using var factory = new KanbanApiFactory(ConnectionString);
             using var client = CreateClient(factory);
@@ -283,12 +283,13 @@ namespace KanbanCore.IntegrationTests.Api
             var email = $"user-{unique}@example.test";
             var username = $"user-{unique}"[..16];
 
-            var register = await PostJsonAsync<AuthResponse>(
+            await SeedAccountAsync(email, username);
+            var firstLogin = await PostJsonAsync<AuthResponse>(
                 client,
-                "/api/auth/register",
-                new RegisterRequest(email, username, Password));
+                "/api/auth/login",
+                new LoginRequest(email, Password));
 
-            register.Token.Should().NotBeNullOrWhiteSpace();
+            firstLogin.Token.Should().NotBeNullOrWhiteSpace();
 
             var login = await PostJsonAsync<AuthResponse>(
                 client,
@@ -334,9 +335,9 @@ namespace KanbanCore.IntegrationTests.Api
                 return response;
             }
 
-            using var register = await SendThroughProxy("/api/auth/register",
-                new RegisterRequest($"prefix-{unique}@example.test", username, Password));
-            register.StatusCode.Should().Be(HttpStatusCode.OK);
+            await SeedAccountAsync($"prefix-{unique}@example.test", username);
+            using var firstLogin = await SendThroughProxy("/api/auth/login", new LoginRequest(username, Password));
+            firstLogin.StatusCode.Should().Be(HttpStatusCode.OK);
             using var login = await SendThroughProxy("/api/auth/login", new LoginRequest(username, Password));
             login.StatusCode.Should().Be(HttpStatusCode.OK);
             cookies.GetCookieHeader(new Uri(client.BaseAddress!, "/kanban/api/auth/refresh")).Should().NotBeEmpty();

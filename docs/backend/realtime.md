@@ -32,6 +32,7 @@ SignalR provides best-effort change notifications. REST APIs and PostgreSQL rema
 
 - **Application:** `Common/Abstractions/IBoardChangeNotifier.cs` defines the publishing port; `Features/Boards/BoardResourceChanged.cs` defines the shared board notification record. Board permission rules remain in the existing `BoardReadAccessService`.
 - **API:** `Realtime/` owns the SignalR hub, transport filter, connection subscription state, and notification adapter. These classes delegate permission checks to Application and credential validation to the existing authentication integration.
+- **Background delivery:** `HostedServices/BoardNotificationHostedService.cs` hosts the notification workers; the coalescing queues remain in `Realtime/`.
 - **Composition:** `Api/Startup/RealtimeExtensions.cs` registers SignalR, its adapters, and separate column, status, and task instances of the generic notification queue and worker; `Program.cs` maps the endpoint.
 - **Domain and Infrastructure:** retain their existing responsibilities and dependencies. Neither depends on API or SignalR contracts.
 

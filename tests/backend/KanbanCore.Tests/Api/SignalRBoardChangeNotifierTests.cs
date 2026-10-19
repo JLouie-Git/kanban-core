@@ -2,6 +2,7 @@ using System.Security.Claims;
 using FluentAssertions;
 using KanbanCore.Api.Auth;
 using KanbanCore.Api.Realtime;
+using KanbanCore.Api.HostedServices;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.Boards;

@@ -10,6 +10,7 @@ import { useAuth } from '../../auth/useAuth'
 
 type LoginLocationState = {
   from?: Location
+  registrationComplete?: boolean
 }
 
 export function LoginPage() {
@@ -60,6 +61,9 @@ export function LoginPage() {
       </div>
 
       <form className="auth-form" onSubmit={handleSubmit}>
+        {(location.state as LoginLocationState | null)?.registrationComplete && (
+          <p role="status">Your account is ready. Sign in to continue.</p>
+        )}
         {errorMessage ? (
           <p className="form-error" role="alert">
             {errorMessage}

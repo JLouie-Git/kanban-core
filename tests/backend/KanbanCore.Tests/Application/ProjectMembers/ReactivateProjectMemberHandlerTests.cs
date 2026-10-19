@@ -1,6 +1,5 @@
 using FluentAssertions;
 using KanbanCore.Application.Common.Abstractions;
-using KanbanCore.Application.Common.Constants;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.ProjectMembers.Common;
 using KanbanCore.Application.Features.ProjectMembers.Reactivate;
@@ -51,16 +50,16 @@ namespace KanbanCore.Tests.Application.ProjectMembers
                 .ReturnsAsync(project);
             _userService.Setup(x => x.GetUserStatusAsync(MemberId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new ExistingUserStatusDto(MemberId, true, false));
-            _projectMemberRepository.Setup(x => x.GetJoinedProjectCountsAsync(MemberId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(Constants.MaxProjects - 1);
-            _projectMemberRepository.Setup(x => x.RejoinMemberIfWithinProjectLimitAsync(project, MemberId, Constants.MaxProjects, It.IsAny<CancellationToken>()))
-                .Callback<Project, string, int, CancellationToken>((p, userId, _, _) => p.RejoinMember(userId))
+            _projectMemberRepository.Setup(x => x.HasReachedProjectLimitAsync(MemberId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(false);
+            _projectMemberRepository.Setup(x => x.RejoinMemberIfWithinProjectLimitAsync(project, MemberId, It.IsAny<CancellationToken>()))
+                .Callback<Project, string, CancellationToken>((p, userId, _) => p.RejoinMember(userId))
                 .ReturnsAsync(true);
 
             await _handler.HandleAsync(project.Id, MemberId, CancellationToken.None);
 
             project.Members.Single(x => x.UserId == MemberId).IsActive.Should().BeTrue();
-            _projectMemberRepository.Verify(x => x.RejoinMemberIfWithinProjectLimitAsync(project, MemberId, Constants.MaxProjects, It.IsAny<CancellationToken>()), Times.Once);
+            _projectMemberRepository.Verify(x => x.RejoinMemberIfWithinProjectLimitAsync(project, MemberId, It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Fact]
@@ -107,16 +106,16 @@ namespace KanbanCore.Tests.Application.ProjectMembers
                 .ReturnsAsync(project);
             _userService.Setup(x => x.GetUserStatusAsync(MemberId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new ExistingUserStatusDto(MemberId, true, true));
-            _projectMemberRepository.Setup(x => x.GetJoinedProjectCountsAsync(MemberId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(Constants.MaxProjects - 1);
-            _projectMemberRepository.Setup(x => x.RejoinMemberIfWithinProjectLimitAsync(project, MemberId, Constants.MaxProjects, It.IsAny<CancellationToken>()))
-                .Callback<Project, string, int, CancellationToken>((p, userId, _, _) => p.RejoinMember(userId))
+            _projectMemberRepository.Setup(x => x.HasReachedProjectLimitAsync(MemberId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(false);
+            _projectMemberRepository.Setup(x => x.RejoinMemberIfWithinProjectLimitAsync(project, MemberId, It.IsAny<CancellationToken>()))
+                .Callback<Project, string, CancellationToken>((p, userId, _) => p.RejoinMember(userId))
                 .ReturnsAsync(true);
 
             await _handler.HandleAsync(project.Id, MemberId, CancellationToken.None);
 
             project.Members.Single(x => x.UserId == MemberId).IsActive.Should().BeTrue();
-            _projectMemberRepository.Verify(x => x.RejoinMemberIfWithinProjectLimitAsync(project, MemberId, Constants.MaxProjects, It.IsAny<CancellationToken>()), Times.Once);
+            _projectMemberRepository.Verify(x => x.RejoinMemberIfWithinProjectLimitAsync(project, MemberId, It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Fact]
@@ -133,7 +132,7 @@ namespace KanbanCore.Tests.Application.ProjectMembers
                 .WithMessage("Project is inactive.");
 
             _userService.Verify(x => x.GetUserStatusAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
-            _projectMemberRepository.Verify(x => x.GetJoinedProjectCountsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+            _projectMemberRepository.Verify(x => x.HasReachedProjectLimitAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
             _projectRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
         }
 
@@ -148,8 +147,8 @@ namespace KanbanCore.Tests.Application.ProjectMembers
                 .ReturnsAsync(project);
             _userService.Setup(x => x.GetUserStatusAsync(MemberId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new ExistingUserStatusDto(MemberId, true, false));
-            _projectMemberRepository.Setup(x => x.GetJoinedProjectCountsAsync(MemberId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(Constants.MaxProjects);
+            _projectMemberRepository.Setup(x => x.HasReachedProjectLimitAsync(MemberId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
 
             var act = () => _handler.HandleAsync(project.Id, MemberId, CancellationToken.None);
 
@@ -168,9 +167,9 @@ namespace KanbanCore.Tests.Application.ProjectMembers
                 .ReturnsAsync(project);
             _userService.Setup(x => x.GetUserStatusAsync(MemberId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new ExistingUserStatusDto(MemberId, true, false));
-            _projectMemberRepository.Setup(x => x.GetJoinedProjectCountsAsync(MemberId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(Constants.MaxProjects - 1);
-            _projectMemberRepository.Setup(x => x.RejoinMemberIfWithinProjectLimitAsync(project, MemberId, Constants.MaxProjects, It.IsAny<CancellationToken>()))
+            _projectMemberRepository.Setup(x => x.HasReachedProjectLimitAsync(MemberId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(false);
+            _projectMemberRepository.Setup(x => x.RejoinMemberIfWithinProjectLimitAsync(project, MemberId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(false);
 
             var act = () => _handler.HandleAsync(project.Id, MemberId, CancellationToken.None);

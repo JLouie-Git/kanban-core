@@ -1,6 +1,5 @@
 using FluentAssertions;
 using KanbanCore.Application.Common.Abstractions;
-using KanbanCore.Application.Common.Constants;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.Projects.Reactivate;
 using KanbanCore.Application.Persistence;
@@ -28,9 +27,8 @@ namespace KanbanCore.Tests.Application.Projects
             _projectMemberRepository
                 .Setup(x => x.ReactivateProjectWithMemberLimitAsync(
                     It.IsAny<Project>(),
-                    It.IsAny<int>(),
                     It.IsAny<CancellationToken>()))
-                .Callback<Project, int, CancellationToken>((project, _, _) => project.Activate())
+                .Callback<Project, CancellationToken>((project, _) => project.Activate())
                 .ReturnsAsync(true);
 
             _currentUser.Setup(x => x.UserId).Returns(_userId);
@@ -64,7 +62,6 @@ namespace KanbanCore.Tests.Application.Projects
             _repository.Verify(x => x.SetOriginalXmin(project, version), Times.Once);
             _projectMemberRepository.Verify(x => x.ReactivateProjectWithMemberLimitAsync(
                 project,
-                Constants.MaxProjects,
                 It.IsAny<CancellationToken>()), Times.Once);
         }
 
@@ -86,7 +83,6 @@ namespace KanbanCore.Tests.Application.Projects
             _repository.Verify(x => x.SetOriginalXmin(It.IsAny<Project>(), It.IsAny<uint>()), Times.Never);
             _projectMemberRepository.Verify(x => x.ReactivateProjectWithMemberLimitAsync(
                 It.IsAny<Project>(),
-                It.IsAny<int>(),
                 It.IsAny<CancellationToken>()), Times.Never);
         }
 
@@ -107,7 +103,6 @@ namespace KanbanCore.Tests.Application.Projects
             _repository.Verify(x => x.SetOriginalXmin(It.IsAny<Project>(), It.IsAny<uint>()), Times.Never);
             _projectMemberRepository.Verify(x => x.ReactivateProjectWithMemberLimitAsync(
                 It.IsAny<Project>(),
-                It.IsAny<int>(),
                 It.IsAny<CancellationToken>()), Times.Never);
         }
     }

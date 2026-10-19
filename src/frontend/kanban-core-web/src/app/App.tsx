@@ -38,6 +38,10 @@ function AppContent() {
           onToggleTheme={() => setTheme(nextTheme)}
         />
         <AppRoutes />
+        <footer className="cookie-notice">
+          We use essential cookies to secure your account and browser storage to remember
+          your theme and keep sign-in in sync across tabs. No optional cookies are used.
+        </footer>
       </div>
     </AuthProvider>
   )

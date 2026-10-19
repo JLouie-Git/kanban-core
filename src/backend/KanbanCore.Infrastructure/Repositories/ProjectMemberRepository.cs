@@ -3,6 +3,8 @@ using KanbanCore.Application.Features.ProjectMembers.GetMembers;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Infrastructure.Persistence;
 using KanbanCore.Infrastructure.Services;
+using KanbanCore.Infrastructure.Options;
+using Microsoft.Extensions.Options;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using KanbanCore.Application.Common.Exceptions;
@@ -16,11 +18,16 @@ namespace KanbanCore.Infrastructure.Repositories
 {
     public sealed class ProjectMemberRepository : IProjectMemberRepository
     {
+        private readonly int _maxMembershipsPerUser;
         private readonly KanbanDbContext _kanbanDbContext;
         private readonly AppDbContext _appDbContext;
 
-        public ProjectMemberRepository(KanbanDbContext kanbanDbContext, AppDbContext appDbContext)
+        public ProjectMemberRepository(
+            KanbanDbContext kanbanDbContext,
+            AppDbContext appDbContext,
+            IOptions<ProjectOptions> projectOptions)
         {
+            _maxMembershipsPerUser = projectOptions.Value.MaxMembershipsPerUser;
             _kanbanDbContext = kanbanDbContext;
             _appDbContext = appDbContext;
         }
@@ -86,6 +93,20 @@ namespace KanbanCore.Infrastructure.Repositories
                     pm.ProjectRole != ProjectRoles.Owner);
 
             return GetProjectMembersFromQueryAsync(baseQuery, page, pageSize, isActive, search, ct, requireActiveUsers: true);
+        }
+
+        public async Task<bool> HasReachedProjectLimitAsync(string userId, CancellationToken ct)
+            => await GetJoinedProjectCountsAsync(userId, ct) >= _maxMembershipsPerUser;
+
+        public async Task<HashSet<string>> GetUserIdsAtProjectLimitAsync(
+            IReadOnlyCollection<string> userIds,
+            CancellationToken ct)
+        {
+            var counts = await GetJoinedProjectCountsAsync(userIds, ct);
+            return counts
+                .Where(count => count.Value >= _maxMembershipsPerUser)
+                .Select(count => count.Key)
+                .ToHashSet();
         }
 
         public async Task<Dictionary<string, int>> GetJoinedProjectCountsAsync(
@@ -170,13 +191,12 @@ namespace KanbanCore.Infrastructure.Repositories
         public Task<bool> AddMemberIfWithinProjectLimitAsync(
             Project project,
             string userId,
-            int maxProjects,
             CancellationToken ct)
         {
             return SaveMembershipChangeIfWithinProjectLimitAsync(
                 project,
                 userId,
-                maxProjects,
+                _maxMembershipsPerUser,
                 MembershipChange.Add,
                 ct);
         }
@@ -184,13 +204,12 @@ namespace KanbanCore.Infrastructure.Repositories
         public Task<bool> RejoinMemberIfWithinProjectLimitAsync(
             Project project,
             string userId,
-            int maxProjects,
             CancellationToken ct)
         {
             return SaveMembershipChangeIfWithinProjectLimitAsync(
                 project,
                 userId,
-                maxProjects,
+                _maxMembershipsPerUser,
                 MembershipChange.Rejoin,
                 ct);
         }
@@ -199,7 +218,6 @@ namespace KanbanCore.Infrastructure.Repositories
             Project project,
             string newOwnerId,
             bool transferAsAdmin,
-            int maxProjects,
             CancellationToken ct)
         {
             var strategy = _kanbanDbContext.Database.CreateExecutionStrategy();
@@ -229,14 +247,13 @@ namespace KanbanCore.Infrastructure.Repositories
                     _kanbanDbContext.Database.GetDbConnection());
             }
 
-            await TransferOwnershipInTransactionAsync(strategy, project, newOwnerId, transferAsAdmin, maxProjects, ct);
+            await TransferOwnershipInTransactionAsync(strategy, project, newOwnerId, transferAsAdmin, _maxMembershipsPerUser, ct);
         }
 
         public Task<bool> ReactivateProjectWithMemberLimitAsync(
             Project project,
-            int maxProjects,
             CancellationToken ct)
-            => ReactivateProjectInTransactionAsync(project, maxProjects, ct);
+            => ReactivateProjectInTransactionAsync(project, _maxMembershipsPerUser, ct);
 
         private async Task<bool> ReactivateProjectInTransactionAsync(
             Project project,

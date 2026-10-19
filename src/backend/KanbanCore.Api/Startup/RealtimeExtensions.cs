@@ -1,5 +1,6 @@
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Api.Realtime;
+using KanbanCore.Api.HostedServices;
 using KanbanCore.Application.Features.Columns;
 using KanbanCore.Application.Features.Statuses;
 using KanbanCore.Application.Features.Tasks;

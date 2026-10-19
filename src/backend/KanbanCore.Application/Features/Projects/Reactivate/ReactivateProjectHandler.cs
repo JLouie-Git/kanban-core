@@ -1,5 +1,4 @@
 using KanbanCore.Application.Common.Abstractions;
-using KanbanCore.Application.Common.Constants;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Persistence;
 
@@ -40,7 +39,6 @@ namespace KanbanCore.Application.Features.Projects.Reactivate
 
             await _projectMemberRepository.ReactivateProjectWithMemberLimitAsync(
                 project,
-                Constants.MaxProjects,
                 ct);
         }
     }
