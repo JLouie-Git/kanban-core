@@ -1,7 +1,8 @@
+using KanbanCore.Application.Features.ProjectMembers.Common;
+using KanbanCore.Application.Features.Boards.Common;
 using KanbanCore.Application.Features.Auth.Login;
 using KanbanCore.Application.Features.Auth.Register;
 using KanbanCore.Application.Common.Abstractions;
-using KanbanCore.Application.Common.Services;
 using KanbanCore.Application.Features.Boards.Create;
 using KanbanCore.Application.Features.Boards.Deactivate;
 using KanbanCore.Application.Features.Boards.GetDetails;

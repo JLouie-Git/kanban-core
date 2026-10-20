@@ -1,3 +1,4 @@
+using KanbanCore.Application.Features.Admin.Common;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Persistence;
@@ -31,9 +32,7 @@ namespace KanbanCore.Application.Features.Admin.Users.Deactivate
             if (string.IsNullOrWhiteSpace(trimmedUserId))
                 throw new InvalidInputException("User ID is required.");
 
-            if (!await _userService.IsActiveUserAsync(requestor, ct) ||
-                !await _userService.IsAdminAsync(requestor, ct))
-                throw new ForbiddenException("Unauthorized access.");
+            await AdminAccessChecks.EnsureActiveAdminAsync(_userService, requestor, ct);
 
             if (string.Equals(requestor, trimmedUserId, StringComparison.Ordinal))
                 throw new InvalidOperationException("Cannot deactivate self.");

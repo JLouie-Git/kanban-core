@@ -1,3 +1,4 @@
+using KanbanCore.Application.Features.Admin.Common;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Persistence;
@@ -33,9 +34,7 @@ namespace KanbanCore.Application.Features.Admin.Projects.Reactivate
             if (projectId == Guid.Empty)
                 throw new ArgumentException("Project ID is required.", nameof(projectId));
 
-            if (!await _userService.IsActiveUserAsync(requestor, ct) ||
-                !await _userService.IsAdminAsync(requestor, ct))
-                throw new ForbiddenException("Unauthorized access.");
+            await AdminAccessChecks.EnsureActiveAdminAsync(_userService, requestor, ct);
 
             var project = await _projectRepository.GetProjectWithMembersAsync(projectId, ct);
             if (project is null)

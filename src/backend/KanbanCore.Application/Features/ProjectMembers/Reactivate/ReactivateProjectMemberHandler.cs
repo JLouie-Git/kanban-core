@@ -1,3 +1,4 @@
+using KanbanCore.Application.Features.ProjectMembers.Common;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Persistence;
@@ -43,11 +44,7 @@ namespace KanbanCore.Application.Features.ProjectMembers.Reactivate
                 throw new InvalidOperationException("Owner cannot be rejoined as a member.");
 
             var memberStatus = await _userService.GetUserStatusAsync(memberId, ct);
-            if (memberStatus is null)
-                throw new NotFoundException("User not found.");
-
-            if (!memberStatus.IsActive)
-                throw new InvalidOperationException("Target user is inactive.");
+            ProjectMemberAccessChecks.EnsureActiveTargetUser(memberStatus);
 
             var existingMember = project.Members.FirstOrDefault(m => m.UserId == memberId);
             if (existingMember is null)

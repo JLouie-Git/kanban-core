@@ -1,6 +1,6 @@
 using KanbanCore.Domain.Entities;
 
-namespace KanbanCore.Application.Common.Abstractions
+namespace KanbanCore.Application.Features.ProjectMembers.Common
 {
     public interface IProjectAccessService
     {

@@ -1,3 +1,4 @@
+using KanbanCore.Application.Features.Boards.Common;
 using FluentAssertions;
 using KanbanCore.Api.Controllers;
 using KanbanCore.Application.Common.Abstractions;

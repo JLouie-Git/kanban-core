@@ -1,3 +1,4 @@
+using KanbanCore.Application.Features.Columns.Common;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Constants;
 using KanbanCore.Application.Common.Exceptions;
@@ -59,14 +60,7 @@ namespace KanbanCore.Application.Features.Columns.Create
         {
             var ownerId = _currentUser.UserId;
             var board = await _boardRepository.GetOwnedBoardWithColumnsAsync(boardId, ownerId, ct);
-            if (board is null)
-                throw new NotFoundException("Board not found.");
-
-            if (!board.Project.IsActive)
-                throw new ConflictException("Project is inactive.");
-
-            if (!board.IsActive)
-                throw new ConflictException("Board is inactive.");
+            ColumnAccessChecks.EnsureActiveBoard(board);
 
             var normalizedName = NameNormalizer.Normalize(name);
             if (board.Columns.Any(c => c.NormalizedName == normalizedName))

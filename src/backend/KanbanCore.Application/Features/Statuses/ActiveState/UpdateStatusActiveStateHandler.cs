@@ -1,3 +1,4 @@
+using KanbanCore.Application.Features.Statuses.Common;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Persistence;
@@ -27,14 +28,7 @@ namespace KanbanCore.Application.Features.Statuses.ActiveState
             CancellationToken ct)
         {
             var status = await _repository.GetOwnedStatusWithBoardAsync(statusId, _currentUser.UserId, ct);
-            if (status is null || status.BoardId != boardId)
-                throw new NotFoundException("Status not found.");
-
-            if (!status.Board.Project.IsActive)
-                throw new ConflictException("Project is inactive.");
-
-            if (!status.Board.IsActive)
-                throw new ConflictException("Board is inactive.");
+            StatusAccessChecks.EnsureStatusInActiveBoard(status, boardId);
 
             if (status.IsActive == request.IsActive)
                 throw new ConflictException($"Status is already {(request.IsActive ? "active" : "inactive")}.");

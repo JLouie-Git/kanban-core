@@ -1,5 +1,6 @@
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
+using KanbanCore.Application.Features.Tasks.Common;
 using KanbanCore.Application.Persistence;
 
 namespace KanbanCore.Application.Features.Tasks.Delete
@@ -34,14 +35,8 @@ namespace KanbanCore.Application.Features.Tasks.Delete
                 _currentUser.UserId,
                 ct);
 
-            if (task is null)
-                throw new NotFoundException("Task not found.");
+            TaskAccessChecks.EnsureTaskInActiveBoard(task);
 
-            if (!task.Board.Project.IsActive)
-                throw new ConflictException("Project is inactive.");
-
-            if (!task.Board.IsActive)
-                throw new ConflictException("Board is inactive.");
             if (task.IsActive)
                 throw new ConflictException("Task must be inactive before it can be permanently deleted.");
 

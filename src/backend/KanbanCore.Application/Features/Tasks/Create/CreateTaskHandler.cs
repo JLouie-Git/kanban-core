@@ -1,5 +1,6 @@
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
+using KanbanCore.Application.Features.Tasks.Common;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Constants;
 using KanbanCore.Domain.Entities;
@@ -142,11 +143,7 @@ namespace KanbanCore.Application.Features.Tasks.Create
             if (board is null)
                 throw new NotFoundException("Column not found.");
 
-            if (!board.Project.IsActive)
-                throw new ConflictException("Project is inactive.");
-
-            if (!board.IsActive)
-                throw new ConflictException("Board is inactive.");
+            TaskAccessChecks.EnsureActiveBoard(board);
 
             var column = board.Columns.Single(column => column.Id == columnId);
             if (!column.IsActive)

@@ -1,3 +1,4 @@
+using KanbanCore.Application.Features.Boards.Common;
 using KanbanCore.Application.Features.Tasks.Create;
 using KanbanCore.Application.Features.Tasks.Update;
 using KanbanCore.Application.Features.Tasks.ActiveState;

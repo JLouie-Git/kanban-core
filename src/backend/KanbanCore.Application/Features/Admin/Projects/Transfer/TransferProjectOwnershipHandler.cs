@@ -1,3 +1,4 @@
+using KanbanCore.Application.Features.Admin.Common;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Persistence;
@@ -37,9 +38,7 @@ namespace KanbanCore.Application.Features.Admin.Projects.Transfer
             if (string.IsNullOrWhiteSpace(trimmedUserId))
                 throw new ArgumentException("User ID is required.", nameof(trimmedUserId));
 
-            if (!await _userService.IsActiveUserAsync(requestor, ct) ||
-                !await _userService.IsAdminAsync(requestor, ct))
-                throw new ForbiddenException("Unauthorized access.");
+            await AdminAccessChecks.EnsureActiveAdminAsync(_userService, requestor, ct);
 
             var project = await _projectRepository.GetProjectWithMembersAsync(projectId, ct);
             if (project is null)

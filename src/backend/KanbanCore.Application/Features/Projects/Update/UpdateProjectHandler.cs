@@ -1,4 +1,5 @@
-﻿using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Features.Projects.Common;
+using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Persistence;
 
@@ -32,8 +33,7 @@ namespace KanbanCore.Application.Features.Projects.Update
                 throw new ArgumentException("Project description is required.", nameof(requestDescription));
 
             var project = await _repository.GetByIdForOwnedProjectAsync(projectId, userId, ct);
-            if (project == null)
-                throw new NotFoundException("Project not found.");
+            ProjectAccessChecks.EnsureProjectExists(project);
 
             if (!project.IsActive)
                 throw new ConflictException("Project is inactive.");

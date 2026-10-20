@@ -1,3 +1,4 @@
+using KanbanCore.Application.Features.Statuses.Common;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Persistence;
@@ -38,14 +39,7 @@ namespace KanbanCore.Application.Features.Statuses.Update
 
             var userId = _currentUser.UserId;
             var status = await _statusRepository.GetOwnedStatusWithBoardAsync(statusId, userId, ct);
-            if (status is null || status.BoardId != boardId)
-                throw new NotFoundException("Status not found.");
-
-            if (!status.Board.Project.IsActive)
-                throw new ConflictException("Project is inactive.");
-
-            if (!status.Board.IsActive)
-                throw new ConflictException("Board is inactive.");
+            StatusAccessChecks.EnsureStatusInActiveBoard(status, boardId);
 
             var outcome = request.Outcome ?? status.Outcome;
             if (status.Name == name && status.Outcome == outcome)

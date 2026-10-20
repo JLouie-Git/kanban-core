@@ -1,3 +1,4 @@
+using KanbanCore.Application.Features.Admin.Common;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Common.Pagination;
@@ -30,9 +31,7 @@ namespace KanbanCore.Application.Features.Admin.Projects.Lookup
             var paginationRequest = new PaginationRequest(request.Page, request.PageSize);
             PaginationValidator.Validate(paginationRequest);
 
-            if (!await _userService.IsActiveUserAsync(requestor, ct) ||
-                !await _userService.IsAdminAsync(requestor, ct))
-                throw new ForbiddenException("Unauthorized access.");
+            await AdminAccessChecks.EnsureActiveAdminAsync(_userService, requestor, ct);
 
             return await _projectRepository.GetProjectLookupAsync(
                 request.Search,

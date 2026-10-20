@@ -1,3 +1,4 @@
+using KanbanCore.Application.Features.Statuses.Common;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Persistence;
@@ -27,14 +28,7 @@ namespace KanbanCore.Application.Features.Statuses.Delete
 
             var userId = _currentUser.UserId;
             var status = await _statusRepository.GetOwnedStatusWithBoardAsync(statusId, userId, ct);
-            if (status is null || status.BoardId != boardId)
-                throw new NotFoundException("Status not found.");
-
-            if (!status.Board.Project.IsActive)
-                throw new ConflictException("Project is inactive.");
-
-            if (!status.Board.IsActive)
-                throw new ConflictException("Board is inactive.");
+            StatusAccessChecks.EnsureStatusInActiveBoard(status, boardId);
             if (status.IsActive)
                 throw new ConflictException("Status must be inactive before it can be permanently deleted.");
 

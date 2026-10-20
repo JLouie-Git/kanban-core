@@ -1,5 +1,6 @@
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
+using KanbanCore.Application.Features.Tasks.Common;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Constants;
 using KanbanCore.Domain.Entities;
@@ -120,14 +121,8 @@ namespace KanbanCore.Application.Features.Tasks.Update
             string title,
             CancellationToken ct)
         {
-            if (task is null)
-                throw new NotFoundException("Task not found.");
+            TaskAccessChecks.EnsureTaskInActiveBoard(task);
 
-            if (!task.Board.Project.IsActive)
-                throw new ConflictException("Project is inactive.");
-
-            if (!task.Board.IsActive)
-                throw new ConflictException("Board is inactive.");
             if (!task.IsActive)
                 throw new ConflictException("Task is inactive.");
             if (await _columnRepository.ColumnIsInactiveForBoardAsync(task.BoardId, task.ColumnId, ct))

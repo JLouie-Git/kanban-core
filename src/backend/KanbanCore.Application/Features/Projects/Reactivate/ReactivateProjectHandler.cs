@@ -1,3 +1,4 @@
+using KanbanCore.Application.Features.Projects.Common;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Persistence;
@@ -29,8 +30,7 @@ namespace KanbanCore.Application.Features.Projects.Reactivate
 
             var project = await _repository.GetByIdForOwnedProjectWithMembersAsync(projectId, userId, ct);
 
-            if (project == null)
-                throw new NotFoundException("Project not found.");
+            ProjectAccessChecks.EnsureProjectExists(project);
 
             if (project.IsActive)
                 return;

@@ -1,8 +1,7 @@
-using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Persistence;
 
-namespace KanbanCore.Application.Common.Services
+namespace KanbanCore.Application.Features.Boards.Common
 {
     internal sealed class BoardReadAccessService : IBoardReadAccessService
     {
