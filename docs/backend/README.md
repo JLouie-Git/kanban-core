@@ -57,7 +57,7 @@ graph LR
 The app uses two EF Core contexts against the same PostgreSQL database:
 
 - `AppDbContext`: ASP.NET Identity users, roles, claims, tokens.
-- `KanbanDbContext`: projects, memberships, boards, columns, statuses, tasks.
+- `KanbanDbContext`: projects, memberships, boards, columns, statuses, tasks, comments.
 
 Each context has its own migration history table:
 
@@ -663,6 +663,18 @@ These checks prevent project-limit races, membership restoration after account d
 - `CreatedAt` and `UpdatedAt` are stored in UTC.
 - Deleting a task is a hard delete.
 
+### Task Comments
+
+- Project owners and active project members can read and create task comments; administrator privileges grant no additional comment access.
+- Only the author can edit or delete a comment, including when the requester is a project owner or administrator. Former members lose access to their comments.
+- Content is trimmed, must contain non-whitespace text, and is limited to 4,000 characters. Content is plain text.
+- Replies have one level: replying to a reply attaches the new comment to the original root. Cross-task parents (including cross-project parents) return `404`.
+- Comment task, author, and parent are immutable. PostgreSQL enforces same-task references and rejects nested replies stored directly.
+- Reads follow task access rules, including inactive tasks and boards; members cannot read inactive projects, while owners can. Writes require an active project, board, and task.
+- Updates require `Version`; deletes require `?version={version}`. Stale versions return `409`.
+- Deleting a comment with replies returns `409`; replies must be deleted individually by their authors first. Deleting a task removes its entire comment history.
+- Responses include author user ID, nullable parent ID, UTC creation/update timestamps, and the PostgreSQL `xmin` version. Lists are ordered by creation time then ID. There is no comments UI or real-time comment notification.
+
 ### Task Outcomes and Board Finalization
 
 - Task responses expose the assigned status's `Outcome` and nullable UTC `FinishedAt`, independently of column position or task activation. API enum values are returned as strings.
@@ -784,6 +796,17 @@ The database backs important invariants with unique indexes:
 | `DELETE` | `/api/boards/{boardId}/tasks/{taskId}?version={version}` | Delete a task. |
 | `PATCH` | `/api/boards/{boardId}/tasks/{taskId}/position` | Move or reorder a task. |
 | `PATCH` | `/api/boards/{boardId}/tasks/{taskId}/active-state` | Activate or deactivate a task. |
+
+### Task Comments API
+
+Base route: `/api/boards/{boardId}/tasks/{taskId}/comments`.
+
+| Method | Route suffix | Request / response |
+|---|---|---|
+| `GET` | None | Flat list of comments and replies. |
+| `POST` | None | `{ "content": "Comment text", "parentCommentId": null }`; returns the created comment. |
+| `PUT` | `/{commentId}` | `{ "content": "Updated text", "version": 123 }`; author only. |
+| `DELETE` | `/{commentId}?version={version}` | Author only; comments with replies cannot be deleted. |
 
 ### Administration
 

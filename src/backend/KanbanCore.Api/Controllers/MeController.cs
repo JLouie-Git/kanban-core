@@ -13,7 +13,7 @@ namespace KanbanCore.Api.Controllers
     [ApiController]
     [Route("api/me")]
     [Authorize]
-    public class MeController : ControllerBase
+    public sealed class MeController : ControllerBase
     {
         [HttpPost("change-email")]
         [EnableRateLimiting(AuthRateLimitPolicies.ChangePassword)]

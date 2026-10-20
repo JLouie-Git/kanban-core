@@ -13,7 +13,7 @@ namespace KanbanCore.Api.Controllers
 {
     [ApiController]
     [Route("api/auth")]
-    public class AuthController : ControllerBase
+    public sealed class AuthController : ControllerBase
     {
         [HttpPost("forgot-password")]
         [AllowAnonymous]

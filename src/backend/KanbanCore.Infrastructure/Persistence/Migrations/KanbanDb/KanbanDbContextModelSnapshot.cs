@@ -279,6 +279,66 @@ namespace KanbanCore.Infrastructure.Persistence.Migrations.KanbanDb
                         });
                 });
 
+            modelBuilder.Entity("KanbanCore.Domain.Entities.TaskComment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AuthorUserId")
+                        .IsRequired()
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsRoot")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasComputedColumnSql("\"ParentCommentId\" IS NULL", true);
+
+                    b.Property<Guid?>("ParentCommentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("ParentIsRoot")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("boolean")
+                        .HasComputedColumnSql("TRUE", true);
+
+                    b.Property<Guid>("TaskId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AuthorUserId");
+
+                    b.HasIndex("TaskId", "CreatedAt", "Id");
+
+                    b.HasIndex("TaskId", "ParentCommentId", "ParentIsRoot");
+
+                    b.ToTable("TaskComments", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_TaskComments_Content", "\"Content\" ~ '[^[:space:]]'");
+
+                            t.HasCheckConstraint("CK_TaskComments_NotSelfParent", "\"ParentCommentId\" IS NULL OR \"ParentCommentId\" <> \"Id\"");
+                        });
+                });
+
             modelBuilder.Entity("KanbanCore.Domain.Entities.TaskItem", b =>
                 {
                     b.Property<Guid>("Id")
@@ -394,6 +454,21 @@ namespace KanbanCore.Infrastructure.Persistence.Migrations.KanbanDb
                         .IsRequired();
 
                     b.Navigation("Board");
+                });
+
+            modelBuilder.Entity("KanbanCore.Domain.Entities.TaskComment", b =>
+                {
+                    b.HasOne("KanbanCore.Domain.Entities.TaskItem", null)
+                        .WithMany()
+                        .HasForeignKey("TaskId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("KanbanCore.Domain.Entities.TaskComment", null)
+                        .WithMany()
+                        .HasForeignKey("TaskId", "ParentCommentId", "ParentIsRoot")
+                        .HasPrincipalKey("TaskId", "Id", "IsRoot")
+                        .OnDelete(DeleteBehavior.NoAction);
                 });
 
             modelBuilder.Entity("KanbanCore.Domain.Entities.TaskItem", b =>
