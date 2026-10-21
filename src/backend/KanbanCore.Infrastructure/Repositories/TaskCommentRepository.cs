@@ -30,7 +30,7 @@ public sealed class TaskCommentRepository(KanbanDbContext db) : ITaskCommentRepo
             await db.SaveChangesAsync(ct);
         } catch (DbUpdateConcurrencyException) {
             throw new ConcurrencyException("Comment was modified or deleted by another request. Refresh and try again.");
-        } catch (DbUpdateException ex) 
+        } catch (DbUpdateException ex)
             when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.ForeignKeyViolation }) {
             // The task or parent may be deleted, or a reply added, after validation.
             throw new ConflictException("Comment relationships changed. Refresh and try again.");
