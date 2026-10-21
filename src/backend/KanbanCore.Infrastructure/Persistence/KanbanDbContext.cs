@@ -13,6 +13,7 @@ namespace KanbanCore.Infrastructure.Persistence
         public DbSet<Status> Statuses => Set<Status>();
         public DbSet<TaskItem> TaskItems => Set<TaskItem>();
         public DbSet<TaskComment> TaskComments => Set<TaskComment>();
+        public DbSet<TaskCommentRevision> TaskCommentRevisions => Set<TaskCommentRevision>();
         public DbSet<ProjectMember> ProjectMembers => Set<ProjectMember>();
         public DbSet<ProjectMembershipLimitGuard> ProjectMembershipLimitGuards => Set<ProjectMembershipLimitGuard>();
 

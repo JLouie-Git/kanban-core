@@ -327,9 +327,9 @@ namespace KanbanCore.Infrastructure.Persistence.Migrations.KanbanDb
 
                     b.HasIndex("AuthorUserId");
 
-                    b.HasIndex("TaskId", "CreatedAt", "Id");
-
                     b.HasIndex("TaskId", "ParentCommentId", "ParentIsRoot");
+
+                    b.HasIndex("TaskId", "ParentCommentId", "CreatedAt", "Id");
 
                     b.ToTable("TaskComments", null, t =>
                         {
@@ -337,6 +337,30 @@ namespace KanbanCore.Infrastructure.Persistence.Migrations.KanbanDb
 
                             t.HasCheckConstraint("CK_TaskComments_NotSelfParent", "\"ParentCommentId\" IS NULL OR \"ParentCommentId\" <> \"Id\"");
                         });
+                });
+
+            modelBuilder.Entity("KanbanCore.Domain.Entities.TaskCommentRevision", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CommentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)");
+
+                    b.Property<DateTime>("ReplacedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CommentId");
+
+                    b.ToTable("TaskCommentRevisions", (string)null);
                 });
 
             modelBuilder.Entity("KanbanCore.Domain.Entities.TaskItem", b =>
@@ -469,6 +493,15 @@ namespace KanbanCore.Infrastructure.Persistence.Migrations.KanbanDb
                         .HasForeignKey("TaskId", "ParentCommentId", "ParentIsRoot")
                         .HasPrincipalKey("TaskId", "Id", "IsRoot")
                         .OnDelete(DeleteBehavior.NoAction);
+                });
+
+            modelBuilder.Entity("KanbanCore.Domain.Entities.TaskCommentRevision", b =>
+                {
+                    b.HasOne("KanbanCore.Domain.Entities.TaskComment", null)
+                        .WithMany()
+                        .HasForeignKey("CommentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("KanbanCore.Domain.Entities.TaskItem", b =>

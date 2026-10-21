@@ -59,7 +59,7 @@ namespace KanbanCore.Infrastructure.Persistence.Configurations
                 .HasForeignKey(nameof(TaskComment.TaskId), nameof(TaskComment.ParentCommentId), ParentIsRootPropertyName)
                 .OnDelete(DeleteBehavior.NoAction);
 
-            b.HasIndex(c => new { c.TaskId, c.CreatedAt, c.Id });
+            b.HasIndex(c => new { c.TaskId, c.ParentCommentId, c.CreatedAt, c.Id });
 
             b.HasIndex(c => c.AuthorUserId);
         }

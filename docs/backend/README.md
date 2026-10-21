@@ -673,7 +673,10 @@ These checks prevent project-limit races, membership restoration after account d
 - Reads follow task access rules, including inactive tasks and boards; members cannot read inactive projects, while owners can. Writes require an active project, board, and task.
 - Updates require `Version`; deletes require `?version={version}`. Stale versions return `409`.
 - Deleting a comment with replies returns `409`; replies must be deleted individually by their authors first. Deleting a task removes its entire comment history.
-- Responses include author user ID, nullable parent ID, UTC creation/update timestamps, and the PostgreSQL `xmin` version. Lists are ordered by creation time then ID. There is no comments UI or real-time comment notification.
+- Responses include author user ID, nullable parent ID, UTC creation/update timestamps, PostgreSQL `xmin` version, `replyCount`, and `isEdited`.
+- Top-level comments and replies are retrieved separately, oldest first by creation time then ID. Each page defaults to 20 records; `pageSize` supports 1–100. Use the returned `nextCursor` for Load More; `null` means no more records. Cursors belong to a specific task and thread and remain usable after the last returned comment is deleted. New records after the cursor can appear on later pages; pagination is not a frozen snapshot.
+- Edits retain the previous content as revision history in the same transaction. Permanent comment deletion also deletes its revisions; deleting a task removes comments and revisions. Revision history has no public retrieval endpoint.
+- There is no comments UI or real-time comment notification.
 
 ### Task Outcomes and Board Finalization
 
@@ -803,10 +806,13 @@ Base route: `/api/boards/{boardId}/tasks/{taskId}/comments`.
 
 | Method | Route suffix | Request / response |
 |---|---|---|
-| `GET` | None | Flat list of comments and replies. |
+| `GET` | `?cursor={cursor}&pageSize=20` | Top-level comments as `{ "items": [...], "nextCursor": "..." }`. Omit cursor for the first page. |
+| `GET` | `/{commentId}/replies?cursor={cursor}&pageSize=20` | Replies to a top-level comment using the same page response. Missing or cross-task parent returns `404`; a reply used as parent returns `400`. |
 | `POST` | None | `{ "content": "Comment text", "parentCommentId": null }`; returns the created comment. |
 | `PUT` | `/{commentId}` | `{ "content": "Updated text", "version": 123 }`; author only. |
 | `DELETE` | `/{commentId}?version={version}` | Author only; comments with replies cannot be deleted. |
+
+The paginated `GET` response replaces the previous flat array. Clients must read `items`, URL-encode `nextCursor`, and load replies separately when expanding a thread. Apply the `AddTaskCommentRevisionsAndPagination` Kanban migration before running this API version.
 
 ### Administration
 

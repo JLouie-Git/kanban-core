@@ -66,12 +66,18 @@ public sealed class TaskCommentConstraintsTests(PostgresContainerFixture postgre
         var root = new TaskComment(task.Id, "author", "Root");
         db.Add(root);
         await db.SaveChangesAsync();
-        db.Add(new TaskComment(task.Id, "other", "Reply", root));
+        var reply = new TaskComment(task.Id, "other", "Reply", root);
+        db.Add(reply);
+        await db.SaveChangesAsync();
+        db.AddRange(new TaskCommentRevision(root), new TaskCommentRevision(reply));
+        root.UpdateContent("Edited root");
+        reply.UpdateContent("Edited reply");
         await db.SaveChangesAsync();
         var deleteParent = async () => await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM \"TaskComments\" WHERE \"Id\" = {root.Id}");
         (await deleteParent.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.ForeignKeyViolation);
         await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM \"Tasks\" WHERE \"Id\" = {task.Id}");
         (await db.TaskComments.CountAsync()).Should().Be(0);
+        (await db.TaskCommentRevisions.CountAsync()).Should().Be(0);
     }
 
     [Fact]
@@ -79,6 +85,9 @@ public sealed class TaskCommentConstraintsTests(PostgresContainerFixture postgre
     {
         await using var db = CreateKanbanDbContext();
         var task = CreateTask(db, "Project");
+        await db.SaveChangesAsync();
+        var root = new TaskComment(task.Id, "author", "Root before upgrade");
+        db.Add(root);
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
         var previousMigration = db.Database.GetMigrations().Reverse().Skip(1).First();
@@ -90,9 +99,7 @@ public sealed class TaskCommentConstraintsTests(PostgresContainerFixture postgre
             db.Database.HasPendingModelChanges().Should().BeFalse();
             (await db.Database.GetPendingMigrationsAsync()).Should().BeEmpty();
             (await db.TaskItems.SingleAsync()).Id.Should().Be(task.Id);
-            var root = new TaskComment(task.Id, "author", "Root after upgrade");
-            db.Add(root);
-            await db.SaveChangesAsync();
+            (await db.TaskComments.SingleAsync()).Content.Should().Be("Root before upgrade");
             db.Add(new TaskComment(task.Id, "other", "Reply after upgrade", root));
             await db.SaveChangesAsync();
             (await db.TaskComments.CountAsync()).Should().Be(2);

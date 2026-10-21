@@ -1,5 +1,7 @@
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Persistence;
+using KanbanCore.Application.Features.TaskComments.Common;
+using KanbanCore.Application.Features.TaskComments.GetList;
 using KanbanCore.Domain.Entities;
 using KanbanCore.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -9,9 +11,41 @@ namespace KanbanCore.Infrastructure.Repositories;
 
 public sealed class TaskCommentRepository(KanbanDbContext db) : ITaskCommentRepository
 {
-    public async Task<IReadOnlyList<TaskComment>> GetListAsync(Guid taskId, CancellationToken ct)
-        => await db.TaskComments.AsNoTracking().Where(c => c.TaskId == taskId)
-            .OrderBy(c => c.CreatedAt).ThenBy(c => c.Id).ToListAsync(ct);
+    public async Task<TaskCommentPageResponse> GetPageAsync(
+        Guid taskId, Guid? parentCommentId, int pageSize, TaskCommentCursor? cursor, CancellationToken ct)
+    {
+        var query = db.TaskComments.AsNoTracking()
+            .Where(c => c.TaskId == taskId && c.ParentCommentId == parentCommentId);
+
+        if (cursor is not null)
+            query = query.Where(
+                    c => c.CreatedAt > cursor.CreatedAt ||
+                    (c.CreatedAt == cursor.CreatedAt && c.Id.CompareTo(cursor.Id) > 0)
+                );
+
+        var items = await query.OrderBy(c => c.CreatedAt).ThenBy(c => c.Id)
+            .Select(c => new TaskCommentResponse(
+                c.Id,
+                c.TaskId,
+                c.ParentCommentId,
+                c.AuthorUserId,
+                c.Content,
+                c.CreatedAt,
+                c.UpdatedAt,
+                c.Version,
+                db.TaskComments.Count(r => r.TaskId == taskId && r.ParentCommentId == c.Id),
+                c.UpdatedAt > c.CreatedAt
+            )).Take(pageSize + 1).ToListAsync(ct);
+
+        string? nextCursor = null;
+        if (items.Count > pageSize) {
+            items.RemoveAt(pageSize);
+            var last = items[^1];
+            nextCursor = new TaskCommentCursor(taskId, parentCommentId, last.CreatedAt, last.Id).Encode();
+        }
+
+        return new TaskCommentPageResponse(items, nextCursor);
+    }
 
     public Task<TaskComment?> GetAsync(Guid taskId, Guid commentId, CancellationToken ct)
         => db.TaskComments.SingleOrDefaultAsync(c => c.TaskId == taskId && c.Id == commentId, ct);
@@ -19,8 +53,15 @@ public sealed class TaskCommentRepository(KanbanDbContext db) : ITaskCommentRepo
     public Task<bool> HasRepliesAsync(Guid taskId, Guid commentId, CancellationToken ct)
         => db.TaskComments.AnyAsync(c => c.TaskId == taskId && c.ParentCommentId == commentId, ct);
 
-    public void Add(TaskComment comment) => db.TaskComments.Add(comment);
-    public void Remove(TaskComment comment) => db.TaskComments.Remove(comment);
+    public void Add(TaskComment comment) 
+        => db.TaskComments.Add(comment);
+
+    public void AddRevision(TaskCommentRevision revision) 
+        => db.TaskCommentRevisions.Add(revision);
+
+    public void Remove(TaskComment comment) 
+        => db.TaskComments.Remove(comment);
+
     public void SetOriginalVersion(TaskComment comment, uint version)
         => db.Entry(comment).Property(c => c.Version).OriginalValue = version;
 
