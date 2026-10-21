@@ -7,6 +7,19 @@ namespace KanbanCore.Tests.Domain;
 public sealed class TaskCommentTests
 {
     [Fact]
+    public void Revision_PreservesContentBeforeEdit()
+    {
+        var comment = new TaskComment(Guid.NewGuid(), "author", "Original");
+        var revision = new TaskCommentRevision(comment);
+        comment.UpdateContent("Changed");
+
+        revision.Id.Should().NotBeEmpty();
+        revision.CommentId.Should().Be(comment.Id);
+        revision.Content.Should().Be("Original");
+        revision.ReplacedAt.Kind.Should().Be(DateTimeKind.Utc);
+    }
+
+    [Fact]
     public void ReplyToReply_UsesOriginalRoot()
     {
         var root = new TaskComment(Guid.NewGuid(), "author", " Root ");

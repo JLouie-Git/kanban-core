@@ -14,10 +14,20 @@ namespace KanbanCore.Api.Controllers
     public sealed class TaskCommentsController : ControllerBase
     {
         [HttpGet]
-        public async Task<ActionResult<IReadOnlyList<TaskCommentResponse>>> GetList(
-            Guid boardId, Guid taskId, [FromServices] GetTaskCommentsHandler handler, CancellationToken ct)
+        public async Task<ActionResult<TaskCommentPageResponse>> GetList(
+            Guid boardId, Guid taskId, [FromQuery] string? cursor,
+            [FromQuery] int? pageSize, [FromServices] GetTaskCommentsHandler handler, CancellationToken ct)
         {
-            var result = await handler.HandleAsync(boardId, taskId, ct);
+            var result = await handler.HandleAsync(boardId, taskId, null, pageSize, cursor, ct);
+            return Ok(result);
+        }
+
+        [HttpGet("{commentId:guid}/replies")]
+        public async Task<ActionResult<TaskCommentPageResponse>> GetReplies(
+            Guid boardId, Guid taskId, Guid commentId, [FromQuery] string? cursor,
+            [FromQuery] int? pageSize, [FromServices] GetTaskCommentsHandler handler, CancellationToken ct)
+        {
+            var result = await handler.HandleAsync(boardId, taskId, commentId, pageSize, cursor, ct);
             return Ok(result);
         }
 
