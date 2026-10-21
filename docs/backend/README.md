@@ -677,7 +677,8 @@ These checks prevent project-limit races, membership restoration after account d
 - Top-level comments and replies are retrieved separately, oldest first by creation time then ID. Each page defaults to 20 records; `pageSize` supports 1–100. Use the returned `nextCursor` for Load More; `null` means no more records. Cursors belong to a specific task and thread and remain usable after the last returned comment is deleted. New records after the cursor can appear on later pages; pagination is not a frozen snapshot.
 - Edits retain previous content, editor identity, sequential revision number, and replacement time in the same transaction. Failed or conflicting edits create no revisions. Comments remain editable when replies exist.
 - Authorized project members can retrieve previous versions in revision order (oldest first). Revision records have no public write endpoints. Permanent comment deletion also deletes its revisions; deleting a task removes comments and revisions.
-- The task drawer displays comments, replies, and revision history, with history loaded on demand. Comment creation, editing, and deletion are available through the API. There is no real-time comment notification.
+- Comment lists include `authorDisplayName` and `authorUserName`; revision history includes `editorDisplayName` and `editorUserName`. These reflect current profile values and are null if the account is unavailable. User IDs remain stable identifiers; no email addresses are included in these comment responses.
+- The task drawer displays comments, replies, and revision history, with history loaded on demand. Owners and active members can add comments to active tasks in active boards and projects through the drawer. Comment editing and deletion remain available through the API. There is no real-time comment notification.
 
 ### Task Outcomes and Board Finalization
 

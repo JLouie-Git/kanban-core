@@ -138,7 +138,9 @@ npm run build
 - Task conflict recovery and manual column refreshes reload board state alongside task cards so outcome and finished badges reflect the latest task state.
 - Active project members can create, view, update, move, activate, deactivate, and delete tasks.
 - Task details are displayed in a drawer; create and edit actions use focused forms and dialogs.
-- The task drawer includes a read-only comments view. Expand replies and use Load More to browse discussions; View history displays previous comment content in revision order with editor identity and replacement time. History loads on demand, and comment writes remain API-only.
+- The task drawer includes comments and a plain-text Add a comment form. Owners and active members can post on active tasks in active boards and projects; successful posts clear the form and refresh the discussion, and failed submissions preserve the draft. Expand replies and use Load More to browse discussions; View history displays previous comment content in revision order with editor identity and replacement time. History loads on demand; editing and deletion remain API-only.
+- Comments and revisions show the current display name, falling back to username, with an initials avatar placeholder. Profile pictures are not currently stored. Timestamps use relative labels that refresh every minute; hover for the complete local date and time.
+- Consecutive comments by the same author less than one minute apart stack beneath a single avatar and name, including across loaded pages. Each comment keeps its own content, timestamp tooltip, and history/reply actions.
 - Long task descriptions have **See more** and **See less** controls in the drawer and update review.
 - Drag-and-drop task movement preserves the latest server version and recovers from stale or failed moves by reloading authoritative board state.
 

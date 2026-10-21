@@ -6,4 +6,6 @@ public sealed record TaskCommentRevisionResponse(
     string Content, 
     string EditorUserId, 
     int RevisionNumber, 
-    DateTime ReplacedAt);
+    DateTime ReplacedAt,
+    string? EditorDisplayName = null,
+    string? EditorUserName = null);

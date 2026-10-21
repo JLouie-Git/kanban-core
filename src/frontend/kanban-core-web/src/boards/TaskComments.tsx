@@ -1,8 +1,87 @@
-import { useCallback, useState } from 'react'
-import { useRequestQuery } from '../lib/requestState'
-import { getTaskCommentRevisions, getTaskComments, type TaskComment } from './taskCommentsApi'
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { toReadableRequestError, useRequestQuery } from '../lib/requestState'
+import { createTaskComment, getTaskCommentRevisions, getTaskComments, TASK_COMMENT_CONTENT_MAX_LENGTH, type TaskComment } from './taskCommentsApi'
+import { getCommentAuthorName, getCommentTimeLabel, shouldStackComments } from './commentPresentation'
 
 type TaskScope = { boardId: string; taskId: string }
+const CommentClock = createContext(0)
+const COMMENT_TIME_REFRESH_MS = 60_000
+
+function CommentIdentity({ displayName, userName, timestamp, edited = false, children }: {
+  displayName?: string | null
+  userName?: string | null
+  timestamp: string
+  edited?: boolean
+  children?: ReactNode
+}) {
+  const now = useContext(CommentClock)
+  const name = getCommentAuthorName(displayName, userName)
+  const words = name.split(/\s+/)
+  const initials = (words.length >= 2 ? `${words[0][0]}${words[1][0]}` : name.slice(0, 2)).toUpperCase()
+  const fullDate = new Date(timestamp).toLocaleString(undefined, { dateStyle: 'full', timeStyle: 'long' })
+  return (
+    <div className="task-comment-identity">
+      <span className="member-avatar task-comment-avatar" aria-hidden="true">{initials}</span>
+      <div className="task-comment-meta">
+        <strong>{name}</strong>
+        <span><time dateTime={timestamp} title={fullDate}>{getCommentTimeLabel(timestamp, now)}</time>{edited ? ' · Edited' : ''}</span>
+      </div>
+      {children}
+    </div>
+  )
+}
+
+function AddCommentForm({ boardId, taskId, canComment, onCreated }: TaskScope & {
+  canComment: boolean
+  onCreated: () => void
+}) {
+  const [content, setContent] = useState('')
+  const [error, setError] = useState('')
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const pending = useRef(false)
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (pending.current || !canComment) return
+    const trimmed = content.trim()
+    if (!trimmed || trimmed.length > TASK_COMMENT_CONTENT_MAX_LENGTH) {
+      setError(`Enter a comment between 1 and ${TASK_COMMENT_CONTENT_MAX_LENGTH} characters.`)
+      return
+    }
+    pending.current = true
+    setIsSubmitting(true)
+    setError('')
+    try {
+      await createTaskComment(boardId, taskId, trimmed)
+      setContent('')
+      onCreated()
+    } catch (requestError) {
+      setError(toReadableRequestError(requestError))
+    } finally {
+      pending.current = false
+      setIsSubmitting(false)
+    }
+  }
+
+  if (!canComment && !content && !isSubmitting) return null
+
+  return (
+    <form className="task-comment-form" onSubmit={event => void submit(event)}>
+      <div className="form-field">
+        <label htmlFor="new-task-comment">Add a comment</label>
+        <textarea id="new-task-comment" value={content} maxLength={TASK_COMMENT_CONTENT_MAX_LENGTH}
+          placeholder="Write a comment..." rows={4}
+          disabled={isSubmitting || !canComment} onChange={event => setContent(event.target.value)} aria-describedby="comment-length" />
+      </div>
+      {error ? <p className="form-error" role="alert">{error}</p> : null}
+      {!canComment ? <p role="alert">Commenting is unavailable. Your draft is preserved.</p> : null}
+      <div className="task-comment-form-footer">
+        <small id="comment-length">{content.length} / {TASK_COMMENT_CONTENT_MAX_LENGTH}</small>
+        <button type="submit" className="primary-action-button" disabled={isSubmitting || !canComment || !content.trim()}>{isSubmitting ? 'Posting...' : 'Comment'}</button>
+      </div>
+    </form>
+  )
+}
 
 function CommentHistory({ boardId, taskId, commentId }: TaskScope & { commentId: string }) {
   const load = useCallback(() => getTaskCommentRevisions(boardId, taskId, commentId), [boardId, taskId, commentId])
@@ -16,7 +95,8 @@ function CommentHistory({ boardId, taskId, commentId }: TaskScope & { commentId:
     content = (
       <ol>{data.map(revision => (
         <li key={revision.id}>
-          <p>Revision {revision.revisionNumber} · Edited by {revision.editorUserId} · {new Date(revision.replacedAt).toLocaleString()}</p>
+          <p>Revision {revision.revisionNumber}</p>
+          <CommentIdentity displayName={revision.editorDisplayName} userName={revision.editorUserName} timestamp={revision.replacedAt} />
           <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{revision.content}</p>
         </li>
       ))}</ol>
@@ -32,13 +112,20 @@ function CommentHistory({ boardId, taskId, commentId }: TaskScope & { commentId:
   )
 }
 
-function CommentItem({ boardId, taskId, comment, isReply }: TaskScope & { comment: TaskComment; isReply: boolean }) {
+function CommentItem({ boardId, taskId, comment, isReply, continued }: TaskScope & { comment: TaskComment; isReply: boolean; continued: boolean }) {
   const [historyOpen, setHistoryOpen] = useState(false)
   const [repliesOpen, setRepliesOpen] = useState(false)
   return (
-    <li>
-      <p>{comment.authorUserId} · {new Date(comment.createdAt).toLocaleString()}{comment.isEdited ? ' · Edited' : ''}</p>
-      <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{comment.content}</p>
+    <li className={continued ? 'task-comment-continued' : undefined}>
+      {continued ? (
+        <div className="task-comment-continuation" aria-label={getCommentAuthorName(comment.authorDisplayName, comment.authorUserName)}>
+          <p className="task-comment-content" title={new Date(comment.createdAt).toLocaleString(undefined, { dateStyle: 'full', timeStyle: 'long' })}>
+            {comment.content}{comment.isEdited ? <small className="task-comment-edited"> · Edited</small> : null}
+          </p>
+        </div>
+      ) : <CommentIdentity displayName={comment.authorDisplayName} userName={comment.authorUserName} timestamp={comment.createdAt} edited={comment.isEdited}>
+        <p className="task-comment-content">{comment.content}</p>
+      </CommentIdentity>}
       {comment.isEdited ? (
         <button type="button" className="secondary-button" aria-expanded={historyOpen} onClick={() => setHistoryOpen(!historyOpen)}>
           {historyOpen ? 'Hide history' : 'View history'}
@@ -57,35 +144,58 @@ function CommentItem({ boardId, taskId, comment, isReply }: TaskScope & { commen
   )
 }
 
-function CommentList({ boardId, taskId, parentId, cursor }: TaskScope & { parentId?: string; cursor?: string }) {
+function CommentList({ boardId, taskId, parentId, cursor, previousComment, refreshRevision = 0 }: TaskScope & { parentId?: string; cursor?: string; previousComment?: TaskComment; refreshRevision?: number }) {
   const [showNext, setShowNext] = useState(false)
   const load = useCallback(() => getTaskComments(boardId, taskId, parentId, cursor), [boardId, taskId, parentId, cursor])
   const { data, error, isLoading, reload } = useRequestQuery({ load })
-  if (isLoading) return <p role="status">Loading comments...</p>
-  if (error) return <div role="alert">{error} <button type="button" onClick={() => void reload()}>Retry comments</button></div>
+  const lastRefreshRevision = useRef(refreshRevision)
+  useEffect(() => {
+    if (lastRefreshRevision.current === refreshRevision) return
+    lastRefreshRevision.current = refreshRevision
+    void reload({ preserveData: true })
+  }, [refreshRevision, reload])
+  if (isLoading && !data) return <p role="status">Loading comments...</p>
   let nextPage = null
   if (data?.nextCursor) {
     if (showNext) {
-      nextPage = <CommentList key={data.nextCursor} boardId={boardId} taskId={taskId} parentId={parentId} cursor={data.nextCursor} />
+      nextPage = <CommentList key={data.nextCursor} boardId={boardId} taskId={taskId} parentId={parentId} cursor={data.nextCursor} previousComment={data.items.at(-1)} refreshRevision={refreshRevision} />
     } else {
       nextPage = <button type="button" className="secondary-button" onClick={() => setShowNext(true)}>Load more comments</button>
     }
   }
   return (
     <>
+      {error ? <div role="alert">{error} <button type="button" onClick={() => void reload({ preserveData: true })}>Retry comments</button></div> : null}
       {data?.items.length ? (
-        <ul>{data.items.map(comment => <CommentItem key={comment.id} boardId={boardId} taskId={taskId} comment={comment} isReply={Boolean(parentId)} />)}</ul>
-      ) : <p>{parentId ? 'No replies.' : 'No comments yet.'}</p>}
+        <ul className={`task-comment-list${shouldStackComments(previousComment, data.items[0]) ? ' task-comment-list-continued' : ''}`}>
+          {data.items.map((comment, index) => <CommentItem key={comment.id} boardId={boardId} taskId={taskId} comment={comment} isReply={Boolean(parentId)} continued={shouldStackComments(index === 0 ? previousComment : data.items[index - 1], comment)} />)}
+        </ul>
+      ) : parentId ? <p>No replies.</p> : null}
       {nextPage}
     </>
   )
 }
 
-export function TaskComments({ boardId, taskId }: TaskScope) {
+function TaskCommentsContent({ boardId, taskId, canComment }: TaskScope & { canComment: boolean }) {
+  const [refreshRevision, setRefreshRevision] = useState(0)
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), COMMENT_TIME_REFRESH_MS)
+    return () => window.clearInterval(timer)
+  }, [])
   return (
+    <CommentClock.Provider value={now}>
     <section className="task-details-section" aria-label="Comments">
       <h3>Comments</h3>
-      <CommentList key={`${boardId}:${taskId}`} boardId={boardId} taskId={taskId} />
+      <CommentList boardId={boardId} taskId={taskId} refreshRevision={refreshRevision} />
+      <AddCommentForm boardId={boardId} taskId={taskId} canComment={canComment} onCreated={() => {
+        setRefreshRevision(current => current + 1)
+      }} />
     </section>
+    </CommentClock.Provider>
   )
+}
+
+export function TaskComments({ boardId, taskId, canComment = false }: TaskScope & { canComment?: boolean }) {
+  return <TaskCommentsContent key={`${boardId}:${taskId}`} boardId={boardId} taskId={taskId} canComment={canComment} />
 }

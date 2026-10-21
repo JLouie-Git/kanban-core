@@ -2352,7 +2352,7 @@ function TaskDetailsDrawer({
                     <div><dt>Updated</dt><dd>{formatScheduleDate(task.updatedAt)}</dd></div>
                   </dl>
                 </section>
-                <TaskComments boardId={boardId} taskId={task.id} />
+                <TaskComments boardId={boardId} taskId={task.id} canComment={canEdit && task.isActive !== false} />
               </>
             ) : null}
           </div>

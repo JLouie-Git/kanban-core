@@ -44,6 +44,8 @@ public sealed class TaskCommentsEndpointsTests(PostgresContainerFixture postgres
         comment.ReplyCount.Should().Be(0);
         var storedComment = (await GetCommentsAsync(owner, workspace.Endpoint)).Single();
         storedComment.Id.Should().Be(comment.Id);
+        storedComment.AuthorDisplayName.Should().BeNull();
+        storedComment.AuthorUserName.Should().Be(memberUser.Username);
         foreach (var other in new[] { owner, admin })
         {
             (await other.PutAsJsonAsync($"{workspace.Endpoint}/{comment.Id}", new UpdateTaskCommentRequest("Override", comment.Version)))
@@ -349,6 +351,11 @@ public sealed class TaskCommentsEndpointsTests(PostgresContainerFixture postgres
         using var owner = CreateClient(factory);
         var user = await RegisterAsync(owner);
         Authenticate(owner, user.Token);
+        await using (var identity = CreateAppDbContext())
+        {
+            (await identity.Users.SingleAsync(u => u.Id == user.UserId)).SetDisplayName("Comment Author");
+            await identity.SaveChangesAsync();
+        }
         using var member = CreateClient(factory);
         var memberUser = await RegisterAsync(member);
         Authenticate(member, memberUser.Token);
@@ -364,6 +371,8 @@ public sealed class TaskCommentsEndpointsTests(PostgresContainerFixture postgres
             (await owner.PutAsJsonAsync($"{workspace.Endpoint}/{original.Id}", new UpdateTaskCommentRequest(content, current.Version)))
                 .StatusCode.Should().Be(HttpStatusCode.NoContent);
             current = (await GetCommentsAsync(owner, workspace.Endpoint)).Single();
+            current.AuthorDisplayName.Should().Be("Comment Author");
+            current.AuthorUserName.Should().Be(user.Username);
         }
         (await owner.PutAsJsonAsync($"{workspace.Endpoint}/{original.Id}", new UpdateTaskCommentRequest("Stale", original.Version)))
             .StatusCode.Should().Be(HttpStatusCode.Conflict);
@@ -376,6 +385,7 @@ public sealed class TaskCommentsEndpointsTests(PostgresContainerFixture postgres
         history.Select(r => r.RevisionNumber).Should().Equal(1, 2);
         history.Should().OnlyContain(r => r.EditorUserId == user.UserId && r.CommentId == original.Id);
         history.Select(r => r.ReplacedAt).Should().BeInAscendingOrder();
+        history.Should().OnlyContain(r => r.EditorDisplayName == "Comment Author" && r.EditorUserName == user.Username);
         (await GetCommentsAsync(owner, workspace.Endpoint)).Single().Content.Should().Be("Latest");
         foreach (var method in new[] { HttpMethod.Post, HttpMethod.Put, HttpMethod.Patch, HttpMethod.Delete })
         {

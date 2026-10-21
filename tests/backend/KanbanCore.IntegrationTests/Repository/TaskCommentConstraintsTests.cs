@@ -21,7 +21,8 @@ public sealed class TaskCommentConstraintsTests(PostgresContainerFixture postgre
         comment.UpdateContent("Must roll back");
         // A revision whose comment is missing forces the insert to fail inside SaveChanges.
         db.Add(new TaskCommentRevision(new TaskComment(task.Id, "author", "Missing comment")));
-        var save = async () => await new KanbanCore.Infrastructure.Repositories.TaskCommentRepository(db).SaveChangesAsync(default);
+        await using var identity = CreateAppDbContext();
+        var save = async () => await new KanbanCore.Infrastructure.Repositories.TaskCommentRepository(db, identity).SaveChangesAsync(default);
         await save.Should().ThrowAsync<KanbanCore.Application.Common.Exceptions.ConflictException>();
         await using var verify = CreateKanbanDbContext();
         (await verify.TaskComments.SingleAsync()).Content.Should().Be("Original");
@@ -92,7 +93,8 @@ public sealed class TaskCommentConstraintsTests(PostgresContainerFixture postgre
         {
             try
             {
-                await new KanbanCore.Infrastructure.Repositories.TaskCommentRepository(db).SaveChangesAsync(default);
+                await using var identity = CreateAppDbContext();
+                await new KanbanCore.Infrastructure.Repositories.TaskCommentRepository(db, identity).SaveChangesAsync(default);
                 return true;
             }
             catch (KanbanCore.Application.Common.Exceptions.ConcurrencyException)
