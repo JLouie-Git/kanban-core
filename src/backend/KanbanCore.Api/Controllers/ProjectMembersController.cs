@@ -14,7 +14,7 @@ namespace KanbanCore.Api.Controllers
     [ApiController]
     [Route("api/projects/{projectId:guid}/members")]
     [Authorize]
-    public class ProjectMembersController : ControllerBase
+    public sealed class ProjectMembersController : ControllerBase
     {
         [HttpGet]
         public async Task<ActionResult<PagedResponse<ProjectMemberDto>>> GetMembers(

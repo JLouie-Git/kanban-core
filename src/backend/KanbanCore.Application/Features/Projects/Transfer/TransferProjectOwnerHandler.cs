@@ -1,3 +1,4 @@
+using KanbanCore.Application.Features.Projects.Common;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Persistence;
@@ -39,8 +40,7 @@ namespace KanbanCore.Application.Features.Projects.Transfer
                 throw new ArgumentException("New owner ID is required.", nameof(request));
 
             var project = await _repository.GetByIdForOwnedProjectWithMembersAsync(projectId, userId, ct);
-            if (project is null)
-                throw new NotFoundException("Project not found.");
+            ProjectAccessChecks.EnsureProjectExists(project);
 
             await ValidateTargetOwnerAsync(project, newOwnerId, ct);
 

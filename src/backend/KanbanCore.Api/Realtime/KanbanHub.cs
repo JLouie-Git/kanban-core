@@ -1,3 +1,4 @@
+using KanbanCore.Application.Features.Boards.Common;
 using System.Security.Claims;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;

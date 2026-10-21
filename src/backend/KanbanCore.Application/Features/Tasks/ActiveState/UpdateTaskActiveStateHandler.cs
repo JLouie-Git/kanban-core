@@ -1,5 +1,6 @@
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
+using KanbanCore.Application.Features.Tasks.Common;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
 
@@ -34,14 +35,7 @@ namespace KanbanCore.Application.Features.Tasks.ActiveState
             CancellationToken ct)
         {
             var task = await _repository.GetTaskForUpdateAsync(boardId, taskId, _currentUser.UserId, ct);
-            if (task is null)
-                throw new NotFoundException("Task not found.");
-
-            if (!task.Board.Project.IsActive)
-                throw new ConflictException("Project is inactive.");
-
-            if (!task.Board.IsActive)
-                throw new ConflictException("Board is inactive.");
+            TaskAccessChecks.EnsureTaskInActiveBoard(task);
 
             if (task.IsActive == request.IsActive)
                 throw new ConflictException($"Task is already {(request.IsActive ? "active" : "inactive")}.");

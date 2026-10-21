@@ -1,3 +1,4 @@
+using KanbanCore.Application.Features.Boards.Common;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Persistence;
@@ -37,11 +38,7 @@ namespace KanbanCore.Application.Features.Boards.Create
                 throw new ArgumentException("Board name is required.", nameof(request.Name));
 
             var project = await _projectRepository.GetByIdForOwnedProjectAsync(projectId, ownerId, ct);
-            if (project is null)
-                throw new NotFoundException("Project not found.");
-
-            if (!project.IsActive)
-                throw new ConflictException("Project is inactive.");
+            BoardAccessChecks.EnsureActiveOwnedProject(project);
 
             var nameExists = await _boardRepository.BoardNameExistsAsync(projectId, name, ct);
             if (nameExists)

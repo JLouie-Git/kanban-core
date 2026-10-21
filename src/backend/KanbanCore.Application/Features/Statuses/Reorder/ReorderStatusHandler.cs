@@ -1,3 +1,4 @@
+using KanbanCore.Application.Features.Statuses.Common;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Persistence;
@@ -16,12 +17,7 @@ public sealed class ReorderStatusHandler(IStatusRepository repository, ICurrentU
             throw new ArgumentException("Order must be greater than or equal to 1.", nameof(request.Order));
 
         var status = await repository.GetOwnedStatusWithBoardAsync(statusId, currentUser.UserId, ct);
-        if (status is null || status.BoardId != boardId)
-            throw new NotFoundException("Status not found.");
-        if (!status.Board.Project.IsActive)
-            throw new ConflictException("Project is inactive.");
-        if (!status.Board.IsActive)
-            throw new ConflictException("Board is inactive.");
+        StatusAccessChecks.EnsureStatusInActiveBoard(status, boardId);
 
         await repository.ReorderAsync(status, request.Order, request.Version, ct);
         await notifier.NotifyAsync(new BoardStatusesChanged(

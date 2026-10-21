@@ -1,3 +1,4 @@
+using KanbanCore.Application.Features.Boards.Common;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Common.Pagination;
@@ -35,20 +36,8 @@ namespace KanbanCore.Application.Features.Boards.GetProjectList
                 throw new ArgumentException("Project ID is required.", nameof(projectId));
 
             var userId = _currentUser.UserId;
-            var canAccessProject = await _projectRepository.CanAccessProjectAsync(projectId, userId, ct);
-            if (!canAccessProject)
-                throw new NotFoundException("Project not found.");
-
-            var projectStatus = await _projectRepository.GetProjectStatusAsync(projectId, ct);
-            if (!projectStatus.Exists)
-                throw new NotFoundException("Project not found.");
-
-            if (!projectStatus.IsActive)
-            {
-                var isOwner = await _projectRepository.IsProjectOwnerAsync(projectId, userId, ct);
-                if (!isOwner)
-                    throw new ConflictException("Project is inactive.");
-            }
+            await BoardAccessChecks.EnsureCanReadProjectAsync(
+                _projectRepository, projectId, userId, "Project not found.", ct);
 
             var boards = await _boardRepository.GetProjectBoardListForUserAsync(
                 projectId,

@@ -1,7 +1,8 @@
+using KanbanCore.Application.Features.ProjectMembers.Common;
+using KanbanCore.Application.Features.Boards.Common;
 using KanbanCore.Application.Features.Auth.Login;
 using KanbanCore.Application.Features.Auth.Register;
 using KanbanCore.Application.Common.Abstractions;
-using KanbanCore.Application.Common.Services;
 using KanbanCore.Application.Features.Boards.Create;
 using KanbanCore.Application.Features.Boards.Deactivate;
 using KanbanCore.Application.Features.Boards.GetDetails;
@@ -60,6 +61,11 @@ using KanbanCore.Application.Features.Tasks.GetDetails;
 using KanbanCore.Application.Features.Tasks.GetList;
 using KanbanCore.Application.Features.Tasks.Position;
 using KanbanCore.Application.Features.Tasks.Update;
+using KanbanCore.Application.Features.TaskComments.Common;
+using KanbanCore.Application.Features.TaskComments.Create;
+using KanbanCore.Application.Features.TaskComments.Delete;
+using KanbanCore.Application.Features.TaskComments.GetList;
+using KanbanCore.Application.Features.TaskComments.Update;
 
 namespace KanbanCore.Application
 {
@@ -103,6 +109,13 @@ namespace KanbanCore.Application
             services.AddScoped<GetStatusesHandler>();
             services.AddScoped<UpdateStatusHandler>();
             services.AddScoped<UpdateStatusActiveStateHandler>();
+
+            // Task Comments
+            services.AddScoped<TaskCommentAccessService>();
+            services.AddScoped<CreateTaskCommentHandler>();
+            services.AddScoped<GetTaskCommentsHandler>();
+            services.AddScoped<UpdateTaskCommentHandler>();
+            services.AddScoped<DeleteTaskCommentHandler>();
 
             // Tasks
             services.AddScoped<CreateTaskHandler>();

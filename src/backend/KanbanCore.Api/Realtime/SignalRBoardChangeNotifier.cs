@@ -1,3 +1,4 @@
+using KanbanCore.Application.Features.Boards.Common;
 using System.Security.Claims;
 using KanbanCore.Api.Auth;
 using KanbanCore.Application.Common.Abstractions;

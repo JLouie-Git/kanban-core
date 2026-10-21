@@ -1,3 +1,4 @@
+using KanbanCore.Application.Features.Admin.Common;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 
@@ -27,9 +28,7 @@ namespace KanbanCore.Application.Features.Admin.Users.Reactivate
             if (string.IsNullOrWhiteSpace(trimmedUserId))
                 throw new InvalidInputException("User ID is required.");
 
-            if (!await _userService.IsActiveUserAsync(requestor, ct) ||
-                !await _userService.IsAdminAsync(requestor, ct))
-                throw new ForbiddenException("Unauthorized access.");
+            await AdminAccessChecks.EnsureActiveAdminAsync(_userService, requestor, ct);
 
             var userStatus = await _userService.GetUserStatusAsync(trimmedUserId, ct);
             if (userStatus is null)

@@ -1,3 +1,4 @@
+using KanbanCore.Application.Features.Boards.Common;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Persistence;
@@ -31,11 +32,7 @@ namespace KanbanCore.Application.Features.Boards.Deactivate
             var userId = _currentUser.UserId;
 
             var project = await _projectRepository.GetByIdForOwnedProjectAsync(projectId, userId, ct);
-            if (project is null)
-                throw new NotFoundException("Project not found.");
-
-            if (!project.IsActive)
-                throw new ConflictException("Project is inactive.");
+            BoardAccessChecks.EnsureActiveOwnedProject(project);
 
             var board = await _boardRepository.GetByIdForProjectAsync(projectId, boardId, ct);
             if (board is null)

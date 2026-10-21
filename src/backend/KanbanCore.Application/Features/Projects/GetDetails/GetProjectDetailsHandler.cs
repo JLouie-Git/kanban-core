@@ -1,3 +1,4 @@
+using KanbanCore.Application.Features.Projects.Common;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Persistence;
@@ -29,8 +30,7 @@ namespace KanbanCore.Application.Features.Projects.GetDetails
 
             var project = await _repository.GetProjectOverviewForUserAsync(projectId, userId, ct);
 
-            if (project is null)
-                throw new NotFoundException("Project not found.");
+            ProjectAccessChecks.EnsureProjectExists(project);
 
             var owner = await TryGetOwnerAsync(project.OwnerUserId, ct);
             var isActiveMember = project.Members.Any(member =>

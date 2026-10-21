@@ -1,3 +1,4 @@
+using KanbanCore.Application.Features.ProjectMembers.Common;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Persistence;
@@ -43,11 +44,7 @@ namespace KanbanCore.Application.Features.ProjectMembers.AddMember
                 throw new InvalidOperationException("Project owner cannot be added as a member.");
 
             var newMemberStatus = await _userService.GetUserStatusAsync(newMemberId, ct);
-            if (newMemberStatus is null)
-                throw new NotFoundException("User not found.");
-
-            if (!newMemberStatus.IsActive)
-                throw new InvalidOperationException("Target user is inactive.");
+            ProjectMemberAccessChecks.EnsureActiveTargetUser(newMemberStatus);
 
             var existingMember = project.Members.FirstOrDefault(m => m.UserId == newMemberId);
             if (existingMember?.IsActive == true)

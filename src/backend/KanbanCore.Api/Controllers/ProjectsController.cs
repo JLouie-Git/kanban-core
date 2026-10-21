@@ -15,7 +15,7 @@ namespace KanbanCore.Api.Controllers
     [ApiController]
     [Route("api/projects")]
     [Authorize]
-    public class ProjectsController : ControllerBase
+    public sealed class ProjectsController : ControllerBase
     {
         [HttpPost]
         public async Task<ActionResult<CreateProjectResponse>> Create(

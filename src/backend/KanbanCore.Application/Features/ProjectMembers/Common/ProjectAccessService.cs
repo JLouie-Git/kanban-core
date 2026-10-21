@@ -1,9 +1,8 @@
-using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
 
-namespace KanbanCore.Application.Common.Services
+namespace KanbanCore.Application.Features.ProjectMembers.Common
 {
     internal sealed class ProjectAccessService : IProjectAccessService
     {
@@ -25,10 +24,6 @@ namespace KanbanCore.Application.Common.Services
             if (project is null)
                 throw new NotFoundException("Project not found.");
 
-            // Intentionally validate project activity here without coupling child writes
-            // to project-row concurrency. This avoids unrelated contention on Projects
-            // at the cost of a narrow read-then-write race if the project is deactivated
-            // between validation and commit.
             if (!project.IsActive)
                 throw new ConflictException("Project is inactive.");
 

@@ -1,3 +1,4 @@
+using KanbanCore.Application.Features.Statuses.Common;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Persistence;
@@ -37,14 +38,7 @@ namespace KanbanCore.Application.Features.Statuses.Create
 
             var ownerId = _currentUser.UserId;
             var board = await _boardRepository.GetOwnedBoardWithStatusesAsync(boardId, ownerId, ct);
-            if (board is null)
-                throw new NotFoundException("Board not found.");
-
-            if (!board.Project.IsActive)
-                throw new ConflictException("Project is inactive.");
-
-            if (!board.IsActive)
-                throw new ConflictException("Board is inactive.");
+            StatusAccessChecks.EnsureActiveBoard(board);
 
             var normalizedName = NameNormalizer.Normalize(name);
             if (board.Statuses.Any(status => status.NormalizedName == normalizedName))

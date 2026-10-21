@@ -1,3 +1,4 @@
+using KanbanCore.Application.Features.Columns.Common;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Persistence;
@@ -21,12 +22,7 @@ namespace KanbanCore.Application.Features.Columns.ActiveState
         public async Task HandleAsync(Guid boardId, Guid columnId, UpdateColumnActiveStateRequest request, CancellationToken ct)
         {
             var column = await _repository.GetOwnedColumnWithBoardAsync(columnId, _currentUser.UserId, ct);
-            if (column is null || column.BoardId != boardId)
-                throw new NotFoundException("Column not found.");
-            if (!column.Board.Project.IsActive)
-                throw new ConflictException("Project is inactive.");
-            if (!column.Board.IsActive)
-                throw new ConflictException("Board is inactive.");
+            ColumnAccessChecks.EnsureColumnInActiveBoard(column, boardId);
             if (column.IsActive == request.IsActive)
                 throw new ConflictException($"Column is already {(request.IsActive ? "active" : "inactive")}.");
 

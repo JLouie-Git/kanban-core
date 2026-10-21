@@ -1,11 +1,11 @@
+using KanbanCore.Application.Features.ProjectMembers.Common;
 using FluentAssertions;
 using KanbanCore.Application.Common.Exceptions;
-using KanbanCore.Application.Common.Services;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
 using Moq;
 
-namespace KanbanCore.Tests.Application.Common
+namespace KanbanCore.Tests.Application.ProjectMembers
 {
     public class ProjectAccessServiceTests
     {

@@ -14,7 +14,7 @@ namespace KanbanCore.Api.Controllers
     [ApiController]
     [Route("api/admin/projects")]
     [Authorize]
-    public class AdminProjectsController : ControllerBase
+    public sealed class AdminProjectsController : ControllerBase
     {
         [HttpGet]
         public async Task<ActionResult<PagedResponse<ProjectDetailsDto>>> GetAll(

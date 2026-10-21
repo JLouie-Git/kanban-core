@@ -12,7 +12,7 @@ namespace KanbanCore.Api.Controllers
     [ApiController]
     [Route("api/admin/users")]
     [Authorize]
-    public class AdminUsersController : ControllerBase
+    public sealed class AdminUsersController : ControllerBase
     {
         [HttpGet]
         public async Task<ActionResult<PagedResponse<UserDetailsDto>>> GetAll(

@@ -1,3 +1,4 @@
+using KanbanCore.Application.Features.Admin.Common;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.Admin.Users.GetAll;
@@ -23,9 +24,7 @@ namespace KanbanCore.Application.Features.Admin.Users.GetDetails
             if (string.IsNullOrWhiteSpace(trimmedUserId))
                 throw new InvalidInputException("User id is required.");
 
-            if (!await _userService.IsActiveUserAsync(requestor, ct) ||
-                !await _userService.IsAdminAsync(requestor, ct))
-                throw new ForbiddenException("Unauthorized access.");
+            await AdminAccessChecks.EnsureActiveAdminAsync(_userService, requestor, ct);
 
             return await _userService.GetUserDetailsAsync(trimmedUserId, ct);
         }

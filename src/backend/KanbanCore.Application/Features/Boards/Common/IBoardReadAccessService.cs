@@ -1,4 +1,4 @@
-namespace KanbanCore.Application.Common.Abstractions
+namespace KanbanCore.Application.Features.Boards.Common
 {
     public interface IBoardReadAccessService
     {
