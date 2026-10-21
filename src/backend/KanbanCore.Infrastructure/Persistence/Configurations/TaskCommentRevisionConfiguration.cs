@@ -11,6 +11,10 @@ public sealed class TaskCommentRevisionConfiguration : IEntityTypeConfiguration<
     {
         b.ToTable("TaskCommentRevisions");
         b.HasKey(r => r.Id);
+        b.HasIndex(r => new { r.CommentId, r.RevisionNumber }).IsUnique();
+        b.Property(r => r.EditorUserId)
+            .HasMaxLength(TaskCommentConstants.AuthorUserIdMaxLength)
+            .IsRequired();
 
         b.Property(r => r.Content)
             .HasMaxLength(TaskCommentConstants.ContentMaxLength)

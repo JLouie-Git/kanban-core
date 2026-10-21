@@ -138,6 +138,7 @@ npm run build
 - Task conflict recovery and manual column refreshes reload board state alongside task cards so outcome and finished badges reflect the latest task state.
 - Active project members can create, view, update, move, activate, deactivate, and delete tasks.
 - Task details are displayed in a drawer; create and edit actions use focused forms and dialogs.
+- The task drawer includes a read-only comments view. Expand replies and use Load More to browse discussions; View history displays previous comment content in revision order with editor identity and replacement time. History loads on demand, and comment writes remain API-only.
 - Long task descriptions have **See more** and **See less** controls in the drawer and update review.
 - Drag-and-drop task movement preserves the latest server version and recovers from stale or failed moves by reloading authoritative board state.
 

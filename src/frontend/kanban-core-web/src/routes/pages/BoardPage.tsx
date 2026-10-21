@@ -48,6 +48,7 @@ import {
 } from '../../boards/boardForms'
 import { compareTaskDraft, mergeTaskDraft, taskServerFields, toTaskDraft, type TaskDraft } from '../../boards/taskDraft'
 import { getTaskMutationRecovery } from '../../boards/boardTaskRecovery'
+import { TaskComments } from '../../boards/TaskComments'
 import { EmptyState, ErrorState, LoadingState } from '../../components/StateComponents'
 import { ApiError } from '../../lib/api'
 import { getApiValidationMessages, useRequestQuery } from '../../lib/requestState'
@@ -2351,10 +2352,7 @@ function TaskDetailsDrawer({
                     <div><dt>Updated</dt><dd>{formatScheduleDate(task.updatedAt)}</dd></div>
                   </dl>
                 </section>
-                <section className="task-details-section task-details-future-section" aria-label="Comments and activity">
-                  <h3>Comments &amp; activity</h3>
-                  <p>Comments, activity, and history will appear here in a future update.</p>
-                </section>
+                <TaskComments boardId={boardId} taskId={task.id} />
               </>
             ) : null}
           </div>

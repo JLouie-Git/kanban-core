@@ -6,6 +6,12 @@ import type { BoardInvalidation } from '@app/realtime/boardRealtime'
 import type { BoardTaskDetails } from '@app/boards/boardApi'
 
 const realtime = vi.hoisted(() => ({ listener: (_event: BoardInvalidation) => {} }))
+// Keep board workflow tests independent of the separately tested comments reader.
+vi.mock('@app/boards/taskCommentsApi', () => ({
+  getTaskComments: async () => ({ items: [], nextCursor: null }),
+  getTaskCommentRevisions: async () => [],
+}))
+
 vi.mock('@app/realtime/useBoardRealtime', () => ({
   useBoardRealtime: (_boardId: string, listener: (event: BoardInvalidation) => void) => { realtime.listener = listener },
 }))

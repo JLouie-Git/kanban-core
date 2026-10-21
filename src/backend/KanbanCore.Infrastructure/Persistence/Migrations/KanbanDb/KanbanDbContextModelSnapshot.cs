@@ -311,6 +311,9 @@ namespace KanbanCore.Infrastructure.Persistence.Migrations.KanbanDb
                         .HasColumnType("boolean")
                         .HasComputedColumnSql("TRUE", true);
 
+                    b.Property<int>("RevisionCount")
+                        .HasColumnType("integer");
+
                     b.Property<Guid>("TaskId")
                         .HasColumnType("uuid");
 
@@ -353,12 +356,21 @@ namespace KanbanCore.Infrastructure.Persistence.Migrations.KanbanDb
                         .HasMaxLength(4000)
                         .HasColumnType("character varying(4000)");
 
+                    b.Property<string>("EditorUserId")
+                        .IsRequired()
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
+
                     b.Property<DateTime>("ReplacedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<int>("RevisionNumber")
+                        .HasColumnType("integer");
+
                     b.HasKey("Id");
 
-                    b.HasIndex("CommentId");
+                    b.HasIndex("CommentId", "RevisionNumber")
+                        .IsUnique();
 
                     b.ToTable("TaskCommentRevisions", (string)null);
                 });

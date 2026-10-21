@@ -11,6 +11,14 @@ namespace KanbanCore.Infrastructure.Repositories;
 
 public sealed class TaskCommentRepository(KanbanDbContext db) : ITaskCommentRepository
 {
+    public async Task<IReadOnlyList<TaskCommentRevisionResponse>> GetRevisionsAsync(Guid commentId, CancellationToken ct)
+        => await db.TaskCommentRevisions.AsNoTracking()
+            .Where(r => r.CommentId == commentId)
+            .OrderBy(r => r.RevisionNumber)
+            .Select(r => new TaskCommentRevisionResponse(
+                r.Id, r.CommentId, r.Content, r.EditorUserId, r.RevisionNumber, r.ReplacedAt))
+            .ToListAsync(ct);
+
     public async Task<TaskCommentPageResponse> GetPageAsync(
         Guid taskId, Guid? parentCommentId, int pageSize, TaskCommentCursor? cursor, CancellationToken ct)
     {
@@ -70,6 +78,12 @@ public sealed class TaskCommentRepository(KanbanDbContext db) : ITaskCommentRepo
         try {
             await db.SaveChangesAsync(ct);
         } catch (DbUpdateConcurrencyException) {
+            throw new ConcurrencyException("Comment was modified or deleted by another request. Refresh and try again.");
+        } catch (DbUpdateException ex)
+            when (ex.InnerException is PostgresException {
+                SqlState: PostgresErrorCodes.UniqueViolation,
+                ConstraintName: "IX_TaskCommentRevisions_CommentId_RevisionNumber" }) {
+            // Concurrent edits may insert the same revision number before updating the comment.
             throw new ConcurrencyException("Comment was modified or deleted by another request. Refresh and try again.");
         } catch (DbUpdateException ex)
             when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.ForeignKeyViolation }) {

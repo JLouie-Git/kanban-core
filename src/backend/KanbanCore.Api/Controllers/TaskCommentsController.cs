@@ -3,6 +3,7 @@ using KanbanCore.Application.Features.TaskComments.Create;
 using KanbanCore.Application.Features.TaskComments.Delete;
 using KanbanCore.Application.Features.TaskComments.GetList;
 using KanbanCore.Application.Features.TaskComments.Update;
+using KanbanCore.Application.Features.TaskComments.GetRevisions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -13,6 +14,15 @@ namespace KanbanCore.Api.Controllers
     [Route("api/boards/{boardId:guid}/tasks/{taskId:guid}/comments")]
     public sealed class TaskCommentsController : ControllerBase
     {
+        [HttpGet("{commentId:guid}/revisions")]
+        public async Task<ActionResult<IReadOnlyList<TaskCommentRevisionResponse>>> GetRevisions(
+            Guid boardId, Guid taskId, Guid commentId,
+            [FromServices] GetTaskCommentRevisionsHandler handler, CancellationToken ct)
+        {
+            var result = await handler.HandleAsync(boardId, taskId, commentId, ct);
+            return Ok(result);
+        }
+
         [HttpGet]
         public async Task<ActionResult<TaskCommentPageResponse>> GetList(
             Guid boardId, Guid taskId, [FromQuery] string? cursor,

@@ -5,6 +5,12 @@ import { afterEach, expect, it, vi } from 'vitest'
 import type { StatusOutcome } from '@app/boards/statusOutcomes'
 import { BoardPage } from '@app/routes/pages/BoardPage'
 
+// Keep board workflow tests independent of the separately tested comments reader.
+vi.mock('@app/boards/taskCommentsApi', () => ({
+  getTaskComments: async () => ({ items: [], nextCursor: null }),
+  getTaskCommentRevisions: async () => [],
+}))
+
 vi.mock('@app/realtime/useBoardRealtime', () => ({ useBoardRealtime: () => {} }))
 afterEach(() => vi.unstubAllGlobals())
 

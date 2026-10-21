@@ -13,6 +13,7 @@ public class TaskComment
     public DateTime CreatedAt { get; private set; }
     public DateTime UpdatedAt { get; private set; }
     public uint Version { get; private set; }
+    public int RevisionCount { get; private set; }
 
     private TaskComment() { }
 
@@ -38,6 +39,7 @@ public class TaskComment
     public void UpdateContent(string content)
     {
         Content = NormalizeContent(content);
+        RevisionCount++;
         UpdatedAt = DateTime.UtcNow;
     }
 
