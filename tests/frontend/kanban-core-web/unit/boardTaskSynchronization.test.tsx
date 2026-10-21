@@ -377,8 +377,14 @@ describe('board task synchronization through REST', () => {
       expect(fetcher.mock.calls.filter(([url]) => String(url).includes(suffix))).toHaveLength(2)
     }
   })
-  it.each([false, true])('refreshes open task details while preserving an editing draft: %s', async editing => {
+  it.each([
+    { editing: false, failRefresh: false },
+    { editing: false, failRefresh: true },
+    { editing: true, failRefresh: false },
+  ])('preserves drafts across task refreshes (editing=$editing, failure=$failRefresh)', async ({ editing, failRefresh }) => {
     let changed = false
+    let pendingRead: Promise<Response> | undefined
+    let finishRead!: (response: Response) => void
     const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } })
     const task = () => ({
       id: 'task-a', boardId: 'board-a', columnId: 'column-a', statusId: 'status-a',
@@ -398,7 +404,7 @@ describe('board task synchronization through REST', () => {
         id: 'status-a', boardId: 'board-a', name: 'Open', version: 2, isActive: true,
       }])
       if (url.includes('/tasks?')) return json([task()])
-      if (url.endsWith('/tasks/task-a')) return json(task())
+      if (url.endsWith('/tasks/task-a')) return pendingRead ?? json(task())
       return json([])
     })
     vi.stubGlobal('fetch', fetcher)
@@ -407,9 +413,13 @@ describe('board task synchronization through REST', () => {
     </MemoryRouter>)
     fireEvent.click(await screen.findByRole('button', { name: /Open Original task details/ }))
     await screen.findByText('Original description')
+    const commentInput = screen.getByLabelText('Add a comment')
     if (editing) {
       fireEvent.click(screen.getByRole('button', { name: 'Edit task' }))
       fireEvent.change(screen.getByLabelText('Task title'), { target: { value: 'Unsaved draft' } })
+    } else {
+      fireEvent.change(commentInput, { target: { value: 'Unsent comment draft' } })
+      pendingRead = new Promise(resolve => { finishRead = resolve })
     }
     changed = true
     // The last ID in a coalesced hint need not be the open task's ID.
@@ -417,6 +427,21 @@ describe('board task synchronization through REST', () => {
       projectId: 'project-a', boardId: 'board-a', taskId: 'another-task', reason: 'updated',
     } }))
     await screen.findByRole('article', { name: 'Latest task' })
+    if (!editing) {
+      await waitFor(() => expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/tasks/task-a'))).toHaveLength(2))
+      expect(screen.getByLabelText('Add a comment')).toBe(commentInput)
+      expect(commentInput).toHaveValue('Unsent comment draft')
+      await act(async () => finishRead(failRefresh ? new Response(JSON.stringify({ error: 'Refresh failed.' }), {
+        status: 500, headers: { 'content-type': 'application/json' },
+      }) : json(task())))
+      if (failRefresh) {
+        const retry = await screen.findByRole('button', { name: 'Try again' })
+        expect(commentInput).toBeInTheDocument()
+        expect(commentInput).toHaveValue('Unsent comment draft')
+        pendingRead = undefined
+        fireEvent.click(retry)
+      }
+    }
     if (editing) {
       expect(screen.getByLabelText('Task title')).toHaveValue('Unsaved draft')
       await waitFor(() => expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/tasks/task-a'))).toHaveLength(2))
@@ -424,7 +449,11 @@ describe('board task synchronization through REST', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Cancel task changes' }))
     }
     expect(await screen.findByText('Latest description')).toBeInTheDocument()
-    await waitFor(() => expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/tasks/task-a'))).toHaveLength(editing ? 3 : 2))
+    if (!editing) {
+      expect(screen.getByLabelText('Add a comment')).toBe(commentInput)
+      expect(commentInput).toHaveValue('Unsent comment draft')
+    }
+    await waitFor(() => expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/tasks/task-a'))).toHaveLength(editing || failRefresh ? 3 : 2))
   })
 
 })

@@ -33,7 +33,7 @@ function CommentIdentity({ displayName, userName, timestamp, edited = false, chi
 
 function AddCommentForm({ boardId, taskId, canComment, onCreated }: TaskScope & {
   canComment: boolean
-  onCreated: () => void
+  onCreated: (comment: TaskComment) => void
 }) {
   const [content, setContent] = useState('')
   const [error, setError] = useState('')
@@ -52,9 +52,9 @@ function AddCommentForm({ boardId, taskId, canComment, onCreated }: TaskScope & 
     setIsSubmitting(true)
     setError('')
     try {
-      await createTaskComment(boardId, taskId, trimmed)
+      const created = await createTaskComment(boardId, taskId, trimmed)
       setContent('')
-      onCreated()
+      onCreated(created)
     } catch (requestError) {
       setError(toReadableRequestError(requestError))
     } finally {
@@ -144,7 +144,32 @@ function CommentItem({ boardId, taskId, comment, isReply, continued }: TaskScope
   )
 }
 
-function CommentList({ boardId, taskId, parentId, cursor, previousComment, refreshRevision = 0 }: TaskScope & { parentId?: string; cursor?: string; previousComment?: TaskComment; refreshRevision?: number }) {
+function CommentEntries({ boardId, taskId, items, previousComment, isReply }: TaskScope & {
+  items: TaskComment[]
+  previousComment?: TaskComment
+  isReply: boolean
+}) {
+  if (!items.length) return null
+  return (
+    <ul className={`task-comment-list${shouldStackComments(previousComment, items[0]) ? ' task-comment-list-continued' : ''}`}>
+      {items.map((comment, index) => <CommentItem key={comment.id} boardId={boardId} taskId={taskId} comment={comment} isReply={isReply} continued={shouldStackComments(index === 0 ? previousComment : items[index - 1], comment)} />)}
+    </ul>
+  )
+}
+
+type CommentListProps = TaskScope & {
+  parentId?: string
+  cursor?: string
+  previousComment?: TaskComment
+  refreshRevision?: number
+  postedComments?: TaskComment[]
+  onPostsLoaded?: (ids: string[]) => void
+}
+
+function CommentList({
+  boardId, taskId, parentId, cursor, previousComment,
+  refreshRevision = 0, postedComments = [], onPostsLoaded,
+}: CommentListProps) {
   const [showNext, setShowNext] = useState(false)
   const load = useCallback(() => getTaskComments(boardId, taskId, parentId, cursor), [boardId, taskId, parentId, cursor])
   const { data, error, isLoading, reload } = useRequestQuery({ load })
@@ -154,11 +179,16 @@ function CommentList({ boardId, taskId, parentId, cursor, previousComment, refre
     lastRefreshRevision.current = refreshRevision
     void reload({ preserveData: true })
   }, [refreshRevision, reload])
-  if (isLoading && !data) return <p role="status">Loading comments...</p>
+  useEffect(() => {
+    if (data && onPostsLoaded) onPostsLoaded(data.items.map(comment => comment.id))
+  }, [data, onPostsLoaded])
+  const loadedIds = new Set(data?.items.map(comment => comment.id))
+  const remainingPosts = postedComments.filter(comment => !loadedIds.has(comment.id))
+  if (isLoading && !data && !remainingPosts.length) return <p role="status">Loading comments...</p>
   let nextPage = null
   if (data?.nextCursor) {
     if (showNext) {
-      nextPage = <CommentList key={data.nextCursor} boardId={boardId} taskId={taskId} parentId={parentId} cursor={data.nextCursor} previousComment={data.items.at(-1)} refreshRevision={refreshRevision} />
+      nextPage = <CommentList key={data.nextCursor} boardId={boardId} taskId={taskId} parentId={parentId} cursor={data.nextCursor} previousComment={data.items.at(-1)} refreshRevision={refreshRevision} postedComments={remainingPosts} onPostsLoaded={onPostsLoaded} />
     } else {
       nextPage = <button type="button" className="secondary-button" onClick={() => setShowNext(true)}>Load more comments</button>
     }
@@ -166,18 +196,28 @@ function CommentList({ boardId, taskId, parentId, cursor, previousComment, refre
   return (
     <>
       {error ? <div role="alert">{error} <button type="button" onClick={() => void reload({ preserveData: true })}>Retry comments</button></div> : null}
-      {data?.items.length ? (
-        <ul className={`task-comment-list${shouldStackComments(previousComment, data.items[0]) ? ' task-comment-list-continued' : ''}`}>
-          {data.items.map((comment, index) => <CommentItem key={comment.id} boardId={boardId} taskId={taskId} comment={comment} isReply={Boolean(parentId)} continued={shouldStackComments(index === 0 ? previousComment : data.items[index - 1], comment)} />)}
-        </ul>
-      ) : parentId ? <p>No replies.</p> : null}
+      <CommentEntries boardId={boardId} taskId={taskId} items={data?.items ?? []} previousComment={previousComment} isReply={Boolean(parentId)} />
+      {parentId && data?.items.length === 0 ? <p>No replies.</p> : null}
       {nextPage}
+      {(!data?.nextCursor || !showNext) && remainingPosts.length > 0 ? (
+        <>
+          {data?.nextCursor ? <p>New comments</p> : null}
+          <CommentEntries boardId={boardId} taskId={taskId} items={remainingPosts} previousComment={data?.nextCursor ? undefined : data?.items.at(-1) ?? previousComment} isReply={false} />
+        </>
+      ) : null}
     </>
   )
 }
 
 function TaskCommentsContent({ boardId, taskId, canComment }: TaskScope & { canComment: boolean }) {
   const [refreshRevision, setRefreshRevision] = useState(0)
+  const [postedComments, setPostedComments] = useState<TaskComment[]>([])
+  const handlePostsLoaded = useCallback((ids: string[]) => {
+    setPostedComments(current => {
+      if (!current.some(comment => ids.includes(comment.id))) return current
+      return current.filter(comment => !ids.includes(comment.id))
+    })
+  }, [])
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), COMMENT_TIME_REFRESH_MS)
@@ -187,8 +227,9 @@ function TaskCommentsContent({ boardId, taskId, canComment }: TaskScope & { canC
     <CommentClock.Provider value={now}>
     <section className="task-details-section" aria-label="Comments">
       <h3>Comments</h3>
-      <CommentList boardId={boardId} taskId={taskId} refreshRevision={refreshRevision} />
-      <AddCommentForm boardId={boardId} taskId={taskId} canComment={canComment} onCreated={() => {
+      <CommentList boardId={boardId} taskId={taskId} refreshRevision={refreshRevision} postedComments={postedComments} onPostsLoaded={handlePostsLoaded} />
+      <AddCommentForm boardId={boardId} taskId={taskId} canComment={canComment} onCreated={created => {
+        setPostedComments(current => [...current, created])
         setRefreshRevision(current => current + 1)
       }} />
     </section>

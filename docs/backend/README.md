@@ -811,7 +811,7 @@ Base route: `/api/boards/{boardId}/tasks/{taskId}/comments`.
 | `GET` | `?cursor={cursor}&pageSize=20` | Top-level comments as `{ "items": [...], "nextCursor": "..." }`. Omit cursor for the first page. |
 | `GET` | `/{commentId}/replies?cursor={cursor}&pageSize=20` | Replies to a top-level comment using the same page response. Missing or cross-task parent returns `404`; a reply used as parent returns `400`. |
 | `GET` | `/{commentId}/revisions` | Previous versions in revision order, with `id`, `commentId`, `content`, `editorUserId`, `revisionNumber`, and `replacedAt`. Uses the same read access as comments; missing or cross-task comments return `404`. |
-| `POST` | None | `{ "content": "Comment text", "parentCommentId": null }`; returns the created comment. |
+| `POST` | None | `{ "content": "Comment text", "parentCommentId": null }`; returns the created comment including its author's display name and username. |
 | `PUT` | `/{commentId}` | `{ "content": "Updated text", "version": 123 }`; author only. |
 | `DELETE` | `/{commentId}?version={version}` | Author only; comments with replies cannot be deleted. |
 

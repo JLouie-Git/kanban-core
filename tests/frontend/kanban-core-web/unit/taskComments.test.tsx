@@ -81,6 +81,29 @@ describe('Task comment history', () => {
     expect(createTaskComment).toHaveBeenCalledTimes(2)
   })
 
+  it('shows a newly posted comment beyond the first page and removes its duplicate when that page loads', async () => {
+    const firstPage = Array.from({ length: 20 }, (_, index) => ({
+      ...comment, id: `old-${index}`, content: `Older comment ${index}`, isEdited: false, replyCount: 0,
+    }))
+    const created = { ...comment, id: 'created', content: 'My newest comment', createdAt: '2026-10-21T03:00:00Z', isEdited: false, replyCount: 0 }
+    vi.mocked(getTaskComments).mockImplementation(async (_board, _task, _parent, cursor) => cursor
+      ? { items: [created], nextCursor: null }
+      : { items: firstPage, nextCursor: 'next' })
+    vi.mocked(createTaskComment).mockResolvedValue(created)
+    render(<TaskComments boardId="board" taskId="task" canComment />)
+    await screen.findByText('Older comment 0')
+    fireEvent.change(screen.getByLabelText('Add a comment'), { target: { value: created.content } })
+    fireEvent.click(screen.getByRole('button', { name: 'Comment' }))
+    await screen.findByText(created.content)
+    expect(screen.getByLabelText('Add a comment')).toHaveValue('')
+    expect(screen.getAllByText(created.content)).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Load more comments' }))
+    await waitFor(() => expect(getTaskComments).toHaveBeenCalledWith('board', 'task', undefined, 'next'))
+    await waitFor(() => expect(screen.queryByText('Loading comments...')).not.toBeInTheDocument())
+    expect(screen.getAllByText(created.content)).toHaveLength(1)
+    expect(screen.getByText('Older comment 0')).toBeInTheDocument()
+  })
+
   it('keeps existing comments and open history mounted while refreshing after a post', async () => {
     let resolveRefresh!: (page: { items: typeof comment[]; nextCursor: null }) => void
     vi.mocked(getTaskComments).mockResolvedValueOnce({ items: [comment], nextCursor: null })
@@ -102,18 +125,42 @@ describe('Task comment history', () => {
     expect(screen.getByText('Original content')).toBe(originalHistory)
   })
 
+  it('stops retaining a posted comment once a server page has confirmed it', async () => {
+    const first = { ...comment, id: 'first-post', content: 'First post' }
+    const second = { ...comment, id: 'second-post', content: 'Second post' }
+    let serverItems: typeof comment[] = []
+    vi.mocked(getTaskComments).mockImplementation(async () => ({ items: serverItems, nextCursor: null }))
+    vi.mocked(createTaskComment).mockResolvedValueOnce(first).mockResolvedValueOnce(second)
+    render(<TaskComments boardId="board" taskId="task" canComment />)
+    await waitFor(() => expect(screen.queryByText('Loading comments...')).not.toBeInTheDocument())
+    serverItems = [first]
+    fireEvent.change(screen.getByLabelText('Add a comment'), { target: { value: first.content } })
+    fireEvent.click(screen.getByRole('button', { name: 'Comment' }))
+    await waitFor(() => expect(getTaskComments).toHaveBeenCalledTimes(2))
+    await screen.findByText(first.content)
+    // Simulate deletion in another session before posting again.
+    serverItems = [second]
+    fireEvent.change(screen.getByLabelText('Add a comment'), { target: { value: second.content } })
+    fireEvent.click(screen.getByRole('button', { name: 'Comment' }))
+    await screen.findByText(second.content)
+    await waitFor(() => expect(screen.queryByText(first.content)).not.toBeInTheDocument())
+  })
+
   it('keeps comments visible when refreshing after a successful post fails', async () => {
+    const created = { ...comment, id: 'created', content: 'New message' }
     vi.mocked(getTaskComments).mockResolvedValueOnce({ items: [comment], nextCursor: null })
       .mockRejectedValueOnce(new Error('offline'))
-      .mockResolvedValueOnce({ items: [comment], nextCursor: null })
-    vi.mocked(createTaskComment).mockResolvedValue(comment)
+      .mockResolvedValueOnce({ items: [comment, created], nextCursor: null })
+    vi.mocked(createTaskComment).mockResolvedValue(created)
     render(<TaskComments boardId="board" taskId="task" canComment />)
     const originalElement = await screen.findByText('Latest content')
     fireEvent.change(screen.getByLabelText('Add a comment'), { target: { value: 'New message' } })
     fireEvent.click(screen.getByRole('button', { name: 'Comment' }))
+    await screen.findByText('New message')
     fireEvent.click(await screen.findByRole('button', { name: 'Retry comments' }))
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
     expect(screen.getByText('Latest content')).toBe(originalElement)
+    expect(screen.getAllByText('New message')).toHaveLength(1)
     expect(createTaskComment).toHaveBeenCalledTimes(1)
   })
 

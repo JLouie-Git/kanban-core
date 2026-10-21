@@ -2080,10 +2080,13 @@ function TaskDetailsDrawer({
   const taskDeleteRequestPendingRef = useRef(false)
   const isTaskActionPending = isUpdatingTaskState || isPermanentlyDeletingTask
   const loadTask = useCallback(() => getBoardTask(boardId, taskId), [boardId, taskId])
+  const [commentsReady, setCommentsReady] = useState(false)
+  const handleTaskLoaded = useCallback(() => setCommentsReady(true), [])
   const { data: task, error, isLoading, reload, reset: resetTask } = useRequestQuery<BoardTaskDetails>({
     clearDataOnLoad: true,
     getErrorMessage: toReadableTaskDetailsError,
     load: loadTask,
+    onSuccess: handleTaskLoaded,
   })
   const lastRefreshRevision = useRef(refreshRevision)
   useEffect(() => {
@@ -2310,7 +2313,7 @@ function TaskDetailsDrawer({
                 ) : null}
               </div>
             ) : null}
-            {isLoading ? (
+            {isLoading && !task ? (
               <LoadingState title="Loading task" message="Getting full task information." />
             ) : error ? (
               <ErrorState title="Task unavailable" message={error} action={<button type="button" onClick={() => void reload()}>Try again</button>} />
@@ -2352,9 +2355,12 @@ function TaskDetailsDrawer({
                     <div><dt>Updated</dt><dd>{formatScheduleDate(task.updatedAt)}</dd></div>
                   </dl>
                 </section>
-                <TaskComments boardId={boardId} taskId={task.id} canComment={canEdit && task.isActive !== false} />
               </>
             ) : null}
+            {/* Keep drafts and pending posts mounted while task content refreshes or switches to editing. */}
+            <div hidden={!task || isTaskEditing || Boolean(error)}>
+              {commentsReady ? <TaskComments boardId={boardId} taskId={taskId} canComment={canEdit && !error && Boolean(task) && task?.isActive !== false} /> : null}
+            </div>
           </div>
         </div>
       </aside>
@@ -4705,6 +4711,7 @@ export function BoardPage() {
 
       {selectedTaskId && boardId ? (
         <TaskDetailsDrawer
+          key={`${boardId}:${selectedTaskId}`}
           boardId={boardId}
           canEdit={canCreateTasks && !error && !taskWorkspaceUnavailable}
           onDraftDirtyChange={handleTaskDraftDirtyChange}

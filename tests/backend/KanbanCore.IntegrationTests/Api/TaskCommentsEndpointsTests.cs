@@ -38,6 +38,7 @@ public sealed class TaskCommentsEndpointsTests(PostgresContainerFixture postgres
         }
         var comment = await PostJsonAsync<TaskCommentResponse>(member, workspace.Endpoint, new CreateTaskCommentRequest(" Member comment "));
         comment.AuthorUserId.Should().Be(memberUser.UserId);
+        comment.AuthorUserName.Should().Be(memberUser.Username);
         comment.Content.Should().Be("Member comment");
         comment.Version.Should().BeGreaterThan(0);
         comment.IsEdited.Should().BeFalse();
@@ -362,6 +363,8 @@ public sealed class TaskCommentsEndpointsTests(PostgresContainerFixture postgres
         var workspace = await CreateWorkspaceAsync(owner);
         await AddMemberAsync(owner, workspace.ProjectId, memberUser.UserId);
         var original = await PostJsonAsync<TaskCommentResponse>(owner, workspace.Endpoint, new CreateTaskCommentRequest("Original"));
+        original.AuthorDisplayName.Should().Be("Comment Author");
+        original.AuthorUserName.Should().Be(user.Username);
         await PostJsonAsync<TaskCommentResponse>(member, workspace.Endpoint, new CreateTaskCommentRequest("Reply", original.Id));
         var endpoint = $"{workspace.Endpoint}/{original.Id}/revisions";
         (await GetJsonAsync<List<TaskCommentRevisionResponse>>(member, endpoint)).Should().BeEmpty();
