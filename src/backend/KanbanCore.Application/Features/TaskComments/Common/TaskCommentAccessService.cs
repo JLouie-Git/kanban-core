@@ -32,7 +32,7 @@ namespace KanbanCore.Application.Features.TaskComments.Common
         {
             var comment = await comments.GetAsync(taskId, commentId, ct);
             if (comment is null)
-                throw new NotFoundException("Comment not found.");
+                throw new NotFoundException("Comment was deleted or does not exist.");
 
             if (comment.AuthorUserId != currentUser.UserId)
                 throw new ForbiddenException("Only the comment author can modify or delete this comment.");

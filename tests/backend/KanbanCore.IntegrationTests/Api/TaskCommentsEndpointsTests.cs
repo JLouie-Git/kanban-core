@@ -13,11 +13,93 @@ using KanbanCore.Application.Features.TaskComments.Update;
 using KanbanCore.IntegrationTests.Fixtures;
 using Microsoft.EntityFrameworkCore;
 using KanbanCore.Domain.Entities;
+using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Features.Boards;
+using KanbanCore.Application.Features.Columns;
+using KanbanCore.Application.Features.Statuses;
+using KanbanCore.Application.Features.Tasks;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace KanbanCore.IntegrationTests.Api;
 
 public sealed class TaskCommentsEndpointsTests(PostgresContainerFixture postgres) : ApiEndpointTestBase(postgres)
 {
+    [Fact]
+    public async Task SameAuthorAcrossClients_StaleMutationsCannotOverwriteOrRecreateComments_OrChangeTaskVersion()
+    {
+        var notifications = new RecordingBoardChangeNotifier();
+        await using var baseFactory = new KanbanApiFactory(ConnectionString);
+        await using var factory = baseFactory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.Replace(ServiceDescriptor.Singleton<IBoardChangeNotifier>(notifications))));
+        using var first = factory.CreateClient(new() { AllowAutoRedirect = false, BaseAddress = new Uri("https://localhost") });
+        using var second = factory.CreateClient(new() { AllowAutoRedirect = false, BaseAddress = new Uri("https://localhost") });
+        var user = await RegisterAsync(first);
+        Authenticate(first, user.Token);
+        Authenticate(second, user.Token);
+        var workspace = await CreateWorkspaceAsync(first);
+        notifications.Count = 0;
+        uint taskVersion;
+        await using (var db = CreateKanbanDbContext())
+            taskVersion = await db.TaskItems.Where(t => t.Id == workspace.TaskId).Select(t => t.Version).SingleAsync();
+
+        var original = await PostJsonAsync<TaskCommentResponse>(first, workspace.Endpoint, new CreateTaskCommentRequest("Original"));
+        var endpoint = $"{workspace.Endpoint}/{original.Id}";
+        var stale = await GetJsonAsync<KanbanCore.Application.Features.TaskComments.Get.TaskCommentContentResponse>(second, endpoint);
+        // Task edits must not invalidate a comment token held by another tab.
+        await using (var db = CreateKanbanDbContext())
+        {
+            var task = await db.TaskItems.SingleAsync(t => t.Id == workspace.TaskId);
+            task.UpdateDetails("Renamed task", task.Description, task.AssigneeUserId, task.StatusId, task.DueDate);
+            await db.SaveChangesAsync();
+            task.Version.Should().NotBe(taskVersion);
+            taskVersion = task.Version;
+            (await db.TaskComments.SingleAsync(c => c.Id == original.Id)).Version.Should().Be(stale.Version);
+        }
+        var savedResponse = await first.PutAsJsonAsync(endpoint, new UpdateTaskCommentRequest("First tab edit", original.Version));
+        savedResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        var saved = await savedResponse.Content.ReadFromJsonAsync<KanbanCore.Application.Features.TaskComments.Get.TaskCommentContentResponse>();
+        saved.Should().NotBeNull();
+        var latest = await GetJsonAsync<KanbanCore.Application.Features.TaskComments.Get.TaskCommentContentResponse>(second, endpoint);
+        saved.Should().BeEquivalentTo(latest, options => options.Excluding(snapshot => snapshot.UpdatedAt));
+        // PostgreSQL stores timestamps at microsecond precision.
+        saved!.UpdatedAt.Should().BeCloseTo(latest.UpdatedAt, TimeSpan.FromMicroseconds(1));
+        latest.Content.Should().Be("First tab edit");
+        latest.Version.Should().NotBe(stale.Version);
+        latest.IsEdited.Should().BeTrue();
+
+        var update = await second.PutAsJsonAsync(endpoint, new UpdateTaskCommentRequest("Stale draft", stale.Version));
+        update.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await update.Content.ReadAsStringAsync()).Should().Contain("Comment was modified");
+        var delete = await second.DeleteAsync($"{endpoint}?version={stale.Version}");
+        delete.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await delete.Content.ReadAsStringAsync()).Should().Contain("Comment was modified");
+        (await second.PutAsJsonAsync(endpoint, new { content = "Missing version" })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await second.DeleteAsync($"{endpoint}?version=0")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        await using (var db = CreateKanbanDbContext())
+        {
+            (await db.TaskComments.SingleAsync(c => c.Id == original.Id)).Content.Should().Be("First tab edit");
+            (await db.TaskCommentRevisions.Where(r => r.CommentId == original.Id).ToListAsync())
+                .Should().ContainSingle().Which.Content.Should().Be("Original");
+            (await db.TaskItems.SingleAsync(t => t.Id == workspace.TaskId)).Version.Should().Be(taskVersion);
+        }
+
+        (await first.DeleteAsync($"{endpoint}?version={latest.Version}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        var deletedUpdate = await second.PutAsJsonAsync(endpoint, new UpdateTaskCommentRequest("Do not recreate", latest.Version));
+        deletedUpdate.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await deletedUpdate.Content.ReadAsStringAsync()).Should().Contain("Comment was deleted");
+        (await second.DeleteAsync($"{endpoint}?version={latest.Version}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await second.GetAsync(endpoint)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        await using (var db = CreateKanbanDbContext())
+        {
+            (await db.TaskComments.AnyAsync(c => c.Id == original.Id)).Should().BeFalse();
+            (await db.TaskCommentRevisions.AnyAsync(r => r.CommentId == original.Id)).Should().BeFalse();
+            (await db.TaskItems.SingleAsync(t => t.Id == workspace.TaskId)).Version.Should().Be(taskVersion);
+        }
+        notifications.Count.Should().Be(0);
+    }
+
     [Fact]
     public async Task MembersCanComment_ButOnlyAuthorsCanEditAndDelete_EvenForOwnersAndAdmins()
     {
@@ -55,7 +137,7 @@ public sealed class TaskCommentsEndpointsTests(PostgresContainerFixture postgres
                 .StatusCode.Should().Be(HttpStatusCode.Forbidden);
         }
         (await member.PutAsJsonAsync($"{workspace.Endpoint}/{comment.Id}", new UpdateTaskCommentRequest("Updated", comment.Version)))
-            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+            .StatusCode.Should().Be(HttpStatusCode.OK);
         var updated = (await GetCommentsAsync(member, workspace.Endpoint)).Single();
         updated.Content.Should().Be("Updated");
         updated.IsEdited.Should().BeTrue();
@@ -88,7 +170,7 @@ public sealed class TaskCommentsEndpointsTests(PostgresContainerFixture postgres
             .StatusCode.Should().Be(HttpStatusCode.Conflict);
         (await GetCommentsAsync(owner, $"{workspace.Endpoint}/{root.Id}/replies")).Should().Contain(c => c.Id == reply.Id);
         (await member.PutAsJsonAsync($"{workspace.Endpoint}/{reply.Id}", new UpdateTaskCommentRequest("Edited reply", reply.Version)))
-            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+            .StatusCode.Should().Be(HttpStatusCode.OK);
         var editedReply = (await GetCommentsAsync(member, $"{workspace.Endpoint}/{root.Id}/replies")).Single();
         editedReply.IsEdited.Should().BeTrue();
         await using (var db = CreateKanbanDbContext())
@@ -125,6 +207,7 @@ public sealed class TaskCommentsEndpointsTests(PostgresContainerFixture postgres
         {
             var expected = denied == anonymous ? HttpStatusCode.Unauthorized : HttpStatusCode.NotFound;
             (await denied.GetAsync(workspace.Endpoint)).StatusCode.Should().Be(expected);
+            (await denied.GetAsync($"{workspace.Endpoint}/{comment.Id}")).StatusCode.Should().Be(expected);
             (await denied.GetAsync($"{workspace.Endpoint}/{comment.Id}/replies")).StatusCode.Should().Be(expected);
             (await denied.GetAsync($"{workspace.Endpoint}/{comment.Id}/revisions")).StatusCode.Should().Be(expected);
             (await denied.PostAsJsonAsync(workspace.Endpoint, new CreateTaskCommentRequest("New"))).StatusCode.Should().Be(expected);
@@ -269,7 +352,7 @@ public sealed class TaskCommentsEndpointsTests(PostgresContainerFixture postgres
             .StatusCode.Should().Be(HttpStatusCode.NoContent);
         var first = page.Items[0];
         (await owner.PutAsJsonAsync($"{workspace.Endpoint}/{first.Id}", new UpdateTaskCommentRequest("Edited", first.Version)))
-            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+            .StatusCode.Should().Be(HttpStatusCode.OK);
         var added = await PostJsonAsync<TaskCommentResponse>(owner, workspace.Endpoint,
             new CreateTaskCommentRequest("Appended", replies ? root.Id : null));
         expectedIds.Add(added.Id);
@@ -371,9 +454,13 @@ public sealed class TaskCommentsEndpointsTests(PostgresContainerFixture postgres
         var current = original;
         foreach (var content in new[] { "Second", "Latest" })
         {
-            (await owner.PutAsJsonAsync($"{workspace.Endpoint}/{original.Id}", new UpdateTaskCommentRequest(content, current.Version)))
-                .StatusCode.Should().Be(HttpStatusCode.NoContent);
+            var savedResponse = await owner.PutAsJsonAsync($"{workspace.Endpoint}/{original.Id}", new UpdateTaskCommentRequest(content, current.Version));
+            savedResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+            var saved = await savedResponse.Content.ReadFromJsonAsync<KanbanCore.Application.Features.TaskComments.Get.TaskCommentContentResponse>();
+            saved.Should().NotBeNull();
             current = (await GetCommentsAsync(owner, workspace.Endpoint)).Single();
+            saved!.Version.Should().Be(current.Version);
+            saved.Content.Should().Be(content);
             current.AuthorDisplayName.Should().Be("Comment Author");
             current.AuthorUserName.Should().Be(user.Username);
         }
@@ -397,6 +484,22 @@ public sealed class TaskCommentsEndpointsTests(PostgresContainerFixture postgres
         }
         (await owner.GetAsync($"{workspace.Endpoint}/{Guid.NewGuid()}/revisions"))
             .StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    private sealed class RecordingBoardChangeNotifier : IBoardChangeNotifier
+    {
+        public int Count;
+
+        public Task NotifyAsync(BoardResourceChanged notification, CancellationToken ct = default) => Record();
+        public Task NotifyAsync(BoardStatusesChanged notification, CancellationToken ct = default) => Record();
+        public Task NotifyAsync(BoardTasksChanged notification, CancellationToken ct = default) => Record();
+        public Task NotifyAsync(BoardColumnsChanged notification, CancellationToken ct = default) => Record();
+
+        private Task Record()
+        {
+            Interlocked.Increment(ref Count);
+            return Task.CompletedTask;
+        }
     }
 
     private static async Task<IReadOnlyList<TaskCommentResponse>> GetCommentsAsync(HttpClient client, string endpoint)

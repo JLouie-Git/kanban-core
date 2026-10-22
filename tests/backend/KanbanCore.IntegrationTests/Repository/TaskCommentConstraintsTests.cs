@@ -10,6 +10,36 @@ namespace KanbanCore.IntegrationTests.Repository;
 
 public sealed class TaskCommentConstraintsTests(PostgresContainerFixture postgres) : IntegrationTestBase(postgres)
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DeleteAfterCommentWasLoaded_RejectsPendingEditOrDeleteWithoutRecreatingHistory(bool deleting)
+    {
+        await using var first = CreateKanbanDbContext();
+        var task = CreateTask(first, "Delete race");
+        var comment = new TaskComment(task.Id, "author", "Original");
+        first.Add(comment);
+        await first.SaveChangesAsync();
+        await using var second = CreateKanbanDbContext();
+        var stale = await second.TaskComments.SingleAsync(c => c.Id == comment.Id);
+        if (deleting)
+            second.Remove(stale);
+        else
+        {
+            second.Add(new TaskCommentRevision(stale));
+            stale.UpdateContent("Unsaved edit");
+        }
+        first.Remove(comment);
+        await first.SaveChangesAsync();
+        await using var identity = CreateAppDbContext();
+        var save = async () => await new KanbanCore.Infrastructure.Repositories.TaskCommentRepository(second, identity).SaveChangesAsync(default);
+        (await save.Should().ThrowAsync<KanbanCore.Application.Common.Exceptions.NotFoundException>())
+            .Which.Message.Should().Contain("Comment was deleted");
+        await using var verify = CreateKanbanDbContext();
+        (await verify.TaskComments.AnyAsync()).Should().BeFalse();
+        (await verify.TaskCommentRevisions.AnyAsync()).Should().BeFalse();
+    }
+
     [Fact]
     public async Task RevisionInsertFailure_RollsBackCommentUpdate()
     {

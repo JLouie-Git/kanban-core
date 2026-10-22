@@ -671,14 +671,15 @@ These checks prevent project-limit races, membership restoration after account d
 - Replies have one level: replying to a reply attaches the new comment to the original root. Cross-task parents (including cross-project parents) return `404`.
 - Comment task, author, and parent are immutable. PostgreSQL enforces same-task references and rejects nested replies stored directly.
 - Reads follow task access rules, including inactive tasks and boards; members cannot read inactive projects, while owners can. Writes require an active project, board, and task.
-- Updates require `Version`; deletes require `?version={version}`. Stale versions return `409`.
+- Updates require a nonzero `Version`; deletes require a nonzero `?version={version}`. Stale versions return `409` with a modified-comment message. Deleted or unavailable comments return `404`. Each comment has its own concurrency token; comment mutations do not change the task's version.
 - Deleting a comment with replies returns `409`; replies must be deleted individually by their authors first. Deleting a task removes its entire comment history.
 - Responses include author user ID, nullable parent ID, UTC creation/update timestamps, PostgreSQL `xmin` version, `replyCount`, and `isEdited`.
 - Top-level comments and replies are retrieved separately, oldest first by creation time then ID. Each page defaults to 20 records; `pageSize` supports 1–100. Use the returned `nextCursor` for Load More; `null` means no more records. Cursors belong to a specific task and thread and remain usable after the last returned comment is deleted. New records after the cursor can appear on later pages; pagination is not a frozen snapshot.
 - Edits retain previous content, editor identity, sequential revision number, and replacement time in the same transaction. Failed or conflicting edits create no revisions. Comments remain editable when replies exist.
 - Authorized project members can retrieve previous versions in revision order (oldest first). Revision records have no public write endpoints. Permanent comment deletion also deletes its revisions; deleting a task removes comments and revisions.
 - Comment lists include `authorDisplayName` and `authorUserName`; revision history includes `editorDisplayName` and `editorUserName`. These reflect current profile values and are null if the account is unavailable. User IDs remain stable identifiers; no email addresses are included in these comment responses.
-- The task drawer displays comments, replies, and revision history, with history loaded on demand. Owners and active members can add comments to active tasks in active boards and projects through the drawer. Comment editing and deletion remain available through the API. There is no real-time comment notification.
+- The task drawer displays comments and replies, with revision history loaded on demand in a modal, newest replacement date first. Owners and active members can add comments to active tasks in active boards and projects through the drawer; authors can edit their own comments inline and confirm deletion in a modal. Conflicts preserve the unsaved draft and offer Reload or Cancel. Reload explicitly replaces the draft with the latest server version; Cancel retains it without saving. Saving remains blocked until a successful reload. Deleted comments cannot be recreated through stale edits. There is no real-time comment notification.
+- Pending comment work requires discard confirmation before route navigation, drawer dismissal, or voluntary sign-out; cancelling retains the draft. Browser unload requests the browser's confirmation prompt. Comment modals contain keyboard focus. Requesting another edit preserves the active editor, and hidden or refreshed threads retain inline drafts.
 
 ### Task Outcomes and Board Finalization
 
@@ -809,10 +810,11 @@ Base route: `/api/boards/{boardId}/tasks/{taskId}/comments`.
 | Method | Route suffix | Request / response |
 |---|---|---|
 | `GET` | `?cursor={cursor}&pageSize=20` | Top-level comments as `{ "items": [...], "nextCursor": "..." }`. Omit cursor for the first page. |
+| `GET` | `/{commentId}` | Latest content snapshot: `id`, `content`, `version`, `updatedAt`, and `isEdited`. Uses comment read access; deleted, missing, or cross-task comments return `404`. |
 | `GET` | `/{commentId}/replies?cursor={cursor}&pageSize=20` | Replies to a top-level comment using the same page response. Missing or cross-task parent returns `404`; a reply used as parent returns `400`. |
 | `GET` | `/{commentId}/revisions` | Previous versions in revision order, with `id`, `commentId`, `content`, `editorUserId`, `revisionNumber`, and `replacedAt`. Uses the same read access as comments; missing or cross-task comments return `404`. |
 | `POST` | None | `{ "content": "Comment text", "parentCommentId": null }`; returns the created comment including its author's display name and username. |
-| `PUT` | `/{commentId}` | `{ "content": "Updated text", "version": 123 }`; author only. |
+| `PUT` | `/{commentId}` | `{ "content": "Updated text", "version": 123 }`; author only. Returns `200 OK` with saved `id`, `content`, `version`, `updatedAt`, and `isEdited`, so clients can use the new token without a follow-up read. |
 | `DELETE` | `/{commentId}?version={version}` | Author only; comments with replies cannot be deleted. |
 
 The paginated `GET` response replaces the previous flat array. Clients must read `items`, URL-encode `nextCursor`, and load replies separately when expanding a thread. Apply the Kanban migrations, including `AddTaskCommentRevisionMetadata`, before running this API version. Existing revisions receive sequential numbers by replacement time then ID, and their comment author's identity as editor.

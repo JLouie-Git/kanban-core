@@ -67,6 +67,7 @@ using KanbanCore.Application.Features.TaskComments.Delete;
 using KanbanCore.Application.Features.TaskComments.GetList;
 using KanbanCore.Application.Features.TaskComments.Update;
 using KanbanCore.Application.Features.TaskComments.GetRevisions;
+using KanbanCore.Application.Features.TaskComments.Get;
 
 namespace KanbanCore.Application
 {
@@ -116,6 +117,7 @@ namespace KanbanCore.Application
             services.AddScoped<CreateTaskCommentHandler>();
             services.AddScoped<GetTaskCommentsHandler>();
             services.AddScoped<GetTaskCommentRevisionsHandler>();
+            services.AddScoped<GetTaskCommentHandler>();
             services.AddScoped<UpdateTaskCommentHandler>();
             services.AddScoped<DeleteTaskCommentHandler>();
 

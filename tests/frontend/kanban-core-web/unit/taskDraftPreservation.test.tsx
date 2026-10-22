@@ -4,22 +4,30 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { BoardPage } from '@app/routes/pages/BoardPage'
 import type { BoardInvalidation } from '@app/realtime/boardRealtime'
 import type { BoardTaskDetails } from '@app/boards/boardApi'
+import { getTaskComments, updateTaskComment, type TaskComment } from '@app/boards/taskCommentsApi'
+import { saveAuthSession, clearAuthSession } from '@app/auth/authStorage'
+import { ApiError } from '@app/lib/api'
+import { requestSignOut } from '@app/auth/authSessionEvents'
 
 const realtime = vi.hoisted(() => ({ listener: (_event: BoardInvalidation) => {} }))
 // Keep board workflow tests independent of the separately tested comments reader.
 vi.mock('@app/boards/taskCommentsApi', () => ({
   TASK_COMMENT_CONTENT_MAX_LENGTH: 4000,
   createTaskComment: vi.fn(),
-  getTaskComments: async () => ({ items: [], nextCursor: null }),
+  getTaskComments: vi.fn(),
   getTaskCommentRevisions: async () => [],
+  getTaskComment: vi.fn(),
+  updateTaskComment: vi.fn(),
+  deleteTaskComment: vi.fn(),
 }))
 
 vi.mock('@app/realtime/useBoardRealtime', () => ({
   useBoardRealtime: (_boardId: string, listener: (event: BoardInvalidation) => void) => { realtime.listener = listener },
 }))
-afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); clearAuthSession() })
 
-async function setup() {
+async function setup(editTask = true, comments: TaskComment[] = []) {
+  vi.mocked(getTaskComments).mockResolvedValue({ items: comments, nextCursor: null })
   const state = {
     task: {
       id: 'task-a', boardId: 'board-a', columnId: 'column-a', statusId: 'status-a',
@@ -70,8 +78,10 @@ async function setup() {
   render(<RouterProvider router={router} />)
   fireEvent.click(await screen.findByRole('button', { name: /Open Original task details/ }))
   await screen.findByRole('region', { name: 'Task information' })
-  fireEvent.click(screen.getByRole('button', { name: 'Edit task' }))
-  fireEvent.change(screen.getByLabelText('Task title'), { target: { value: 'My draft' } })
+  if (editTask) {
+    fireEvent.click(screen.getByRole('button', { name: 'Edit task' }))
+    fireEvent.change(screen.getByLabelText('Task title'), { target: { value: 'My draft' } })
+  }
   async function notify() {
     const columnReads = fetcher.mock.calls.filter(([url]) => String(url).endsWith('/columns')).length
     await act(async () => realtime.listener({ reason: 'tasks-change', notification: {
@@ -88,6 +98,87 @@ async function setup() {
   const save = () => fireEvent.click(screen.getByRole('button', { name: 'Confirm task changes' }))
   return { state, fetcher, json, notify, review, save, router }
 }
+
+async function setupCommentConflict() {
+  saveAuthSession({ token: `header.${btoa(JSON.stringify({ sub: 'author' }))}.signature`, expiresAt: '2099-01-01T00:00:00Z', user: null })
+  const context = await setup(false, [{
+    id: 'comment', version: 1, authorUserId: 'author', content: 'Original comment',
+    createdAt: '2026-10-21T01:00:00Z', updatedAt: '2026-10-21T01:00:00Z', isEdited: false, replyCount: 0,
+  }])
+  vi.mocked(updateTaskComment).mockRejectedValue(new ApiError({ status: 409, statusText: 'Conflict', message: 'Comment was modified by another session. Reload before trying again.' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit comment' }))
+  fireEvent.change(screen.getByLabelText('Comment content'), { target: { value: 'Conflicting comment draft' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save', exact: true }))
+  await screen.findByText(/This comment changed in another session/)
+  return context
+}
+
+it.each(['Escape', 'close button', 'backdrop'])('preserves a conflicting comment draft during %s dismissal', async dismissal => {
+  await setupCommentConflict()
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+
+  if (dismissal === 'Escape') {
+    fireEvent.keyDown(screen.getByLabelText('Comment content'), { key: 'Escape' })
+    expect(confirm).not.toHaveBeenCalled()
+  } else if (dismissal === 'close button') {
+    fireEvent.click(screen.getByRole('button', { name: 'Close task details' }))
+    expect(confirm).toHaveBeenCalledWith('Discard unsaved comment changes?')
+  } else {
+    fireEvent.mouseDown(screen.getByRole('dialog', { name: 'Original task' }).parentElement!)
+    expect(confirm).toHaveBeenCalledWith('Discard unsaved comment changes?')
+  }
+  expect(screen.getByLabelText('Comment content')).toHaveValue('Conflicting comment draft')
+  expect(screen.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  expect(screen.getByRole('dialog', { name: 'Original task' })).toBeInTheDocument()
+
+  confirm.mockReturnValue(true)
+  fireEvent.click(screen.getByRole('button', { name: 'Close task details' }))
+  expect(screen.queryByRole('dialog', { name: 'Original task' })).not.toBeInTheDocument()
+  expect(screen.queryByLabelText('Comment content')).not.toBeInTheDocument()
+})
+
+it.each(['link', 'back'] as const)('guards a conflicting comment draft during %s navigation', async navigation => {
+  const context = await setupCommentConflict()
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+  async function navigate() {
+    await act(async () => {
+      if (navigation === 'link') fireEvent.click(screen.getByRole('link', { name: 'Other page' }))
+      else await context.router.navigate(-1)
+    })
+  }
+  await navigate()
+  expect(confirm).toHaveBeenCalledExactlyOnceWith('Discard unsaved comment changes?')
+  expect(context.router.state.location.pathname).toBe('/projects/project-a/boards/board-a')
+  expect(screen.getByLabelText('Comment content')).toHaveValue('Conflicting comment draft')
+
+  confirm.mockReturnValue(true)
+  await navigate()
+  await screen.findByText('Another page')
+  expect(context.router.state.location.pathname).toBe(navigation === 'link' ? '/destination' : '/previous')
+})
+
+it('guards voluntary sign-out while a conflicting comment draft is open', async () => {
+  await setupCommentConflict()
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+  expect(requestSignOut()).toBe(false)
+  expect(confirm).toHaveBeenCalledExactlyOnceWith('Discard unsaved comment changes?')
+  expect(screen.getByLabelText('Comment content')).toHaveValue('Conflicting comment draft')
+  confirm.mockReturnValue(true)
+  expect(requestSignOut()).toBe(true)
+})
+
+it('requires separate confirmation for unsaved task and comment work', async () => {
+  const context = await setup(false)
+  fireEvent.change(screen.getByLabelText('Add a comment'), { target: { value: 'New comment draft' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Edit task' }))
+  fireEvent.change(screen.getByLabelText('Task title'), { target: { value: 'Task draft' } })
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(true).mockReturnValueOnce(false)
+  await act(async () => { await context.router.navigate('/destination') })
+  expect(confirm.mock.calls).toEqual([['Discard unsaved task changes?'], ['Discard unsaved comment changes?']])
+  expect(context.router.state.location.pathname).toBe('/projects/project-a/boards/board-a')
+  expect(screen.getByLabelText('Task title')).toHaveValue('Task draft')
+  expect(screen.getByLabelText('Add a comment')).toHaveValue('New comment draft')
+})
 
 it.each(['link', 'back'] as const)('guards unsaved drafts during %s navigation', async navigation => {
   const context = await setup()

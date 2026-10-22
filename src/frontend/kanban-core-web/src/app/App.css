@@ -4094,6 +4094,89 @@ h1 {
   padding-inline-start: 48px;
 }
 
+.task-comment-inline-editor {
+  min-width: 0;
+  white-space: normal;
+}
+
+.task-comment-inline-editor .modal-actions {
+  flex-wrap: wrap;
+}
+
+.task-comment-editor-recovery {
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.task-comment-body {
+  position: relative;
+  min-width: 0;
+}
+
+.task-comment-body-with-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 8px;
+  align-items: start;
+  min-height: 28px;
+}
+
+.task-comment-actions {
+  display: flex;
+  gap: 4px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--motion-duration-fast) var(--motion-ease);
+}
+
+.task-comment-body:hover > .task-comment-actions,
+.task-comment-actions:has(.task-comment-action:focus-visible) {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.task-comment-action {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  padding: 5px;
+  place-items: center;
+  border: 0;
+  border-radius: 4px;
+  color: var(--text-muted);
+  background: transparent;
+  cursor: pointer;
+}
+
+.task-comment-action svg {
+  width: 16px;
+  height: 16px;
+}
+
+.task-comment-action:hover,
+.task-comment-action:focus-visible {
+  color: var(--text);
+  background: var(--panel-bg);
+}
+
+.task-comment-action:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.task-comment-action-delete:hover,
+.task-comment-action-delete:focus-visible {
+  color: var(--danger);
+}
+
+@media (hover: none) {
+  .task-comment-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
 .task-comment-edited {
   color: var(--text-muted);
   font-size: 0.75rem;
@@ -5066,7 +5149,8 @@ h1 {
   height: 18px;
 }
 
-.create-project-modal {
+.create-project-modal,
+.task-comment-modal {
   display: grid;
   width: min(100%, 620px);
   gap: 20px;
@@ -5077,6 +5161,77 @@ h1 {
   background: var(--panel-bg);
   box-shadow: 0 24px 70px var(--shadow);
   animation: modal-enter var(--motion-duration-slow) var(--motion-ease);
+}
+
+.task-comment-modal {
+  max-height: calc(100dvh - 40px);
+  overflow: auto;
+}
+
+.task-comment-history-list {
+  display: grid;
+  gap: 20px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.task-comment-history-list .task-comment-meta {
+  flex-wrap: wrap;
+  white-space: normal;
+}
+
+.task-comment-delete-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.task-comment-delete-header h3,
+.task-comment-delete-prompt {
+  margin: 0;
+}
+
+.task-comment-delete-header .task-comment-action {
+  min-height: 28px;
+  padding: 5px;
+  border: 0;
+  color: var(--text-muted);
+  background: transparent;
+}
+
+.task-comment-delete-header .task-comment-action:hover {
+  color: var(--text);
+  background: var(--panel-bg-soft);
+}
+
+.task-comment-delete-prompt {
+  color: var(--text-muted);
+}
+
+.task-comment-delete-preview {
+  min-width: 0;
+  max-height: 40dvh;
+  overflow: auto;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-bg-soft);
+}
+
+.task-comment-delete-preview .task-comment-meta {
+  flex-wrap: wrap;
+  white-space: normal;
+}
+
+.task-comment-delete-form .task-comment-delete-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.task-comment-delete-actions > button {
+  width: 100%;
 }
 
 .discard-project-modal {

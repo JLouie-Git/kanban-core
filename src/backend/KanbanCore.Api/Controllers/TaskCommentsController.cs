@@ -4,6 +4,7 @@ using KanbanCore.Application.Features.TaskComments.Delete;
 using KanbanCore.Application.Features.TaskComments.GetList;
 using KanbanCore.Application.Features.TaskComments.Update;
 using KanbanCore.Application.Features.TaskComments.GetRevisions;
+using KanbanCore.Application.Features.TaskComments.Get;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -14,6 +15,15 @@ namespace KanbanCore.Api.Controllers
     [Route("api/boards/{boardId:guid}/tasks/{taskId:guid}/comments")]
     public sealed class TaskCommentsController : ControllerBase
     {
+        [HttpGet("{commentId:guid}")]
+        public async Task<ActionResult<TaskCommentContentResponse>> Get(
+            Guid boardId, Guid taskId, Guid commentId,
+            [FromServices] GetTaskCommentHandler handler, CancellationToken ct)
+        {
+            var result = await handler.HandleAsync(boardId, taskId, commentId, ct);
+            return Ok(result);
+        }
+
         [HttpGet("{commentId:guid}/revisions")]
         public async Task<ActionResult<IReadOnlyList<TaskCommentRevisionResponse>>> GetRevisions(
             Guid boardId, Guid taskId, Guid commentId,
@@ -51,12 +61,12 @@ namespace KanbanCore.Api.Controllers
         }
 
         [HttpPut("{commentId:guid}")]
-        public async Task<ActionResult> Update(
+        public async Task<ActionResult<TaskCommentContentResponse>> Update(
             Guid boardId, Guid taskId, Guid commentId, [FromBody] UpdateTaskCommentRequest request,
             [FromServices] UpdateTaskCommentHandler handler, CancellationToken ct)
         {
-            await handler.HandleAsync(boardId, taskId, commentId, request, ct);
-            return NoContent();
+            var result = await handler.HandleAsync(boardId, taskId, commentId, request, ct);
+            return Ok(result);
         }
 
         [HttpDelete("{commentId:guid}")]

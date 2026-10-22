@@ -108,18 +108,44 @@ public sealed class TaskCommentRepository(KanbanDbContext db, AppDbContext ident
     {
         try {
             await db.SaveChangesAsync(ct);
-        } catch (DbUpdateConcurrencyException) {
-            throw new ConcurrencyException("Comment was modified or deleted by another request. Refresh and try again.");
+        } catch (DbUpdateConcurrencyException ex) {
+            var comment = (TaskComment)ex.Entries.Single().Entity;
+            throw await GetConcurrencyExceptionAsync(comment.Id, ct);
         } catch (DbUpdateException ex)
             when (ex.InnerException is PostgresException {
                 SqlState: PostgresErrorCodes.UniqueViolation,
                 ConstraintName: "IX_TaskCommentRevisions_CommentId_RevisionNumber" }) {
             // Concurrent edits may insert the same revision number before updating the comment.
-            throw new ConcurrencyException("Comment was modified or deleted by another request. Refresh and try again.");
+            var comment = db.ChangeTracker.Entries<TaskComment>()
+                .Single(e => e.State == EntityState.Modified).Entity;
+
+            throw await GetConcurrencyExceptionAsync(comment.Id, ct);
         } catch (DbUpdateException ex)
             when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.ForeignKeyViolation }) {
+            var modifiedComment = db.ChangeTracker.Entries<TaskComment>()
+                .SingleOrDefault(e => e.State == EntityState.Modified);
+
+            if (modifiedComment is not null) {
+                var commentExists = await db.TaskComments.AsNoTracking()
+                    .AnyAsync(c => c.Id == modifiedComment.Entity.Id, ct);
+
+                if (!commentExists)
+                    throw new NotFoundException("Comment was deleted or does not exist.");
+            }
+
             // The task or parent may be deleted, or a reply added, after validation.
             throw new ConflictException("Comment relationships changed. Refresh and try again.");
         }
+    }
+
+    private async Task<Exception> GetConcurrencyExceptionAsync(Guid commentId, CancellationToken ct)
+    {
+        var commentExists = await db.TaskComments.AsNoTracking()
+            .AnyAsync(c => c.Id == commentId, ct);
+
+        if (!commentExists)
+            return new NotFoundException("Comment was deleted or does not exist.");
+
+        return new ConcurrencyException("Comment was modified by another session. Reload before trying again.");
     }
 }

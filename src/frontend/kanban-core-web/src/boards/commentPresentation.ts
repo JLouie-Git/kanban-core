@@ -17,6 +17,7 @@ export function getCommentAuthorName(displayName?: string | null, userName?: str
 
 export function shouldStackComments(previous: TaskComment | undefined, current: TaskComment) {
   if (!previous || previous.authorUserId !== current.authorUserId) return false
+  if (previous.isEdited || current.isEdited) return false
   const gap = Date.parse(current.createdAt) - Date.parse(previous.createdAt)
   return gap >= 0 && gap < COMMENT_STACK_WINDOW_MS
 }

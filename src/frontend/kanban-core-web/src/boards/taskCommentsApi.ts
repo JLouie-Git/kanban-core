@@ -2,6 +2,7 @@ import { apiClient } from '../lib/api'
 
 export type TaskComment = {
   id: string
+  version: number
   authorUserId: string
   authorDisplayName?: string | null
   authorUserName?: string | null
@@ -38,4 +39,16 @@ export function getTaskComments(boardId: string, taskId: string, parentId?: stri
 
 export function getTaskCommentRevisions(boardId: string, taskId: string, commentId: string) {
   return apiClient.get<TaskCommentRevision[]>(`/boards/${boardId}/tasks/${taskId}/comments/${commentId}/revisions`)
+}
+
+export function getTaskComment(boardId: string, taskId: string, commentId: string) {
+  return apiClient.get<Pick<TaskComment, 'id' | 'content' | 'version' | 'updatedAt' | 'isEdited'>>(`/boards/${boardId}/tasks/${taskId}/comments/${commentId}`)
+}
+
+export function updateTaskComment(boardId: string, taskId: string, commentId: string, content: string, version: number) {
+  return apiClient.put<Pick<TaskComment, 'id' | 'content' | 'version' | 'updatedAt' | 'isEdited'>>(`/boards/${boardId}/tasks/${taskId}/comments/${commentId}`, { content, version })
+}
+
+export function deleteTaskComment(boardId: string, taskId: string, commentId: string, version: number) {
+  return apiClient.delete<void>(`/boards/${boardId}/tasks/${taskId}/comments/${commentId}?version=${version}`)
 }
