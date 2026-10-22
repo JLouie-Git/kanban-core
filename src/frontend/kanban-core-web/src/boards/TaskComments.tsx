@@ -261,8 +261,7 @@ function CommentEditor({ boardId, taskId, comment, deleting, inlineTarget, onSav
         await deleteTaskComment(boardId, taskId, comment.id, baseline.version)
         onDeleted()
       } else {
-        await updateTaskComment(boardId, taskId, comment.id, content.trim(), baseline.version)
-        const latest = await getTaskComment(boardId, taskId, comment.id)
+        const latest = await updateTaskComment(boardId, taskId, comment.id, content.trim(), baseline.version)
         onSaved({ ...baseline, ...latest }, baseline.version)
       }
     } catch (requestError) {

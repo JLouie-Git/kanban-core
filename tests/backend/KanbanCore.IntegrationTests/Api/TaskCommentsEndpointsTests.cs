@@ -57,11 +57,17 @@ public sealed class TaskCommentsEndpointsTests(PostgresContainerFixture postgres
             taskVersion = task.Version;
             (await db.TaskComments.SingleAsync(c => c.Id == original.Id)).Version.Should().Be(stale.Version);
         }
-        (await first.PutAsJsonAsync(endpoint, new UpdateTaskCommentRequest("First tab edit", original.Version)))
-            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        var savedResponse = await first.PutAsJsonAsync(endpoint, new UpdateTaskCommentRequest("First tab edit", original.Version));
+        savedResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        var saved = await savedResponse.Content.ReadFromJsonAsync<KanbanCore.Application.Features.TaskComments.Get.TaskCommentContentResponse>();
+        saved.Should().NotBeNull();
         var latest = await GetJsonAsync<KanbanCore.Application.Features.TaskComments.Get.TaskCommentContentResponse>(second, endpoint);
+        saved.Should().BeEquivalentTo(latest, options => options.Excluding(snapshot => snapshot.UpdatedAt));
+        // PostgreSQL stores timestamps at microsecond precision.
+        saved!.UpdatedAt.Should().BeCloseTo(latest.UpdatedAt, TimeSpan.FromMicroseconds(1));
         latest.Content.Should().Be("First tab edit");
         latest.Version.Should().NotBe(stale.Version);
+        latest.IsEdited.Should().BeTrue();
 
         var update = await second.PutAsJsonAsync(endpoint, new UpdateTaskCommentRequest("Stale draft", stale.Version));
         update.StatusCode.Should().Be(HttpStatusCode.Conflict);
@@ -131,7 +137,7 @@ public sealed class TaskCommentsEndpointsTests(PostgresContainerFixture postgres
                 .StatusCode.Should().Be(HttpStatusCode.Forbidden);
         }
         (await member.PutAsJsonAsync($"{workspace.Endpoint}/{comment.Id}", new UpdateTaskCommentRequest("Updated", comment.Version)))
-            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+            .StatusCode.Should().Be(HttpStatusCode.OK);
         var updated = (await GetCommentsAsync(member, workspace.Endpoint)).Single();
         updated.Content.Should().Be("Updated");
         updated.IsEdited.Should().BeTrue();
@@ -164,7 +170,7 @@ public sealed class TaskCommentsEndpointsTests(PostgresContainerFixture postgres
             .StatusCode.Should().Be(HttpStatusCode.Conflict);
         (await GetCommentsAsync(owner, $"{workspace.Endpoint}/{root.Id}/replies")).Should().Contain(c => c.Id == reply.Id);
         (await member.PutAsJsonAsync($"{workspace.Endpoint}/{reply.Id}", new UpdateTaskCommentRequest("Edited reply", reply.Version)))
-            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+            .StatusCode.Should().Be(HttpStatusCode.OK);
         var editedReply = (await GetCommentsAsync(member, $"{workspace.Endpoint}/{root.Id}/replies")).Single();
         editedReply.IsEdited.Should().BeTrue();
         await using (var db = CreateKanbanDbContext())
@@ -346,7 +352,7 @@ public sealed class TaskCommentsEndpointsTests(PostgresContainerFixture postgres
             .StatusCode.Should().Be(HttpStatusCode.NoContent);
         var first = page.Items[0];
         (await owner.PutAsJsonAsync($"{workspace.Endpoint}/{first.Id}", new UpdateTaskCommentRequest("Edited", first.Version)))
-            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+            .StatusCode.Should().Be(HttpStatusCode.OK);
         var added = await PostJsonAsync<TaskCommentResponse>(owner, workspace.Endpoint,
             new CreateTaskCommentRequest("Appended", replies ? root.Id : null));
         expectedIds.Add(added.Id);
@@ -448,9 +454,13 @@ public sealed class TaskCommentsEndpointsTests(PostgresContainerFixture postgres
         var current = original;
         foreach (var content in new[] { "Second", "Latest" })
         {
-            (await owner.PutAsJsonAsync($"{workspace.Endpoint}/{original.Id}", new UpdateTaskCommentRequest(content, current.Version)))
-                .StatusCode.Should().Be(HttpStatusCode.NoContent);
+            var savedResponse = await owner.PutAsJsonAsync($"{workspace.Endpoint}/{original.Id}", new UpdateTaskCommentRequest(content, current.Version));
+            savedResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+            var saved = await savedResponse.Content.ReadFromJsonAsync<KanbanCore.Application.Features.TaskComments.Get.TaskCommentContentResponse>();
+            saved.Should().NotBeNull();
             current = (await GetCommentsAsync(owner, workspace.Endpoint)).Single();
+            saved!.Version.Should().Be(current.Version);
+            saved.Content.Should().Be(content);
             current.AuthorDisplayName.Should().Be("Comment Author");
             current.AuthorUserName.Should().Be(user.Username);
         }

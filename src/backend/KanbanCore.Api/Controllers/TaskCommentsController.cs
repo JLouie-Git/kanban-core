@@ -61,12 +61,12 @@ namespace KanbanCore.Api.Controllers
         }
 
         [HttpPut("{commentId:guid}")]
-        public async Task<ActionResult> Update(
+        public async Task<ActionResult<TaskCommentContentResponse>> Update(
             Guid boardId, Guid taskId, Guid commentId, [FromBody] UpdateTaskCommentRequest request,
             [FromServices] UpdateTaskCommentHandler handler, CancellationToken ct)
         {
-            await handler.HandleAsync(boardId, taskId, commentId, request, ct);
-            return NoContent();
+            var result = await handler.HandleAsync(boardId, taskId, commentId, request, ct);
+            return Ok(result);
         }
 
         [HttpDelete("{commentId:guid}")]

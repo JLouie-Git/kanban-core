@@ -46,7 +46,7 @@ export function getTaskComment(boardId: string, taskId: string, commentId: strin
 }
 
 export function updateTaskComment(boardId: string, taskId: string, commentId: string, content: string, version: number) {
-  return apiClient.put<void>(`/boards/${boardId}/tasks/${taskId}/comments/${commentId}`, { content, version })
+  return apiClient.put<Pick<TaskComment, 'id' | 'content' | 'version' | 'updatedAt' | 'isEdited'>>(`/boards/${boardId}/tasks/${taskId}/comments/${commentId}`, { content, version })
 }
 
 export function deleteTaskComment(boardId: string, taskId: string, commentId: string, version: number) {

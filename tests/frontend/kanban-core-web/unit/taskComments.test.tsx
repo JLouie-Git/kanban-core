@@ -205,6 +205,31 @@ describe('Task comment history', () => {
     expect(discardedUnload.defaultPrevented).toBe(false)
   })
 
+  it('uses the saved snapshot for subsequent edits when follow-up reads are unavailable', async () => {
+    authenticateAuthor()
+    const onPendingWorkChange = vi.fn()
+    vi.mocked(getTaskComments).mockResolvedValueOnce({ items: [comment], nextCursor: null })
+      .mockRejectedValue(new Error('List refresh unavailable'))
+    vi.mocked(getTaskComment).mockRejectedValue(new Error('Comment read unavailable'))
+    vi.mocked(updateTaskComment)
+      .mockResolvedValueOnce({ ...comment, content: 'First saved edit', version: 2 })
+      .mockResolvedValueOnce({ ...comment, content: 'Second saved edit', version: 3 })
+    render(<TaskComments boardId="board" taskId="task" canComment onPendingWorkChange={onPendingWorkChange} />)
+    for (const content of ['First saved edit', 'Second saved edit']) {
+      fireEvent.click(await screen.findByRole('button', { name: 'Edit comment' }))
+      fireEvent.change(screen.getByLabelText('Comment content'), { target: { value: content } })
+      fireEvent.click(screen.getByRole('button', { name: 'Save', exact: true }))
+      await waitFor(() => expect(screen.queryByLabelText('Comment content')).not.toBeInTheDocument())
+      expect(screen.getByText(content)).toBeInTheDocument()
+      expect(onPendingWorkChange).toHaveBeenLastCalledWith(false)
+      expect(screen.queryByText(/This comment changed/)).not.toBeInTheDocument()
+    }
+    expect(getTaskComment).not.toHaveBeenCalled()
+    expect(updateTaskComment).toHaveBeenNthCalledWith(1, 'board', 'task', 'comment', 'First saved edit', 1)
+    expect(updateTaskComment).toHaveBeenNthCalledWith(2, 'board', 'task', 'comment', 'Second saved edit', 2)
+    expect(updateTaskComment).toHaveBeenCalledTimes(2)
+  })
+
   it.each([false, true])('keeps consecutive reply edits current when reply refresh fails: %s', async failRefresh => {
     authenticateAuthor()
     const root = { ...comment, authorUserId: 'other', content: 'Root comment' }
@@ -218,6 +243,7 @@ describe('Task comment history', () => {
       expect(version).toBe(reply.version)
       reply = { ...reply, content, version: version + 1 }
       hasSaved = true
+      return { ...reply }
     })
     vi.mocked(getTaskComment).mockImplementation(async () => ({ ...reply }))
     render(<TaskComments boardId="board" taskId="task" canComment />)
@@ -272,7 +298,7 @@ describe('Task comment history', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Review conflict' }))
     fireEvent.click(screen.getByRole('button', { name: 'Reload', exact: true }))
     await waitFor(() => expect(screen.getByLabelText('Comment content')).toHaveValue('Other tab edit'))
-    vi.mocked(updateTaskComment).mockResolvedValue(undefined)
+    vi.mocked(updateTaskComment).mockResolvedValue({ ...comment, content: 'Reviewed edit', version: 3 })
     fireEvent.change(screen.getByLabelText('Comment content'), { target: { value: 'Reviewed edit' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save', exact: true }))
     await waitFor(() => expect(screen.queryByLabelText('Comment content')).not.toBeInTheDocument())
@@ -558,6 +584,7 @@ describe('Task comment history', () => {
     vi.mocked(getTaskComments).mockResolvedValue({ items, nextCursor: null })
     const edited = { ...items[1], content: 'Edited middle message', isEdited: true, version: 2 }
     vi.mocked(getTaskComment).mockResolvedValue(edited)
+    vi.mocked(updateTaskComment).mockResolvedValue(edited)
     render(<TaskComments boardId="board" taskId="task" canComment />)
     const middle = (await screen.findByText('Middle message')).closest('li')!
     if (!alreadyEdited) {
