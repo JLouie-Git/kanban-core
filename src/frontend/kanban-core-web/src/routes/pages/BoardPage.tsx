@@ -2486,17 +2486,18 @@ export function BoardPage() {
   const [taskRefreshRevision, setTaskRefreshRevision] = useState(0)
   const taskDraftDirty = useRef(false)
   const commentWorkPending = useRef(false)
-  const confirmDiscardTaskDraft = useCallback(
-    () => !taskDraftDirty.current || window.confirm('Discard unsaved task changes?'),
-    [],
-  )
-  useEffect(() => subscribeToSignOutRequest(confirmDiscardTaskDraft), [confirmDiscardTaskDraft])
-  const navigationBlocker = useBlocker(() => taskDraftDirty.current)
+  const confirmDiscardPendingWork = useCallback(() => {
+    if (taskDraftDirty.current && !window.confirm('Discard unsaved task changes?')) return false
+    if (commentWorkPending.current && !window.confirm('Discard unsaved comment changes?')) return false
+    return true
+  }, [])
+  useEffect(() => subscribeToSignOutRequest(confirmDiscardPendingWork), [confirmDiscardPendingWork])
+  const navigationBlocker = useBlocker(() => taskDraftDirty.current || commentWorkPending.current)
   useEffect(() => {
     if (navigationBlocker.state !== 'blocked') return
-    if (confirmDiscardTaskDraft()) navigationBlocker.proceed()
+    if (confirmDiscardPendingWork()) navigationBlocker.proceed()
     else navigationBlocker.reset()
-  }, [confirmDiscardTaskDraft, navigationBlocker])
+  }, [confirmDiscardPendingWork, navigationBlocker])
   const [taskWorkspaceUnavailable, setTaskWorkspaceUnavailable] = useState(false)
   const handleTaskDraftDirtyChange = useCallback((dirty: boolean) => { taskDraftDirty.current = dirty }, [])
   const handleCommentWorkChange = useCallback((hasPendingWork: boolean) => { commentWorkPending.current = hasPendingWork }, [])

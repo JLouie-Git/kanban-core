@@ -679,6 +679,7 @@ These checks prevent project-limit races, membership restoration after account d
 - Authorized project members can retrieve previous versions in revision order (oldest first). Revision records have no public write endpoints. Permanent comment deletion also deletes its revisions; deleting a task removes comments and revisions.
 - Comment lists include `authorDisplayName` and `authorUserName`; revision history includes `editorDisplayName` and `editorUserName`. These reflect current profile values and are null if the account is unavailable. User IDs remain stable identifiers; no email addresses are included in these comment responses.
 - The task drawer displays comments, replies, and revision history, with history loaded on demand. Owners and active members can add comments to active tasks in active boards and projects through the drawer; authors can edit and delete their own comments. Conflicts preserve the unsaved draft and offer Reload or Cancel. Reload explicitly replaces the draft with the latest server version; Cancel retains it without saving. Saving remains blocked until a successful reload. Deleted comments cannot be recreated through stale edits. There is no real-time comment notification.
+- Pending comment work requires discard confirmation before route navigation, drawer dismissal, or voluntary sign-out; cancelling retains the draft. Browser unload requests the browser's confirmation prompt. Comment dialogs contain keyboard focus and preserve the active editor when another edit is requested.
 
 ### Task Outcomes and Board Finalization
 

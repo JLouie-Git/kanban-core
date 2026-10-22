@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { toReadableRequestError, useRequestQuery } from '../lib/requestState'
 import { createTaskComment, deleteTaskComment, getTaskComment, updateTaskComment, getTaskCommentRevisions, getTaskComments, TASK_COMMENT_CONTENT_MAX_LENGTH, type TaskComment } from './taskCommentsApi'
 import { getCommentAuthorName, getCommentTimeLabel, shouldStackComments } from './commentPresentation'
@@ -169,6 +169,9 @@ function CommentEditor({ boardId, taskId, comment, deleting, onSaved, onDeleted,
     }
   }, [])
   useEffect(() => {
+    if (busy) dialogRef.current?.focus()
+  }, [busy])
+  useEffect(() => {
     setPending(comment.id, true)
     return () => setPending(comment.id, false)
   }, [comment.id, setPending])
@@ -225,13 +228,34 @@ function CommentEditor({ boardId, taskId, comment, deleting, onSaved, onDeleted,
     }
   }
 
-  return <div className="modal-backdrop"><section ref={dialogRef} tabIndex={-1} className="task-comment-modal" role="dialog" aria-modal="true" aria-label={deleting ? 'Delete comment' : 'Edit comment'}
-    onKeyDown={event => {
-      if (event.key === 'Escape') {
+  function handleDialogKeyDown(event: KeyboardEvent<HTMLElement>) {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      return
+    }
+    if (event.key !== 'Tab') return
+    const controls = event.currentTarget.querySelectorAll<HTMLElement>(':is(button, textarea):not(:disabled)')
+    const first = controls[0]
+    const last = controls[controls.length - 1]
+    if (!first) {
+      event.preventDefault()
+      event.currentTarget.focus()
+      return
+    }
+    if (event.shiftKey) {
+      if (document.activeElement === first || document.activeElement === event.currentTarget) {
         event.preventDefault()
-        event.stopPropagation()
+        last.focus()
       }
-    }}>
+    } else if (document.activeElement === last || document.activeElement === event.currentTarget) {
+      event.preventDefault()
+      first.focus()
+    }
+  }
+
+  return <div className="modal-backdrop"><section ref={dialogRef} tabIndex={-1} className="task-comment-modal" role="dialog" aria-modal="true" aria-label={deleting ? 'Delete comment' : 'Edit comment'}
+    onKeyDown={handleDialogKeyDown}>
     <form className="login-form" onSubmit={event => void save(event)}>
       <h3>{deleting ? 'Delete comment' : 'Edit comment'}</h3>
       {deleting ? <><p>Delete this comment permanently?</p><p className="task-comment-content">{baseline.content}</p></> : <div className="form-field">
@@ -370,6 +394,15 @@ function TaskCommentsContent({ boardId, taskId, canComment, onPendingWorkChange 
   const [savedComments, setSavedComments] = useState<CommentActionContext['savedComments']>(new Map())
   const [deletedComments, setDeletedComments] = useState(new Set<string>())
   const pendingWork = useRef(new Set<string>())
+  useEffect(() => {
+    function warnBeforeLeaving(event: BeforeUnloadEvent) {
+      if (pendingWork.current.size === 0) return
+      event.preventDefault()
+      event.returnValue = ''
+    }
+    window.addEventListener('beforeunload', warnBeforeLeaving)
+    return () => window.removeEventListener('beforeunload', warnBeforeLeaving)
+  }, [])
   const setPending = useCallback((id: string, pending: boolean) => {
     if (pending) pendingWork.current.add(id)
     else pendingWork.current.delete(id)
@@ -392,7 +425,10 @@ function TaskCommentsContent({ boardId, taskId, canComment, onPendingWorkChange 
   return (
     <CommentClock.Provider value={now}>
     <CommentActions.Provider value={{ canComment, userId: getSessionUserId(loadAuthSession()), setPending,
-      openEditor: (comment, deleting) => setEditor({ comment, deleting }), savedComments, deletedComments, refreshRevision }}>
+      openEditor: (comment, deleting) => setEditor(current => {
+        if (current) return current
+        return { comment, deleting }
+      }), savedComments, deletedComments, refreshRevision }}>
     <section className="task-details-section" aria-label="Comments">
       <h3>Comments</h3>
       <CommentList boardId={boardId} taskId={taskId} refreshRevision={refreshRevision} postedComments={postedComments} onPostsLoaded={handlePostsLoaded} />
