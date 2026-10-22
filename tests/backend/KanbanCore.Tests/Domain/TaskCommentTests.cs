@@ -16,6 +16,10 @@ public sealed class TaskCommentTests
         revision.Id.Should().NotBeEmpty();
         revision.CommentId.Should().Be(comment.Id);
         revision.Content.Should().Be("Original");
+        revision.EditorUserId.Should().Be("author");
+        revision.RevisionNumber.Should().Be(1);
+        comment.RevisionCount.Should().Be(1);
+        new TaskCommentRevision(comment).RevisionNumber.Should().Be(2);
         revision.ReplacedAt.Kind.Should().Be(DateTimeKind.Utc);
     }
 
@@ -54,6 +58,7 @@ public sealed class TaskCommentTests
         var update = () => comment.UpdateContent(content!);
         update.Should().Throw<ArgumentException>();
         comment.Content.Should().Be("Original");
+        comment.RevisionCount.Should().Be(0);
     }
 
     [Fact]

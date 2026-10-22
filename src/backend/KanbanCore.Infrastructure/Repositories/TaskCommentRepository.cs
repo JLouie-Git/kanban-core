@@ -9,8 +9,32 @@ using Npgsql;
 
 namespace KanbanCore.Infrastructure.Repositories;
 
-public sealed class TaskCommentRepository(KanbanDbContext db) : ITaskCommentRepository
+public sealed class TaskCommentRepository(KanbanDbContext db, AppDbContext identity) : ITaskCommentRepository
 {
+    public async Task<IReadOnlyList<TaskCommentRevisionResponse>> GetRevisionsAsync(Guid commentId, CancellationToken ct)
+    {
+        var revisions = await db.TaskCommentRevisions.AsNoTracking()
+            .Where(r => r.CommentId == commentId)
+            .OrderBy(r => r.RevisionNumber)
+            .Select(r => new TaskCommentRevisionResponse(
+                r.Id, r.CommentId, r.Content, r.EditorUserId, r.RevisionNumber, r.ReplacedAt, null, null))
+            .ToListAsync(ct);
+
+        var editorIds = revisions.Select(r => r.EditorUserId).Distinct().ToArray();
+        if (editorIds.Length == 0) 
+            return revisions;
+
+        var editors = await identity.Users.AsNoTracking()
+            .Where(u => editorIds.Contains(u.Id))
+            .Select(u => new { u.Id, u.DisplayName, u.UserName })
+            .ToDictionaryAsync(u => u.Id, ct);
+
+        return revisions.Select(revision => {
+            editors.TryGetValue(revision.EditorUserId, out var editor);
+            return revision with { EditorDisplayName = editor?.DisplayName, EditorUserName = editor?.UserName };
+        }).ToList();
+    }
+
     public async Task<TaskCommentPageResponse> GetPageAsync(
         Guid taskId, Guid? parentCommentId, int pageSize, TaskCommentCursor? cursor, CancellationToken ct)
     {
@@ -34,7 +58,9 @@ public sealed class TaskCommentRepository(KanbanDbContext db) : ITaskCommentRepo
                 c.UpdatedAt,
                 c.Version,
                 db.TaskComments.Count(r => r.TaskId == taskId && r.ParentCommentId == c.Id),
-                c.UpdatedAt > c.CreatedAt
+                c.UpdatedAt > c.CreatedAt,
+                null,
+                null
             )).Take(pageSize + 1).ToListAsync(ct);
 
         string? nextCursor = null;
@@ -42,6 +68,19 @@ public sealed class TaskCommentRepository(KanbanDbContext db) : ITaskCommentRepo
             items.RemoveAt(pageSize);
             var last = items[^1];
             nextCursor = new TaskCommentCursor(taskId, parentCommentId, last.CreatedAt, last.Id).Encode();
+        }
+
+        var authorIds = items.Select(c => c.AuthorUserId).Distinct().ToArray();
+        if (authorIds.Length > 0) {
+            var authors = await identity.Users.AsNoTracking()
+                .Where(u => authorIds.Contains(u.Id))
+                .Select(u => new { u.Id, u.DisplayName, u.UserName })
+                .ToDictionaryAsync(u => u.Id, ct);
+
+            items = items.Select(comment => {
+                authors.TryGetValue(comment.AuthorUserId, out var author);
+                return comment with { AuthorDisplayName = author?.DisplayName, AuthorUserName = author?.UserName };
+            }).ToList();
         }
 
         return new TaskCommentPageResponse(items, nextCursor);
@@ -70,6 +109,12 @@ public sealed class TaskCommentRepository(KanbanDbContext db) : ITaskCommentRepo
         try {
             await db.SaveChangesAsync(ct);
         } catch (DbUpdateConcurrencyException) {
+            throw new ConcurrencyException("Comment was modified or deleted by another request. Refresh and try again.");
+        } catch (DbUpdateException ex)
+            when (ex.InnerException is PostgresException {
+                SqlState: PostgresErrorCodes.UniqueViolation,
+                ConstraintName: "IX_TaskCommentRevisions_CommentId_RevisionNumber" }) {
+            // Concurrent edits may insert the same revision number before updating the comment.
             throw new ConcurrencyException("Comment was modified or deleted by another request. Refresh and try again.");
         } catch (DbUpdateException ex)
             when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.ForeignKeyViolation }) {

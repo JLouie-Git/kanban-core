@@ -38,12 +38,15 @@ public sealed class TaskCommentsEndpointsTests(PostgresContainerFixture postgres
         }
         var comment = await PostJsonAsync<TaskCommentResponse>(member, workspace.Endpoint, new CreateTaskCommentRequest(" Member comment "));
         comment.AuthorUserId.Should().Be(memberUser.UserId);
+        comment.AuthorUserName.Should().Be(memberUser.Username);
         comment.Content.Should().Be("Member comment");
         comment.Version.Should().BeGreaterThan(0);
         comment.IsEdited.Should().BeFalse();
         comment.ReplyCount.Should().Be(0);
         var storedComment = (await GetCommentsAsync(owner, workspace.Endpoint)).Single();
         storedComment.Id.Should().Be(comment.Id);
+        storedComment.AuthorDisplayName.Should().BeNull();
+        storedComment.AuthorUserName.Should().Be(memberUser.Username);
         foreach (var other in new[] { owner, admin })
         {
             (await other.PutAsJsonAsync($"{workspace.Endpoint}/{comment.Id}", new UpdateTaskCommentRequest("Override", comment.Version)))
@@ -123,6 +126,7 @@ public sealed class TaskCommentsEndpointsTests(PostgresContainerFixture postgres
             var expected = denied == anonymous ? HttpStatusCode.Unauthorized : HttpStatusCode.NotFound;
             (await denied.GetAsync(workspace.Endpoint)).StatusCode.Should().Be(expected);
             (await denied.GetAsync($"{workspace.Endpoint}/{comment.Id}/replies")).StatusCode.Should().Be(expected);
+            (await denied.GetAsync($"{workspace.Endpoint}/{comment.Id}/revisions")).StatusCode.Should().Be(expected);
             (await denied.PostAsJsonAsync(workspace.Endpoint, new CreateTaskCommentRequest("New"))).StatusCode.Should().Be(expected);
             (await denied.PutAsJsonAsync($"{workspace.Endpoint}/{comment.Id}", new UpdateTaskCommentRequest("Changed", comment.Version)))
                 .StatusCode.Should().Be(expected);
@@ -155,6 +159,8 @@ public sealed class TaskCommentsEndpointsTests(PostgresContainerFixture postgres
             (await owner.PutAsJsonAsync($"{endpoint}/{root.Id}", new UpdateTaskCommentRequest("Invalid", root.Version)))
                 .StatusCode.Should().Be(HttpStatusCode.NotFound);
             (await owner.DeleteAsync($"{endpoint}/{root.Id}?version={root.Version}"))
+                .StatusCode.Should().Be(HttpStatusCode.NotFound);
+            (await owner.GetAsync($"{endpoint}/{root.Id}/revisions"))
                 .StatusCode.Should().Be(HttpStatusCode.NotFound);
         }
         (await owner.PostAsJsonAsync(workspace.Endpoint, new CreateTaskCommentRequest("Missing", Guid.NewGuid())))
@@ -337,6 +343,60 @@ public sealed class TaskCommentsEndpointsTests(PostgresContainerFixture postgres
             (await owner.DeleteAsync($"{endpoint}/{Guid.NewGuid()}?version=1"))
                 .StatusCode.Should().Be(HttpStatusCode.NotFound);
         }
+    }
+
+    [Fact]
+    public async Task History_PreservesConsecutiveEditsWithReplies_AndRejectsFailedEditsAndMutation()
+    {
+        await using var factory = new KanbanApiFactory(ConnectionString);
+        using var owner = CreateClient(factory);
+        var user = await RegisterAsync(owner);
+        Authenticate(owner, user.Token);
+        await using (var identity = CreateAppDbContext())
+        {
+            (await identity.Users.SingleAsync(u => u.Id == user.UserId)).SetDisplayName("Comment Author");
+            await identity.SaveChangesAsync();
+        }
+        using var member = CreateClient(factory);
+        var memberUser = await RegisterAsync(member);
+        Authenticate(member, memberUser.Token);
+        var workspace = await CreateWorkspaceAsync(owner);
+        await AddMemberAsync(owner, workspace.ProjectId, memberUser.UserId);
+        var original = await PostJsonAsync<TaskCommentResponse>(owner, workspace.Endpoint, new CreateTaskCommentRequest("Original"));
+        original.AuthorDisplayName.Should().Be("Comment Author");
+        original.AuthorUserName.Should().Be(user.Username);
+        await PostJsonAsync<TaskCommentResponse>(member, workspace.Endpoint, new CreateTaskCommentRequest("Reply", original.Id));
+        var endpoint = $"{workspace.Endpoint}/{original.Id}/revisions";
+        (await GetJsonAsync<List<TaskCommentRevisionResponse>>(member, endpoint)).Should().BeEmpty();
+        var current = original;
+        foreach (var content in new[] { "Second", "Latest" })
+        {
+            (await owner.PutAsJsonAsync($"{workspace.Endpoint}/{original.Id}", new UpdateTaskCommentRequest(content, current.Version)))
+                .StatusCode.Should().Be(HttpStatusCode.NoContent);
+            current = (await GetCommentsAsync(owner, workspace.Endpoint)).Single();
+            current.AuthorDisplayName.Should().Be("Comment Author");
+            current.AuthorUserName.Should().Be(user.Username);
+        }
+        (await owner.PutAsJsonAsync($"{workspace.Endpoint}/{original.Id}", new UpdateTaskCommentRequest("Stale", original.Version)))
+            .StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await owner.PutAsJsonAsync($"{workspace.Endpoint}/{original.Id}", new UpdateTaskCommentRequest(" ", current.Version)))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await member.PutAsJsonAsync($"{workspace.Endpoint}/{original.Id}", new UpdateTaskCommentRequest("Forbidden", current.Version)))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        var history = await GetJsonAsync<List<TaskCommentRevisionResponse>>(member, endpoint);
+        history.Select(r => r.Content).Should().Equal("Original", "Second");
+        history.Select(r => r.RevisionNumber).Should().Equal(1, 2);
+        history.Should().OnlyContain(r => r.EditorUserId == user.UserId && r.CommentId == original.Id);
+        history.Select(r => r.ReplacedAt).Should().BeInAscendingOrder();
+        history.Should().OnlyContain(r => r.EditorDisplayName == "Comment Author" && r.EditorUserName == user.Username);
+        (await GetCommentsAsync(owner, workspace.Endpoint)).Single().Content.Should().Be("Latest");
+        foreach (var method in new[] { HttpMethod.Post, HttpMethod.Put, HttpMethod.Patch, HttpMethod.Delete })
+        {
+            using var request = new HttpRequestMessage(method, endpoint);
+            (await owner.SendAsync(request)).StatusCode.Should().Be(HttpStatusCode.MethodNotAllowed);
+        }
+        (await owner.GetAsync($"{workspace.Endpoint}/{Guid.NewGuid()}/revisions"))
+            .StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
     private static async Task<IReadOnlyList<TaskCommentResponse>> GetCommentsAsync(HttpClient client, string endpoint)

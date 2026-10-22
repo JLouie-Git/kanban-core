@@ -9,7 +9,8 @@ namespace KanbanCore.Application.Features.TaskComments.Create
     public sealed class CreateTaskCommentHandler(
         ICurrentUser currentUser,
         TaskCommentAccessService access,
-        ITaskCommentRepository comments)
+        ITaskCommentRepository comments,
+        IUserProfileService profiles)
     {
         public async Task<TaskCommentResponse> HandleAsync(
             Guid boardId,
@@ -27,9 +28,13 @@ namespace KanbanCore.Application.Features.TaskComments.Create
             }
 
             var comment = new TaskComment(taskId, currentUser.UserId, request.Content, parent);
+            var author = await profiles.GetByIdAsync(currentUser.UserId, ct);
             comments.Add(comment);
             await comments.SaveChangesAsync(ct);
-            return TaskCommentResponse.FromComment(comment);
+            return TaskCommentResponse.FromComment(comment) with {
+                AuthorDisplayName = author.DisplayName,
+                AuthorUserName = author.UserName
+            };
         }
     }
 }

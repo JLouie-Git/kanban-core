@@ -10,6 +10,109 @@ namespace KanbanCore.IntegrationTests.Repository;
 
 public sealed class TaskCommentConstraintsTests(PostgresContainerFixture postgres) : IntegrationTestBase(postgres)
 {
+    [Fact]
+    public async Task RevisionInsertFailure_RollsBackCommentUpdate()
+    {
+        await using var db = CreateKanbanDbContext();
+        var task = CreateTask(db, "Atomic edit");
+        var comment = new TaskComment(task.Id, "author", "Original");
+        db.Add(comment);
+        await db.SaveChangesAsync();
+        comment.UpdateContent("Must roll back");
+        // A revision whose comment is missing forces the insert to fail inside SaveChanges.
+        db.Add(new TaskCommentRevision(new TaskComment(task.Id, "author", "Missing comment")));
+        await using var identity = CreateAppDbContext();
+        var save = async () => await new KanbanCore.Infrastructure.Repositories.TaskCommentRepository(db, identity).SaveChangesAsync(default);
+        await save.Should().ThrowAsync<KanbanCore.Application.Common.Exceptions.ConflictException>();
+        await using var verify = CreateKanbanDbContext();
+        (await verify.TaskComments.SingleAsync()).Content.Should().Be("Original");
+        (await verify.TaskCommentRevisions.AnyAsync()).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task MetadataMigration_PreservesExistingRevisionsAndContinuesNumbering()
+    {
+        await using var db = CreateKanbanDbContext();
+        var task = CreateTask(db, "Upgrade history");
+        var comment = new TaskComment(task.Id, "author", "Current");
+        db.Add(comment);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        var migrator = db.GetService<IMigrator>();
+        var previousMigration = db.Database.GetMigrations().Reverse().Skip(1).First();
+        try
+        {
+            await migrator.MigrateAsync(previousMigration);
+            var replacedAt = DateTime.UtcNow.AddMinutes(-5);
+            foreach (var content in new[] { "Original", "Second" })
+            {
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    INSERT INTO "TaskCommentRevisions" ("Id", "CommentId", "Content", "ReplacedAt")
+                    VALUES ({Guid.NewGuid()}, {comment.Id}, {content}, {replacedAt})
+                    """);
+                replacedAt = replacedAt.AddMinutes(1);
+            }
+            await migrator.MigrateAsync();
+            var revisions = await db.TaskCommentRevisions.OrderBy(r => r.RevisionNumber).ToListAsync();
+            revisions.Select(r => r.Content).Should().Equal("Original", "Second");
+            revisions.Select(r => r.RevisionNumber).Should().Equal(1, 2);
+            revisions.Should().OnlyContain(r => r.EditorUserId == "author");
+            var current = await db.TaskComments.SingleAsync();
+            current.RevisionCount.Should().Be(2);
+            var revision = new TaskCommentRevision(current);
+            revision.RevisionNumber.Should().Be(3);
+            db.Add(revision);
+            current.UpdateContent("After upgrade");
+            await db.SaveChangesAsync();
+            db.Database.HasPendingModelChanges().Should().BeFalse();
+        }
+        finally
+        {
+            await migrator.MigrateAsync();
+        }
+    }
+
+    [Fact]
+    public async Task ConcurrentEdits_SaveExactlyOneCommentAndRevision()
+    {
+        await using var seed = CreateKanbanDbContext();
+        var task = CreateTask(seed, "Concurrent edits");
+        var comment = new TaskComment(task.Id, "author", "Original");
+        seed.Add(comment);
+        await seed.SaveChangesAsync();
+        await using var first = CreateKanbanDbContext();
+        await using var second = CreateKanbanDbContext();
+        var firstComment = await first.TaskComments.SingleAsync(c => c.Id == comment.Id);
+        var secondComment = await second.TaskComments.SingleAsync(c => c.Id == comment.Id);
+        first.Add(new TaskCommentRevision(firstComment));
+        firstComment.UpdateContent("First");
+        second.Add(new TaskCommentRevision(secondComment));
+        secondComment.UpdateContent("Second");
+
+        async Task<bool> SaveAsync(KanbanCore.Infrastructure.Persistence.KanbanDbContext db)
+        {
+            try
+            {
+                await using var identity = CreateAppDbContext();
+                await new KanbanCore.Infrastructure.Repositories.TaskCommentRepository(db, identity).SaveChangesAsync(default);
+                return true;
+            }
+            catch (KanbanCore.Application.Common.Exceptions.ConcurrencyException)
+            {
+                return false;
+            }
+        }
+
+        var results = await Task.WhenAll(SaveAsync(first), SaveAsync(second));
+        results.Should().ContainSingle(r => r).And.ContainSingle(r => !r);
+        await using var verify = CreateKanbanDbContext();
+        var saved = await verify.TaskComments.SingleAsync(c => c.Id == comment.Id);
+        saved.Content.Should().Be(results[0] ? "First" : "Second");
+        saved.RevisionCount.Should().Be(1);
+        (await verify.TaskCommentRevisions.ToListAsync()).Should().ContainSingle()
+            .Which.Content.Should().Be("Original");
+    }
+
     [Theory]
     [InlineData("other-task", PostgresErrorCodes.ForeignKeyViolation)]
     [InlineData("other-project", PostgresErrorCodes.ForeignKeyViolation)]

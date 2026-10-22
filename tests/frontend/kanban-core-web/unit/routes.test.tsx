@@ -14,6 +14,14 @@ import { ApiError } from '@app/lib/api'
 import type { BoardInvalidation } from '@app/realtime/boardRealtime'
 
 const realtime = vi.hoisted(() => ({ invalidate: undefined as undefined | ((event: BoardInvalidation) => void) }))
+// Keep board workflow tests independent of the separately tested comments reader.
+vi.mock('@app/boards/taskCommentsApi', () => ({
+  TASK_COMMENT_CONTENT_MAX_LENGTH: 4000,
+  createTaskComment: vi.fn(),
+  getTaskComments: async () => ({ items: [], nextCursor: null }),
+  getTaskCommentRevisions: async () => [],
+}))
+
 vi.mock('@app/realtime/useBoardRealtime', () => ({
   useBoardRealtime: (_boardId: string | undefined, onInvalidate: (event: BoardInvalidation) => void) => {
     realtime.invalidate = onInvalidate
@@ -3345,7 +3353,8 @@ describe('KanbanCore routing', () => {
     expect(within(drawer).getByText(longDescription)).toBeInTheDocument()
     expect(within(drawer).getByText(/^todo$/i)).toBeInTheDocument()
     expect(within(drawer).getByText(/ada owner/i)).toBeInTheDocument()
-    expect(within(drawer).getByText(/comments, activity, and history/i)).toBeInTheDocument()
+    expect(within(drawer).getByRole('region', { name: 'Comments' })).toBeInTheDocument()
+    expect(within(drawer).queryByText('No comments yet.')).not.toBeInTheDocument()
     expect(getComputedStyle(drawer.querySelector('.task-details-drawer-content')!).gridAutoRows).toBe('max-content')
     expect(within(drawer).queryByRole('button', { name: /edit task/i })).not.toBeInTheDocument()
     expect(drawer.querySelector('.task-details-drawer-content')).not.toHaveClass('has-action-rail')

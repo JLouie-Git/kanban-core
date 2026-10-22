@@ -675,8 +675,10 @@ These checks prevent project-limit races, membership restoration after account d
 - Deleting a comment with replies returns `409`; replies must be deleted individually by their authors first. Deleting a task removes its entire comment history.
 - Responses include author user ID, nullable parent ID, UTC creation/update timestamps, PostgreSQL `xmin` version, `replyCount`, and `isEdited`.
 - Top-level comments and replies are retrieved separately, oldest first by creation time then ID. Each page defaults to 20 records; `pageSize` supports 1–100. Use the returned `nextCursor` for Load More; `null` means no more records. Cursors belong to a specific task and thread and remain usable after the last returned comment is deleted. New records after the cursor can appear on later pages; pagination is not a frozen snapshot.
-- Edits retain the previous content as revision history in the same transaction. Permanent comment deletion also deletes its revisions; deleting a task removes comments and revisions. Revision history has no public retrieval endpoint.
-- There is no comments UI or real-time comment notification.
+- Edits retain previous content, editor identity, sequential revision number, and replacement time in the same transaction. Failed or conflicting edits create no revisions. Comments remain editable when replies exist.
+- Authorized project members can retrieve previous versions in revision order (oldest first). Revision records have no public write endpoints. Permanent comment deletion also deletes its revisions; deleting a task removes comments and revisions.
+- Comment lists include `authorDisplayName` and `authorUserName`; revision history includes `editorDisplayName` and `editorUserName`. These reflect current profile values and are null if the account is unavailable. User IDs remain stable identifiers; no email addresses are included in these comment responses.
+- The task drawer displays comments, replies, and revision history, with history loaded on demand. Owners and active members can add comments to active tasks in active boards and projects through the drawer. Comment editing and deletion remain available through the API. There is no real-time comment notification.
 
 ### Task Outcomes and Board Finalization
 
@@ -808,11 +810,12 @@ Base route: `/api/boards/{boardId}/tasks/{taskId}/comments`.
 |---|---|---|
 | `GET` | `?cursor={cursor}&pageSize=20` | Top-level comments as `{ "items": [...], "nextCursor": "..." }`. Omit cursor for the first page. |
 | `GET` | `/{commentId}/replies?cursor={cursor}&pageSize=20` | Replies to a top-level comment using the same page response. Missing or cross-task parent returns `404`; a reply used as parent returns `400`. |
-| `POST` | None | `{ "content": "Comment text", "parentCommentId": null }`; returns the created comment. |
+| `GET` | `/{commentId}/revisions` | Previous versions in revision order, with `id`, `commentId`, `content`, `editorUserId`, `revisionNumber`, and `replacedAt`. Uses the same read access as comments; missing or cross-task comments return `404`. |
+| `POST` | None | `{ "content": "Comment text", "parentCommentId": null }`; returns the created comment including its author's display name and username. |
 | `PUT` | `/{commentId}` | `{ "content": "Updated text", "version": 123 }`; author only. |
 | `DELETE` | `/{commentId}?version={version}` | Author only; comments with replies cannot be deleted. |
 
-The paginated `GET` response replaces the previous flat array. Clients must read `items`, URL-encode `nextCursor`, and load replies separately when expanding a thread. Apply the `AddTaskCommentRevisionsAndPagination` Kanban migration before running this API version.
+The paginated `GET` response replaces the previous flat array. Clients must read `items`, URL-encode `nextCursor`, and load replies separately when expanding a thread. Apply the Kanban migrations, including `AddTaskCommentRevisionMetadata`, before running this API version. Existing revisions receive sequential numbers by replacement time then ID, and their comment author's identity as editor.
 
 ### Administration
 
