@@ -4,6 +4,7 @@ import { Route, Routes, useNavigate } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BoardPage } from '@app/routes/pages/BoardPage'
 import type { BoardInvalidation } from '@app/realtime/boardRealtime'
+import { createTaskComment } from '@app/boards/taskCommentsApi'
 
 const realtime = vi.hoisted(() => ({ listener: (_event: BoardInvalidation) => {} }))
 // Keep board workflow tests independent of the separately tested comments reader.
@@ -18,7 +19,10 @@ vi.mock('@app/realtime/useBoardRealtime', () => ({
   useBoardRealtime: (_boardId: string, listener: (event: BoardInvalidation) => void) => { realtime.listener = listener },
 }))
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.mocked(createTaskComment).mockReset()
+})
 
 describe('board task synchronization through REST', () => {
   it('reconciles once after reconnecting during a pending task drop', async () => {
@@ -456,6 +460,89 @@ describe('board task synchronization through REST', () => {
     await waitFor(() => expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/tasks/task-a'))).toHaveLength(editing || failRefresh ? 3 : 2))
   })
 
+  it.each([
+    { endpoint: '/workspace-summary', status: 503, mode: 'draft' },
+    { endpoint: '/columns', status: 503, mode: 'draft' },
+    { endpoint: '/statuses', status: 503, mode: 'draft' },
+    { endpoint: '/tasks?', status: 503, mode: 'draft' },
+    { endpoint: '/workspace-summary', status: 0, mode: 'draft' },
+    { endpoint: '/workspace-summary', status: 503, mode: 'pending success' },
+    { endpoint: '/workspace-summary', status: 503, mode: 'pending failure' },
+    { endpoint: '/workspace-summary', status: 403, mode: 'draft' },
+    { endpoint: '/workspace-summary', status: 404, mode: 'draft' },
+    { endpoint: '/workspace-summary', status: 503, mode: 'cleared draft' },
+  ])('handles a workspace failure without losing comment work ($endpoint, $status, $mode)', async ({ endpoint, status, mode }) => {
+    let workspaceFails = false
+    const json = (body: unknown, responseStatus = 200) => new Response(JSON.stringify(body), {
+      status: responseStatus, headers: { 'content-type': 'application/json' },
+    })
+    const task = {
+      id: 'task-a', boardId: 'board-a', columnId: 'column-a', statusId: 'status-a',
+      title: 'Task', description: 'Task description', order: 1, version: 2, isActive: true,
+      dueDate: '2099-01-01T00:00:00Z', assigneeUserId: null,
+    }
+    const fetcher = vi.fn<typeof fetch>(async input => {
+      const url = String(input)
+      if (workspaceFails && url.includes(endpoint)) {
+        if (status === 0) throw new Error('Network unavailable')
+        return json({ error: 'Workspace refresh failed.' }, status)
+      }
+      if (url.endsWith('/workspace-summary')) return json({
+        id: 'board-a', projectId: 'project-a', name: 'Board', isActive: true,
+        isOwner: true, isActiveMember: true, isProjectActive: true, status: 'Ongoing',
+      })
+      if (url.endsWith('/columns')) return json([{ id: 'column-a', boardId: 'board-a', name: 'Column', order: 1, version: 2, isActive: true }])
+      if (url.endsWith('/statuses')) return json([{ id: 'status-a', boardId: 'board-a', name: 'Open', version: 2, isActive: true }])
+      if (url.includes('/tasks?')) return json([task])
+      if (url.endsWith('/tasks/task-a')) return json(task)
+      return json([])
+    })
+    vi.stubGlobal('fetch', fetcher)
+    render(<MemoryRouter initialEntries={['/projects/project-a/boards/board-a']}>
+      <Routes><Route path="/projects/:projectId/boards/:boardId" element={<BoardPage />} /></Routes>
+    </MemoryRouter>)
+    fireEvent.click(await screen.findByRole('button', { name: /^Open Task details/ }))
+    const input = await screen.findByLabelText('Add a comment')
+    fireEvent.change(input, { target: { value: 'My unsent comment' } })
+    if (mode === 'cleared draft') fireEvent.change(input, { target: { value: '' } })
+    const created = {
+      id: 'created-comment', authorUserId: 'author', authorDisplayName: 'Author', content: 'My unsent comment',
+      createdAt: '2026-10-21T01:00:00Z', updatedAt: '2026-10-21T01:00:00Z', isEdited: false, replyCount: 0,
+    }
+    let finishPost!: (comment: typeof created) => void
+    let failPost!: (error: Error) => void
+    if (mode.startsWith('pending')) {
+      vi.mocked(createTaskComment).mockReturnValue(new Promise((resolve, reject) => { finishPost = resolve; failPost = reject }))
+      fireEvent.click(screen.getByRole('button', { name: 'Comment' }))
+    }
+    workspaceFails = true
+    act(() => realtime.listener({ reason: 'tasks-change', notification: {
+      projectId: 'project-a', boardId: 'board-a', taskId: 'another-task', reason: 'updated',
+    } }))
+    await screen.findByRole('heading', { name: 'Board unavailable' })
+    const shouldPreserve = (status === 0 || status >= 500) && mode !== 'cleared draft'
+    if (shouldPreserve) {
+      expect(screen.getByRole('dialog')).toBeInTheDocument()
+      expect(screen.getByLabelText('Add a comment')).toBe(input)
+      expect(input).toHaveValue('My unsent comment')
+      expect(input).toBeDisabled()
+      if (mode === 'pending success') await act(async () => finishPost(created))
+      if (mode === 'pending failure') await act(async () => failPost(new Error('Post failed')))
+      workspaceFails = false
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+      await waitFor(() => expect(screen.getByLabelText('Add a comment')).toBeEnabled())
+      if (mode === 'pending success') {
+        expect(screen.getByLabelText('Add a comment')).toHaveValue('')
+        expect(screen.getByText(created.content)).toBeInTheDocument()
+      } else {
+        expect(screen.getByLabelText('Add a comment')).toBe(input)
+        expect(input).toHaveValue('My unsent comment')
+      }
+      expect(createTaskComment).toHaveBeenCalledTimes(mode.startsWith('pending') ? 1 : 0)
+    } else {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    }
+  })
 })
 
 function setupDragWorkspace() {

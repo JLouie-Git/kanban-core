@@ -2036,6 +2036,7 @@ function TaskDetailsDrawer({
   taskId,
   refreshRevision,
   onDraftDirtyChange,
+  onCommentWorkChange,
 }: {
   boardId: string
   canEdit: boolean
@@ -2055,6 +2056,7 @@ function TaskDetailsDrawer({
   taskId: string
   refreshRevision: number
   onDraftDirtyChange: (dirty: boolean) => void
+  onCommentWorkChange: (hasPendingWork: boolean) => void
 }) {
   const [isEditing, setIsEditing] = useState(false)
   const [isDraftDirty, setIsDraftDirty] = useState(false)
@@ -2359,7 +2361,7 @@ function TaskDetailsDrawer({
             ) : null}
             {/* Keep drafts and pending posts mounted while task content refreshes or switches to editing. */}
             <div hidden={!task || isTaskEditing || Boolean(error)}>
-              {commentsReady ? <TaskComments boardId={boardId} taskId={taskId} canComment={canEdit && !error && Boolean(task) && task?.isActive !== false} /> : null}
+              {commentsReady ? <TaskComments boardId={boardId} taskId={taskId} canComment={canEdit && !error && Boolean(task) && task?.isActive !== false} onPendingWorkChange={onCommentWorkChange} /> : null}
             </div>
           </div>
         </div>
@@ -2474,6 +2476,7 @@ export function BoardPage() {
   const [taskFormColumnId, setTaskFormColumnId] = useState<string | null>(null)
   const [taskRefreshRevision, setTaskRefreshRevision] = useState(0)
   const taskDraftDirty = useRef(false)
+  const commentWorkPending = useRef(false)
   const confirmDiscardTaskDraft = useCallback(
     () => !taskDraftDirty.current || window.confirm('Discard unsaved task changes?'),
     [],
@@ -2487,6 +2490,7 @@ export function BoardPage() {
   }, [confirmDiscardTaskDraft, navigationBlocker])
   const [taskWorkspaceUnavailable, setTaskWorkspaceUnavailable] = useState(false)
   const handleTaskDraftDirtyChange = useCallback((dirty: boolean) => { taskDraftDirty.current = dirty }, [])
+  const handleCommentWorkChange = useCallback((hasPendingWork: boolean) => { commentWorkPending.current = hasPendingWork }, [])
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null)
   const [isSavingTask, setIsSavingTask] = useState(false)
   const [draggingTaskId, setDraggingTaskId] = useState<string | null>(null)
@@ -2617,8 +2621,8 @@ export function BoardPage() {
         : nextWorkspace.statuses,
     }
   }, [boardId, projectId, replaceColumnRefresh, workspaceRouteKey])
-  const closeBoardEditors = useCallback(() => {
-    if (!taskDraftDirty.current) setSelectedTaskId(null)
+  const closeBoardEditors = useCallback((preserveCommentWork: boolean) => {
+    if (!taskDraftDirty.current && !(preserveCommentWork && commentWorkPending.current)) setSelectedTaskId(null)
     setColumnFormMode(null)
     setEditingColumn(null)
     setTaskFormColumnId(null)
@@ -2627,7 +2631,7 @@ export function BoardPage() {
     setDeletingStatus(null)
     setIsStatusManagementOpen(false)
   }, [])
-  const handleWorkspaceUnavailable = useCallback(() => {
+  const handleWorkspaceUnavailable = useCallback((error?: unknown) => {
     setTaskWorkspaceUnavailable(true)
     workspaceNeedsReload.current = true
     pendingRealtimeRefreshRoute.current = null
@@ -2637,7 +2641,10 @@ export function BoardPage() {
     setDraggingColumnId(null)
     setTaskDropColumnId(null)
     setDragOverColumnId(null)
-    closeBoardEditors()
+    // Preserve comment work for temporary failures; access loss still closes the drawer.
+    const isTransientFailure = Boolean(error) && (!(error instanceof ApiError)
+      || error.status >= 500 || error.status === 408 || error.status === 429)
+    closeBoardEditors(isTransientFailure)
   }, [closeBoardEditors])
   const handleWorkspaceLoaded = useCallback(() => {
     setTaskWorkspaceUnavailable(false)
@@ -4715,6 +4722,7 @@ export function BoardPage() {
           boardId={boardId}
           canEdit={canCreateTasks && !error && !taskWorkspaceUnavailable}
           onDraftDirtyChange={handleTaskDraftDirtyChange}
+          onCommentWorkChange={handleCommentWorkChange}
           columns={columns}
           columnRefreshError={columnActionError}
           isColumnRefreshRequired={isColumnRefreshRequired}

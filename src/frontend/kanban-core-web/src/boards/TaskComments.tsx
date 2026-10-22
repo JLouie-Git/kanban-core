@@ -4,6 +4,7 @@ import { createTaskComment, getTaskCommentRevisions, getTaskComments, TASK_COMME
 import { getCommentAuthorName, getCommentTimeLabel, shouldStackComments } from './commentPresentation'
 
 type TaskScope = { boardId: string; taskId: string }
+type CommentWorkChangeHandler = (hasPendingWork: boolean) => void
 const CommentClock = createContext(0)
 const COMMENT_TIME_REFRESH_MS = 60_000
 
@@ -31,14 +32,23 @@ function CommentIdentity({ displayName, userName, timestamp, edited = false, chi
   )
 }
 
-function AddCommentForm({ boardId, taskId, canComment, onCreated }: TaskScope & {
+function AddCommentForm({ boardId, taskId, canComment, onCreated, onPendingWorkChange }: TaskScope & {
   canComment: boolean
   onCreated: (comment: TaskComment) => void
+  onPendingWorkChange?: CommentWorkChangeHandler
 }) {
   const [content, setContent] = useState('')
   const [error, setError] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
   const pending = useRef(false)
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      onPendingWorkChange?.(false)
+    }
+  }, [onPendingWorkChange])
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -49,10 +59,13 @@ function AddCommentForm({ boardId, taskId, canComment, onCreated }: TaskScope & 
       return
     }
     pending.current = true
+    onPendingWorkChange?.(true)
     setIsSubmitting(true)
     setError('')
+    let didPost = false
     try {
       const created = await createTaskComment(boardId, taskId, trimmed)
+      didPost = true
       setContent('')
       onCreated(created)
     } catch (requestError) {
@@ -60,6 +73,7 @@ function AddCommentForm({ boardId, taskId, canComment, onCreated }: TaskScope & 
     } finally {
       pending.current = false
       setIsSubmitting(false)
+      if (mounted.current) onPendingWorkChange?.(!didPost && Boolean(content.trim()))
     }
   }
 
@@ -71,7 +85,11 @@ function AddCommentForm({ boardId, taskId, canComment, onCreated }: TaskScope & 
         <label htmlFor="new-task-comment">Add a comment</label>
         <textarea id="new-task-comment" value={content} maxLength={TASK_COMMENT_CONTENT_MAX_LENGTH}
           placeholder="Write a comment..." rows={4}
-          disabled={isSubmitting || !canComment} onChange={event => setContent(event.target.value)} aria-describedby="comment-length" />
+          disabled={isSubmitting || !canComment} onChange={event => {
+            const nextContent = event.target.value
+            setContent(nextContent)
+            onPendingWorkChange?.(Boolean(nextContent.trim()) || pending.current)
+          }} aria-describedby="comment-length" />
       </div>
       {error ? <p className="form-error" role="alert">{error}</p> : null}
       {!canComment ? <p role="alert">Commenting is unavailable. Your draft is preserved.</p> : null}
@@ -209,7 +227,7 @@ function CommentList({
   )
 }
 
-function TaskCommentsContent({ boardId, taskId, canComment }: TaskScope & { canComment: boolean }) {
+function TaskCommentsContent({ boardId, taskId, canComment, onPendingWorkChange }: TaskScope & { canComment: boolean; onPendingWorkChange?: CommentWorkChangeHandler }) {
   const [refreshRevision, setRefreshRevision] = useState(0)
   const [postedComments, setPostedComments] = useState<TaskComment[]>([])
   const handlePostsLoaded = useCallback((ids: string[]) => {
@@ -228,7 +246,7 @@ function TaskCommentsContent({ boardId, taskId, canComment }: TaskScope & { canC
     <section className="task-details-section" aria-label="Comments">
       <h3>Comments</h3>
       <CommentList boardId={boardId} taskId={taskId} refreshRevision={refreshRevision} postedComments={postedComments} onPostsLoaded={handlePostsLoaded} />
-      <AddCommentForm boardId={boardId} taskId={taskId} canComment={canComment} onCreated={created => {
+      <AddCommentForm boardId={boardId} taskId={taskId} canComment={canComment} onPendingWorkChange={onPendingWorkChange} onCreated={created => {
         setPostedComments(current => [...current, created])
         setRefreshRevision(current => current + 1)
       }} />
@@ -237,6 +255,6 @@ function TaskCommentsContent({ boardId, taskId, canComment }: TaskScope & { canC
   )
 }
 
-export function TaskComments({ boardId, taskId, canComment = false }: TaskScope & { canComment?: boolean }) {
-  return <TaskCommentsContent key={`${boardId}:${taskId}`} boardId={boardId} taskId={taskId} canComment={canComment} />
+export function TaskComments({ boardId, taskId, canComment = false, onPendingWorkChange }: TaskScope & { canComment?: boolean; onPendingWorkChange?: CommentWorkChangeHandler }) {
+  return <TaskCommentsContent key={`${boardId}:${taskId}`} boardId={boardId} taskId={taskId} canComment={canComment} onPendingWorkChange={onPendingWorkChange} />
 }

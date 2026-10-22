@@ -81,6 +81,21 @@ describe('Task comment history', () => {
     expect(createTaskComment).toHaveBeenCalledTimes(2)
   })
 
+  it('does not restore a stale pending-work flag after the comment form unmounts', async () => {
+    let rejectPost!: (error: Error) => void
+    vi.mocked(createTaskComment).mockReturnValue(new Promise((_resolve, reject) => { rejectPost = reject }))
+    const onPendingWorkChange = vi.fn()
+    const view = render(<TaskComments boardId="board" taskId="task" canComment onPendingWorkChange={onPendingWorkChange} />)
+    fireEvent.change(screen.getByLabelText('Add a comment'), { target: { value: 'Pending comment' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Comment' }))
+    expect(onPendingWorkChange).toHaveBeenLastCalledWith(true)
+    view.unmount()
+    expect(onPendingWorkChange).toHaveBeenLastCalledWith(false)
+    const callsAfterUnmount = onPendingWorkChange.mock.calls.length
+    await act(async () => rejectPost(new Error('Late failure')))
+    expect(onPendingWorkChange).toHaveBeenCalledTimes(callsAfterUnmount)
+  })
+
   it('shows a newly posted comment beyond the first page and removes its duplicate when that page loads', async () => {
     const firstPage = Array.from({ length: 20 }, (_, index) => ({
       ...comment, id: `old-${index}`, content: `Older comment ${index}`, isEdited: false, replyCount: 0,
