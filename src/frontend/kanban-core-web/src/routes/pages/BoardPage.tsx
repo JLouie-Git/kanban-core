@@ -2061,6 +2061,11 @@ function TaskDetailsDrawer({
   const [isEditing, setIsEditing] = useState(false)
   const [isDraftDirty, setIsDraftDirty] = useState(false)
   const [isTaskSaveBlocked, setIsTaskSaveBlocked] = useState(false)
+  const commentWorkPendingRef = useRef(false)
+  const handleCommentWorkChange = useCallback((hasPendingWork: boolean) => {
+    commentWorkPendingRef.current = hasPendingWork
+    onCommentWorkChange(hasPendingWork)
+  }, [onCommentWorkChange])
   useEffect(() => {
     onDraftDirtyChange(isDraftDirty && isEditing)
     return () => onDraftDirtyChange(false)
@@ -2069,7 +2074,11 @@ function TaskDetailsDrawer({
     () => !isEditing || !isDraftDirty || window.confirm('Discard unsaved task changes?'),
     [isDraftDirty, isEditing],
   )
-  const closeDrawer = useCallback(() => { if (confirmDiscardDraft()) onClose() }, [confirmDiscardDraft, onClose])
+  const closeDrawer = useCallback(() => {
+    if (!confirmDiscardDraft()) return
+    if (commentWorkPendingRef.current && !window.confirm('Discard unsaved comment changes?')) return
+    onClose()
+  }, [confirmDiscardDraft, onClose])
   const [editSessionId, setEditSessionId] = useState(0)
   const [editRecoveryError, setEditRecoveryError] = useState('')
   const [didAttemptColumnRefresh, setDidAttemptColumnRefresh] = useState(false)
@@ -2361,7 +2370,7 @@ function TaskDetailsDrawer({
             ) : null}
             {/* Keep drafts and pending posts mounted while task content refreshes or switches to editing. */}
             <div hidden={!task || isTaskEditing || Boolean(error)}>
-              {commentsReady ? <TaskComments boardId={boardId} taskId={taskId} canComment={canEdit && !error && Boolean(task) && task?.isActive !== false} onPendingWorkChange={onCommentWorkChange} /> : null}
+              {commentsReady ? <TaskComments boardId={boardId} taskId={taskId} canComment={canEdit && !error && Boolean(task) && task?.isActive !== false} onPendingWorkChange={handleCommentWorkChange} /> : null}
             </div>
           </div>
         </div>

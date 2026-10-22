@@ -14,11 +14,12 @@ type CommentActionContext = {
   userId: string | null
   setPending: (id: string, pending: boolean) => void
   openEditor: (comment: TaskComment, deleting: boolean) => void
-  savedComments: Map<string, { originalVersion: number; comment: TaskComment }>
+  savedComments: Map<string, { supersededVersions: Set<number>; comment: TaskComment }>
   deletedComments: Set<string>
+  refreshRevision: number
 }
 const CommentActions = createContext<CommentActionContext>({
-  canComment: false, userId: null, setPending: () => {}, openEditor: () => {}, savedComments: new Map(), deletedComments: new Set(),
+  canComment: false, userId: null, setPending: () => {}, openEditor: () => {}, savedComments: new Map(), deletedComments: new Set(), refreshRevision: 0,
 })
 const COMMENT_TIME_REFRESH_MS = 60_000
 
@@ -147,7 +148,7 @@ function CommentHistory({ boardId, taskId, commentId }: TaskScope & { commentId:
 function CommentEditor({ boardId, taskId, comment, deleting, onSaved, onDeleted, onClose }: TaskScope & {
   comment: TaskComment
   deleting: boolean
-  onSaved: (comment: TaskComment) => void
+  onSaved: (comment: TaskComment, previousVersion: number) => void
   onDeleted: () => void
   onClose: () => void
 }) {
@@ -158,7 +159,15 @@ function CommentEditor({ boardId, taskId, comment, deleting, onSaved, onDeleted,
   const [showConflict, setShowConflict] = useState(false)
   const [busy, setBusy] = useState(false)
   const pending = useRef(false)
+  const dialogRef = useRef<HTMLElement>(null)
   const { setPending, canComment } = useContext(CommentActions)
+  useEffect(() => {
+    const previousFocus = document.activeElement
+    dialogRef.current?.focus()
+    return () => {
+      if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus()
+    }
+  }, [])
   useEffect(() => {
     setPending(comment.id, true)
     return () => setPending(comment.id, false)
@@ -187,7 +196,7 @@ function CommentEditor({ boardId, taskId, comment, deleting, onSaved, onDeleted,
       } else {
         await updateTaskComment(boardId, taskId, comment.id, content.trim(), baseline.version)
         const latest = await getTaskComment(boardId, taskId, comment.id)
-        onSaved({ ...baseline, ...latest })
+        onSaved({ ...baseline, ...latest }, baseline.version)
       }
     } catch (requestError) {
       handleFailure(requestError)
@@ -216,7 +225,13 @@ function CommentEditor({ boardId, taskId, comment, deleting, onSaved, onDeleted,
     }
   }
 
-  return <div className="modal-backdrop"><section className="task-comment-modal" role="dialog" aria-modal="true" aria-label={deleting ? 'Delete comment' : 'Edit comment'}>
+  return <div className="modal-backdrop"><section ref={dialogRef} tabIndex={-1} className="task-comment-modal" role="dialog" aria-modal="true" aria-label={deleting ? 'Delete comment' : 'Edit comment'}
+    onKeyDown={event => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        event.stopPropagation()
+      }
+    }}>
     <form className="login-form" onSubmit={event => void save(event)}>
       <h3>{deleting ? 'Delete comment' : 'Edit comment'}</h3>
       {deleting ? <><p>Delete this comment permanently?</p><p className="task-comment-content">{baseline.content}</p></> : <div className="form-field">
@@ -247,7 +262,7 @@ function CommentEditor({ boardId, taskId, comment, deleting, onSaved, onDeleted,
 function CommentItem({ boardId, taskId, comment: serverComment, isReply, continued }: TaskScope & { comment: TaskComment; isReply: boolean; continued: boolean }) {
   const actions = useContext(CommentActions)
   const saved = actions.savedComments.get(serverComment.id)
-  const comment = saved && serverComment.version === saved.originalVersion ? saved.comment : serverComment
+  const comment = saved?.supersededVersions.has(serverComment.version) ? saved.comment : serverComment
   const [historyOpen, setHistoryOpen] = useState(false)
   const [repliesOpen, setRepliesOpen] = useState(false)
   if (actions.deletedComments.has(comment.id)) return null
@@ -277,7 +292,7 @@ function CommentItem({ boardId, taskId, comment: serverComment, isReply, continu
           <button type="button" className="secondary-button" aria-expanded={repliesOpen} onClick={() => setRepliesOpen(!repliesOpen)}>
             {repliesOpen ? 'Hide replies' : `View replies (${comment.replyCount})`}
           </button>
-          {repliesOpen ? <CommentList boardId={boardId} taskId={taskId} parentId={comment.id} /> : null}
+          {repliesOpen ? <CommentList boardId={boardId} taskId={taskId} parentId={comment.id} refreshRevision={actions.refreshRevision} /> : null}
         </>
       ) : null}
     </li>
@@ -377,7 +392,7 @@ function TaskCommentsContent({ boardId, taskId, canComment, onPendingWorkChange 
   return (
     <CommentClock.Provider value={now}>
     <CommentActions.Provider value={{ canComment, userId: getSessionUserId(loadAuthSession()), setPending,
-      openEditor: (comment, deleting) => setEditor({ comment, deleting }), savedComments, deletedComments }}>
+      openEditor: (comment, deleting) => setEditor({ comment, deleting }), savedComments, deletedComments, refreshRevision }}>
     <section className="task-details-section" aria-label="Comments">
       <h3>Comments</h3>
       <CommentList boardId={boardId} taskId={taskId} refreshRevision={refreshRevision} postedComments={postedComments} onPostsLoaded={handlePostsLoaded} />
@@ -386,8 +401,14 @@ function TaskCommentsContent({ boardId, taskId, canComment, onPendingWorkChange 
         setRefreshRevision(current => current + 1)
       }} />
       {editor ? <CommentEditor key={editor.comment.id} boardId={boardId} taskId={taskId} comment={editor.comment} deleting={editor.deleting}
-        onSaved={latest => {
-          setSavedComments(current => new Map(current).set(latest.id, { originalVersion: editor.comment.version, comment: latest }))
+        onSaved={(latest, previousVersion) => {
+          setSavedComments(current => {
+            // Failed page refreshes may still show any version replaced by local edits.
+            const supersededVersions = new Set(current.get(latest.id)?.supersededVersions)
+            supersededVersions.add(editor.comment.version)
+            supersededVersions.add(previousVersion)
+            return new Map(current).set(latest.id, { supersededVersions, comment: latest })
+          })
           setRefreshRevision(current => current + 1)
           setEditor(null)
         }}

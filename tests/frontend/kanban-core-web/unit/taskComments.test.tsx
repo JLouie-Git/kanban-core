@@ -48,6 +48,49 @@ describe('Task comment history', () => {
     saveAuthSession({ token: `header.${btoa(JSON.stringify({ sub: 'author' }))}.signature`, expiresAt: '2099-01-01T00:00:00Z', user: null })
   }
 
+  it.each([false, true])('keeps consecutive reply edits current when reply refresh fails: %s', async failRefresh => {
+    authenticateAuthor()
+    const root = { ...comment, authorUserId: 'other', content: 'Root comment' }
+    let reply = { ...comment, id: 'reply', content: 'Original reply', replyCount: 0 }
+    let hasSaved = false
+    vi.mocked(getTaskComments).mockImplementation(async (_board, _task, parentId) => {
+      if (parentId && hasSaved && failRefresh) throw new Error('Reply refresh failed')
+      return { items: [{ ...(parentId ? reply : root) }], nextCursor: null }
+    })
+    vi.mocked(updateTaskComment).mockImplementation(async (_board, _task, _id, content, version) => {
+      expect(version).toBe(reply.version)
+      reply = { ...reply, content, version: version + 1 }
+      hasSaved = true
+    })
+    vi.mocked(getTaskComment).mockImplementation(async () => ({ ...reply }))
+    render(<TaskComments boardId="board" taskId="task" canComment />)
+    fireEvent.click(await screen.findByRole('button', { name: 'View replies (1)' }))
+    await screen.findByText('Original reply')
+
+    for (const content of ['First reply edit', 'Second reply edit']) {
+      fireEvent.click(screen.getByRole('button', { name: 'Edit comment' }))
+      fireEvent.change(screen.getByLabelText('Comment content'), { target: { value: content } })
+      fireEvent.click(screen.getByRole('button', { name: 'Save comment' }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+      expect(screen.getByText(content)).toBeInTheDocument()
+    }
+
+    expect(getTaskComments).toHaveBeenCalledTimes(6)
+    expect(updateTaskComment).toHaveBeenNthCalledWith(2, 'board', 'task', 'reply', 'Second reply edit', 2)
+    fireEvent.click(screen.getByRole('button', { name: 'Edit comment' }))
+    expect(screen.getByLabelText('Comment content')).toHaveValue('Second reply edit')
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel', exact: true }))
+
+    // A later server version must take precedence over the local saved snapshot.
+    hasSaved = false
+    reply = { ...reply, content: 'Edited in another tab', version: 4 }
+    fireEvent.click(screen.getByRole('button', { name: 'Hide replies' }))
+    fireEvent.click(screen.getByRole('button', { name: 'View replies (1)' }))
+    await screen.findByText('Edited in another tab')
+    fireEvent.click(screen.getByRole('button', { name: 'Edit comment' }))
+    expect(screen.getByLabelText('Comment content')).toHaveValue('Edited in another tab')
+  })
+
   it('preserves a stale edit on Cancel and reloads only on explicit Reload', async () => {
     authenticateAuthor()
     const onPendingWorkChange = vi.fn()
