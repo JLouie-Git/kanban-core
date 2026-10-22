@@ -108,7 +108,7 @@ async function setupCommentConflict() {
   vi.mocked(updateTaskComment).mockRejectedValue(new ApiError({ status: 409, statusText: 'Conflict', message: 'Comment was modified by another session. Reload before trying again.' }))
   fireEvent.click(await screen.findByRole('button', { name: 'Edit comment' }))
   fireEvent.change(screen.getByLabelText('Comment content'), { target: { value: 'Conflicting comment draft' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Save comment' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Save', exact: true }))
   await screen.findByText(/This comment changed in another session/)
   return context
 }
@@ -128,7 +128,7 @@ it.each(['Escape', 'close button', 'backdrop'])('preserves a conflicting comment
     expect(confirm).toHaveBeenCalledWith('Discard unsaved comment changes?')
   }
   expect(screen.getByLabelText('Comment content')).toHaveValue('Conflicting comment draft')
-  expect(screen.getByRole('button', { name: 'Save comment' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
   expect(screen.getByRole('dialog', { name: 'Original task' })).toBeInTheDocument()
 
   confirm.mockReturnValue(true)

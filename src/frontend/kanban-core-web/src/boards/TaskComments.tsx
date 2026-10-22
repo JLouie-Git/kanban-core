@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { toReadableRequestError, useRequestQuery } from '../lib/requestState'
 import { createTaskComment, deleteTaskComment, getTaskComment, updateTaskComment, getTaskCommentRevisions, getTaskComments, TASK_COMMENT_CONTENT_MAX_LENGTH, type TaskComment } from './taskCommentsApi'
 import { getCommentAuthorName, getCommentTimeLabel, shouldStackComments } from './commentPresentation'
@@ -13,13 +14,15 @@ type CommentActionContext = {
   canComment: boolean
   userId: string | null
   setPending: (id: string, pending: boolean) => void
-  openEditor: (comment: TaskComment, deleting: boolean) => void
+  openEditor: (comment: TaskComment, deleting: boolean, target: HTMLElement | null) => void
+  setEditorTarget: (commentId: string, target: HTMLElement | null) => void
+  editingCommentId: string | null
   savedComments: Map<string, { supersededVersions: Set<number>; comment: TaskComment }>
   deletedComments: Set<string>
   refreshRevision: number
 }
 const CommentActions = createContext<CommentActionContext>({
-  canComment: false, userId: null, setPending: () => {}, openEditor: () => {}, savedComments: new Map(), deletedComments: new Set(), refreshRevision: 0,
+  canComment: false, userId: null, setPending: () => {}, openEditor: () => {}, setEditorTarget: () => {}, editingCommentId: null, savedComments: new Map(), deletedComments: new Set(), refreshRevision: 0,
 })
 const COMMENT_TIME_REFRESH_MS = 60_000
 
@@ -116,7 +119,61 @@ function AddCommentForm({ boardId, taskId, canComment, onCreated, onPendingWorkC
   )
 }
 
-function CommentHistory({ boardId, taskId, commentId }: TaskScope & { commentId: string }) {
+function CommentModal({ label, busy = false, onClose, children }: {
+  label: string
+  busy?: boolean
+  onClose?: () => void
+  children: ReactNode
+}) {
+  const dialogRef = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const previousFocus = document.activeElement
+    dialogRef.current?.focus()
+    return () => {
+      if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus()
+    }
+  }, [])
+  useEffect(() => {
+    if (busy) dialogRef.current?.focus()
+  }, [busy])
+
+  function handleKeyDown(event: KeyboardEvent<HTMLElement>) {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      if (!busy) onClose?.()
+      return
+    }
+    if (event.key !== 'Tab') return
+    const controls = event.currentTarget.querySelectorAll<HTMLElement>(':is(button, textarea):not(:disabled)')
+    const first = controls[0]
+    const last = controls[controls.length - 1]
+    if (!first) {
+      event.preventDefault()
+      event.currentTarget.focus()
+      return
+    }
+    if (event.shiftKey) {
+      if (document.activeElement === first || document.activeElement === event.currentTarget) {
+        event.preventDefault()
+        last.focus()
+      }
+    } else if (document.activeElement === last || document.activeElement === event.currentTarget) {
+      event.preventDefault()
+      first.focus()
+    }
+  }
+
+  return <div className="modal-backdrop" onMouseDown={event => {
+    if (event.target === event.currentTarget && !busy) onClose?.()
+  }}>
+    <section ref={dialogRef} tabIndex={-1} className="task-comment-modal" role="dialog" aria-modal="true" aria-label={label} onKeyDown={handleKeyDown}>
+      {children}
+    </section>
+  </div>
+}
+
+function CommentHistory({ boardId, taskId, commentId, onClose }: TaskScope & { commentId: string; onClose: () => void }) {
   const load = useCallback(() => getTaskCommentRevisions(boardId, taskId, commentId), [boardId, taskId, commentId])
   const { data, error, isLoading, reload } = useRequestQuery({ load })
   let content
@@ -125,29 +182,33 @@ function CommentHistory({ boardId, taskId, commentId }: TaskScope & { commentId:
   } else if (error) {
     content = <div role="alert">{error} <button type="button" onClick={() => void reload()}>Retry history</button></div>
   } else if (data?.length) {
+    const newestFirst = [...data].sort((left, right) =>
+      Date.parse(right.replacedAt) - Date.parse(left.replacedAt) || right.revisionNumber - left.revisionNumber)
     content = (
-      <ol>{data.map(revision => (
+      <ul className="task-comment-history-list">{newestFirst.map(revision => (
         <li key={revision.id}>
-          <p>Revision {revision.revisionNumber}</p>
-          <CommentIdentity displayName={revision.editorDisplayName} userName={revision.editorUserName} timestamp={revision.replacedAt} />
-          <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{revision.content}</p>
+          <CommentIdentity displayName={revision.editorDisplayName} userName={revision.editorUserName} timestamp={revision.replacedAt}>
+            <p className="task-comment-content">{revision.content}</p>
+          </CommentIdentity>
         </li>
-      ))}</ol>
+      ))}</ul>
     )
   } else {
     content = <p>No previous versions.</p>
   }
   return (
-    <section aria-label="Revision history">
-      <h4>Revision history</h4>
-      {content}
-    </section>
+    <CommentModal label="Revision history" onClose={onClose}>
+      <h3>Revision history</h3>
+      <section aria-label="Previous comment versions">{content}</section>
+      <div className="modal-actions"><button type="button" className="secondary-button" onClick={onClose}>Close</button></div>
+    </CommentModal>
   )
 }
 
-function CommentEditor({ boardId, taskId, comment, deleting, onSaved, onDeleted, onClose }: TaskScope & {
+function CommentEditor({ boardId, taskId, comment, deleting, inlineTarget, onSaved, onDeleted, onClose }: TaskScope & {
   comment: TaskComment
   deleting: boolean
+  inlineTarget: HTMLElement | null
   onSaved: (comment: TaskComment, previousVersion: number) => void
   onDeleted: () => void
   onClose: () => void
@@ -159,18 +220,21 @@ function CommentEditor({ boardId, taskId, comment, deleting, onSaved, onDeleted,
   const [showConflict, setShowConflict] = useState(false)
   const [busy, setBusy] = useState(false)
   const pending = useRef(false)
-  const dialogRef = useRef<HTMLElement>(null)
+  const formRef = useRef<HTMLFormElement>(null)
   const { setPending, canComment } = useContext(CommentActions)
   useEffect(() => {
+    if (deleting) return
     const previousFocus = document.activeElement
-    dialogRef.current?.focus()
     return () => {
       if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus()
     }
-  }, [])
+  }, [deleting])
   useEffect(() => {
-    if (busy) dialogRef.current?.focus()
-  }, [busy])
+    if (!deleting) formRef.current?.querySelector('textarea')?.focus()
+  }, [deleting, inlineTarget])
+  useEffect(() => {
+    if (busy && !deleting) formRef.current?.focus()
+  }, [busy, deleting])
   useEffect(() => {
     setPending(comment.id, true)
     return () => setPending(comment.id, false)
@@ -228,39 +292,27 @@ function CommentEditor({ boardId, taskId, comment, deleting, onSaved, onDeleted,
     }
   }
 
-  function handleDialogKeyDown(event: KeyboardEvent<HTMLElement>) {
+  const form = <form ref={formRef} tabIndex={-1} className={deleting ? 'login-form task-comment-delete-form' : 'task-comment-form task-comment-inline-editor'} aria-label={deleting ? 'Delete comment' : 'Edit comment'} onSubmit={event => void save(event)} onKeyDown={event => {
     if (event.key === 'Escape') {
       event.preventDefault()
       event.stopPropagation()
-      return
     }
-    if (event.key !== 'Tab') return
-    const controls = event.currentTarget.querySelectorAll<HTMLElement>(':is(button, textarea):not(:disabled)')
-    const first = controls[0]
-    const last = controls[controls.length - 1]
-    if (!first) {
-      event.preventDefault()
-      event.currentTarget.focus()
-      return
-    }
-    if (event.shiftKey) {
-      if (document.activeElement === first || document.activeElement === event.currentTarget) {
-        event.preventDefault()
-        last.focus()
-      }
-    } else if (document.activeElement === last || document.activeElement === event.currentTarget) {
-      event.preventDefault()
-      first.focus()
-    }
-  }
-
-  return <div className="modal-backdrop"><section ref={dialogRef} tabIndex={-1} className="task-comment-modal" role="dialog" aria-modal="true" aria-label={deleting ? 'Delete comment' : 'Edit comment'}
-    onKeyDown={handleDialogKeyDown}>
-    <form className="login-form" onSubmit={event => void save(event)}>
-      <h3>{deleting ? 'Delete comment' : 'Edit comment'}</h3>
-      {deleting ? <><p>Delete this comment permanently?</p><p className="task-comment-content">{baseline.content}</p></> : <div className="form-field">
-        <label htmlFor={`edit-comment-${comment.id}`}>Comment content</label>
-        <textarea id={`edit-comment-${comment.id}`} value={content} rows={5} maxLength={TASK_COMMENT_CONTENT_MAX_LENGTH}
+  }}>
+      {deleting ? <>
+        <div className="task-comment-delete-header">
+          <h3>Delete comment</h3>
+          <button type="button" className="task-comment-action" aria-label="Close delete confirmation" title="Close" disabled={busy} onClick={onClose}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18" /></svg>
+          </button>
+        </div>
+        <p className="task-comment-delete-prompt">Are you sure you want to delete this comment?</p>
+        <div className="task-comment-delete-preview">
+          <CommentIdentity displayName={baseline.authorDisplayName} userName={baseline.authorUserName} timestamp={baseline.createdAt} edited={baseline.isEdited}>
+            <p className="task-comment-content">{baseline.content}</p>
+          </CommentIdentity>
+        </div>
+      </> : <div className="form-field">
+        <textarea aria-label="Comment content" value={content} rows={5} maxLength={TASK_COMMENT_CONTENT_MAX_LENGTH}
           disabled={busy} onChange={event => setContent(event.target.value)} />
       </div>}
       {error ? <p className="form-error" role="alert">{error}</p> : null}
@@ -275,42 +327,66 @@ function CommentEditor({ boardId, taskId, comment, deleting, onSaved, onDeleted,
         </> : <button type="button" className="secondary-button" disabled={busy} onClick={() => setShowConflict(true)}>Review conflict</button>}
       </div> : null}
       {!canComment ? <p role="alert">Commenting is unavailable. Your draft is preserved.</p> : null}
-      <div className="modal-actions">
-        <button type="submit" className="primary-action-button" disabled={busy || !canComment || Boolean(conflict) || (!deleting && !content.trim())}>{deleting ? 'Confirm delete' : 'Save comment'}</button>
+      <div className={deleting ? 'modal-actions task-comment-delete-actions' : 'modal-actions'}>
+        {!deleting ? <button type="submit" className="primary-action-button" disabled={busy || !canComment || Boolean(conflict) || !content.trim()}>Save</button> : null}
         <button type="button" className="cancel-button" disabled={busy} onClick={onClose}>{conflict ? 'Discard draft and close' : 'Cancel'}</button>
+        {deleting ? <button type="submit" className="danger-button" disabled={busy || !canComment || Boolean(conflict)}>Delete</button> : null}
       </div>
     </form>
-  </section></div>
+
+  if (deleting) return <CommentModal label="Delete comment" busy={busy}>{form}</CommentModal>
+  if (inlineTarget) return createPortal(form, inlineTarget)
+  return <div className="task-comment-editor-recovery"><p role="status">This comment is no longer in the visible list. Your draft is preserved.</p>{form}</div>
 }
 
-function CommentItem({ boardId, taskId, comment: serverComment, isReply, continued }: TaskScope & { comment: TaskComment; isReply: boolean; continued: boolean }) {
+function CommentItem({ boardId, taskId, comment, isReply, continued }: TaskScope & { comment: TaskComment; isReply: boolean; continued: boolean }) {
   const actions = useContext(CommentActions)
-  const saved = actions.savedComments.get(serverComment.id)
-  const comment = saved?.supersededVersions.has(serverComment.version) ? saved.comment : serverComment
   const [historyOpen, setHistoryOpen] = useState(false)
   const [repliesOpen, setRepliesOpen] = useState(false)
+  const canManageComment = actions.canComment && actions.userId === comment.authorUserId
+  const isEditing = actions.editingCommentId === comment.id
+  const hasCommentActions = !isEditing && (canManageComment || comment.isEdited)
+  const contentTarget = useRef<HTMLDivElement | null>(null)
+  const { setEditorTarget } = actions
+  const registerContentTarget = useCallback((target: HTMLDivElement | null) => {
+    contentTarget.current = target
+    setEditorTarget(comment.id, target)
+  }, [comment.id, setEditorTarget])
+  const commentContent = <div className="task-comment-content" ref={registerContentTarget} title={continued ? new Date(comment.createdAt).toLocaleString(undefined, { dateStyle: 'full', timeStyle: 'long' }) : undefined}>
+    {!isEditing ? <p className="task-comment-content">{comment.content}{continued && comment.isEdited ? <small className="task-comment-edited"> · Edited</small> : null}</p> : null}
+  </div>
   if (actions.deletedComments.has(comment.id)) return null
   return (
     <li className={continued ? 'task-comment-continued' : undefined}>
-      {continued ? (
-        <div className="task-comment-continuation" aria-label={getCommentAuthorName(comment.authorDisplayName, comment.authorUserName)}>
-          <p className="task-comment-content" title={new Date(comment.createdAt).toLocaleString(undefined, { dateStyle: 'full', timeStyle: 'long' })}>
-            {comment.content}{comment.isEdited ? <small className="task-comment-edited"> · Edited</small> : null}
-          </p>
-        </div>
-      ) : <CommentIdentity displayName={comment.authorDisplayName} userName={comment.authorUserName} timestamp={comment.createdAt} edited={comment.isEdited}>
-        <p className="task-comment-content">{comment.content}</p>
-      </CommentIdentity>}
-      {actions.canComment && actions.userId === comment.authorUserId ? <>
-        <button type="button" className="secondary-button" onClick={() => actions.openEditor(comment, false)}>Edit comment</button>
-        <button type="button" className="secondary-button" onClick={() => actions.openEditor(comment, true)}>Delete comment</button>
-      </> : null}
-      {comment.isEdited ? (
-        <button type="button" className="secondary-button" aria-expanded={historyOpen} onClick={() => setHistoryOpen(!historyOpen)}>
-          {historyOpen ? 'Hide history' : 'View history'}
-        </button>
-      ) : null}
-      {historyOpen ? <CommentHistory key={comment.version} boardId={boardId} taskId={taskId} commentId={comment.id} /> : null}
+      <div className={`task-comment-body${hasCommentActions ? ' task-comment-body-with-actions' : ''}`}>
+        {continued ? (
+          <div className="task-comment-continuation" aria-label={getCommentAuthorName(comment.authorDisplayName, comment.authorUserName)}>
+            {commentContent}
+          </div>
+        ) : <CommentIdentity displayName={comment.authorDisplayName} userName={comment.authorUserName} timestamp={comment.createdAt} edited={comment.isEdited}>
+          {commentContent}
+        </CommentIdentity>}
+        {hasCommentActions ? <div className="task-comment-actions">
+          {canManageComment ? <>
+            <button type="button" className="task-comment-action" aria-label="Edit comment" title="Edit comment" onClick={() => actions.openEditor(comment, false, contentTarget.current)}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+                <path d="m16 3 5 5M4 20l4-1L21 6a2.1 2.1 0 0 0-3-3L5 16l-1 4Z" />
+              </svg>
+            </button>
+            <button type="button" className="task-comment-action task-comment-action-delete" aria-label="Delete comment" title="Delete comment" onClick={() => actions.openEditor(comment, true, contentTarget.current)}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+                <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7" />
+              </svg>
+            </button>
+          </> : null}
+          {comment.isEdited ? <button type="button" className="task-comment-action" aria-label={historyOpen ? 'Hide history' : 'View history'} title={historyOpen ? 'Hide history' : 'View history'} aria-expanded={historyOpen} onClick={() => setHistoryOpen(!historyOpen)}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+              <path d="M3 11a9 9 0 1 1 2.7 7.4M3 4v7h7M12 7v5l3 2" />
+            </svg>
+          </button> : null}
+        </div> : null}
+      </div>
+      {historyOpen ? <CommentHistory key={comment.version} boardId={boardId} taskId={taskId} commentId={comment.id} onClose={() => setHistoryOpen(false)} /> : null}
       {!isReply && comment.replyCount > 0 ? (
         <>
           <button type="button" className="secondary-button" aria-expanded={repliesOpen} onClick={() => setRepliesOpen(!repliesOpen)}>
@@ -328,10 +404,17 @@ function CommentEntries({ boardId, taskId, items, previousComment, isReply }: Ta
   previousComment?: TaskComment
   isReply: boolean
 }) {
+  const { savedComments } = useContext(CommentActions)
+  function getDisplayedComment(comment: TaskComment) {
+    const saved = savedComments.get(comment.id)
+    return saved?.supersededVersions.has(comment.version) ? saved.comment : comment
+  }
   if (!items.length) return null
+  const displayedItems = items.map(getDisplayedComment)
+  const displayedPrevious = previousComment ? getDisplayedComment(previousComment) : undefined
   return (
-    <ul className={`task-comment-list${shouldStackComments(previousComment, items[0]) ? ' task-comment-list-continued' : ''}`}>
-      {items.map((comment, index) => <CommentItem key={comment.id} boardId={boardId} taskId={taskId} comment={comment} isReply={isReply} continued={shouldStackComments(index === 0 ? previousComment : items[index - 1], comment)} />)}
+    <ul className={`task-comment-list${shouldStackComments(displayedPrevious, displayedItems[0]) ? ' task-comment-list-continued' : ''}`}>
+      {displayedItems.map((comment, index) => <CommentItem key={comment.id} boardId={boardId} taskId={taskId} comment={comment} isReply={isReply} continued={shouldStackComments(index === 0 ? displayedPrevious : displayedItems[index - 1], comment)} />)}
     </ul>
   )
 }
@@ -389,8 +472,14 @@ function CommentList({
 }
 
 function TaskCommentsContent({ boardId, taskId, canComment, onPendingWorkChange }: TaskScope & { canComment: boolean; onPendingWorkChange?: CommentWorkChangeHandler }) {
-  // Keep the editor outside paged lists so a refresh cannot remove an unsaved draft.
-  const [editor, setEditor] = useState<{ comment: TaskComment; deleting: boolean } | null>(null)
+  // Keep draft state outside paged lists; only the inline form is placed in its comment row.
+  const [editor, setEditor] = useState<{ comment: TaskComment; deleting: boolean; inlineTarget: HTMLElement | null } | null>(null)
+  const setEditorTarget = useCallback((commentId: string, target: HTMLElement | null) => {
+    setEditor(current => {
+      if (!current || current.comment.id !== commentId || current.inlineTarget === target) return current
+      return { ...current, inlineTarget: target }
+    })
+  }, [])
   const [savedComments, setSavedComments] = useState<CommentActionContext['savedComments']>(new Map())
   const [deletedComments, setDeletedComments] = useState(new Set<string>())
   const pendingWork = useRef(new Set<string>())
@@ -425,10 +514,10 @@ function TaskCommentsContent({ boardId, taskId, canComment, onPendingWorkChange 
   return (
     <CommentClock.Provider value={now}>
     <CommentActions.Provider value={{ canComment, userId: getSessionUserId(loadAuthSession()), setPending,
-      openEditor: (comment, deleting) => setEditor(current => {
+      openEditor: (comment, deleting, inlineTarget) => setEditor(current => {
         if (current) return current
-        return { comment, deleting }
-      }), savedComments, deletedComments, refreshRevision }}>
+        return { comment, deleting, inlineTarget }
+      }), setEditorTarget, editingCommentId: editor && !editor.deleting ? editor.comment.id : null, savedComments, deletedComments, refreshRevision }}>
     <section className="task-details-section" aria-label="Comments">
       <h3>Comments</h3>
       <CommentList boardId={boardId} taskId={taskId} refreshRevision={refreshRevision} postedComments={postedComments} onPostsLoaded={handlePostsLoaded} />
@@ -436,7 +525,7 @@ function TaskCommentsContent({ boardId, taskId, canComment, onPendingWorkChange 
         setPostedComments(current => [...current, created])
         setRefreshRevision(current => current + 1)
       }} />
-      {editor ? <CommentEditor key={editor.comment.id} boardId={boardId} taskId={taskId} comment={editor.comment} deleting={editor.deleting}
+      {editor ? <CommentEditor key={editor.comment.id} boardId={boardId} taskId={taskId} comment={editor.comment} deleting={editor.deleting} inlineTarget={editor.inlineTarget}
         onSaved={(latest, previousVersion) => {
           setSavedComments(current => {
             // Failed page refreshes may still show any version replaced by local edits.

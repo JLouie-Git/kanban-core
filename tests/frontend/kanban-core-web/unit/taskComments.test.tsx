@@ -48,26 +48,120 @@ describe('Task comment history', () => {
     saveAuthSession({ token: `header.${btoa(JSON.stringify({ sub: 'author' }))}.signature`, expiresAt: '2099-01-01T00:00:00Z', user: null })
   }
 
-  it('keeps keyboard focus inside the comment dialog, including while saving', async () => {
+  it('edits in the original comment row and restores its content on Cancel', async () => {
     authenticateAuthor()
-    vi.mocked(updateTaskComment).mockReturnValue(new Promise(() => {}))
+    const onPendingWorkChange = vi.fn()
+    render(<TaskComments boardId="board" taskId="task" canComment onPendingWorkChange={onPendingWorkChange} />)
+    const row = (await screen.findByText('Latest content')).closest('li')!
+    fireEvent.click(within(row).getByRole('button', { name: 'Edit comment' }))
+    const input = screen.getByLabelText('Comment content')
+    expect(input.closest('li')).toBe(row)
+    expect(input).toHaveValue('Latest content')
+    expect(input).toHaveFocus()
+    expect(within(row).queryByRole('button', { name: 'Edit comment' })).not.toBeInTheDocument()
+    expect(within(row).queryByRole('button', { name: 'Delete comment' })).not.toBeInTheDocument()
+    expect(within(row).queryByRole('button', { name: 'View history' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(within(row).queryByText('Latest content', { selector: 'p' })).not.toBeInTheDocument()
+    fireEvent.change(input, { target: { value: 'Unsaved inline edit' } })
+    fireEvent.click(within(row).getByRole('button', { name: 'Cancel', exact: true }))
+    expect(screen.queryByLabelText('Comment content')).not.toBeInTheDocument()
+    expect(within(row).getByText('Latest content')).toBeInTheDocument()
+    expect(within(row).getByRole('button', { name: 'Edit comment' })).toBeInTheDocument()
+    expect(within(row).getByRole('button', { name: 'Delete comment' })).toBeInTheDocument()
+    expect(within(row).getByRole('button', { name: 'View history' })).toBeInTheDocument()
+    expect(updateTaskComment).not.toHaveBeenCalled()
+    expect(onPendingWorkChange).toHaveBeenLastCalledWith(false)
+  })
+
+  it('keeps an inline draft when another comment history is opened and dismissed with the keyboard', async () => {
+    authenticateAuthor()
+    vi.mocked(getTaskComments).mockResolvedValue({ items: [comment, { ...comment, id: 'other', authorUserId: 'other', content: 'Other comment' }], nextCursor: null })
     render(<TaskComments boardId="board" taskId="task" canComment />)
-    const editButton = await screen.findByRole('button', { name: 'Edit comment' })
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit comment' }))
+    const input = screen.getByLabelText('Comment content')
+    fireEvent.change(input, { target: { value: 'Draft while reading history' } })
+    const historyButton = screen.getByRole('button', { name: 'View history' })
+    historyButton.focus()
+    fireEvent.click(historyButton)
+    const history = screen.getByRole('dialog', { name: 'Revision history' })
+    await within(history).findByText('Original content')
+    expect(history).toHaveFocus()
+    const close = within(history).getByRole('button', { name: 'Close', exact: true })
+    fireEvent.keyDown(history, { key: 'Tab' })
+    expect(close).toHaveFocus()
+    fireEvent.keyDown(close, { key: 'Tab' })
+    expect(close).toHaveFocus()
+    fireEvent.keyDown(close, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(historyButton).toHaveFocus()
+    expect(input).toHaveValue('Draft while reading history')
+    expect(input.closest('li')).not.toBeNull()
+  })
+
+  it('preserves an inline reply draft when its thread is hidden and reopened', async () => {
+    authenticateAuthor()
+    const root = { ...comment, authorUserId: 'other', content: 'Root comment' }
+    const reply = { ...comment, id: 'reply', content: 'Reply content', replyCount: 0 }
+    vi.mocked(getTaskComments).mockImplementation(async (_board, _task, parentId) => ({ items: [parentId ? reply : root], nextCursor: null }))
+    const onPendingWorkChange = vi.fn()
+    render(<TaskComments boardId="board" taskId="task" canComment onPendingWorkChange={onPendingWorkChange} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'View replies (1)' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit comment' }))
+    fireEvent.change(screen.getByLabelText('Comment content'), { target: { value: 'Reply draft to keep' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Hide replies' }))
+    expect(screen.getByLabelText('Comment content')).toHaveValue('Reply draft to keep')
+    expect(screen.getByLabelText('Comment content').closest('li')).toBeNull()
+    expect(onPendingWorkChange).toHaveBeenLastCalledWith(true)
+    fireEvent.click(screen.getByRole('button', { name: 'View replies (1)' }))
+    await waitFor(() => expect(screen.getByLabelText('Comment content').closest('li')).not.toBeNull())
+    expect(screen.getByLabelText('Comment content')).toHaveValue('Reply draft to keep')
+    expect(onPendingWorkChange).toHaveBeenLastCalledWith(true)
+  })
+
+  it('previews the comment before deletion and closes without deleting', async () => {
+    authenticateAuthor()
+    render(<TaskComments boardId="board" taskId="task" canComment />)
+    const trigger = await screen.findByRole('button', { name: 'Delete comment' })
+    trigger.focus()
+    fireEvent.click(trigger)
+    const dialog = screen.getByRole('dialog', { name: 'Delete comment' })
+    expect(within(dialog).getByText('Are you sure you want to delete this comment?')).toBeInTheDocument()
+    expect(within(dialog).getByText('Ada Lovelace')).toBeInTheDocument()
+    expect(within(dialog).getByText('AL')).toHaveClass('task-comment-avatar')
+    expect(within(dialog).getByText('Latest content')).toBeInTheDocument()
+    expect(dialog.querySelector('time')).toHaveAttribute('datetime', comment.createdAt)
+    expect(within(dialog).getAllByRole('button').map(button => button.textContent)).toEqual(['', 'Cancel', 'Delete'])
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close delete confirmation' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(trigger).toHaveFocus()
+    expect(deleteTaskComment).not.toHaveBeenCalled()
+    fireEvent.click(trigger)
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel', exact: true }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(deleteTaskComment).not.toHaveBeenCalled()
+  })
+
+  it('keeps keyboard focus inside the delete dialog, including while deleting', async () => {
+    authenticateAuthor()
+    vi.mocked(deleteTaskComment).mockReturnValue(new Promise(() => {}))
+    render(<TaskComments boardId="board" taskId="task" canComment />)
+    const editButton = await screen.findByRole('button', { name: 'Delete comment' })
     editButton.focus()
     fireEvent.click(editButton)
-    const dialog = screen.getByRole('dialog', { name: 'Edit comment' })
-    const input = screen.getByLabelText('Comment content')
-    const cancel = within(dialog).getByRole('button', { name: 'Cancel' })
+    const dialog = screen.getByRole('dialog', { name: 'Delete comment' })
+    const close = within(dialog).getByRole('button', { name: 'Close delete confirmation' })
+    const deleteButton = within(dialog).getByRole('button', { name: 'Delete', exact: true })
     expect(dialog).toHaveFocus()
     fireEvent.keyDown(dialog, { key: 'Tab' })
-    expect(input).toHaveFocus()
-    fireEvent.keyDown(input, { key: 'Tab', shiftKey: true })
-    expect(cancel).toHaveFocus()
-    fireEvent.keyDown(cancel, { key: 'Tab' })
-    expect(input).toHaveFocus()
-    const saveButton = screen.getByRole('button', { name: 'Save comment' })
-    saveButton.focus()
-    fireEvent.click(saveButton)
+    expect(close).toHaveFocus()
+    fireEvent.keyDown(close, { key: 'Tab', shiftKey: true })
+    expect(deleteButton).toHaveFocus()
+    fireEvent.keyDown(deleteButton, { key: 'Tab' })
+    expect(close).toHaveFocus()
+    deleteButton.focus()
+    fireEvent.click(deleteButton)
+    expect(close).toBeDisabled()
     expect(dialog).toHaveFocus()
     expect(fireEvent.keyDown(dialog, { key: 'Tab' })).toBe(false)
     expect(dialog).toHaveFocus()
@@ -80,13 +174,14 @@ describe('Task comment history', () => {
     render(<TaskComments boardId="board" taskId="task" canComment />)
     fireEvent.click((await screen.findAllByRole('button', { name: 'Edit comment' }))[0])
     fireEvent.change(screen.getByLabelText('Comment content'), { target: { value: 'Keep my conflicting draft' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save comment' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save', exact: true }))
     await screen.findByText(/This comment changed/)
-    const dialog = screen.getByRole('dialog', { name: 'Edit comment' })
-    fireEvent.click(screen.getAllByRole('button', { name: 'Edit comment' })[1])
-    expect(screen.getByRole('dialog', { name: 'Edit comment' })).toBe(dialog)
+    const form = screen.getByRole('form', { name: 'Edit comment' })
+    fireEvent.click(screen.getByRole('button', { name: 'Edit comment' }))
+    expect(screen.getByRole('form', { name: 'Edit comment' })).toBe(form)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(screen.getByLabelText('Comment content')).toHaveValue('Keep my conflicting draft')
-    expect(screen.getByRole('button', { name: 'Save comment' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
   })
 
   it('warns on browser unload until a conflicting comment draft is explicitly discarded', async () => {
@@ -98,7 +193,7 @@ describe('Task comment history', () => {
     expect(initialUnload.defaultPrevented).toBe(false)
     fireEvent.click(await screen.findByRole('button', { name: 'Edit comment' }))
     fireEvent.change(screen.getByLabelText('Comment content'), { target: { value: 'Keep on page' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save comment' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save', exact: true }))
     await screen.findByText(/This comment changed/)
     const unload = new Event('beforeunload', { cancelable: true })
     window.dispatchEvent(unload)
@@ -131,10 +226,14 @@ describe('Task comment history', () => {
 
     for (const content of ['First reply edit', 'Second reply edit']) {
       fireEvent.click(screen.getByRole('button', { name: 'Edit comment' }))
+      expect(screen.queryByRole('button', { name: 'Edit comment' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Delete comment' })).not.toBeInTheDocument()
       fireEvent.change(screen.getByLabelText('Comment content'), { target: { value: content } })
-      fireEvent.click(screen.getByRole('button', { name: 'Save comment' }))
-      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+      fireEvent.click(screen.getByRole('button', { name: 'Save', exact: true }))
+      await waitFor(() => expect(screen.queryByLabelText('Comment content')).not.toBeInTheDocument())
       expect(screen.getByText(content)).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Edit comment' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Delete comment' })).toBeInTheDocument()
     }
 
     expect(getTaskComments).toHaveBeenCalledTimes(6)
@@ -161,13 +260,13 @@ describe('Task comment history', () => {
     render(<TaskComments boardId="board" taskId="task" canComment onPendingWorkChange={onPendingWorkChange} />)
     fireEvent.click(await screen.findByRole('button', { name: 'Edit comment' }))
     fireEvent.change(screen.getByLabelText('Comment content'), { target: { value: 'My unsaved draft' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save comment' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save', exact: true }))
     await screen.findByText(/This comment changed in another session/)
     expect(updateTaskComment).toHaveBeenCalledExactlyOnceWith('board', 'task', 'comment', 'My unsaved draft', 1)
     expect(screen.getByLabelText('Comment content')).toHaveValue('My unsaved draft')
     fireEvent.click(screen.getByRole('button', { name: 'Cancel', exact: true }))
     expect(screen.getByLabelText('Comment content')).toHaveValue('My unsaved draft')
-    expect(screen.getByRole('button', { name: 'Save comment' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
     expect(getTaskComment).not.toHaveBeenCalled()
     expect(onPendingWorkChange).toHaveBeenLastCalledWith(true)
     fireEvent.click(screen.getByRole('button', { name: 'Review conflict' }))
@@ -175,8 +274,8 @@ describe('Task comment history', () => {
     await waitFor(() => expect(screen.getByLabelText('Comment content')).toHaveValue('Other tab edit'))
     vi.mocked(updateTaskComment).mockResolvedValue(undefined)
     fireEvent.change(screen.getByLabelText('Comment content'), { target: { value: 'Reviewed edit' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save comment' }))
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: 'Save', exact: true }))
+    await waitFor(() => expect(screen.queryByLabelText('Comment content')).not.toBeInTheDocument())
     expect(updateTaskComment).toHaveBeenLastCalledWith('board', 'task', 'comment', 'Reviewed edit', 2)
     expect(onPendingWorkChange).toHaveBeenLastCalledWith(false)
   })
@@ -189,12 +288,12 @@ describe('Task comment history', () => {
     render(<TaskComments boardId="board" taskId="task" canComment />)
     fireEvent.click(await screen.findByRole('button', { name: 'Edit comment' }))
     fireEvent.change(screen.getByLabelText('Comment content'), { target: { value: 'Keep this draft' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save comment' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save', exact: true }))
     await screen.findByText(/This comment was deleted/)
     fireEvent.click(screen.getByRole('button', { name: 'Reload', exact: true }))
     await waitFor(() => expect(getTaskComment).toHaveBeenCalledOnce())
     expect(screen.getByLabelText('Comment content')).toHaveValue('Keep this draft')
-    expect(screen.getByRole('button', { name: 'Save comment' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
     expect(createTaskComment).not.toHaveBeenCalled()
   })
 
@@ -205,14 +304,14 @@ describe('Task comment history', () => {
     vi.mocked(getTaskComment).mockResolvedValue({ ...comment, content: 'Changed elsewhere', version: 2 })
     render(<TaskComments boardId="board" taskId="task" canComment />)
     fireEvent.click(await screen.findByRole('button', { name: 'Delete comment' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm delete' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Delete', exact: true }))
     await screen.findByText(/This comment changed/)
     expect(screen.getAllByText('Latest content')).toHaveLength(2)
-    expect(screen.getByRole('button', { name: 'Confirm delete' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Delete', exact: true })).toBeDisabled()
     fireEvent.click(screen.getByRole('button', { name: 'Reload', exact: true }))
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Confirm delete' })).toBeEnabled())
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Delete', exact: true })).toBeEnabled())
     expect(within(screen.getByRole('dialog')).getByText('Changed elsewhere')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm delete' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Delete', exact: true }))
     await waitFor(() => expect(screen.queryByText('Latest content')).not.toBeInTheDocument())
     expect(deleteTaskComment).toHaveBeenNthCalledWith(1, 'board', 'task', 'comment', 1)
     expect(deleteTaskComment).toHaveBeenNthCalledWith(2, 'board', 'task', 'comment', 2)
@@ -226,7 +325,7 @@ describe('Task comment history', () => {
     fireEvent.change(screen.getByLabelText('Add a comment'), { target: { value: 'New draft' } })
     fireEvent.change(screen.getByLabelText('Add a comment'), { target: { value: '' } })
     expect(onPendingWorkChange).toHaveBeenLastCalledWith(true)
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }))
+    fireEvent.click(within(screen.getByRole('form', { name: 'Edit comment' })).getByRole('button', { name: 'Cancel' }))
     expect(onPendingWorkChange).toHaveBeenLastCalledWith(false)
   })
 
@@ -409,21 +508,26 @@ describe('Task comment history', () => {
     expect(screen.queryByRole('button', { name: 'Add comment' })).not.toBeInTheDocument()
   })
 
-  it('loads history on demand and preserves chronological order beside current content', async () => {
+  it('loads history on demand in a modal with the newest dates first and no revision numbering', async () => {
+    vi.mocked(getTaskCommentRevisions).mockResolvedValue([
+      { id: 'one', commentId: 'comment', content: 'Original content', editorUserId: 'author', revisionNumber: 1, replacedAt: '2026-10-21T01:00:00Z' },
+      { id: 'two', commentId: 'comment', content: 'Second content', editorUserId: 'author', revisionNumber: 2, replacedAt: '2026-10-21T02:00:00Z' },
+    ])
     render(<TaskComments boardId="board" taskId="task" />)
     fireEvent.click(await screen.findByRole('button', { name: 'View history' }))
-    const history = await screen.findByRole('region', { name: 'Revision history' })
+    const history = await screen.findByRole('dialog', { name: 'Revision history' })
     await within(history).findByText('Original content')
     expect(within(history).getAllByRole('listitem').map(item => item.textContent)).toEqual([
-      expect.stringContaining('Original content'), expect.stringContaining('Second content'),
+      expect.stringContaining('Second content'), expect.stringContaining('Original content'),
     ])
+    expect(within(history).queryByText(/^Revision \d+$/)).not.toBeInTheDocument()
     expect(screen.getByText('Latest content')).toBeInTheDocument()
     expect(getTaskCommentRevisions).toHaveBeenCalledWith('board', 'task', 'comment')
-    fireEvent.click(screen.getByRole('button', { name: 'Hide history' }))
-    expect(screen.queryByRole('region', { name: 'Revision history' })).not.toBeInTheDocument()
+    fireEvent.click(within(history).getByRole('button', { name: 'Close', exact: true }))
+    expect(screen.queryByRole('dialog', { name: 'Revision history' })).not.toBeInTheDocument()
   })
 
-  it('stacks only consecutive comments from the same author within a minute and keeps their history actions', async () => {
+  it('stacks only consecutive unedited comments from the same author within a minute', async () => {
     const base = Date.parse('2026-10-21T01:00:00Z')
     const items = [
       { ...comment, id: 'first', content: 'First message', createdAt: new Date(base).toISOString() },
@@ -432,7 +536,7 @@ describe('Task comment history', () => {
       { ...comment, id: 'return', content: 'Returning author', createdAt: new Date(base + 30_000).toISOString() },
       { ...comment, id: 'later', content: 'After a minute', createdAt: new Date(base + 90_000).toISOString() },
     ]
-    vi.mocked(getTaskComments).mockResolvedValue({ items, nextCursor: null })
+    vi.mocked(getTaskComments).mockResolvedValue({ items: items.map(item => ({ ...item, isEdited: false })), nextCursor: null })
     render(<TaskComments boardId="board" taskId="task" />)
     await screen.findByText('Stacked message')
     expect(screen.getAllByText('Ada Lovelace')).toHaveLength(3)
@@ -441,19 +545,44 @@ describe('Task comment history', () => {
     expect(stacked).toHaveClass('task-comment-continued')
     expect(within(stacked).queryByText('AL')).not.toBeInTheDocument()
     expect(screen.getByText('After a minute').closest('li')).not.toHaveClass('task-comment-continued')
-    fireEvent.click(within(stacked).getByRole('button', { name: 'View history' }))
-    await screen.findByText('Original content')
-    expect(getTaskCommentRevisions).toHaveBeenCalledWith('board', 'task', 'second')
+    expect(within(stacked).queryByRole('button', { name: 'View history' })).not.toBeInTheDocument()
   })
 
-  it('continues a comment stack across pagination', async () => {
-    vi.mocked(getTaskComments).mockResolvedValueOnce({ items: [comment], nextCursor: 'next' })
-      .mockResolvedValueOnce({ items: [{ ...comment, id: 'next-comment', content: 'Continued on next page', createdAt: '2026-10-21T01:00:10Z' }], nextCursor: null })
+  it.each([false, true])('separates an edited comment and its following comment when already edited = %s', async (alreadyEdited) => {
+    authenticateAuthor()
+    const items = [
+      { ...comment, id: 'first', content: 'First message', isEdited: false },
+      { ...comment, id: 'second', content: 'Middle message', isEdited: alreadyEdited, createdAt: '2026-10-21T01:00:10Z' },
+      { ...comment, id: 'third', content: 'Following message', isEdited: false, createdAt: '2026-10-21T01:00:20Z' },
+    ]
+    vi.mocked(getTaskComments).mockResolvedValue({ items, nextCursor: null })
+    const edited = { ...items[1], content: 'Edited middle message', isEdited: true, version: 2 }
+    vi.mocked(getTaskComment).mockResolvedValue(edited)
+    render(<TaskComments boardId="board" taskId="task" canComment />)
+    const middle = (await screen.findByText('Middle message')).closest('li')!
+    if (!alreadyEdited) {
+      expect(middle).toHaveClass('task-comment-continued')
+      fireEvent.click(within(middle).getByRole('button', { name: 'Edit comment' }))
+      fireEvent.change(screen.getByLabelText('Comment content'), { target: { value: edited.content } })
+      fireEvent.click(screen.getByRole('button', { name: 'Save', exact: true }))
+      await screen.findByText(edited.content)
+    }
+    expect(middle).not.toHaveClass('task-comment-continued')
+    expect(within(middle).getByText('Ada Lovelace')).toBeInTheDocument()
+    expect(within(middle).getByRole('button', { name: 'View history' })).toBeInTheDocument()
+    expect(screen.getByText('Following message').closest('li')).not.toHaveClass('task-comment-continued')
+    expect(screen.getAllByText('Ada Lovelace')).toHaveLength(3)
+  })
+
+  it.each([false, true])('continues a comment stack across pagination only when the previous comment is unedited: edited = %s', async (isEdited) => {
+    vi.mocked(getTaskComments).mockResolvedValueOnce({ items: [{ ...comment, isEdited }], nextCursor: 'next' })
+      .mockResolvedValueOnce({ items: [{ ...comment, id: 'next-comment', isEdited: false, content: 'Continued on next page', createdAt: '2026-10-21T01:00:10Z' }], nextCursor: null })
     render(<TaskComments boardId="board" taskId="task" />)
     fireEvent.click(await screen.findByRole('button', { name: 'Load more comments' }))
     await screen.findByText('Continued on next page')
-    expect(screen.getAllByText('Ada Lovelace')).toHaveLength(1)
-    expect(screen.getByText('Continued on next page').closest('li')).toHaveClass('task-comment-continued')
+    expect(screen.getAllByText('Ada Lovelace')).toHaveLength(isEdited ? 2 : 1)
+    const row = screen.getByText('Continued on next page').closest('li')!
+    expect(row.classList.contains('task-comment-continued')).toBe(!isEdited)
   })
 
   it('supports history for replies and comment pagination', async () => {
