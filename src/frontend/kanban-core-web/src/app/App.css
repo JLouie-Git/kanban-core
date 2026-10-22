@@ -5066,7 +5066,8 @@ h1 {
   height: 18px;
 }
 
-.create-project-modal {
+.create-project-modal,
+.task-comment-modal {
   display: grid;
   width: min(100%, 620px);
   gap: 20px;
@@ -5077,6 +5078,11 @@ h1 {
   background: var(--panel-bg);
   box-shadow: 0 24px 70px var(--shadow);
   animation: modal-enter var(--motion-duration-slow) var(--motion-ease);
+}
+
+.task-comment-modal {
+  max-height: calc(100dvh - 40px);
+  overflow: auto;
 }
 
 .discard-project-modal {

@@ -16,7 +16,13 @@ namespace KanbanCore.Application.Features.TaskComments.Delete
             await access.EnsureCanWriteTaskAsync(boardId, taskId, ct);
             var comment = await access.GetAuthoredCommentAsync(taskId, commentId, ct);
 
-            if (await comments.HasRepliesAsync(taskId, commentId, ct))
+            if (version == 0)
+                throw new ArgumentException("Version is required.", nameof(version));
+            if (comment.Version != version)
+                throw new ConcurrencyException("Comment was modified by another session. Reload before trying again.");
+
+            var hasReplies = await comments.HasRepliesAsync(taskId, commentId, ct);
+            if (hasReplies)
                 throw new ConflictException("A comment with replies cannot be deleted.");
 
             comments.SetOriginalVersion(comment, version);

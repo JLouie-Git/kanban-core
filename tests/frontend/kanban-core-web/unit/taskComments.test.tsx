@@ -1,17 +1,22 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TaskComments } from '@app/boards/TaskComments'
-import { createTaskComment, getTaskCommentRevisions, getTaskComments } from '@app/boards/taskCommentsApi'
+import { createTaskComment, deleteTaskComment, getTaskComment, updateTaskComment, getTaskCommentRevisions, getTaskComments } from '@app/boards/taskCommentsApi'
+import { ApiError } from '@app/lib/api'
+import { saveAuthSession, clearAuthSession } from '@app/auth/authStorage'
 
 vi.mock('@app/boards/taskCommentsApi', () => ({
   getTaskComments: vi.fn(),
   getTaskCommentRevisions: vi.fn(),
   createTaskComment: vi.fn(),
+  getTaskComment: vi.fn(),
+  updateTaskComment: vi.fn(),
+  deleteTaskComment: vi.fn(),
   TASK_COMMENT_CONTENT_MAX_LENGTH: 4000,
 }))
 
 const comment = {
-  id: 'comment', authorUserId: 'author', content: 'Latest content',
+  id: 'comment', version: 1, authorUserId: 'author', content: 'Latest content',
   authorDisplayName: 'Ada Lovelace', authorUserName: 'ada',
   createdAt: '2026-10-21T01:00:00Z', updatedAt: '2026-10-21T02:00:00Z', isEdited: true, replyCount: 1,
 }
@@ -19,6 +24,7 @@ const comment = {
 describe('Task comment history', () => {
   beforeEach(() => {
     vi.resetAllMocks()
+    clearAuthSession()
     vi.mocked(getTaskComments).mockResolvedValue({ items: [comment], nextCursor: null })
     vi.mocked(getTaskCommentRevisions).mockResolvedValue([
       { id: 'one', commentId: 'comment', content: 'Original content', editorUserId: 'author', revisionNumber: 1, replacedAt: comment.updatedAt },
@@ -36,6 +42,110 @@ describe('Task comment history', () => {
     const timestamp = screen.getByText('2 minutes ago')
     expect(timestamp).toHaveAttribute('datetime', recent)
     expect(timestamp).toHaveAttribute('title', new Date(recent).toLocaleString(undefined, { dateStyle: 'full', timeStyle: 'long' }))
+  })
+
+  function authenticateAuthor() {
+    saveAuthSession({ token: `header.${btoa(JSON.stringify({ sub: 'author' }))}.signature`, expiresAt: '2099-01-01T00:00:00Z', user: null })
+  }
+
+  it('preserves a stale edit on Cancel and reloads only on explicit Reload', async () => {
+    authenticateAuthor()
+    const onPendingWorkChange = vi.fn()
+    vi.mocked(updateTaskComment).mockRejectedValueOnce(new ApiError({ status: 409, statusText: 'Conflict', message: 'Comment was modified by another session. Reload before trying again.' }))
+    vi.mocked(getTaskComment).mockResolvedValue({ ...comment, content: 'Other tab edit', version: 2 })
+    render(<TaskComments boardId="board" taskId="task" canComment onPendingWorkChange={onPendingWorkChange} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit comment' }))
+    fireEvent.change(screen.getByLabelText('Comment content'), { target: { value: 'My unsaved draft' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save comment' }))
+    await screen.findByText(/This comment changed in another session/)
+    expect(updateTaskComment).toHaveBeenCalledExactlyOnceWith('board', 'task', 'comment', 'My unsaved draft', 1)
+    expect(screen.getByLabelText('Comment content')).toHaveValue('My unsaved draft')
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel', exact: true }))
+    expect(screen.getByLabelText('Comment content')).toHaveValue('My unsaved draft')
+    expect(screen.getByRole('button', { name: 'Save comment' })).toBeDisabled()
+    expect(getTaskComment).not.toHaveBeenCalled()
+    expect(onPendingWorkChange).toHaveBeenLastCalledWith(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Review conflict' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Reload', exact: true }))
+    await waitFor(() => expect(screen.getByLabelText('Comment content')).toHaveValue('Other tab edit'))
+    vi.mocked(updateTaskComment).mockResolvedValue(undefined)
+    fireEvent.change(screen.getByLabelText('Comment content'), { target: { value: 'Reviewed edit' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save comment' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(updateTaskComment).toHaveBeenLastCalledWith('board', 'task', 'comment', 'Reviewed edit', 2)
+    expect(onPendingWorkChange).toHaveBeenLastCalledWith(false)
+  })
+
+  it('preserves a draft when the comment was deleted and Reload confirms deletion', async () => {
+    authenticateAuthor()
+    const deleted = new ApiError({ status: 404, statusText: 'Not Found', message: 'Comment was deleted or does not exist.' })
+    vi.mocked(updateTaskComment).mockRejectedValue(deleted)
+    vi.mocked(getTaskComment).mockRejectedValue(deleted)
+    render(<TaskComments boardId="board" taskId="task" canComment />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit comment' }))
+    fireEvent.change(screen.getByLabelText('Comment content'), { target: { value: 'Keep this draft' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save comment' }))
+    await screen.findByText(/This comment was deleted/)
+    fireEvent.click(screen.getByRole('button', { name: 'Reload', exact: true }))
+    await waitFor(() => expect(getTaskComment).toHaveBeenCalledOnce())
+    expect(screen.getByLabelText('Comment content')).toHaveValue('Keep this draft')
+    expect(screen.getByRole('button', { name: 'Save comment' })).toBeDisabled()
+    expect(createTaskComment).not.toHaveBeenCalled()
+  })
+
+  it('requires reloading a stale deletion before another delete attempt', async () => {
+    authenticateAuthor()
+    vi.mocked(deleteTaskComment).mockRejectedValueOnce(new ApiError({ status: 409, statusText: 'Conflict', message: 'Comment was modified by another session. Reload before trying again.' }))
+      .mockResolvedValueOnce(undefined)
+    vi.mocked(getTaskComment).mockResolvedValue({ ...comment, content: 'Changed elsewhere', version: 2 })
+    render(<TaskComments boardId="board" taskId="task" canComment />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete comment' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm delete' }))
+    await screen.findByText(/This comment changed/)
+    expect(screen.getAllByText('Latest content')).toHaveLength(2)
+    expect(screen.getByRole('button', { name: 'Confirm delete' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Reload', exact: true }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Confirm delete' })).toBeEnabled())
+    expect(within(screen.getByRole('dialog')).getByText('Changed elsewhere')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm delete' }))
+    await waitFor(() => expect(screen.queryByText('Latest content')).not.toBeInTheDocument())
+    expect(deleteTaskComment).toHaveBeenNthCalledWith(1, 'board', 'task', 'comment', 1)
+    expect(deleteTaskComment).toHaveBeenNthCalledWith(2, 'board', 'task', 'comment', 2)
+  })
+
+  it('keeps pending edits protected when a separate new-comment draft is cleared', async () => {
+    authenticateAuthor()
+    const onPendingWorkChange = vi.fn()
+    render(<TaskComments boardId="board" taskId="task" canComment onPendingWorkChange={onPendingWorkChange} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit comment' }))
+    fireEvent.change(screen.getByLabelText('Add a comment'), { target: { value: 'New draft' } })
+    fireEvent.change(screen.getByLabelText('Add a comment'), { target: { value: '' } })
+    expect(onPendingWorkChange).toHaveBeenLastCalledWith(true)
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }))
+    expect(onPendingWorkChange).toHaveBeenLastCalledWith(false)
+  })
+
+  it('hides mutations for another author', async () => {
+    render(<TaskComments boardId="board" taskId="task" canComment />)
+    await screen.findByText('Latest content')
+    expect(screen.queryByRole('button', { name: 'Edit comment' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Delete comment' })).not.toBeInTheDocument()
+  })
+
+  it('retains the editor draft when a page refresh removes the comment', async () => {
+    authenticateAuthor()
+    const created = { ...comment, id: 'new', content: 'New comment', replyCount: 0 }
+    vi.mocked(createTaskComment).mockResolvedValue(created)
+    const onPendingWorkChange = vi.fn()
+    render(<TaskComments boardId="board" taskId="task" canComment onPendingWorkChange={onPendingWorkChange} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit comment' }))
+    fireEvent.change(screen.getByLabelText('Comment content'), { target: { value: 'Keep my draft' } })
+    vi.mocked(getTaskComments).mockResolvedValue({ items: [created], nextCursor: null })
+    fireEvent.change(screen.getByLabelText('Add a comment'), { target: { value: 'New comment' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Comment', exact: true }))
+    await waitFor(() => expect(screen.queryByText('Latest content')).not.toBeInTheDocument())
+    expect(screen.getByLabelText('Comment content')).toHaveValue('Keep my draft')
+    expect(onPendingWorkChange).toHaveBeenLastCalledWith(true)
   })
 
   it('falls back to username when the display name is empty', async () => {
