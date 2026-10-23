@@ -18,6 +18,7 @@ const formattingActions = [
 
 export function MarkdownEditor({ value, disabled, readOnly, ref, 'aria-describedby': describedBy, ...props }: MarkdownEditorProps) {
   const [showPreview, setShowPreview] = useState(false)
+  const [formattingError, setFormattingError] = useState('')
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   useImperativeHandle(ref, () => textareaRef.current!, [])
   const editorId = useId()
@@ -28,10 +29,17 @@ export function MarkdownEditor({ value, disabled, readOnly, ref, 'aria-described
   function format(action: typeof formattingActions[number]) {
     const textarea = textareaRef.current
     if (!textarea || disabled || readOnly) return
-    let start = textarea.selectionStart
-    const end = textarea.selectionEnd
-    // Block formatting starts at the beginning of the selected line.
-    if (action.block) start = start > 0 ? value.lastIndexOf('\n', start - 1) + 1 : 0
+    const selectionStart = textarea.selectionStart
+    const selectionEnd = textarea.selectionEnd
+    let start = selectionStart
+    let end = selectionEnd
+    if (action.block) {
+      start = start > 0 ? value.lastIndexOf('\n', start - 1) + 1 : 0
+      // A selection ending at the start of another line does not include that line.
+      const lastSelectedCharacter = end > selectionStart ? end - 1 : end
+      end = value.indexOf('\n', lastSelectedCharacter)
+      if (end === -1) end = value.length
+    }
     const selected = value.slice(start, end) || action.placeholder
     let replacement = `${action.prefix}${selected}${action.suffix}`
     if (action.block) {
@@ -42,11 +50,23 @@ export function MarkdownEditor({ value, disabled, readOnly, ref, 'aria-described
     }
     const nextValue = value.slice(0, start) + replacement + value.slice(end)
     if (props.maxLength !== undefined && nextValue.length > props.maxLength) return
-    // Use a native input event so existing controlled onChange and draft guards still run.
-    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!
-    setter.call(textarea, nextValue)
-    textarea.dispatchEvent(new Event('input', { bubbles: true }))
+    setFormattingError('')
     textarea.focus()
+    textarea.setSelectionRange(start, end)
+    let inserted = false
+    try {
+      // Native insertion preserves undo history; assigning value or using setRangeText clears it.
+      inserted = typeof document.execCommand === 'function' && document.execCommand('insertText', false, replacement)
+    } catch {
+      // Keep the draft and its undo history intact when native insertion is unavailable.
+    }
+    if (!inserted) {
+      textarea.setSelectionRange(selectionStart, selectionEnd)
+      setFormattingError('Toolbar formatting is unavailable in this browser. You can still type Markdown directly.')
+      return
+    }
+    // Some browsers omit the input event for native insertion. React ignores duplicate values.
+    textarea.dispatchEvent(new Event('input', { bubbles: true }))
     textarea.setSelectionRange(start + action.prefix.length, start + replacement.length - action.suffix.length)
   }
 
@@ -76,6 +96,7 @@ export function MarkdownEditor({ value, disabled, readOnly, ref, 'aria-described
           </button>)}
         </div> : null}
       </div>
+      {formattingError ? <p className="form-error" role="status">{formattingError}</p> : null}
       <div id={panelId} role="tabpanel" aria-labelledby={showPreview ? previewId : writeId} className="markdown-editor-panel">
         <textarea {...props} ref={textareaRef} value={value} disabled={disabled} readOnly={readOnly}
           hidden={showPreview} aria-describedby={describedBy} />
