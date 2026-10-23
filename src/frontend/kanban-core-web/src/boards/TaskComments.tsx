@@ -10,6 +10,8 @@ import { loadAuthSession } from '../auth/authStorage'
 import { getSessionUserId } from '../auth/roles'
 
 type TaskScope = { boardId: string; taskId: string }
+type CommentPage = Awaited<ReturnType<typeof getTaskComments>>
+type ReplyPages = Map<string, Map<string | undefined, CommentPage>>
 type CommentWorkChangeHandler = (hasPendingWork: boolean) => void
 const CommentClock = createContext(0)
 const CommentListVisibility = createContext(true)
@@ -30,11 +32,14 @@ type CommentActionContext = {
   onRepliesLoaded: (parentId: string, ids: string[]) => void
   replyThreads: Map<string, boolean>
   setReplyThreadOpen: (commentId: string, isOpen: boolean) => void
+  replyPages: ReplyPages
+  rememberReplyPage: (commentId: string, cursor: string | undefined, page: CommentPage) => void
 }
 const CommentActions = createContext<CommentActionContext>({
   canComment: false, userId: null, setPending: () => {}, openEditor: () => {}, setEditorTarget: () => {}, editingCommentId: null, savedComments: new Map(), deletedComments: new Set(), refreshRevision: 0,
   openReply: () => {}, setReplyTarget: () => {}, replyingCommentId: null, postedReplies: new Map(), onRepliesLoaded: () => {},
   replyThreads: new Map(), setReplyThreadOpen: () => {},
+  replyPages: new Map(), rememberReplyPage: () => {},
 })
 const COMMENT_TIME_REFRESH_MS = 60_000
 
@@ -374,7 +379,7 @@ function CommentItem({ boardId, taskId, comment, isReply, continued }: TaskScope
   const [historyOpen, setHistoryOpen] = useState(false)
   const repliesOpen = actions.replyThreads.get(comment.id) === true
   const repliesRequested = actions.replyThreads.has(comment.id)
-  const [repliesLoaded, setRepliesLoaded] = useState(false)
+  const [repliesLoaded, setRepliesLoaded] = useState(() => actions.replyPages.get(comment.id)?.has(undefined) === true)
   const [replyRefreshRevision, setReplyRefreshRevision] = useState(0)
   const handleReplyPageLoad = useCallback(() => setRepliesLoaded(true), [])
   const isReplying = actions.replyingCommentId === comment.id
@@ -508,7 +513,11 @@ function CommentList({
   boardId, taskId, parentId, cursor, previousComment,
   refreshRevision = 0, refreshEnabled = true, postedComments = [], onPostsLoaded, onInitialLoad, precedingCommentIds,
 }: CommentListProps) {
-  const [nextPageStatus, setNextPageStatus] = useState<'idle' | 'loading' | 'loaded'>('idle')
+  const { replyPages, rememberReplyPage } = useContext(CommentActions)
+  const cachedReplyPages = parentId ? replyPages.get(parentId) : undefined
+  const cachedPage = cachedReplyPages?.get(cursor)
+  const [nextPageStatus, setNextPageStatus] = useState<'idle' | 'loading' | 'loaded'>(() =>
+    cachedPage?.nextCursor && cachedReplyPages?.has(cachedPage.nextCursor) ? 'loaded' : 'idle')
   const [nextPageError, setNextPageError] = useState('')
   const handleNextPageLoad = useCallback((error: string | null) => {
     setNextPageError(error || '')
@@ -517,9 +526,12 @@ function CommentList({
   const load = useCallback(() => getTaskComments(boardId, taskId, parentId, cursor), [boardId, taskId, parentId, cursor])
   const [error, setError] = useState('')
   const handleLoadError = useCallback((requestError: unknown) => setError(toReadableRequestError(requestError)), [])
-  const handleLoadSuccess = useCallback(() => setError(''), [])
-  const { data, isLoading, reload } = useRequestQuery({ load, onError: handleLoadError, onSuccess: handleLoadSuccess })
-  const initialLoadReported = useRef(false)
+  const handleLoadSuccess = useCallback((page: CommentPage) => {
+    setError('')
+    if (parentId) rememberReplyPage(parentId, cursor, page)
+  }, [parentId, cursor, rememberReplyPage])
+  const { data, isLoading, reload } = useRequestQuery({ load, initialData: cachedPage, onError: handleLoadError, onSuccess: handleLoadSuccess })
+  const initialLoadReported = useRef(Boolean(cachedPage))
   useLayoutEffect(() => {
     if (!onInitialLoad || isLoading || initialLoadReported.current) return
     initialLoadReported.current = true
@@ -611,6 +623,15 @@ function TaskCommentsContent({ boardId, taskId, canComment, onPendingWorkChange 
     })
   }, [])
   const [postedReplies, setPostedReplies] = useState(new Map<string, TaskComment[]>())
+  // Keep confirmed reply pages when their parent row moves between pending posts and server pages.
+  const [replyPages, setReplyPages] = useState<ReplyPages>(new Map())
+  const rememberReplyPage = useCallback((commentId: string, cursor: string | undefined, page: CommentPage) => {
+    setReplyPages(current => {
+      const threadPages = current.get(commentId)
+      if (threadPages?.get(cursor) === page) return current
+      return new Map(current).set(commentId, new Map(threadPages).set(cursor, page))
+    })
+  }, [])
   // Rows can move between pending posts and server pages without changing the user's thread choice.
   const [replyThreads, setReplyThreads] = useState(new Map<string, boolean>())
   const setReplyThreadOpen = useCallback((commentId: string, isOpen: boolean) => {
@@ -647,7 +668,8 @@ function TaskCommentsContent({ boardId, taskId, canComment, onPendingWorkChange 
         return { comment, deleting, inlineTarget }
       }), setEditorTarget, editingCommentId: editor && !editor.deleting ? editor.comment.id : null, savedComments, deletedComments, refreshRevision,
       openReply: (comment, inlineTarget) => setReplyingTo(current => current || { comment, inlineTarget }), setReplyTarget,
-      replyingCommentId: replyingTo?.comment.id || null, postedReplies, onRepliesLoaded: handleRepliesLoaded, replyThreads, setReplyThreadOpen }}>
+      replyingCommentId: replyingTo?.comment.id || null, postedReplies, onRepliesLoaded: handleRepliesLoaded, replyThreads, setReplyThreadOpen,
+      replyPages, rememberReplyPage }}>
     <section className="task-details-section" aria-label="Comments">
       <h3>Comments</h3>
       <CommentList boardId={boardId} taskId={taskId} refreshRevision={refreshRevision} postedComments={postedComments} onPostsLoaded={handlePostsLoaded} />

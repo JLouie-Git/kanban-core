@@ -1037,6 +1037,80 @@ describe('Task comment history', () => {
     expect(screen.getAllByText(reply.content)).toHaveLength(1)
   })
 
+  it.each([false, true])('retains confirmed replies during later parent reconciliation and replacement failures, paginated = %s', async paginated => {
+    const parent = { ...comment, id: 'new-parent', content: 'New parent comment', replyCount: 0, isEdited: false }
+    const reply = { ...comment, id: 'new-reply', content: 'Confirmed reply', replyCount: 0, isEdited: false }
+    const olderReplies = paginated ? Array.from({ length: 21 }, (_, index) => ({
+      ...reply, id: `older-${index}`, content: `Older reply ${index + 1}`,
+    })) : []
+    let rootReads = 0
+    let replyReads = 0
+    let replyWasPosted = false
+    let isReplacing = false
+    let finishParentRefresh!: (value: { items: typeof comment[]; nextCursor: null }) => void
+    type Page = { items: typeof comment[]; nextCursor: string | null }
+    const replacements = new Map<string | undefined, { resolve: (page: Page) => void; reject: (reason: Error) => void }>()
+    function replyPage(cursor?: string): Page {
+      const replies = replyWasPosted ? [...olderReplies, reply] : olderReplies
+      if (paginated && !cursor) return { items: replies.slice(0, 20), nextCursor: 'reply-next' }
+      return { items: paginated ? replies.slice(20) : replies, nextCursor: null }
+    }
+    vi.mocked(getTaskComments).mockImplementation(async (_board, _task, parentId, cursor) => {
+      if (parentId) {
+        replyReads++
+        if (isReplacing) return new Promise((resolve, reject) => { replacements.set(cursor, { resolve, reject }) })
+        return replyPage(cursor)
+      }
+      rootReads++
+      if (rootReads === 1) return { items: [], nextCursor: null }
+      if (rootReads === 2) return new Promise(() => {})
+      return new Promise(resolve => { finishParentRefresh = resolve })
+    })
+    vi.mocked(createTaskComment).mockImplementation(async (_board, _task, _content, parentId) => {
+      if (!parentId) return parent
+      replyWasPosted = true
+      return reply
+    })
+    render(<TaskComments boardId="board" taskId="task" canComment />)
+    await screen.findByText('No comments yet.')
+    fireEvent.change(screen.getByLabelText('Add a comment'), { target: { value: parent.content } })
+    fireEvent.click(screen.getByRole('button', { name: 'Comment', exact: true }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Reply to comment' }))
+    if (paginated) {
+      fireEvent.click(await screen.findByRole('button', { name: 'Load more replies' }))
+      await screen.findByText('Older reply 21')
+    } else {
+      await screen.findByRole('button', { name: 'Hide replies' })
+    }
+    fireEvent.change(screen.getByLabelText('Reply to Ada Lovelace'), { target: { value: reply.content } })
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Reply', exact: true })))
+    await waitFor(() => expect(replyReads).toBe(paginated ? 4 : 2))
+    expect(screen.getByText(reply.content)).toBeVisible()
+    // The server has confirmed the reply before its parent moves into the server-rendered list.
+    isReplacing = true
+    await act(async () => finishParentRefresh({ items: [{ ...parent, replyCount: olderReplies.length + 1 }], nextCursor: null }))
+    expect(replacements.size).toBe(paginated ? 2 : 1)
+    expect(screen.getByText(reply.content)).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Hide replies' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Load more replies' })).not.toBeInTheDocument()
+    if (paginated) expect(screen.getByText('Older reply 21')).toBeVisible()
+    await act(async () => replacements.get(undefined)!.reject(new Error('offline')))
+    const retry = screen.getByRole('button', { name: 'Retry comments' })
+    expect(screen.getByText(reply.content)).toBeVisible()
+    retry.focus()
+    fireEvent.click(retry)
+    expect(retry).toHaveAttribute('aria-busy', 'true')
+    expect(retry).toHaveFocus()
+    expect(screen.getByText(reply.content)).toBeVisible()
+    await act(async () => {
+      for (const [cursor, request] of replacements) request.resolve(replyPage(cursor))
+    })
+    expect(screen.getAllByText(reply.content)).toHaveLength(1)
+    expect(screen.getByText(reply.content)).toBeVisible()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    if (paginated) expect(screen.getByText('Older reply 21')).toBeVisible()
+  })
+
   it('clears history when switching tasks', async () => {
     const view = render(<TaskComments boardId="board" taskId="task" />)
     fireEvent.click(await screen.findByRole('button', { name: 'View history' }))
