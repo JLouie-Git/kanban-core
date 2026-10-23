@@ -129,7 +129,8 @@ describe('Task comment history', () => {
     fireEvent.change(screen.getByLabelText('Comment content'), { target: { value: 'Reply draft to keep' } })
     fireEvent.click(screen.getByRole('button', { name: 'Hide replies' }))
     expect(screen.getByLabelText('Comment content')).toHaveValue('Reply draft to keep')
-    expect(screen.getByLabelText('Comment content')).not.toBeVisible()
+    expect(screen.getByLabelText('Comment content')).toBeVisible()
+    expect(screen.getByLabelText('Comment content').closest('li')).toBeNull()
     expect(onPendingWorkChange).toHaveBeenLastCalledWith(true)
     fireEvent.click(screen.getByRole('button', { name: 'View 1 reply' }))
     await waitFor(() => expect(screen.getByLabelText('Comment content').closest('li')).not.toBeNull())
@@ -991,5 +992,77 @@ describe('Task comment history', () => {
     view.rerender(<TaskComments boardId="board" taskId="other" />)
     await waitFor(() => expect(screen.queryByText('Loading comments...')).not.toBeInTheDocument())
     expect(screen.queryByText('Original content')).not.toBeInTheDocument()
+  })
+
+  it('keeps a collapsed reply editor accessible when another comment edit is requested', async () => {
+    authenticateAuthor()
+    const root = { ...comment, authorUserId: 'other', content: 'Root comment' }
+    const other = { ...comment, id: 'other', content: 'Another authored comment', replyCount: 0 }
+    const reply = { ...comment, id: 'reply', content: 'Editable reply', replyCount: 0 }
+    vi.mocked(getTaskComments).mockImplementation(async (_board, _task, parent) => ({ items: parent ? [reply] : [root, other], nextCursor: null }))
+    render(<TaskComments boardId="board" taskId="task" canComment />)
+    fireEvent.click(await screen.findByRole('button', { name: 'View 1 reply' }))
+    const replyRow = (await screen.findByText('Editable reply')).closest('li')!
+    fireEvent.click(within(replyRow).getByRole('button', { name: 'Edit comment' }))
+    fireEvent.change(screen.getByLabelText('Comment content'), { target: { value: 'Keep my reply draft' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Hide replies' }))
+    const otherRow = screen.getByText('Another authored comment').closest('li')!
+    fireEvent.click(within(otherRow).getByRole('button', { name: 'Edit comment' }))
+    const editor = screen.getByRole('form', { name: 'Edit comment' })
+    expect(within(editor).getByLabelText('Comment content')).toBeVisible()
+    expect(within(editor).getByLabelText('Comment content')).toHaveValue('Keep my reply draft')
+    expect(within(editor).getByRole('button', { name: 'Save', exact: true })).toBeVisible()
+    fireEvent.click(within(editor).getByRole('button', { name: 'Cancel', exact: true }))
+    fireEvent.click(within(otherRow).getByRole('button', { name: 'Edit comment' }))
+    expect(screen.getByLabelText('Comment content')).toHaveValue('Another authored comment')
+    expect(screen.getByLabelText('Comment content')).toBeVisible()
+  })
+
+  it.each([false, true])('preserves loaded replies when a refreshed cursor shifts, replacement fails = %s', async failReplacement => {
+    const replies = Array.from({ length: 22 }, (_, index) => ({
+      ...comment, id: `reply-${index + 1}`, content: `Reply number ${index + 1}`, replyCount: 0,
+    }))
+    vi.mocked(getTaskComments).mockImplementation(async (_board, _task, parent, cursor) => {
+      if (!parent) return { items: [{ ...comment, replyCount: replies.length }], nextCursor: null }
+      return cursor ? { items: replies.slice(20), nextCursor: null } : { items: replies.slice(0, 20), nextCursor: 'after-20' }
+    })
+    render(<TaskComments boardId="board" taskId="task" />)
+    fireEvent.click(await screen.findByRole('button', { name: 'View 22 replies' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Load more replies' }))
+    const retained = await screen.findByText('Reply number 22')
+    const retainedAction = within(retained.closest('li')!).getByRole('button', { name: 'View history' })
+    const toggle = screen.getByRole('button', { name: 'Hide replies' })
+    fireEvent.click(toggle)
+    // Deleting an earlier reply moves number 21 onto the first page and changes its cursor.
+    const refreshedFirstPage = replies.filter(reply => reply.id !== 'reply-10').slice(0, 20)
+    let resolveReplacement!: (value: { items: typeof replies; nextCursor: null }) => void
+    let rejectReplacement!: (reason: Error) => void
+    vi.mocked(getTaskComments).mockImplementation(async (_board, _task, _parent, cursor) => {
+      if (!cursor) return { items: refreshedFirstPage, nextCursor: 'after-21' }
+      if (cursor === 'after-20') return { items: replies.slice(20), nextCursor: null }
+      return new Promise((resolve, reject) => { resolveReplacement = resolve; rejectReplacement = reject })
+    })
+    fireEvent.click(toggle)
+    retainedAction.focus()
+    await act(async () => {})
+    expect(getTaskComments).toHaveBeenLastCalledWith('board', 'task', 'comment', 'after-21')
+    expect(screen.getByText('Reply number 22')).toBe(retained)
+    expect(retained).toBeVisible()
+    expect(retainedAction).toHaveFocus()
+    expect(screen.getAllByText('Reply number 21')).toHaveLength(1)
+    expect(screen.queryByRole('button', { name: 'Load more replies' })).not.toBeInTheDocument()
+    if (failReplacement) {
+      await act(async () => rejectReplacement(new Error('offline')))
+      const retry = screen.getByRole('button', { name: 'Retry comments' })
+      expect(screen.getByText('Reply number 22')).toBe(retained)
+      fireEvent.click(retry)
+      expect(retry).toHaveAttribute('aria-busy', 'true')
+      expect(screen.getByText('Reply number 22')).toBe(retained)
+    }
+    await act(async () => resolveReplacement({ items: replies.slice(21), nextCursor: null }))
+    expect(screen.getByText('Reply number 22')).toBe(retained)
+    expect(retained).toBeVisible()
+    expect(screen.getAllByText('Reply number 21')).toHaveLength(1)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 })

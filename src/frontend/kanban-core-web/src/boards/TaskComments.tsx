@@ -12,6 +12,7 @@ import { getSessionUserId } from '../auth/roles'
 type TaskScope = { boardId: string; taskId: string }
 type CommentWorkChangeHandler = (hasPendingWork: boolean) => void
 const CommentClock = createContext(0)
+const CommentListVisibility = createContext(true)
 type CommentActionContext = {
   canComment: boolean
   userId: string | null
@@ -366,6 +367,7 @@ function CommentEditor({ boardId, taskId, comment, deleting, inlineTarget, onSav
 
 function CommentItem({ boardId, taskId, comment, isReply, continued }: TaskScope & { comment: TaskComment; isReply: boolean; continued: boolean }) {
   const actions = useContext(CommentActions)
+  const isVisible = useContext(CommentListVisibility)
   const [historyOpen, setHistoryOpen] = useState(false)
   const [repliesOpen, setRepliesOpen] = useState(false)
   const [repliesRequested, setRepliesRequested] = useState(false)
@@ -393,8 +395,8 @@ function CommentItem({ boardId, taskId, comment, isReply, continued }: TaskScope
   const handleRepliesLoaded = useCallback((ids: string[]) => onRepliesLoaded(comment.id, ids), [comment.id, onRepliesLoaded])
   const registerContentTarget = useCallback((target: HTMLDivElement | null) => {
     contentTarget.current = target
-    setEditorTarget(comment.id, target)
-  }, [comment.id, setEditorTarget])
+    setEditorTarget(comment.id, isVisible ? target : null)
+  }, [comment.id, isVisible, setEditorTarget])
   const commentContent = <div className="task-comment-content" ref={registerContentTarget} title={continued ? new Date(comment.createdAt).toLocaleString(undefined, { dateStyle: 'full', timeStyle: 'long' }) : undefined}>
     {!isEditing ? <><MarkdownRenderer value={comment.content} />{continued && comment.isEdited ? <small className="task-comment-edited"> (edited)</small> : null}</> : null}
   </div>
@@ -454,8 +456,10 @@ function CommentItem({ boardId, taskId, comment, isReply, continued }: TaskScope
           </button>
           {repliesRequested || isReplying ? <section className="task-comment-thread" hidden={!showReplies && !isReplying} aria-label={`Replies to ${getCommentAuthorName(comment.authorDisplayName, comment.authorUserName)}`}>
             <div hidden={!showReplies}>
-              <CommentList boardId={boardId} taskId={taskId} parentId={comment.id} refreshRevision={actions.refreshRevision + replyRefreshRevision}
-                refreshEnabled={repliesOpen} postedComments={actions.postedReplies.get(comment.id)} onPostsLoaded={handleRepliesLoaded} onInitialLoad={handleReplyPageLoad} />
+              <CommentListVisibility.Provider value={showReplies}>
+                <CommentList boardId={boardId} taskId={taskId} parentId={comment.id} refreshRevision={actions.refreshRevision + replyRefreshRevision}
+                  refreshEnabled={repliesOpen} postedComments={actions.postedReplies.get(comment.id)} onPostsLoaded={handleRepliesLoaded} onInitialLoad={handleReplyPageLoad} />
+              </CommentListVisibility.Provider>
             </div>
             <div ref={registerReplyTarget} />
           </section> : null}
@@ -494,11 +498,12 @@ type CommentListProps = TaskScope & {
   postedComments?: TaskComment[]
   onPostsLoaded?: (ids: string[]) => void
   onInitialLoad?: (error: string | null) => void
+  precedingCommentIds?: ReadonlySet<string>
 }
 
 function CommentList({
   boardId, taskId, parentId, cursor, previousComment,
-  refreshRevision = 0, refreshEnabled = true, postedComments = [], onPostsLoaded, onInitialLoad,
+  refreshRevision = 0, refreshEnabled = true, postedComments = [], onPostsLoaded, onInitialLoad, precedingCommentIds,
 }: CommentListProps) {
   const [nextPageStatus, setNextPageStatus] = useState<'idle' | 'loading' | 'loaded'>('idle')
   const [nextPageError, setNextPageError] = useState('')
@@ -527,7 +532,9 @@ function CommentList({
   useEffect(() => {
     if (data && onPostsLoaded) onPostsLoaded(data.items.map(comment => comment.id))
   }, [data, onPostsLoaded])
-  const loadedIds = new Set(data?.items.map(comment => comment.id))
+  const items = data?.items.filter(comment => !precedingCommentIds?.has(comment.id)) ?? []
+  const loadedIds = new Set(precedingCommentIds)
+  for (const comment of data?.items ?? []) loadedIds.add(comment.id)
   const remainingPosts = postedComments.filter(comment => !loadedIds.has(comment.id))
   if (isLoading && !data && !remainingPosts.length && !error) {
     return onInitialLoad ? null : <p role="status">Loading comments...</p>
@@ -546,7 +553,8 @@ function CommentList({
         {nextPageError ? <p className="form-error" role="alert">{nextPageError}</p> : null}
       </div> : null}
       {nextPageStatus !== 'idle' ? <div hidden={nextPageStatus !== 'loaded'}>
-        <CommentList key={data.nextCursor} boardId={boardId} taskId={taskId} parentId={parentId} cursor={data.nextCursor} previousComment={data.items.at(-1)} refreshRevision={refreshRevision} refreshEnabled={refreshEnabled} postedComments={nextPageStatus === 'loaded' ? remainingPosts : []} onPostsLoaded={onPostsLoaded} onInitialLoad={handleNextPageLoad} />
+        {/* Keep loaded pages mounted when refreshed cursors shift; hide overlaps until each page catches up. */}
+        <CommentList boardId={boardId} taskId={taskId} parentId={parentId} cursor={data.nextCursor} previousComment={data.items.at(-1)} refreshRevision={refreshRevision} refreshEnabled={refreshEnabled} postedComments={nextPageStatus === 'loaded' ? remainingPosts : []} onPostsLoaded={onPostsLoaded} onInitialLoad={handleNextPageLoad} precedingCommentIds={loadedIds} />
       </div> : null}
     </>
   }
@@ -554,7 +562,7 @@ function CommentList({
     <>
       {error ? <div role="alert">{error} <button type="button" aria-busy={isLoading} aria-disabled={isLoading}
         onClick={() => { if (!isLoading) void reload({ preserveData: true }) }}>Retry comments</button></div> : null}
-      <CommentEntries boardId={boardId} taskId={taskId} items={data?.items ?? []} previousComment={previousComment} isReply={Boolean(parentId)} />
+      <CommentEntries boardId={boardId} taskId={taskId} items={items} previousComment={previousComment} isReply={Boolean(parentId)} />
       {!parentId && data?.items.length === 0 && !remainingPosts.length && !error ? <p>No comments yet.</p> : null}
       {nextPage}
       {(!data?.nextCursor || nextPageStatus !== 'loaded') && remainingPosts.length > 0 ? (
