@@ -71,7 +71,12 @@ export function useMarkdownHistory({ value, textareaRef, disabled, readOnly, max
     pendingInputType.current = ''
     applying.current = true
     try {
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(textarea, next.value)
+      if (changeEvent) {
+        // Keep React's value tracking in sync before forwarding the existing change event.
+        textarea.value = next.value
+      } else {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(textarea, next.value)
+      }
       textarea.focus()
       textarea.setSelectionRange(next.start, next.end, next.direction)
       if (changeEvent) {

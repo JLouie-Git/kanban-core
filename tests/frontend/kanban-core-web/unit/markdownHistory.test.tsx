@@ -213,6 +213,48 @@ describe('Markdown editor history', () => {
     expect(change).toHaveBeenCalledTimes(4)
   })
 
+  it.each([
+    ['omitted', 'historyUndo'], ['omitted', 'historyRedo'],
+    ['non-cancelable', 'historyUndo'], ['non-cancelable', 'historyRedo'],
+  ] as const)('records follow-up edits after %s beforeinput and %s', (beforeInput, inputType) => {
+    const change = vi.fn()
+    function ControlledEditor() {
+      const [value, setValue] = useState('First')
+      return <>
+        <MarkdownEditor aria-label="Content" value={value} onChange={event => {
+          change(event.target.value)
+          setValue(event.target.value)
+        }} />
+        <output aria-label="Draft value">{value}</output>
+      </>
+    }
+    render(<ControlledEditor />)
+    input().focus()
+    edit('Second', 'insertFromPaste')
+    if (inputType === 'historyRedo') undo()
+    if (beforeInput === 'non-cancelable') {
+      fireEvent(input(), new InputEvent('beforeinput', { bubbles: true, cancelable: false, inputType }))
+    }
+    fireEvent.input(input(), { target: { value: '' }, inputType })
+    const restored = inputType === 'historyUndo' ? 'First' : 'Second'
+    expect(input()).toHaveValue(restored)
+    expect(screen.getByLabelText('Draft value')).toHaveTextContent(restored)
+    change.mockClear()
+
+    input().setSelectionRange(0, restored.length)
+    edit('', 'deleteContentBackward')
+    expect(input()).toHaveValue('')
+    expect(screen.getByLabelText('Draft value')).toBeEmptyDOMElement()
+    expect(change).toHaveBeenCalledExactlyOnceWith('')
+    undo()
+    expect(input()).toHaveValue(restored)
+    expect(screen.getByLabelText('Draft value')).toHaveTextContent(restored)
+    redo()
+    expect(input()).toHaveValue('')
+    expect(screen.getByLabelText('Draft value')).toBeEmptyDOMElement()
+    expect(change).toHaveBeenCalledTimes(3)
+  })
+
   it('keeps composition candidates together as one undo step', () => {
     render(<Editor initial="Before " />)
     input().setSelectionRange(7, 7)
