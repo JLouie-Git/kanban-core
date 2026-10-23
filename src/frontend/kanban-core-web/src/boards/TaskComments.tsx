@@ -1,3 +1,5 @@
+import { MarkdownRenderer } from '../components/MarkdownRenderer'
+import { MarkdownEditor } from '../components/MarkdownEditor'
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { toReadableRequestError, useRequestQuery } from '../lib/requestState'
@@ -101,7 +103,7 @@ function AddCommentForm({ boardId, taskId, canComment, onCreated, onPendingWorkC
     <form className="task-comment-form" onSubmit={event => void submit(event)}>
       <div className="form-field">
         <label htmlFor="new-task-comment">Add a comment</label>
-        <textarea id="new-task-comment" value={content} maxLength={TASK_COMMENT_CONTENT_MAX_LENGTH}
+        <MarkdownEditor id="new-task-comment" value={content} maxLength={TASK_COMMENT_CONTENT_MAX_LENGTH}
           placeholder="Write a comment..." rows={4}
           disabled={isSubmitting || !canComment} onChange={event => {
             const nextContent = event.target.value
@@ -188,7 +190,7 @@ function CommentHistory({ boardId, taskId, commentId, onClose }: TaskScope & { c
       <ul className="task-comment-history-list">{newestFirst.map(revision => (
         <li key={revision.id}>
           <CommentIdentity displayName={revision.editorDisplayName} userName={revision.editorUserName} timestamp={revision.replacedAt}>
-            <p className="task-comment-content">{revision.content}</p>
+            <MarkdownRenderer className="task-comment-content" value={revision.content} />
           </CommentIdentity>
         </li>
       ))}</ul>
@@ -307,11 +309,11 @@ function CommentEditor({ boardId, taskId, comment, deleting, inlineTarget, onSav
         <p className="task-comment-delete-prompt">Are you sure you want to delete this comment?</p>
         <div className="task-comment-delete-preview">
           <CommentIdentity displayName={baseline.authorDisplayName} userName={baseline.authorUserName} timestamp={baseline.createdAt} edited={baseline.isEdited}>
-            <p className="task-comment-content">{baseline.content}</p>
+            <MarkdownRenderer className="task-comment-content" value={baseline.content} />
           </CommentIdentity>
         </div>
       </> : <div className="form-field">
-        <textarea aria-label="Comment content" value={content} rows={5} maxLength={TASK_COMMENT_CONTENT_MAX_LENGTH}
+        <MarkdownEditor aria-label="Comment content" value={content} rows={5} maxLength={TASK_COMMENT_CONTENT_MAX_LENGTH}
           disabled={busy} onChange={event => setContent(event.target.value)} />
       </div>}
       {error ? <p className="form-error" role="alert">{error}</p> : null}
@@ -352,7 +354,7 @@ function CommentItem({ boardId, taskId, comment, isReply, continued }: TaskScope
     setEditorTarget(comment.id, target)
   }, [comment.id, setEditorTarget])
   const commentContent = <div className="task-comment-content" ref={registerContentTarget} title={continued ? new Date(comment.createdAt).toLocaleString(undefined, { dateStyle: 'full', timeStyle: 'long' }) : undefined}>
-    {!isEditing ? <p className="task-comment-content">{comment.content}{continued && comment.isEdited ? <small className="task-comment-edited"> · Edited</small> : null}</p> : null}
+    {!isEditing ? <><MarkdownRenderer value={comment.content} />{continued && comment.isEdited ? <small className="task-comment-edited"> · Edited</small> : null}</> : null}
   </div>
   if (actions.deletedComments.has(comment.id)) return null
   return (

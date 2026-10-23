@@ -1,3 +1,4 @@
+import { MarkdownRenderer } from '../../components/MarkdownRenderer'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../../auth/useAuth'
@@ -551,9 +552,7 @@ export function ProjectsPage() {
 
             <div className="project-drawer-content">
               <section className="project-drawer-card project-drawer-description-card" aria-label="Project description">
-                <p className="project-drawer-description">
-                  {selectedProjectDetails?.description?.trim() || getProjectDescription(selectedProject)}
-                </p>
+                <MarkdownRenderer className="project-drawer-description" value={selectedProjectDetails?.description || getProjectDescription(selectedProject)} />
               </section>
 
               {shouldShowProjectDrawerFacts ? (

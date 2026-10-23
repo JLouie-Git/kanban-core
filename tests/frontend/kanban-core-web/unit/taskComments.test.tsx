@@ -48,6 +48,24 @@ describe('Task comment history', () => {
     saveAuthSession({ token: `header.${btoa(JSON.stringify({ sub: 'author' }))}.signature`, expiresAt: '2099-01-01T00:00:00Z', user: null })
   }
 
+  it('renders Markdown safely in comments and revisions and edits the original source', async () => {
+    authenticateAuthor()
+    const source = '**Ready** ✅\n[Unsafe](javascript:alert%281%29)\n<script>alert(1)</script>'
+    vi.mocked(getTaskComments).mockResolvedValue({ items: [{ ...comment, content: source }], nextCursor: null })
+    vi.mocked(getTaskCommentRevisions).mockResolvedValue([
+      { id: 'one', commentId: 'comment', content: '*Earlier* 😀', editorUserId: 'author', revisionNumber: 1, replacedAt: comment.updatedAt },
+    ])
+    const { container } = render(<TaskComments boardId="board" taskId="task" canComment />)
+    expect((await screen.findByText('Ready')).tagName).toBe('STRONG')
+    expect(screen.queryByRole('link', { name: 'Unsafe' })).not.toBeInTheDocument()
+    expect(container.querySelector('script')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'View history' }))
+    expect((await screen.findByText('Earlier')).tagName).toBe('EM')
+    fireEvent.click(screen.getByRole('button', { name: 'Close', exact: true }))
+    fireEvent.click(screen.getByRole('button', { name: 'Edit comment' }))
+    expect(screen.getByLabelText('Comment content')).toHaveValue(source)
+  })
+
   it('edits in the original comment row and restores its content on Cancel', async () => {
     authenticateAuthor()
     const onPendingWorkChange = vi.fn()

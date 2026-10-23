@@ -3348,9 +3348,9 @@ describe('KanbanCore routing', () => {
     fireEvent.click(await screen.findByRole('button', { name: /open draft launch plan details/i }))
     const drawer = await screen.findByRole('dialog', { name: /draft launch plan/i })
 
-    expect(within(drawer).queryByText(longDescription)).not.toBeInTheDocument()
+    expect(within(drawer).getByText(longDescription).closest('.task-description-collapsed')).not.toBeNull()
     fireEvent.click(within(drawer).getByRole('button', { name: 'See more' }))
-    expect(within(drawer).getByText(longDescription)).toBeInTheDocument()
+    expect(within(drawer).getByText(longDescription).closest('.task-description-collapsed')).toBeNull()
     expect(within(drawer).getByText(/^todo$/i)).toBeInTheDocument()
     expect(within(drawer).getByText(/ada owner/i)).toBeInTheDocument()
     expect(within(drawer).getByRole('region', { name: 'Comments' })).toBeInTheDocument()
