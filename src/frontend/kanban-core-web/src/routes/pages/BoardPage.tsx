@@ -1,3 +1,5 @@
+import { MarkdownRenderer } from '../../components/MarkdownRenderer'
+import { MarkdownEditor } from '../../components/MarkdownEditor'
 import { isTerminalOutcome, getOutcomeLabel, type StatusOutcome } from '../../boards/statusOutcomes'
 import { type DragEvent, type FormEvent, type KeyboardEvent, type PointerEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useBlocker, useParams } from 'react-router-dom'
@@ -1002,14 +1004,16 @@ function TaskSelectDropdown({
 const taskDescriptionPreviewLength = 240
 const taskDescriptionPreviewLines = 3
 
-function ExpandableTaskDescription({ value }: { value: string }) {
+function ExpandableTaskDescription({ value, renderMarkdown = true }: { value: string; renderMarkdown?: boolean }) {
   const [isExpanded, setIsExpanded] = useState(false)
   const preview = value.split('\n').slice(0, taskDescriptionPreviewLines).join('\n')
     .slice(0, taskDescriptionPreviewLength)
   const isLongDescription = preview.length < value.length
 
   return <>
-    <span>{isLongDescription && !isExpanded ? `${preview.trimEnd()}…` : value}</span>
+    {renderMarkdown ? <div className={isLongDescription && !isExpanded ? 'task-description-collapsed' : undefined}>
+      <MarkdownRenderer value={value} />
+    </div> : <span>{isLongDescription && !isExpanded ? `${preview.trimEnd()}…` : value}</span>}
     {isLongDescription ? (
       <button
         type="button"
@@ -1381,7 +1385,7 @@ function TaskFormModal({
 
       <div className="form-field">
         <label htmlFor="task-description">Description</label>
-        <textarea
+        <MarkdownEditor
           id="task-description"
           name="description"
           value={values.description}
@@ -1513,7 +1517,7 @@ function TaskFormModal({
       || (latestTask && latestTask.version > review.task.version)))
     function displayValue(key: keyof TaskDraft, value: string) {
       if (!value) return '(cleared)'
-      if (key === 'description') return <ExpandableTaskDescription value={value} />
+      if (key === 'description') return <ExpandableTaskDescription value={value} renderMarkdown={false} />
       if (key === 'columnId') return columns.find(column => column.id === value)?.name ?? value
       if (key === 'statusId') return statuses.find(status => status.id === value)?.name ?? value
       if (key === 'assigneeUserId') return assigneeOptions.find(member => member.userId === value)?.displayName
@@ -2352,7 +2356,7 @@ function TaskDetailsDrawer({
             ) : task ? (
               <>
                 <section className="task-details-section task-details-description-section" aria-label="Description">
-                  <p><ExpandableTaskDescription key={task.id} value={task.description?.trim() || 'No description provided.'} /></p>
+                  <ExpandableTaskDescription key={task.id} value={task.description || 'No description provided.'} />
                 </section>
                 <section className="task-details-section task-details-facts-section" aria-label="Task information">
                   <dl className="project-drawer-facts task-details-facts">

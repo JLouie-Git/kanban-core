@@ -1,4 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { MarkdownRenderer } from '../components/MarkdownRenderer'
+import { MarkdownEditor } from '../components/MarkdownEditor'
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { toReadableRequestError, useRequestQuery } from '../lib/requestState'
 import { createTaskComment, deleteTaskComment, getTaskComment, updateTaskComment, getTaskCommentRevisions, getTaskComments, TASK_COMMENT_CONTENT_MAX_LENGTH, type TaskComment } from './taskCommentsApi'
@@ -101,7 +103,7 @@ function AddCommentForm({ boardId, taskId, canComment, onCreated, onPendingWorkC
     <form className="task-comment-form" onSubmit={event => void submit(event)}>
       <div className="form-field">
         <label htmlFor="new-task-comment">Add a comment</label>
-        <textarea id="new-task-comment" value={content} maxLength={TASK_COMMENT_CONTENT_MAX_LENGTH}
+        <MarkdownEditor id="new-task-comment" value={content} maxLength={TASK_COMMENT_CONTENT_MAX_LENGTH}
           placeholder="Write a comment..." rows={4}
           disabled={isSubmitting || !canComment} onChange={event => {
             const nextContent = event.target.value
@@ -188,7 +190,7 @@ function CommentHistory({ boardId, taskId, commentId, onClose }: TaskScope & { c
       <ul className="task-comment-history-list">{newestFirst.map(revision => (
         <li key={revision.id}>
           <CommentIdentity displayName={revision.editorDisplayName} userName={revision.editorUserName} timestamp={revision.replacedAt}>
-            <p className="task-comment-content">{revision.content}</p>
+            <MarkdownRenderer className="task-comment-content" value={revision.content} />
           </CommentIdentity>
         </li>
       ))}</ul>
@@ -307,11 +309,11 @@ function CommentEditor({ boardId, taskId, comment, deleting, inlineTarget, onSav
         <p className="task-comment-delete-prompt">Are you sure you want to delete this comment?</p>
         <div className="task-comment-delete-preview">
           <CommentIdentity displayName={baseline.authorDisplayName} userName={baseline.authorUserName} timestamp={baseline.createdAt} edited={baseline.isEdited}>
-            <p className="task-comment-content">{baseline.content}</p>
+            <MarkdownRenderer className="task-comment-content" value={baseline.content} />
           </CommentIdentity>
         </div>
       </> : <div className="form-field">
-        <textarea aria-label="Comment content" value={content} rows={5} maxLength={TASK_COMMENT_CONTENT_MAX_LENGTH}
+        <MarkdownEditor aria-label="Comment content" value={content} rows={5} maxLength={TASK_COMMENT_CONTENT_MAX_LENGTH}
           disabled={busy} onChange={event => setContent(event.target.value)} />
       </div>}
       {error ? <p className="form-error" role="alert">{error}</p> : null}
@@ -352,7 +354,7 @@ function CommentItem({ boardId, taskId, comment, isReply, continued }: TaskScope
     setEditorTarget(comment.id, target)
   }, [comment.id, setEditorTarget])
   const commentContent = <div className="task-comment-content" ref={registerContentTarget} title={continued ? new Date(comment.createdAt).toLocaleString(undefined, { dateStyle: 'full', timeStyle: 'long' }) : undefined}>
-    {!isEditing ? <p className="task-comment-content">{comment.content}{continued && comment.isEdited ? <small className="task-comment-edited"> · Edited</small> : null}</p> : null}
+    {!isEditing ? <><MarkdownRenderer value={comment.content} />{continued && comment.isEdited ? <small className="task-comment-edited"> · Edited</small> : null}</> : null}
   </div>
   if (actions.deletedComments.has(comment.id)) return null
   return (
@@ -425,15 +427,28 @@ type CommentListProps = TaskScope & {
   refreshRevision?: number
   postedComments?: TaskComment[]
   onPostsLoaded?: (ids: string[]) => void
+  onInitialLoad?: (error: string | null) => void
 }
 
 function CommentList({
   boardId, taskId, parentId, cursor, previousComment,
-  refreshRevision = 0, postedComments = [], onPostsLoaded,
+  refreshRevision = 0, postedComments = [], onPostsLoaded, onInitialLoad,
 }: CommentListProps) {
-  const [showNext, setShowNext] = useState(false)
+  const [nextPageStatus, setNextPageStatus] = useState<'idle' | 'loading' | 'loaded'>('idle')
+  const [nextPageError, setNextPageError] = useState('')
+  const handleNextPageLoad = useCallback((error: string | null) => {
+    setNextPageError(error || '')
+    setNextPageStatus(error ? 'idle' : 'loaded')
+  }, [])
   const load = useCallback(() => getTaskComments(boardId, taskId, parentId, cursor), [boardId, taskId, parentId, cursor])
   const { data, error, isLoading, reload } = useRequestQuery({ load })
+  const initialLoadReported = useRef(false)
+  useLayoutEffect(() => {
+    if (!onInitialLoad || isLoading || initialLoadReported.current) return
+    initialLoadReported.current = true
+    // Reveal the loaded page before paint, without swapping the button for a loading message.
+    onInitialLoad(error || null)
+  }, [error, isLoading, onInitialLoad])
   const lastRefreshRevision = useRef(refreshRevision)
   useEffect(() => {
     if (lastRefreshRevision.current === refreshRevision) return
@@ -445,14 +460,26 @@ function CommentList({
   }, [data, onPostsLoaded])
   const loadedIds = new Set(data?.items.map(comment => comment.id))
   const remainingPosts = postedComments.filter(comment => !loadedIds.has(comment.id))
-  if (isLoading && !data && !remainingPosts.length) return <p role="status">Loading comments...</p>
+  if (isLoading && !data && !remainingPosts.length) {
+    return onInitialLoad ? null : <p role="status">Loading comments...</p>
+  }
   let nextPage = null
   if (data?.nextCursor) {
-    if (showNext) {
-      nextPage = <CommentList key={data.nextCursor} boardId={boardId} taskId={taskId} parentId={parentId} cursor={data.nextCursor} previousComment={data.items.at(-1)} refreshRevision={refreshRevision} postedComments={remainingPosts} onPostsLoaded={onPostsLoaded} />
-    } else {
-      nextPage = <button type="button" className="secondary-button" onClick={() => setShowNext(true)}>Load more comments</button>
-    }
+    nextPage = <>
+      {nextPageStatus !== 'loaded' ? <div className="task-comment-pagination">
+        <button type="button" className="secondary-button task-comment-load-more"
+          aria-disabled={nextPageStatus === 'loading'} aria-busy={nextPageStatus === 'loading'}
+          onClick={() => {
+            if (nextPageStatus === 'loading') return
+            setNextPageError('')
+            setNextPageStatus('loading')
+          }}>Load more comments</button>
+        {nextPageError ? <p className="form-error" role="alert">{nextPageError}</p> : null}
+      </div> : null}
+      {nextPageStatus !== 'idle' ? <div hidden={nextPageStatus !== 'loaded'}>
+        <CommentList key={data.nextCursor} boardId={boardId} taskId={taskId} parentId={parentId} cursor={data.nextCursor} previousComment={data.items.at(-1)} refreshRevision={refreshRevision} postedComments={nextPageStatus === 'loaded' ? remainingPosts : []} onPostsLoaded={onPostsLoaded} onInitialLoad={handleNextPageLoad} />
+      </div> : null}
+    </>
   }
   return (
     <>
@@ -460,11 +487,8 @@ function CommentList({
       <CommentEntries boardId={boardId} taskId={taskId} items={data?.items ?? []} previousComment={previousComment} isReply={Boolean(parentId)} />
       {parentId && data?.items.length === 0 ? <p>No replies.</p> : null}
       {nextPage}
-      {(!data?.nextCursor || !showNext) && remainingPosts.length > 0 ? (
-        <>
-          {data?.nextCursor ? <p>New comments</p> : null}
-          <CommentEntries boardId={boardId} taskId={taskId} items={remainingPosts} previousComment={data?.nextCursor ? undefined : data?.items.at(-1) ?? previousComment} isReply={false} />
-        </>
+      {(!data?.nextCursor || nextPageStatus !== 'loaded') && remainingPosts.length > 0 ? (
+        <CommentEntries boardId={boardId} taskId={taskId} items={remainingPosts} previousComment={data?.nextCursor ? undefined : data?.items.at(-1) ?? previousComment} isReply={false} />
       ) : null}
     </>
   )

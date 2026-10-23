@@ -1,3 +1,5 @@
+import { MarkdownRenderer } from '../../components/MarkdownRenderer'
+import { MarkdownEditor } from '../../components/MarkdownEditor'
 import {
   forwardRef,
   useCallback,
@@ -601,7 +603,7 @@ function BoardFormModal({
 
           <div className="form-field">
             <label htmlFor="board-description">Board description</label>
-            <textarea
+            <MarkdownEditor
               id="board-description"
               name="description"
               value={description}
@@ -1689,7 +1691,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
               {selectedBoardDetails && !isBoardDrawerEditing ? (
                 <>
                   <section className="project-drawer-card project-drawer-description-card">
-                    <p>{selectedBoardDetails.description?.trim() || 'No description provided.'}</p>
+                    <MarkdownRenderer value={selectedBoardDetails.description || 'No description provided.'} />
                   </section>
 
                   <dl
@@ -1772,9 +1774,10 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
                       <p className="field-error">{boardDrawerErrors.name}</p>
                     ) : null}
 
-                    <label className="form-field">
-                      Board description
-                      <textarea
+                    <div className="form-field">
+                      <label htmlFor="board-drawer-description">Board description</label>
+                      <MarkdownEditor
+                        id="board-drawer-description"
                         value={boardDrawerForm.description}
                         maxLength={BOARD_DESCRIPTION_MAX_LENGTH}
                         disabled={!canManageBoards || !selectedBoardDetails.isActive || !isBoardDrawerEditing || isSavingBoardDrawer}
@@ -1786,7 +1789,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
                           setBoardDrawerErrors(currentErrors => ({ ...currentErrors, description: undefined, form: undefined }))
                         }}
                       />
-                    </label>
+                    </div>
                     {boardDrawerErrors.description ? (
                       <p className="field-error">{boardDrawerErrors.description}</p>
                     ) : null}
@@ -2504,9 +2507,7 @@ export function ProjectDetailsPage() {
           <div id="project-details-top" className="project-details-header-anchor">
             <p className="eyebrow">Project details</p>
             <h1 id="project-details-title">{project.name}</h1>
-            <p className="intro project-description">
-              {project.description?.trim() || 'No description provided.'}
-            </p>
+            <MarkdownRenderer className="intro project-description" value={project.description || 'No description provided.'} />
           </div>
         ) : null}
 

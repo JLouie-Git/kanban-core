@@ -1,3 +1,4 @@
+import { MarkdownRenderer } from '../../components/MarkdownRenderer'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
@@ -1415,7 +1416,7 @@ export function AdminProjectsPage() {
             <div className="project-drawer-content">
               {selectedProject.description.trim() ? (
                 <section className="project-drawer-card project-drawer-description-card">
-                  <p className="project-drawer-description">{selectedProject.description}</p>
+                  <MarkdownRenderer className="project-drawer-description" value={selectedProject.description} />
                 </section>
               ) : null}
 
@@ -1638,7 +1639,7 @@ export function AdminProjectDetailsPage() {
         <p className="eyebrow">Administrator</p>
         <h1>{project?.projectName ?? 'Project details'}</h1>
         {project ? (
-          <p className="intro">{project.description || 'No description set.'}</p>
+          <MarkdownRenderer className="intro" value={project.description || 'No description set.'} />
         ) : null}
       </div>
 

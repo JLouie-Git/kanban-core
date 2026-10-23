@@ -1,3 +1,4 @@
+import { MarkdownEditor } from './MarkdownEditor'
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { getDateInputFormatError, toUtcIsoDate } from '../boards/boardForms'
@@ -166,7 +167,7 @@ export function CreateProjectModal({ onClose }: CreateProjectModalProps) {
 
           <div className="form-field">
             <label htmlFor="project-description">Project description</label>
-            <textarea
+            <MarkdownEditor
               id="project-description"
               name="description"
               value={description}
