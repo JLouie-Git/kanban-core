@@ -44,7 +44,10 @@ describe('Markdown rendering', () => {
 
   it.each(['https://example.com/path', 'http://example.com', 'mailto:person@example.com', '/projects/one', '../board', '#section'])('allows safe destination %s', destination => {
     render(<MarkdownRenderer value={`[Safe](${destination})`} />)
-    expect(screen.getByRole('link', { name: 'Safe' })).toHaveAttribute('href', destination)
+    const link = screen.getByRole('link', { name: 'Safe' })
+    expect(link).toHaveAttribute('href', destination)
+    expect(link).toHaveAttribute('target', '_blank')
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer')
   })
 })
 

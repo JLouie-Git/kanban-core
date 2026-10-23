@@ -26,7 +26,7 @@ export function MarkdownRenderer({ value, className = '' }: { value: string; cla
         allowedElements={allowedElements}
         remarkPlugins={remarkPlugins}
         urlTransform={safeLink}
-        components={{ a: ({ href, children }) => href ? <a href={href}>{children}</a> : <>{children}</> }}
+        components={{ a: ({ href, children }) => href ? <a href={href} target="_blank" rel="noopener noreferrer">{children}</a> : <>{children}</> }}
       >
         {value}
       </ReactMarkdown>
