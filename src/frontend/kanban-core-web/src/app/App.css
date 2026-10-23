@@ -4074,6 +4074,15 @@ h1 {
   border-top: 1px solid var(--border);
 }
 
+.task-comment-form label {
+  font-size: 0.85rem;
+}
+
+.task-comment-form textarea,
+.task-comment-form .markdown-editor-preview {
+  font-size: 0.875rem;
+}
+
 .task-comment-list {
   display: grid;
   gap: 16px;
@@ -4084,6 +4093,86 @@ h1 {
 
 .task-comment-list-continued {
   margin-top: 4px;
+}
+
+.task-comment-thread-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  margin: 4px 0 0 40px;
+  padding: 2px 0;
+  border: 0;
+  border-radius: 3px;
+  color: var(--text-muted);
+  background: transparent;
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.task-comment-thread-toggle:hover,
+.task-comment-thread-toggle:focus-visible {
+  color: var(--text);
+}
+
+.task-comment-thread-toggle:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 3px;
+}
+
+.task-comment-thread-toggle svg {
+  width: 12px;
+  height: 12px;
+}
+
+.task-comment-thread-toggle[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+
+.task-comment-thread-progress {
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  visibility: hidden;
+}
+
+.task-comment-thread-toggle[aria-busy='true'] .task-comment-thread-progress {
+  visibility: visible;
+  animation: state-spinner-rotate 900ms linear infinite;
+}
+
+.task-comment-thread {
+  margin: 12px 0 0 14px;
+  padding-left: 20px;
+  border-left: 1px solid var(--border);
+  min-width: 0;
+}
+
+.task-comment-thread .task-comment-list > li {
+  position: relative;
+}
+
+.task-comment-thread .task-comment-list > li::before {
+  content: '';
+  position: absolute;
+  top: 14px;
+  left: -21px;
+  width: 20px;
+  border-top: 1px solid var(--border);
+}
+
+.task-comment-thread .task-comment-form {
+  margin-top: 12px;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.task-comment-thread .task-comment-form-footer {
+  flex-wrap: wrap;
 }
 
 .task-comment-pagination {
@@ -4107,7 +4196,7 @@ h1 {
 }
 
 .task-comment-continuation {
-  padding-inline-start: 48px;
+  padding-inline-start: 40px;
 }
 
 .task-comment-inline-editor {
@@ -4200,7 +4289,7 @@ h1 {
 
 .task-comment-identity {
   display: grid;
-  grid-template-columns: 36px minmax(0, 1fr);
+  grid-template-columns: 28px minmax(0, 1fr);
   column-gap: 12px;
   row-gap: 2px;
   align-items: start;
@@ -4211,9 +4300,9 @@ h1 {
   grid-column: 1;
   grid-row: 1 / span 2;
   flex-shrink: 0;
-  width: 36px;
-  height: 36px;
-  font-size: 0.8rem;
+  width: 28px;
+  height: 28px;
+  font-size: 0.7rem;
 }
 
 .task-comment-meta {
@@ -4248,19 +4337,23 @@ h1 {
 .task-comment-form-footer {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 12px;
 }
 
 .task-comment-form-footer small {
+  margin-right: auto;
   color: var(--text-muted);
   text-align: left;
 }
 
-.task-comment-form-footer .primary-action-button {
-  min-height: 32px;
-  padding: 0 12px;
-  font-size: 0.85rem;
+.task-comment-form-footer .primary-action-button,
+.task-comment-form-footer .secondary-button {
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: 4px;
+  font-size: 0.8rem;
+  font-weight: 600;
 }
 
 .task-details-description-section p {

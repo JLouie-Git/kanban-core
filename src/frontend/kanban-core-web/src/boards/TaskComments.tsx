@@ -22,13 +22,15 @@ type CommentActionContext = {
   savedComments: Map<string, { supersededVersions: Set<number>; comment: TaskComment }>
   deletedComments: Set<string>
   refreshRevision: number
-  openReply: (comment: TaskComment) => void
+  openReply: (comment: TaskComment, target: HTMLElement | null) => void
+  setReplyTarget: (commentId: string, target: HTMLElement | null) => void
+  replyingCommentId: string | null
   postedReplies: Map<string, TaskComment[]>
   onRepliesLoaded: (parentId: string, ids: string[]) => void
 }
 const CommentActions = createContext<CommentActionContext>({
   canComment: false, userId: null, setPending: () => {}, openEditor: () => {}, setEditorTarget: () => {}, editingCommentId: null, savedComments: new Map(), deletedComments: new Set(), refreshRevision: 0,
-  openReply: () => {}, postedReplies: new Map(), onRepliesLoaded: () => {},
+  openReply: () => {}, setReplyTarget: () => {}, replyingCommentId: null, postedReplies: new Map(), onRepliesLoaded: () => {},
 })
 const COMMENT_TIME_REFRESH_MS = 60_000
 
@@ -56,11 +58,12 @@ function CommentIdentity({ displayName, userName, timestamp, edited = false, chi
   )
 }
 
-function AddCommentForm({ boardId, taskId, canComment, onCreated, onPendingWorkChange, parentComment, onClose }: TaskScope & {
+function AddCommentForm({ boardId, taskId, canComment, onCreated, onPendingWorkChange, parentComment, inlineTarget, onClose }: TaskScope & {
   canComment: boolean
   onCreated: (comment: TaskComment) => void
   onPendingWorkChange?: CommentWorkChangeHandler
   parentComment?: TaskComment
+  inlineTarget?: HTMLElement | null
   onClose?: () => void
 }) {
   const [content, setContent] = useState('')
@@ -69,9 +72,9 @@ function AddCommentForm({ boardId, taskId, canComment, onCreated, onPendingWorkC
   const pending = useRef(false)
   const mounted = useRef(true)
   const formRef = useRef<HTMLFormElement>(null)
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (parentComment) formRef.current?.querySelector('textarea')?.focus()
-  }, [parentComment])
+  }, [parentComment, inlineTarget])
   useEffect(() => {
     mounted.current = true
     return () => {
@@ -115,11 +118,11 @@ function AddCommentForm({ boardId, taskId, canComment, onCreated, onPendingWorkC
   const lengthId = `${inputId}-length`
   let submitLabel = parentComment ? 'Reply' : 'Comment'
   if (isSubmitting) submitLabel = 'Posting...'
-  return (
+  const form = (
     <form ref={formRef} className="task-comment-form" onSubmit={event => void submit(event)}>
       <div className="form-field">
         <label htmlFor={inputId}>{parentComment ? `Reply to ${getCommentAuthorName(parentComment.authorDisplayName, parentComment.authorUserName)}` : 'Add a comment'}</label>
-        {parentComment ? <MarkdownRenderer value={parentComment.content} /> : null}
+        {parentComment && !inlineTarget ? <MarkdownRenderer value={parentComment.content} /> : null}
         <MarkdownEditor id={inputId} value={content} maxLength={TASK_COMMENT_CONTENT_MAX_LENGTH}
           placeholder={parentComment ? 'Write a reply...' : 'Write a comment...'} rows={4}
           disabled={isSubmitting || !canComment} onChange={event => {
@@ -132,11 +135,14 @@ function AddCommentForm({ boardId, taskId, canComment, onCreated, onPendingWorkC
       {!canComment ? <p role="alert">Commenting is unavailable. Your draft is preserved.</p> : null}
       <div className="task-comment-form-footer">
         <small id={lengthId}>{content.length} / {TASK_COMMENT_CONTENT_MAX_LENGTH}</small>
-        {onClose ? <button type="button" className="secondary-button" disabled={isSubmitting} onClick={onClose}>Cancel reply</button> : null}
+        {onClose ? <button type="button" className="secondary-button" disabled={isSubmitting} onClick={onClose}>Cancel</button> : null}
         <button type="submit" className="primary-action-button" disabled={isSubmitting || !canComment || !content.trim()}>{submitLabel}</button>
       </div>
     </form>
   )
+  if (!parentComment) return form
+  if (inlineTarget) return createPortal(form, inlineTarget)
+  return <div className="task-comment-editor-recovery"><p role="status">This thread is no longer visible. Your reply draft is preserved.</p>{form}</div>
 }
 
 function CommentModal({ label, busy = false, onClose, children }: {
@@ -362,11 +368,28 @@ function CommentItem({ boardId, taskId, comment, isReply, continued }: TaskScope
   const actions = useContext(CommentActions)
   const [historyOpen, setHistoryOpen] = useState(false)
   const [repliesOpen, setRepliesOpen] = useState(false)
+  const [repliesRequested, setRepliesRequested] = useState(false)
+  const [repliesLoaded, setRepliesLoaded] = useState(false)
+  const [replyRefreshRevision, setReplyRefreshRevision] = useState(0)
+  const handleReplyPageLoad = useCallback(() => setRepliesLoaded(true), [])
+  const isReplying = actions.replyingCommentId === comment.id
+  const showReplies = repliesOpen && repliesLoaded
+  function expandReplies() {
+    if (repliesLoaded && !repliesOpen) setReplyRefreshRevision(current => current + 1)
+    setRepliesRequested(true)
+    setRepliesOpen(true)
+  }
   const canManageComment = actions.canComment && actions.userId === comment.authorUserId
+  const canReply = !isReply && actions.canComment
   const isEditing = actions.editingCommentId === comment.id
-  const hasCommentActions = !isEditing && (canManageComment || comment.isEdited)
+  const hasCommentActions = !isEditing && (canReply || canManageComment || comment.isEdited)
   const contentTarget = useRef<HTMLDivElement | null>(null)
-  const { setEditorTarget, onRepliesLoaded } = actions
+  const replyTarget = useRef<HTMLDivElement | null>(null)
+  const { setEditorTarget, setReplyTarget, onRepliesLoaded } = actions
+  const registerReplyTarget = useCallback((target: HTMLDivElement | null) => {
+    replyTarget.current = target
+    setReplyTarget(comment.id, target)
+  }, [comment.id, setReplyTarget])
   const handleRepliesLoaded = useCallback((ids: string[]) => onRepliesLoaded(comment.id, ids), [comment.id, onRepliesLoaded])
   const registerContentTarget = useCallback((target: HTMLDivElement | null) => {
     contentTarget.current = target
@@ -376,8 +399,8 @@ function CommentItem({ boardId, taskId, comment, isReply, continued }: TaskScope
     {!isEditing ? <><MarkdownRenderer value={comment.content} />{continued && comment.isEdited ? <small className="task-comment-edited"> (edited)</small> : null}</> : null}
   </div>
   let repliesLabel = 'View replies'
-  if (repliesOpen) repliesLabel = 'Hide replies'
-  else if (comment.replyCount > 0) repliesLabel = `View replies (${comment.replyCount})`
+  if (showReplies) repliesLabel = 'Hide replies'
+  else if (comment.replyCount > 0) repliesLabel = `View ${comment.replyCount} ${comment.replyCount === 1 ? 'reply' : 'replies'}`
   if (actions.deletedComments.has(comment.id)) return null
   return (
     <li className={continued ? 'task-comment-continued' : undefined}>
@@ -390,6 +413,14 @@ function CommentItem({ boardId, taskId, comment, isReply, continued }: TaskScope
           {commentContent}
         </CommentIdentity>}
         {hasCommentActions ? <div className="task-comment-actions">
+          {canReply ? <button type="button" className="task-comment-action" aria-label="Reply to comment" title="Reply to comment" onClick={() => {
+            expandReplies()
+            actions.openReply(comment, replyTarget.current)
+          }}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+              <path d="m9 10-5 5 5 5M4 15h11a5 5 0 0 0 0-10h-3" />
+            </svg>
+          </button> : null}
           {canManageComment ? <>
             <button type="button" className="task-comment-action" aria-label="Edit comment" title="Edit comment" onClick={() => actions.openEditor(comment, false, contentTarget.current)}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
@@ -410,17 +441,24 @@ function CommentItem({ boardId, taskId, comment, isReply, continued }: TaskScope
         </div> : null}
       </div>
       {historyOpen ? <CommentHistory key={comment.version} boardId={boardId} taskId={taskId} commentId={comment.id} onClose={() => setHistoryOpen(false)} /> : null}
-      {!isReply && actions.canComment ? <button type="button" className="secondary-button" onClick={() => {
-        setRepliesOpen(true)
-        actions.openReply(comment)
-      }}>Reply to comment</button> : null}
-      {!isReply && (comment.replyCount > 0 || actions.postedReplies.has(comment.id) || repliesOpen) ? (
+      {!isReply && (comment.replyCount > 0 || actions.postedReplies.has(comment.id) || repliesRequested || isReplying) ? (
         <>
-          <button type="button" className="secondary-button" aria-expanded={repliesOpen} onClick={() => setRepliesOpen(!repliesOpen)}>
+          <button type="button" className="task-comment-thread-toggle" aria-expanded={showReplies || isReplying}
+            aria-busy={repliesRequested && !repliesLoaded} onClick={() => {
+              if (repliesOpen) setRepliesOpen(false)
+              else expandReplies()
+            }}>
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><path d="m4 6 4 4 4-4" /></svg>
             {repliesLabel}
+            <span className="task-comment-thread-progress" aria-hidden="true" />
           </button>
-          {repliesOpen ? <CommentList boardId={boardId} taskId={taskId} parentId={comment.id} refreshRevision={actions.refreshRevision}
-            postedComments={actions.postedReplies.get(comment.id)} onPostsLoaded={handleRepliesLoaded} /> : null}
+          {repliesRequested || isReplying ? <section className="task-comment-thread" hidden={!showReplies && !isReplying} aria-label={`Replies to ${getCommentAuthorName(comment.authorDisplayName, comment.authorUserName)}`}>
+            <div hidden={!showReplies}>
+              <CommentList boardId={boardId} taskId={taskId} parentId={comment.id} refreshRevision={actions.refreshRevision + replyRefreshRevision}
+                refreshEnabled={repliesOpen} postedComments={actions.postedReplies.get(comment.id)} onPostsLoaded={handleRepliesLoaded} onInitialLoad={handleReplyPageLoad} />
+            </div>
+            <div ref={registerReplyTarget} />
+          </section> : null}
         </>
       ) : null}
     </li>
@@ -452,6 +490,7 @@ type CommentListProps = TaskScope & {
   cursor?: string
   previousComment?: TaskComment
   refreshRevision?: number
+  refreshEnabled?: boolean
   postedComments?: TaskComment[]
   onPostsLoaded?: (ids: string[]) => void
   onInitialLoad?: (error: string | null) => void
@@ -459,7 +498,7 @@ type CommentListProps = TaskScope & {
 
 function CommentList({
   boardId, taskId, parentId, cursor, previousComment,
-  refreshRevision = 0, postedComments = [], onPostsLoaded, onInitialLoad,
+  refreshRevision = 0, refreshEnabled = true, postedComments = [], onPostsLoaded, onInitialLoad,
 }: CommentListProps) {
   const [nextPageStatus, setNextPageStatus] = useState<'idle' | 'loading' | 'loaded'>('idle')
   const [nextPageError, setNextPageError] = useState('')
@@ -468,7 +507,10 @@ function CommentList({
     setNextPageStatus(error ? 'idle' : 'loaded')
   }, [])
   const load = useCallback(() => getTaskComments(boardId, taskId, parentId, cursor), [boardId, taskId, parentId, cursor])
-  const { data, error, isLoading, reload } = useRequestQuery({ load })
+  const [error, setError] = useState('')
+  const handleLoadError = useCallback((requestError: unknown) => setError(toReadableRequestError(requestError)), [])
+  const handleLoadSuccess = useCallback(() => setError(''), [])
+  const { data, isLoading, reload } = useRequestQuery({ load, onError: handleLoadError, onSuccess: handleLoadSuccess })
   const initialLoadReported = useRef(false)
   useLayoutEffect(() => {
     if (!onInitialLoad || isLoading || initialLoadReported.current) return
@@ -478,16 +520,16 @@ function CommentList({
   }, [error, isLoading, onInitialLoad])
   const lastRefreshRevision = useRef(refreshRevision)
   useEffect(() => {
-    if (lastRefreshRevision.current === refreshRevision) return
+    if (!refreshEnabled || lastRefreshRevision.current === refreshRevision) return
     lastRefreshRevision.current = refreshRevision
     void reload({ preserveData: true })
-  }, [refreshRevision, reload])
+  }, [refreshEnabled, refreshRevision, reload])
   useEffect(() => {
     if (data && onPostsLoaded) onPostsLoaded(data.items.map(comment => comment.id))
   }, [data, onPostsLoaded])
   const loadedIds = new Set(data?.items.map(comment => comment.id))
   const remainingPosts = postedComments.filter(comment => !loadedIds.has(comment.id))
-  if (isLoading && !data && !remainingPosts.length) {
+  if (isLoading && !data && !remainingPosts.length && !error) {
     return onInitialLoad ? null : <p role="status">Loading comments...</p>
   }
   let nextPage = null
@@ -504,15 +546,16 @@ function CommentList({
         {nextPageError ? <p className="form-error" role="alert">{nextPageError}</p> : null}
       </div> : null}
       {nextPageStatus !== 'idle' ? <div hidden={nextPageStatus !== 'loaded'}>
-        <CommentList key={data.nextCursor} boardId={boardId} taskId={taskId} parentId={parentId} cursor={data.nextCursor} previousComment={data.items.at(-1)} refreshRevision={refreshRevision} postedComments={nextPageStatus === 'loaded' ? remainingPosts : []} onPostsLoaded={onPostsLoaded} onInitialLoad={handleNextPageLoad} />
+        <CommentList key={data.nextCursor} boardId={boardId} taskId={taskId} parentId={parentId} cursor={data.nextCursor} previousComment={data.items.at(-1)} refreshRevision={refreshRevision} refreshEnabled={refreshEnabled} postedComments={nextPageStatus === 'loaded' ? remainingPosts : []} onPostsLoaded={onPostsLoaded} onInitialLoad={handleNextPageLoad} />
       </div> : null}
     </>
   }
   return (
     <>
-      {error ? <div role="alert">{error} <button type="button" onClick={() => void reload({ preserveData: true })}>Retry comments</button></div> : null}
+      {error ? <div role="alert">{error} <button type="button" aria-busy={isLoading} aria-disabled={isLoading}
+        onClick={() => { if (!isLoading) void reload({ preserveData: true }) }}>Retry comments</button></div> : null}
       <CommentEntries boardId={boardId} taskId={taskId} items={data?.items ?? []} previousComment={previousComment} isReply={Boolean(parentId)} />
-      {data?.items.length === 0 && !remainingPosts.length && !error ? <p>{parentId ? 'No replies.' : 'No comments yet.'}</p> : null}
+      {!parentId && data?.items.length === 0 && !remainingPosts.length && !error ? <p>No comments yet.</p> : null}
       {nextPage}
       {(!data?.nextCursor || nextPageStatus !== 'loaded') && remainingPosts.length > 0 ? (
         <CommentEntries boardId={boardId} taskId={taskId} items={remainingPosts} previousComment={data?.nextCursor ? undefined : data?.items.at(-1) ?? previousComment} isReply={Boolean(parentId)} />
@@ -549,7 +592,13 @@ function TaskCommentsContent({ boardId, taskId, canComment, onPendingWorkChange 
   }, [onPendingWorkChange])
   const setNewCommentPending = useCallback((pending: boolean) => setPending('new', pending), [setPending])
   const setReplyPending = useCallback((pending: boolean) => setPending('reply', pending), [setPending])
-  const [replyingTo, setReplyingTo] = useState<TaskComment | null>(null)
+  const [replyingTo, setReplyingTo] = useState<{ comment: TaskComment; inlineTarget: HTMLElement | null } | null>(null)
+  const setReplyTarget = useCallback((commentId: string, target: HTMLElement | null) => {
+    setReplyingTo(current => {
+      if (!current || current.comment.id !== commentId || current.inlineTarget === target) return current
+      return { ...current, inlineTarget: target }
+    })
+  }, [])
   const [postedReplies, setPostedReplies] = useState(new Map<string, TaskComment[]>())
   const handleRepliesLoaded = useCallback((parentId: string, ids: string[]) => {
     setPostedReplies(current => {
@@ -578,13 +627,14 @@ function TaskCommentsContent({ boardId, taskId, canComment, onPendingWorkChange 
         if (current) return current
         return { comment, deleting, inlineTarget }
       }), setEditorTarget, editingCommentId: editor && !editor.deleting ? editor.comment.id : null, savedComments, deletedComments, refreshRevision,
-      openReply: comment => setReplyingTo(current => current || comment), postedReplies, onRepliesLoaded: handleRepliesLoaded }}>
+      openReply: (comment, inlineTarget) => setReplyingTo(current => current || { comment, inlineTarget }), setReplyTarget,
+      replyingCommentId: replyingTo?.comment.id || null, postedReplies, onRepliesLoaded: handleRepliesLoaded }}>
     <section className="task-details-section" aria-label="Comments">
       <h3>Comments</h3>
       <CommentList boardId={boardId} taskId={taskId} refreshRevision={refreshRevision} postedComments={postedComments} onPostsLoaded={handlePostsLoaded} />
-      {replyingTo ? <AddCommentForm key={replyingTo.id} boardId={boardId} taskId={taskId} canComment={canComment && !deletedComments.has(replyingTo.id)}
-        parentComment={replyingTo} onPendingWorkChange={setReplyPending} onClose={() => setReplyingTo(null)} onCreated={created => {
-          setPostedReplies(current => new Map(current).set(replyingTo.id, [...(current.get(replyingTo.id) || []), created]))
+      {replyingTo ? <AddCommentForm key={replyingTo.comment.id} boardId={boardId} taskId={taskId} canComment={canComment && !deletedComments.has(replyingTo.comment.id)}
+        parentComment={replyingTo.comment} inlineTarget={replyingTo.inlineTarget} onPendingWorkChange={setReplyPending} onClose={() => setReplyingTo(null)} onCreated={created => {
+          setPostedReplies(current => new Map(current).set(replyingTo.comment.id, [...(current.get(replyingTo.comment.id) || []), created]))
           setRefreshRevision(current => current + 1)
           setReplyingTo(null)
         }} /> : null}

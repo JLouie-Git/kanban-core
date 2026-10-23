@@ -124,14 +124,14 @@ describe('Task comment history', () => {
     vi.mocked(getTaskComments).mockImplementation(async (_board, _task, parentId) => ({ items: [parentId ? reply : root], nextCursor: null }))
     const onPendingWorkChange = vi.fn()
     render(<TaskComments boardId="board" taskId="task" canComment onPendingWorkChange={onPendingWorkChange} />)
-    fireEvent.click(await screen.findByRole('button', { name: 'View replies (1)' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'View 1 reply' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Edit comment' }))
     fireEvent.change(screen.getByLabelText('Comment content'), { target: { value: 'Reply draft to keep' } })
     fireEvent.click(screen.getByRole('button', { name: 'Hide replies' }))
     expect(screen.getByLabelText('Comment content')).toHaveValue('Reply draft to keep')
-    expect(screen.getByLabelText('Comment content').closest('li')).toBeNull()
+    expect(screen.getByLabelText('Comment content')).not.toBeVisible()
     expect(onPendingWorkChange).toHaveBeenLastCalledWith(true)
-    fireEvent.click(screen.getByRole('button', { name: 'View replies (1)' }))
+    fireEvent.click(screen.getByRole('button', { name: 'View 1 reply' }))
     await waitFor(() => expect(screen.getByLabelText('Comment content').closest('li')).not.toBeNull())
     expect(screen.getByLabelText('Comment content')).toHaveValue('Reply draft to keep')
     expect(onPendingWorkChange).toHaveBeenLastCalledWith(true)
@@ -265,7 +265,7 @@ describe('Task comment history', () => {
     })
     vi.mocked(getTaskComment).mockImplementation(async () => ({ ...reply }))
     render(<TaskComments boardId="board" taskId="task" canComment />)
-    fireEvent.click(await screen.findByRole('button', { name: 'View replies (1)' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'View 1 reply' }))
     await screen.findByText('Original reply')
 
     for (const content of ['First reply edit', 'Second reply edit']) {
@@ -280,7 +280,7 @@ describe('Task comment history', () => {
       expect(screen.getByRole('button', { name: 'Delete comment' })).toBeInTheDocument()
     }
 
-    expect(getTaskComments).toHaveBeenCalledTimes(6)
+    await waitFor(() => expect(getTaskComments).toHaveBeenCalledTimes(6))
     expect(updateTaskComment).toHaveBeenNthCalledWith(2, 'board', 'task', 'reply', 'Second reply edit', 2)
     fireEvent.click(screen.getByRole('button', { name: 'Edit comment' }))
     expect(screen.getByLabelText('Comment content')).toHaveValue('Second reply edit')
@@ -290,7 +290,7 @@ describe('Task comment history', () => {
     hasSaved = false
     reply = { ...reply, content: 'Edited in another tab', version: 4 }
     fireEvent.click(screen.getByRole('button', { name: 'Hide replies' }))
-    fireEvent.click(screen.getByRole('button', { name: 'View replies (1)' }))
+    fireEvent.click(screen.getByRole('button', { name: 'View 1 reply' }))
     await screen.findByText('Edited in another tab')
     fireEvent.click(screen.getByRole('button', { name: 'Edit comment' }))
     expect(screen.getByLabelText('Comment content')).toHaveValue('Edited in another tab')
@@ -321,7 +321,7 @@ describe('Task comment history', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save', exact: true }))
     await waitFor(() => expect(screen.queryByLabelText('Comment content')).not.toBeInTheDocument())
     expect(updateTaskComment).toHaveBeenLastCalledWith('board', 'task', 'comment', 'Reviewed edit', 2)
-    expect(onPendingWorkChange).toHaveBeenLastCalledWith(false)
+    await waitFor(() => expect(onPendingWorkChange).toHaveBeenLastCalledWith(false))
   })
 
   it('preserves a draft when the comment was deleted and Reload confirms deletion', async () => {
@@ -707,7 +707,7 @@ describe('Task comment history', () => {
         : { items: [comment], nextCursor: 'next' }
     })
     render(<TaskComments boardId="board" taskId="task" />)
-    fireEvent.click(await screen.findByRole('button', { name: 'View replies (1)' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'View 1 reply' }))
     const reply = (await screen.findByText('Reply content')).closest('li')!
     fireEvent.click(within(reply).getByRole('button', { name: 'View history' }))
     await screen.findByText('Original content')
@@ -726,7 +726,7 @@ describe('Task comment history', () => {
   })
 
   it('posts a trimmed reply once to the root and keeps it visible if refresh fails', async () => {
-    const root = { ...comment, replyCount: 0 }
+    const root = { ...comment, isEdited: false, replyCount: 0 }
     const reply = { ...comment, id: 'new-reply', content: '**New reply**', replyCount: 0 }
     let resolvePost!: (value: typeof comment) => void
     vi.mocked(createTaskComment).mockReturnValue(new Promise(resolve => { resolvePost = resolve }))
@@ -735,11 +735,12 @@ describe('Task comment history', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Reply to comment' }))
     const input = screen.getByLabelText('Reply to Ada Lovelace')
     expect(input).toHaveFocus()
+    expect(within(screen.getByRole('region', { name: 'Replies to Ada Lovelace' })).getByLabelText('Reply to Ada Lovelace')).toBe(input)
     fireEvent.change(input, { target: { value: '  **New reply**  ' } })
     fireEvent.submit(input.closest('form')!)
     fireEvent.submit(input.closest('form')!)
     expect(createTaskComment).toHaveBeenCalledExactlyOnceWith('board', 'task', '**New reply**', 'comment')
-    expect(screen.getByRole('button', { name: 'Cancel reply' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Cancel', exact: true })).toBeDisabled()
     vi.mocked(getTaskComments).mockRejectedValue(new Error('offline'))
     await act(async () => resolvePost(reply))
     expect((await screen.findByText('New reply')).tagName).toBe('STRONG')
@@ -779,13 +780,33 @@ describe('Task comment history', () => {
     expect(createTaskComment).toHaveBeenLastCalledWith('board', 'task', 'Preserved reply', 'comment')
   })
 
+  it('opens the composer inside an existing thread and keeps it mounted when replies are collapsed', async () => {
+    const reply = { ...comment, id: 'reply', content: 'Existing reply', replyCount: 0 }
+    vi.mocked(getTaskComments).mockImplementation(async (_board, _task, parent) => ({ items: [parent ? reply : comment], nextCursor: null }))
+    render(<TaskComments boardId="board" taskId="task" canComment />)
+    fireEvent.click(await screen.findByRole('button', { name: 'View 1 reply' }))
+    const thread = await screen.findByRole('region', { name: 'Replies to Ada Lovelace' })
+    await within(thread).findByText('Existing reply')
+    fireEvent.click(screen.getByRole('button', { name: 'Reply to comment' }))
+    const input = within(thread).getByLabelText('Reply to Ada Lovelace')
+    expect(input).toHaveFocus()
+    fireEvent.change(input, { target: { value: 'Inline thread draft' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Hide replies' }))
+    expect(within(thread).getByText('Existing reply')).not.toBeVisible()
+    expect(within(thread).getByLabelText('Reply to Ada Lovelace')).toBe(input)
+    expect(input).toHaveValue('Inline thread draft')
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'View 1 reply' })))
+    expect(within(thread).getByText('Existing reply')).toBeVisible()
+    expect(within(thread).getByLabelText('Reply to Ada Lovelace')).toBe(input)
+  })
+
   it('clears reply pending work only when the reply is cancelled and preserves a separate comment draft', async () => {
     const onPendingWorkChange = vi.fn()
     render(<TaskComments boardId="board" taskId="task" canComment onPendingWorkChange={onPendingWorkChange} />)
     fireEvent.change(screen.getByLabelText('Add a comment'), { target: { value: 'Separate draft' } })
     fireEvent.click(await screen.findByRole('button', { name: 'Reply to comment' }))
     fireEvent.change(screen.getByLabelText('Reply to Ada Lovelace'), { target: { value: 'Reply draft' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel reply' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel', exact: true }))
     expect(screen.queryByLabelText('Reply to Ada Lovelace')).not.toBeInTheDocument()
     expect(screen.getByLabelText('Add a comment')).toHaveValue('Separate draft')
     expect(onPendingWorkChange).toHaveBeenLastCalledWith(true)
@@ -804,9 +825,9 @@ describe('Task comment history', () => {
     vi.mocked(getTaskComments).mockResolvedValue({ items: [], nextCursor: null })
     fireEvent.change(screen.getByLabelText('Add a comment'), { target: { value: 'Refresh trigger' } })
     fireEvent.click(screen.getByRole('button', { name: 'Comment', exact: true }))
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Hide replies' })).not.toBeInTheDocument())
-    expect(screen.getByLabelText('Reply to Ada Lovelace')).toBe(replyInput)
-    expect(replyInput).toHaveValue('Keep this reply')
+    await screen.findByText('This thread is no longer visible. Your reply draft is preserved.')
+    expect(screen.getByLabelText('Reply to Ada Lovelace')).toHaveValue('Keep this reply')
+    expect(screen.getByText('This thread is no longer visible. Your reply draft is preserved.')).toBeInTheDocument()
     expect(onPendingWorkChange).toHaveBeenLastCalledWith(true)
   })
 
@@ -839,7 +860,7 @@ describe('Task comment history', () => {
       throw new Error('offline')
     })
     render(<TaskComments boardId="board" taskId="task" />)
-    const expand = await screen.findByRole('button', { name: 'View replies (1)' })
+    const expand = await screen.findByRole('button', { name: 'View 1 reply' })
     expect(getTaskComments).toHaveBeenCalledExactlyOnceWith('board', 'task', undefined, undefined)
     fireEvent.click(expand)
     const loadMore = await screen.findByRole('button', { name: 'Load more replies' })
@@ -870,6 +891,96 @@ describe('Task comment history', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel', exact: true }))
     expect(screen.getByText('Latest content')).toBeInTheDocument()
     expect(deleteTaskComment).toHaveBeenCalledExactlyOnceWith('board', 'task', 'comment', 1)
+  })
+
+  it.each([false, true])('reopens cached replies and pagination without remounting while refreshing, failure = %s', async failRefresh => {
+    const reply = { ...comment, id: 'reply', content: 'Cached first reply', replyCount: 0 }
+    let finishRefresh!: (value: { items: typeof comment[]; nextCursor: string }) => void
+    let failPendingRefresh!: (reason: Error) => void
+    vi.mocked(getTaskComments).mockImplementation(async (_board, _task, parent, cursor) => {
+      if (!parent) return { items: [comment], nextCursor: null }
+      return cursor ? { items: [{ ...reply, id: 'next', content: 'Cached next reply' }], nextCursor: null }
+        : { items: [reply], nextCursor: 'next' }
+    })
+    render(<TaskComments boardId="board" taskId="task" />)
+    fireEvent.click(await screen.findByRole('button', { name: 'View 1 reply' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Load more replies' }))
+    const first = screen.getByText('Cached first reply')
+    const next = await screen.findByText('Cached next reply')
+    const toggle = screen.getByRole('button', { name: 'Hide replies' })
+    toggle.focus()
+    fireEvent.click(toggle)
+    expect(first).not.toBeVisible()
+    expect(next).not.toBeVisible()
+    vi.mocked(getTaskComments).mockImplementation((_board, _task, _parent, cursor) => {
+      if (cursor) return Promise.resolve({ items: [{ ...reply, id: 'next', content: 'Cached next reply' }], nextCursor: null })
+      return new Promise((resolve, reject) => { finishRefresh = resolve; failPendingRefresh = reject })
+    })
+    fireEvent.click(toggle)
+    expect(screen.getByText('Cached first reply')).toBe(first)
+    expect(screen.getByText('Cached next reply')).toBe(next)
+    expect(first).toBeVisible()
+    expect(next).toBeVisible()
+    expect(toggle).toHaveFocus()
+    expect(screen.queryByText('Loading comments...')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Load more replies' })).not.toBeInTheDocument()
+    await act(async () => {
+      if (failRefresh) failPendingRefresh(new Error('offline'))
+      else finishRefresh({ items: [reply], nextCursor: 'next' })
+    })
+    expect(screen.getByText('Cached first reply')).toBe(first)
+    expect(screen.getByText('Cached next reply')).toBe(next)
+    if (failRefresh) expect(screen.getByRole('button', { name: 'Retry comments' })).toBeInTheDocument()
+  })
+
+  it('keeps the compact toggle stable during first reply loading and retains errors throughout retries', async () => {
+    let rejectFirst!: (reason: Error) => void
+    let resolveRetry!: (value: { items: typeof comment[]; nextCursor: null }) => void
+    vi.mocked(getTaskComments).mockResolvedValueOnce({ items: [comment], nextCursor: null })
+      .mockReturnValueOnce(new Promise((_resolve, reject) => { rejectFirst = reject }))
+    render(<TaskComments boardId="board" taskId="task" />)
+    const toggle = await screen.findByRole('button', { name: 'View 1 reply' })
+    toggle.focus()
+    fireEvent.click(toggle)
+    expect(toggle).toHaveTextContent('View 1 reply')
+    expect(toggle).toHaveAttribute('aria-busy', 'true')
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(toggle).toHaveFocus()
+    expect(screen.queryByText('Loading comments...')).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Replies to Ada Lovelace' })).not.toBeInTheDocument()
+    await act(async () => rejectFirst(new Error('offline')))
+    const retry = screen.getByRole('button', { name: 'Retry comments' })
+    const alert = screen.getByRole('alert')
+    vi.mocked(getTaskComments).mockReturnValueOnce(new Promise(resolve => { resolveRetry = resolve }))
+    retry.focus()
+    fireEvent.click(retry)
+    expect(screen.getByRole('button', { name: 'Retry comments' })).toBe(retry)
+    expect(screen.getByRole('alert')).toBe(alert)
+    expect(retry).toHaveAttribute('aria-busy', 'true')
+    expect(retry).toHaveFocus()
+    expect(screen.queryByText('Loading comments...')).not.toBeInTheDocument()
+    await act(async () => resolveRetry({ items: [{ ...comment, id: 'reply', content: 'Recovered reply', replyCount: 0 }], nextCursor: null }))
+    await screen.findByText('Recovered reply')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Hide replies' })).toBe(toggle)
+  })
+
+  it('defers collapsed thread refreshes until reopening after another comment is posted', async () => {
+    const reply = { ...comment, id: 'reply', content: 'Retained reply', replyCount: 0 }
+    vi.mocked(getTaskComments).mockImplementation(async (_board, _task, parent) => ({ items: [parent ? reply : comment], nextCursor: null }))
+    vi.mocked(createTaskComment).mockResolvedValue({ ...comment, id: 'new', content: 'Another comment', replyCount: 0 })
+    render(<TaskComments boardId="board" taskId="task" canComment />)
+    fireEvent.click(await screen.findByRole('button', { name: 'View 1 reply' }))
+    const retained = await screen.findByText('Retained reply')
+    fireEvent.click(screen.getByRole('button', { name: 'Hide replies' }))
+    fireEvent.change(screen.getByLabelText('Add a comment'), { target: { value: 'Another comment' } })
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Comment', exact: true })))
+    await waitFor(() => expect(getTaskComments).toHaveBeenCalledTimes(3))
+    expect(vi.mocked(getTaskComments).mock.calls.filter(([, , parent]) => parent === 'comment')).toHaveLength(1)
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'View 1 reply' })))
+    expect(screen.getByText('Retained reply')).toBe(retained)
+    expect(retained).toBeVisible()
+    expect(vi.mocked(getTaskComments).mock.calls.filter(([, , parent]) => parent === 'comment')).toHaveLength(2)
   })
 
   it('clears history when switching tasks', async () => {
