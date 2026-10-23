@@ -29,18 +29,20 @@ export function MarkdownEditor({ value, disabled, readOnly, ref, 'aria-described
   function format(action: typeof formattingActions[number]) {
     const textarea = textareaRef.current
     if (!textarea || disabled || readOnly) return
+    // Selection offsets use the textarea's LF-normalized text, even when stored text uses CRLF.
+    const currentValue = textarea.value
     const selectionStart = textarea.selectionStart
     const selectionEnd = textarea.selectionEnd
     let start = selectionStart
     let end = selectionEnd
     if (action.block) {
-      start = start > 0 ? value.lastIndexOf('\n', start - 1) + 1 : 0
+      start = start > 0 ? currentValue.lastIndexOf('\n', start - 1) + 1 : 0
       // A selection ending at the start of another line does not include that line.
       const lastSelectedCharacter = end > selectionStart ? end - 1 : end
-      end = value.indexOf('\n', lastSelectedCharacter)
-      if (end === -1) end = value.length
+      end = currentValue.indexOf('\n', lastSelectedCharacter)
+      if (end === -1) end = currentValue.length
     }
-    const selected = value.slice(start, end) || action.placeholder
+    const selected = currentValue.slice(start, end) || action.placeholder
     let replacement = `${action.prefix}${selected}${action.suffix}`
     if (action.block) {
       replacement = selected.split('\n').map((line, index) => {
@@ -48,7 +50,7 @@ export function MarkdownEditor({ value, disabled, readOnly, ref, 'aria-described
         return `${prefix}${line}`
       }).join('\n')
     }
-    const nextValue = value.slice(0, start) + replacement + value.slice(end)
+    const nextValue = currentValue.slice(0, start) + replacement + currentValue.slice(end)
     if (props.maxLength !== undefined && nextValue.length > props.maxLength) return
     setFormattingError('')
     textarea.focus()

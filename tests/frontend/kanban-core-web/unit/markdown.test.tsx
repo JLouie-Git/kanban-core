@@ -126,6 +126,70 @@ describe('Markdown editor', () => {
     expect(input).toHaveFocus()
   })
 
+  it.each([
+    ['Heading', '### hello'], ['Bold', '**hello**'], ['Italic', '*hello*'],
+    ['Quote', '> hello'], ['Code', '`hello`'], ['Link', '[hello](https://example.com)'],
+    ['Bulleted list', '- hello'], ['Numbered list', '1. hello'],
+  ])('preserves existing CRLF description text when applying %s', (label, expected) => {
+    function Editor() {
+      const [value, setValue] = useState('Before\r\nhello\r\nAfter')
+      return <MarkdownEditor aria-label="Content" value={value} onChange={event => setValue(event.target.value)} />
+    }
+    render(<Editor />)
+    const input = screen.getByRole('textbox') as HTMLTextAreaElement
+    expect(input.value).toBe('Before\nhello\nAfter')
+    input.setSelectionRange(7, 12)
+    fireEvent.click(screen.getByRole('button', { name: label, exact: true }))
+    expect(input.value).toBe(`Before\n${expected}\nAfter`)
+    expect(input).toHaveFocus()
+    expect(input.value.slice(input.selectionStart, input.selectionEnd)).toBe('hello')
+  })
+
+  it.each(['\r\n', '\r', '\n'])('formats multiple lines consistently for line ending %j', lineEnding => {
+    function Editor() {
+      const [value, setValue] = useState(['Before', 'One 😀', 'Two ✅', 'After'].join(lineEnding))
+      return <MarkdownEditor aria-label="Content" value={value} onChange={event => setValue(event.target.value)} />
+    }
+    render(<Editor />)
+    const input = screen.getByRole('textbox') as HTMLTextAreaElement
+    const start = input.value.indexOf('One')
+    const end = input.value.indexOf('After')
+    input.setSelectionRange(start, end)
+    fireEvent.click(screen.getByRole('button', { name: 'Numbered list' }))
+    expect(input.value).toBe('Before\n1. One 😀\n2. Two ✅\nAfter')
+  })
+
+  it('does not change CRLF source text when opening the editor or previewing it', () => {
+    const onChange = vi.fn()
+    render(<MarkdownEditor aria-label="Content" value={'Before\r\nhello\r\nAfter'} onChange={onChange} />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Preview' }))
+    expect(screen.getByRole('region', { name: 'Markdown preview' })).toHaveTextContent('hello')
+    fireEvent.click(screen.getByRole('tab', { name: 'Write' }))
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it.each([21, 22])('checks the length limit %s against the normalized text being edited', maxLength => {
+    const change = vi.fn()
+    function Editor() {
+      const [value, setValue] = useState('Before\r\nhello\r\nAfter')
+      return <MarkdownEditor aria-label="Content" value={value} maxLength={maxLength} onChange={event => {
+        change(event.target.value)
+        setValue(event.target.value)
+      }} />
+    }
+    render(<Editor />)
+    const input = screen.getByRole('textbox') as HTMLTextAreaElement
+    input.setSelectionRange(7, 12)
+    fireEvent.click(screen.getByRole('button', { name: 'Bold' }))
+    if (maxLength === 22) {
+      expect(input.value).toBe('Before\n**hello**\nAfter')
+      expect(change).toHaveBeenCalledExactlyOnceWith('Before\n**hello**\nAfter')
+    } else {
+      expect(input.value).toBe('Before\nhello\nAfter')
+      expect(change).not.toHaveBeenCalled()
+    }
+  })
+
   it('formats selected lines without changing surrounding text', () => {
     function Editor() {
       const [value, setValue] = useState('Before\nOne\nTwo\nAfter')
