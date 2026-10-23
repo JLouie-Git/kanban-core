@@ -19,7 +19,7 @@ The frontend is a React and TypeScript single-page application built with Vite.
 
 ## Markdown Content
 
-- Task comments and project, board, and task descriptions share a Markdown editor with an optional live preview.
+- Task comments and project, board, and task descriptions share a Markdown editor with Write/Preview tabs and a formatting toolbar. Toolbar actions format selected text or insert Markdown at the cursor.
 - Supports headings, bold, italic, ordered and unordered lists, links, inline and fenced code, Unicode emojis, and symbols. Single line breaks remain visible.
 - Content is stored as text; existing descriptions remain editable without conversion or a database migration. Existing Markdown syntax is interpreted when displayed.
 - Raw HTML is displayed as text. Links allow HTTP, HTTPS, mailto, and relative destinations; unsafe schemes are blocked. Embedded images and interactive checklists are unavailable.

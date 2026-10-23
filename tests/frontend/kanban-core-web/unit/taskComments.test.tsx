@@ -468,6 +468,7 @@ describe('Task comment history', () => {
     fireEvent.change(screen.getByLabelText('Add a comment'), { target: { value: created.content } })
     fireEvent.click(screen.getByRole('button', { name: 'Comment' }))
     await screen.findByText(created.content)
+    expect(screen.queryByText('New comments', { exact: true })).not.toBeInTheDocument()
     expect(screen.getByLabelText('Add a comment')).toHaveValue('')
     expect(screen.getAllByText(created.content)).toHaveLength(1)
     fireEvent.click(screen.getByRole('button', { name: 'Load more comments' }))
@@ -475,6 +476,75 @@ describe('Task comment history', () => {
     await waitFor(() => expect(screen.queryByText('Loading comments...')).not.toBeInTheDocument())
     expect(screen.getAllByText(created.content)).toHaveLength(1)
     expect(screen.getByText('Older comment 0')).toBeInTheDocument()
+  })
+
+  it('keeps the pagination button and comments mounted while the next page loads', async () => {
+    let resolvePage!: (page: { items: typeof comment[]; nextCursor: null }) => void
+    vi.mocked(getTaskComments).mockResolvedValueOnce({ items: [comment], nextCursor: 'next' })
+      .mockReturnValueOnce(new Promise(resolve => { resolvePage = resolve }))
+    render(<TaskComments boardId="board" taskId="task" />)
+    const originalComment = await screen.findByText('Latest content')
+    const button = screen.getByRole('button', { name: 'Load more comments' })
+    button.focus()
+    fireEvent.click(button)
+    await waitFor(() => expect(getTaskComments).toHaveBeenCalledTimes(2))
+    expect(screen.getByRole('button', { name: 'Load more comments' })).toBe(button)
+    expect(button).toBeVisible()
+    expect(button).toHaveAttribute('aria-disabled', 'true')
+    expect(button).toHaveAttribute('aria-busy', 'true')
+    expect(button).toHaveFocus()
+    expect(screen.queryByText('Loading comments...')).not.toBeInTheDocument()
+    expect(screen.getByText('Latest content')).toBe(originalComment)
+    fireEvent.click(button)
+    expect(getTaskComments).toHaveBeenCalledTimes(2)
+    await act(async () => resolvePage({ items: [{ ...comment, id: 'next-comment', content: 'Next page content' }], nextCursor: null }))
+    expect(screen.getByText('Next page content')).toBeVisible()
+    expect(screen.getByText('Latest content')).toBe(originalComment)
+    expect(button).not.toBeInTheDocument()
+  })
+
+  it('keeps the same pagination button available after failure and retries without clearing comments', async () => {
+    let rejectPage!: (error: Error) => void
+    vi.mocked(getTaskComments).mockResolvedValueOnce({ items: [comment], nextCursor: 'next' })
+      .mockReturnValueOnce(new Promise((_resolve, reject) => { rejectPage = reject }))
+      .mockResolvedValueOnce({ items: [{ ...comment, id: 'next-comment', content: 'Retried page' }], nextCursor: null })
+    render(<TaskComments boardId="board" taskId="task" />)
+    const originalComment = await screen.findByText('Latest content')
+    const button = screen.getByRole('button', { name: 'Load more comments' })
+    fireEvent.click(button)
+    await waitFor(() => expect(getTaskComments).toHaveBeenCalledTimes(2))
+    await act(async () => rejectPage(new Error('offline')))
+    expect(screen.getByRole('button', { name: 'Load more comments' })).toBe(button)
+    expect(button).toBeEnabled()
+    expect(button).toHaveAttribute('aria-disabled', 'false')
+    expect(button).toHaveAttribute('aria-busy', 'false')
+    expect(screen.getByRole('alert')).toHaveTextContent('Unable to reach KanbanCore')
+    expect(screen.getByText('Latest content')).toBe(originalComment)
+    fireEvent.click(button)
+    expect(await screen.findByText('Retried page')).toBeVisible()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(getTaskComments).toHaveBeenCalledTimes(3)
+  })
+
+  it('keeps a newly posted comment visible while loading the next page', async () => {
+    let resolvePage!: (page: { items: typeof comment[]; nextCursor: null }) => void
+    const created = { ...comment, id: 'created', content: 'My newest comment' }
+    vi.mocked(getTaskComments).mockImplementation(async (_board, _task, _parent, cursor) => {
+      if (cursor) return new Promise(resolve => { resolvePage = resolve })
+      return { items: [comment], nextCursor: 'next' }
+    })
+    vi.mocked(createTaskComment).mockResolvedValue(created)
+    render(<TaskComments boardId="board" taskId="task" canComment />)
+    await screen.findByText('Latest content')
+    fireEvent.change(screen.getByLabelText('Add a comment'), { target: { value: created.content } })
+    fireEvent.click(screen.getByRole('button', { name: 'Comment' }))
+    const postedComment = await screen.findByText(created.content, { selector: 'p' })
+    fireEvent.click(screen.getByRole('button', { name: 'Load more comments' }))
+    await waitFor(() => expect(getTaskComments).toHaveBeenCalledWith('board', 'task', undefined, 'next'))
+    expect(screen.getByText(created.content)).toBe(postedComment)
+    expect(postedComment).toBeVisible()
+    await act(async () => resolvePage({ items: [created], nextCursor: null }))
+    expect(screen.getAllByText(created.content)).toHaveLength(1)
   })
 
   it('keeps existing comments and open history mounted while refreshing after a post', async () => {

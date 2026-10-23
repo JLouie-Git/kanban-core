@@ -63,12 +63,15 @@ describe('Markdown editor', () => {
     const input = screen.getByRole('textbox', { name: 'Description' })
     expect(input).toHaveValue(initial)
     expect(input).toHaveAttribute('maxlength', '4000')
-    fireEvent.click(screen.getByRole('button', { name: 'Show preview' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Preview' }))
     expect(input).toHaveValue(initial)
+    expect(input).not.toBeVisible()
     expect(screen.getByRole('region', { name: 'Markdown preview' })).toHaveTextContent('indentation 😀 ✅')
+    fireEvent.click(screen.getByRole('tab', { name: 'Write' }))
     fireEvent.change(input, { target: { value: '**Updated** ✅\nNext line' } })
+    fireEvent.click(screen.getByRole('tab', { name: 'Preview' }))
     expect(within(screen.getByRole('region')).getByText('Updated').tagName).toBe('STRONG')
-    fireEvent.click(screen.getByRole('button', { name: 'Hide preview' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Write' }))
     expect(input).toHaveValue('**Updated** ✅\nNext line')
     expect(submit).not.toHaveBeenCalled()
   })
@@ -79,6 +82,60 @@ describe('Markdown editor', () => {
     expect(input).toBeDisabled()
     expect(input).toHaveAttribute('aria-invalid', 'true')
     expect(input.getAttribute('aria-describedby')?.split(' ')).toContain('error')
-    expect(screen.getByRole('button', { name: 'Show preview' })).toBeDisabled()
+    expect(screen.getByRole('tab', { name: 'Preview' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Bold' })).toBeDisabled()
+  })
+
+  it.each([
+    ['Heading', '### hello'], ['Bold', '**hello**'], ['Italic', '*hello*'],
+    ['Quote', '> hello'], ['Code', '`hello`'], ['Link', '[hello](https://example.com)'],
+    ['Bulleted list', '- hello'], ['Numbered list', '1. hello'],
+  ])('applies %s to selected text through the controlled change handler', (label, expected) => {
+    function Editor() {
+      const [value, setValue] = useState('hello')
+      return <MarkdownEditor aria-label="Content" value={value} onChange={event => setValue(event.target.value)} />
+    }
+    render(<Editor />)
+    const input = screen.getByRole('textbox', { name: 'Content' }) as HTMLTextAreaElement
+    input.focus()
+    input.setSelectionRange(0, 5)
+    fireEvent.click(screen.getByRole('button', { name: label, exact: true }))
+    expect(input).toHaveValue(expected)
+    expect(input).toHaveFocus()
+  })
+
+  it('formats selected lines without changing surrounding text', () => {
+    function Editor() {
+      const [value, setValue] = useState('Before\nOne\nTwo\nAfter')
+      return <MarkdownEditor aria-label="Content" value={value} onChange={event => setValue(event.target.value)} />
+    }
+    render(<Editor />)
+    const input = screen.getByRole('textbox') as HTMLTextAreaElement
+    input.setSelectionRange(7, 14)
+    fireEvent.click(screen.getByRole('button', { name: 'Numbered list' }))
+    expect(input).toHaveValue('Before\n1. One\n2. Two\nAfter')
+  })
+
+  it('respects maximum length and read-only content', () => {
+    const onChange = vi.fn()
+    const { rerender } = render(<MarkdownEditor aria-label="Content" value="hello" maxLength={5} onChange={onChange} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Bold' }))
+    expect(onChange).not.toHaveBeenCalled()
+    rerender(<MarkdownEditor aria-label="Content" value="hello" readOnly onChange={onChange} />)
+    expect(screen.getByRole('button', { name: 'Bold' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('tab', { name: 'Preview' }))
+    expect(screen.getByRole('region')).toHaveTextContent('hello')
+  })
+
+  it('switches tabs using the keyboard', () => {
+    render(<MarkdownEditor aria-label="Content" value="Draft" />)
+    const write = screen.getByRole('tab', { name: 'Write' })
+    const preview = screen.getByRole('tab', { name: 'Preview' })
+    fireEvent.keyDown(write, { key: 'ArrowRight' })
+    expect(preview).toHaveFocus()
+    expect(preview).toHaveAttribute('aria-selected', 'true')
+    fireEvent.keyDown(preview, { key: 'Home' })
+    expect(write).toHaveFocus()
+    expect(screen.getByRole('textbox')).toBeVisible()
   })
 })

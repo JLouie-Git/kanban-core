@@ -4086,6 +4086,22 @@ h1 {
   margin-top: 4px;
 }
 
+.task-comment-pagination {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.secondary-button.task-comment-load-more {
+  min-height: 28px;
+  padding: 4px 12px;
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+
 .task-comment-continued:not(:first-child) {
   margin-top: -12px;
 }

@@ -19,10 +19,24 @@
 .markdown-content pre { max-width: 100%; overflow-x: auto; padding: 0.75em; background: var(--panel-bg-soft); white-space: pre; }
 .markdown-content pre code { padding: 0; }
 .markdown-content blockquote { margin: 0.65em 0; padding-left: 1em; border-left: 3px solid var(--border); color: var(--text-muted); }
-.markdown-editor { min-width: 0; width: 100%; }
-.markdown-editor textarea { box-sizing: border-box; width: 100%; }
-.markdown-editor-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; }
-.markdown-editor-tools small { color: var(--text-muted); font-size: 0.75rem; }
-.markdown-editor-tools button { min-height: 28px; padding: 4px 8px; font-size: 0.75rem; }
-.markdown-editor-preview { margin-top: 8px; padding: 12px; border: 1px solid var(--border); border-radius: 8px; }
+.markdown-editor { min-width: 0; width: 100%; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--panel-bg); overflow: hidden; }
+.markdown-editor-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 38px; padding: 0 8px; border-bottom: 1px solid var(--border-strong); }
+.markdown-editor-tabs { display: flex; align-self: stretch; flex-shrink: 0; gap: 2px; }
+.markdown-editor .markdown-editor-tabs button { margin: 0 0 -1px; padding: 8px 16px; min-height: 38px; border: 1px solid transparent; border-radius: 6px 6px 0 0; background: transparent; box-shadow: none; color: var(--text-muted); font-size: 0.85rem; font-weight: 400; }
+.markdown-editor .markdown-editor-tabs button[aria-selected="true"] { border-color: var(--border-strong); border-bottom-color: var(--panel-bg-soft); background: var(--panel-bg-soft); color: var(--text); }
+.markdown-editor-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 2px; padding: 4px 0; }
+.markdown-editor .markdown-editor-toolbar button { display: inline-flex; align-items: center; justify-content: center; width: 30px; min-height: 28px; padding: 5px; border: 0; border-radius: 4px; background: transparent; box-shadow: none; color: var(--text-muted); }
+.markdown-editor .markdown-editor-toolbar button:hover:not(:disabled) { background: var(--panel-bg-soft); color: var(--text); }
+.markdown-editor-toolbar button:nth-child(7) { margin-left: 8px; }
+.markdown-editor-toolbar svg { width: 16px; height: 16px; }
+.markdown-editor button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.markdown-editor button:disabled { opacity: 0.45; cursor: not-allowed; }
+.markdown-editor-panel { padding: 8px; background: var(--panel-bg-soft); }
+.markdown-editor .markdown-editor-panel textarea { box-sizing: border-box; display: block; width: 100%; min-height: 112px; margin: 0; padding: 12px; border: 1px solid var(--border-strong); border-radius: 5px; background: var(--panel-bg-soft); color: var(--text); line-height: 1.55; resize: vertical; }
+.markdown-editor .markdown-editor-panel textarea[hidden] { display: none; }
+.markdown-editor-preview { min-height: 112px; padding: 12px; }
+@media (max-width: 540px) {
+  .markdown-editor-header { flex-wrap: wrap; gap: 0; }
+  .markdown-editor-toolbar { width: 100%; justify-content: flex-start; border-top: 1px solid var(--border); }
+}
 .task-description-collapsed { max-height: 8em; overflow: hidden; }
