@@ -984,6 +984,59 @@ describe('Task comment history', () => {
     expect(vi.mocked(getTaskComments).mock.calls.filter(([, , parent]) => parent === 'comment')).toHaveLength(2)
   })
 
+  it.each([false, true])('preserves the thread choice when a pending parent moves into a server page, collapsed = %s', async collapsed => {
+    const parent = { ...comment, id: 'new-parent', content: 'New parent comment', replyCount: 0, isEdited: false }
+    const reply = { ...comment, id: 'new-reply', content: 'My posted reply', replyCount: 0, isEdited: false }
+    let rootReads = 0
+    let replyReads = 0
+    let finishParentRefresh!: (value: { items: typeof comment[]; nextCursor: null }) => void
+    let finishReplyPost!: (value: typeof comment) => void
+    let finishRepliesRefresh!: (value: { items: typeof comment[]; nextCursor: null }) => void
+    const repliesRefresh = new Promise<{ items: typeof comment[]; nextCursor: null }>(resolve => { finishRepliesRefresh = resolve })
+    vi.mocked(getTaskComments).mockImplementation(async (_board, _task, parentId) => {
+      if (parentId) {
+        replyReads++
+        if (replyReads === 1) return { items: [], nextCursor: null }
+        return repliesRefresh
+      }
+      rootReads++
+      if (rootReads === 1) return { items: [], nextCursor: null }
+      if (rootReads === 2) return new Promise(resolve => { finishParentRefresh = resolve })
+      return { items: [{ ...parent, replyCount: 1 }], nextCursor: null }
+    })
+    vi.mocked(createTaskComment).mockResolvedValueOnce(parent)
+      .mockReturnValueOnce(new Promise(resolve => { finishReplyPost = resolve }))
+    const onPendingWorkChange = vi.fn()
+    render(<TaskComments boardId="board" taskId="task" canComment onPendingWorkChange={onPendingWorkChange} />)
+    await screen.findByText('No comments yet.')
+    fireEvent.change(screen.getByLabelText('Add a comment'), { target: { value: parent.content } })
+    fireEvent.click(screen.getByRole('button', { name: 'Comment', exact: true }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Reply to comment' }))
+    fireEvent.change(screen.getByLabelText('Reply to Ada Lovelace'), { target: { value: reply.content } })
+    const toggle = await screen.findByRole('button', { name: 'Hide replies' })
+    if (collapsed) fireEvent.click(toggle)
+    fireEvent.click(screen.getByRole('button', { name: 'Reply', exact: true }))
+    await act(async () => finishParentRefresh({ items: [parent], nextCursor: null }))
+    expect(screen.getAllByText(parent.content)).toHaveLength(1)
+    expect(screen.getByLabelText('Reply to Ada Lovelace')).toHaveValue(reply.content)
+    expect(screen.getByRole('button', { name: 'Posting...' })).toBeDisabled()
+    expect(onPendingWorkChange).toHaveBeenLastCalledWith(true)
+    await act(async () => finishReplyPost(reply))
+    expect(createTaskComment).toHaveBeenLastCalledWith('board', 'task', reply.content, parent.id)
+    expect(screen.queryByLabelText('Reply to Ada Lovelace')).not.toBeInTheDocument()
+    expect(onPendingWorkChange).toHaveBeenLastCalledWith(false)
+    if (collapsed) {
+      expect(screen.getByText(reply.content)).not.toBeVisible()
+      fireEvent.click(screen.getByRole('button', { name: 'View 1 reply' }))
+    }
+    expect(screen.getByRole('button', { name: 'Hide replies' })).toBeInTheDocument()
+    expect(screen.getByText(reply.content)).toBeVisible()
+    expect(screen.getAllByText(reply.content)).toHaveLength(1)
+    await act(async () => finishRepliesRefresh({ items: [reply], nextCursor: null }))
+    expect(screen.getByText(reply.content)).toBeVisible()
+    expect(screen.getAllByText(reply.content)).toHaveLength(1)
+  })
+
   it('clears history when switching tasks', async () => {
     const view = render(<TaskComments boardId="board" taskId="task" />)
     fireEvent.click(await screen.findByRole('button', { name: 'View history' }))

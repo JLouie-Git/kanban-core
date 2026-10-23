@@ -28,10 +28,13 @@ type CommentActionContext = {
   replyingCommentId: string | null
   postedReplies: Map<string, TaskComment[]>
   onRepliesLoaded: (parentId: string, ids: string[]) => void
+  replyThreads: Map<string, boolean>
+  setReplyThreadOpen: (commentId: string, isOpen: boolean) => void
 }
 const CommentActions = createContext<CommentActionContext>({
   canComment: false, userId: null, setPending: () => {}, openEditor: () => {}, setEditorTarget: () => {}, editingCommentId: null, savedComments: new Map(), deletedComments: new Set(), refreshRevision: 0,
   openReply: () => {}, setReplyTarget: () => {}, replyingCommentId: null, postedReplies: new Map(), onRepliesLoaded: () => {},
+  replyThreads: new Map(), setReplyThreadOpen: () => {},
 })
 const COMMENT_TIME_REFRESH_MS = 60_000
 
@@ -369,17 +372,17 @@ function CommentItem({ boardId, taskId, comment, isReply, continued }: TaskScope
   const actions = useContext(CommentActions)
   const isVisible = useContext(CommentListVisibility)
   const [historyOpen, setHistoryOpen] = useState(false)
-  const [repliesOpen, setRepliesOpen] = useState(false)
-  const [repliesRequested, setRepliesRequested] = useState(false)
+  const repliesOpen = actions.replyThreads.get(comment.id) === true
+  const repliesRequested = actions.replyThreads.has(comment.id)
   const [repliesLoaded, setRepliesLoaded] = useState(false)
   const [replyRefreshRevision, setReplyRefreshRevision] = useState(0)
   const handleReplyPageLoad = useCallback(() => setRepliesLoaded(true), [])
   const isReplying = actions.replyingCommentId === comment.id
-  const showReplies = repliesOpen && repliesLoaded
+  const hasPostedReplies = Boolean(actions.postedReplies.get(comment.id)?.length)
+  const showReplies = repliesOpen && (repliesLoaded || hasPostedReplies)
   function expandReplies() {
     if (repliesLoaded && !repliesOpen) setReplyRefreshRevision(current => current + 1)
-    setRepliesRequested(true)
-    setRepliesOpen(true)
+    actions.setReplyThreadOpen(comment.id, true)
   }
   const canManageComment = actions.canComment && actions.userId === comment.authorUserId
   const canReply = !isReply && actions.canComment
@@ -447,7 +450,7 @@ function CommentItem({ boardId, taskId, comment, isReply, continued }: TaskScope
         <>
           <button type="button" className="task-comment-thread-toggle" aria-expanded={showReplies || isReplying}
             aria-busy={repliesRequested && !repliesLoaded} onClick={() => {
-              if (repliesOpen) setRepliesOpen(false)
+              if (repliesOpen) actions.setReplyThreadOpen(comment.id, false)
               else expandReplies()
             }}>
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><path d="m4 6 4 4 4-4" /></svg>
@@ -608,6 +611,14 @@ function TaskCommentsContent({ boardId, taskId, canComment, onPendingWorkChange 
     })
   }, [])
   const [postedReplies, setPostedReplies] = useState(new Map<string, TaskComment[]>())
+  // Rows can move between pending posts and server pages without changing the user's thread choice.
+  const [replyThreads, setReplyThreads] = useState(new Map<string, boolean>())
+  const setReplyThreadOpen = useCallback((commentId: string, isOpen: boolean) => {
+    setReplyThreads(current => {
+      if (current.has(commentId) && current.get(commentId) === isOpen) return current
+      return new Map(current).set(commentId, isOpen)
+    })
+  }, [])
   const handleRepliesLoaded = useCallback((parentId: string, ids: string[]) => {
     setPostedReplies(current => {
       const pendingReplies = current.get(parentId)
@@ -636,7 +647,7 @@ function TaskCommentsContent({ boardId, taskId, canComment, onPendingWorkChange 
         return { comment, deleting, inlineTarget }
       }), setEditorTarget, editingCommentId: editor && !editor.deleting ? editor.comment.id : null, savedComments, deletedComments, refreshRevision,
       openReply: (comment, inlineTarget) => setReplyingTo(current => current || { comment, inlineTarget }), setReplyTarget,
-      replyingCommentId: replyingTo?.comment.id || null, postedReplies, onRepliesLoaded: handleRepliesLoaded }}>
+      replyingCommentId: replyingTo?.comment.id || null, postedReplies, onRepliesLoaded: handleRepliesLoaded, replyThreads, setReplyThreadOpen }}>
     <section className="task-details-section" aria-label="Comments">
       <h3>Comments</h3>
       <CommentList boardId={boardId} taskId={taskId} refreshRevision={refreshRevision} postedComments={postedComments} onPostsLoaded={handlePostsLoaded} />
