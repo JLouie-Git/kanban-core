@@ -64,24 +64,29 @@ export function useMarkdownHistory({ value, textareaRef, disabled, readOnly, max
     updateAvailability()
   }, [updateAvailability])
 
-  const apply = useCallback((next: MarkdownSnapshot) => {
+  const apply = useCallback((next: MarkdownSnapshot, changeEvent?: React.ChangeEvent<HTMLTextAreaElement>) => {
     const textarea = textareaRef.current
     if (!textarea) return
     current.current = next
     pendingInputType.current = ''
     applying.current = true
     try {
-      // Dispatch a normal input event so the existing controlled forms and draft guards run.
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(textarea, next.value)
       textarea.focus()
       textarea.setSelectionRange(next.start, next.end, next.direction)
-      textarea.dispatchEvent(new Event('input', { bubbles: true }))
+      if (changeEvent) {
+        // React skips a second input event if native undo already supplied the target value.
+        onChange?.(changeEvent)
+      } else {
+        // Toolbar and keyboard changes still run the controlled form's normal input handler.
+        textarea.dispatchEvent(new Event('input', { bubbles: true }))
+      }
     } finally {
       applying.current = false
     }
-  }, [textareaRef])
+  }, [onChange, textareaRef])
 
-  const restore = useCallback((direction: 'undo' | 'redo') => {
+  const restore = useCallback((direction: 'undo' | 'redo', changeEvent?: React.ChangeEvent<HTMLTextAreaElement>) => {
     if (disabled || readOnly || compositionStart.current) return false
     const state = history.current
     const entry = direction === 'undo' ? state.past.pop() : state.future.pop()
@@ -89,7 +94,7 @@ export function useMarkdownHistory({ value, textareaRef, disabled, readOnly, max
     if (!entry) return false
     if (direction === 'undo') state.future.push(entry)
     else state.past.push(entry)
-    apply(direction === 'undo' ? entry.before : entry.after)
+    apply(direction === 'undo' ? entry.before : entry.after, changeEvent)
     updateAvailability()
     return true
   }, [apply, disabled, readOnly, updateAvailability])
@@ -157,7 +162,7 @@ export function useMarkdownHistory({ value, textareaRef, disabled, readOnly, max
     pendingInputType.current = ''
     if (!applying.current && !compositionStart.current && (inputType === 'historyUndo' || inputType === 'historyRedo')) {
       // Some browsers omit beforeinput or make it non-cancelable. Override their native undo.
-      if (!restore(inputType === 'historyUndo' ? 'undo' : 'redo') && current.current) apply(current.current)
+      if (!restore(inputType === 'historyUndo' ? 'undo' : 'redo', event) && current.current) apply(current.current, event)
       return
     }
     if (!applying.current && !compositionStart.current && current.current) record(current.current, after, inputType)

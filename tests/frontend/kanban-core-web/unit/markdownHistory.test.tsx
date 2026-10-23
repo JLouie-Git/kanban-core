@@ -171,6 +171,48 @@ describe('Markdown editor history', () => {
     expect(input()).toHaveValue('')
   })
 
+  it.each([
+    ['omitted', true], ['omitted', false],
+    ['non-cancelable', true], ['non-cancelable', false],
+  ] as const)('synchronizes native history once with %s beforeinput and matching value %s', (beforeInput, matchingValue) => {
+    const change = vi.fn()
+    function ControlledEditor() {
+      const [value, setValue] = useState('First')
+      return <MarkdownEditor aria-label="Content" value={value} onChange={event => {
+        change(event.target.value)
+        setValue(event.target.value)
+      }} />
+    }
+    render(<ControlledEditor />)
+    input().setSelectionRange(0, 5, 'backward')
+    edit('Second', 'insertFromPaste')
+    change.mockClear()
+
+    function nativeHistory(inputType: string, value: string) {
+      if (beforeInput === 'non-cancelable') {
+        fireEvent(input(), new InputEvent('beforeinput', { bubbles: true, cancelable: false, inputType }))
+      }
+      fireEvent.input(input(), { target: { value }, inputType })
+    }
+
+    nativeHistory('historyUndo', matchingValue ? 'First' : 'Wrong native undo')
+    expect(input()).toHaveValue('First')
+    expect(input().selectionStart).toBe(0)
+    expect(input().selectionEnd).toBe(5)
+    expect(input().selectionDirection).toBe('backward')
+    expect(change).toHaveBeenCalledExactlyOnceWith('First')
+
+    nativeHistory('historyRedo', matchingValue ? 'Second' : 'Wrong native redo')
+    expect(input()).toHaveValue('Second')
+    expect(change).toHaveBeenCalledTimes(2)
+    expect(change).toHaveBeenLastCalledWith('Second')
+    undo()
+    expect(input()).toHaveValue('First')
+    redo()
+    expect(input()).toHaveValue('Second')
+    expect(change).toHaveBeenCalledTimes(4)
+  })
+
   it('keeps composition candidates together as one undo step', () => {
     render(<Editor initial="Before " />)
     input().setSelectionRange(7, 7)
