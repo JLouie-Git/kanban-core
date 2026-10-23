@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { fireEvent, render, screen, within } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { MarkdownRenderer } from '@app/components/MarkdownRenderer'
 import { MarkdownEditor } from '@app/components/MarkdownEditor'
 
@@ -52,25 +52,6 @@ describe('Markdown rendering', () => {
 })
 
 describe('Markdown editor', () => {
-  beforeEach(() => {
-    // jsdom has no editing commands; emulate native insertion and its input event.
-    Object.defineProperty(document, 'execCommand', {
-      configurable: true,
-      value: vi.fn((command: string, _showUi: boolean, text: string) => {
-        const input = document.activeElement
-        if (command !== 'insertText' || !(input instanceof HTMLTextAreaElement)) return false
-        const nextValue = input.value.slice(0, input.selectionStart) + text + input.value.slice(input.selectionEnd)
-        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, nextValue)
-        input.dispatchEvent(new Event('input', { bubbles: true }))
-        return true
-      }),
-    })
-  })
-
-  afterEach(() => {
-    Reflect.deleteProperty(document, 'execCommand')
-  })
-
   it('preserves source text and previews edits without submitting or changing the draft', () => {
     const submit = vi.fn(event => event.preventDefault())
     const initial = 'Existing plain text\n  indentation 😀 ✅\n\n<literal>'
@@ -254,7 +235,7 @@ describe('Markdown editor', () => {
     expect(input.value.slice(input.selectionStart, input.selectionEnd)).toBe('Heading')
   })
 
-  it('uses native insertion and notifies the controlled change handler once', () => {
+  it('notifies the controlled change handler once for formatting and undo', () => {
     const change = vi.fn()
     function Editor() {
       const [value, setValue] = useState('hello')
@@ -267,36 +248,12 @@ describe('Markdown editor', () => {
     const input = screen.getByRole('textbox') as HTMLTextAreaElement
     input.setSelectionRange(0, 5)
     fireEvent.click(screen.getByRole('button', { name: 'Bold' }))
-    expect(document.execCommand).toHaveBeenCalledWith('insertText', false, '**hello**')
-    expect(change).toHaveBeenCalledExactlyOnceWith('**hello**')
-  })
 
-  it.each(['missing', 'rejected', 'throws', 'no input event'])('handles native insertion: %s', scenario => {
-    if (scenario === 'missing') Reflect.deleteProperty(document, 'execCommand')
-    if (scenario === 'rejected') vi.mocked(document.execCommand).mockReturnValue(false)
-    if (scenario === 'throws') vi.mocked(document.execCommand).mockImplementation(() => { throw new Error('unsupported') })
-    if (scenario === 'no input event') vi.mocked(document.execCommand).mockImplementation((_command, _showUi, text) => {
-      const input = document.activeElement as HTMLTextAreaElement
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, text)
-      return true
-    })
-    function Editor() {
-      const [value, setValue] = useState('hello')
-      return <MarkdownEditor aria-label="Content" value={value} onChange={event => setValue(event.target.value)} />
-    }
-    render(<Editor />)
-    const input = screen.getByRole('textbox') as HTMLTextAreaElement
-    input.setSelectionRange(0, 5)
-    fireEvent.click(screen.getByRole('button', { name: 'Bold' }))
-    if (scenario === 'no input event') {
-      expect(input).toHaveValue('**hello**')
-      expect(screen.queryByRole('status')).not.toBeInTheDocument()
-    } else {
-      expect(input).toHaveValue('hello')
-      expect(input.selectionStart).toBe(0)
-      expect(input.selectionEnd).toBe(5)
-      expect(screen.getByRole('status')).toHaveTextContent('You can still type Markdown directly')
-    }
+    expect(change).toHaveBeenCalledExactlyOnceWith('**hello**')
+    fireEvent.click(screen.getByRole('button', { name: 'Undo', exact: true }))
+    expect(change).toHaveBeenCalledTimes(2)
+    expect(change).toHaveBeenLastCalledWith('hello')
+    expect(input).toHaveValue('hello')
   })
 
   it('respects maximum length and read-only content', () => {

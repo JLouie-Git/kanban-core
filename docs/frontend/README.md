@@ -20,7 +20,7 @@ The frontend is a React and TypeScript single-page application built with Vite.
 ## Markdown Content
 
 - Task comments and project, board, and task descriptions share a Markdown editor with Write/Preview tabs and a formatting toolbar. Toolbar actions format selected text or insert Markdown at the cursor.
-- Block formatting applies to complete lines. Toolbar edits preserve undo/redo; if a browser cannot apply toolbar formatting, the draft stays unchanged and direct Markdown typing and preview remain available.
+- Block formatting applies to complete lines. The editor manages undo/redo for typing, paste, and toolbar changes through Undo/Redo buttons and Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z, or Ctrl+Y. History retains up to 100 edit steps for the active editing session and resets when an external update replaces the draft. Browser-native Undo menus may not reflect editor-managed history.
 - Supports headings, bold, italic, ordered and unordered lists, links, inline and fenced code, Unicode emojis, and symbols. Single line breaks remain visible.
 - Content is stored as text; existing descriptions remain editable without conversion or a database migration. Existing Markdown syntax is interpreted when displayed.
 - Raw HTML is displayed as text. Links allow HTTP, HTTPS, mailto, and relative destinations; unsafe schemes are blocked. Markdown links open in a new tab. Embedded images and interactive checklists are unavailable.

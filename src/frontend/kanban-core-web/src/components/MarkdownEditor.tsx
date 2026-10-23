@@ -1,5 +1,6 @@
 import { useId, useImperativeHandle, useRef, useState, type ComponentProps } from 'react'
 import { MarkdownRenderer } from './MarkdownRenderer'
+import { useMarkdownHistory } from './useMarkdownHistory'
 
 type MarkdownEditorProps = Omit<ComponentProps<'textarea'>, 'value' | 'defaultValue' | 'children'> & {
   value: string
@@ -16,11 +17,12 @@ const formattingActions = [
   { label: 'Numbered list', prefix: '1. ', suffix: '', placeholder: 'list item', block: true, icon: 'M10 5h11M10 12h11M10 19h11M3 3h1v6M2 13h3l-3 6h3' },
 ]
 
-export function MarkdownEditor({ value, disabled, readOnly, ref, 'aria-describedby': describedBy, ...props }: MarkdownEditorProps) {
+export function MarkdownEditor({ value, disabled, readOnly, ref, onChange, onSelect, onBlur, onCompositionStart, onCompositionEnd, 'aria-describedby': describedBy, ...props }: MarkdownEditorProps) {
   const [showPreview, setShowPreview] = useState(false)
-  const [formattingError, setFormattingError] = useState('')
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   useImperativeHandle(ref, () => textareaRef.current!, [])
+  const history = useMarkdownHistory({ value, textareaRef, disabled, readOnly, maxLength: props.maxLength,
+    onChange, onSelect, onBlur, onCompositionStart, onCompositionEnd })
   const editorId = useId()
   const writeId = `${editorId}-write`
   const previewId = `${editorId}-preview`
@@ -28,7 +30,7 @@ export function MarkdownEditor({ value, disabled, readOnly, ref, 'aria-described
 
   function format(action: typeof formattingActions[number]) {
     const textarea = textareaRef.current
-    if (!textarea || disabled || readOnly) return
+    if (!textarea || disabled || readOnly || history.isComposing) return
     // Selection offsets use the textarea's LF-normalized text, even when stored text uses CRLF.
     const currentValue = textarea.value
     const selectionStart = textarea.selectionStart
@@ -52,28 +54,12 @@ export function MarkdownEditor({ value, disabled, readOnly, ref, 'aria-described
     }
     const nextValue = currentValue.slice(0, start) + replacement + currentValue.slice(end)
     if (props.maxLength !== undefined && nextValue.length > props.maxLength) return
-    setFormattingError('')
-    textarea.focus()
-    textarea.setSelectionRange(start, end)
-    let inserted = false
-    try {
-      // Native insertion preserves undo history; assigning value or using setRangeText clears it.
-      inserted = typeof document.execCommand === 'function' && document.execCommand('insertText', false, replacement)
-    } catch {
-      // Keep the draft and its undo history intact when native insertion is unavailable.
-    }
-    if (!inserted) {
-      textarea.setSelectionRange(selectionStart, selectionEnd)
-      setFormattingError('Toolbar formatting is unavailable in this browser. You can still type Markdown directly.')
-      return
-    }
-    // Some browsers omit the input event for native insertion. React ignores duplicate values.
-    textarea.dispatchEvent(new Event('input', { bubbles: true }))
-    textarea.setSelectionRange(start + action.prefix.length, start + replacement.length - action.suffix.length)
+    history.replace({ value: nextValue, start: start + action.prefix.length,
+      end: start + replacement.length - action.suffix.length, direction: 'none' })
   }
 
   return (
-    <div className="markdown-editor">
+    <div className="markdown-editor" onKeyDown={showPreview ? undefined : history.handleKeyDown}>
       <div className="markdown-editor-header">
         <div className="markdown-editor-tabs" role="tablist" aria-label="Markdown editor mode">
           {['Write', 'Preview'].map((label, index) => {
@@ -91,16 +77,29 @@ export function MarkdownEditor({ value, disabled, readOnly, ref, 'aria-described
         </div>
         {!showPreview ? <div className="markdown-editor-toolbar" role="group" aria-label="Markdown formatting">
           {formattingActions.map(action => <button key={action.label} type="button" aria-label={action.label} title={action.label}
-            disabled={disabled || readOnly} onMouseDown={event => event.preventDefault()} onClick={() => format(action)}>
+            disabled={disabled || readOnly || history.isComposing} onMouseDown={event => event.preventDefault()} onClick={() => format(action)}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d={action.icon} />
             </svg>
           </button>)}
+          <button type="button" className="markdown-editor-history-start" aria-label="Undo" title="Undo (Ctrl/Cmd+Z)"
+            disabled={disabled || readOnly || history.isComposing || !history.canUndo}
+            onMouseDown={event => event.preventDefault()} onClick={() => history.restore('undo')}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="m9 4-6 6 6 6M3 10h11a6 6 0 0 1 0 12" />
+            </svg>
+          </button>
+          <button type="button" aria-label="Redo" title="Redo (Ctrl/Cmd+Shift+Z or Ctrl+Y)"
+            disabled={disabled || readOnly || history.isComposing || !history.canRedo}
+            onMouseDown={event => event.preventDefault()} onClick={() => history.restore('redo')}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="m15 4 6 6-6 6M21 10H10a6 6 0 0 0 0 12" />
+            </svg>
+          </button>
         </div> : null}
       </div>
-      {formattingError ? <p className="form-error" role="status">{formattingError}</p> : null}
       <div id={panelId} role="tabpanel" aria-labelledby={showPreview ? previewId : writeId} className="markdown-editor-panel">
-        <textarea {...props} ref={textareaRef} value={value} disabled={disabled} readOnly={readOnly}
+        <textarea {...props} {...history.textareaHandlers} ref={textareaRef} value={value} disabled={disabled} readOnly={readOnly}
           hidden={showPreview} aria-describedby={describedBy} />
         {showPreview ? <div className="markdown-editor-preview" role="region" aria-label="Markdown preview">
           {value ? <MarkdownRenderer value={value} /> : <p>Nothing to preview.</p>}
