@@ -28,8 +28,8 @@ type CommentPage = { items: TaskComment[]; nextCursor: string | null }
 
 export const TASK_COMMENT_CONTENT_MAX_LENGTH = 4000
 
-export function createTaskComment(boardId: string, taskId: string, content: string) {
-  return apiClient.post<TaskComment>(`/boards/${boardId}/tasks/${taskId}/comments`, { content, parentCommentId: null })
+export function createTaskComment(boardId: string, taskId: string, content: string, parentCommentId: string | null = null) {
+  return apiClient.post<TaskComment>(`/boards/${boardId}/tasks/${taskId}/comments`, { content, parentCommentId })
 }
 
 export function getTaskComments(boardId: string, taskId: string, parentId?: string, cursor?: string) {

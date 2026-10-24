@@ -3354,7 +3354,7 @@ describe('KanbanCore routing', () => {
     expect(within(drawer).getByText(/^todo$/i)).toBeInTheDocument()
     expect(within(drawer).getByText(/ada owner/i)).toBeInTheDocument()
     expect(within(drawer).getByRole('region', { name: 'Comments' })).toBeInTheDocument()
-    expect(within(drawer).queryByText('No comments yet.')).not.toBeInTheDocument()
+    expect(await within(drawer).findByText('No comments yet.')).toBeInTheDocument()
     expect(getComputedStyle(drawer.querySelector('.task-details-drawer-content')!).gridAutoRows).toBe('max-content')
     expect(within(drawer).queryByRole('button', { name: /edit task/i })).not.toBeInTheDocument()
     expect(drawer.querySelector('.task-details-drawer-content')).not.toHaveClass('has-action-rail')
