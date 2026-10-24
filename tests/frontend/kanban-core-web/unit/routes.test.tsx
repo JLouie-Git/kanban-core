@@ -4341,6 +4341,11 @@ describe('KanbanCore routing', () => {
       refreshedIsActive: false,
       refreshedVersion: 4,
     },
+    {
+      conflictMessage: 'Tasks with comments or replies cannot be permanently deleted.',
+      refreshedIsActive: false,
+      refreshedVersion: 4,
+    },
   ])('/projects/:projectId/boards/:boardId refreshes task state after rejected permanent deletion: $conflictMessage', async ({
     conflictMessage,
     refreshedIsActive,

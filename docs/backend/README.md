@@ -661,7 +661,8 @@ These checks prevent project-limit races, membership restoration after account d
 - Tasks can be moved within the same column or across columns.
 - Due dates must be UTC.
 - `CreatedAt` and `UpdatedAt` are stored in UTC.
-- Deleting a task is a hard delete.
+- Permanent deletion requires an inactive task with no comments or replies; blocked requests return `409`. Deactivation and reactivation preserve discussions.
+- PostgreSQL restricts task deletion while comments exist, including concurrent comment creation. Once authors remove all replies and comments, the task can be deactivated and permanently deleted.
 
 ### Task Comments
 
@@ -672,11 +673,11 @@ These checks prevent project-limit races, membership restoration after account d
 - Comment task, author, and parent are immutable. PostgreSQL enforces same-task references and rejects nested replies stored directly.
 - Reads follow task access rules, including inactive tasks and boards; members cannot read inactive projects, while owners can. Writes require an active project, board, and task.
 - Updates require a nonzero `Version`; deletes require a nonzero `?version={version}`. Stale versions return `409` with a modified-comment message. Deleted or unavailable comments return `404`. Each comment has its own concurrency token; comment mutations do not change the task's version.
-- Deleting a comment with replies returns `409`; replies must be deleted individually by their authors first. Deleting a task removes its entire comment history.
+- Deleting a comment with replies returns `409`; replies must be deleted individually by their authors first. Tasks containing comments cannot be permanently deleted.
 - Responses include author user ID, nullable parent ID, UTC creation/update timestamps, PostgreSQL `xmin` version, `replyCount`, and `isEdited`.
 - Top-level comments and replies are retrieved separately, oldest first by creation time then ID. Each page defaults to 20 records; `pageSize` supports 1–100. Use the returned `nextCursor` for Load More; `null` means no more records. Cursors belong to a specific task and thread and remain usable after the last returned comment is deleted. New records after the cursor can appear on later pages; pagination is not a frozen snapshot.
 - Edits retain previous content, editor identity, sequential revision number, and replacement time in the same transaction. Failed or conflicting edits create no revisions. Comments remain editable when replies exist.
-- Authorized project members can retrieve previous versions in revision order (oldest first). Revision records have no public write endpoints. Permanent comment deletion also deletes its revisions; deleting a task removes comments and revisions.
+- Authorized project members can retrieve previous versions in revision order (oldest first). Revision records have no public write endpoints. Permanent comment deletion also deletes its revisions.
 - Comment lists include `authorDisplayName` and `authorUserName`; revision history includes `editorDisplayName` and `editorUserName`. These reflect current profile values and are null if the account is unavailable. User IDs remain stable identifiers; no email addresses are included in these comment responses.
 - The task drawer displays comments and replies, with revision history loaded on demand in a modal, newest replacement date first. Owners and active members can add comments to active tasks in active boards and projects through the drawer; authors can edit their own comments inline and confirm deletion in a modal. Conflicts preserve the unsaved draft and offer Reload or Cancel. Reload explicitly replaces the draft with the latest server version; Cancel retains it without saving. Saving remains blocked until a successful reload. Deleted comments cannot be recreated through stale edits. Successful comment and reply mutations publish board-scoped `TaskCommentsChanged` hints, including to the originating connection. Hints contain only project, board, task IDs and a reason; clients retrieve authoritative content through REST. Notification failures do not invalidate committed mutations.
 - Pending comment work requires discard confirmation before route navigation, drawer dismissal, or voluntary sign-out; cancelling retains the draft. Browser unload requests the browser's confirmation prompt. Comment modals contain keyboard focus. Requesting another edit preserves the active editor, and hidden or refreshed threads retain inline drafts.

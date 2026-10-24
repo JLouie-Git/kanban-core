@@ -40,6 +40,39 @@ namespace KanbanCore.Tests.Application.Tasks
         }
 
         [Fact]
+        public async Task HandleAsync_ShouldThrow_WhenTaskIsActive()
+        {
+            var (_, board, _, _, task) = CreateBoardWithTask();
+            task.SetActiveState(true);
+
+            _taskRepository.Setup(x => x.GetTaskForUpdateAsync(board.Id, task.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(task);
+
+            var act = async () => await _handler.HandleAsync(board.Id, task.Id, 1, CancellationToken.None);
+
+            await act.Should().ThrowAsync<ConflictException>()
+                .WithMessage("Task must be inactive before it can be permanently deleted.");
+            _taskRepository.Verify(x => x.DeleteAndCompactAsync(It.IsAny<TaskItem>(), It.IsAny<uint>(), It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task HandleAsync_ShouldThrow_WhenTaskHasComments()
+        {
+            var (_, board, _, _, task) = CreateBoardWithTask();
+
+            _taskRepository.Setup(x => x.GetTaskForUpdateAsync(board.Id, task.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(task);
+            _taskRepository.Setup(x => x.HasCommentsAsync(task.Id, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
+
+            var act = async () => await _handler.HandleAsync(board.Id, task.Id, 1, CancellationToken.None);
+
+            await act.Should().ThrowAsync<ConflictException>()
+                .WithMessage("Tasks with comments or replies cannot be permanently deleted.");
+            _taskRepository.Verify(x => x.DeleteAndCompactAsync(It.IsAny<TaskItem>(), It.IsAny<uint>(), It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Fact]
         public async Task HandleAsync_ShouldThrow_WhenTaskIsMissingOrNotAccessible()
         {
             var boardId = Guid.NewGuid();

@@ -208,6 +208,9 @@ namespace KanbanCore.Infrastructure.Repositories
                     member.IsActive,
                     ct);
 
+        public Task<bool> HasCommentsAsync(Guid taskId, CancellationToken ct)
+            => _kanbanDbContext.TaskComments.AnyAsync(comment => comment.TaskId == taskId, ct);
+
         public async Task<Status> AddAtOrderAsync(TaskItem task, CancellationToken ct)
         {
             var requestedOrder = task.Order;
@@ -472,6 +475,9 @@ namespace KanbanCore.Infrastructure.Repositories
                 when (ex.InnerException is PostgresException pgEx &&
                     pgEx.SqlState is PostgresErrorCodes.UniqueViolation or PostgresErrorCodes.ForeignKeyViolation) {
                 DetachChangedTasks();
+
+                if (pgEx.ConstraintName == "FK_TaskComments_Tasks_TaskId")
+                    throw new ConflictException("Tasks with comments or replies cannot be permanently deleted.");
 
                 if (pgEx.SqlState == PostgresErrorCodes.ForeignKeyViolation)
                     throw new ConflictException("Column or status does not belong to the board.");

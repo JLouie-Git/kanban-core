@@ -40,6 +40,9 @@ namespace KanbanCore.Application.Features.Tasks.Delete
             if (task.IsActive)
                 throw new ConflictException("Task must be inactive before it can be permanently deleted.");
 
+            if (await _taskRepository.HasCommentsAsync(task.Id, ct))
+                throw new ConflictException("Tasks with comments or replies cannot be permanently deleted.");
+
             await _taskRepository.DeleteAndCompactAsync(task, version, ct);
 
             var changeReason = BoardTaskChangeReasons.Deleted;
