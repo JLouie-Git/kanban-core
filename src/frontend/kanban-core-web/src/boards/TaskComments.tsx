@@ -797,11 +797,18 @@ function TaskCommentsContent({ boardId, taskId, canComment, onPendingWorkChange,
       }} />
       {editor ? <CommentEditor key={editor.comment.id} boardId={boardId} taskId={taskId} comment={editor.comment} deleting={editor.deleting} inlineTarget={editor.inlineTarget}
         onSaved={(latest, previousVersion) => {
-          setPostedComments(current => current.map(item => item.id === latest.id ? applySavedContent(item, latest) : item))
+          // A newer REST snapshot can arrive before this save's response.
+          setPostedComments(current => current.map(item => {
+            if (item.id !== latest.id || item.version !== previousVersion) return item
+            return applySavedContent(item, latest)
+          }))
           setPostedReplies(current => {
             const next = new Map(current)
             for (const [parentId, replies] of current) {
-              next.set(parentId, replies.map(item => item.id === latest.id ? applySavedContent(item, latest) : item))
+              next.set(parentId, replies.map(item => {
+                if (item.id !== latest.id || item.version !== previousVersion) return item
+                return applySavedContent(item, latest)
+              }))
             }
             return next
           })

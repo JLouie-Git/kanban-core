@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TaskComments } from '@app/boards/TaskComments'
 import { createTaskComment, getTaskComments, getTaskComment, updateTaskComment } from '@app/boards/taskCommentsApi'
 import { saveAuthSession, clearAuthSession } from '@app/auth/authStorage'
+import { ApiError } from '@app/lib/api'
 
 vi.mock('@app/boards/taskCommentsApi', () => ({
   getTaskComments: vi.fn(), getTaskComment: vi.fn(), getTaskCommentRevisions: vi.fn(),
@@ -65,6 +66,58 @@ describe('Retained task comment synchronization', () => {
     await act(async () => finishRead({ ...posted, version: 3, content: 'Remote version 3' }))
     await screen.findByText('Remote version 3')
   })
+  it.each(['comment', 'reply'].flatMap(kind => ['pending', 'failed'].map(refresh => [kind, refresh])))
+    ('preserves a newer retained %s when a delayed save finishes and its refresh is %s', async (kind, refresh) => {
+      vi.mocked(createTaskComment).mockResolvedValue(posted)
+      let view!: ReturnType<typeof render>
+      if (kind === 'reply') {
+        vi.mocked(getTaskComments).mockImplementation(async (_board, _task, parentId) => {
+          if (parentId) return { items: [{ ...first, id: 'old-reply' }], nextCursor: 'next-replies' }
+          return { items: [{ ...first, replyCount: 1 }], nextCursor: null }
+        })
+        await act(async () => { view = render(<TaskComments boardId="board" taskId="task" canComment />) })
+        fireEvent.click(await screen.findByRole('button', { name: 'Reply to comment' }))
+        fireEvent.change(screen.getByLabelText('Reply to Ada'), { target: { value: posted.content } })
+        await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Reply', exact: true })) })
+      } else {
+        view = await beginPost()
+      }
+      const row = (await screen.findByText(posted.content)).closest('li')!
+      fireEvent.click(within(row).getByRole('button', { name: 'Edit comment' }))
+      fireEvent.change(screen.getByLabelText('Comment content'), { target: { value: 'My saved version 2' } })
+      let finishSave!: (value: Awaited<ReturnType<typeof updateTaskComment>>) => void
+      vi.mocked(updateTaskComment).mockImplementationOnce(() => new Promise(resolve => { finishSave = resolve }))
+      fireEvent.click(screen.getByRole('button', { name: 'Save', exact: true }))
+      await waitFor(() => expect(updateTaskComment).toHaveBeenCalledTimes(1))
+      const newest = { ...posted, version: 3, content: 'Remote version 3', isEdited: true }
+      let finishRefresh!: (value: Snapshot) => void
+      vi.mocked(getTaskComment).mockResolvedValueOnce(newest).mockImplementation(() => {
+        if (refresh === 'failed') {
+          return Promise.reject(new ApiError({ status: 503, statusText: 'Unavailable', message: 'Offline' }))
+        }
+        return new Promise(resolve => { finishRefresh = resolve })
+      })
+      await act(async () => { view.rerender(<TaskComments boardId="board" taskId="task" canComment syncRevision={1} />) })
+      expect(getTaskComment).toHaveBeenCalledTimes(1)
+      // The save committed version 2 before the remote edit, but its response arrives last.
+      await act(async () => finishSave({ id: posted.id, content: 'My saved version 2', version: 2,
+        updatedAt: posted.updatedAt, isEdited: true }))
+      await waitFor(() => expect(getTaskComment).toHaveBeenCalledTimes(2))
+      expect(screen.getByText(newest.content)).toBeVisible()
+      expect(screen.queryByText('My saved version 2')).not.toBeInTheDocument()
+      let paginationLabel = 'Load more comments'
+      if (kind === 'reply') paginationLabel = 'Load more replies'
+      expect(screen.getByRole('button', { name: paginationLabel })).toBeVisible()
+      if (refresh === 'failed') {
+        const retry = await screen.findByRole('button', { name: 'Retry comment synchronization' })
+        vi.mocked(getTaskComment).mockResolvedValue(newest)
+        fireEvent.click(retry)
+        await waitFor(() => expect(retry).not.toBeInTheDocument())
+      } else {
+        await act(async () => finishRefresh(newest))
+      }
+      expect(screen.getByText(newest.content)).toBeVisible()
+    })
   it('shows a remote reply to a locally retained root outside the loaded pages', async () => {
     vi.mocked(createTaskComment).mockResolvedValue(posted)
     const view = await beginPost()
