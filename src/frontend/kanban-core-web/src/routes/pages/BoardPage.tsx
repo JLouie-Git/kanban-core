@@ -2041,6 +2041,7 @@ function TaskDetailsDrawer({
   refreshRevision,
   onDraftDirtyChange,
   onCommentWorkChange,
+  commentRefreshRevision,
 }: {
   boardId: string
   canEdit: boolean
@@ -2060,6 +2061,7 @@ function TaskDetailsDrawer({
   taskId: string
   refreshRevision: number
   onDraftDirtyChange: (dirty: boolean) => void
+  commentRefreshRevision: number
   onCommentWorkChange: (hasPendingWork: boolean) => void
 }) {
   const [isEditing, setIsEditing] = useState(false)
@@ -2374,7 +2376,7 @@ function TaskDetailsDrawer({
             ) : null}
             {/* Keep drafts and pending posts mounted while task content refreshes or switches to editing. */}
             <div hidden={!task || isTaskEditing || Boolean(error)}>
-              {commentsReady ? <TaskComments boardId={boardId} taskId={taskId} canComment={canEdit && !error && Boolean(task) && task?.isActive !== false} onPendingWorkChange={handleCommentWorkChange} /> : null}
+              {commentsReady ? <TaskComments boardId={boardId} taskId={taskId} syncRevision={commentRefreshRevision} canComment={canEdit && !error && Boolean(task) && task?.isActive !== false} onPendingWorkChange={handleCommentWorkChange} /> : null}
             </div>
           </div>
         </div>
@@ -2505,6 +2507,7 @@ export function BoardPage() {
   const [taskWorkspaceUnavailable, setTaskWorkspaceUnavailable] = useState(false)
   const handleTaskDraftDirtyChange = useCallback((dirty: boolean) => { taskDraftDirty.current = dirty }, [])
   const handleCommentWorkChange = useCallback((hasPendingWork: boolean) => { commentWorkPending.current = hasPendingWork }, [])
+  const [commentRefreshRevision, setCommentRefreshRevision] = useState(0)
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null)
   const [isSavingTask, setIsSavingTask] = useState(false)
   const [draggingTaskId, setDraggingTaskId] = useState<string | null>(null)
@@ -2687,6 +2690,13 @@ export function BoardPage() {
       || eventBoardId.toLowerCase() !== boardId?.toLowerCase()
       || ('notification' in event && 'projectId' in event.notification
         && event.notification.projectId.toLowerCase() !== projectId?.toLowerCase())) return
+    if (event.reason === 'comments-change') {
+      if (event.notification.taskId.toLowerCase() === selectedTaskId?.toLowerCase()) {
+        setCommentRefreshRevision(revision => revision + 1)
+      }
+      return
+    }
+    if (event.reason === 'reconnected') setCommentRefreshRevision(revision => revision + 1)
     // Partial mutation refreshes must not discard state missed while disconnected.
     // Only an accepted full workspace response clears this requirement.
     if (event.reason === 'reconnected') workspaceNeedsReload.current = true
@@ -4732,6 +4742,7 @@ export function BoardPage() {
 
       {selectedTaskId && boardId ? (
         <TaskDetailsDrawer
+          commentRefreshRevision={commentRefreshRevision}
           key={`${boardId}:${selectedTaskId}`}
           boardId={boardId}
           canEdit={canCreateTasks && !error && !taskWorkspaceUnavailable}

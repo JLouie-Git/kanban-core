@@ -1,3 +1,4 @@
+using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Features.TaskComments.Common;
 using KanbanCore.Application.Features.TaskComments.Get;
 using KanbanCore.Application.Persistence;
@@ -6,7 +7,10 @@ using KanbanCore.Application.Common.Exceptions;
 
 namespace KanbanCore.Application.Features.TaskComments.Update
 {
-    public sealed class UpdateTaskCommentHandler(TaskCommentAccessService access, ITaskCommentRepository comments)
+    public sealed class UpdateTaskCommentHandler(
+        TaskCommentAccessService access,
+        ITaskCommentRepository comments,
+        IBoardChangeNotifier notifier)
     {
         public async Task<TaskCommentContentResponse> HandleAsync(
             Guid boardId,
@@ -15,7 +19,8 @@ namespace KanbanCore.Application.Features.TaskComments.Update
             UpdateTaskCommentRequest request,
             CancellationToken ct)
         {
-            await access.EnsureCanWriteTaskAsync(boardId, taskId, ct);
+            var task = await access.GetAccessibleTaskAsync(boardId, taskId, ct);
+            access.EnsureCanWriteTask(task);
 
             var comment = await access.GetAuthoredCommentAsync(taskId, commentId, ct);
 
@@ -30,6 +35,12 @@ namespace KanbanCore.Application.Features.TaskComments.Update
             comments.SetOriginalVersion(comment, request.Version);
 
             await comments.SaveChangesAsync(ct);
+            try {
+                await notifier.NotifyAsync(new TaskCommentsChanged(task.Board.ProjectId, boardId, taskId,
+                    TaskCommentChangeReasons.Updated), CancellationToken.None);
+            } catch (Exception) {
+                // A best-effort refresh hint must never invalidate a committed comment mutation.
+            }
 
             return new TaskCommentContentResponse(
                 comment.Id,

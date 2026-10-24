@@ -10,6 +10,7 @@ using KanbanCore.Application.Features.Boards;
 using KanbanCore.Application.Features.Columns;
 using KanbanCore.Application.Features.Statuses;
 using KanbanCore.Application.Features.Tasks;
+using KanbanCore.Application.Features.TaskComments;
 using KanbanCore.Application.Features.Columns.Update;
 using KanbanCore.Application.Features.Statuses.Update;
 using KanbanCore.Application.Persistence;
@@ -26,6 +27,34 @@ namespace KanbanCore.Tests.Api;
 
 public sealed class SignalRBoardChangeNotifierTests
 {
+    [Fact]
+    public Task CommentHint_TargetsOnlyAuthorizedBoardSubscribers_WithMetadataOnly()
+        => AssertNotificationScopeAsync(boardId => new TaskCommentsChanged(Guid.NewGuid(), boardId, Guid.NewGuid(), "updated"),
+            KanbanHub.CommentsChangedEvent, notifier => notifier);
+
+    [Fact]
+    public async Task CommentQueue_PreservesHintsForDifferentTasksOnSameBoard()
+    {
+        var queue = new BoardNotificationQueue<TaskCommentsChanged>(NullLogger<BoardNotificationQueue<TaskCommentsChanged>>.Instance);
+        var first = new TaskCommentsChanged(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "created");
+        var second = first with { TaskId = Guid.NewGuid() };
+        queue.Enqueue(first, CancellationToken.None);
+        queue.Enqueue(second, CancellationToken.None);
+        queue.Enqueue(first with { Reason = "updated" }, CancellationToken.None);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        await using var reader = queue.ReadAllAsync(timeout.Token).GetAsyncEnumerator();
+        (await reader.MoveNextAsync()).Should().BeTrue();
+        reader.Current.Should().Be(first with { Reason = "updated" });
+        queue.Complete(first.BoardId, first.TaskId);
+        (await reader.MoveNextAsync()).Should().BeTrue();
+        reader.Current.Should().Be(second);
+        queue.Complete(second.BoardId, second.TaskId);
+        queue.Enqueue(first, CancellationToken.None);
+        (await reader.MoveNextAsync()).Should().BeTrue();
+        reader.Current.Should().Be(first);
+        queue.Complete(first.BoardId, first.TaskId);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -142,7 +171,7 @@ public sealed class SignalRBoardChangeNotifierTests
                 services.GetRequiredService<IServiceScopeFactory>(), NullLogger<BoardNotificationHostedService<BoardColumnsChanged>>.Instance);
         await worker.StartAsync(CancellationToken.None);
         var taskQueue = new BoardNotificationQueue<BoardTasksChanged>(NullLogger<BoardNotificationQueue<BoardTasksChanged>>.Instance);
-        var notifier = new QueuedBoardChangeNotifier(taskQueue, columnQueue, statusQueue, context.Notifier);
+        var notifier = new QueuedBoardChangeNotifier(new BoardNotificationQueue<TaskCommentsChanged>(NullLogger<BoardNotificationQueue<TaskCommentsChanged>>.Instance), taskQueue, columnQueue, statusQueue, context.Notifier);
         var user = Mock.Of<ICurrentUser>(u => u.UserId == "owner");
         var committed = false;
         Func<Task> mutate;
@@ -209,7 +238,7 @@ public sealed class SignalRBoardChangeNotifierTests
         var columnQueue = new BoardNotificationQueue<BoardColumnsChanged>(NullLogger<BoardNotificationQueue<BoardColumnsChanged>>.Instance);
         var statusQueue = new BoardNotificationQueue<BoardStatusesChanged>(NullLogger<BoardNotificationQueue<BoardStatusesChanged>>.Instance);
         var taskQueue = new BoardNotificationQueue<BoardTasksChanged>(NullLogger<BoardNotificationQueue<BoardTasksChanged>>.Instance);
-        var notifier = new QueuedBoardChangeNotifier(taskQueue, columnQueue, statusQueue, context.Notifier);
+        var notifier = new QueuedBoardChangeNotifier(new BoardNotificationQueue<TaskCommentsChanged>(NullLogger<BoardNotificationQueue<TaskCommentsChanged>>.Instance), taskQueue, columnQueue, statusQueue, context.Notifier);
         var column = new BoardColumnsChanged(Guid.NewGuid(), context.BoardId, "updated");
         var status = new BoardStatusesChanged(column.ProjectId, context.BoardId, "updated");
         var task = new BoardTasksChanged(column.ProjectId, context.BoardId, Guid.NewGuid(), "created");
@@ -265,7 +294,7 @@ public sealed class SignalRBoardChangeNotifierTests
         proxy.Verify(p => p.SendCoreAsync(eventName, It.IsAny<object[]>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
         context.Clients.Verify(c => c.Client("other-board"), Times.Never);
         typeof(TNotification).GetProperties().Select(p => p.Name).Should().BeEquivalentTo(
-            typeof(TNotification) == typeof(BoardTasksChanged)
+            typeof(TNotification) == typeof(BoardTasksChanged) || typeof(TNotification) == typeof(TaskCommentsChanged)
                 ? new[] { "ProjectId", "BoardId", "TaskId", "Reason" }
                 : new[] { "ProjectId", "BoardId", "Reason" });
     }

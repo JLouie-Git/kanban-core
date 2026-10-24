@@ -13,6 +13,7 @@ type TaskScope = { boardId: string; taskId: string }
 type CommentPage = Awaited<ReturnType<typeof getTaskComments>>
 type ReplyPages = Map<string, Map<string | undefined, CommentPage>>
 type CommentWorkChangeHandler = (hasPendingWork: boolean) => void
+const CommentSyncRevision = createContext(0)
 const CommentClock = createContext(0)
 const CommentListVisibility = createContext(true)
 type CommentActionContext = {
@@ -257,6 +258,30 @@ function CommentEditor({ boardId, taskId, comment, deleting, inlineTarget, onSav
   const pending = useRef(false)
   const formRef = useRef<HTMLFormElement>(null)
   const { setPending, canComment } = useContext(CommentActions)
+  const syncRevision = useContext(CommentSyncRevision)
+  const lastSyncRevision = useRef(syncRevision)
+  useEffect(() => {
+    if (lastSyncRevision.current === syncRevision) return
+    lastSyncRevision.current = syncRevision
+    // Check the editor independently of pagination; a deleted row may no longer be visible.
+    let active = true
+    if (!pending.current) {
+      void getTaskComment(boardId, taskId, comment.id).then(latest => {
+        if (!active || pending.current || latest.version === baseline.version) return
+        setConflict('modified')
+        setShowConflict(true)
+      }).catch(requestError => {
+        if (!active || pending.current) return
+        if (requestError instanceof ApiError && requestError.status === 404) {
+          setConflict('deleted')
+          setShowConflict(true)
+        } else {
+          setError(toReadableRequestError(requestError))
+        }
+      })
+    }
+    return () => { active = false }
+  }, [syncRevision, boardId, taskId, comment.id, baseline.version])
   useEffect(() => {
     if (deleting) return
     const previousFocus = document.activeElement
@@ -587,7 +612,7 @@ function CommentList({
   )
 }
 
-function TaskCommentsContent({ boardId, taskId, canComment, onPendingWorkChange }: TaskScope & { canComment: boolean; onPendingWorkChange?: CommentWorkChangeHandler }) {
+function TaskCommentsContent({ boardId, taskId, canComment, onPendingWorkChange, syncRevision }: TaskScope & { canComment: boolean; onPendingWorkChange?: CommentWorkChangeHandler; syncRevision: number }) {
   // Keep draft state outside paged lists; only the inline form is placed in its comment row.
   const [editor, setEditor] = useState<{ comment: TaskComment; deleting: boolean; inlineTarget: HTMLElement | null } | null>(null)
   const setEditorTarget = useCallback((commentId: string, target: HTMLElement | null) => {
@@ -661,18 +686,19 @@ function TaskCommentsContent({ boardId, taskId, canComment, onPendingWorkChange 
     return () => window.clearInterval(timer)
   }, [])
   return (
+    <CommentSyncRevision.Provider value={syncRevision}>
     <CommentClock.Provider value={now}>
     <CommentActions.Provider value={{ canComment, userId: getSessionUserId(loadAuthSession()), setPending,
       openEditor: (comment, deleting, inlineTarget) => setEditor(current => {
         if (current) return current
         return { comment, deleting, inlineTarget }
-      }), setEditorTarget, editingCommentId: editor && !editor.deleting ? editor.comment.id : null, savedComments, deletedComments, refreshRevision,
+      }), setEditorTarget, editingCommentId: editor && !editor.deleting ? editor.comment.id : null, savedComments, deletedComments, refreshRevision: refreshRevision + syncRevision,
       openReply: (comment, inlineTarget) => setReplyingTo(current => current || { comment, inlineTarget }), setReplyTarget,
       replyingCommentId: replyingTo?.comment.id || null, postedReplies, onRepliesLoaded: handleRepliesLoaded, replyThreads, setReplyThreadOpen,
       replyPages, rememberReplyPage }}>
     <section className="task-details-section" aria-label="Comments">
       <h3>Comments</h3>
-      <CommentList boardId={boardId} taskId={taskId} refreshRevision={refreshRevision} postedComments={postedComments} onPostsLoaded={handlePostsLoaded} />
+      <CommentList boardId={boardId} taskId={taskId} refreshRevision={refreshRevision + syncRevision} postedComments={postedComments} onPostsLoaded={handlePostsLoaded} />
       {replyingTo ? <AddCommentForm key={replyingTo.comment.id} boardId={boardId} taskId={taskId} canComment={canComment && !deletedComments.has(replyingTo.comment.id)}
         parentComment={replyingTo.comment} inlineTarget={replyingTo.inlineTarget} onPendingWorkChange={setReplyPending} onClose={() => setReplyingTo(null)} onCreated={created => {
           setPostedReplies(current => new Map(current).set(replyingTo.comment.id, [...(current.get(replyingTo.comment.id) || []), created]))
@@ -703,9 +729,10 @@ function TaskCommentsContent({ boardId, taskId, canComment, onPendingWorkChange 
     </section>
     </CommentActions.Provider>
     </CommentClock.Provider>
+    </CommentSyncRevision.Provider>
   )
 }
 
-export function TaskComments({ boardId, taskId, canComment = false, onPendingWorkChange }: TaskScope & { canComment?: boolean; onPendingWorkChange?: CommentWorkChangeHandler }) {
-  return <TaskCommentsContent key={`${boardId}:${taskId}`} boardId={boardId} taskId={taskId} canComment={canComment} onPendingWorkChange={onPendingWorkChange} />
+export function TaskComments({ boardId, taskId, canComment = false, onPendingWorkChange, syncRevision = 0 }: TaskScope & { canComment?: boolean; onPendingWorkChange?: CommentWorkChangeHandler; syncRevision?: number }) {
+  return <TaskCommentsContent key={`${boardId}:${taskId}`} boardId={boardId} taskId={taskId} canComment={canComment} onPendingWorkChange={onPendingWorkChange} syncRevision={syncRevision} />
 }

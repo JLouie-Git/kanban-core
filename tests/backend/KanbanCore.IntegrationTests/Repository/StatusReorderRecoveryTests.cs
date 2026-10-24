@@ -118,6 +118,8 @@ public sealed class StatusReorderRecoveryTests(PostgresContainerFixture postgres
         }
 
         public Task NotifyAsync(BoardResourceChanged notification, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task NotifyAsync(KanbanCore.Application.Features.TaskComments.TaskCommentsChanged notification, CancellationToken ct = default) => Task.CompletedTask;
+
         public Task NotifyAsync(BoardColumnsChanged notification, CancellationToken ct = default) => throw new NotSupportedException();
         public Task NotifyAsync(BoardTasksChanged notification, CancellationToken ct = default) => throw new NotSupportedException();
     }

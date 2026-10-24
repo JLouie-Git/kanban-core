@@ -7,6 +7,7 @@ using KanbanCore.Application.Features.ProjectMembers.AddMember;
 using KanbanCore.Application.Features.Projects.Create;
 using KanbanCore.Application.Features.Statuses.Create;
 using KanbanCore.Application.Features.Tasks.Create;
+using KanbanCore.Application.Features.TaskComments;
 using KanbanCore.Application.Features.TaskComments.Common;
 using KanbanCore.Application.Features.TaskComments.Create;
 using KanbanCore.Application.Features.TaskComments.Update;
@@ -97,7 +98,42 @@ public sealed class TaskCommentsEndpointsTests(PostgresContainerFixture postgres
             (await db.TaskCommentRevisions.AnyAsync(r => r.CommentId == original.Id)).Should().BeFalse();
             (await db.TaskItems.SingleAsync(t => t.Id == workspace.TaskId)).Version.Should().Be(taskVersion);
         }
-        notifications.Count.Should().Be(0);
+        notifications.Count.Should().Be(0, "comment hints must not publish task or board invalidations");
+        notifications.Comments.Select(hint => hint.Reason).Should().Equal("created", "updated", "deleted");
+        notifications.Comments.Should().OnlyContain(hint => hint.ProjectId == workspace.ProjectId
+            && hint.BoardId == workspace.BoardId && hint.TaskId == workspace.TaskId);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CommentsAndReplies_PublishOnlyCommittedChanges_EvenWhenPublicationFails(bool failPublication)
+    {
+        var notifications = new RecordingBoardChangeNotifier { FailComments = failPublication };
+        await using var baseFactory = new KanbanApiFactory(ConnectionString);
+        await using var factory = baseFactory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.Replace(ServiceDescriptor.Singleton<IBoardChangeNotifier>(notifications))));
+        using var client = factory.CreateClient(new() { AllowAutoRedirect = false, BaseAddress = new Uri("https://localhost") });
+        Authenticate(client, (await RegisterAsync(client)).Token);
+        var workspace = await CreateWorkspaceAsync(client);
+        var root = await PostJsonAsync<TaskCommentResponse>(client, workspace.Endpoint, new CreateTaskCommentRequest("Root"));
+        var reply = await PostJsonAsync<TaskCommentResponse>(client, workspace.Endpoint, new CreateTaskCommentRequest("Reply", root.Id));
+        (await client.DeleteAsync($"{workspace.Endpoint}/{root.Id}?version={root.Version}"))
+            .StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await client.PostAsJsonAsync(workspace.Endpoint, new CreateTaskCommentRequest("Invalid parent", Guid.NewGuid())))
+            .StatusCode.Should().Be(HttpStatusCode.NotFound);
+        notifications.Comments.Should().HaveCount(2);
+        var endpoint = $"{workspace.Endpoint}/{reply.Id}";
+        var updated = await client.PutAsJsonAsync(endpoint, new UpdateTaskCommentRequest("Changed reply", reply.Version));
+        updated.StatusCode.Should().Be(HttpStatusCode.OK);
+        var latest = await GetJsonAsync<KanbanCore.Application.Features.TaskComments.Get.TaskCommentContentResponse>(client, endpoint);
+        latest.Content.Should().Be("Changed reply");
+        (await client.DeleteAsync($"{endpoint}?version={latest.Version}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await client.DeleteAsync($"{workspace.Endpoint}/{root.Id}?version={root.Version}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        notifications.Comments.Select(hint => hint.Reason).Should().Equal("created", "created", "updated", "deleted", "deleted");
+        notifications.Comments.Should().OnlyContain(hint => hint.ProjectId == workspace.ProjectId
+            && hint.BoardId == workspace.BoardId && hint.TaskId == workspace.TaskId);
+        (await GetCommentsAsync(client, workspace.Endpoint)).Should().BeEmpty();
     }
 
     [Fact]
@@ -489,10 +525,19 @@ public sealed class TaskCommentsEndpointsTests(PostgresContainerFixture postgres
     private sealed class RecordingBoardChangeNotifier : IBoardChangeNotifier
     {
         public int Count;
+        public bool FailComments;
+        public List<TaskCommentsChanged> Comments { get; } = [];
 
         public Task NotifyAsync(BoardResourceChanged notification, CancellationToken ct = default) => Record();
         public Task NotifyAsync(BoardStatusesChanged notification, CancellationToken ct = default) => Record();
         public Task NotifyAsync(BoardTasksChanged notification, CancellationToken ct = default) => Record();
+        public Task NotifyAsync(TaskCommentsChanged notification, CancellationToken ct = default)
+        {
+            Comments.Add(notification);
+            if (FailComments) throw new InvalidOperationException("Publication failed");
+            return Task.CompletedTask;
+        }
+
         public Task NotifyAsync(BoardColumnsChanged notification, CancellationToken ct = default) => Record();
 
         private Task Record()

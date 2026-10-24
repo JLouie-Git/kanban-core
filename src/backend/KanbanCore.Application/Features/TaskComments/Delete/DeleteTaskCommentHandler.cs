@@ -1,10 +1,14 @@
 using KanbanCore.Application.Common.Exceptions;
+using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Features.TaskComments.Common;
 using KanbanCore.Application.Persistence;
 
 namespace KanbanCore.Application.Features.TaskComments.Delete
 {
-    public sealed class DeleteTaskCommentHandler(TaskCommentAccessService access, ITaskCommentRepository comments)
+    public sealed class DeleteTaskCommentHandler(
+        TaskCommentAccessService access,
+        ITaskCommentRepository comments,
+        IBoardChangeNotifier notifier)
     {
         public async Task HandleAsync(
             Guid boardId,
@@ -13,7 +17,9 @@ namespace KanbanCore.Application.Features.TaskComments.Delete
             uint version,
             CancellationToken ct)
         {
-            await access.EnsureCanWriteTaskAsync(boardId, taskId, ct);
+            var task = await access.GetAccessibleTaskAsync(boardId, taskId, ct);
+            access.EnsureCanWriteTask(task);
+
             var comment = await access.GetAuthoredCommentAsync(taskId, commentId, ct);
 
             if (version == 0)
@@ -29,6 +35,13 @@ namespace KanbanCore.Application.Features.TaskComments.Delete
             comments.Remove(comment);
 
             await comments.SaveChangesAsync(ct);
+
+            try {
+                await notifier.NotifyAsync(new TaskCommentsChanged(task.Board.ProjectId, boardId, taskId,
+                    TaskCommentChangeReasons.Deleted), CancellationToken.None);
+            } catch (Exception) {
+                // A best-effort refresh hint must never invalidate a committed comment mutation.
+            }
         }
     }
 }

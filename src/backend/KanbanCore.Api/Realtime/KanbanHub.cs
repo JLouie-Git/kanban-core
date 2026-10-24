@@ -15,6 +15,7 @@ public sealed class KanbanHub(
 {
     public const string Endpoint = "/api/hubs/kanban";
     public const string ChangedEvent = "BoardResourceChanged";
+    public const string CommentsChangedEvent = "TaskCommentsChanged";
     public const string TasksChangedEvent = "BoardTasksChanged";
     public const string StatusesChangedEvent = "BoardStatusesChanged";
     public const string ColumnsChangedEvent = "BoardColumnsChanged";

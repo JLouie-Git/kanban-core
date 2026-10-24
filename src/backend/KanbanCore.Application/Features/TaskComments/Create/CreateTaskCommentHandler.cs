@@ -10,7 +10,8 @@ namespace KanbanCore.Application.Features.TaskComments.Create
         ICurrentUser currentUser,
         TaskCommentAccessService access,
         ITaskCommentRepository comments,
-        IUserProfileService profiles)
+        IUserProfileService profiles,
+        IBoardChangeNotifier notifier)
     {
         public async Task<TaskCommentResponse> HandleAsync(
             Guid boardId,
@@ -18,10 +19,12 @@ namespace KanbanCore.Application.Features.TaskComments.Create
             CreateTaskCommentRequest request,
             CancellationToken ct)
         {
-            await access.EnsureCanWriteTaskAsync(boardId, taskId, ct);
+            var task = await access.GetAccessibleTaskAsync(boardId, taskId, ct);
+            access.EnsureCanWriteTask(task);
+
             TaskComment? parent = null;
-            if (request.ParentCommentId is Guid parentId)
-            {
+
+            if (request.ParentCommentId is Guid parentId) {
                 parent = await comments.GetAsync(taskId, parentId, ct);
                 if (parent is null)
                     throw new NotFoundException("Parent comment not found.");
@@ -31,6 +34,14 @@ namespace KanbanCore.Application.Features.TaskComments.Create
             var author = await profiles.GetByIdAsync(currentUser.UserId, ct);
             comments.Add(comment);
             await comments.SaveChangesAsync(ct);
+
+            try {
+                await notifier.NotifyAsync(new TaskCommentsChanged(task.Board.ProjectId, boardId, taskId,
+                    TaskCommentChangeReasons.Created), CancellationToken.None);
+            } catch (Exception) {
+                // A best-effort refresh hint must never invalidate a committed comment mutation.
+            }
+
             return TaskCommentResponse.FromComment(comment) with {
                 AuthorDisplayName = author.DisplayName,
                 AuthorUserName = author.UserName
