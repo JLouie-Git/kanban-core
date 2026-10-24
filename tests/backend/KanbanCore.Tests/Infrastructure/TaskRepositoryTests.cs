@@ -250,6 +250,7 @@ namespace KanbanCore.Tests.Infrastructure
             var status = new Status(board.Id, "Open");
             var first = new TaskItem(board.Id, backlog.Id, status.Id, "First", 1, DateTime.UtcNow.AddDays(1));
             var deleted = new TaskItem(board.Id, backlog.Id, status.Id, "Deleted", 2, DateTime.UtcNow.AddDays(2));
+            deleted.SetActiveState(false);
             var third = new TaskItem(board.Id, backlog.Id, status.Id, "Third", 3, DateTime.UtcNow.AddDays(3));
             var otherColumn = new TaskItem(board.Id, doing.Id, status.Id, "Other Column", 1, DateTime.UtcNow.AddDays(1));
 
@@ -577,6 +578,8 @@ namespace KanbanCore.Tests.Infrastructure
             await using var ctx = new SerializationFailureThrowingKanbanDbContext(options);
             var repo = NewRepository(ctx);
             var persistedTask = await ctx.TaskItems.SingleAsync(t => t.Id == task.Id);
+
+            persistedTask.SetActiveState(false);
 
             var act = async () => await repo.DeleteAndCompactAsync(
                 persistedTask,

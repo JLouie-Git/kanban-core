@@ -22,7 +22,7 @@ The frontend is a React and TypeScript single-page application built with Vite.
 - Task comments and project, board, and task descriptions share a Markdown editor with Write/Preview tabs and a formatting toolbar. Toolbar actions format selected text or insert Markdown at the cursor.
 - Block formatting applies to complete lines. The editor manages undo/redo for typing, paste, and toolbar changes through Undo/Redo buttons and Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z, or Ctrl+Y. History retains up to 100 edit steps for the active editing session and resets when an external update replaces the draft. Browser-native Undo menus may not reflect editor-managed history.
 - Supports headings, bold, italic, ordered and unordered lists, links, inline and fenced code, Unicode emojis, and symbols. Single line breaks remain visible.
-- Content is stored as text; existing descriptions remain editable without conversion or a database migration. Existing Markdown syntax is interpreted when displayed.
+- Content is stored as text and remains editable. Markdown syntax is interpreted when displayed.
 - Raw HTML is displayed as text. Links allow HTTP, HTTPS, mailto, and relative destinations; unsafe schemes are blocked. Markdown links open in a new tab. Embedded images and interactive checklists are unavailable.
 - Compact project cards and draft conflict comparisons show source text; detail views render Markdown.
 
@@ -158,6 +158,7 @@ npm run build
 - Status conflict recovery also refreshes outcome views when it discovers a changed outcome. If that refresh fails, status changes remain blocked until **Refresh statuses** succeeds.
 - Task conflict recovery and manual column refreshes reload board state alongside task cards so outcome and finished badges reflect the latest task state.
 - Active project members can create, view, update, move, activate, deactivate, and delete tasks.
+- Permanent deletion requires an inactive task with no comments or replies. The confirmation explains this restriction, and blocked deletion displays the server's error. Deactivation and reactivation preserve discussions.
 - Task details are displayed in a drawer; create and edit actions use focused forms and dialogs.
 - The task drawer includes Markdown comments and one-level replies. Owners and active members can post on active tasks in active boards and projects. Replies appear in an indented thread with connecting lines beneath their parent. The Reply to comment action opens a composer inside that thread; its draft survives collapsed threads, background refreshes, and failed submissions. Finish or cancel the current reply before choosing another thread.
 - Authors can edit their comments inline and delete comments after confirmation; comments with replies cannot be deleted. Collapsing a thread with an active edit moves the editor outside the hidden thread so its draft and Save/Cancel controls remain accessible. Modified comments show `(edited)`. View history loads previous versions on demand, newest first, with editor identity and replacement time.
@@ -168,6 +169,15 @@ npm run build
 - Unsent comments and pending posts survive temporary failures during background task and workspace refreshes. Submission stays disabled until the workspace recovers; confirmed access loss still closes the drawer. Successful posts appear immediately even when older discussion pages remain unloaded, and are deduplicated as those pages load.
 - Long task descriptions have **See more** and **See less** controls in the drawer and update review.
 - Drag-and-drop task movement preserves the latest server version and recovers from stale or failed moves by reloading authoritative board state.
+
+### Task Drafts And Update Review
+
+- Task edit drafts stay in the active editing session during realtime updates, stale saves, and failed requests.
+- Closing, cancelling, signing out, or navigating away from an editor with unsaved changes asks before discarding them, including browser Back navigation.
+- A newer task version blocks saving until **Review updates** fetches that task and compares the original, draft, and server values. Only changed fields appear; outcome, finished time, and other server-controlled fields are read-only.
+- Every review requires confirmation. User-only changes remain in the draft, server-only changes use the server value, identical changes agree automatically, and different changes to the same field require a choice.
+- Confirming a review updates the editing baseline and concurrency version without saving. Another detected update requires another review.
+- Deleted, inactive, or inaccessible tasks preserve the draft and block unsafe saves.
 
 ### Administration
 
@@ -256,11 +266,8 @@ Update tests in the external frontend test workspace when behavior changes.
 
 ## Known Limitations
 
-- Task edit drafts stay in the active editing session during realtime updates, stale saves, and failed requests. Closing, cancelling, signing out, or navigating away from an editor with unsaved changes asks before discarding them, including browser Back navigation. Session expiry and other forced sign-outs still clear authentication immediately.
-- A newer Task version blocks saving until **Review updates** fetches that Task and compares the original, draft, and server values. Only changed fields appear; outcome, finished time, and other server-controlled fields are read-only.
-- Every review requires confirmation. User-only changes remain in the draft, server-only changes use the server value, identical changes agree automatically, and different changes to the same field require a choice.
-- Confirming a review updates the editing baseline and concurrency version without saving. Another detected update requires another review. Deleted, inactive, or inaccessible tasks preserve the draft and block unsafe saves.
-- Projects, boards, columns, and statuses retain their existing reload-based recovery; Task comparison does not apply to these entities.
+- Session expiry and other forced sign-outs clear authentication immediately, without waiting for unsaved-draft confirmation.
+- Field-by-field update review applies only to tasks. Project, board, column, and status conflicts use reload-based recovery.
 
 ## Production Notes
 

@@ -47,6 +47,8 @@ namespace KanbanCore.Application.Persistence
             string userId,
             CancellationToken ct);
 
+        Task<bool> HasCommentsAsync(Guid taskId, CancellationToken ct);
+
         Task<Status> AddAtOrderAsync(TaskItem task, CancellationToken ct);
 
         Task MoveToPositionAsync(

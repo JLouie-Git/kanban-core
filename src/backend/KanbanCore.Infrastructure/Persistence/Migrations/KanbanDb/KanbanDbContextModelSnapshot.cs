@@ -497,7 +497,7 @@ namespace KanbanCore.Infrastructure.Persistence.Migrations.KanbanDb
                     b.HasOne("KanbanCore.Domain.Entities.TaskItem", null)
                         .WithMany()
                         .HasForeignKey("TaskId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
                     b.HasOne("KanbanCore.Domain.Entities.TaskComment", null)

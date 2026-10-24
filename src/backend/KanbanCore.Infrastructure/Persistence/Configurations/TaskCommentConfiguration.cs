@@ -51,7 +51,7 @@ namespace KanbanCore.Infrastructure.Persistence.Configurations
             b.HasOne<TaskItem>()
                 .WithMany()
                 .HasForeignKey(c => c.TaskId)
-                .OnDelete(DeleteBehavior.Cascade);
+                .OnDelete(DeleteBehavior.Restrict);
 
             b.HasOne<TaskComment>()
                 .WithMany()

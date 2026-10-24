@@ -13,6 +13,54 @@ public sealed class TaskCommentConstraintsTests(PostgresContainerFixture postgre
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task ConcurrentTaskDeletionAndCommentCreation_OnlyOneCanCommit(bool commentFirst)
+    {
+        await using var seed = CreateKanbanDbContext();
+        var task = CreateTask(seed, "Concurrent deletion");
+        task.SetActiveState(false);
+        await seed.SaveChangesAsync();
+
+        // Bypass application validation to exercise the database's final protection.
+        await using var first = new NpgsqlConnection(ConnectionString);
+        await using var second = new NpgsqlConnection(ConnectionString);
+        await first.OpenAsync();
+        await second.OpenAsync();
+        await using var transaction = await first.BeginTransactionAsync();
+        const string insertSql = """
+            INSERT INTO "TaskComments" ("Id", "TaskId", "AuthorUserId", "Content", "CreatedAt", "UpdatedAt")
+            VALUES (@id, @taskId, 'author', 'Concurrent decision', now(), now())
+            """;
+        const string deleteSql = """DELETE FROM "Tasks" WHERE "Id" = @taskId""";
+        await using var firstCommand = new NpgsqlCommand(commentFirst ? insertSql : deleteSql, first, transaction);
+        firstCommand.Parameters.AddWithValue("id", Guid.NewGuid());
+        firstCommand.Parameters.AddWithValue("taskId", task.Id);
+        await firstCommand.ExecuteNonQueryAsync();
+        await using var secondCommand = new NpgsqlCommand(commentFirst ? deleteSql : insertSql, second);
+        secondCommand.Parameters.AddWithValue("id", Guid.NewGuid());
+        secondCommand.Parameters.AddWithValue("taskId", task.Id);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var competingWrite = secondCommand.ExecuteNonQueryAsync(timeout.Token);
+
+        await using var monitor = new NpgsqlConnection(ConnectionString);
+        await monitor.OpenAsync();
+        await using var blocked = new NpgsqlCommand("SELECT cardinality(pg_blocking_pids(@pid)) > 0", monitor);
+        blocked.Parameters.AddWithValue("pid", second.ProcessID);
+        while (!(bool)(await blocked.ExecuteScalarAsync(timeout.Token))!)
+            await Task.Delay(25, timeout.Token);
+        competingWrite.IsCompleted.Should().BeFalse();
+        await transaction.CommitAsync();
+        var completeWrite = async () => await competingWrite;
+        (await completeWrite.Should().ThrowAsync<PostgresException>()).Which.SqlState
+            .Should().Be(PostgresErrorCodes.ForeignKeyViolation);
+
+        await using var verify = CreateKanbanDbContext();
+        (await verify.TaskItems.AnyAsync(t => t.Id == task.Id)).Should().Be(commentFirst);
+        (await verify.TaskComments.CountAsync()).Should().Be(commentFirst ? 1 : 0);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task DeleteAfterCommentWasLoaded_RejectsPendingEditOrDeleteWithoutRecreatingHistory(bool deleting)
     {
         await using var first = CreateKanbanDbContext();
@@ -69,7 +117,7 @@ public sealed class TaskCommentConstraintsTests(PostgresContainerFixture postgre
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
         var migrator = db.GetService<IMigrator>();
-        var previousMigration = db.Database.GetMigrations().Reverse().Skip(1).First();
+        const string previousMigration = "20261021054349_AddTaskCommentRevisionsAndPagination";
         try
         {
             await migrator.MigrateAsync(previousMigration);
@@ -191,7 +239,7 @@ public sealed class TaskCommentConstraintsTests(PostgresContainerFixture postgre
     }
 
     [Fact]
-    public async Task ParentDeleteIsRestricted_ButTaskDeleteCascadesEntireThread()
+    public async Task ParentAndTaskDeletionAreRestricted_UntilCommentsAreRemoved()
     {
         await using var db = CreateKanbanDbContext();
         var task = CreateTask(db, "Project");
@@ -208,7 +256,14 @@ public sealed class TaskCommentConstraintsTests(PostgresContainerFixture postgre
         await db.SaveChangesAsync();
         var deleteParent = async () => await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM \"TaskComments\" WHERE \"Id\" = {root.Id}");
         (await deleteParent.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.ForeignKeyViolation);
-        await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM \"Tasks\" WHERE \"Id\" = {task.Id}");
+        var deleteTask = async () => await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM \"Tasks\" WHERE \"Id\" = {task.Id}");
+        (await deleteTask.Should().ThrowAsync<PostgresException>()).Which.ConstraintName.Should().Be("FK_TaskComments_Tasks_TaskId");
+        (await db.TaskComments.CountAsync()).Should().Be(2);
+        (await db.TaskCommentRevisions.CountAsync()).Should().Be(2);
+        await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM \"TaskComments\" WHERE \"Id\" = {reply.Id}");
+        (await deleteTask.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.ForeignKeyViolation);
+        await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM \"TaskComments\" WHERE \"Id\" = {root.Id}");
+        await deleteTask();
         (await db.TaskComments.CountAsync()).Should().Be(0);
         (await db.TaskCommentRevisions.CountAsync()).Should().Be(0);
     }

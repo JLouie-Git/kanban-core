@@ -298,11 +298,10 @@ Successful login and refresh operations:
 - Invalid values prevent the application from starting.
 - Override the value through appsettings or `Authentication__RefreshToken__LifetimeDays`, then restart the API.
 - The cookie path is the external path base plus `/api/auth`.
-- All application API endpoints use `/api`, including authentication, account settings, and administration. The former `/auth`, `/me`, and `/admin` URLs are not supported.
-- Cookies at the old root and authentication paths are expired on issuance and cleanup. Existing sessions may require sign-in after this URL change.
+- All application API endpoints use `/api`, including authentication, account settings, and administration.
 - Examples: `/api/auth` at the root, or `/kanban/api/auth` for a `/kanban` deployment.
 - Cookies retain `HttpOnly`, `Secure`, and `SameSite=None`.
-- Issuance and authentication cleanup use the same prefixed cookie path and also expire legacy refresh cookies at `Path=/` and the old prefixed `/auth` path.
+- Issuance and authentication cleanup use the same prefixed cookie path.
 - Existing tokens keep their stored expiration. New tokens and cookies use the configured lifetime.
 - Cleanup also uses this duration as its expired-ancestor retention window. Reducing it shortens replay-history retention.
 
@@ -384,7 +383,7 @@ sequenceDiagram
 - `RateLimiting:Auth:Register` limits starts per IP; `RegistrationOperations` limits verify/resend/complete per IP; `RegistrationGlobal` limits all registration requests per API instance.
 - All registration POSTs require an allowed Origin or Referer, including start. Cookies use Secure and SameSite=None for the configured frontend; use the HTTPS API profile.
 - A hosted worker removes expired/exhausted attempts every minute and stale email throttle records after at least an hour (or a longer configured cooldown).
-- The Identity migration adds pending attempts and persistent email throttles. The normalized-email unique index already protects completed accounts.
+- Pending attempts and email delivery throttles are persisted in the Identity database. A unique normalized-email index protects completed accounts.
 - See [registration and email delivery](authentication-email.md#registration-before-account-creation) for API payloads, SMTP configuration, and delivery limitations.
 
 #### Registration Abuse Protection Settings
@@ -422,7 +421,7 @@ Configure these settings under `Registration` in `appsettings.json` or environme
 
 ### Profile and email changes
 
-- `PUT /api/me` updates `userName`, `displayName`, and `phoneNumber` with `concurrencyStamp`. Email is excluded; requests containing the old `email` field are rejected with HTTP 400.
+- `PUT /api/me` updates `userName`, `displayName`, and `phoneNumber` with `concurrencyStamp`. Requests containing an `email` field are rejected with HTTP 400.
 - Use the Change email action in the profile action rail, or `POST /api/me/change-email` with `email`, `currentPassword`, and `concurrencyStamp`.
 - The current password must be correct before an email change is allowed. The address must be valid, different, and available.
 - A successful change sets `EmailConfirmed` to false. Normal login remains available; use the new email or the unchanged username.
@@ -637,7 +636,7 @@ These checks prevent project-limit races, membership restoration after account d
 - Column names are unique per board, case-insensitive.
 - Column order is scoped to a board.
 - Column order is contiguous.
-- Columns cannot be deleted while they contain tasks.
+- Permanent deletion requires an inactive column with no tasks.
 - Deleting a column is a hard delete.
 
 ### Statuses
@@ -646,7 +645,7 @@ These checks prevent project-limit races, membership restoration after account d
 - New statuses are appended. Inactive statuses retain their position; deleting a status preserves the relative order of the remaining statuses.
 - Status positions are unique within each board and enforced by the database.
 - Status names are unique per board, case-insensitive.
-- Statuses cannot be deleted while used by tasks.
+- Permanent deletion requires an inactive status that is not used by any task.
 - Deleting a status is a hard delete.
 - Owners configure `Outcome` as `None`, `Completed`, `Cancelled`, or `Rejected`; multiple statuses may share an outcome.
 - `None` is nonterminal; the other three outcomes are terminal. Undefined outcomes are rejected by domain validation and a database constraint.
@@ -661,7 +660,8 @@ These checks prevent project-limit races, membership restoration after account d
 - Tasks can be moved within the same column or across columns.
 - Due dates must be UTC.
 - `CreatedAt` and `UpdatedAt` are stored in UTC.
-- Deleting a task is a hard delete.
+- Permanent deletion requires an inactive task with no comments or replies; blocked requests return `409`. Deactivation and reactivation preserve discussions.
+- PostgreSQL restricts task deletion while comments exist, including concurrent comment creation. Once authors remove all replies and comments, the task can be deactivated and permanently deleted.
 
 ### Task Comments
 
@@ -672,11 +672,11 @@ These checks prevent project-limit races, membership restoration after account d
 - Comment task, author, and parent are immutable. PostgreSQL enforces same-task references and rejects nested replies stored directly.
 - Reads follow task access rules, including inactive tasks and boards; members cannot read inactive projects, while owners can. Writes require an active project, board, and task.
 - Updates require a nonzero `Version`; deletes require a nonzero `?version={version}`. Stale versions return `409` with a modified-comment message. Deleted or unavailable comments return `404`. Each comment has its own concurrency token; comment mutations do not change the task's version.
-- Deleting a comment with replies returns `409`; replies must be deleted individually by their authors first. Deleting a task removes its entire comment history.
+- Deleting a comment with replies returns `409`; replies must be deleted individually by their authors first. Tasks containing comments cannot be permanently deleted.
 - Responses include author user ID, nullable parent ID, UTC creation/update timestamps, PostgreSQL `xmin` version, `replyCount`, and `isEdited`.
 - Top-level comments and replies are retrieved separately, oldest first by creation time then ID. Each page defaults to 20 records; `pageSize` supports 1–100. Use the returned `nextCursor` for Load More; `null` means no more records. Cursors belong to a specific task and thread and remain usable after the last returned comment is deleted. New records after the cursor can appear on later pages; pagination is not a frozen snapshot.
 - Edits retain previous content, editor identity, sequential revision number, and replacement time in the same transaction. Failed or conflicting edits create no revisions. Comments remain editable when replies exist.
-- Authorized project members can retrieve previous versions in revision order (oldest first). Revision records have no public write endpoints. Permanent comment deletion also deletes its revisions; deleting a task removes comments and revisions.
+- Authorized project members can retrieve previous versions in revision order (oldest first). Revision records have no public write endpoints. Permanent comment deletion also deletes its revisions.
 - Comment lists include `authorDisplayName` and `authorUserName`; revision history includes `editorDisplayName` and `editorUserName`. These reflect current profile values and are null if the account is unavailable. User IDs remain stable identifiers; no email addresses are included in these comment responses.
 - The task drawer displays comments and replies, with revision history loaded on demand in a modal, newest replacement date first. Owners and active members can add comments to active tasks in active boards and projects through the drawer; authors can edit their own comments inline and confirm deletion in a modal. Conflicts preserve the unsaved draft and offer Reload or Cancel. Reload explicitly replaces the draft with the latest server version; Cancel retains it without saving. Saving remains blocked until a successful reload. Deleted comments cannot be recreated through stale edits. Successful comment and reply mutations publish board-scoped `TaskCommentsChanged` hints, including to the originating connection. Hints contain only project, board, task IDs and a reason; clients retrieve authoritative content through REST. Notification failures do not invalidate committed mutations.
 - Pending comment work requires discard confirmation before route navigation, drawer dismissal, or voluntary sign-out; cancelling retains the draft. Browser unload requests the browser's confirmation prompt. Comment modals contain keyboard focus. Requesting another edit preserves the active editor, and hidden or refreshed threads retain inline drafts.
@@ -701,10 +701,7 @@ These checks prevent project-limit races, membership restoration after account d
 - Boards persist nullable UTC `FinishedAt`: entering finalization sets it, continuous finalization preserves it (including terminal outcome changes), and reopening clears it. Finalizing again records a new time.
 - Board list, details, drawer, and workspace summary responses include `FinishedAt`. Finalization takes precedence over date-based states; the original schedule is preserved.
 - Task and board deactivation alone preserves timestamps. Outcome changes still update inactive tasks and can change the finished state of inactive boards.
-- The outcome migration converts explicit `IsCompleted = true` to `Completed` and `false` to `None`, and renames task and board `CompletedAt` columns to `FinishedAt` without losing timestamps. Status names never imply outcomes.
-- Rolling back the outcome migration is blocked while any status has a `Cancelled` or `Rejected` outcome, including inactive or unused statuses. The database retains its current schema, outcomes, and timestamps. Before an intentional rollback, explicitly change these statuses to `None` or `Completed` through the application so task timestamps and board state are reconciled.
-- Earlier board-completion backfills used migration time because historical transitions were unavailable. Existing timestamps are retained.
-- API consumers must use `outcome`, `finishedAt`, and board state `Finished` in place of the old completion contract. Deploy the migration, backend, and frontend together.
+- Status names never imply outcomes.
 
 ### Database Enforcement
 
@@ -723,7 +720,8 @@ The database backs important invariants with unique indexes:
 
 ## API Surface
 
-- All routes except registration, login, refresh, and logout require a bearer token.
+- Registration, login, refresh, logout, password recovery, and password reset do not require a bearer token.
+- All other API routes require a bearer token.
 - Application handlers enforce resource-level authorization in addition to authentication.
 
 ### Authentication And Profile
@@ -817,7 +815,7 @@ Base route: `/api/boards/{boardId}/tasks/{taskId}/comments`.
 | `PUT` | `/{commentId}` | `{ "content": "Updated text", "version": 123 }`; author only. Returns `200 OK` with saved `id`, `content`, `version`, `updatedAt`, and `isEdited`, so clients can use the new token without a follow-up read. |
 | `DELETE` | `/{commentId}?version={version}` | Author only; comments with replies cannot be deleted. |
 
-The paginated `GET` response replaces the previous flat array. Clients must read `items`, URL-encode `nextCursor`, and load replies separately when expanding a thread. Apply the Kanban migrations, including `AddTaskCommentRevisionMetadata`, before running this API version. Existing revisions receive sequential numbers by replacement time then ID, and their comment author's identity as editor.
+Clients read comments from `items`, URL-encode `nextCursor` when requesting another page, and load replies separately when expanding a thread.
 
 ### Administration
 

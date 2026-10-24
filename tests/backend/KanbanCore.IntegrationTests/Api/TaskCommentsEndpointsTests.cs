@@ -7,6 +7,8 @@ using KanbanCore.Application.Features.ProjectMembers.AddMember;
 using KanbanCore.Application.Features.Projects.Create;
 using KanbanCore.Application.Features.Statuses.Create;
 using KanbanCore.Application.Features.Tasks.Create;
+using KanbanCore.Application.Features.Tasks.ActiveState;
+using KanbanCore.Application.Features.Tasks.GetDetails;
 using KanbanCore.Application.Features.TaskComments;
 using KanbanCore.Application.Features.TaskComments.Common;
 using KanbanCore.Application.Features.TaskComments.Get;
@@ -28,6 +30,59 @@ namespace KanbanCore.IntegrationTests.Api;
 
 public sealed class TaskCommentsEndpointsTests(PostgresContainerFixture postgres) : ApiEndpointTestBase(postgres)
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TaskDeletion_ProtectsDiscussionsAndPreservesLifecycle(bool withReply)
+    {
+        await using var factory = new KanbanApiFactory(ConnectionString);
+        using var owner = CreateClient(factory);
+        Authenticate(owner, (await RegisterAsync(owner)).Token);
+        using var outsider = CreateClient(factory);
+        Authenticate(outsider, (await RegisterAsync(outsider)).Token);
+        var workspace = await CreateWorkspaceAsync(owner);
+        var endpoint = $"/api/boards/{workspace.BoardId}/tasks/{workspace.TaskId}";
+        var task = await GetJsonAsync<GetTaskDetailsResponse>(owner, endpoint);
+
+        // Active tasks remain protected even before a discussion exists.
+        (await owner.DeleteAsync($"{endpoint}?version={task.Version}")).StatusCode.Should().Be(HttpStatusCode.Conflict);
+        var root = await PostJsonAsync<TaskCommentResponse>(owner, workspace.Endpoint, new CreateTaskCommentRequest("Decision"));
+        TaskCommentResponse? reply = null;
+        if (withReply)
+            reply = await PostJsonAsync<TaskCommentResponse>(owner, workspace.Endpoint, new CreateTaskCommentRequest("Context", root.Id));
+        (await owner.DeleteAsync($"{endpoint}?version={task.Version}")).StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        (await owner.PatchAsJsonAsync($"{endpoint}/active-state", new UpdateTaskActiveStateRequest(false, task.Version)))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        task = await GetJsonAsync<GetTaskDetailsResponse>(owner, endpoint);
+        (await outsider.DeleteAsync($"{endpoint}?version={task.Version}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        using var anonymous = CreateClient(factory);
+        (await anonymous.DeleteAsync($"{endpoint}?version={task.Version}")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        var blocked = await owner.DeleteAsync($"{endpoint}?version={task.Version}");
+        blocked.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await blocked.Content.ReadAsStringAsync()).Should().Contain("Tasks with comments or replies cannot be permanently deleted.");
+        (await GetCommentsAsync(owner, workspace.Endpoint)).Should().ContainSingle();
+
+        // Authors must reactivate the task to remove comments under the existing write rules.
+        (await owner.PatchAsJsonAsync($"{endpoint}/active-state", new UpdateTaskActiveStateRequest(true, task.Version)))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        if (reply is not null)
+        {
+            (await owner.DeleteAsync($"{workspace.Endpoint}/{root.Id}?version={root.Version}"))
+                .StatusCode.Should().Be(HttpStatusCode.Conflict);
+            (await owner.DeleteAsync($"{workspace.Endpoint}/{reply.Id}?version={reply.Version}"))
+                .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        }
+        (await owner.DeleteAsync($"{workspace.Endpoint}/{root.Id}?version={root.Version}"))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        task = await GetJsonAsync<GetTaskDetailsResponse>(owner, endpoint);
+        (await owner.PatchAsJsonAsync($"{endpoint}/active-state", new UpdateTaskActiveStateRequest(false, task.Version)))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        task = await GetJsonAsync<GetTaskDetailsResponse>(owner, endpoint);
+        (await owner.DeleteAsync($"{endpoint}?version={task.Version}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await owner.GetAsync(endpoint)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
     [Fact]
     public async Task SameAuthorAcrossClients_StaleMutationsCannotOverwriteOrRecreateComments_OrChangeTaskVersion()
     {
