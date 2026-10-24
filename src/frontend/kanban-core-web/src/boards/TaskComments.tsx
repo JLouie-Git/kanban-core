@@ -11,8 +11,11 @@ import { getSessionUserId } from '../auth/roles'
 
 type TaskScope = { boardId: string; taskId: string }
 type CommentPage = Awaited<ReturnType<typeof getTaskComments>>
+type CommentSnapshot = Awaited<ReturnType<typeof getTaskComment>>
+
 type ReplyPages = Map<string, Map<string | undefined, CommentPage>>
 type CommentWorkChangeHandler = (hasPendingWork: boolean) => void
+const CommentSyncRevision = createContext(0)
 const CommentClock = createContext(0)
 const CommentListVisibility = createContext(true)
 type CommentActionContext = {
@@ -257,6 +260,33 @@ function CommentEditor({ boardId, taskId, comment, deleting, inlineTarget, onSav
   const pending = useRef(false)
   const formRef = useRef<HTMLFormElement>(null)
   const { setPending, canComment } = useContext(CommentActions)
+  const syncRevision = useContext(CommentSyncRevision)
+  // An editor may open while a previously received hint is still refreshing its page.
+  const lastSyncRevision = useRef(0)
+  const latestSyncRevision = useRef(syncRevision)
+  useLayoutEffect(() => { latestSyncRevision.current = syncRevision }, [syncRevision])
+  useEffect(() => {
+    if (busy || pending.current || lastSyncRevision.current === syncRevision) return
+    let active = true
+    // Keep hints pending until their verification finishes outside a save/reload operation.
+    void getTaskComment(boardId, taskId, comment.id).then(latest => {
+      if (!active || pending.current || latestSyncRevision.current !== syncRevision) return
+      lastSyncRevision.current = syncRevision
+      if (latest.version === baseline.version) return
+      setConflict('modified')
+      setShowConflict(true)
+    }).catch(requestError => {
+      if (!active || pending.current || latestSyncRevision.current !== syncRevision) return
+      lastSyncRevision.current = syncRevision
+      if (requestError instanceof ApiError && requestError.status === 404) {
+        setConflict('deleted')
+        setShowConflict(true)
+      } else {
+        setError(toReadableRequestError(requestError))
+      }
+    })
+    return () => { active = false }
+  }, [syncRevision, boardId, taskId, comment.id, baseline.version, busy])
   useEffect(() => {
     if (deleting) return
     const previousFocus = document.activeElement
@@ -314,6 +344,9 @@ function CommentEditor({ boardId, taskId, comment, deleting, inlineTarget, onSav
     setError('')
     try {
       const latest = await getTaskComment(boardId, taskId, comment.id)
+      // A newer hint makes this response unsafe to use as the replacement draft.
+      if (latestSyncRevision.current !== syncRevision) return
+      lastSyncRevision.current = syncRevision
       setBaseline({ ...baseline, ...latest })
       setContent(latest.content)
       setConflict(null)
@@ -477,6 +510,17 @@ function CommentItem({ boardId, taskId, comment, isReply, continued }: TaskScope
   )
 }
 
+function applySavedContent(comment: TaskComment, saved: TaskComment) {
+  // Reply metadata may have changed without advancing the comment's concurrency token.
+  return {
+    ...comment,
+    content: saved.content,
+    version: saved.version,
+    updatedAt: saved.updatedAt,
+    isEdited: saved.isEdited,
+  }
+}
+
 function CommentEntries({ boardId, taskId, items, previousComment, isReply }: TaskScope & {
   items: TaskComment[]
   previousComment?: TaskComment
@@ -485,7 +529,8 @@ function CommentEntries({ boardId, taskId, items, previousComment, isReply }: Ta
   const { savedComments } = useContext(CommentActions)
   function getDisplayedComment(comment: TaskComment) {
     const saved = savedComments.get(comment.id)
-    return saved?.supersededVersions.has(comment.version) ? saved.comment : comment
+    if (!saved?.supersededVersions.has(comment.version)) return comment
+    return applySavedContent(comment, saved.comment)
   }
   if (!items.length) return null
   const displayedItems = items.map(getDisplayedComment)
@@ -587,7 +632,18 @@ function CommentList({
   )
 }
 
-function TaskCommentsContent({ boardId, taskId, canComment, onPendingWorkChange }: TaskScope & { canComment: boolean; onPendingWorkChange?: CommentWorkChangeHandler }) {
+function reconcilePostedComment(items: TaskComment[], original: TaskComment, latest: CommentSnapshot | null) {
+  if (!latest) {
+    return items.filter(item => item.id !== original.id || item.version !== original.version)
+  }
+  return items.map(item => {
+    // A local save may have advanced this retained comment while the read was pending.
+    if (item.id !== original.id || item.version !== original.version) return item
+    return { ...item, ...latest }
+  })
+}
+
+function TaskCommentsContent({ boardId, taskId, canComment, onPendingWorkChange, syncRevision }: TaskScope & { canComment: boolean; onPendingWorkChange?: CommentWorkChangeHandler; syncRevision: number }) {
   // Keep draft state outside paged lists; only the inline form is placed in its comment row.
   const [editor, setEditor] = useState<{ comment: TaskComment; deleting: boolean; inlineTarget: HTMLElement | null } | null>(null)
   const setEditorTarget = useCallback((commentId: string, target: HTMLElement | null) => {
@@ -655,24 +711,80 @@ function TaskCommentsContent({ boardId, taskId, canComment, onPendingWorkChange 
       return current.filter(comment => !ids.includes(comment.id))
     })
   }, [])
+  const [postSyncError, setPostSyncError] = useState('')
+  const [postSyncLoading, setPostSyncLoading] = useState(false)
+  const [postSyncRetry, setPostSyncRetry] = useState(0)
+  const retainedPosts = useRef({ postedComments, postedReplies, syncRevision, refreshRevision })
+  useLayoutEffect(() => {
+    retainedPosts.current = { postedComments, postedReplies, syncRevision, refreshRevision }
+  }, [postedComments, postedReplies, syncRevision, refreshRevision])
+  const initialSyncRevision = useRef(syncRevision)
+  // Local create/save responses can change targets while a hint's read is pending.
+  // Snapshot updates do not advance refreshRevision, so reconciliation cannot loop.
+  useEffect(() => {
+    if (syncRevision === initialSyncRevision.current && postSyncRetry === 0) return
+    const targets: { comment: TaskComment; parentId?: string }[] = retainedPosts.current.postedComments
+      .map(comment => ({ comment }))
+    for (const [parentId, replies] of retainedPosts.current.postedReplies) {
+      for (const comment of replies) targets.push({ comment, parentId })
+    }
+    let active = true
+    setPostSyncLoading(true)
+
+    async function refreshPost(comment: TaskComment, parentId: string | undefined) {
+      let latest: CommentSnapshot | null
+      try {
+        latest = await getTaskComment(boardId, taskId, comment.id)
+      } catch (requestError) {
+        if (!(requestError instanceof ApiError) || requestError.status !== 404) {
+          return toReadableRequestError(requestError)
+        }
+        latest = null
+      }
+      if (!active || retainedPosts.current.syncRevision !== syncRevision
+        || retainedPosts.current.refreshRevision !== refreshRevision) return ''
+      if (!latest) setDeletedComments(current => new Set(current).add(comment.id))
+      if (parentId) {
+        setPostedReplies(current => {
+          const replies = current.get(parentId)
+          if (!replies) return current
+          return new Map(current).set(parentId, reconcilePostedComment(replies, comment, latest))
+        })
+      } else {
+        setPostedComments(current => reconcilePostedComment(current, comment, latest))
+      }
+      return ''
+    }
+
+    void Promise.all(targets.map(({ comment, parentId }) => refreshPost(comment, parentId))).then(errors => {
+      if (!active || retainedPosts.current.syncRevision !== syncRevision
+        || retainedPosts.current.refreshRevision !== refreshRevision) return
+      setPostSyncError(errors.find(Boolean) || '')
+      setPostSyncLoading(false)
+    })
+    return () => { active = false }
+  }, [boardId, taskId, syncRevision, refreshRevision, postSyncRetry])
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), COMMENT_TIME_REFRESH_MS)
     return () => window.clearInterval(timer)
   }, [])
   return (
+    <CommentSyncRevision.Provider value={syncRevision}>
     <CommentClock.Provider value={now}>
     <CommentActions.Provider value={{ canComment, userId: getSessionUserId(loadAuthSession()), setPending,
       openEditor: (comment, deleting, inlineTarget) => setEditor(current => {
         if (current) return current
         return { comment, deleting, inlineTarget }
-      }), setEditorTarget, editingCommentId: editor && !editor.deleting ? editor.comment.id : null, savedComments, deletedComments, refreshRevision,
+      }), setEditorTarget, editingCommentId: editor && !editor.deleting ? editor.comment.id : null, savedComments, deletedComments, refreshRevision: refreshRevision + syncRevision,
       openReply: (comment, inlineTarget) => setReplyingTo(current => current || { comment, inlineTarget }), setReplyTarget,
       replyingCommentId: replyingTo?.comment.id || null, postedReplies, onRepliesLoaded: handleRepliesLoaded, replyThreads, setReplyThreadOpen,
       replyPages, rememberReplyPage }}>
     <section className="task-details-section" aria-label="Comments">
       <h3>Comments</h3>
-      <CommentList boardId={boardId} taskId={taskId} refreshRevision={refreshRevision} postedComments={postedComments} onPostsLoaded={handlePostsLoaded} />
+      {postSyncError ? <div role="alert">{postSyncError} <button type="button" aria-busy={postSyncLoading} aria-disabled={postSyncLoading}
+        onClick={() => { if (!postSyncLoading) setPostSyncRetry(current => current + 1) }}>Retry comment synchronization</button></div> : null}
+      <CommentList boardId={boardId} taskId={taskId} refreshRevision={refreshRevision + syncRevision} postedComments={postedComments} onPostsLoaded={handlePostsLoaded} />
       {replyingTo ? <AddCommentForm key={replyingTo.comment.id} boardId={boardId} taskId={taskId} canComment={canComment && !deletedComments.has(replyingTo.comment.id)}
         parentComment={replyingTo.comment} inlineTarget={replyingTo.inlineTarget} onPendingWorkChange={setReplyPending} onClose={() => setReplyingTo(null)} onCreated={created => {
           setPostedReplies(current => new Map(current).set(replyingTo.comment.id, [...(current.get(replyingTo.comment.id) || []), created]))
@@ -685,6 +797,21 @@ function TaskCommentsContent({ boardId, taskId, canComment, onPendingWorkChange 
       }} />
       {editor ? <CommentEditor key={editor.comment.id} boardId={boardId} taskId={taskId} comment={editor.comment} deleting={editor.deleting} inlineTarget={editor.inlineTarget}
         onSaved={(latest, previousVersion) => {
+          // A newer REST snapshot can arrive before this save's response.
+          setPostedComments(current => current.map(item => {
+            if (item.id !== latest.id || item.version !== previousVersion) return item
+            return applySavedContent(item, latest)
+          }))
+          setPostedReplies(current => {
+            const next = new Map(current)
+            for (const [parentId, replies] of current) {
+              next.set(parentId, replies.map(item => {
+                if (item.id !== latest.id || item.version !== previousVersion) return item
+                return applySavedContent(item, latest)
+              }))
+            }
+            return next
+          })
           setSavedComments(current => {
             // Failed page refreshes may still show any version replaced by local edits.
             const supersededVersions = new Set(current.get(latest.id)?.supersededVersions)
@@ -703,9 +830,10 @@ function TaskCommentsContent({ boardId, taskId, canComment, onPendingWorkChange 
     </section>
     </CommentActions.Provider>
     </CommentClock.Provider>
+    </CommentSyncRevision.Provider>
   )
 }
 
-export function TaskComments({ boardId, taskId, canComment = false, onPendingWorkChange }: TaskScope & { canComment?: boolean; onPendingWorkChange?: CommentWorkChangeHandler }) {
-  return <TaskCommentsContent key={`${boardId}:${taskId}`} boardId={boardId} taskId={taskId} canComment={canComment} onPendingWorkChange={onPendingWorkChange} />
+export function TaskComments({ boardId, taskId, canComment = false, onPendingWorkChange, syncRevision = 0 }: TaskScope & { canComment?: boolean; onPendingWorkChange?: CommentWorkChangeHandler; syncRevision?: number }) {
+  return <TaskCommentsContent key={`${boardId}:${taskId}`} boardId={boardId} taskId={taskId} canComment={canComment} onPendingWorkChange={onPendingWorkChange} syncRevision={syncRevision} />
 }

@@ -16,7 +16,7 @@ namespace KanbanCore.Api.Controllers
     public sealed class TaskCommentsController : ControllerBase
     {
         [HttpGet("{commentId:guid}")]
-        public async Task<ActionResult<TaskCommentContentResponse>> Get(
+        public async Task<ActionResult<TaskCommentSnapshotResponse>> Get(
             Guid boardId, Guid taskId, Guid commentId,
             [FromServices] GetTaskCommentHandler handler, CancellationToken ct)
         {

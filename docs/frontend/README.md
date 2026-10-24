@@ -53,6 +53,7 @@ tests/frontend/kanban-core-web/
 
 - Node.js compatible with the versions required by Vite 8
 - npm
+- .NET SDK to export the local HTTPS development certificate
 - The Kanban Core API running locally
 
 1. Start the API using the [backend setup instructions](../backend/README.md#setup-instructions).
@@ -68,13 +69,24 @@ tests/frontend/kanban-core-web/
    npm install
    ```
 
-4. Start the development server:
+4. Trust and export the .NET development certificate for Vite:
+
+   ```powershell
+   dotnet dev-certs https --trust
+   New-Item -ItemType Directory -Force .certs
+   dotnet dev-certs https --export-path .certs/localhost.pem --format PEM --no-password
+   ```
+
+   The certificate and private key remain in the Git-ignored `.certs` directory, which Vite blocks from HTTP access. Repeat the export when the development certificate expires or is replaced.
+
+5. Start the development server:
 
    ```powershell
    npm run dev
    ```
 
-- Vite uses `http://localhost:5173`; that port must be available.
+- Vite uses `https://localhost:5173`; that port must be available. Use `localhost` consistently for both frontend and API URLs.
+- HTTPS keeps registration and refresh cookies same-site when the API uses `https://localhost:7195/api`, including in private browsing. The backend HTTPS launch profile supplies that endpoint, and the development CORS allowlist includes the frontend HTTPS origin.
 - Development proxies `/api` to `http://localhost:5102`.
 
 ## API Configuration
@@ -149,6 +161,7 @@ npm run build
 - Task details are displayed in a drawer; create and edit actions use focused forms and dialogs.
 - The task drawer includes Markdown comments and one-level replies. Owners and active members can post on active tasks in active boards and projects. Replies appear in an indented thread with connecting lines beneath their parent. The Reply to comment action opens a composer inside that thread; its draft survives collapsed threads, background refreshes, and failed submissions. Finish or cancel the current reply before choosing another thread.
 - Authors can edit their comments inline and delete comments after confirmation; comments with replies cannot be deleted. Collapsing a thread with an active edit moves the editor outside the hidden thread so its draft and Save/Cancel controls remain accessible. Modified comments show `(edited)`. View history loads previous versions on demand, newest first, with editor identity and replacement time.
+- Comment and reply creation, edits, and deletions synchronize through the existing board connection while that task is viewed. Reconnection refreshes its comments through REST. Loaded pages and expanded threads remain open, unsaved drafts are preserved, and changed or deleted comments show conflict controls without automatically replacing edits. Comment hints do not refresh task details or trigger task-edit conflicts. Failed synchronization preserves visible comments and drafts and offers a retry.
 - Comments initially load 20 at a time. Expand a thread to retrieve replies, and use Load More for additional comments or replies. Collapsing keeps loaded replies, pagination, and drafts mounted; reopening shows them immediately while refreshing in the background. Loaded replies also stay visible when newly posted parent comments refresh into the discussion. The compact toggle indicates the first load without briefly displaying a loading panel. Successful posts clear the form and appear immediately; failed submissions preserve the draft.
 - Comments and revisions show the current display name, falling back to username, with an initials avatar placeholder. Profile pictures are not currently stored. Timestamps use relative labels that refresh every minute; hover for the complete local date and time.
 - Consecutive comments by the same author less than one minute apart stack beneath a single avatar and name, including across loaded pages. Each comment keeps its own content, timestamp tooltip, and history/reply actions.

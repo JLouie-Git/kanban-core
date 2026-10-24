@@ -17,9 +17,8 @@ namespace KanbanCore.Application.Features.TaskComments.Common
             await GetAccessibleTaskAsync(boardId, taskId, ct);
         }
 
-        public async Task EnsureCanWriteTaskAsync(Guid boardId, Guid taskId, CancellationToken ct)
+        public void EnsureCanWriteTask(TaskItem task)
         {
-            var task = await GetAccessibleTaskAsync(boardId, taskId, ct);
             if (!task.Board.Project.IsActive)
                 throw new ConflictException("Project is inactive.");
             if (!task.Board.IsActive)
@@ -40,7 +39,7 @@ namespace KanbanCore.Application.Features.TaskComments.Common
             return comment;
         }
 
-        private async Task<TaskItem> GetAccessibleTaskAsync(Guid boardId, Guid taskId, CancellationToken ct)
+        public async Task<TaskItem> GetAccessibleTaskAsync(Guid boardId, Guid taskId, CancellationToken ct)
         {
             if (boardId == Guid.Empty || taskId == Guid.Empty)
                 throw new ArgumentException("Board and task IDs are required.");

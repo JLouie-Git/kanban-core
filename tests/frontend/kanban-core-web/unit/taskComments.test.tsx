@@ -32,6 +32,90 @@ describe('Task comment history', () => {
     ])
   })
 
+  it.each(['modified', 'deleted'])('preserves an edited draft and notifies when synchronization finds it %s', async change => {
+    authenticateAuthor()
+    const view = render(<TaskComments boardId="board" taskId="task" canComment syncRevision={0} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit comment' }))
+    fireEvent.change(screen.getByLabelText('Comment content'), { target: { value: 'Unsaved edit' } })
+    fireEvent.change(screen.getByLabelText('Add a comment'), { target: { value: 'Unsent comment' } })
+    if (change === 'deleted') {
+      vi.mocked(getTaskComments).mockResolvedValue({ items: [], nextCursor: null })
+      vi.mocked(getTaskComment).mockRejectedValue(new ApiError({ status: 404, statusText: 'Not Found', message: 'Missing' }))
+    } else {
+      vi.mocked(getTaskComments).mockResolvedValue({ items: [{ ...comment, version: 2, content: 'Remote edit' }], nextCursor: null })
+      vi.mocked(getTaskComment).mockResolvedValue({ ...comment, version: 2, content: 'Remote edit' })
+    }
+    view.rerender(<TaskComments boardId="board" taskId="task" canComment syncRevision={1} />)
+    await screen.findByText(change === 'deleted'
+      ? /This comment was deleted or is no longer available/
+      : /This comment changed in another session/)
+    expect(screen.getByLabelText('Comment content')).toHaveValue('Unsaved edit')
+    expect(screen.getByLabelText('Add a comment')).toHaveValue('Unsent comment')
+    expect(screen.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+    expect(updateTaskComment).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'Reload', exact: true })).toBeEnabled()
+  })
+
+  it('keeps comments and focus visible through a delayed synchronization failure and retry', async () => {
+    const view = render(<TaskComments boardId="board" taskId="task" canComment />)
+    await screen.findByText('Latest content')
+    const input = screen.getByLabelText('Add a comment')
+    fireEvent.change(input, { target: { value: 'Keep this draft' } })
+    input.focus()
+    let rejectRefresh!: (error: Error) => void
+    vi.mocked(getTaskComments).mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectRefresh = reject }))
+    view.rerender(<TaskComments boardId="board" taskId="task" canComment syncRevision={1} />)
+    await waitFor(() => expect(getTaskComments).toHaveBeenCalledTimes(2))
+    expect(screen.getByText('Latest content')).toBeVisible()
+    expect(input).toHaveFocus()
+    await act(async () => rejectRefresh(new Error('Offline')))
+    expect(screen.getByText('Latest content')).toBeVisible()
+    expect(input).toHaveValue('Keep this draft')
+    fireEvent.click(screen.getByRole('button', { name: 'Retry comments' }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Retry comments' })).not.toBeInTheDocument())
+    expect(input).toHaveValue('Keep this draft')
+  })
+
+  it('rejects an older page response after a newer synchronization', async () => {
+    const view = render(<TaskComments boardId="board" taskId="task" />)
+    await screen.findByText('Latest content')
+    let finishOld!: (page: { items: typeof comment[]; nextCursor: null }) => void
+    vi.mocked(getTaskComments).mockImplementationOnce(() => new Promise(resolve => { finishOld = resolve }))
+    view.rerender(<TaskComments boardId="board" taskId="task" syncRevision={1} />)
+    await waitFor(() => expect(getTaskComments).toHaveBeenCalledTimes(2))
+    vi.mocked(getTaskComments).mockResolvedValue({ items: [{ ...comment, content: 'Newest version', version: 3 }], nextCursor: null })
+    view.rerender(<TaskComments boardId="board" taskId="task" syncRevision={2} />)
+    await screen.findByText('Newest version')
+    await act(async () => finishOld({ items: [{ ...comment, content: 'Stale version' }], nextCursor: null }))
+    expect(screen.getByText('Newest version')).toBeVisible()
+    expect(screen.queryByText('Stale version')).not.toBeInTheDocument()
+  })
+
+  it('refreshes loaded pages and expanded replies without losing pagination or a reply draft', async () => {
+    const second = { ...comment, id: 'second', content: 'Second page', replyCount: 0 }
+    const reply = { ...comment, id: 'reply', content: 'Old reply', replyCount: 0 }
+    let latestReply = reply
+    vi.mocked(getTaskComments).mockImplementation(async (_board, _task, parent, cursor) => {
+      if (parent) return { items: [latestReply], nextCursor: null }
+      if (cursor) return { items: [second], nextCursor: null }
+      return { items: [comment], nextCursor: 'next' }
+    })
+    const view = render(<TaskComments boardId="board" taskId="task" canComment />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Load more comments' }))
+    await screen.findByText('Second page')
+    fireEvent.click(screen.getByRole('button', { name: 'View 1 reply' }))
+    await screen.findByText('Old reply')
+    fireEvent.click(screen.getAllByRole('button', { name: 'Reply to comment' })[0])
+    fireEvent.change(screen.getByLabelText('Reply to Ada Lovelace'), { target: { value: 'Reply draft' } })
+    latestReply = { ...reply, content: 'Updated reply', version: 2 }
+    view.rerender(<TaskComments boardId="board" taskId="task" canComment syncRevision={1} />)
+    await screen.findByText('Updated reply')
+    expect(screen.getByText('Second page')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Hide replies' })).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByLabelText('Reply to Ada Lovelace')).toHaveValue('Reply draft')
+    expect(screen.queryByRole('button', { name: 'Load more comments' })).not.toBeInTheDocument()
+  })
+
   it('shows the author name and avatar placeholder with a relative date and full tooltip', async () => {
     const recent = new Date(Date.now() - 2 * 60_000).toISOString()
     vi.mocked(getTaskComments).mockResolvedValue({ items: [{ ...comment, createdAt: recent }], nextCursor: null })

@@ -42,7 +42,7 @@ export function getTaskCommentRevisions(boardId: string, taskId: string, comment
 }
 
 export function getTaskComment(boardId: string, taskId: string, commentId: string) {
-  return apiClient.get<Pick<TaskComment, 'id' | 'content' | 'version' | 'updatedAt' | 'isEdited'>>(`/boards/${boardId}/tasks/${taskId}/comments/${commentId}`)
+  return apiClient.get<Pick<TaskComment, 'id' | 'content' | 'version' | 'updatedAt' | 'isEdited' | 'replyCount'>>(`/boards/${boardId}/tasks/${taskId}/comments/${commentId}`)
 }
 
 export function updateTaskComment(boardId: string, taskId: string, commentId: string, content: string, version: number) {

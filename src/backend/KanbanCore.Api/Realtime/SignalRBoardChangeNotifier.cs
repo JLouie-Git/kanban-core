@@ -7,6 +7,7 @@ using KanbanCore.Application.Features.Boards;
 using KanbanCore.Application.Features.Columns;
 using KanbanCore.Application.Features.Statuses;
 using KanbanCore.Application.Features.Tasks;
+using KanbanCore.Application.Features.TaskComments;
 using Microsoft.AspNetCore.SignalR;
 
 namespace KanbanCore.Api.Realtime;
@@ -17,6 +18,7 @@ public sealed class SignalRBoardChangeNotifier(
     IBoardReadAccessService boardAccess,
     ActiveUserTokenValidator validator,
     ILogger<SignalRBoardChangeNotifier> logger) : IBoardChangeNotifier,
+    IBoardNotificationDelivery<TaskCommentsChanged>,
     IBoardNotificationDelivery<BoardTasksChanged>,
     IBoardNotificationDelivery<BoardColumnsChanged>,
     IBoardNotificationDelivery<BoardStatusesChanged>,
@@ -37,6 +39,9 @@ public sealed class SignalRBoardChangeNotifier(
 
     public Task NotifyAsync(BoardStatusesChanged notification, CancellationToken ct = default)
         => NotifyConfigurationAsync(notification, KanbanHub.StatusesChangedEvent, "status", notification.Reason, ct);
+
+    public Task NotifyAsync(TaskCommentsChanged notification, CancellationToken ct = default)
+        => NotifyConfigurationAsync(notification, KanbanHub.CommentsChangedEvent, "comment", notification.Reason, ct);
 
     public void Dispose()
     {

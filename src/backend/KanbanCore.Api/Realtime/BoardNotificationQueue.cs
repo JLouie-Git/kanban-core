@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
+using KanbanCore.Application.Features.TaskComments;
 using KanbanCore.Application.Common.Abstractions;
 
 namespace KanbanCore.Api.Realtime;
@@ -9,8 +10,8 @@ public sealed class BoardNotificationQueue<TNotification>(ILogger<BoardNotificat
 {
     public const int Capacity = 256;
     private readonly object _gate = new();
-    private readonly Dictionary<Guid, TNotification?> _pending = new();
-    private readonly Channel<Guid> _boards = Channel.CreateBounded<Guid>(
+    private readonly Dictionary<(Guid BoardId, Guid? TaskId), TNotification?> _pending = new();
+    private readonly Channel<(Guid BoardId, Guid? TaskId)> _pendingKeys = Channel.CreateBounded<(Guid BoardId, Guid? TaskId)>(
         new BoundedChannelOptions(Capacity)
         {
             SingleReader = false,
@@ -22,16 +23,21 @@ public sealed class BoardNotificationQueue<TNotification>(ILogger<BoardNotificat
     public void Enqueue(TNotification notification, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
+        Guid? taskId = null;
+        if (notification is TaskCommentsChanged comments)
+            taskId = comments.TaskId;
+
+        var key = (notification.BoardId, taskId);
         var accepted = false;
         lock (_gate) {
-            if (_pending.ContainsKey(notification.BoardId)) {
-                // An active or scheduled board retains only its latest refresh hint.
-                _pending[notification.BoardId] = notification;
+            if (_pending.ContainsKey(key)) {
+                // Comments coalesce per task; other notifications coalesce per board.
+                _pending[key] = notification;
                 accepted = true;
             } else if (_pending.Count < Capacity) {
-                _pending.Add(notification.BoardId, notification);
-                accepted = _boards.Writer.TryWrite(notification.BoardId);
-                if (!accepted) _pending.Remove(notification.BoardId);
+                _pending.Add(key, notification);
+                accepted = _pendingKeys.Writer.TryWrite(key);
+                if (!accepted) _pending.Remove(key);
             }
         }
         // Refresh hints are best-effort; never wait for delivery capacity after a commit.
@@ -43,22 +49,27 @@ public sealed class BoardNotificationQueue<TNotification>(ILogger<BoardNotificat
     public async IAsyncEnumerable<TNotification> ReadAllAsync(
         [EnumeratorCancellation] CancellationToken ct)
     {
-        await foreach (var boardId in _boards.Reader.ReadAllAsync(ct)) {
+        await foreach (var key in _pendingKeys.Reader.ReadAllAsync(ct)) {
             TNotification notification;
             lock (_gate) {
-                notification = _pending[boardId]!;
-                _pending[boardId] = null;
+                notification = _pending[key]!;
+                _pending[key] = null;
             }
             yield return notification;
         }
     }
 
-    public void Complete(Guid boardId)
+    public void Complete(Guid boardId, Guid? taskId = null)
     {
+        var key = (boardId, taskId);
         lock (_gate) {
-            if (!_pending.TryGetValue(boardId, out var next)) return;
-            if (next is null) _pending.Remove(boardId);
-            else _boards.Writer.TryWrite(boardId);
+            if (!_pending.TryGetValue(key, out var next)) 
+                return;
+
+            if (next is null) 
+                _pending.Remove(key);
+            else 
+                _pendingKeys.Writer.TryWrite(key);
         }
     }
 }

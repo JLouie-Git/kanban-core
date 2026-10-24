@@ -1,5 +1,6 @@
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Api.Realtime;
+using KanbanCore.Application.Features.TaskComments;
 
 namespace KanbanCore.Api.HostedServices;
 
@@ -35,7 +36,11 @@ public sealed class BoardNotificationHostedService<TNotification>(
                     logger.LogError("Kanban publication failed {NotificationType} {BoardId} {ErrorType}",
                         typeof(TNotification).Name, notification.BoardId, exception.GetType().Name);
                 } finally {
-                    queue.Complete(notification.BoardId);
+                    Guid? taskId = null;
+                    if (notification is TaskCommentsChanged comments)
+                        taskId = comments.TaskId;
+
+                    queue.Complete(notification.BoardId, taskId);
                 }
             }
         } catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) {

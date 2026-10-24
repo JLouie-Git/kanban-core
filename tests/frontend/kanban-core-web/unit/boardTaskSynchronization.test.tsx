@@ -4,14 +4,14 @@ import { Route, Routes, useNavigate } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BoardPage } from '@app/routes/pages/BoardPage'
 import type { BoardInvalidation } from '@app/realtime/boardRealtime'
-import { createTaskComment } from '@app/boards/taskCommentsApi'
+import { createTaskComment, getTaskComments } from '@app/boards/taskCommentsApi'
 
 const realtime = vi.hoisted(() => ({ listener: (_event: BoardInvalidation) => {} }))
 // Keep board workflow tests independent of the separately tested comments reader.
 vi.mock('@app/boards/taskCommentsApi', () => ({
   TASK_COMMENT_CONTENT_MAX_LENGTH: 4000,
   createTaskComment: vi.fn(),
-  getTaskComments: async () => ({ items: [], nextCursor: null }),
+  getTaskComments: vi.fn(async () => ({ items: [], nextCursor: null })),
   getTaskCommentRevisions: async () => [],
 }))
 
@@ -22,9 +22,56 @@ vi.mock('@app/realtime/useBoardRealtime', () => ({
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.mocked(createTaskComment).mockReset()
+  vi.mocked(getTaskComments).mockClear()
 })
 
 describe('board task synchronization through REST', () => {
+  it('isolates comment hints by project, board, and viewed task without task-edit conflicts', async () => {
+    const context = setupDragWorkspace()
+    await context.ready()
+    const hint = (projectId = 'project-a', boardId = 'board-a', taskId = 'task-a') => act(() => realtime.listener({
+      reason: 'comments-change', notification: { projectId, boardId, taskId, reason: 'updated' },
+    }))
+    hint()
+    expect(getTaskComments).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: /Open Original task details/ }))
+    await screen.findByLabelText('Add a comment')
+    await waitFor(() => expect(getTaskComments).toHaveBeenCalledTimes(1))
+    const input = screen.getByLabelText('Add a comment')
+    fireEvent.change(input, { target: { value: 'Unsent draft' } })
+    const requests = context.fetcher.mock.calls.length
+    hint('other-project')
+    hint('project-a', 'other-board')
+    hint('project-a', 'board-a', 'other-task')
+    await act(async () => {})
+    expect(getTaskComments).toHaveBeenCalledTimes(1)
+    hint()
+    await waitFor(() => expect(getTaskComments).toHaveBeenCalledTimes(2))
+    expect(context.fetcher).toHaveBeenCalledTimes(requests)
+    expect(input).toHaveValue('Unsent draft')
+    fireEvent.click(screen.getByRole('button', { name: 'Edit task' }))
+    fireEvent.change(screen.getByLabelText('Task title'), { target: { value: 'Task draft' } })
+    await act(async () => {})
+    const editRequests = context.fetcher.mock.calls.length
+    hint()
+    await act(async () => {})
+    expect(screen.getByLabelText('Task title')).toHaveValue('Task draft')
+    expect(screen.queryByText(/Task changed in another session/)).not.toBeInTheDocument()
+    expect(context.fetcher).toHaveBeenCalledTimes(editRequests)
+  })
+
+  it('refreshes comments through REST on reconnect while retaining a new comment draft', async () => {
+    const context = setupDragWorkspace()
+    await context.ready()
+    fireEvent.click(screen.getByRole('button', { name: /Open Original task details/ }))
+    const input = await screen.findByLabelText('Add a comment')
+    await waitFor(() => expect(getTaskComments).toHaveBeenCalledTimes(1))
+    fireEvent.change(input, { target: { value: 'Draft across reconnect' } })
+    act(() => realtime.listener({ reason: 'reconnected', boardId: 'board-a' }))
+    await waitFor(() => expect(getTaskComments).toHaveBeenCalledTimes(2))
+    expect(input).toHaveValue('Draft across reconnect')
+  })
+
   it('reconciles once after reconnecting during a pending task drop', async () => {
     const context = setupDragWorkspace()
     await context.ready()
@@ -577,6 +624,7 @@ function setupDragWorkspace() {
       ])
     }
     if (url.endsWith('/statuses')) return json([{ id: 'status-a', boardId: 'board-a', name: state.statusName, version: 2, isActive: true }])
+    if (url.endsWith('/tasks/task-a')) return json({ id: 'task-a', boardId: 'board-a', columnId: 'column-a', statusId: 'status-a', title: 'Original task', description: 'Original description', order: 1, version: 2, dueDate: '2026-12-01T00:00:00Z', isActive: true, assigneeUserId: null })
     if (url.includes('/tasks?')) {
       if (url.includes('columnId=column-b')) return json([])
       return json([{ id: 'task-a', boardId: 'board-a', columnId: 'column-a', statusId: 'status-a',

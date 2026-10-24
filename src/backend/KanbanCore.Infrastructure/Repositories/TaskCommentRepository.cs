@@ -2,6 +2,7 @@ using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Application.Features.TaskComments.Common;
 using KanbanCore.Application.Features.TaskComments.GetList;
+using KanbanCore.Application.Features.TaskComments.Get;
 using KanbanCore.Domain.Entities;
 using KanbanCore.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -85,6 +86,18 @@ public sealed class TaskCommentRepository(KanbanDbContext db, AppDbContext ident
 
         return new TaskCommentPageResponse(items, nextCursor);
     }
+
+    public Task<TaskCommentSnapshotResponse?> GetSnapshotAsync(Guid taskId, Guid commentId, CancellationToken ct)
+        => db.TaskComments.AsNoTracking()
+            .Where(comment => comment.TaskId == taskId && comment.Id == commentId)
+            .Select(comment => new TaskCommentSnapshotResponse(
+                comment.Id,
+                comment.Content,
+                comment.Version,
+                comment.UpdatedAt,
+                comment.UpdatedAt > comment.CreatedAt,
+                db.TaskComments.Count(reply => reply.TaskId == taskId && reply.ParentCommentId == comment.Id)))
+            .SingleOrDefaultAsync(ct);
 
     public Task<TaskComment?> GetAsync(Guid taskId, Guid commentId, CancellationToken ct)
         => db.TaskComments.SingleOrDefaultAsync(c => c.TaskId == taskId && c.Id == commentId, ct);
