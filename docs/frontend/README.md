@@ -53,6 +53,7 @@ tests/frontend/kanban-core-web/
 
 - Node.js compatible with the versions required by Vite 8
 - npm
+- .NET SDK to export the local HTTPS development certificate
 - The Kanban Core API running locally
 
 1. Start the API using the [backend setup instructions](../backend/README.md#setup-instructions).
@@ -68,13 +69,24 @@ tests/frontend/kanban-core-web/
    npm install
    ```
 
-4. Start the development server:
+4. Trust and export the .NET development certificate for Vite:
+
+   ```powershell
+   dotnet dev-certs https --trust
+   New-Item -ItemType Directory -Force .certs
+   dotnet dev-certs https --export-path .certs/localhost.pem --format PEM --no-password
+   ```
+
+   The certificate and private key remain in the Git-ignored `.certs` directory, which Vite blocks from HTTP access. Repeat the export when the development certificate expires or is replaced.
+
+5. Start the development server:
 
    ```powershell
    npm run dev
    ```
 
-- Vite uses `http://localhost:5173`; that port must be available.
+- Vite uses `https://localhost:5173`; that port must be available. Use `localhost` consistently for both frontend and API URLs.
+- HTTPS keeps registration and refresh cookies same-site when the API uses `https://localhost:7195/api`, including in private browsing. The backend HTTPS launch profile supplies that endpoint, and the development CORS allowlist includes the frontend HTTPS origin.
 - Development proxies `/api` to `http://localhost:5102`.
 
 ## API Configuration
