@@ -176,4 +176,97 @@ describe('Task comment synchronization', () => {
     expect(screen.getByText('My saved edit')).toBeVisible()
     expect(screen.queryByText('Stale remote edit')).not.toBeInTheDocument()
   })
+
+  it.each(['added', 'deleted'].flatMap(change => ['pending', 'failed'].map(outcome => [change, outcome])))
+    ('preserves reply metadata when a reply is %s during editing and the save refresh is %s', async (change, outcome) => {
+      const root = { ...original, replyCount: change === 'added' ? 0 : 1 }
+      const replyCount = change === 'added' ? 1 : 0
+      vi.mocked(getTaskComments).mockResolvedValue({ items: [root], nextCursor: null })
+      let view!: ReturnType<typeof render>
+      await act(async () => { view = render(<TaskComments boardId="board" taskId="task" canComment />) })
+      fireEvent.click(await screen.findByRole('button', { name: 'Edit comment' }))
+      fireEvent.change(screen.getByLabelText('Comment content'), { target: { value: 'Saved parent edit' } })
+      vi.mocked(getTaskComments).mockResolvedValue({ items: [{ ...root, replyCount }], nextCursor: null })
+      vi.mocked(getTaskComment).mockResolvedValue({ ...root, replyCount })
+      view.rerender(<TaskComments boardId="board" taskId="task" canComment syncRevision={1} />)
+      await waitFor(() => expect(getTaskComment).toHaveBeenCalledTimes(1))
+      await waitFor(() => expect(getTaskComments).toHaveBeenCalledTimes(2))
+      const replyToggle = screen.queryByRole('button', { name: 'View 1 reply' })
+      if (change === 'added') expect(replyToggle).toBeVisible()
+      else expect(replyToggle).not.toBeInTheDocument()
+      expect(screen.getByLabelText('Comment content')).toHaveValue('Saved parent edit')
+      expect(screen.getByRole('button', { name: 'Save', exact: true })).toBeEnabled()
+
+      let finishRefresh!: (page: CommentPage) => void
+      let failRefresh!: (error: Error) => void
+      vi.mocked(getTaskComments).mockImplementationOnce(() => new Promise((resolve, reject) => {
+        finishRefresh = resolve
+        failRefresh = reject
+      }))
+      // PUT returns saved content/version only; the draft's older reply count must not be used.
+      vi.mocked(updateTaskComment).mockResolvedValue({ id: root.id, content: 'Saved parent edit', version: 2,
+        updatedAt: '2026-10-21T02:00:00Z', isEdited: true })
+      fireEvent.click(screen.getByRole('button', { name: 'Save', exact: true }))
+      await screen.findByText('Saved parent edit')
+      await waitFor(() => expect(getTaskComments).toHaveBeenCalledTimes(3))
+      function expectReplyMetadata() {
+        if (change === 'added') {
+          expect(screen.getByRole('button', { name: 'View 1 reply' })).toBe(replyToggle)
+          expect(replyToggle).toBeVisible()
+        } else {
+          expect(screen.queryByRole('button', { name: 'View 1 reply' })).not.toBeInTheDocument()
+        }
+      }
+      expectReplyMetadata()
+      const savedRoot = { ...root, content: 'Saved parent edit', version: 2, isEdited: true, replyCount }
+      if (outcome === 'failed') {
+        await act(async () => failRefresh(new Error('Offline')))
+        const retry = await screen.findByRole('button', { name: 'Retry comments' })
+        expectReplyMetadata()
+        vi.mocked(getTaskComments).mockResolvedValue({ items: [savedRoot], nextCursor: null })
+        fireEvent.click(retry)
+        await waitFor(() => expect(screen.queryByRole('button', { name: 'Retry comments' })).not.toBeInTheDocument())
+      } else {
+        await act(async () => finishRefresh({ items: [savedRoot], nextCursor: null }))
+      }
+      expectReplyMetadata()
+      expect(updateTaskComment).toHaveBeenCalledWith('board', 'task', root.id, 'Saved parent edit', root.version)
+    })
+
+  it.each(['pending', 'failed'])('preserves a retained parent reply count when save reconciliation is %s', async outcome => {
+    const { view, posted } = await postBeyondLoadedPage()
+    const row = screen.getByText(posted.content).closest('li')!
+    fireEvent.click(within(row).getByRole('button', { name: 'Edit comment' }))
+    fireEvent.change(screen.getByLabelText('Comment content'), { target: { value: 'Saved retained parent' } })
+    vi.mocked(getTaskComment).mockResolvedValue({ ...posted, replyCount: 1 })
+    view.rerender(<TaskComments boardId="board" taskId="task" canComment syncRevision={1} />)
+    const toggle = await screen.findByRole('button', { name: 'View 1 reply' })
+    await waitFor(() => expect(getTaskComment).toHaveBeenCalledTimes(2))
+    let finishSnapshot!: (snapshot: CommentSnapshot) => void
+    let failSnapshot!: (error: Error) => void
+    vi.mocked(getTaskComment).mockImplementationOnce(() => new Promise((resolve, reject) => {
+      finishSnapshot = resolve
+      failSnapshot = reject
+    }))
+    vi.mocked(updateTaskComment).mockResolvedValue({ id: posted.id, content: 'Saved retained parent', version: 2,
+      updatedAt: '2026-10-21T02:00:00Z', isEdited: true })
+    fireEvent.click(screen.getByRole('button', { name: 'Save', exact: true }))
+    await screen.findByText('Saved retained parent')
+    await waitFor(() => expect(getTaskComment).toHaveBeenCalledTimes(3))
+    expect(screen.getByRole('button', { name: 'View 1 reply' })).toBe(toggle)
+    const saved = { ...posted, content: 'Saved retained parent', version: 2, isEdited: true, replyCount: 1 }
+    if (outcome === 'failed') {
+      await act(async () => failSnapshot(new Error('Offline')))
+      const retry = await screen.findByRole('button', { name: 'Retry comment synchronization' })
+      expect(screen.getByRole('button', { name: 'View 1 reply' })).toBe(toggle)
+      vi.mocked(getTaskComment).mockResolvedValue(saved)
+      fireEvent.click(retry)
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'Retry comment synchronization' })).not.toBeInTheDocument())
+    } else {
+      await act(async () => finishSnapshot(saved))
+    }
+    expect(screen.getByRole('button', { name: 'View 1 reply' })).toBe(toggle)
+    expect(screen.getByRole('button', { name: 'Load more comments' })).toBeVisible()
+  })
+
 })

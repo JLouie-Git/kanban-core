@@ -510,6 +510,17 @@ function CommentItem({ boardId, taskId, comment, isReply, continued }: TaskScope
   )
 }
 
+function applySavedContent(comment: TaskComment, saved: TaskComment) {
+  // Reply metadata may have changed without advancing the comment's concurrency token.
+  return {
+    ...comment,
+    content: saved.content,
+    version: saved.version,
+    updatedAt: saved.updatedAt,
+    isEdited: saved.isEdited,
+  }
+}
+
 function CommentEntries({ boardId, taskId, items, previousComment, isReply }: TaskScope & {
   items: TaskComment[]
   previousComment?: TaskComment
@@ -518,7 +529,8 @@ function CommentEntries({ boardId, taskId, items, previousComment, isReply }: Ta
   const { savedComments } = useContext(CommentActions)
   function getDisplayedComment(comment: TaskComment) {
     const saved = savedComments.get(comment.id)
-    return saved?.supersededVersions.has(comment.version) ? saved.comment : comment
+    if (!saved?.supersededVersions.has(comment.version)) return comment
+    return applySavedContent(comment, saved.comment)
   }
   if (!items.length) return null
   const displayedItems = items.map(getDisplayedComment)
@@ -785,11 +797,11 @@ function TaskCommentsContent({ boardId, taskId, canComment, onPendingWorkChange,
       }} />
       {editor ? <CommentEditor key={editor.comment.id} boardId={boardId} taskId={taskId} comment={editor.comment} deleting={editor.deleting} inlineTarget={editor.inlineTarget}
         onSaved={(latest, previousVersion) => {
-          setPostedComments(current => current.map(item => item.id === latest.id ? { ...item, ...latest } : item))
+          setPostedComments(current => current.map(item => item.id === latest.id ? applySavedContent(item, latest) : item))
           setPostedReplies(current => {
             const next = new Map(current)
             for (const [parentId, replies] of current) {
-              next.set(parentId, replies.map(item => item.id === latest.id ? { ...item, ...latest } : item))
+              next.set(parentId, replies.map(item => item.id === latest.id ? applySavedContent(item, latest) : item))
             }
             return next
           })
