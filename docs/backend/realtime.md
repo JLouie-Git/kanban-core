@@ -102,7 +102,7 @@ The server emits `BoardResourceChanged` with these JSON fields:
 - Reasons: `created`, `updated`, `deleted`, for both comments and replies. Payloads contain no comment content.
 - Successful persistence publishes to authorized board subscribers, including the originating connection. Failed operations publish nothing; notification failures do not invalidate committed changes.
 - The existing bounded queue and workers coalesce comment hints per board and task, retaining changes to separate tasks independently.
-- Only the viewed task reloads comment pages and expanded threads through REST; reconnection also refreshes comments. Pagination, thread choices, and drafts are preserved.
+- Only the viewed task reloads comment pages and expanded threads through REST; reconnection also refreshes comments. Pagination, thread choices, and drafts are preserved. Locally retained comments and replies are also revalidated after notifications and subsequent local mutations; root snapshots include reply counts so new threads can be discovered before older pages are loaded.
 - Editors check their comment's REST version and display conflict controls for remote edits/deletions. Reload explicitly replaces a draft. Comment hints do not invalidate task-detail reads or task edits.
 
 ## Frontend lifecycle

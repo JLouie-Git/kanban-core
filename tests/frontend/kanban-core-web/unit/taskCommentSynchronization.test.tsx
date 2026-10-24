@@ -165,7 +165,11 @@ describe('Task comment synchronization', () => {
     fireEvent.click(within(row).getByRole('button', { name: 'Edit comment' }))
     await waitFor(() => expect(getTaskComment).toHaveBeenCalledTimes(2))
     fireEvent.change(screen.getByLabelText('Comment content'), { target: { value: 'My saved edit' } })
-    vi.mocked(updateTaskComment).mockResolvedValue({ ...posted, version: 3, content: 'My saved edit' })
+    vi.mocked(updateTaskComment).mockImplementation(async () => {
+      const saved = { ...posted, version: 3, content: 'My saved edit' }
+      vi.mocked(getTaskComment).mockResolvedValue(saved)
+      return saved
+    })
     fireEvent.click(screen.getByRole('button', { name: 'Save', exact: true }))
     await screen.findByText('My saved edit')
     await act(async () => finishOlder({ ...posted, version: 2, content: 'Stale remote edit' }))

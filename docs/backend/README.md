@@ -810,7 +810,7 @@ Base route: `/api/boards/{boardId}/tasks/{taskId}/comments`.
 | Method | Route suffix | Request / response |
 |---|---|---|
 | `GET` | `?cursor={cursor}&pageSize=20` | Top-level comments as `{ "items": [...], "nextCursor": "..." }`. Omit cursor for the first page. |
-| `GET` | `/{commentId}` | Latest content snapshot: `id`, `content`, `version`, `updatedAt`, and `isEdited`. Uses comment read access; deleted, missing, or cross-task comments return `404`. |
+| `GET` | `/{commentId}` | Latest snapshot: `id`, `content`, `version`, `updatedAt`, `isEdited`, and `replyCount`. Uses comment read access; deleted, missing, or cross-task comments return `404`. |
 | `GET` | `/{commentId}/replies?cursor={cursor}&pageSize=20` | Replies to a top-level comment using the same page response. Missing or cross-task parent returns `404`; a reply used as parent returns `400`. |
 | `GET` | `/{commentId}/revisions` | Previous versions in revision order, with `id`, `commentId`, `content`, `editorUserId`, `revisionNumber`, and `replacedAt`. Uses the same read access as comments; missing or cross-task comments return `404`. |
 | `POST` | None | `{ "content": "Comment text", "parentCommentId": null }`; returns the created comment including its author's display name and username. |

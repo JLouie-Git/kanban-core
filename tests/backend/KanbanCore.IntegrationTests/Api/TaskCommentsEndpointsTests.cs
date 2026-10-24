@@ -9,6 +9,7 @@ using KanbanCore.Application.Features.Statuses.Create;
 using KanbanCore.Application.Features.Tasks.Create;
 using KanbanCore.Application.Features.TaskComments;
 using KanbanCore.Application.Features.TaskComments.Common;
+using KanbanCore.Application.Features.TaskComments.Get;
 using KanbanCore.Application.Features.TaskComments.Create;
 using KanbanCore.Application.Features.TaskComments.Update;
 using KanbanCore.IntegrationTests.Fixtures;
@@ -256,6 +257,49 @@ public sealed class TaskCommentsEndpointsTests(PostgresContainerFixture postgres
     }
 
     [Fact]
+    public async Task CommentSnapshot_ReportsCurrentReplyCounts_WithoutChangingConcurrencyTokens()
+    {
+        await using var factory = new KanbanApiFactory(ConnectionString);
+        using var client = CreateClient(factory);
+        Authenticate(client, (await RegisterAsync(client)).Token);
+        var workspace = await CreateWorkspaceAsync(client);
+        var root = await PostJsonAsync<TaskCommentResponse>(client, workspace.Endpoint, new CreateTaskCommentRequest("Root"));
+        var endpoint = $"{workspace.Endpoint}/{root.Id}";
+        var before = await GetJsonAsync<TaskCommentSnapshotResponse>(client, endpoint);
+        before.ReplyCount.Should().Be(0);
+        uint taskVersion;
+        await using (var db = CreateKanbanDbContext())
+            taskVersion = await db.TaskItems.Where(task => task.Id == workspace.TaskId).Select(task => task.Version).SingleAsync();
+
+        var reply = await PostJsonAsync<TaskCommentResponse>(client, workspace.Endpoint, new CreateTaskCommentRequest("Reply", root.Id));
+        await PostJsonAsync<TaskCommentResponse>(client, workspace.Endpoint, new CreateTaskCommentRequest("Nested reply", reply.Id));
+        var withReplies = await GetJsonAsync<TaskCommentSnapshotResponse>(client, endpoint);
+        withReplies.ReplyCount.Should().Be(2);
+        withReplies.Version.Should().Be(before.Version);
+        (await GetJsonAsync<TaskCommentSnapshotResponse>(client, $"{workspace.Endpoint}/{reply.Id}"))
+            .ReplyCount.Should().Be(0);
+
+        (await client.DeleteAsync($"{workspace.Endpoint}/{reply.Id}?version={reply.Version}"))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        var afterDelete = await GetJsonAsync<TaskCommentSnapshotResponse>(client, endpoint);
+        afterDelete.ReplyCount.Should().Be(1);
+        afterDelete.Version.Should().Be(before.Version);
+        await using (var db = CreateKanbanDbContext())
+            (await db.TaskItems.Where(task => task.Id == workspace.TaskId).Select(task => task.Version).SingleAsync())
+                .Should().Be(taskVersion);
+
+        var update = await client.PutAsJsonAsync(endpoint, new UpdateTaskCommentRequest("Edited root", afterDelete.Version));
+        update.StatusCode.Should().Be(HttpStatusCode.OK);
+        var updateJson = await update.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        updateJson.EnumerateObject().Select(property => property.Name).Should().BeEquivalentTo(
+            "id", "content", "version", "updatedAt", "isEdited");
+        var afterUpdate = await GetJsonAsync<TaskCommentSnapshotResponse>(client, endpoint);
+        afterUpdate.ReplyCount.Should().Be(1);
+        afterUpdate.Content.Should().Be("Edited root");
+        afterUpdate.Version.Should().NotBe(before.Version);
+    }
+
+    [Fact]
     public async Task RepliesResolveToRoot_AndCrossTaskOrProjectRelationshipsAreRejected()
     {
         await using var factory = new KanbanApiFactory(ConnectionString);
@@ -280,6 +324,8 @@ public sealed class TaskCommentsEndpointsTests(PostgresContainerFixture postgres
             (await owner.DeleteAsync($"{endpoint}/{root.Id}?version={root.Version}"))
                 .StatusCode.Should().Be(HttpStatusCode.NotFound);
             (await owner.GetAsync($"{endpoint}/{root.Id}/revisions"))
+                .StatusCode.Should().Be(HttpStatusCode.NotFound);
+            (await owner.GetAsync($"{endpoint}/{root.Id}"))
                 .StatusCode.Should().Be(HttpStatusCode.NotFound);
         }
         (await owner.PostAsJsonAsync(workspace.Endpoint, new CreateTaskCommentRequest("Missing", Guid.NewGuid())))

@@ -702,11 +702,13 @@ function TaskCommentsContent({ boardId, taskId, canComment, onPendingWorkChange,
   const [postSyncError, setPostSyncError] = useState('')
   const [postSyncLoading, setPostSyncLoading] = useState(false)
   const [postSyncRetry, setPostSyncRetry] = useState(0)
-  const retainedPosts = useRef({ postedComments, postedReplies, syncRevision })
+  const retainedPosts = useRef({ postedComments, postedReplies, syncRevision, refreshRevision })
   useLayoutEffect(() => {
-    retainedPosts.current = { postedComments, postedReplies, syncRevision }
-  }, [postedComments, postedReplies, syncRevision])
+    retainedPosts.current = { postedComments, postedReplies, syncRevision, refreshRevision }
+  }, [postedComments, postedReplies, syncRevision, refreshRevision])
   const initialSyncRevision = useRef(syncRevision)
+  // Local create/save responses can change targets while a hint's read is pending.
+  // Snapshot updates do not advance refreshRevision, so reconciliation cannot loop.
   useEffect(() => {
     if (syncRevision === initialSyncRevision.current && postSyncRetry === 0) return
     const targets: { comment: TaskComment; parentId?: string }[] = retainedPosts.current.postedComments
@@ -727,7 +729,8 @@ function TaskCommentsContent({ boardId, taskId, canComment, onPendingWorkChange,
         }
         latest = null
       }
-      if (!active || retainedPosts.current.syncRevision !== syncRevision) return ''
+      if (!active || retainedPosts.current.syncRevision !== syncRevision
+        || retainedPosts.current.refreshRevision !== refreshRevision) return ''
       if (!latest) setDeletedComments(current => new Set(current).add(comment.id))
       if (parentId) {
         setPostedReplies(current => {
@@ -742,12 +745,13 @@ function TaskCommentsContent({ boardId, taskId, canComment, onPendingWorkChange,
     }
 
     void Promise.all(targets.map(({ comment, parentId }) => refreshPost(comment, parentId))).then(errors => {
-      if (!active || retainedPosts.current.syncRevision !== syncRevision) return
+      if (!active || retainedPosts.current.syncRevision !== syncRevision
+        || retainedPosts.current.refreshRevision !== refreshRevision) return
       setPostSyncError(errors.find(Boolean) || '')
       setPostSyncLoading(false)
     })
     return () => { active = false }
-  }, [boardId, taskId, syncRevision, postSyncRetry])
+  }, [boardId, taskId, syncRevision, refreshRevision, postSyncRetry])
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), COMMENT_TIME_REFRESH_MS)
