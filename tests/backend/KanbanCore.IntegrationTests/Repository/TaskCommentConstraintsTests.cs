@@ -10,6 +10,45 @@ namespace KanbanCore.IntegrationTests.Repository;
 
 public sealed class TaskCommentConstraintsTests(PostgresContainerFixture postgres) : IntegrationTestBase(postgres)
 {
+    [Fact]
+    public async Task ConcurrentCommentDeletes_OnlyOneSucceeds_AndHistoryIsRemovedAtomically()
+    {
+        await using var seed = CreateKanbanDbContext();
+        var task = CreateTask(seed, "Concurrent comment deletion");
+        var comment = new TaskComment(task.Id, "author", "Original");
+        seed.Add(comment);
+        await seed.SaveChangesAsync();
+        seed.Add(new TaskCommentRevision(comment));
+        comment.UpdateContent("Edited");
+        await seed.SaveChangesAsync();
+
+        await using var first = CreateKanbanDbContext();
+        await using var second = CreateKanbanDbContext();
+        first.Remove(await first.TaskComments.SingleAsync(c => c.Id == comment.Id));
+        second.Remove(await second.TaskComments.SingleAsync(c => c.Id == comment.Id));
+
+        async Task<bool> DeleteAsync(KanbanCore.Infrastructure.Persistence.KanbanDbContext db)
+        {
+            await using var identity = CreateAppDbContext();
+            try
+            {
+                await new KanbanCore.Infrastructure.Repositories.TaskCommentRepository(db, identity).SaveChangesAsync(default);
+                return true;
+            }
+            catch (KanbanCore.Application.Common.Exceptions.NotFoundException)
+            {
+                return false;
+            }
+        }
+
+        var results = await Task.WhenAll(DeleteAsync(first), DeleteAsync(second));
+        results.Should().ContainSingle(succeeded => succeeded).And.ContainSingle(succeeded => !succeeded);
+        await using var verify = CreateKanbanDbContext();
+        (await verify.TaskComments.AnyAsync()).Should().BeFalse();
+        (await verify.TaskCommentRevisions.AnyAsync()).Should().BeFalse();
+        (await verify.TaskItems.SingleAsync()).Id.Should().Be(task.Id);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

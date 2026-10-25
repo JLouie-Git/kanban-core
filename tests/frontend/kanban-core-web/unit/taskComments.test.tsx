@@ -137,7 +137,7 @@ describe('Task comment history', () => {
     const source = '**Ready** ✅\n[Unsafe](javascript:alert%281%29)\n<script>alert(1)</script>'
     vi.mocked(getTaskComments).mockResolvedValue({ items: [{ ...comment, content: source }], nextCursor: null })
     vi.mocked(getTaskCommentRevisions).mockResolvedValue([
-      { id: 'one', commentId: 'comment', content: '*Earlier* 😀', editorUserId: 'author', revisionNumber: 1, replacedAt: comment.updatedAt },
+      { id: 'one', commentId: 'comment', content: '*Earlier* 😀\n[History attack](javascript:alert%281%29)\n<img src=x onerror=alert(1)>\n<iframe src="https://evil.example"></iframe>', editorUserId: 'author', revisionNumber: 1, replacedAt: comment.updatedAt },
     ])
     const { container } = render(<TaskComments boardId="board" taskId="task" canComment />)
     expect((await screen.findByText('Ready')).tagName).toBe('STRONG')
@@ -145,6 +145,8 @@ describe('Task comment history', () => {
     expect(container.querySelector('script')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'View history' }))
     expect((await screen.findByText('Earlier')).tagName).toBe('EM')
+    expect(screen.queryByRole('link', { name: 'History attack' })).not.toBeInTheDocument()
+    expect(container.querySelector('script, img, iframe')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Close', exact: true }))
     fireEvent.click(screen.getByRole('button', { name: 'Edit comment' }))
     expect(screen.getByLabelText('Comment content')).toHaveValue(source)

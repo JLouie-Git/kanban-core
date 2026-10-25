@@ -30,6 +30,44 @@ namespace KanbanCore.IntegrationTests.Api;
 
 public sealed class TaskCommentsEndpointsTests(PostgresContainerFixture postgres) : ApiEndpointTestBase(postgres)
 {
+    [Fact]
+    public async Task MismatchedBoardRoutes_CannotReadOrMutateCommentsOrHistory()
+    {
+        await using var factory = new KanbanApiFactory(ConnectionString);
+        using var owner = CreateClient(factory);
+        Authenticate(owner, (await RegisterAsync(owner)).Token);
+        var workspace = await CreateWorkspaceAsync(owner);
+        var siblingBoard = await PostJsonAsync<CreateBoardResponse>(owner,
+            $"/api/projects/{workspace.ProjectId}/boards", new CreateBoardRequest("Sibling", null, null, null));
+        var otherProject = await CreateWorkspaceAsync(owner);
+        var comment = await PostJsonAsync<TaskCommentResponse>(owner, workspace.Endpoint, new CreateTaskCommentRequest("Original"));
+        (await owner.PutAsJsonAsync($"{workspace.Endpoint}/{comment.Id}", new UpdateTaskCommentRequest("Edited", comment.Version)))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+        var current = await GetJsonAsync<TaskCommentContentResponse>(owner, $"{workspace.Endpoint}/{comment.Id}");
+
+        foreach (var boardId in new[] { siblingBoard.Id, otherProject.BoardId })
+        {
+            var endpoint = $"/api/boards/{boardId}/tasks/{workspace.TaskId}/comments";
+            foreach (var suffix in new[] { "", $"/{comment.Id}", $"/{comment.Id}/replies", $"/{comment.Id}/revisions" })
+                (await owner.GetAsync($"{endpoint}{suffix}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+            (await owner.PostAsJsonAsync(endpoint, new CreateTaskCommentRequest("Injected")))
+                .StatusCode.Should().Be(HttpStatusCode.NotFound);
+            (await owner.PostAsJsonAsync(endpoint, new CreateTaskCommentRequest("Injected reply", comment.Id)))
+                .StatusCode.Should().Be(HttpStatusCode.NotFound);
+            (await owner.PutAsJsonAsync($"{endpoint}/{comment.Id}", new UpdateTaskCommentRequest("Override", current.Version)))
+                .StatusCode.Should().Be(HttpStatusCode.NotFound);
+            (await owner.DeleteAsync($"{endpoint}/{comment.Id}?version={current.Version}"))
+                .StatusCode.Should().Be(HttpStatusCode.NotFound);
+        }
+
+        var preserved = (await GetCommentsAsync(owner, workspace.Endpoint)).Should().ContainSingle().Subject;
+        preserved.Content.Should().Be("Edited");
+        preserved.Version.Should().Be(current.Version);
+        preserved.ReplyCount.Should().Be(0);
+        (await GetJsonAsync<List<TaskCommentRevisionResponse>>(owner, $"{workspace.Endpoint}/{comment.Id}/revisions"))
+            .Should().ContainSingle().Which.Content.Should().Be("Original");
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
