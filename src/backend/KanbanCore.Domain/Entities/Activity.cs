@@ -1,0 +1,148 @@
+using KanbanCore.Domain.Common;
+using KanbanCore.Domain.Enums;
+using KanbanCore.Domain.ValueObjects;
+
+namespace KanbanCore.Domain.Entities;
+
+/// <summary>An immutable historical event. IDs and snapshots are not live entity relationships.</summary>
+public sealed class Activity
+{
+    public Guid Id { get; }
+    public ActivityScope Scope { get; }
+    public ActivityAction Action { get; }
+    public ActivityEntityType EntityType { get; }
+    public ActivityEntitySnapshot Entity { get; }
+    public string EntityId => Entity.Id;
+    // Null identifies a system action. Retain non-null IDs even when the user no longer exists.
+    // Resolve actor display names from current account information during retrieval.
+    public string? ActorUserId { get; }
+    public DateTime OccurredAt { get; }
+    public ActivityEntitySnapshot? Project { get; }
+    public ActivityEntitySnapshot? Board { get; }
+    public ActivityEntitySnapshot? Task { get; }
+    public Guid? ProjectId { get; }
+    public Guid? BoardId { get; }
+    public Guid? TaskId { get; }
+    public IReadOnlyList<ActivityFieldChange> FieldChanges { get; }
+
+    public Activity(
+        ActivityAction action,
+        ActivityEntityType entityType,
+        ActivityEntitySnapshot entity,
+        string? actorUserId,
+        DateTime occurredAt,
+        ActivityEntitySnapshot? project = null,
+        ActivityEntitySnapshot? board = null,
+        ActivityEntitySnapshot? task = null,
+        IReadOnlyCollection<ActivityFieldChange>? fieldChanges = null)
+    {
+        if (!Enum.IsDefined(action))
+            throw new ArgumentOutOfRangeException(nameof(action));
+        if (!Enum.IsDefined(entityType))
+            throw new ArgumentOutOfRangeException(nameof(entityType));
+
+        ArgumentNullException.ThrowIfNull(entity);
+
+        if (actorUserId is not null)
+            DomainGuard.AgainstNullOrWhiteSpace(actorUserId, nameof(actorUserId), "Actor user ID cannot be blank.");
+
+        if (occurredAt == default || occurredAt.Kind != DateTimeKind.Utc)
+            throw new ArgumentException("Activity timestamp must be a non-default UTC value.", nameof(occurredAt));
+
+        ValidateContext(entityType, entity, project, board, task);
+
+        var changes = fieldChanges?.ToArray() ?? Array.Empty<ActivityFieldChange>();
+        var fieldNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var change in changes)
+        {
+            if (change is null || !fieldNames.Add(change.FieldName))
+                throw new ArgumentException("Field changes must be non-null and have unique field names.", nameof(fieldChanges));
+        }
+
+        Id = Guid.NewGuid();
+        Scope = entityType == ActivityEntityType.UserAccount ? ActivityScope.UserAccount : ActivityScope.Project;
+        Action = action;
+        EntityType = entityType;
+        Entity = entity;
+        ActorUserId = actorUserId;
+        OccurredAt = occurredAt;
+        Project = project;
+        Board = board;
+        Task = task;
+        ProjectId = GetContextId(project);
+        BoardId = GetContextId(board);
+        TaskId = GetContextId(task);
+        FieldChanges = Array.AsReadOnly(changes);
+    }
+
+    private static void ValidateContext(
+        ActivityEntityType entityType,
+        ActivityEntitySnapshot entity,
+        ActivityEntitySnapshot? project,
+        ActivityEntitySnapshot? board,
+        ActivityEntitySnapshot? task)
+    {
+        if (entityType == ActivityEntityType.UserAccount)
+        {
+            if (project is not null || board is not null || task is not null)
+                throw new ArgumentException("User account activity cannot contain project, board, or task context.");
+            return;
+        }
+
+        if (project is null)
+            throw new ArgumentException("Project-scoped activity requires project context.", nameof(project));
+
+        // Memberships use the user's string ID within a project, rather than a separate GUID.
+        if (entityType != ActivityEntityType.ProjectMember &&
+            (!Guid.TryParse(entity.Id, out var entityId) || entityId == Guid.Empty))
+            throw new ArgumentException("Affected entity must have a non-empty GUID ID.", nameof(entity));
+
+        var requiresBoard = entityType is ActivityEntityType.Board or ActivityEntityType.Column
+            or ActivityEntityType.Status or ActivityEntityType.Task or ActivityEntityType.TaskComment;
+        var requiresTask = entityType is ActivityEntityType.Task or ActivityEntityType.TaskComment;
+
+        if ((board is not null) != requiresBoard || (task is not null) != requiresTask)
+            throw new ArgumentException("Hierarchy context must match the affected entity level.");
+
+        ValidateContextSnapshot(project, nameof(project));
+        if (board is not null)
+            ValidateContextSnapshot(board, nameof(board));
+        if (task is not null)
+            ValidateContextSnapshot(task, nameof(task));
+
+        var entityContext = entityType switch
+        {
+            ActivityEntityType.Project => project,
+            ActivityEntityType.Board => board,
+            ActivityEntityType.Task => task,
+            _ => null
+        };
+
+        if (entityContext is not null)
+            EnsureMatchingContext(entity, entityContext);
+    }
+
+    private static void ValidateContextSnapshot(ActivityEntitySnapshot snapshot, string paramName)
+    {
+        if (!Guid.TryParse(snapshot.Id, out var id) || id == Guid.Empty)
+            throw new ArgumentException("Context must have a non-empty GUID ID.", paramName);
+        DomainGuard.AgainstNullOrWhiteSpace(snapshot.Name, paramName, "Context must preserve the historical entity name.");
+    }
+
+    private static void EnsureMatchingContext(ActivityEntitySnapshot entity, ActivityEntitySnapshot context)
+    {
+        // Compare parsed GUIDs so equivalent ID formats are accepted.
+        if (Guid.Parse(entity.Id) != Guid.Parse(context.Id))
+            throw new ArgumentException("Affected entity ID must match its hierarchy context.", nameof(entity));
+
+        if (entity.Name != context.Name || entity.Description != context.Description)
+            throw new ArgumentException("Affected entity and matching context must use the same historical snapshot.", nameof(entity));
+    }
+
+    private static Guid? GetContextId(ActivityEntitySnapshot? snapshot)
+    {
+        if (snapshot is null)
+            return null;
+        return Guid.Parse(snapshot.Id);
+    }
+}
