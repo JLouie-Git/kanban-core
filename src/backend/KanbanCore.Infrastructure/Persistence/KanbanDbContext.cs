@@ -8,6 +8,7 @@ namespace KanbanCore.Infrastructure.Persistence
         public KanbanDbContext(DbContextOptions<KanbanDbContext> options) : base(options) { }
 
         public DbSet<Project> Projects => Set<Project>();
+        public DbSet<Activity> Activities => Set<Activity>();
         public DbSet<Board> Boards => Set<Board>();
         public DbSet<Column> Columns => Set<Column>();
         public DbSet<Status> Statuses => Set<Status>();
