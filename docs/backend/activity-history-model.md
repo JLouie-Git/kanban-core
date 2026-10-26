@@ -59,7 +59,11 @@ The Domain layer defines immutable activity records and snapshots.
 - Retain a known `ActorUserId` when its account is deleted. Do not replace it with null: null is reserved for a system actor.
 - Snapshots should include only relevant historical data; sensitive account values such as passwords, tokens, and verification codes do not belong in history.
 
+## Database storage
+
+- Records persist in PostgreSQL's `Activities` table, with nullable context and actor IDs and `jsonb` snapshots and field changes.
+- Historical IDs have no foreign keys to live entities or accounts, so entity deletion preserves activity records, original IDs, and snapshots.
+
 ## Limitations
 
-- Activity storage, retrieval APIs, and recording from business workflows are not currently implemented.
-- The model does not change the database schema.
+- Retrieval APIs and recording from business workflows are not currently implemented.

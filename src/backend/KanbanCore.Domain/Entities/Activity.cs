@@ -15,7 +15,7 @@ public sealed class Activity
     public bool IsSignificantTaskActivity { get; }
     public ActivityEntityType EntityType { get; }
     public ActivityEntitySnapshot Entity { get; }
-    public string EntityId => Entity.Id;
+    public string EntityId { get; }
     // Null identifies a system action. Retain non-null IDs even when the user no longer exists.
     // Resolve actor display names from current account information during retrieval.
     public string? ActorUserId { get; }
@@ -27,6 +27,13 @@ public sealed class Activity
     public Guid? BoardId { get; }
     public Guid? TaskId { get; }
     public IReadOnlyList<ActivityFieldChange> FieldChanges { get; }
+
+    private Activity()
+    {
+        Entity = null!;
+        EntityId = null!;
+        FieldChanges = null!;
+    }
 
     public Activity(
         ActivityEventType eventType,
@@ -70,6 +77,7 @@ public sealed class Activity
         IsSignificantTaskActivity = classification.IsSignificantTaskActivity;
         EntityType = entityType;
         Entity = entity;
+        EntityId = entity.Id;
         ActorUserId = actorUserId;
         OccurredAt = occurredAt;
         Project = project;
