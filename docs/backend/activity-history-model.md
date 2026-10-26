@@ -6,7 +6,8 @@ The Domain layer defines immutable activity records and snapshots.
 
 | Data | Meaning |
 | --- | --- |
-| `Id`, `Action`, `OccurredAt` | Unique event ID, type of change, and explicit non-default UTC event timestamp. |
+| `Id`, `EventType`, `OccurredAt` | Unique event ID, specific business event, and explicit non-default UTC event timestamp. |
+| `Action`, `IsSignificantTaskActivity` | General action and task significance, derived centrally from the event type. |
 | `EntityType`, `EntityId`, `Entity` | Affected entity kind, stable ID, and historical name/description where relevant. |
 | `ActorUserId` | Stable acting user ID; null means a system-generated event. |
 | `Scope` | User account or project scope, determined by affected entity type. |
@@ -21,13 +22,32 @@ The Domain layer defines immutable activity records and snapshots.
 | User account | None; project, board, and task context are prohibited. |
 | Project or project member | Project only. |
 | Board, column, or status | Project and board. |
-| Task or task comment | Project, board, and task. |
+| Task, task comment, or task reply | Project, board, and task. |
 
 - Context IDs are non-empty GUIDs, and context snapshots require historical names.
 - User account IDs are strings. A project member is identified by its user ID within its project context, matching the existing composite identity.
 - A project, board, or task event's affected entity snapshot must agree with its matching context snapshot.
 - Deleting a project or board can be represented by one independent event with that parent's snapshot and ancestor context. Descendant records and live entities are not required.
 - These are snapshot values, not navigation properties or foreign-key relationships. Constructing a record does not query or require any entity or account to exist.
+
+## Event classifications
+
+- Construct `Activity` with an `ActivityEventType`. `ActivityEventRules.Classify` determines its general action, affected entity type, and task significance; callers cannot supply conflicting classifications.
+- General actions are `Created`, `Updated`, `Deleted`, `Activated`, `Deactivated`, `Restored`, and `Moved`.
+- Specific events distinguish account profile/password/email changes, project and board lifecycle changes, column/status reordering, task moves/status/assignee/due-date changes, comment/reply operations, and membership additions/removals/role/active-state changes.
+- Membership events use `ProjectMember`; comments and replies use distinct `TaskComment` and `TaskReply` entity types.
+- `Restored` is a distinct history classification from `Activated`; defining the event does not expose a restoration workflow.
+
+| Task-related events | Significant task activity |
+| --- | --- |
+| Task creation and reordering | No: routine history alone does not qualify as significant activity. |
+| Task edits, movement, status, assignee, due date, activation, deactivation, restoration, and deletion | Yes. |
+| Comment and reply creation, editing, and deletion | Yes. |
+| Account, project, board, column, status, and membership events | No: these describe other entity levels. |
+
+- Significance does not inspect names, descriptions, or field-change text. Events sharing a general action can differ: task creation is routine, while comment creation is significant; task reordering is routine, while a task move is significant.
+- New event types require explicit stable enum values and a classification rule. Unknown/unclassified events throw rather than silently becoming routine.
+- Classification does not enforce deletion restrictions or alter existing deletion rules.
 
 ## Historical values and actors
 

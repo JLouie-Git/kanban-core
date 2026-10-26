@@ -1,5 +1,6 @@
 using KanbanCore.Domain.Common;
 using KanbanCore.Domain.Enums;
+using KanbanCore.Domain.Services;
 using KanbanCore.Domain.ValueObjects;
 
 namespace KanbanCore.Domain.Entities;
@@ -9,7 +10,9 @@ public sealed class Activity
 {
     public Guid Id { get; }
     public ActivityScope Scope { get; }
+    public ActivityEventType EventType { get; }
     public ActivityAction Action { get; }
+    public bool IsSignificantTaskActivity { get; }
     public ActivityEntityType EntityType { get; }
     public ActivityEntitySnapshot Entity { get; }
     public string EntityId => Entity.Id;
@@ -26,8 +29,7 @@ public sealed class Activity
     public IReadOnlyList<ActivityFieldChange> FieldChanges { get; }
 
     public Activity(
-        ActivityAction action,
-        ActivityEntityType entityType,
+        ActivityEventType eventType,
         ActivityEntitySnapshot entity,
         string? actorUserId,
         DateTime occurredAt,
@@ -36,10 +38,8 @@ public sealed class Activity
         ActivityEntitySnapshot? task = null,
         IReadOnlyCollection<ActivityFieldChange>? fieldChanges = null)
     {
-        if (!Enum.IsDefined(action))
-            throw new ArgumentOutOfRangeException(nameof(action));
-        if (!Enum.IsDefined(entityType))
-            throw new ArgumentOutOfRangeException(nameof(entityType));
+        var classification = ActivityEventRules.Classify(eventType);
+        var entityType = classification.EntityType;
 
         ArgumentNullException.ThrowIfNull(entity);
 
@@ -60,8 +60,14 @@ public sealed class Activity
         }
 
         Id = Guid.NewGuid();
-        Scope = entityType == ActivityEntityType.UserAccount ? ActivityScope.UserAccount : ActivityScope.Project;
-        Action = action;
+        if (entityType == ActivityEntityType.UserAccount)
+            Scope = ActivityScope.UserAccount;
+        else
+            Scope = ActivityScope.Project;
+
+        EventType = eventType;
+        Action = classification.Action;
+        IsSignificantTaskActivity = classification.IsSignificantTaskActivity;
         EntityType = entityType;
         Entity = entity;
         ActorUserId = actorUserId;
@@ -82,10 +88,10 @@ public sealed class Activity
         ActivityEntitySnapshot? board,
         ActivityEntitySnapshot? task)
     {
-        if (entityType == ActivityEntityType.UserAccount)
-        {
+        if (entityType == ActivityEntityType.UserAccount) {
             if (project is not null || board is not null || task is not null)
                 throw new ArgumentException("User account activity cannot contain project, board, or task context.");
+
             return;
         }
 
@@ -95,23 +101,31 @@ public sealed class Activity
         // Memberships use the user's string ID within a project, rather than a separate GUID.
         if (entityType != ActivityEntityType.ProjectMember &&
             (!Guid.TryParse(entity.Id, out var entityId) || entityId == Guid.Empty))
-            throw new ArgumentException("Affected entity must have a non-empty GUID ID.", nameof(entity));
+            throw new ArgumentException("Affected entity must have a non-empty GUID.", nameof(entity));
 
-        var requiresBoard = entityType is ActivityEntityType.Board or ActivityEntityType.Column
-            or ActivityEntityType.Status or ActivityEntityType.Task or ActivityEntityType.TaskComment;
-        var requiresTask = entityType is ActivityEntityType.Task or ActivityEntityType.TaskComment;
+        var requiresBoard = entityType is ActivityEntityType.Board 
+            or ActivityEntityType.Column
+            or ActivityEntityType.Status 
+            or ActivityEntityType.Task 
+            or ActivityEntityType.TaskComment 
+            or ActivityEntityType.TaskReply;
+        
+        var requiresTask = entityType is ActivityEntityType.Task 
+            or ActivityEntityType.TaskComment 
+            or ActivityEntityType.TaskReply;
 
         if ((board is not null) != requiresBoard || (task is not null) != requiresTask)
             throw new ArgumentException("Hierarchy context must match the affected entity level.");
 
         ValidateContextSnapshot(project, nameof(project));
+
         if (board is not null)
             ValidateContextSnapshot(board, nameof(board));
+
         if (task is not null)
             ValidateContextSnapshot(task, nameof(task));
 
-        var entityContext = entityType switch
-        {
+        var entityContext = entityType switch {
             ActivityEntityType.Project => project,
             ActivityEntityType.Board => board,
             ActivityEntityType.Task => task,
@@ -126,6 +140,7 @@ public sealed class Activity
     {
         if (!Guid.TryParse(snapshot.Id, out var id) || id == Guid.Empty)
             throw new ArgumentException("Context must have a non-empty GUID ID.", paramName);
+        
         DomainGuard.AgainstNullOrWhiteSpace(snapshot.Name, paramName, "Context must preserve the historical entity name.");
     }
 

@@ -9,5 +9,6 @@ public enum ActivityEntityType
     Column = 5,
     Status = 6,
     Task = 7,
-    TaskComment = 8
+    TaskComment = 8,
+    TaskReply = 9
 }

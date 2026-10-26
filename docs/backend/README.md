@@ -9,7 +9,7 @@ Kanban Core is an ASP.NET Core Web API for project-based Kanban boards.
 
 See [authentication email delivery](authentication-email.md) for provider configuration, link URLs, local development, and test replacements.
 See [board real-time infrastructure](realtime.md) for the authenticated SignalR hub, notifications after committed column changes, and delivery limitations.
-See [activity history model](activity-history-model.md) for the domain-only history contract and actor identity rules.
+See [activity history model](activity-history-model.md) for the domain-only history contract, typed event classifications, task significance, and actor identity rules.
 
 ---
 
