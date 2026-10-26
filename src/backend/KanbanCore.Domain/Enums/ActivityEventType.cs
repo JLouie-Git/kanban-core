@@ -3,7 +3,7 @@ namespace KanbanCore.Domain.Enums;
 // Keep assigned values stable; add an explicit classification for every new event.
 public enum ActivityEventType
 {
-    // User Accounts
+    // User Accounts (1-99)
     UserAccountCreated = 1,
     UserAccountProfileUpdated = 2,
     UserAccountPasswordChanged = 3,
@@ -12,67 +12,67 @@ public enum ActivityEventType
     UserAccountDeactivated = 6,
     UserAccountDeleted = 7,
 
-    // Projects
-    ProjectCreated = 8,
-    ProjectUpdated = 9,
-    ProjectDeleted = 10,
-    ProjectActivated = 11,
-    ProjectDeactivated = 12,
-    ProjectRestored = 13,
+    // Projects (100-199)
+    ProjectCreated = 100,
+    ProjectUpdated = 101,
+    ProjectDeleted = 102,
+    ProjectActivated = 103,
+    ProjectDeactivated = 104,
+    ProjectRestored = 105,
 
-    // Boards
-    BoardCreated = 14,
-    BoardUpdated = 15,
-    BoardDeleted = 16,
-    BoardActivated = 17,
-    BoardDeactivated = 18,
-    BoardRestored = 19,
+    // Boards (200-299)
+    BoardCreated = 200,
+    BoardUpdated = 201,
+    BoardDeleted = 202,
+    BoardActivated = 203,
+    BoardDeactivated = 204,
+    BoardRestored = 205,
 
-    // Columns
-    ColumnCreated = 20,
-    ColumnUpdated = 21,
-    ColumnDeleted = 22,
-    ColumnActivated = 23,
-    ColumnDeactivated = 24,
-    ColumnRestored = 25,
-    ColumnReordered = 26,
+    // Columns (300-399)
+    ColumnCreated = 300,
+    ColumnUpdated = 301,
+    ColumnDeleted = 302,
+    ColumnActivated = 303,
+    ColumnDeactivated = 304,
+    ColumnRestored = 305,
+    ColumnReordered = 306,
 
-    // Statuses
-    StatusCreated = 27,
-    StatusUpdated = 28,
-    StatusDeleted = 29,
-    StatusActivated = 30,
-    StatusDeactivated = 31,
-    StatusRestored = 32,
-    StatusReordered = 33,
+    // Statuses (400-499)
+    StatusCreated = 400,
+    StatusUpdated = 401,
+    StatusDeleted = 402,
+    StatusActivated = 403,
+    StatusDeactivated = 404,
+    StatusRestored = 405,
+    StatusReordered = 406,
 
-    // Tasks
-    TaskCreated = 34,
-    TaskUpdated = 35,
-    TaskDeleted = 36,
-    TaskActivated = 37,
-    TaskDeactivated = 38,
-    TaskRestored = 39,
-    TaskMoved = 40,
-    TaskReordered = 41,
-    TaskStatusChanged = 42,
-    TaskAssigneeChanged = 43,
-    TaskDueDateChanged = 44,
+    // Tasks (500-599)
+    TaskCreated = 500,
+    TaskUpdated = 501,
+    TaskDeleted = 502,
+    TaskActivated = 503,
+    TaskDeactivated = 504,
+    TaskRestored = 505,
+    TaskMoved = 506,
+    TaskReordered = 507,
+    TaskStatusChanged = 508,
+    TaskAssigneeChanged = 509,
+    TaskDueDateChanged = 510,
 
-    // Task Comments
-    TaskCommentCreated = 45,
-    TaskCommentUpdated = 46,
-    TaskCommentDeleted = 47,
+    // Task Comments (600-699)
+    TaskCommentCreated = 600,
+    TaskCommentUpdated = 601,
+    TaskCommentDeleted = 602,
 
-    // Task Replies
-    TaskReplyCreated = 48,
-    TaskReplyUpdated = 49,
-    TaskReplyDeleted = 50,
+    // Task Replies (700-799)
+    TaskReplyCreated = 700,
+    TaskReplyUpdated = 701,
+    TaskReplyDeleted = 702,
 
-    // Project Memberships
-    MembershipAdded = 51,
-    MembershipRoleChanged = 52,
-    MembershipRemoved = 53,
-    MembershipActivated = 54,
-    MembershipDeactivated = 55
+    // Project Memberships (800-899)
+    MembershipAdded = 800,
+    MembershipRoleChanged = 801,
+    MembershipRemoved = 802,
+    MembershipActivated = 803,
+    MembershipDeactivated = 804
 }

@@ -48,6 +48,19 @@ The Domain layer defines immutable activity records and snapshots.
 - Significance does not inspect names, descriptions, or field-change text. Events sharing a general action can differ: task creation is routine, while comment creation is significant; task reordering is routine, while a task move is significant.
 - New event types require explicit stable enum values and a classification rule. Unknown/unclassified events throw rather than silently becoming routine.
 - Classification does not enforce deletion restrictions or alter existing deletion rules.
+- Event IDs reserve numeric ranges by module. Add events within their module's range without renumbering existing events; these IDs are stored as integers in history.
+
+| Module | Event ID range |
+| --- | --- |
+| User accounts | 1–99 |
+| Projects | 100–199 |
+| Boards | 200–299 |
+| Columns | 300–399 |
+| Statuses | 400–499 |
+| Tasks | 500–599 |
+| Task comments | 600–699 |
+| Task replies | 700–799 |
+| Project memberships | 800–899 |
 
 ## Historical values and actors
 
