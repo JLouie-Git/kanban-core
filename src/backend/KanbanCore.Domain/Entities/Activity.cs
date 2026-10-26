@@ -91,7 +91,7 @@ public sealed class Activity
         if (entityType == ActivityEntityType.UserAccount) {
             if (project is not null || board is not null || task is not null)
                 throw new ArgumentException("User account activity cannot contain project, board, or task context.");
-            
+
             return;
         }
 
