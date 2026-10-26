@@ -8,20 +8,21 @@ namespace KanbanCore.Tests.Domain;
 public sealed class ActivityTests
 {
     [Theory]
-    [InlineData(ActivityEntityType.Project)]
-    [InlineData(ActivityEntityType.ProjectMember)]
-    [InlineData(ActivityEntityType.Board)]
-    [InlineData(ActivityEntityType.Column)]
-    [InlineData(ActivityEntityType.Status)]
-    [InlineData(ActivityEntityType.Task)]
-    [InlineData(ActivityEntityType.TaskComment)]
-    public void ProjectActivity_PreservesRequiredHierarchyWithoutLiveEntities(ActivityEntityType type)
+    [InlineData(ActivityEventType.ProjectDeleted, ActivityEntityType.Project)]
+    [InlineData(ActivityEventType.MembershipRemoved, ActivityEntityType.ProjectMember)]
+    [InlineData(ActivityEventType.BoardDeleted, ActivityEntityType.Board)]
+    [InlineData(ActivityEventType.ColumnDeleted, ActivityEntityType.Column)]
+    [InlineData(ActivityEventType.StatusDeleted, ActivityEntityType.Status)]
+    [InlineData(ActivityEventType.TaskDeleted, ActivityEntityType.Task)]
+    [InlineData(ActivityEventType.TaskCommentDeleted, ActivityEntityType.TaskComment)]
+    [InlineData(ActivityEventType.TaskReplyDeleted, ActivityEntityType.TaskReply)]
+    public void ProjectActivity_PreservesRequiredHierarchyWithoutLiveEntities(ActivityEventType eventType, ActivityEntityType type)
     {
         var project = Snapshot("Project", "Project description");
         var board = Snapshot("Board", "Board description");
         var task = Snapshot("Task", "Task description");
         var needsBoard = type is not (ActivityEntityType.Project or ActivityEntityType.ProjectMember);
-        var needsTask = type is ActivityEntityType.Task or ActivityEntityType.TaskComment;
+        var needsTask = type is ActivityEntityType.Task or ActivityEntityType.TaskComment or ActivityEntityType.TaskReply;
         var entity = type switch
         {
             ActivityEntityType.Project => project,
@@ -31,12 +32,13 @@ public sealed class ActivityTests
             _ => Snapshot("Affected entity")
         };
 
-        var activity = new Activity(ActivityAction.Deleted, type, entity, "deleted-account-id",
+        var activity = new Activity(eventType, entity, "deleted-account-id",
             DateTime.UtcNow, project, needsBoard ? board : null, needsTask ? task : null);
 
         activity.Id.Should().NotBeEmpty();
         activity.Scope.Should().Be(ActivityScope.Project);
         activity.Action.Should().Be(ActivityAction.Deleted);
+        activity.EventType.Should().Be(eventType);
         activity.EntityType.Should().Be(type);
         activity.EntityId.Should().Be(entity.Id);
         activity.Entity.Should().Be(entity);
@@ -55,7 +57,7 @@ public sealed class ActivityTests
     public void AccountActivity_DoesNotRequireAnActorAccountOrProjectHierarchy(string? actorUserId)
     {
         var occurredAt = DateTime.UtcNow;
-        var activity = new Activity(ActivityAction.Deactivated, ActivityEntityType.UserAccount,
+        var activity = new Activity(ActivityEventType.UserAccountDeactivated,
             new ActivityEntitySnapshot("subject-user-id"), actorUserId, occurredAt);
 
         activity.Scope.Should().Be(ActivityScope.UserAccount);
@@ -80,7 +82,7 @@ public sealed class ActivityTests
         var change = new ActivityFieldChange("StatusId", oldStatus.Id.ToString(), newStatus.Id.ToString(),
             oldStatus.Name, newStatus.Name);
         var changes = new List<ActivityFieldChange> { change };
-        var activity = new Activity(ActivityAction.Updated, ActivityEntityType.Task, task,
+        var activity = new Activity(ActivityEventType.TaskStatusChanged, task,
             null, DateTime.UtcNow, snapshot, board, task, changes);
 
         project.UpdateInfo("Renamed project", "Changed description", null, null);
@@ -89,6 +91,7 @@ public sealed class ActivityTests
         changes.Clear();
 
         activity.ActorUserId.Should().BeNull();
+        activity.IsSignificantTaskActivity.Should().BeTrue();
         activity.Entity.Name.Should().Be("Task");
         activity.Entity.Description.Should().Be("Original task description");
         activity.Project!.Name.Should().Be("Original project");
@@ -103,20 +106,22 @@ public sealed class ActivityTests
     }
 
     [Theory]
-    [InlineData(ActivityEntityType.Project, false, false, false)]
-    [InlineData(ActivityEntityType.Board, true, false, false)]
-    [InlineData(ActivityEntityType.Task, true, true, false)]
-    [InlineData(ActivityEntityType.TaskComment, true, false, true)]
-    [InlineData(ActivityEntityType.Column, true, true, true)]
-    [InlineData(ActivityEntityType.Status, true, false, false)]
-    [InlineData(ActivityEntityType.ProjectMember, true, true, false)]
-    [InlineData(ActivityEntityType.UserAccount, true, false, false)]
-    [InlineData(ActivityEntityType.UserAccount, false, true, false)]
-    [InlineData(ActivityEntityType.UserAccount, false, false, true)]
+    [InlineData(ActivityEventType.ProjectDeleted, false, false, false)]
+    [InlineData(ActivityEventType.BoardDeleted, true, false, false)]
+    [InlineData(ActivityEventType.TaskDeleted, true, true, false)]
+    [InlineData(ActivityEventType.TaskCommentDeleted, true, false, true)]
+    [InlineData(ActivityEventType.TaskReplyDeleted, true, true, false)]
+    [InlineData(ActivityEventType.TaskReplyDeleted, true, false, true)]
+    [InlineData(ActivityEventType.ColumnDeleted, true, true, true)]
+    [InlineData(ActivityEventType.StatusDeleted, true, false, false)]
+    [InlineData(ActivityEventType.MembershipRemoved, true, true, false)]
+    [InlineData(ActivityEventType.UserAccountDeleted, true, false, false)]
+    [InlineData(ActivityEventType.UserAccountDeleted, false, true, false)]
+    [InlineData(ActivityEventType.UserAccountDeleted, false, false, true)]
     public void IncompleteOrUnrelatedHierarchy_IsRejected(
-        ActivityEntityType type, bool hasProject, bool hasBoard, bool hasTask)
+        ActivityEventType eventType, bool hasProject, bool hasBoard, bool hasTask)
     {
-        var act = () => new Activity(ActivityAction.Deleted, type, Snapshot("Entity"), null,
+        var act = () => new Activity(eventType, Snapshot("Entity"), null,
             DateTime.UtcNow, hasProject ? Snapshot("Project") : null,
             hasBoard ? Snapshot("Board") : null, hasTask ? Snapshot("Task") : null);
 
@@ -127,12 +132,12 @@ public sealed class ActivityTests
     public void MismatchedTargetIdOrSnapshot_IsRejected()
     {
         var project = Snapshot("Project", "Description");
-        var wrongId = () => new Activity(ActivityAction.Deleted, ActivityEntityType.Project,
+        var wrongId = () => new Activity(ActivityEventType.ProjectDeleted,
             Snapshot("Project"), null, DateTime.UtcNow, project);
-        var wrongName = () => new Activity(ActivityAction.Deleted, ActivityEntityType.Project,
+        var wrongName = () => new Activity(ActivityEventType.ProjectDeleted,
             new ActivityEntitySnapshot(project.Id, "Different name", project.Description),
             null, DateTime.UtcNow, project);
-        var wrongDescription = () => new Activity(ActivityAction.Deleted, ActivityEntityType.Project,
+        var wrongDescription = () => new Activity(ActivityEventType.ProjectDeleted,
             new ActivityEntitySnapshot(project.Id, project.Name, "Different description"),
             null, DateTime.UtcNow, project);
 
@@ -148,7 +153,7 @@ public sealed class ActivityTests
     public void InvalidContextSnapshot_IsRejected(string id, string? name)
     {
         var snapshot = new ActivityEntitySnapshot(id, name);
-        var act = () => new Activity(ActivityAction.Created, ActivityEntityType.Project,
+        var act = () => new Activity(ActivityEventType.ProjectCreated,
             snapshot, null, DateTime.UtcNow, snapshot);
 
         act.Should().Throw<ArgumentException>();
@@ -164,20 +169,17 @@ public sealed class ActivityTests
     }
 
     [Fact]
-    public void UndefinedEnumsNullEntityAndInvalidTimestamps_AreRejected()
+    public void UndefinedEventNullEntityAndInvalidTimestamps_AreRejected()
     {
-        var invalidAction = () => AccountActivity(action: (ActivityAction)0);
-        var invalidType = () => new Activity(ActivityAction.Created, (ActivityEntityType)0,
-            new ActivityEntitySnapshot("user-id"), null, DateTime.UtcNow);
-        var nullEntity = () => new Activity(ActivityAction.Created, ActivityEntityType.UserAccount,
+        var invalidEvent = () => AccountActivity(eventType: (ActivityEventType)0);
+        var nullEntity = () => new Activity(ActivityEventType.UserAccountCreated,
             null!, null, DateTime.UtcNow);
-        invalidAction.Should().Throw<ArgumentOutOfRangeException>();
-        invalidType.Should().Throw<ArgumentOutOfRangeException>();
+        invalidEvent.Should().Throw<ArgumentOutOfRangeException>();
         nullEntity.Should().Throw<ArgumentNullException>();
 
         foreach (var timestamp in new[] { default(DateTime), DateTime.Now, DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Unspecified) })
         {
-            var act = () => new Activity(ActivityAction.Created, ActivityEntityType.UserAccount,
+            var act = () => new Activity(ActivityEventType.UserAccountCreated,
                 new ActivityEntitySnapshot("user-id"), null, timestamp);
             act.Should().Throw<ArgumentException>();
         }
@@ -226,9 +228,9 @@ public sealed class ActivityTests
         => new(Guid.NewGuid().ToString(), name, description);
 
     private static Activity AccountActivity(
-        ActivityAction action = ActivityAction.Updated,
+        ActivityEventType eventType = ActivityEventType.UserAccountProfileUpdated,
         string? actorUserId = null,
         IReadOnlyCollection<ActivityFieldChange>? changes = null)
-        => new(action, ActivityEntityType.UserAccount, new ActivityEntitySnapshot("user-id"),
+        => new(eventType, new ActivityEntitySnapshot("user-id"),
             actorUserId, DateTime.UtcNow, fieldChanges: changes);
 }

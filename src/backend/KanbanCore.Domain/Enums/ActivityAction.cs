@@ -6,5 +6,7 @@ public enum ActivityAction
     Updated = 2,
     Deleted = 3,
     Activated = 4,
-    Deactivated = 5
+    Deactivated = 5,
+    Restored = 6,
+    Moved = 7
 }
