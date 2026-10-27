@@ -22,8 +22,14 @@ public sealed class ActivityRecorder(IActivityRepository repository, TimeProvide
             if (!IsRelevantField(request.EventType, classification, change.FieldName) || change.OldValue == change.NewValue)
                 continue;
 
-            changes.Add(new ActivityFieldChange(change.FieldName, change.OldValue, change.NewValue,
-                change.OldValueLabel, change.NewValueLabel));
+            changes.Add(
+                new ActivityFieldChange(
+                    change.FieldName, 
+                    change.OldValue,
+                    change.NewValue,
+                    change.OldValueLabel, 
+                    change.NewValueLabel)
+                );
         }
 
         var entity = request.Entity;

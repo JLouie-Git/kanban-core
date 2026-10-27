@@ -7,6 +7,7 @@ Kanban Core is an ASP.NET Core Web API for project-based Kanban boards.
 - Manages boards, columns, statuses, tasks, ordering, and movement.
 - Uses PostgreSQL with optimistic concurrency.
 - Task creation atomically records one `TaskCreated` activity with the actor, UTC timestamp, original title, and Project/Board context; initial assignments do not create separate update activities.
+- Task detail edits atomically record one `TaskUpdated` activity containing changed title, description, assignee, and due-date values, with historical assignee labels. Unchanged fields, rejected edits, and status-only transitions produce no field-update activity.
 
 See [authentication email delivery](authentication-email.md) for provider configuration, link URLs, local development, and test replacements.
 See [board real-time infrastructure](realtime.md) for the authenticated SignalR hub, notifications after committed column changes, and delivery limitations.
