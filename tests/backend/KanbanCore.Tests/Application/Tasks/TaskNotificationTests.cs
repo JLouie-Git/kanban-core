@@ -1,3 +1,4 @@
+using KanbanCore.Tests.Common;
 using FluentAssertions;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
@@ -105,6 +106,7 @@ public sealed class TaskNotificationTests
 
     private sealed class TestContext
     {
+        public TestKanbanUnitOfWork UnitOfWork { get; } = new();
         public Mock<ITaskRepository> Tasks { get; } = new();
         public Mock<IColumnRepository> Columns { get; } = new();
         public Mock<IBoardChangeNotifier> Notifier { get; } = new();
@@ -138,7 +140,7 @@ public sealed class TaskNotificationTests
             Tasks.Setup(r => r.GetTaskForUpdateAsync(Board.Id, TaskItem.Id, "owner", It.IsAny<CancellationToken>())).ReturnsAsync(TaskItem);
             Mutate = operation switch
             {
-                "created" => async ct => { await new CreateTaskHandler(user, Mock.Of<IUserService>(), Tasks.Object, Notifier.Object)
+                "created" => async ct => { await new CreateTaskHandler(user, Mock.Of<IUserService>(), Tasks.Object, Notifier.Object, Mock.Of<IActivityRecorder>(), UnitOfWork)
                     .HandleAsync(Board.Id, new CreateTaskRequest(column.Id, "New", null, null, 1, status.Id, dueDate), ct); },
                 "updated" or "status-changed" => ct => new UpdateTaskHandler(user, Mock.Of<IUserService>(), Tasks.Object, columns.Object, statuses.Object, Notifier.Object)
                     .HandleAsync(Board.Id, TaskItem.Id, new UpdateTaskRequest(operation == "updated" ? "Updated" : TaskItem.Title, null, null, requestedStatus.Id, dueDate, 1), ct),
@@ -154,13 +156,10 @@ public sealed class TaskNotificationTests
         public void Persistence(Func<Task> save)
         {
             Tasks.Setup(r => r.SaveChangesAsync(It.IsAny<CancellationToken>())).Returns(save);
+            UnitOfWork.Commit = save;
             Tasks.Setup(r => r.AddAtOrderAsync(It.IsAny<TaskItem>(), It.IsAny<CancellationToken>()))
                 .Callback<TaskItem, CancellationToken>((task, _) => PersistedTaskId = task.Id)
-                .Returns(async (TaskItem task, CancellationToken _) =>
-                {
-                    await save();
-                    return Board.Statuses.Single(status => status.Id == task.StatusId);
-                });
+                .ReturnsAsync((TaskItem task, CancellationToken _) => Board.Statuses.Single(status => status.Id == task.StatusId));
             Tasks.Setup(r => r.DeleteAndCompactAsync(TaskItem, It.IsAny<uint>(), It.IsAny<CancellationToken>())).Returns(save);
             Tasks.Setup(r => r.MoveToPositionAsync(TaskItem, It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<uint>(), It.IsAny<CancellationToken>())).Returns(save);
         }

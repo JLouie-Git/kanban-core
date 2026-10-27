@@ -19,6 +19,7 @@ namespace KanbanCore.Tests.Application.Activities;
 public sealed class ActivityRecorderTests
 {
     private static readonly DateTimeOffset Now = new(2026, 10, 26, 12, 0, 0, TimeSpan.Zero);
+    private readonly List<Activity> _stagedActivities = [];
     private readonly Mock<IActivityRepository> _repository = new(MockBehavior.Strict);
 
     [Theory]
@@ -27,8 +28,9 @@ public sealed class ActivityRecorderTests
     public void Record_UsesStableActorAndUtcClockWithoutAccountLookup(string? actor)
     {
         var recorder = CreateRecorder();
-        var activity = recorder.Record(new(ActivityEventType.UserAccountPasswordChanged,
+        recorder.Record(new(ActivityEventType.UserAccountPasswordChanged,
             new("subject", "Account name", "Sensitive account metadata"), actor));
+        var activity = _stagedActivities.Last();
 
         activity.ActorUserId.Should().Be(actor);
         activity.OccurredAt.Should().Be(Now.UtcDateTime);
@@ -53,7 +55,8 @@ public sealed class ActivityRecorderTests
                 new("Email", "old", "new")]
         };
 
-        var activity = CreateRecorder().Record(request);
+        CreateRecorder().Record(request);
+        var activity = _stagedActivities.Last();
 
         activity.FieldChanges.Should().Equal(new ActivityFieldChange("Title", "Old", "New"),
             new ActivityFieldChange("Description", null, ""));
@@ -65,10 +68,11 @@ public sealed class ActivityRecorderTests
     [Fact]
     public void Record_RetainsChangedReferenceIdsAndHistoricalLabels()
     {
-        var activity = CreateRecorder().Record(TaskRequest(ActivityEventType.TaskStatusChanged) with
+        CreateRecorder().Record(TaskRequest(ActivityEventType.TaskStatusChanged) with
         {
             FieldChanges = [new("StatusId", "old-id", "new-id", "Open", "Done"), new("Title", "Old", "New")]
         });
+        var activity = _stagedActivities.Last();
 
         activity.FieldChanges.Should().Equal(new ActivityFieldChange("StatusId", "old-id", "new-id", "Open", "Done"));
         activity.IsSignificantTaskActivity.Should().BeTrue();
@@ -82,7 +86,7 @@ public sealed class ActivityRecorderTests
     [InlineData(ActivityEventType.TaskDeleted, null)]
     public void Record_KeepsActiveStateAndReorderingChangesSeparate(ActivityEventType eventType, string? expectedField)
     {
-        var activity = CreateRecorder().Record(TaskRequest(eventType) with
+        CreateRecorder().Record(TaskRequest(eventType) with
         {
             FieldChanges = [
                 new("IsActive", "false", "true"),
@@ -90,6 +94,7 @@ public sealed class ActivityRecorderTests
                 new("Title", "Old", "New"),
                 new("Password", "old-secret", "new-secret")]
         });
+        var activity = _stagedActivities.Last();
 
         if (expectedField is null)
             activity.FieldChanges.Should().BeEmpty();
@@ -114,8 +119,9 @@ public sealed class ActivityRecorderTests
     {
         foreach (var eventType in new[] { ActivityEventType.UserAccountProfileUpdated, ActivityEventType.UserAccountPasswordChanged })
         {
-            var activity = CreateRecorder().Record(new(eventType, new("subject"), "actor",
+            CreateRecorder().Record(new(eventType, new("subject"), "actor",
                 FieldChanges: [new(field, "old-secret", "new-secret", "old-secret-label", "new-secret-label")]));
+            var activity = _stagedActivities.Last();
 
             activity.FieldChanges.Should().BeEmpty();
         }
@@ -155,7 +161,8 @@ public sealed class ActivityRecorderTests
             needsProject ? project : null, needsBoard ? board : null, needsTask ? task : null,
             [new(allowedField, "old", "new"), new(unrelatedField, "old", "new"), new("Token", "old-secret", "new-secret")]);
 
-        var activity = CreateRecorder().Record(request);
+        CreateRecorder().Record(request);
+        var activity = _stagedActivities.Last();
 
         activity.FieldChanges.Should().ContainSingle().Which.FieldName.Should().Be(allowedField);
     }
@@ -163,8 +170,9 @@ public sealed class ActivityRecorderTests
     [Fact]
     public void Record_ProfileChangesDescribeSubjectWithoutSnapshottingActor()
     {
-        var activity = CreateRecorder().Record(new(ActivityEventType.UserAccountProfileUpdated, new("subject"), "actor",
+        CreateRecorder().Record(new(ActivityEventType.UserAccountProfileUpdated, new("subject"), "actor",
             FieldChanges: [new("DisplayName", "Old subject name", "New subject name")]));
+        var activity = _stagedActivities.Last();
 
         activity.ActorUserId.Should().Be("actor");
         activity.Entity.Name.Should().BeNull();
@@ -175,8 +183,11 @@ public sealed class ActivityRecorderTests
     public void Record_BulkCallerGetsIndependentRecordsPerEntity()
     {
         var recorder = CreateRecorder();
-        var first = recorder.Record(TaskRequest(ActivityEventType.TaskDeactivated));
-        var second = recorder.Record(TaskRequest(ActivityEventType.TaskDeactivated));
+        recorder.Record(TaskRequest(ActivityEventType.TaskDeactivated));
+        recorder.Record(TaskRequest(ActivityEventType.TaskDeactivated));
+        _stagedActivities.Should().HaveCount(2);
+        var first = _stagedActivities[0];
+        var second = _stagedActivities[1];
 
         first.Id.Should().NotBe(second.Id);
         first.EntityId.Should().NotBe(second.EntityId);
@@ -214,16 +225,41 @@ public sealed class ActivityRecorderTests
         using var scope = provider.CreateScope();
         var recorder = scope.ServiceProvider.GetRequiredService<IActivityRecorder>();
 
-        var activity = recorder.Record(new(ActivityEventType.UserAccountCreated, new("subject"), null));
-
-        activity.OccurredAt.Should().Be(Now.UtcDateTime);
+        recorder.Record(new(ActivityEventType.UserAccountCreated, new("subject"), null));
         var db = scope.ServiceProvider.GetRequiredService<KanbanDbContext>();
+        var activity = db.Activities.Local.Single();
+        activity.OccurredAt.Should().Be(Now.UtcDateTime);
         db.Entry(activity).State.Should().Be(EntityState.Added);
+    }
+
+    [Fact]
+    public void Record_PreservesProvidedActivityIdAcrossAttempts()
+    {
+        var recorder = CreateRecorder();
+        var activityId = Guid.NewGuid();
+        var request = TaskRequest(ActivityEventType.TaskCreated) with { ActivityId = activityId };
+
+        recorder.Record(request);
+        recorder.Record(request);
+        _stagedActivities.Should().HaveCount(2).And.OnlyContain(activity => activity.Id == activityId);
+    }
+
+    [Fact]
+    public void Record_RejectsEmptyActivityIdBeforeStaging()
+    {
+        var recorder = CreateRecorder();
+        var request = TaskRequest(ActivityEventType.TaskCreated) with { ActivityId = Guid.Empty };
+
+        var record = () => recorder.Record(request);
+
+        record.Should().Throw<ArgumentException>().WithMessage("Activity ID cannot be empty.*");
+        _repository.Verify(repository => repository.Add(It.IsAny<Activity>()), Times.Never);
     }
 
     private ActivityRecorder CreateRecorder()
     {
-        _repository.Setup(repository => repository.Add(It.IsAny<Activity>()));
+        _repository.Setup(repository => repository.Add(It.IsAny<Activity>()))
+            .Callback<Activity>(_stagedActivities.Add);
         return new ActivityRecorder(_repository.Object, new FixedClock());
     }
 

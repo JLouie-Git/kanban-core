@@ -148,7 +148,6 @@ public sealed class StatusNotificationTests
         public void Persistence(Func<Task> save)
         {
             Statuses.Setup(r => r.SaveChangesAsync(It.IsAny<CancellationToken>())).Returns(save);
-            Statuses.Setup(r => r.DeleteAsync(Status, It.IsAny<uint>(), It.IsAny<CancellationToken>())).Returns(save);
             Statuses.Setup(r => r.ReorderAsync(Status, It.IsAny<int>(), It.IsAny<uint>(), It.IsAny<CancellationToken>())).Returns(save);
         }
     }

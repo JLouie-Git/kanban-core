@@ -36,7 +36,9 @@ namespace KanbanCore.Application.Features.Statuses.Delete
             if (hasTasks)
                 throw new ConflictException("Status is used by tasks.");
 
-            await _statusRepository.DeleteAsync(status, version, ct);
+            _statusRepository.SetOriginalXmin(status, version);
+            _statusRepository.Remove(status);
+            await _statusRepository.SaveChangesAsync(ct);
 
             var notification = new BoardStatusesChanged(
                 ProjectId: status.Board.ProjectId,

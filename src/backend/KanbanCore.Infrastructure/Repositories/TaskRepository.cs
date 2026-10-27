@@ -7,6 +7,7 @@ using KanbanCore.Domain.Entities;
 using KanbanCore.Domain.Services;
 using KanbanCore.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 using System.Data;
 
@@ -213,11 +214,19 @@ namespace KanbanCore.Infrastructure.Repositories
 
         public async Task<Status> AddAtOrderAsync(TaskItem task, CancellationToken ct)
         {
+            var currentTransaction = _kanbanDbContext.Database.CurrentTransaction;
+            if (currentTransaction is not null) {
+                if (!ReferenceEquals(currentTransaction, _kanbanDbContext.UnitOfWorkTransaction))
+                    throw new InvalidOperationException("Task creation can only join a transaction owned by the Kanban unit of work.");
+
+                if (currentTransaction.GetDbTransaction().IsolationLevel != IsolationLevel.Serializable)
+                    throw new InvalidOperationException("Task creation requires a serializable transaction.");
+            }
+
             var requestedOrder = task.Order;
             Status? assignedStatus = null;
 
-            try
-            {
+            try {
                 // Insert the task and shift following tasks within each transaction attempt.
                 async Task AddTaskAtRequestedOrderAsync(bool isRetry)
                 {
@@ -244,23 +253,27 @@ namespace KanbanCore.Infrastructure.Repositories
 
                     task.SetOrder(targetOrder);
 
-                    await _kanbanDbContext.TaskItems.AddAsync(task, ct);
+                    // Track only this task: retries can retain navigation objects from a rolled-back attempt.
+                    _kanbanDbContext.Entry(task).State = EntityState.Added;
                     assignedStatus = await SaveChangesWithOutcomeAsync(task.StatusId, ct);
                 }
 
-                await ExecuteSerializableTransactionAsync(
-                    operation: AddTaskAtRequestedOrderAsync,
-                    // Confirm task creation after an uncertain commit.
-                    verifySucceeded: verificationCt => TaskPersistenceMatchesAsync(
-                        task.Id,
-                        shouldExist: true,
-                        verificationCt),
-                    ct);
+                if (currentTransaction is not null) {
+                    // The application unit of work owns the transaction, retries, and final commit.
+                    await AddTaskAtRequestedOrderAsync(false);
+                } else {
+                    await ExecuteSerializableTransactionAsync(
+                        operation: AddTaskAtRequestedOrderAsync,
+                        // Confirm task creation after an uncertain commit.
+                        verifySucceeded: verificationCt => TaskPersistenceMatchesAsync(
+                            task.Id,
+                            shouldExist: true,
+                            verificationCt),
+                        ct);
+                }
 
                 return assignedStatus ?? throw new InvalidOperationException("The assigned status was not resolved during task creation.");
-            }
-            catch (PostgresException ex) when (IsSerializationFailure(ex))
-            {
+            } catch (PostgresException ex) when (IsSerializationFailure(ex)) {
                 DetachChangedTasks();
                 throw new ConcurrencyException("Task order was modified by another user.");
             }
@@ -337,9 +350,6 @@ namespace KanbanCore.Infrastructure.Repositories
                         remainingTask.SetOrder(remainingTask.Order - 1);
                         await SaveChangesAsync(ct);
                     }
-
-                    await SaveChangesAsync(ct);
-
                 }
 
                 await ExecuteSerializableTransactionAsync(

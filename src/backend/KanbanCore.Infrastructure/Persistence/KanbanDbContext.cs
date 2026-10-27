@@ -1,11 +1,15 @@
 using KanbanCore.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace KanbanCore.Infrastructure.Persistence
 {
     public class KanbanDbContext : DbContext
     {
         public KanbanDbContext(DbContextOptions<KanbanDbContext> options) : base(options) { }
+
+        // Only the unit of work registers ownership; repositories may participate but never finalize it.
+        internal IDbContextTransaction? UnitOfWorkTransaction { get; set; }
 
         public DbSet<Project> Projects => Set<Project>();
         public DbSet<Activity> Activities => Set<Activity>();

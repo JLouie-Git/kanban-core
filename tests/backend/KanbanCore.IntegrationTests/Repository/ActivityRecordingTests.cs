@@ -20,9 +20,10 @@ public sealed class ActivityRecordingTests(PostgresContainerFixture postgres) : 
         var project = new Project("Project", "Description", "owner");
         db.Projects.Add(project);
         var snapshot = new ActivityEntitySnapshot(project.Id.ToString(), project.Name, project.Description);
-        var first = recorder.Record(new(ActivityEventType.ProjectCreated, snapshot, "owner", snapshot));
-        var second = recorder.Record(new(ActivityEventType.UserAccountPasswordChanged, new("missing-account"), null,
+        recorder.Record(new(ActivityEventType.ProjectCreated, snapshot, "owner", snapshot));
+        recorder.Record(new(ActivityEventType.UserAccountPasswordChanged, new("missing-account"), null,
             FieldChanges: [new("PasswordHash", "old-secret", "new-secret")]));
+        var staged = db.Activities.Local.ToArray();
 
         await using var observer = CreateKanbanDbContext();
         (await observer.Activities.CountAsync()).Should().Be(0);
@@ -32,10 +33,11 @@ public sealed class ActivityRecordingTests(PostgresContainerFixture postgres) : 
 
         (await observer.Projects.CountAsync()).Should().Be(1);
         var persisted = await observer.Activities.AsNoTracking().ToListAsync();
-        persisted.Should().BeEquivalentTo(new[] { first, second }, options => options
+        persisted.Should().BeEquivalentTo(staged, options => options
             .Using<DateTime>(context => context.Subject.Should().BeCloseTo(context.Expectation, TimeSpan.FromMicroseconds(1)))
             .WhenTypeIs<DateTime>());
-        persisted.Single(activity => activity.Id == second.Id).FieldChanges.Should().BeEmpty();
+        persisted.Single(activity => activity.EventType == ActivityEventType.UserAccountPasswordChanged)
+            .FieldChanges.Should().BeEmpty();
     }
 
     [Fact]
@@ -90,10 +92,10 @@ public sealed class ActivityRecordingTests(PostgresContainerFixture postgres) : 
         Guid existingActivityId;
         await using (var seed = CreateKanbanDbContext())
         {
-            var existing = new ActivityRecorder(new ActivityRepository(seed), TimeProvider.System)
+            new ActivityRecorder(new ActivityRepository(seed), TimeProvider.System)
                 .Record(new(ActivityEventType.UserAccountCreated, new("subject"), null));
             await seed.SaveChangesAsync();
-            existingActivityId = existing.Id;
+            existingActivityId = seed.Activities.Local.Single().Id;
         }
 
         await using var db = CreateKanbanDbContext();
@@ -102,9 +104,9 @@ public sealed class ActivityRecordingTests(PostgresContainerFixture postgres) : 
         var snapshot = new ActivityEntitySnapshot(project.Id.ToString(), project.Name);
         var recorder = new ActivityRecorder(new ActivityRepository(db), TimeProvider.System);
         recorder.Record(new(ActivityEventType.ProjectCreated, snapshot, "owner", snapshot));
-        var duplicate = recorder.Record(new(ActivityEventType.UserAccountCreated, new("other-subject"), null));
         // Force a real PostgreSQL insert failure without changing the production schema.
-        db.Entry(duplicate).Property(activity => activity.Id).CurrentValue = existingActivityId;
+        recorder.Record(new(ActivityEventType.UserAccountCreated, new("other-subject"), null,
+            ActivityId: existingActivityId));
 
         var save = () => db.SaveChangesAsync();
         var failure = await save.Should().ThrowAsync<DbUpdateException>();
@@ -152,10 +154,10 @@ public sealed class ActivityRecordingTests(PostgresContainerFixture postgres) : 
         Guid existingActivityId;
         await using (var seed = CreateKanbanDbContext())
         {
-            var existing = new ActivityRecorder(new ActivityRepository(seed), TimeProvider.System)
+            new ActivityRecorder(new ActivityRepository(seed), TimeProvider.System)
                 .Record(new(ActivityEventType.UserAccountCreated, new("subject"), null));
             await seed.SaveChangesAsync();
-            existingActivityId = existing.Id;
+            existingActivityId = seed.Activities.Local.Single().Id;
         }
 
         await using var db = CreateKanbanDbContext();
@@ -171,8 +173,8 @@ public sealed class ActivityRecordingTests(PostgresContainerFixture postgres) : 
             recorder.Record(new(ActivityEventType.ProjectCreated, snapshot, "owner", snapshot));
             await db.SaveChangesAsync();
 
-            var duplicate = recorder.Record(new(ActivityEventType.UserAccountCreated, new("other-subject"), null));
-            db.Entry(duplicate).Property(activity => activity.Id).CurrentValue = existingActivityId;
+            recorder.Record(new(ActivityEventType.UserAccountCreated, new("other-subject"), null,
+                ActivityId: existingActivityId));
             await db.SaveChangesAsync();
             await transaction.CommitAsync();
         });
@@ -234,8 +236,9 @@ public sealed class ActivityRecordingTests(PostgresContainerFixture postgres) : 
         var staleVersion = staleProject.Version;
         project.UpdateInfo("Winner", project.Description, null, null);
         var winnerSnapshot = new ActivityEntitySnapshot(project.Id.ToString(), project.Name);
-        var winnerActivity = new ActivityRecorder(new ActivityRepository(winner), TimeProvider.System)
+        new ActivityRecorder(new ActivityRepository(winner), TimeProvider.System)
             .Record(new(ActivityEventType.ProjectUpdated, winnerSnapshot, "owner", winnerSnapshot));
+        var winnerActivityId = winner.Activities.Local.Single().Id;
         await winner.SaveChangesAsync();
         project.Version.Should().NotBe(staleVersion);
 
@@ -253,7 +256,7 @@ public sealed class ActivityRecordingTests(PostgresContainerFixture postgres) : 
         var persistedProject = await observer.Projects.AsNoTracking().SingleAsync();
         persistedProject.Name.Should().Be("Winner");
         persistedProject.Version.Should().Be(project.Version);
-        (await observer.Activities.AsNoTracking().SingleAsync()).Id.Should().Be(winnerActivity.Id);
+        (await observer.Activities.AsNoTracking().SingleAsync()).Id.Should().Be(winnerActivityId);
     }
 
     [Theory]
@@ -264,9 +267,10 @@ public sealed class ActivityRecordingTests(PostgresContainerFixture postgres) : 
     public async Task SaveChanges_RejectsHistoryUpdatesAndDeletes(bool delete, bool saveAsync)
     {
         await using var db = CreateKanbanDbContext();
-        var activity = new ActivityRecorder(new ActivityRepository(db), TimeProvider.System)
+        new ActivityRecorder(new ActivityRepository(db), TimeProvider.System)
             .Record(new(ActivityEventType.UserAccountCreated, new("subject"), null));
         await db.SaveChangesAsync();
+        var activity = db.Activities.Local.Single();
         if (delete)
             db.Activities.Remove(activity);
         else

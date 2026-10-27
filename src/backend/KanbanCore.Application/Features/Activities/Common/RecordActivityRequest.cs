@@ -10,4 +10,5 @@ public sealed record RecordActivityRequest(
     ActivityEntitySnapshot? Project = null,
     ActivityEntitySnapshot? Board = null,
     ActivityEntitySnapshot? Task = null,
-    IReadOnlyCollection<ActivityFieldChangeRequest>? FieldChanges = null);
+    IReadOnlyCollection<ActivityFieldChangeRequest>? FieldChanges = null,
+    Guid? ActivityId = null);

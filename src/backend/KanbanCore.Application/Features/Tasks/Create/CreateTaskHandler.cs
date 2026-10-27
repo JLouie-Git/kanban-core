@@ -1,10 +1,13 @@
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.Tasks.Common;
+using KanbanCore.Application.Features.Activities.Common;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Constants;
 using KanbanCore.Domain.Entities;
+using KanbanCore.Domain.Enums;
 using KanbanCore.Domain.Services;
+using KanbanCore.Domain.ValueObjects;
 
 namespace KanbanCore.Application.Features.Tasks.Create
 {
@@ -14,17 +17,23 @@ namespace KanbanCore.Application.Features.Tasks.Create
         private readonly IUserService _userService;
         private readonly ITaskRepository _taskRepository;
         private readonly IBoardChangeNotifier _notifier;
+        private readonly IActivityRecorder _activityRecorder;
+        private readonly IKanbanUnitOfWork _unitOfWork;
 
         public CreateTaskHandler(
             ICurrentUser currentUser,
             IUserService userService,
             ITaskRepository taskRepository,
-            IBoardChangeNotifier notifier)
+            IBoardChangeNotifier notifier,
+            IActivityRecorder activityRecorder,
+            IKanbanUnitOfWork unitOfWork)
         {
             _currentUser = currentUser;
             _notifier = notifier;
             _userService = userService;
             _taskRepository = taskRepository;
+            _activityRecorder = activityRecorder;
+            _unitOfWork = unitOfWork;
         }
 
         public async Task<CreateTaskResponse> HandleAsync(
@@ -39,55 +48,81 @@ namespace KanbanCore.Application.Features.Tasks.Create
             var assigneeUserId = NormalizeOptionalText(request.AssigneeUserId);
             var dueDateUtc = NormalizeAndValidateRequest(request);
 
-            var board = await _taskRepository.GetBoardForTaskCreateAsync(
-                boardId,
-                request.ColumnId,
-                _currentUser.UserId,
-                ct);
+            var actorUserId = _currentUser.UserId;
+            TaskItem? task = null;
+            var activityId = Guid.NewGuid();
 
-            EnsureBoardCanAcceptTask(board, request.ColumnId, request.StatusId, title);
-            await EnsureAssigneeCanBeAssignedAsync(board, assigneeUserId, ct);
-            var assigneeIdentity = await GetAssigneeIdentityAsync(assigneeUserId, ct);
+            // Refresh access checks and historical context inside every transaction attempt.
+            async Task<(Status Status, Guid ProjectId, string? AssigneeDisplayName, string? AssigneeUserName)>
+                CreateTaskWithActivityAsync(CancellationToken transactionCt)
+            {
+                var board = await _taskRepository.GetBoardForTaskCreateAsync(
+                    boardId, request.ColumnId, actorUserId, transactionCt);
 
-            var task = new TaskItem(
-                board!.Id,
-                request.ColumnId,
-                request.StatusId,
-                title,
-                request.Order,
-                dueDateUtc,
-                description,
-                assigneeUserId);
+                EnsureBoardCanAcceptTask(board, request.ColumnId, request.StatusId, title);
+                await EnsureAssigneeCanBeAssignedAsync(board, assigneeUserId, transactionCt);
+                var assigneeIdentity = await GetAssigneeIdentityAsync(assigneeUserId, transactionCt);
 
-            var assignedStatus = await _taskRepository.AddAtOrderAsync(task, ct);
+                // Keep the task ID stable while preserving validation before domain construction.
+                if (task is null) {
+                    task = new TaskItem(boardId, request.ColumnId, request.StatusId, title, request.Order,
+                        dueDateUtc, description, assigneeUserId);
+                }
 
+                task.SetOrder(request.Order);
+                var status = await _taskRepository.AddAtOrderAsync(task, transactionCt);
+                var taskSnapshot = new ActivityEntitySnapshot(task.Id.ToString(), task.Title);
+
+                _activityRecorder.Record(new RecordActivityRequest(
+                    ActivityEventType.TaskCreated,
+                    taskSnapshot,
+                    actorUserId,
+                    Project: new ActivityEntitySnapshot(board!.ProjectId.ToString(), board.Project.Name),
+                    Board: new ActivityEntitySnapshot(board.Id.ToString(), board.Name),
+                    Task: taskSnapshot,
+                    ActivityId: activityId));
+
+                await _unitOfWork.SaveChangesAsync(transactionCt);
+                return (status, board.ProjectId, assigneeIdentity.DisplayName, assigneeIdentity.UserName);
+            }
+
+            // This exact history record proves the workflow committed, even if the task is later deleted.
+            Task<bool> VerifyTaskCreationCommittedAsync(CancellationToken verificationCt)
+                => _activityRecorder.IsRecordedAsync(activityId, verificationCt);
+
+            var creation = await _unitOfWork.ExecuteAsync(
+                operation: CreateTaskWithActivityAsync,
+                verifySucceeded: VerifyTaskCreationCommittedAsync,
+                ct: ct);
+
+            var createdTask = task!;
             var changeReason = BoardTaskChangeReasons.Created;
             var notification = new BoardTasksChanged(
-                ProjectId: board!.ProjectId,
+                ProjectId: creation.ProjectId,
                 BoardId: boardId,
-                TaskId: task.Id,
+                TaskId: createdTask.Id,
                 Reason: changeReason);
 
             await _notifier.NotifyAsync(notification, CancellationToken.None);
 
             return new CreateTaskResponse(
-                task.Id,
-                task.BoardId,
-                task.ColumnId,
-                task.StatusId,
-                task.Title,
-                task.Description,
-                task.AssigneeUserId,
-                assigneeIdentity.DisplayName,
-                assigneeIdentity.UserName,
-                task.Order,
-                task.DueDate,
-                task.CreatedAt,
-                task.UpdatedAt,
-                task.Version,
-                task.IsActive,
-                assignedStatus.Outcome,
-                task.FinishedAt);
+                createdTask.Id,
+                createdTask.BoardId,
+                createdTask.ColumnId,
+                createdTask.StatusId,
+                createdTask.Title,
+                createdTask.Description,
+                createdTask.AssigneeUserId,
+                creation.AssigneeDisplayName,
+                creation.AssigneeUserName,
+                createdTask.Order,
+                createdTask.DueDate,
+                createdTask.CreatedAt,
+                createdTask.UpdatedAt,
+                createdTask.Version,
+                createdTask.IsActive,
+                creation.Status.Outcome,
+                createdTask.FinishedAt);
         }
 
         private static void ValidateRoute(Guid boardId)

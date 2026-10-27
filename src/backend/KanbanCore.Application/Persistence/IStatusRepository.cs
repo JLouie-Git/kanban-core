@@ -20,7 +20,7 @@ namespace KanbanCore.Application.Persistence
 
         Task<bool> StatusHasTasksAsync(Guid boardId, Guid statusId, CancellationToken ct);
         Task<bool> StatusIsInactiveForBoardAsync(Guid boardId, Guid statusId, CancellationToken ct);
-        Task DeleteAsync(Status status, uint version, CancellationToken ct);
+        void Remove(Status status);
         Task ReorderAsync(Status status, int order, uint version, CancellationToken ct);
         void SetOriginalXmin(Status status, uint version);
         Task SaveChangesAsync(CancellationToken ct);

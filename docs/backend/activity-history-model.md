@@ -82,6 +82,7 @@ The Domain layer defines immutable activity records and snapshots.
 
 - Inject `IActivityRecorder` and call `Record(RecordActivityRequest)` with the standardized event, subject/context snapshots, and stable actor user ID. Pass null explicitly for system events; no account or display-name lookup runs during recording.
 - The recorder assigns a UTC timestamp using `TimeProvider` and stages one immutable record in the shared Kanban DbContext. It never calls save, opens a transaction, or commits. The business operation owns saving and transaction boundaries.
+- Retryable workflows may supply one stable `ActivityId` in `RecordActivityRequest`, reused across attempts. The existing activity primary key enforces uniqueness; `IsRecordedAsync` checks that exact record after an uncertain commit. Other callers can omit the ID to generate one normally.
 - For bulk operations, call `Record` separately for each affected entity inside the business operation's unit of work.
 - Supply candidate previous/new strings through `ActivityFieldChangeRequest`. Only the exact, case-sensitive field names allowed for that event are retained. Unknown, irrelevant, and authentication fields are excluded, including their labels. Password-change events contain no field values.
 - Equal previous/new values are omitted even when labels differ. Null, empty, and whitespace values remain distinct. Retained duplicate field names or invalid hierarchy context reject the record before staging.
@@ -98,6 +99,23 @@ The Domain layer defines immutable activity records and snapshots.
 - Database rollback does not reset EF's tracked entity states. Dispose the failed operation's context or reconcile its tracker before reuse; never save abandoned activities in a later operation.
 - Immutability is enforced for tracked application saves, without database triggers that would block authorized cleanup. Activity cleanup is not currently implemented.
 
+## Task creation
+
+- The creation handler records one `TaskCreated` activity directly, alongside task creation inside `IKanbanUnitOfWork`. The repository performs ordering and task persistence without receiving activity callbacks.
+- The unit of work owns the serializable transaction, retries, and uncertain-commit verification. Task ordering joins that transaction; the handler saves the activity before the unit of work commits. Failed attempts roll back task, ordering, completion, and history changes together.
+- Each attempt reloads Project/Board context and rechecks access, active state, duplicate titles, and assignee eligibility. Historical Project/Board names therefore reflect the successful attempt. Immutable request values and task/activity identifiers remain stable across retries.
+- Retries reset the requested order and record history again after clearing failed tracked state. Commit verification checks the stable activity ID to avoid replaying an already committed operation, even if the task has since been deleted.
+- Successful creation retains the original task title and Project/Board names without field-level initialization events. Notifications are sent after the unit of work completes.
+
+### Shared workflow transactions
+
+- `IKanbanUnitOfWork.ExecuteAsync` coordinates writes in the scoped Kanban DbContext. Stage and save every workflow write inside its operation, because retries clear tracked state and replay the operation.
+- The unit of work explicitly registers its owned transaction. Task creation joins only that transaction and never commits, rolls it back, or independently retries it. Unrecognized caller-owned transactions are rejected before task writes; standalone repository calls retain their existing transaction path.
+- Supply a verification query that identifies the committed operation using stable IDs. Reload or reset mutable entities on retries, and send external notifications only after successful execution.
+- Database-dependent snapshots and checks belong inside each attempt. Preserve the caller's original concurrency version when retrying versioned mutations; refreshing state must not silently replace it with a newer version.
+- Unit-of-work `SaveChangesAsync` requires its owned transaction and persists pending changes without committing. A failed or cancelled workflow clears abandoned tracked changes before returning the error.
+- Participation currently covers task creation. Other repository-owned workflows retain their existing transaction handling until explicitly adapted; operations using additional contexts or direct SQL must share the intended transaction.
+
 ## Limitations
 
-- Retrieval APIs and recording from business workflows are not currently implemented.
+- Retrieval APIs and recording from other business workflows are not currently implemented.

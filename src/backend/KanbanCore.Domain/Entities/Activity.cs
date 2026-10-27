@@ -43,12 +43,16 @@ public sealed class Activity
         ActivityEntitySnapshot? project = null,
         ActivityEntitySnapshot? board = null,
         ActivityEntitySnapshot? task = null,
-        IReadOnlyCollection<ActivityFieldChange>? fieldChanges = null)
+        IReadOnlyCollection<ActivityFieldChange>? fieldChanges = null,
+        Guid? id = null)
     {
         var classification = ActivityEventRules.Classify(eventType);
         var entityType = classification.EntityType;
 
         ArgumentNullException.ThrowIfNull(entity);
+
+        if (id == Guid.Empty)
+            throw new ArgumentException("Activity ID cannot be empty.", nameof(id));
 
         if (actorUserId is not null)
             DomainGuard.AgainstNullOrWhiteSpace(actorUserId, nameof(actorUserId), "Actor user ID cannot be blank.");
@@ -66,7 +70,7 @@ public sealed class Activity
                 throw new ArgumentException("Field changes must be non-null and have unique field names.", nameof(fieldChanges));
         }
 
-        Id = Guid.NewGuid();
+        Id = id ?? Guid.NewGuid();
         if (entityType == ActivityEntityType.UserAccount)
             Scope = ActivityScope.UserAccount;
         else
