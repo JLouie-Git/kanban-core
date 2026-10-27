@@ -89,6 +89,15 @@ The Domain layer defines immutable activity records and snapshots.
 - Callers must supply only relevant, safe entity/context text and field values, and format values consistently (for example, ISO 8601 dates). The field allowlist does not inspect free text for secrets pasted into an otherwise permitted title or description.
 - The recorder and its repository expose creation only; no activity update or individual-delete operation is provided.
 
+## Atomic persistence
+
+- Stage business changes and their activities in the same scoped `KanbanDbContext` before the caller saves. A single `SaveChanges` call uses EF Core's transaction to persist both together; a database constraint failure or optimistic concurrency conflict rolls back that save, including any activity inserts.
+- When an operation spans multiple saves, keep them inside the caller's existing transaction and execution strategy. Commit only after all business changes and activities have saved successfully; let failures propagate and roll back the transaction.
+- Multiple calls to `Record` can participate in the same save or caller-owned transaction. Recording does not persist anything independently.
+- PostgreSQL `xmin` concurrency tokens on business entities remain unchanged. A failed competing update must not leave an activity describing that update.
+- Database rollback does not reset EF's tracked entity states. Dispose the failed operation's context or reconcile its tracker before reuse; never save abandoned activities in a later operation.
+- Immutability is enforced for tracked application saves, without database triggers that would block authorized cleanup. Activity cleanup is not currently implemented.
+
 ## Limitations
 
 - Retrieval APIs and recording from business workflows are not currently implemented.
