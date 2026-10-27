@@ -142,7 +142,7 @@ public sealed class TaskNotificationTests
             {
                 "created" => async ct => { await new CreateTaskHandler(user, Mock.Of<IUserService>(), Tasks.Object, Notifier.Object, Mock.Of<IActivityRecorder>(), UnitOfWork)
                     .HandleAsync(Board.Id, new CreateTaskRequest(column.Id, "New", null, null, 1, status.Id, dueDate), ct); },
-                "updated" or "status-changed" => ct => new UpdateTaskHandler(user, Mock.Of<IUserService>(), Tasks.Object, columns.Object, statuses.Object, Notifier.Object)
+                "updated" or "status-changed" => ct => new UpdateTaskHandler(user, Mock.Of<IUserService>(), Tasks.Object, columns.Object, statuses.Object, Notifier.Object, Mock.Of<IActivityRecorder>(), UnitOfWork)
                     .HandleAsync(Board.Id, TaskItem.Id, new UpdateTaskRequest(operation == "updated" ? "Updated" : TaskItem.Title, null, null, requestedStatus.Id, dueDate, 1), ct),
                 "reactivated" or "deactivated" => ct => new UpdateTaskActiveStateHandler(Tasks.Object, columns.Object, statuses.Object, user, Notifier.Object)
                     .HandleAsync(Board.Id, TaskItem.Id, new UpdateTaskActiveStateRequest(operation == "reactivated", 1), ct),
