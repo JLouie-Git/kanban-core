@@ -35,12 +35,14 @@ namespace KanbanCore.Tests.Application.Boards
                 .ReturnsAsync(status);
             _statusRepository.Setup(x => x.StatusHasTasksAsync(board.Id, status.Id, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(false);
-            _statusRepository.Setup(x => x.DeleteAsync(status, version, It.IsAny<CancellationToken>()))
+            _statusRepository.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()))
                 .Returns(Task.CompletedTask);
 
             await _handler.HandleAsync(board.Id, status.Id, version, CancellationToken.None);
 
-            _statusRepository.Verify(x => x.DeleteAsync(status, version, It.IsAny<CancellationToken>()), Times.Once);
+            _statusRepository.Verify(x => x.Remove(status), Times.Once);
+            _statusRepository.Verify(x => x.SetOriginalXmin(status, version), Times.Once);
+            _statusRepository.Verify(x => x.SaveChangesAsync(CancellationToken.None), Times.Once);
         }
 
         [Fact]
@@ -57,7 +59,8 @@ namespace KanbanCore.Tests.Application.Boards
 
             await act.Should().ThrowAsync<ConflictException>()
                 .WithMessage("*used by tasks*");
-            _statusRepository.Verify(x => x.DeleteAsync(It.IsAny<Status>(), It.IsAny<uint>(), It.IsAny<CancellationToken>()), Times.Never);
+            _statusRepository.Verify(x => x.Remove(It.IsAny<Status>()), Times.Never);
+            _statusRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
         }
 
         [Fact]
@@ -70,7 +73,7 @@ namespace KanbanCore.Tests.Application.Boards
                 .ReturnsAsync(status);
             _statusRepository.Setup(x => x.StatusHasTasksAsync(board.Id, status.Id, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(false);
-            _statusRepository.Setup(x => x.DeleteAsync(status, version, It.IsAny<CancellationToken>()))
+            _statusRepository.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()))
                 .ThrowsAsync(new ConcurrencyException("Status was modified by another user."));
 
             var act = async () => await _handler.HandleAsync(board.Id, status.Id, version, CancellationToken.None);
@@ -91,7 +94,7 @@ namespace KanbanCore.Tests.Application.Boards
 
             await act.Should().ThrowAsync<NotFoundException>()
                 .WithMessage("*not found*");
-            _statusRepository.Verify(x => x.DeleteAsync(It.IsAny<Status>(), It.IsAny<uint>(), It.IsAny<CancellationToken>()), Times.Never);
+            _statusRepository.Verify(x => x.Remove(It.IsAny<Status>()), Times.Never);
         }
 
         [Fact]
@@ -122,7 +125,7 @@ namespace KanbanCore.Tests.Application.Boards
 
             await act.Should().ThrowAsync<ConflictException>()
                 .WithMessage("*Project is inactive*");
-            _statusRepository.Verify(x => x.DeleteAsync(It.IsAny<Status>(), It.IsAny<uint>(), It.IsAny<CancellationToken>()), Times.Never);
+            _statusRepository.Verify(x => x.Remove(It.IsAny<Status>()), Times.Never);
         }
 
         [Fact]
@@ -138,7 +141,7 @@ namespace KanbanCore.Tests.Application.Boards
 
             await act.Should().ThrowAsync<ConflictException>()
                 .WithMessage("*Board is inactive*");
-            _statusRepository.Verify(x => x.DeleteAsync(It.IsAny<Status>(), It.IsAny<uint>(), It.IsAny<CancellationToken>()), Times.Never);
+            _statusRepository.Verify(x => x.Remove(It.IsAny<Status>()), Times.Never);
         }
 
         private static (Project Project, Board Board, Status Status) CreateOwnedStatus()

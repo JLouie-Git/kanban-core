@@ -90,11 +90,9 @@ namespace KanbanCore.Infrastructure.Repositories
                 .AsNoTracking()
                 .AnyAsync(status => status.BoardId == boardId && status.Id == statusId && !status.IsActive, ct);
 
-        public async Task DeleteAsync(Status status, uint version, CancellationToken ct)
+        public void Remove(Status status)
         {
-            SetOriginalXmin(status, version);
             _kanbanDbContext.Statuses.Remove(status);
-            await SaveChangesAsync(ct);
         }
 
         public void SetOriginalXmin(Status status, uint version)

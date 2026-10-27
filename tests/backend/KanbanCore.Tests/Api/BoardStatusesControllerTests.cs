@@ -140,7 +140,7 @@ namespace KanbanCore.Tests.Api
                 .ReturnsAsync(status);
             statusRepository.Setup(x => x.StatusHasTasksAsync(board.Id, status.Id, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(false);
-            statusRepository.Setup(x => x.DeleteAsync(status, version, It.IsAny<CancellationToken>()))
+            statusRepository.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()))
                 .Returns(Task.CompletedTask);
 
             var handler = new DeleteStatusHandler(statusRepository.Object, currentUser.Object, Mock.Of<IBoardChangeNotifier>());
@@ -149,7 +149,7 @@ namespace KanbanCore.Tests.Api
             var result = await controller.Delete(board.Id, status.Id, version, handler, CancellationToken.None);
 
             result.Should().BeOfType<NoContentResult>();
-            statusRepository.Verify(x => x.DeleteAsync(status, version, It.IsAny<CancellationToken>()), Times.Once);
+            statusRepository.Verify(x => x.Remove(status), Times.Once);
         }
 
         [Fact]

@@ -9,14 +9,14 @@ namespace KanbanCore.Application.Features.Activities.Common;
 
 public sealed class ActivityRecorder(IActivityRepository repository, TimeProvider clock) : IActivityRecorder
 {
-    public Activity Record(RecordActivityRequest request)
+    public void Record(RecordActivityRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(request.Entity);
         var classification = ActivityEventRules.Classify(request.EventType);
         var changes = new List<ActivityFieldChange>();
-        foreach (var change in request.FieldChanges ?? [])
-        {
+
+        foreach (var change in request.FieldChanges ?? []) {
             ArgumentNullException.ThrowIfNull(change);
             // Fail closed: arbitrary metadata and authentication fields are never recorded.
             if (!IsRelevantField(request.EventType, classification, change.FieldName) || change.OldValue == change.NewValue)
@@ -31,11 +31,22 @@ public sealed class ActivityRecorder(IActivityRepository repository, TimeProvide
         if (classification.EntityType == ActivityEntityType.UserAccount)
             entity = new ActivityEntitySnapshot(entity.Id);
 
-        var activity = new Activity(request.EventType, entity, request.ActorUserId, clock.GetUtcNow().UtcDateTime,
-            request.Project, request.Board, request.Task, changes);
+        var activity = new Activity(
+            request.EventType, 
+            entity, 
+            request.ActorUserId, 
+            clock.GetUtcNow().UtcDateTime,
+            request.Project, 
+            request.Board, 
+            request.Task, 
+            changes, 
+            id: request.ActivityId);
+
         repository.Add(activity);
-        return activity;
     }
+
+    public Task<bool> IsRecordedAsync(Guid activityId, CancellationToken ct)
+        => repository.ExistsAsync(activityId, ct);
 
     private static bool IsRelevantField(ActivityEventType eventType, ActivityEventClassification classification, string fieldName)
     {
