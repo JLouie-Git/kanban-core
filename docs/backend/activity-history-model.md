@@ -110,10 +110,10 @@ The Domain layer defines immutable activity records and snapshots.
 ## Task detail updates
 
 - A successful task edit records one `TaskUpdated` activity for meaningful changes to `Title`, `Description`, `AssigneeUserId`, and `DueDate`. Values are compared after existing request normalization; unchanged fields are omitted. Effective no-ops retain the existing validation response and produce no history.
-- Field changes capture previous/new values; assignment changes also snapshot the current display name (falling back to username or ID) for each referenced assignee. UTC due dates use invariant round-trip formatting. Task, Board, and Project names are captured in the same workflow attempt.
+- Field changes capture previous/new values; assignment changes also snapshot the current display name (falling back to username or ID) for each referenced assignee. UTC due dates are truncated to PostgreSQL's microsecond precision before comparison and saving, and use invariant round-trip formatting in history. Task, Board, and Project names are captured in the same workflow attempt.
 - Status transitions, column movement, ordering, terminal outcomes, and automatic task/board completion timestamps are excluded from field-update activities. An edit combining status and detail changes records only the detail changes in this activity.
 - The update handler uses `IKanbanUnitOfWork` and the existing repository outcome handling to save task changes and history atomically. Failed saves and unresolved version conflicts roll back and clear abandoned tracked changes. Retries reload context and preserve the request's original version; frontend three-way comparison and conflict resolution remain unchanged.
-- Commit verification uses the exact activity ID for detail edits and the written task version for status-only edits. Notifications are sent after commit.
+- Commit verification uses the exact activity ID for detail edits and the written task version for status-only edits. Version verification checks persistence independently of current project access; each update attempt still requires authorization. Notifications are sent after commit.
 
 ### Shared workflow transactions
 

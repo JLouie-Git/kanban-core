@@ -172,6 +172,11 @@ namespace KanbanCore.Infrastructure.Repositories
                 .FirstOrDefaultAsync(ct);
         }
 
+        public Task<bool> TaskVersionMatchesAsync(Guid taskId, uint version, CancellationToken ct)
+            => _kanbanDbContext.TaskItems
+                .AsNoTracking()
+                .AnyAsync(task => task.Id == taskId && task.Version == version, ct);
+
         public Task<bool> StatusExistsForBoardAsync(
             Guid boardId,
             Guid statusId,

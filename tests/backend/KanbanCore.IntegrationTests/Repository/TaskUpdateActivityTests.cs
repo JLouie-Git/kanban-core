@@ -185,6 +185,58 @@ public sealed class TaskUpdateActivityTests(PostgresContainerFixture postgres) :
     }
 
     [Theory]
+    [InlineData(1, false)]
+    [InlineData(9, false)]
+    [InlineData(9, true)]
+    public async Task SubMicrosecondDueDateDifference_DoesNotRecordAnUnchangedDate(int extraTicks, bool changeTitle)
+    {
+        await using var db = CreateKanbanDbContext();
+        await using var identity = CreateAppDbContext();
+        var task = await SeedAsync(db, identity);
+        var request = Request(task) with { DueDate = task.DueDate.AddTicks(extraTicks) };
+        if (changeTitle)
+            request = request with { Title = "Changed" };
+        var update = () => Handler(db, identity).HandleAsync(task.BoardId, task.Id, request, default);
+
+        if (changeTitle)
+            await update();
+        else
+            await update.Should().ThrowAsync<InvalidInputException>().WithMessage("No changes detected.");
+
+        await using var observer = CreateKanbanDbContext();
+        (await observer.TaskItems.SingleAsync()).DueDate.Should().Be(task.DueDate);
+        if (changeTitle)
+        {
+            var activity = await observer.Activities.SingleAsync();
+            activity.FieldChanges.Should().ContainSingle().Which.FieldName.Should().Be(nameof(TaskItem.Title));
+        }
+        else
+        {
+            (await observer.Activities.CountAsync()).Should().Be(0);
+            (await observer.TaskItems.SingleAsync()).Version.Should().Be(task.Version);
+        }
+    }
+
+    [Fact]
+    public async Task ChangedDueDate_HistoryMatchesThePersistedMicrosecondValue()
+    {
+        await using var db = CreateKanbanDbContext();
+        await using var identity = CreateAppDbContext();
+        var task = await SeedAsync(db, identity);
+        var request = Request(task) with { DueDate = task.DueDate.AddDays(1).AddTicks(19) };
+
+        await Handler(db, identity).HandleAsync(task.BoardId, task.Id, request, default);
+
+        await using var observer = CreateKanbanDbContext();
+        var saved = await observer.TaskItems.SingleAsync();
+        saved.DueDate.Should().Be(task.DueDate.AddDays(1).AddTicks(TimeSpan.TicksPerMicrosecond));
+        var change = (await observer.Activities.SingleAsync()).FieldChanges.Should().ContainSingle().Subject;
+        change.FieldName.Should().Be(nameof(TaskItem.DueDate));
+        change.OldValue.Should().Be(task.DueDate.ToString("O", CultureInfo.InvariantCulture));
+        change.NewValue.Should().Be(saved.DueDate.ToString("O", CultureInfo.InvariantCulture));
+    }
+
+    [Theory]
     [InlineData("stale")]
     [InlineData("duplicate")]
     [InlineData("unauthorized")]
@@ -300,6 +352,50 @@ public sealed class TaskUpdateActivityTests(PostgresContainerFixture postgres) :
         saved.FinishedAt.Should().NotBeNull();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task LostCommitAcknowledgement_AccessRevoked_VerifiesPersistenceButStillAuthorizesRetries(bool committed)
+    {
+        async Task RevokeEditorAccessAsync()
+        {
+            await using var competing = CreateKanbanDbContext();
+            var member = await competing.ProjectMembers.SingleAsync(member => member.UserId == "assignee");
+            member.Leave();
+            await competing.SaveChangesAsync();
+        }
+
+        var failure = new UncertainCommit(committed,
+            afterCommit: RevokeEditorAccessAsync, afterRollback: RevokeEditorAccessAsync);
+        var options = new DbContextOptionsBuilder<KanbanDbContext>()
+            .UseNpgsql(ConnectionString, postgres => postgres.EnableRetryOnFailure())
+            .AddInterceptors(failure).Options;
+        await using var db = new KanbanDbContext(options);
+        await using var identity = CreateAppDbContext();
+        var task = await SeedAsync(db, identity);
+        var board = await db.Boards.Include(board => board.Statuses).SingleAsync();
+        var terminal = board.AddStatus("Done", StatusOutcome.Completed);
+        db.Statuses.Add(terminal);
+        await db.SaveChangesAsync();
+        failure.Enabled = true;
+        var request = Request(task) with { StatusId = terminal.Id };
+        var update = () => Handler(db, identity, actor: "assignee")
+            .HandleAsync(task.BoardId, task.Id, request, default);
+
+        if (committed)
+            await update();
+        else
+            await update.Should().ThrowAsync<NotFoundException>().WithMessage("Task not found.");
+
+        failure.FaultInjected.Should().BeTrue();
+        await using var observer = CreateKanbanDbContext();
+        var saved = await observer.TaskItems.SingleAsync();
+        saved.StatusId.Should().Be(committed ? terminal.Id : task.StatusId);
+        saved.FinishedAt.HasValue.Should().Be(committed);
+        (await observer.ProjectMembers.SingleAsync(member => member.UserId == "assignee")).IsActive.Should().BeFalse();
+        (await observer.Activities.CountAsync()).Should().Be(0);
+    }
+
     [Fact]
     public async Task RemovedAssignee_CanBeClearedUsingItsHistoricalIdAsTheLabel()
     {
@@ -393,7 +489,8 @@ public sealed class TaskUpdateActivityTests(PostgresContainerFixture postgres) :
         }
     }
 
-    private sealed class UncertainCommit(bool committed) : DbTransactionInterceptor
+    private sealed class UncertainCommit(bool committed, Func<Task>? afterCommit = null, Func<Task>? afterRollback = null)
+        : DbTransactionInterceptor
     {
         public bool Enabled { get; set; }
         public bool FaultInjected { get; private set; }
@@ -405,20 +502,23 @@ public sealed class TaskUpdateActivityTests(PostgresContainerFixture postgres) :
             {
                 FaultInjected = true;
                 await transaction.RollbackAsync(cancellationToken);
+                if (afterRollback is not null)
+                    await afterRollback();
                 throw new NpgsqlException("Simulated failed commit.", new IOException());
             }
             return result;
         }
 
-        public override Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData eventData,
+        public override async Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData eventData,
             CancellationToken cancellationToken = default)
         {
             if (Enabled && !FaultInjected && committed)
             {
                 FaultInjected = true;
+                if (afterCommit is not null)
+                    await afterCommit();
                 throw new NpgsqlException("Simulated lost commit acknowledgement.", new IOException());
             }
-            return Task.CompletedTask;
         }
     }
 }

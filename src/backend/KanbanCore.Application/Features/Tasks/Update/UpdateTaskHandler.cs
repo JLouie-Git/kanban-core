@@ -53,7 +53,11 @@ namespace KanbanCore.Application.Features.Tasks.Update
             var title = NormalizeTitle(request.Title);
             var description = NormalizeOptionalText(request.Description);
             var assigneeUserId = NormalizeOptionalText(request.AssigneeUserId);
-            var dueDateUtc = NormalizeRequest(request);
+
+            if (request.StatusId == Guid.Empty)
+                throw new ArgumentException("Status ID is required.", nameof(request.StatusId));
+
+            var dueDateUtc = NormalizeDueDate(request.DueDate);
 
             var actorUserId = _currentUser.UserId;
             var activityId = Guid.NewGuid();
@@ -108,8 +112,8 @@ namespace KanbanCore.Application.Features.Tasks.Update
                 if (hasFieldChanges)
                     return await _activityRecorder.IsRecordedAsync(activityId, verificationCt);
 
-                var persistedTask = await _taskRepository.GetTaskForUpdateAsync(boardId, taskId, actorUserId, verificationCt);
-                return persistedTask is not null && persistedTask.Version == writtenVersion;
+                // Verify persistence independently of access changes after the original authorized write.
+                return await _taskRepository.TaskVersionMatchesAsync(taskId, writtenVersion, verificationCt);
             }
 
             var projectId = await _unitOfWork.ExecuteAsync(
@@ -206,18 +210,17 @@ namespace KanbanCore.Application.Features.Tasks.Update
             return string.IsNullOrWhiteSpace(normalizedValue) ? null : normalizedValue;
         }
 
-        private static DateTime NormalizeRequest(UpdateTaskRequest request)
+        private static DateTime NormalizeDueDate(DateTime? dueDate)
         {
-            if (request.StatusId == Guid.Empty)
-                throw new ArgumentException("Status ID is required.", nameof(request.StatusId));
+            if (dueDate is null)
+                throw new ArgumentException("DueDate is required.", nameof(UpdateTaskRequest.DueDate));
 
-            if (request.DueDate is null)
-                throw new ArgumentException("DueDate is required.", nameof(request.DueDate));
+            if (dueDate.Value.Kind != DateTimeKind.Utc)
+                throw new ArgumentException("DueDate must be UTC.", nameof(UpdateTaskRequest.DueDate));
 
-            if (request.DueDate.Value.Kind != DateTimeKind.Utc)
-                throw new ArgumentException("DueDate must be UTC.", nameof(request.DueDate));
-
-            return request.DueDate.Value;
+            // PostgreSQL timestamps store microseconds; compare and record the value it will persist.
+            var normalizedTicks = dueDate.Value.Ticks - dueDate.Value.Ticks % TimeSpan.TicksPerMicrosecond;
+            return new DateTime(normalizedTicks, DateTimeKind.Utc);
         }
 
         private async Task EnsureTaskCanBeUpdatedAsync(

@@ -30,6 +30,8 @@ namespace KanbanCore.Application.Persistence
             string userId,
             CancellationToken ct);
 
+        Task<bool> TaskVersionMatchesAsync(Guid taskId, uint version, CancellationToken ct);
+
         Task<bool> StatusExistsForBoardAsync(
             Guid boardId,
             Guid statusId,

@@ -359,7 +359,7 @@ namespace KanbanCore.Tests.Application
             var column = new Column(board.Id, "Backlog", 1);
             var status = new Status(board.Id, "Open");
             var alternateStatus = new Status(board.Id, "Ready");
-            var task = new TaskItem(board.Id, columnId, statusId, "Task", 1, DateTime.UtcNow.AddDays(1));
+            var task = new TaskItem(board.Id, columnId, statusId, "Task", 1, DateTime.UtcNow.Date.AddDays(1));
 
             SetPrivateProperty(board, nameof(Board.Project), project);
             SetPrivateProperty(column, nameof(Column.Id), columnId);
