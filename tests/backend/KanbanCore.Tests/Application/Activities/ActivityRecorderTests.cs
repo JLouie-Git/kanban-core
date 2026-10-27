@@ -1,0 +1,242 @@
+using FluentAssertions;
+using KanbanCore.Application;
+using KanbanCore.Application.Features.Activities.Common;
+using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Persistence;
+using KanbanCore.Domain.Entities;
+using KanbanCore.Domain.Enums;
+using KanbanCore.Domain.Services;
+using KanbanCore.Domain.ValueObjects;
+using KanbanCore.Infrastructure;
+using KanbanCore.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Moq;
+
+namespace KanbanCore.Tests.Application.Activities;
+
+public sealed class ActivityRecorderTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 10, 26, 12, 0, 0, TimeSpan.Zero);
+    private readonly Mock<IActivityRepository> _repository = new(MockBehavior.Strict);
+
+    [Theory]
+    [InlineData("stable-deleted-user-id")]
+    [InlineData(null)]
+    public void Record_UsesStableActorAndUtcClockWithoutAccountLookup(string? actor)
+    {
+        var recorder = CreateRecorder();
+        var activity = recorder.Record(new(ActivityEventType.UserAccountPasswordChanged,
+            new("subject", "Account name", "Sensitive account metadata"), actor));
+
+        activity.ActorUserId.Should().Be(actor);
+        activity.OccurredAt.Should().Be(Now.UtcDateTime);
+        activity.OccurredAt.Kind.Should().Be(DateTimeKind.Utc);
+        activity.Entity.Should().Be(new ActivityEntitySnapshot("subject"));
+        activity.FieldChanges.Should().BeEmpty();
+        _repository.Verify(repository => repository.Add(activity), Times.Once);
+        _repository.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public void Record_FiltersUnchangedAndIrrelevantFieldsAndPreservesExactValues()
+    {
+        var request = TaskRequest(ActivityEventType.TaskUpdated) with
+        {
+            FieldChanges = [
+                new("Title", "Old", "New"),
+                new("Description", null, ""),
+                new("DueDate", "same", "same"),
+                new("StatusId", "same-id", "same-id", "Old label", "Renamed label"),
+                new("UpdatedAt", "old", "new"),
+                new("Email", "old", "new")]
+        };
+
+        var activity = CreateRecorder().Record(request);
+
+        activity.FieldChanges.Should().Equal(new ActivityFieldChange("Title", "Old", "New"),
+            new ActivityFieldChange("Description", null, ""));
+        activity.Project.Should().Be(request.Project);
+        activity.Board.Should().Be(request.Board);
+        activity.Task.Should().Be(request.Task);
+    }
+
+    [Fact]
+    public void Record_RetainsChangedReferenceIdsAndHistoricalLabels()
+    {
+        var activity = CreateRecorder().Record(TaskRequest(ActivityEventType.TaskStatusChanged) with
+        {
+            FieldChanges = [new("StatusId", "old-id", "new-id", "Open", "Done"), new("Title", "Old", "New")]
+        });
+
+        activity.FieldChanges.Should().Equal(new ActivityFieldChange("StatusId", "old-id", "new-id", "Open", "Done"));
+        activity.IsSignificantTaskActivity.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(ActivityEventType.TaskActivated, "IsActive")]
+    [InlineData(ActivityEventType.TaskDeactivated, "IsActive")]
+    [InlineData(ActivityEventType.TaskRestored, "IsActive")]
+    [InlineData(ActivityEventType.TaskReordered, "Order")]
+    [InlineData(ActivityEventType.TaskDeleted, null)]
+    public void Record_KeepsActiveStateAndReorderingChangesSeparate(ActivityEventType eventType, string? expectedField)
+    {
+        var activity = CreateRecorder().Record(TaskRequest(eventType) with
+        {
+            FieldChanges = [
+                new("IsActive", "false", "true"),
+                new("Order", "1", "2"),
+                new("Title", "Old", "New"),
+                new("Password", "old-secret", "new-secret")]
+        });
+
+        if (expectedField is null)
+            activity.FieldChanges.Should().BeEmpty();
+        else
+            activity.FieldChanges.Should().ContainSingle().Which.FieldName.Should().Be(expectedField);
+    }
+
+    [Theory]
+    [InlineData("Password")]
+    [InlineData("PasswordHash")]
+    [InlineData("OTP")]
+    [InlineData("OtpCode")]
+    [InlineData("AccessToken")]
+    [InlineData("RefreshToken")]
+    [InlineData("SecurityStamp")]
+    [InlineData("AuthenticatorKey")]
+    [InlineData("RecoveryCodes")]
+    [InlineData("ActorDisplayName")]
+    [InlineData("password")]
+    [InlineData("UnknownAuthenticationSecret")]
+    public void Record_ExcludesUnapprovedFieldsIncludingValuesAndLabels(string field)
+    {
+        foreach (var eventType in new[] { ActivityEventType.UserAccountProfileUpdated, ActivityEventType.UserAccountPasswordChanged })
+        {
+            var activity = CreateRecorder().Record(new(eventType, new("subject"), "actor",
+                FieldChanges: [new(field, "old-secret", "new-secret", "old-secret-label", "new-secret-label")]));
+
+            activity.FieldChanges.Should().BeEmpty();
+        }
+    }
+
+    [Theory]
+    [InlineData(ActivityEventType.UserAccountEmailVerified, "EmailConfirmed", "ProjectRole")]
+    [InlineData(ActivityEventType.ProjectUpdated, "OwnerUserId", "Email")]
+    [InlineData(ActivityEventType.BoardCreated, "StartDate", "OwnerUserId")]
+    [InlineData(ActivityEventType.ColumnUpdated, "Name", "Outcome")]
+    [InlineData(ActivityEventType.ColumnReordered, "Order", "Name")]
+    [InlineData(ActivityEventType.StatusUpdated, "Outcome", "Title")]
+    [InlineData(ActivityEventType.StatusReordered, "Order", "Outcome")]
+    [InlineData(ActivityEventType.TaskStatusChanged, "StatusId", "Order")]
+    [InlineData(ActivityEventType.TaskCommentCreated, "Content", "Title")]
+    [InlineData(ActivityEventType.TaskReplyUpdated, "Content", "Title")]
+    [InlineData(ActivityEventType.MembershipRoleChanged, "ProjectRole", "Name")]
+    public void Record_OnlyRetainsFieldsRelevantToTheModule(ActivityEventType eventType, string allowedField, string unrelatedField)
+    {
+        var entityType = ActivityEventRules.Classify(eventType).EntityType;
+        var project = new ActivityEntitySnapshot(Guid.NewGuid().ToString(), "Project");
+        var board = new ActivityEntitySnapshot(Guid.NewGuid().ToString(), "Board");
+        var task = new ActivityEntitySnapshot(Guid.NewGuid().ToString(), "Task");
+        var entity = entityType switch
+        {
+            ActivityEntityType.Project => project,
+            ActivityEntityType.Board => board,
+            ActivityEntityType.Task => task,
+            _ => new ActivityEntitySnapshot(Guid.NewGuid().ToString(), "Subject")
+        };
+        var needsProject = entityType != ActivityEntityType.UserAccount;
+        var needsBoard = entityType != ActivityEntityType.UserAccount &&
+            entityType != ActivityEntityType.Project && entityType != ActivityEntityType.ProjectMember;
+        var needsTask = entityType == ActivityEntityType.Task ||
+            entityType == ActivityEntityType.TaskComment || entityType == ActivityEntityType.TaskReply;
+        var request = new RecordActivityRequest(eventType, entity, "actor",
+            needsProject ? project : null, needsBoard ? board : null, needsTask ? task : null,
+            [new(allowedField, "old", "new"), new(unrelatedField, "old", "new"), new("Token", "old-secret", "new-secret")]);
+
+        var activity = CreateRecorder().Record(request);
+
+        activity.FieldChanges.Should().ContainSingle().Which.FieldName.Should().Be(allowedField);
+    }
+
+    [Fact]
+    public void Record_ProfileChangesDescribeSubjectWithoutSnapshottingActor()
+    {
+        var activity = CreateRecorder().Record(new(ActivityEventType.UserAccountProfileUpdated, new("subject"), "actor",
+            FieldChanges: [new("DisplayName", "Old subject name", "New subject name")]));
+
+        activity.ActorUserId.Should().Be("actor");
+        activity.Entity.Name.Should().BeNull();
+        activity.FieldChanges.Should().ContainSingle().Which.FieldName.Should().Be("DisplayName");
+    }
+
+    [Fact]
+    public void Record_BulkCallerGetsIndependentRecordsPerEntity()
+    {
+        var recorder = CreateRecorder();
+        var first = recorder.Record(TaskRequest(ActivityEventType.TaskDeactivated));
+        var second = recorder.Record(TaskRequest(ActivityEventType.TaskDeactivated));
+
+        first.Id.Should().NotBe(second.Id);
+        first.EntityId.Should().NotBe(second.EntityId);
+        _repository.Verify(repository => repository.Add(It.IsAny<Activity>()), Times.Exactly(2));
+    }
+
+    [Fact]
+    public void Record_InvalidContextUnknownEventAndDuplicateChangesAreNotStaged()
+    {
+        var recorder = new ActivityRecorder(_repository.Object, new FixedClock());
+        var missingContext = () => recorder.Record(TaskRequest(ActivityEventType.TaskUpdated) with { Project = null });
+        var unknownEvent = () => recorder.Record(TaskRequest((ActivityEventType)int.MaxValue));
+        var duplicateField = () => recorder.Record(TaskRequest(ActivityEventType.TaskUpdated) with
+        {
+            FieldChanges = [new("Title", "a", "b"), new("Title", "b", "c")]
+        });
+
+        missingContext.Should().Throw<ArgumentException>();
+        unknownEvent.Should().Throw<ArgumentOutOfRangeException>();
+        duplicateField.Should().Throw<ArgumentException>();
+        _repository.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public void DependencyInjection_ResolvesRecorderWithSharedBusinessContextAndCallerClock()
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["ConnectionStrings:DefaultConnection"] = "Host=localhost;Database=unused"
+        }).Build();
+        var services = new ServiceCollection();
+        services.AddSingleton<TimeProvider>(new FixedClock());
+        services.AddApplication().AddInfrastructure(configuration);
+        using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        var recorder = scope.ServiceProvider.GetRequiredService<IActivityRecorder>();
+
+        var activity = recorder.Record(new(ActivityEventType.UserAccountCreated, new("subject"), null));
+
+        activity.OccurredAt.Should().Be(Now.UtcDateTime);
+        var db = scope.ServiceProvider.GetRequiredService<KanbanDbContext>();
+        db.Entry(activity).State.Should().Be(EntityState.Added);
+    }
+
+    private ActivityRecorder CreateRecorder()
+    {
+        _repository.Setup(repository => repository.Add(It.IsAny<Activity>()));
+        return new ActivityRecorder(_repository.Object, new FixedClock());
+    }
+
+    private static RecordActivityRequest TaskRequest(ActivityEventType eventType)
+    {
+        var project = new ActivityEntitySnapshot(Guid.NewGuid().ToString(), "Project");
+        var board = new ActivityEntitySnapshot(Guid.NewGuid().ToString(), "Board");
+        var task = new ActivityEntitySnapshot(Guid.NewGuid().ToString(), "Task");
+        return new(eventType, task, "actor", project, board, task);
+    }
+
+    private sealed class FixedClock : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+}

@@ -9,6 +9,34 @@ namespace KanbanCore.Tests.Domain;
 public sealed class ActivityEventRulesTests
 {
     [Theory]
+    [InlineData(ActivityEntityType.UserAccount, 1, 99)]
+    [InlineData(ActivityEntityType.Project, 100, 199)]
+    [InlineData(ActivityEntityType.Board, 200, 299)]
+    [InlineData(ActivityEntityType.Column, 300, 399)]
+    [InlineData(ActivityEntityType.Status, 400, 499)]
+    [InlineData(ActivityEntityType.Task, 500, 599)]
+    [InlineData(ActivityEntityType.TaskComment, 600, 699)]
+    [InlineData(ActivityEntityType.TaskReply, 700, 799)]
+    [InlineData(ActivityEntityType.ProjectMember, 800, 899)]
+    public void EventIds_StayWithinTheirReservedModuleRange(ActivityEntityType entityType, int firstId, int lastId)
+    {
+        var eventIds = Enum.GetValues<ActivityEventType>()
+            .Where(eventType => ActivityEventRules.Classify(eventType).EntityType == entityType)
+            .Select(eventType => (int)eventType)
+            .ToArray();
+
+        eventIds.Should().NotBeEmpty();
+        eventIds.Should().OnlyContain(id => id >= firstId && id <= lastId);
+    }
+
+    [Fact]
+    public void EventIds_AreUniqueAcrossAllModules()
+    {
+        Enum.GetValues<ActivityEventType>().Select(eventType => (int)eventType)
+            .Should().OnlyHaveUniqueItems();
+    }
+
+    [Theory]
     [InlineData(ActivityEventType.UserAccountCreated, ActivityAction.Created, ActivityEntityType.UserAccount)]
     [InlineData(ActivityEventType.UserAccountProfileUpdated, ActivityAction.Updated, ActivityEntityType.UserAccount)]
     [InlineData(ActivityEventType.UserAccountPasswordChanged, ActivityAction.Updated, ActivityEntityType.UserAccount)]

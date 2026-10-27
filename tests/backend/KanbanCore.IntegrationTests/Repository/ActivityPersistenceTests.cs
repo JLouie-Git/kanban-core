@@ -34,6 +34,10 @@ public sealed class ActivityPersistenceTests(PostgresContainerFixture postgres) 
 
         var persisted = await db.Activities.AsNoTracking().ToListAsync();
         persisted.Should().BeEquivalentTo(activities);
+        var storedEventIds = await db.Database.SqlQueryRaw<int>("""
+            SELECT "EventType" AS "Value" FROM "Activities" ORDER BY "EventType"
+            """).ToListAsync();
+        storedEventIds.Should().Equal(7, 102, 202, 508);
         persisted.Should().OnlyContain(activity => activity.OccurredAt.Kind == DateTimeKind.Utc);
         var changes = persisted.Single(activity => activity.TaskId != null).FieldChanges;
         ((IList<ActivityFieldChange>)changes).IsReadOnly.Should().BeTrue();

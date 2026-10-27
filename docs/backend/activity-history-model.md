@@ -48,6 +48,19 @@ The Domain layer defines immutable activity records and snapshots.
 - Significance does not inspect names, descriptions, or field-change text. Events sharing a general action can differ: task creation is routine, while comment creation is significant; task reordering is routine, while a task move is significant.
 - New event types require explicit stable enum values and a classification rule. Unknown/unclassified events throw rather than silently becoming routine.
 - Classification does not enforce deletion restrictions or alter existing deletion rules.
+- Event IDs reserve numeric ranges by module. Add events within their module's range without renumbering existing events; these IDs are stored as integers in history.
+
+| Module | Event ID range |
+| --- | --- |
+| User accounts | 1–99 |
+| Projects | 100–199 |
+| Boards | 200–299 |
+| Columns | 300–399 |
+| Statuses | 400–499 |
+| Tasks | 500–599 |
+| Task comments | 600–699 |
+| Task replies | 700–799 |
+| Project memberships | 800–899 |
 
 ## Historical values and actors
 
@@ -63,6 +76,18 @@ The Domain layer defines immutable activity records and snapshots.
 
 - Records persist in PostgreSQL's `Activities` table, with nullable context and actor IDs and `jsonb` snapshots and field changes.
 - Historical IDs have no foreign keys to live entities or accounts, so entity deletion preserves activity records, original IDs, and snapshots.
+- Both synchronous and asynchronous tracked saves reject updates and individual deletions of existing history. Direct SQL and EF bulk operations bypass this application guard; database access remains trusted.
+
+## Centralized recording
+
+- Inject `IActivityRecorder` and call `Record(RecordActivityRequest)` with the standardized event, subject/context snapshots, and stable actor user ID. Pass null explicitly for system events; no account or display-name lookup runs during recording.
+- The recorder assigns a UTC timestamp using `TimeProvider` and stages one immutable record in the shared Kanban DbContext. It never calls save, opens a transaction, or commits. The business operation owns saving and transaction boundaries.
+- For bulk operations, call `Record` separately for each affected entity inside the business operation's unit of work.
+- Supply candidate previous/new strings through `ActivityFieldChangeRequest`. Only the exact, case-sensitive field names allowed for that event are retained. Unknown, irrelevant, and authentication fields are excluded, including their labels. Password-change events contain no field values.
+- Equal previous/new values are omitted even when labels differ. Null, empty, and whitespace values remain distinct. Retained duplicate field names or invalid hierarchy context reject the record before staging.
+- Account subject snapshots retain only their ID. Subject profile changes may retain `DisplayName`, `UserName`, and `Email`; these describe the affected account, not an actor-name snapshot.
+- Callers must supply only relevant, safe entity/context text and field values, and format values consistently (for example, ISO 8601 dates). The field allowlist does not inspect free text for secrets pasted into an otherwise permitted title or description.
+- The recorder and its repository expose creation only; no activity update or individual-delete operation is provided.
 
 ## Limitations
 

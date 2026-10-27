@@ -18,6 +18,18 @@ namespace KanbanCore.Infrastructure.Persistence
         public DbSet<ProjectMember> ProjectMembers => Set<ProjectMember>();
         public DbSet<ProjectMembershipLimitGuard> ProjectMembershipLimitGuards => Set<ProjectMembershipLimitGuard>();
 
+        public override int SaveChanges(bool acceptAllChangesOnSuccess)
+        {
+            EnsureActivityHistoryIsImmutable();
+            return base.SaveChanges(acceptAllChangesOnSuccess);
+        }
+
+        public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+        {
+            EnsureActivityHistoryIsImmutable();
+            return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        }
+
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             base.OnModelCreating(modelBuilder);
@@ -25,6 +37,12 @@ namespace KanbanCore.Infrastructure.Persistence
             modelBuilder.ApplyConfigurationsFromAssembly(
                 typeof(KanbanDbContext).Assembly,
                 t => t.Namespace == "KanbanCore.Infrastructure.Persistence.Configurations");
+        }
+
+        private void EnsureActivityHistoryIsImmutable()
+        {
+            if (ChangeTracker.Entries<Activity>().Any(entry => entry.State is EntityState.Modified or EntityState.Deleted))
+                throw new InvalidOperationException("Activity history cannot be updated or individually deleted.");
         }
     }
 }
