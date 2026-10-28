@@ -1,3 +1,4 @@
+using KanbanCore.Tests.Common;
 using FluentAssertions;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
@@ -20,7 +21,7 @@ namespace KanbanCore.Tests.Application.Columns
             var currentUser = new Mock<ICurrentUser>();
             currentUser.Setup(x => x.UserId).Returns(OwnerId);
 
-            _handler = new ReorderColumnHandler(_columnRepository.Object, currentUser.Object, Mock.Of<IBoardChangeNotifier>());
+            _handler = new ReorderColumnHandler(_columnRepository.Object, currentUser.Object, Mock.Of<IBoardChangeNotifier>(), Mock.Of<IActivityRecorder>(), new TestKanbanUnitOfWork());
         }
 
         [Fact]
@@ -32,7 +33,7 @@ namespace KanbanCore.Tests.Application.Columns
             _columnRepository.Setup(x => x.GetOwnedColumnWithBoardAsync(column.Id, OwnerId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(column);
             _columnRepository.Setup(x => x.ReorderAsync(column, request.Order, request.Version, It.IsAny<CancellationToken>()))
-                .Returns(Task.CompletedTask);
+                .ReturnsAsync((ColumnReorderResult?)null);
 
             await _handler.HandleAsync(board.Id, column.Id, request, CancellationToken.None);
 
