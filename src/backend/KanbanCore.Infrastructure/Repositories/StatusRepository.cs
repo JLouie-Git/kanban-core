@@ -21,6 +21,10 @@ namespace KanbanCore.Infrastructure.Repositories
         public Task AddAsync(Status status, CancellationToken ct)
             => _kanbanDbContext.Statuses.AddAsync(status, ct).AsTask();
 
+        public Task<bool> StatusVersionMatchesAsync(Guid statusId, uint version, CancellationToken ct)
+            => _kanbanDbContext.Statuses.AsNoTracking()
+                .AnyAsync(status => status.Id == statusId && status.Version == version, ct);
+
         public async Task<Status?> GetOwnedStatusWithBoardAsync(
             Guid statusId,
             string userId,

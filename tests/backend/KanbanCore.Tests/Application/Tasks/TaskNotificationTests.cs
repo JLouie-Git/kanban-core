@@ -8,6 +8,7 @@ using KanbanCore.Application.Features.Tasks.Update;
 using KanbanCore.Application.Features.Tasks.ActiveState;
 using KanbanCore.Application.Features.Tasks.Delete;
 using KanbanCore.Application.Features.Tasks.Position;
+using KanbanCore.Application.Features.Tasks.Common;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
 using Moq;
@@ -138,6 +139,10 @@ public sealed class TaskNotificationTests
             Tasks.Setup(r => r.StatusExistsForBoardAsync(Board.Id, requestedStatus.Id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
             Tasks.Setup(r => r.GetBoardForTaskCreateAsync(Board.Id, column.Id, "owner", It.IsAny<CancellationToken>())).ReturnsAsync(Board);
             Tasks.Setup(r => r.GetTaskForUpdateAsync(Board.Id, TaskItem.Id, "owner", It.IsAny<CancellationToken>())).ReturnsAsync(TaskItem);
+            Tasks.Setup(r => r.GetWorkflowStateAsync(TaskItem.Id, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => new TaskWorkflowState(TaskItem.Id, TaskItem.Title, project.Id, project.Name,
+                    Board.Id, Board.Name, TaskItem.ColumnId, column.Name, TaskItem.StatusId, status.Name,
+                    status.Outcome, null, null));
             Mutate = operation switch
             {
                 "created" => async ct => { await new CreateTaskHandler(user, Mock.Of<IUserService>(), Tasks.Object, Notifier.Object, Mock.Of<IActivityRecorder>(), UnitOfWork)
@@ -147,7 +152,7 @@ public sealed class TaskNotificationTests
                 "reactivated" or "deactivated" => ct => new UpdateTaskActiveStateHandler(Tasks.Object, columns.Object, statuses.Object, user, Notifier.Object)
                     .HandleAsync(Board.Id, TaskItem.Id, new UpdateTaskActiveStateRequest(operation == "reactivated", 1), ct),
                 "deleted" => ct => new DeleteTaskHandler(user, Tasks.Object, Notifier.Object).HandleAsync(Board.Id, TaskItem.Id, 1, ct),
-                "moved" or "reordered" or "move-and-reorder" => ct => new UpdateTaskPositionHandler(user, columns.Object, Tasks.Object, Notifier.Object)
+                "moved" or "reordered" or "move-and-reorder" => ct => new UpdateTaskPositionHandler(user, columns.Object, Tasks.Object, Notifier.Object, Mock.Of<IActivityRecorder>(), UnitOfWork)
                     .HandleAsync(Board.Id, TaskItem.Id, new UpdateTaskPositionRequest(targetColumn.Id, operation == "moved" ? 1 : 2, 1), ct),
                 _ => throw new ArgumentException("Unknown operation.")
             };

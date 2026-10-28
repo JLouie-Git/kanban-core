@@ -3,15 +3,12 @@
 Kanban Core is an ASP.NET Core Web API for project-based Kanban boards.
 
 - Supports authentication, project membership, and Kanban workflows.
-- Supports email verification and resend from the signed-in profile; unverified users can still sign in.
 - Manages boards, columns, statuses, tasks, ordering, and movement.
+- Records task activity history with historical context.
 - Uses PostgreSQL with optimistic concurrency.
-- Task creation atomically records one `TaskCreated` activity with the actor, UTC timestamp, original title, and Project/Board context; initial assignments do not create separate update activities.
-- Task detail edits atomically record one `TaskUpdated` activity containing changed title, description, assignee, and due-date values, with historical assignee labels. Unchanged fields, rejected edits, and status-only transitions produce no field-update activity.
 
 See [authentication email delivery](authentication-email.md) for provider configuration, link URLs, local development, and test replacements.
 See [board real-time infrastructure](realtime.md) for the authenticated SignalR hub, notifications after committed column changes, and delivery limitations.
-See [activity history model](activity-history-model.md) for the history contract, centralized recording service, transaction ownership, field filtering, database storage, typed event classifications, task significance, and actor identity rules.
 
 ---
 
@@ -424,6 +421,7 @@ Configure these settings under `Registration` in `appsettings.json` or environme
 
 ### Profile and email changes
 
+- Supports email verification and resend from the signed-in profile; unverified users can still sign in.
 - `PUT /api/me` updates `userName`, `displayName`, and `phoneNumber` with `concurrencyStamp`. Requests containing an `email` field are rejected with HTTP 400.
 - Use the Change email action in the profile action rail, or `POST /api/me/change-email` with `email`, `currentPassword`, and `concurrencyStamp`.
 - The current password must be correct before an email change is allowed. The address must be valid, different, and available.
@@ -705,6 +703,17 @@ These checks prevent project-limit races, membership restoration after account d
 - Board list, details, drawer, and workspace summary responses include `FinishedAt`. Finalization takes precedence over date-based states; the original schedule is preserved.
 - Task and board deactivation alone preserves timestamps. Outcome changes still update inactive tasks and can change the finished state of inactive boards.
 - Status names never imply outcomes.
+
+### Task Activity History
+
+- Task creation atomically records one `TaskCreated` activity with the actor, UTC timestamp, original title, and Project/Board context; initial assignments do not create separate update activities.
+- Task detail edits record one `TaskUpdated` activity containing changed title, description, assignee, and due-date values, with historical assignee labels. Unchanged fields are omitted.
+- Column moves record `TaskMoved`; status and terminal-outcome transitions record `TaskStatusChanged`, preserving previous/new names and values.
+- Combined status/detail edits produce one workflow activity. Automatic task and board `FinishedAt` changes are included in the corresponding transition rather than separate activities.
+- Changing a status's configured outcome records each affected task's automatic transition, attributed to the initiating user.
+- History commits atomically with the task workflow. Failed operations and effective no-ops produce no history; same-column ordering does not create movement history.
+
+See [activity history model](activity-history-model.md) for recording rules, historical snapshots, actor identity, storage, and transaction behavior.
 
 ### Database Enforcement
 

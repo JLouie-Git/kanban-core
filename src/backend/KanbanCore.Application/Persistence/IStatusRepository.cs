@@ -24,5 +24,6 @@ namespace KanbanCore.Application.Persistence
         Task ReorderAsync(Status status, int order, uint version, CancellationToken ct);
         void SetOriginalXmin(Status status, uint version);
         Task SaveChangesAsync(CancellationToken ct);
+        Task<bool> StatusVersionMatchesAsync(Guid statusId, uint version, CancellationToken ct);
     }
 }

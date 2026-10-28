@@ -3,7 +3,9 @@ using KanbanCore.Application;
 using KanbanCore.Application.Features.Activities.Common;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Persistence;
+using KanbanCore.Application.Features.Tasks.Common;
 using KanbanCore.Domain.Entities;
+using KanbanCore.Domain.Constants;
 using KanbanCore.Domain.Enums;
 using KanbanCore.Domain.Services;
 using KanbanCore.Domain.ValueObjects;
@@ -21,6 +23,27 @@ public sealed class ActivityRecorderTests
     private static readonly DateTimeOffset Now = new(2026, 10, 26, 12, 0, 0, TimeSpan.Zero);
     private readonly List<Activity> _stagedActivities = [];
     private readonly Mock<IActivityRepository> _repository = new(MockBehavior.Strict);
+
+    [Fact]
+    public void WorkflowRecording_UsesSystemActorAndPreservesHistoricalNamesWithoutTimestampOnlyEvents()
+    {
+        var previous = new TaskWorkflowState(Guid.NewGuid(), "Task", Guid.NewGuid(), "Project", Guid.NewGuid(), "Board",
+            Guid.NewGuid(), "Tasks", Guid.NewGuid(), "Open", StatusOutcome.None, null, null);
+        var timestampOnly = previous with { FinishedAt = Now.UtcDateTime, BoardFinishedAt = Now.UtcDateTime };
+        var recorder = CreateRecorder();
+        TaskWorkflowActivity.Record(recorder, previous, timestampOnly, null, Guid.NewGuid()).Should().BeFalse();
+        _stagedActivities.Should().BeEmpty();
+
+        var automated = timestampOnly with { StatusId = Guid.NewGuid(), StatusName = "Done", Outcome = StatusOutcome.Completed };
+        TaskWorkflowActivity.Record(recorder, previous, automated, null, Guid.NewGuid()).Should().BeTrue();
+        var activity = _stagedActivities.Should().ContainSingle().Subject;
+        activity.ActorUserId.Should().BeNull();
+        var status = activity.FieldChanges.Single(change => change.FieldName == "StatusId");
+        status.OldValueLabel.Should().Be("Open");
+        status.NewValueLabel.Should().Be("Done");
+        activity.FieldChanges.Select(change => change.FieldName)
+            .Should().BeEquivalentTo("StatusId", "Outcome", "FinishedAt", "BoardFinishedAt");
+    }
 
     [Theory]
     [InlineData("stable-deleted-user-id")]
@@ -47,12 +70,12 @@ public sealed class ActivityRecorderTests
         var request = TaskRequest(ActivityEventType.TaskUpdated) with
         {
             FieldChanges = [
-                new("Title", "Old", "New"),
-                new("Description", null, ""),
-                new("DueDate", "same", "same"),
-                new("StatusId", "same-id", "same-id", "Old label", "Renamed label"),
+                new(ActivityFieldNames.Task.Title, "Old", "New"),
+                new(ActivityFieldNames.Task.Description, null, ""),
+                new(ActivityFieldNames.Task.DueDate, "same", "same"),
+                new(ActivityFieldNames.Task.StatusId, "same-id", "same-id", "Old label", "Renamed label"),
                 new("UpdatedAt", "old", "new"),
-                new("Email", "old", "new")]
+                new(ActivityFieldNames.UserAccount.Email, "old", "new")]
         };
 
         CreateRecorder().Record(request);
@@ -70,28 +93,30 @@ public sealed class ActivityRecorderTests
     {
         CreateRecorder().Record(TaskRequest(ActivityEventType.TaskStatusChanged) with
         {
-            FieldChanges = [new("StatusId", "old-id", "new-id", "Open", "Done"), new("Title", "Old", "New")]
+            FieldChanges = [new(ActivityFieldNames.Task.StatusId, "old-id", "new-id", "Open", "Done"),
+                new(ActivityFieldNames.Task.Title, "Old", "New")]
         });
         var activity = _stagedActivities.Last();
 
-        activity.FieldChanges.Should().Equal(new ActivityFieldChange("StatusId", "old-id", "new-id", "Open", "Done"));
+        activity.FieldChanges.Should().Equal(new ActivityFieldChange("StatusId", "old-id", "new-id", "Open", "Done"),
+            new ActivityFieldChange("Title", "Old", "New"));
         activity.IsSignificantTaskActivity.Should().BeTrue();
     }
 
     [Theory]
-    [InlineData(ActivityEventType.TaskActivated, "IsActive")]
-    [InlineData(ActivityEventType.TaskDeactivated, "IsActive")]
-    [InlineData(ActivityEventType.TaskRestored, "IsActive")]
-    [InlineData(ActivityEventType.TaskReordered, "Order")]
+    [InlineData(ActivityEventType.TaskActivated, ActivityFieldNames.Common.IsActive)]
+    [InlineData(ActivityEventType.TaskDeactivated, ActivityFieldNames.Common.IsActive)]
+    [InlineData(ActivityEventType.TaskRestored, ActivityFieldNames.Common.IsActive)]
+    [InlineData(ActivityEventType.TaskReordered, ActivityFieldNames.Task.Order)]
     [InlineData(ActivityEventType.TaskDeleted, null)]
     public void Record_KeepsActiveStateAndReorderingChangesSeparate(ActivityEventType eventType, string? expectedField)
     {
         CreateRecorder().Record(TaskRequest(eventType) with
         {
             FieldChanges = [
-                new("IsActive", "false", "true"),
-                new("Order", "1", "2"),
-                new("Title", "Old", "New"),
+                new(ActivityFieldNames.Common.IsActive, "false", "true"),
+                new(ActivityFieldNames.Task.Order, "1", "2"),
+                new(ActivityFieldNames.Task.Title, "Old", "New"),
                 new("Password", "old-secret", "new-secret")]
         });
         var activity = _stagedActivities.Last();
@@ -128,17 +153,17 @@ public sealed class ActivityRecorderTests
     }
 
     [Theory]
-    [InlineData(ActivityEventType.UserAccountEmailVerified, "EmailConfirmed", "ProjectRole")]
-    [InlineData(ActivityEventType.ProjectUpdated, "OwnerUserId", "Email")]
-    [InlineData(ActivityEventType.BoardCreated, "StartDate", "OwnerUserId")]
-    [InlineData(ActivityEventType.ColumnUpdated, "Name", "Outcome")]
-    [InlineData(ActivityEventType.ColumnReordered, "Order", "Name")]
-    [InlineData(ActivityEventType.StatusUpdated, "Outcome", "Title")]
-    [InlineData(ActivityEventType.StatusReordered, "Order", "Outcome")]
-    [InlineData(ActivityEventType.TaskStatusChanged, "StatusId", "Order")]
-    [InlineData(ActivityEventType.TaskCommentCreated, "Content", "Title")]
-    [InlineData(ActivityEventType.TaskReplyUpdated, "Content", "Title")]
-    [InlineData(ActivityEventType.MembershipRoleChanged, "ProjectRole", "Name")]
+    [InlineData(ActivityEventType.UserAccountEmailVerified, ActivityFieldNames.UserAccount.EmailConfirmed, ActivityFieldNames.ProjectMember.ProjectRole)]
+    [InlineData(ActivityEventType.ProjectUpdated, ActivityFieldNames.Project.OwnerUserId, ActivityFieldNames.UserAccount.Email)]
+    [InlineData(ActivityEventType.BoardCreated, ActivityFieldNames.Board.StartDate, ActivityFieldNames.Project.OwnerUserId)]
+    [InlineData(ActivityEventType.ColumnUpdated, ActivityFieldNames.Column.Name, ActivityFieldNames.Status.Outcome)]
+    [InlineData(ActivityEventType.ColumnReordered, ActivityFieldNames.Column.Order, ActivityFieldNames.Column.Name)]
+    [InlineData(ActivityEventType.StatusUpdated, ActivityFieldNames.Status.Outcome, ActivityFieldNames.Task.Title)]
+    [InlineData(ActivityEventType.StatusReordered, ActivityFieldNames.Status.Order, ActivityFieldNames.Status.Outcome)]
+    [InlineData(ActivityEventType.TaskStatusChanged, ActivityFieldNames.Task.StatusId, ActivityFieldNames.Task.Order)]
+    [InlineData(ActivityEventType.TaskCommentCreated, ActivityFieldNames.TaskComment.Content, ActivityFieldNames.Task.Title)]
+    [InlineData(ActivityEventType.TaskReplyUpdated, ActivityFieldNames.TaskReply.Content, ActivityFieldNames.Task.Title)]
+    [InlineData(ActivityEventType.MembershipRoleChanged, ActivityFieldNames.ProjectMember.ProjectRole, ActivityFieldNames.Project.Name)]
     public void Record_OnlyRetainsFieldsRelevantToTheModule(ActivityEventType eventType, string allowedField, string unrelatedField)
     {
         var entityType = ActivityEventRules.Classify(eventType).EntityType;
@@ -171,7 +196,7 @@ public sealed class ActivityRecorderTests
     public void Record_ProfileChangesDescribeSubjectWithoutSnapshottingActor()
     {
         CreateRecorder().Record(new(ActivityEventType.UserAccountProfileUpdated, new("subject"), "actor",
-            FieldChanges: [new("DisplayName", "Old subject name", "New subject name")]));
+            FieldChanges: [new(ActivityFieldNames.UserAccount.DisplayName, "Old subject name", "New subject name")]));
         var activity = _stagedActivities.Last();
 
         activity.ActorUserId.Should().Be("actor");
@@ -202,7 +227,7 @@ public sealed class ActivityRecorderTests
         var unknownEvent = () => recorder.Record(TaskRequest((ActivityEventType)int.MaxValue));
         var duplicateField = () => recorder.Record(TaskRequest(ActivityEventType.TaskUpdated) with
         {
-            FieldChanges = [new("Title", "a", "b"), new("Title", "b", "c")]
+            FieldChanges = [new(ActivityFieldNames.Task.Title, "a", "b"), new(ActivityFieldNames.Task.Title, "b", "c")]
         });
 
         missingContext.Should().Throw<ArgumentException>();

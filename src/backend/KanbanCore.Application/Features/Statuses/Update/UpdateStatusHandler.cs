@@ -2,6 +2,7 @@ using KanbanCore.Application.Features.Statuses.Common;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Persistence;
+using KanbanCore.Application.Features.Tasks.Common;
 
 namespace KanbanCore.Application.Features.Statuses.Update
 {
@@ -10,15 +11,24 @@ namespace KanbanCore.Application.Features.Statuses.Update
         private readonly IStatusRepository _statusRepository;
         private readonly ICurrentUser _currentUser;
         private readonly IBoardChangeNotifier _notifier;
+        private readonly ITaskRepository _taskRepository;
+        private readonly IActivityRecorder _activityRecorder;
+        private readonly IKanbanUnitOfWork _unitOfWork;
 
         public UpdateStatusHandler(
             IStatusRepository statusRepository,
             ICurrentUser currentUser,
-            IBoardChangeNotifier notifier)
+            IBoardChangeNotifier notifier,
+            ITaskRepository taskRepository,
+            IActivityRecorder activityRecorder,
+            IKanbanUnitOfWork unitOfWork)
         {
             _statusRepository = statusRepository;
             _currentUser = currentUser;
             _notifier = notifier;
+            _taskRepository = taskRepository;
+            _activityRecorder = activityRecorder;
+            _unitOfWork = unitOfWork;
         }
 
         public async Task HandleAsync(
@@ -38,26 +48,77 @@ namespace KanbanCore.Application.Features.Statuses.Update
                 throw new ArgumentException("Status name is required.", nameof(request.Name));
 
             var userId = _currentUser.UserId;
-            var status = await _statusRepository.GetOwnedStatusWithBoardAsync(statusId, userId, ct);
-            StatusAccessChecks.EnsureStatusInActiveBoard(status, boardId);
+            var activityIds = new Dictionary<Guid, Guid>();
+            Guid? recordedActivityId = null;
+            uint writtenVersion = 0;
 
-            var outcome = request.Outcome ?? status.Outcome;
-            if (status.Name == name && status.Outcome == outcome)
-                throw new InvalidInputException("No changes detected.");
+            // Reevaluate affected tasks and record their automatic outcome transitions in the same transaction.
+            async Task<Guid> UpdateStatusWithActivitiesAsync(CancellationToken transactionCt)
+            {
+                recordedActivityId = null;
+                var status = await _statusRepository.GetOwnedStatusWithBoardAsync(statusId, userId, transactionCt);
+                StatusAccessChecks.EnsureStatusInActiveBoard(status, boardId);
 
-            var nameExists = await _statusRepository.StatusNameExistsAsync(status.BoardId, name, status.Id, ct);
-            if (nameExists)
-                throw new ConflictException("Status name already exists.");
+                var outcome = request.Outcome ?? status.Outcome;
+                if (status.Name == name && status.Outcome == outcome)
+                    throw new InvalidInputException("No changes detected.");
 
-            status.Rename(name);
-            status.SetOutcome(outcome);
+                var nameExists = await _statusRepository.StatusNameExistsAsync(status.BoardId, name, status.Id, transactionCt);
+                if (nameExists)
+                    throw new ConflictException("Status name already exists.");
 
-            _statusRepository.SetOriginalXmin(status, request.Version);
+                IReadOnlyList<TaskWorkflowState> previousTasks = [];
+                if (status.Outcome != outcome)
+                    previousTasks = await _taskRepository.GetWorkflowStatesForStatusAsync(statusId, transactionCt);
 
-            await _statusRepository.SaveChangesAsync(ct);
+                status.Rename(name);
+                status.SetOutcome(outcome);
+
+                _statusRepository.SetOriginalXmin(status, request.Version);
+
+                await _statusRepository.SaveChangesAsync(transactionCt);
+                writtenVersion = status.Version;
+
+                if (previousTasks.Count > 0) {
+                    var currentTasks = (await _taskRepository.GetWorkflowStatesForStatusAsync(statusId, transactionCt))
+                        .ToDictionary(task => task.TaskId);
+                    foreach (var previousTask in previousTasks.OrderBy(task => task.TaskId)) {
+                        var previous = previousTask;
+                        var current = currentTasks[previous.TaskId];
+                        // Board completion is one shared side effect; include it only once for this operation.
+                        if (recordedActivityId.HasValue)
+                            previous = previous with { BoardFinishedAt = current.BoardFinishedAt };
+                        
+                        if (!activityIds.TryGetValue(previous.TaskId, out var activityId)) {
+                            activityId = Guid.NewGuid();
+                            activityIds.Add(previous.TaskId, activityId);
+                        }
+
+                        if (TaskWorkflowActivity.Record(_activityRecorder, previous, current, userId, activityId)) {
+                            if (recordedActivityId is null)
+                                recordedActivityId = activityId;
+                        }
+                    }
+
+                    await _unitOfWork.SaveChangesAsync(transactionCt);
+                }
+
+                return status.Board.ProjectId;
+            }
+
+            // One exact activity proves the atomic transaction committed, including all affected tasks.
+            Task<bool> VerifyStatusUpdateCommittedAsync(CancellationToken verificationCt)
+                => recordedActivityId.HasValue
+                    ? _activityRecorder.IsRecordedAsync(recordedActivityId.Value, verificationCt)
+                    : _statusRepository.StatusVersionMatchesAsync(statusId, writtenVersion, verificationCt);
+
+            var projectId = await _unitOfWork.ExecuteAsync(
+                operation: UpdateStatusWithActivitiesAsync,
+                verifySucceeded: VerifyStatusUpdateCommittedAsync,
+                ct: ct);
 
             var notification = new BoardStatusesChanged(
-                ProjectId: status.Board.ProjectId,
+                ProjectId: projectId,
                 BoardId: boardId,
                 Reason: BoardStatusChangeReasons.Updated);
 

@@ -85,6 +85,7 @@ The Domain layer defines immutable activity records and snapshots.
 - Retryable workflows may supply one stable `ActivityId` in `RecordActivityRequest`, reused across attempts. The existing activity primary key enforces uniqueness; `IsRecordedAsync` checks that exact record after an uncertain commit. Other callers can omit the ID to generate one normally.
 - For bulk operations, call `Record` separately for each affected entity inside the business operation's unit of work.
 - Supply candidate previous/new strings through `ActivityFieldChangeRequest`. Only the exact, case-sensitive field names allowed for that event are retained. Unknown, irrelevant, and authentication fields are excluded, including their labels. Password-change events contain no field values.
+- Use module-specific `ActivityFieldNames` constants in both producers and filtering rules, such as `ActivityFieldNames.Task.Outcome` and `ActivityFieldNames.Status.Outcome`. `Common.IsActive` is shared by lifecycle events. Their literal values are persisted history keys and remain stable independently of entity-property renames.
 - Equal previous/new values are omitted even when labels differ. Null, empty, and whitespace values remain distinct. Retained duplicate field names or invalid hierarchy context reject the record before staging.
 - Account subject snapshots retain only their ID. Subject profile changes may retain `DisplayName`, `UserName`, and `Email`; these describe the affected account, not an actor-name snapshot.
 - Callers must supply only relevant, safe entity/context text and field values, and format values consistently (for example, ISO 8601 dates). The field allowlist does not inspect free text for secrets pasted into an otherwise permitted title or description.
@@ -109,20 +110,30 @@ The Domain layer defines immutable activity records and snapshots.
 
 ## Task detail updates
 
-- A successful task edit records one `TaskUpdated` activity for meaningful changes to `Title`, `Description`, `AssigneeUserId`, and `DueDate`. Values are compared after existing request normalization; unchanged fields are omitted. Effective no-ops retain the existing validation response and produce no history.
+- A task edit that keeps the same status records one `TaskUpdated` activity for meaningful changes to `Title`, `Description`, `AssigneeUserId`, and `DueDate`. Values are compared after existing request normalization; unchanged fields are omitted. Effective no-ops retain the existing validation response and produce no history.
 - Field changes capture previous/new values; assignment changes also snapshot the current display name (falling back to username or ID) for each referenced assignee. UTC due dates are truncated to PostgreSQL's microsecond precision before comparison and saving, and use invariant round-trip formatting in history. Task, Board, and Project names are captured in the same workflow attempt.
-- Status transitions, column movement, ordering, terminal outcomes, and automatic task/board completion timestamps are excluded from field-update activities. An edit combining status and detail changes records only the detail changes in this activity.
+- An edit combining status and detail changes records one `TaskStatusChanged` activity containing both the workflow transition and changed details, instead of an additional `TaskUpdated` activity.
 - The update handler uses `IKanbanUnitOfWork` and the existing repository outcome handling to save task changes and history atomically. Failed saves and unresolved version conflicts roll back and clear abandoned tracked changes. Retries reload context and preserve the request's original version; frontend three-way comparison and conflict resolution remain unchanged.
-- Commit verification uses the exact activity ID for detail edits and the written task version for status-only edits. Version verification checks persistence independently of current project access; each update attempt still requires authorization. Notifications are sent after commit.
+- Commit verification uses the exact activity ID for both detail and status edits. Each retry still requires authorization. Notifications are sent after commit.
+
+## Task workflow transitions
+
+- Cross-column movement records one `TaskMoved` activity with previous/new column IDs and historical names. Sibling order shifts and same-column ordering do not create movement activities.
+- Status transitions record one `TaskStatusChanged` activity with previous/new status IDs and names. Outcome changes retain `None`, `Completed`, `Cancelled`, or `Rejected` values, including transitions between terminal outcomes and reopening.
+- Changes to a status's configured outcome automatically reevaluate its assigned active and inactive tasks. Each affected task receives one outcome transition activity, even though its status ID remains the same. Outcome labels preserve the status names before and after the configuration edit.
+- Automatic task `FinishedAt` and board `FinishedAt` changes are stored as `FinishedAt` and `BoardFinishedAt` changes within workflow activities. A shared board effect appears only once when one configuration edit affects several tasks. Timestamp reconciliation alone never creates a workflow activity. There is no separate `CompletedAt` property in the current model.
+- Workflow snapshots are read within the same serializable transaction as the business writes. Activities use stable IDs across retries, and uncertain commits verify those exact records. Failed operations, cancellation, and effective no-ops leave no history.
+- User-triggered transitions, including their automatic effects, carry the initiating user's stable ID. The shared workflow recorder accepts a null actor for system-initiated operations; no background workflow scheduler currently exists. Actor display names are never stored. Historical task, column, status, board, and project names remain independent of live entities and actor accounts.
+- Recording is integrated into task update, task position, and status update handlers. Direct repository saves and external SQL do not create workflow history.
 
 ### Shared workflow transactions
 
 - `IKanbanUnitOfWork.ExecuteAsync` coordinates writes in the scoped Kanban DbContext. Stage and save every workflow write inside its operation, because retries clear tracked state and replay the operation.
-- The unit of work explicitly registers its owned transaction. Task creation joins only that transaction and never commits, rolls it back, or independently retries it. Unrecognized caller-owned transactions are rejected before task writes; standalone repository calls retain their existing transaction path.
+- The unit of work explicitly registers its owned transaction. Task creation and movement join only that transaction and never commit, roll it back, or independently retry it. Unrecognized caller-owned transactions are rejected before those task writes; standalone repository calls retain their existing transaction path.
 - Supply a verification query that identifies the committed operation using stable IDs. Reload or reset mutable entities on retries, and send external notifications only after successful execution.
 - Database-dependent snapshots and checks belong inside each attempt. Preserve the caller's original concurrency version when retrying versioned mutations; refreshing state must not silently replace it with a newer version.
 - Unit-of-work `SaveChangesAsync` requires its owned transaction and persists pending changes without committing. A failed or cancelled workflow clears abandoned tracked changes before returning the error.
-- Participation currently covers task creation and detail updates. Other repository-owned workflows retain their existing transaction handling until explicitly adapted; operations using additional contexts or direct SQL must share the intended transaction.
+- Participation covers task creation, detail/status updates, column movement, and status configuration updates. Other repository-owned workflows retain their existing transaction handling; operations using additional contexts or direct SQL must share the intended transaction.
 
 ## Limitations
 

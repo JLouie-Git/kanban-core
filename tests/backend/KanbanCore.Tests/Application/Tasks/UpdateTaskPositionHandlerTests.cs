@@ -1,7 +1,9 @@
+using KanbanCore.Tests.Common;
 using FluentAssertions;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.Tasks.Position;
+using KanbanCore.Application.Features.Tasks.Common;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
 using Moq;
@@ -22,7 +24,7 @@ namespace KanbanCore.Tests.Application.Tasks
             var currentUser = new Mock<ICurrentUser>();
             currentUser.Setup(x => x.UserId).Returns(OwnerId);
 
-            _handler = new UpdateTaskPositionHandler(currentUser.Object, _columnRepository.Object, _taskRepository.Object, Mock.Of<IBoardChangeNotifier>());
+            _handler = new UpdateTaskPositionHandler(currentUser.Object, _columnRepository.Object, _taskRepository.Object, Mock.Of<IBoardChangeNotifier>(), Mock.Of<IActivityRecorder>(), new TestKanbanUnitOfWork());
         }
 
         [Fact]
@@ -33,6 +35,10 @@ namespace KanbanCore.Tests.Application.Tasks
 
             _taskRepository.Setup(x => x.GetTaskForUpdateAsync(board.Id, task.Id, OwnerId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(task);
+            _taskRepository.Setup(x => x.GetWorkflowStateAsync(task.Id, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => new TaskWorkflowState(task.Id, task.Title, board.ProjectId, board.Project.Name,
+                    board.Id, board.Name, task.ColumnId, sourceColumn.Name, task.StatusId, "Open",
+                    KanbanCore.Domain.Enums.StatusOutcome.None, null, null));
             _columnRepository.Setup(x => x.ColumnExistsForBoardAsync(board.Id, targetColumn.Id, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(true);
             _taskRepository.Setup(x => x.MoveToPositionAsync(task, request.TargetColumnId, request.Order, request.Version, It.IsAny<CancellationToken>()))

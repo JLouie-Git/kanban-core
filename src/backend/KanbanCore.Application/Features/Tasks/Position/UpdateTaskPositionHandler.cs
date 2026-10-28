@@ -11,17 +11,23 @@ namespace KanbanCore.Application.Features.Tasks.Position
         private readonly IColumnRepository _columnRepository;
         private readonly ITaskRepository _taskRepository;
         private readonly IBoardChangeNotifier _notifier;
+        private readonly IActivityRecorder _activityRecorder;
+        private readonly IKanbanUnitOfWork _unitOfWork;
 
         public UpdateTaskPositionHandler(
             ICurrentUser currentUser,
             IColumnRepository columnRepository,
             ITaskRepository taskRepository,
-            IBoardChangeNotifier notifier)
+            IBoardChangeNotifier notifier,
+            IActivityRecorder activityRecorder,
+            IKanbanUnitOfWork unitOfWork)
         {
             _currentUser = currentUser;
             _notifier = notifier;
             _columnRepository = columnRepository;
             _taskRepository = taskRepository;
+            _activityRecorder = activityRecorder;
+            _unitOfWork = unitOfWork;
         }
 
         public async Task HandleAsync(
@@ -33,38 +39,73 @@ namespace KanbanCore.Application.Features.Tasks.Position
             ValidateRoute(boardId, taskId);
             ValidateRequest(request);
 
-            var task = await _taskRepository.GetTaskForUpdateAsync(
-                boardId,
-                taskId,
-                _currentUser.UserId,
-                ct);
+            var actorUserId = _currentUser.UserId;
+            var activityId = Guid.NewGuid();
+            var recorded = false;
+            uint writtenVersion = 0;
 
-            TaskAccessChecks.EnsureTaskInActiveBoard(task);
+            // Recheck access and workflow state within every serializable attempt.
+            async Task<Guid> MoveTaskWithActivityAsync(CancellationToken transactionCt)
+            {
+                var task = await _taskRepository.GetTaskForUpdateAsync(
+                    boardId,
+                    taskId,
+                    actorUserId,
+                    transactionCt);
 
-            if (!task.IsActive)
-                throw new ConflictException("Task is inactive.");
+                TaskAccessChecks.EnsureTaskInActiveBoard(task);
 
-            var targetColumnExists = await _columnRepository.ColumnExistsForBoardAsync(
-                task.BoardId,
-                request.TargetColumnId,
-                ct);
-            if (!targetColumnExists)
-                throw new NotFoundException("Column not found.");
-            if (await _columnRepository.ColumnIsInactiveForBoardAsync(task.BoardId, request.TargetColumnId, ct))
-                throw new ConflictException("Target column is inactive.");
+                if (!task.IsActive)
+                    throw new ConflictException("Task is inactive.");
 
-            await _taskRepository.MoveToPositionAsync(
-                task,
-                request.TargetColumnId,
-                request.Order,
-                request.Version,
-                ct);
+                var targetColumnExists = await _columnRepository.ColumnExistsForBoardAsync(
+                    task.BoardId,
+                    request.TargetColumnId,
+                    transactionCt);
+                if (!targetColumnExists)
+                    throw new NotFoundException("Column not found.");
+
+                if (await _columnRepository.ColumnIsInactiveForBoardAsync(task.BoardId, request.TargetColumnId, transactionCt))
+                    throw new ConflictException("Target column is inactive.");
+
+                var previous = task.ColumnId != request.TargetColumnId
+                    ? await _taskRepository.GetWorkflowStateAsync(task.Id, transactionCt)
+                    : null;
+
+                await _taskRepository.MoveToPositionAsync(
+                    task,
+                    request.TargetColumnId,
+                    request.Order,
+                    request.Version,
+                    transactionCt);
+
+                recorded = false;
+                if (previous is not null) {
+                    var current = await _taskRepository.GetWorkflowStateAsync(task.Id, transactionCt);
+                    recorded = TaskWorkflowActivity.Record(_activityRecorder, previous, current, actorUserId, activityId);
+                    await _unitOfWork.SaveChangesAsync(transactionCt);
+                }
+
+                writtenVersion = task.Version;
+                return task.Board.ProjectId;
+            }
+
+            // Column moves use history verification; same-column ordering retains version verification.
+            Task<bool> VerifyMovementCommittedAsync(CancellationToken verificationCt)
+                => recorded
+                    ? _activityRecorder.IsRecordedAsync(activityId, verificationCt)
+                    : _taskRepository.TaskVersionMatchesAsync(taskId, writtenVersion, verificationCt);
+
+            var projectId = await _unitOfWork.ExecuteAsync(
+                operation: MoveTaskWithActivityAsync,
+                verifySucceeded: VerifyMovementCommittedAsync,
+                ct: ct);
 
             var changeReason = BoardTaskChangeReasons.Moved;
             var notification = new BoardTasksChanged(
-                ProjectId: task.Board.ProjectId,
+                ProjectId: projectId,
                 BoardId: boardId,
-                TaskId: task.Id,
+                TaskId: taskId,
                 Reason: changeReason);
 
             await _notifier.NotifyAsync(notification, CancellationToken.None);

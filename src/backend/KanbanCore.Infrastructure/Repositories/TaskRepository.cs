@@ -10,6 +10,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 using System.Data;
+using KanbanCore.Application.Features.Tasks.Common;
 
 namespace KanbanCore.Infrastructure.Repositories
 {
@@ -177,6 +178,12 @@ namespace KanbanCore.Infrastructure.Repositories
                 .AsNoTracking()
                 .AnyAsync(task => task.Id == taskId && task.Version == version, ct);
 
+        public Task<TaskWorkflowState> GetWorkflowStateAsync(Guid taskId, CancellationToken ct)
+            => WorkflowStates(_kanbanDbContext.TaskItems.Where(task => task.Id == taskId)).SingleAsync(ct);
+
+        public async Task<IReadOnlyList<TaskWorkflowState>> GetWorkflowStatesForStatusAsync(Guid statusId, CancellationToken ct)
+            => await WorkflowStates(_kanbanDbContext.TaskItems.Where(task => task.StatusId == statusId)).ToListAsync(ct);
+
         public Task<bool> StatusExistsForBoardAsync(
             Guid boardId,
             Guid statusId,
@@ -291,6 +298,21 @@ namespace KanbanCore.Infrastructure.Repositories
             uint version,
             CancellationToken ct)
         {
+            var currentTransaction = _kanbanDbContext.Database.CurrentTransaction;
+            if (currentTransaction is not null) {
+                if (!ReferenceEquals(currentTransaction, _kanbanDbContext.UnitOfWorkTransaction) ||
+                    currentTransaction.GetDbTransaction().IsolationLevel != IsolationLevel.Serializable)
+                    throw new InvalidOperationException("Task movement requires the serializable Kanban unit-of-work transaction.");
+
+                SetOriginalXmin(task, version);
+                if (task.ColumnId == targetColumnId)
+                    await ReorderWithinColumnAsync(task, order, ct);
+                else
+                    await MoveAcrossColumnsAsync(task, targetColumnId, order, ct);
+                await SaveChangesAsync(ct);
+                return;
+            }
+
             try
             {
                 // Reload on retries and apply the requested task position atomically.
@@ -384,6 +406,12 @@ namespace KanbanCore.Infrastructure.Repositories
         {
             await SaveChangesWithOutcomeAsync(assignedStatusId: null, ct);
         }
+
+        private static IQueryable<TaskWorkflowState> WorkflowStates(IQueryable<TaskItem> tasks)
+            => tasks.AsNoTracking().Select(task => new TaskWorkflowState(
+                task.Id, task.Title, task.Board.ProjectId, task.Board.Project.Name, task.BoardId, task.Board.Name,
+                task.ColumnId, task.Column.Name, task.StatusId, task.Status.Name, task.Status.Outcome,
+                task.FinishedAt, task.Board.FinishedAt));
 
         private async Task ExecuteSerializableTransactionAsync(
             Func<bool, Task> operation,

@@ -1,6 +1,7 @@
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
+using KanbanCore.Domain.Constants;
 using KanbanCore.Domain.Enums;
 using KanbanCore.Domain.Services;
 using KanbanCore.Domain.ValueObjects;
@@ -60,7 +61,7 @@ public sealed class ActivityRecorder(IActivityRepository repository, TimeProvide
         if (classification.Action == ActivityAction.Activated ||
             classification.Action == ActivityAction.Deactivated ||
             classification.Action == ActivityAction.Restored) {
-            return fieldName == "IsActive";
+            return fieldName == ActivityFieldNames.Common.IsActive;
         }
 
         switch (classification.EntityType) {
@@ -90,9 +91,11 @@ public sealed class ActivityRecorder(IActivityRepository repository, TimeProvide
     {
         switch (eventType) {
             case ActivityEventType.UserAccountProfileUpdated:
-                return fieldName == "DisplayName" || fieldName == "UserName" || fieldName == "Email";
+                return fieldName == ActivityFieldNames.UserAccount.DisplayName ||
+                    fieldName == ActivityFieldNames.UserAccount.UserName ||
+                    fieldName == ActivityFieldNames.UserAccount.Email;
             case ActivityEventType.UserAccountEmailVerified:
-                return fieldName == "EmailConfirmed";
+                return fieldName == ActivityFieldNames.UserAccount.EmailConfirmed;
             default:
                 return false;
         }
@@ -103,11 +106,11 @@ public sealed class ActivityRecorder(IActivityRepository repository, TimeProvide
         if (eventType != ActivityEventType.ProjectCreated && eventType != ActivityEventType.ProjectUpdated)
             return false;
 
-        return fieldName == "Name" ||
-            fieldName == "Description" ||
-            fieldName == "StartDate" ||
-            fieldName == "EndDate" ||
-            fieldName == "OwnerUserId";
+        return fieldName == ActivityFieldNames.Project.Name ||
+            fieldName == ActivityFieldNames.Project.Description ||
+            fieldName == ActivityFieldNames.Project.StartDate ||
+            fieldName == ActivityFieldNames.Project.EndDate ||
+            fieldName == ActivityFieldNames.Project.OwnerUserId;
     }
 
     private static bool IsBoardField(ActivityEventType eventType, string fieldName)
@@ -115,10 +118,10 @@ public sealed class ActivityRecorder(IActivityRepository repository, TimeProvide
         if (eventType != ActivityEventType.BoardCreated && eventType != ActivityEventType.BoardUpdated)
             return false;
 
-        return fieldName == "Name" ||
-            fieldName == "Description" ||
-            fieldName == "StartDate" ||
-            fieldName == "EndDate";
+        return fieldName == ActivityFieldNames.Board.Name ||
+            fieldName == ActivityFieldNames.Board.Description ||
+            fieldName == ActivityFieldNames.Board.StartDate ||
+            fieldName == ActivityFieldNames.Board.EndDate;
     }
 
     private static bool IsColumnField(ActivityEventType eventType, string fieldName)
@@ -126,9 +129,9 @@ public sealed class ActivityRecorder(IActivityRepository repository, TimeProvide
         switch (eventType) {
             case ActivityEventType.ColumnCreated:
             case ActivityEventType.ColumnUpdated:
-                return fieldName == "Name";
+                return fieldName == ActivityFieldNames.Column.Name;
             case ActivityEventType.ColumnReordered:
-                return fieldName == "Order";
+                return fieldName == ActivityFieldNames.Column.Order;
             default:
                 return false;
         }
@@ -139,9 +142,9 @@ public sealed class ActivityRecorder(IActivityRepository repository, TimeProvide
         switch (eventType) {
             case ActivityEventType.StatusCreated:
             case ActivityEventType.StatusUpdated:
-                return fieldName == "Name" || fieldName == "Outcome";
+                return fieldName == ActivityFieldNames.Status.Name || fieldName == ActivityFieldNames.Status.Outcome;
             case ActivityEventType.StatusReordered:
-                return fieldName == "Order";
+                return fieldName == ActivityFieldNames.Status.Order;
             default:
                 return false;
         }
@@ -152,27 +155,36 @@ public sealed class ActivityRecorder(IActivityRepository repository, TimeProvide
         switch (eventType) {
             case ActivityEventType.TaskCreated:
             case ActivityEventType.TaskUpdated:
-                return fieldName == "Title" ||
-                    fieldName == "Description" ||
-                    fieldName == "ColumnId" ||
-                    fieldName == "StatusId" ||
-                    fieldName == "AssigneeUserId" ||
-                    fieldName == "DueDate";
+                return fieldName == ActivityFieldNames.Task.Title ||
+                    fieldName == ActivityFieldNames.Task.Description ||
+                    fieldName == ActivityFieldNames.Task.ColumnId ||
+                    fieldName == ActivityFieldNames.Task.StatusId ||
+                    fieldName == ActivityFieldNames.Task.AssigneeUserId ||
+                    fieldName == ActivityFieldNames.Task.DueDate;
 
             case ActivityEventType.TaskStatusChanged:
-                return fieldName == "StatusId";
+                return fieldName is ActivityFieldNames.Task.StatusId or 
+                    ActivityFieldNames.Task.Outcome or
+                    ActivityFieldNames.Task.FinishedAt or 
+                    ActivityFieldNames.Task.BoardFinishedAt or
+                    ActivityFieldNames.Task.Title or 
+                    ActivityFieldNames.Task.Description or
+                    ActivityFieldNames.Task.AssigneeUserId or 
+                    ActivityFieldNames.Task.DueDate;
 
             case ActivityEventType.TaskAssigneeChanged:
-                return fieldName == "AssigneeUserId";
+                return fieldName == ActivityFieldNames.Task.AssigneeUserId;
 
             case ActivityEventType.TaskDueDateChanged:
-                return fieldName == "DueDate";
+                return fieldName == ActivityFieldNames.Task.DueDate;
 
             case ActivityEventType.TaskMoved:
-                return fieldName == "ColumnId" || fieldName == "Order";
+                return fieldName is ActivityFieldNames.Task.ColumnId or ActivityFieldNames.Task.Order or
+                    ActivityFieldNames.Task.StatusId or ActivityFieldNames.Task.Outcome or
+                    ActivityFieldNames.Task.FinishedAt or ActivityFieldNames.Task.BoardFinishedAt;
 
             case ActivityEventType.TaskReordered:
-                return fieldName == "Order";
+                return fieldName == ActivityFieldNames.Task.Order;
             default:
                 return false;
         }
@@ -183,9 +195,10 @@ public sealed class ActivityRecorder(IActivityRepository repository, TimeProvide
         switch (eventType) {
             case ActivityEventType.TaskCommentCreated:
             case ActivityEventType.TaskCommentUpdated:
+                return fieldName == ActivityFieldNames.TaskComment.Content;
             case ActivityEventType.TaskReplyCreated:
             case ActivityEventType.TaskReplyUpdated:
-                return fieldName == "Content";
+                return fieldName == ActivityFieldNames.TaskReply.Content;
             default:
                 return false;
         }
@@ -196,7 +209,7 @@ public sealed class ActivityRecorder(IActivityRepository repository, TimeProvide
         switch (eventType) {
             case ActivityEventType.MembershipAdded:
             case ActivityEventType.MembershipRoleChanged:
-                return fieldName == "ProjectRole";
+                return fieldName == ActivityFieldNames.ProjectMember.ProjectRole;
 
             default:
                 return false;

@@ -1,3 +1,4 @@
+using KanbanCore.Tests.Common;
 using FluentAssertions;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
@@ -133,7 +134,7 @@ public sealed class StatusNotificationTests
             {
                 "created" => async () => { await new CreateStatusHandler(Boards.Object, Statuses.Object, user, Notifier.Object)
                     .HandleAsync(Board.Id, new CreateStatusRequest(invalidInput ? "" : "Ready"), CancellationToken.None); },
-                "updated" => () => new UpdateStatusHandler(Statuses.Object, user, Notifier.Object)
+                "updated" => () => new UpdateStatusHandler(Statuses.Object, user, Notifier.Object, Mock.Of<ITaskRepository>(), Mock.Of<IActivityRecorder>(), new TestKanbanUnitOfWork())
                     .HandleAsync(Board.Id, Status.Id, new UpdateStatusRequest(invalidInput ? "" : "Ready", 1), CancellationToken.None),
                 "reordered" => () => new ReorderStatusHandler(Statuses.Object, user, Notifier.Object)
                     .HandleAsync(Board.Id, Status.Id, new ReorderStatusRequest(2, 1), CancellationToken.None),
