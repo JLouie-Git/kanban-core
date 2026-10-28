@@ -3,6 +3,9 @@ using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Application.Features.Tasks.Common;
+using KanbanCore.Application.Features.Activities.Common;
+using KanbanCore.Domain.Constants;
+using KanbanCore.Domain.Enums;
 
 namespace KanbanCore.Application.Features.Statuses.Update
 {
@@ -49,8 +52,8 @@ namespace KanbanCore.Application.Features.Statuses.Update
 
             var userId = _currentUser.UserId;
             var activityIds = new Dictionary<Guid, Guid>();
+            var statusActivityId = Guid.NewGuid();
             Guid? recordedActivityId = null;
-            uint writtenVersion = 0;
 
             // Reevaluate affected tasks and record their automatic outcome transitions in the same transaction.
             async Task<Guid> UpdateStatusWithActivitiesAsync(CancellationToken transactionCt)
@@ -71,13 +74,18 @@ namespace KanbanCore.Application.Features.Statuses.Update
                 if (status.Outcome != outcome)
                     previousTasks = await _taskRepository.GetWorkflowStatesForStatusAsync(statusId, transactionCt);
 
+                var changes = new List<ActivityFieldChangeRequest>();
+                if (status.Name != name)
+                    changes.Add(new(ActivityFieldNames.Status.Name, status.Name, name));
+                if (status.Outcome != outcome)
+                    changes.Add(new(ActivityFieldNames.Status.Outcome, status.Outcome.ToString(), outcome.ToString()));
+
                 status.Rename(name);
                 status.SetOutcome(outcome);
 
                 _statusRepository.SetOriginalXmin(status, request.Version);
 
                 await _statusRepository.SaveChangesAsync(transactionCt);
-                writtenVersion = status.Version;
 
                 if (previousTasks.Count > 0) {
                     var currentTasks = (await _taskRepository.GetWorkflowStatesForStatusAsync(statusId, transactionCt))
@@ -88,7 +96,7 @@ namespace KanbanCore.Application.Features.Statuses.Update
                         // Board completion is one shared side effect; include it only once for this operation.
                         if (recordedActivityId.HasValue)
                             previous = previous with { BoardFinishedAt = current.BoardFinishedAt };
-                        
+
                         if (!activityIds.TryGetValue(previous.TaskId, out var activityId)) {
                             activityId = Guid.NewGuid();
                             activityIds.Add(previous.TaskId, activityId);
@@ -99,18 +107,17 @@ namespace KanbanCore.Application.Features.Statuses.Update
                                 recordedActivityId = activityId;
                         }
                     }
-
-                    await _unitOfWork.SaveChangesAsync(transactionCt);
                 }
 
+                _activityRecorder.Record(StatusActivity.Create(status, status.Board,
+                    ActivityEventType.StatusUpdated, userId, statusActivityId, changes));
+                await _unitOfWork.SaveChangesAsync(transactionCt);
                 return status.Board.ProjectId;
             }
 
             // One exact activity proves the atomic transaction committed, including all affected tasks.
             Task<bool> VerifyStatusUpdateCommittedAsync(CancellationToken verificationCt)
-                => recordedActivityId.HasValue
-                    ? _activityRecorder.IsRecordedAsync(recordedActivityId.Value, verificationCt)
-                    : _statusRepository.StatusVersionMatchesAsync(statusId, writtenVersion, verificationCt);
+                => _activityRecorder.IsRecordedAsync(statusActivityId, verificationCt);
 
             var projectId = await _unitOfWork.ExecuteAsync(
                 operation: UpdateStatusWithActivitiesAsync,

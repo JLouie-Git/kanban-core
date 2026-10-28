@@ -552,9 +552,12 @@ public sealed class TaskUpdateActivityTests(PostgresContainerFixture postgres) :
 
         await using var observer = CreateKanbanDbContext();
         var activities = await observer.Activities.ToListAsync();
-        activities.Should().HaveCount(2).And.OnlyContain(activity =>
+        activities.Should().HaveCount(3);
+        activities.Should().ContainSingle(activity => activity.EventType == ActivityEventType.StatusUpdated);
+        var taskActivities = activities.Where(activity => activity.EntityType == ActivityEntityType.Task).ToList();
+        taskActivities.Should().HaveCount(2).And.OnlyContain(activity =>
             activity.EventType == ActivityEventType.TaskStatusChanged && activity.ActorUserId == "owner");
-        foreach (var activity in activities) {
+        foreach (var activity in taskActivities) {
             var change = activity.FieldChanges.Single(change => change.FieldName == "Outcome");
             change.OldValue.Should().Be("None");
             change.NewValue.Should().Be("Rejected");
@@ -632,7 +635,7 @@ public sealed class TaskUpdateActivityTests(PostgresContainerFixture postgres) :
                 new(status.Name, status.Version, StatusOutcome.Cancelled), default);
         failure.FaultInjected.Should().BeTrue();
         await using var observer = CreateKanbanDbContext();
-        (await observer.Activities.CountAsync()).Should().Be(operation == "status" ? 2 : 1);
+        (await observer.Activities.CountAsync()).Should().Be(operation == "status" ? 3 : 1);
     }
 
     [Theory]
@@ -729,7 +732,15 @@ public sealed class TaskUpdateActivityTests(PostgresContainerFixture postgres) :
 
     private sealed class DuplicateRecorder(IActivityRecorder recorder, Guid duplicateId) : IActivityRecorder
     {
-        public void Record(RecordActivityRequest request) => recorder.Record(request with { ActivityId = duplicateId });
+        private bool injected;
+        public void Record(RecordActivityRequest request)
+        {
+            if (!injected) {
+                injected = true;
+                request = request with { ActivityId = duplicateId };
+            }
+            recorder.Record(request);
+        }
         public Task<bool> IsRecordedAsync(Guid activityId, CancellationToken ct) => recorder.IsRecordedAsync(activityId, ct);
     }
 

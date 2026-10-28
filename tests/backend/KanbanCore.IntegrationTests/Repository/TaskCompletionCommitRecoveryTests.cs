@@ -1,3 +1,4 @@
+using KanbanCore.Application.Features.Activities.Common;
 using KanbanCore.Domain.Enums;
 using System.Data.Common;
 using FluentAssertions;
@@ -115,7 +116,8 @@ public sealed class TaskCompletionCommitRecoveryTests(PostgresContainerFixture p
             .AddInterceptors(failure).Options;
         await using var db = new KanbanDbContext(options);
         var notifier = new StatusDeletionNotifier();
-        var handler = new DeleteStatusHandler(new StatusRepository(db), new OwnerUser(), notifier);
+        var handler = new DeleteStatusHandler(new StatusRepository(db), new OwnerUser(), notifier,
+            new ActivityRecorder(new ActivityRepository(db), TimeProvider.System), new KanbanUnitOfWork(db));
         Func<Task> delete = () => handler.HandleAsync(board.Id, status.Id, status.Version, CancellationToken.None);
 
         if (ownCommitSucceeded)

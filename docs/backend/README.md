@@ -4,7 +4,7 @@ Kanban Core is an ASP.NET Core Web API for project-based Kanban boards.
 
 - Supports authentication, project membership, and Kanban workflows.
 - Manages boards, columns, statuses, tasks, ordering, and movement.
-- Records Board, Column, and task activity history with historical context.
+- Records Board, Column, Status, and task activity history with historical context.
 - Uses PostgreSQL with optimistic concurrency.
 
 See [authentication email delivery](authentication-email.md) for provider configuration, link URLs, local development, and test replacements.
@@ -721,6 +721,15 @@ These checks prevent project-limit races, membership restoration after account d
 - Requested positions beyond the last column are clamped to the final position. Unchanged effective positions produce no history.
 - Internal position shifts and deletion compaction do not create separate activities.
 - Each operation and its history commit atomically, with actor identity and historical Column, Board, and Project names. Failed operations and effective no-ops leave no history; retries do not duplicate activities.
+
+### Status Activity History
+
+- Creation records one `StatusCreated` with the initial name, outcome, and allocated position. Meaningful name/outcome edits record one `StatusUpdated` with previous/new values for changed fields.
+- Deactivation, restoration, and permanent deletion record `StatusDeactivated`, `StatusRestored`, and `StatusDeleted` respectively.
+- A user reorder records one `StatusReordered` for the moved status, with its previous/new position and complete before/after order (IDs, historical names, outcomes, and positions), including inactive statuses.
+- Positions beyond the last status are clamped. Effective no-ops, automatically shifted positions, and internal normalization produce no Status activity.
+- Operations and history commit atomically, preserving actor identity and historical Status, Board, and Project names. Failures leave no history and retries do not duplicate activities.
+- Outcome changes retain the existing affected-task transition history; task and board completion recalculations do not produce additional Status activities.
 
 ### Task Activity History
 
