@@ -248,6 +248,10 @@ namespace KanbanCore.Infrastructure.Repositories
 
         public async Task SaveChangesAsync(CancellationToken ct)
         {
+            var isStatusCreation = _kanbanDbContext.UnitOfWorkTransaction is not null &&
+                ReferenceEquals(_kanbanDbContext.Database.CurrentTransaction, _kanbanDbContext.UnitOfWorkTransaction) &&
+                _kanbanDbContext.ChangeTracker.Entries<Status>().Any(entry => entry.State == EntityState.Added);
+
             try {
                 if (!_kanbanDbContext.Database.IsRelational() ||
                     _kanbanDbContext.Database.CurrentTransaction is not null)
@@ -265,18 +269,25 @@ namespace KanbanCore.Infrastructure.Repositories
                 when (ex.SqlState is PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected)
             {
                 DetachChangedStatuses();
+                if (isStatusCreation)
+                    throw new StatusOrderAllocationException();
                 throw new ConcurrencyException("Status was modified by another user.");
             } catch (DbUpdateException ex)
                 when (ex.InnerException is PostgresException pgException &&
                     pgException.SqlState is PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected)
             {
                 DetachChangedStatuses();
+                if (isStatusCreation)
+                    throw new StatusOrderAllocationException();
                 throw new ConcurrencyException("Status was modified by another user.");
             } catch (DbUpdateException ex)
                 when (ex.InnerException is PostgresException pgEx &&
                     pgEx.SqlState is PostgresErrorCodes.UniqueViolation or PostgresErrorCodes.ForeignKeyViolation)
             {
                 DetachChangedStatuses();
+
+                if (isStatusCreation && pgEx.ConstraintName == "IX_Statuses_BoardId_Order")
+                    throw new StatusOrderAllocationException();
 
                 if (pgEx.SqlState == PostgresErrorCodes.ForeignKeyViolation) {
                     var foreignKeyMessage = pgEx.ConstraintName switch {

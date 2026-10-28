@@ -23,6 +23,96 @@ namespace KanbanCore.IntegrationTests.Repository;
 
 public sealed class StatusActivityTests(PostgresContainerFixture postgres) : IntegrationTestBase(postgres)
 {
+    [Theory]
+    [InlineData("distinct name")]
+    [InlineData("duplicate name")]
+    [InlineData("inactive project")]
+    [InlineData("renamed project")]
+    public async Task ConcurrentCreation_RetriesWithFreshOrderingAccessAndHistory(string competingChange)
+    {
+        Guid boardId;
+        await using (var seed = CreateKanbanDbContext())
+            boardId = (await SeedAsync(seed)).BoardId;
+
+        var gate = new BeforeStatusAllocation(async () => {
+            await using var competing = CreateKanbanDbContext();
+            var name = competingChange == "duplicate name" ? " new STATUS " : "Other status";
+            await new CreateStatusHandler(new BoardRepository(competing), new StatusRepository(competing),
+                new CurrentUser("owner"), new Notifier(), Recorder(competing), new KanbanUnitOfWork(competing))
+                .HandleAsync(boardId, new(name), default);
+            var project = await competing.Projects.SingleAsync();
+            if (competingChange == "inactive project")
+                project.Deactivate();
+            if (competingChange == "renamed project")
+                project.UpdateInfo("Renamed project", project.Description, null, null);
+            await competing.SaveChangesAsync();
+        });
+        var options = new DbContextOptionsBuilder<KanbanDbContext>()
+            .UseNpgsql(ConnectionString, pg => pg.EnableRetryOnFailure())
+            .AddInterceptors(gate).Options;
+        await using var db = new KanbanDbContext(options);
+        var notifier = new Notifier();
+        var handler = new CreateStatusHandler(new BoardRepository(db), new StatusRepository(db),
+            new CurrentUser("owner"), notifier, Recorder(db), new KanbanUnitOfWork(db));
+        var create = () => handler.HandleAsync(boardId, new("New status", StatusOutcome.Completed), default);
+        var rejected = competingChange is "duplicate name" or "inactive project";
+        if (rejected)
+            await create.Should().ThrowAsync<ConflictException>();
+        else {
+            var created = await create();
+            created.Order.Should().Be(5);
+        }
+
+        gate.Attempts.Should().Be(1);
+        db.ChangeTracker.HasChanges().Should().BeFalse();
+        await db.SaveChangesAsync();
+        await using var observer = CreateKanbanDbContext();
+        (await observer.Statuses.OrderBy(s => s.Order).Select(s => s.Order).ToListAsync())
+            .Should().Equal(Enumerable.Range(1, rejected ? 4 : 5));
+        var activities = await observer.Activities.ToListAsync();
+        activities.Should().HaveCount(rejected ? 1 : 2);
+        activities.Should().OnlyContain(a => a.EventType == ActivityEventType.StatusCreated);
+        notifier.Count.Should().Be(rejected ? 0 : 1);
+        if (!rejected) {
+            var original = activities.Single(a => a.Entity.Name == "New status");
+            original.Project!.Name.Should().Be(competingChange == "renamed project" ? "Renamed project" : "Project");
+            original.FieldChanges.Single(c => c.FieldName == "Order").NewValue.Should().Be("5");
+            original.FieldChanges.Single(c => c.FieldName == "Outcome").NewValue.Should().Be("Completed");
+        }
+    }
+
+    [Fact]
+    public async Task ConcurrentCreation_StopsAfterBoundedRetries_WithoutAbandonedHistory()
+    {
+        Guid boardId;
+        await using (var seed = CreateKanbanDbContext())
+            boardId = (await SeedAsync(seed)).BoardId;
+        var count = 0;
+        var gate = new BeforeStatusAllocation(async () => {
+            await using var competing = CreateKanbanDbContext();
+            var status = new Status(boardId, $"Competing {++count}");
+            var repository = new StatusRepository(competing);
+            await repository.AddAsync(status, default);
+            await repository.SaveChangesAsync(default);
+        }, repeat: true);
+        var options = new DbContextOptionsBuilder<KanbanDbContext>()
+            .UseNpgsql(ConnectionString, pg => pg.EnableRetryOnFailure())
+            .AddInterceptors(gate).Options;
+        await using var db = new KanbanDbContext(options);
+        var notifier = new Notifier();
+        var handler = new CreateStatusHandler(new BoardRepository(db), new StatusRepository(db),
+            new CurrentUser("owner"), notifier, Recorder(db), new KanbanUnitOfWork(db));
+        var create = () => handler.HandleAsync(boardId, new("New status"), default);
+        await create.Should().ThrowAsync<ConcurrencyException>().WithMessage("Status order was modified by another user.");
+        gate.Attempts.Should().Be(KanbanCore.Application.Common.Constants.Constants.MaxStatusCreateAttempts);
+        db.ChangeTracker.Entries().Should().BeEmpty();
+        await db.SaveChangesAsync();
+        await using var observer = CreateKanbanDbContext();
+        (await observer.Statuses.AnyAsync(s => s.Name == "New status")).Should().BeFalse();
+        (await observer.Activities.CountAsync()).Should().Be(0);
+        notifier.Count.Should().Be(0);
+    }
+
     [Fact]
     public async Task Creation_RecordsOriginalContext_IndependentlyOfLaterRenamesAndDeletion()
     {
@@ -542,6 +632,23 @@ public sealed class StatusActivityTests(PostgresContainerFixture postgres) : Int
     {
         public void Record(RecordActivityRequest request) => recorder.Record(request with { ActivityId = id });
         public Task<bool> IsRecordedAsync(Guid activityId, CancellationToken ct) => recorder.IsRecordedAsync(activityId, ct);
+    }
+
+    private sealed class BeforeStatusAllocation(Func<Task> compete, bool repeat = false) : DbCommandInterceptor
+    {
+        public int Attempts { get; private set; }
+
+        public override async ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(DbCommand command,
+            CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            // Commit a competing insert after the snapshot read and before the allocation lock.
+            if ((Attempts == 0 || repeat) && command.CommandText.Contains("FROM \"Boards\"") &&
+                command.CommandText.Contains("FOR UPDATE")) {
+                Attempts++;
+                await compete();
+            }
+            return result;
+        }
     }
 
     private sealed class UncertainCommit(bool committed, Func<Task>? afterFailure = null) : DbTransactionInterceptor

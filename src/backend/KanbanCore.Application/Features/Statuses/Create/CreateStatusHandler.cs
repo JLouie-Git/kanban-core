@@ -5,6 +5,7 @@ using KanbanCore.Domain.Enums;
 using KanbanCore.Application.Features.Statuses.Common;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
+using KanbanCore.Application.Common.Constants;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Services;
 
@@ -46,8 +47,30 @@ namespace KanbanCore.Application.Features.Statuses.Create
             if (string.IsNullOrWhiteSpace(name))
                 throw new ArgumentException("Status name is required.", nameof(request.Name));
 
-            var ownerId = _currentUser.UserId;
             var activityId = Guid.NewGuid();
+            try {
+                for (var attempt = 0; attempt < Constants.MaxStatusCreateAttempts; attempt++) {
+                    try {
+                        return await TryCreateAsync(boardId, name, request.Outcome, activityId, ct);
+                    } catch (StatusOrderAllocationException) when (attempt < Constants.MaxStatusCreateAttempts - 1) {
+                        // Retry the entire transaction with fresh access checks and status ordering.
+                    }
+                }
+            } catch (StatusOrderAllocationException) {
+                throw new ConcurrencyException("Status order was modified by another user.");
+            }
+
+            throw new InvalidOperationException("Status creation retry loop exited unexpectedly.");
+        }
+
+        private async Task<CreateStatusResponse> TryCreateAsync(
+            Guid boardId,
+            string name,
+            StatusOutcome outcome,
+            Guid activityId,
+            CancellationToken ct)
+        {
+            var ownerId = _currentUser.UserId;
 
             // Reload access and context on each transaction attempt.
             async Task<(Status Status, Board Board)> CreateStatusWithActivityAsync(CancellationToken transactionCt)
@@ -59,7 +82,7 @@ namespace KanbanCore.Application.Features.Statuses.Create
                 if (board.Statuses.Any(status => status.NormalizedName == normalizedName))
                     throw new ConflictException("Status name already exists.");
 
-                var status = board.AddStatus(name, request.Outcome);
+                var status = board.AddStatus(name, outcome);
 
                 await _statusRepository.AddAsync(status, transactionCt);
                 await _statusRepository.SaveChangesAsync(transactionCt);
