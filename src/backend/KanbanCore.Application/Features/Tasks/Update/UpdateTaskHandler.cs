@@ -61,8 +61,6 @@ namespace KanbanCore.Application.Features.Tasks.Update
 
             var actorUserId = _currentUser.UserId;
             var activityId = Guid.NewGuid();
-            var hasFieldChanges = false;
-            uint writtenVersion = 0;
 
             // Reload and validate each attempt so history describes the write that commits.
             async Task<Guid> UpdateTaskWithActivityAsync(CancellationToken transactionCt)
@@ -81,10 +79,19 @@ namespace KanbanCore.Application.Features.Tasks.Update
                     throw new InvalidInputException("No changes detected.");
 
                 var changes = await GetFieldChangesAsync(task!, title, description, assigneeUserId, dueDateUtc, transactionCt);
-                hasFieldChanges = changes.Count > 0;
+                var statusChanged = task!.StatusId != request.StatusId;
+                var previousWorkflow = statusChanged
+                    ? await _taskRepository.GetWorkflowStateAsync(taskId, transactionCt)
+                    : null;
                 task!.UpdateDetails(title, description, assigneeUserId, request.StatusId, dueDateUtc);
 
-                if (hasFieldChanges) {
+                _taskRepository.SetOriginalXmin(task, request.Version);
+
+                if (previousWorkflow is not null) {
+                    await _taskRepository.SaveChangesAsync(transactionCt);
+                    var currentWorkflow = await _taskRepository.GetWorkflowStateAsync(taskId, transactionCt);
+                    TaskWorkflowActivity.Record(_activityRecorder, previousWorkflow, currentWorkflow, actorUserId, activityId, changes);
+                } else if (changes.Count > 0) {
                     var snapshot = new ActivityEntitySnapshot(task.Id.ToString(), task.Title);
                     _activityRecorder.Record(
                         new RecordActivityRequest(
@@ -99,22 +106,13 @@ namespace KanbanCore.Application.Features.Tasks.Update
                         );
                 }
 
-                _taskRepository.SetOriginalXmin(task, request.Version);
-
                 await _taskRepository.SaveChangesAsync(transactionCt);
-                writtenVersion = task.Version;
                 return task.Board.ProjectId;
             }
 
-            // Verify the exact activity after an uncertain commit; status-only edits retain version verification.
-            async Task<bool> VerifyTaskUpdateCommittedAsync(CancellationToken verificationCt)
-            {
-                if (hasFieldChanges)
-                    return await _activityRecorder.IsRecordedAsync(activityId, verificationCt);
-
-                // Verify persistence independently of access changes after the original authorized write.
-                return await _taskRepository.TaskVersionMatchesAsync(taskId, writtenVersion, verificationCt);
-            }
+            // Every meaningful edit has one stable activity proving that the whole workflow committed.
+            Task<bool> VerifyTaskUpdateCommittedAsync(CancellationToken verificationCt)
+                => _activityRecorder.IsRecordedAsync(activityId, verificationCt);
 
             var projectId = await _unitOfWork.ExecuteAsync(
                 operation: UpdateTaskWithActivityAsync,
@@ -137,21 +135,21 @@ namespace KanbanCore.Application.Features.Tasks.Update
             var changes = new List<ActivityFieldChangeRequest>();
             if (task.Title != title)
                 changes.Add(
-                    new(nameof(TaskItem.Title), 
+                    new(ActivityFieldNames.Task.Title,
                         task.Title, 
                         title)
                     );
 
             if (task.Description != description)
                 changes.Add(
-                    new(nameof(TaskItem.Description), 
+                    new(ActivityFieldNames.Task.Description,
                         task.Description, 
                         description)
                     );
 
             if (task.DueDate != dueDate)
                 changes.Add(
-                    new(nameof(TaskItem.DueDate), 
+                    new(ActivityFieldNames.Task.DueDate,
                         task.DueDate.ToString("O", CultureInfo.InvariantCulture),
                         dueDate.ToString("O", CultureInfo.InvariantCulture))
                     );
@@ -159,7 +157,7 @@ namespace KanbanCore.Application.Features.Tasks.Update
             if (task.AssigneeUserId != assigneeUserId) {
                 var oldLabel = await GetAssigneeLabelAsync(task.AssigneeUserId, ct);
                 var newLabel = await GetAssigneeLabelAsync(assigneeUserId, ct);
-                changes.Add(new(nameof(TaskItem.AssigneeUserId), task.AssigneeUserId, assigneeUserId, oldLabel, newLabel));
+                changes.Add(new(ActivityFieldNames.Task.AssigneeUserId, task.AssigneeUserId, assigneeUserId, oldLabel, newLabel));
             }
 
             return changes;

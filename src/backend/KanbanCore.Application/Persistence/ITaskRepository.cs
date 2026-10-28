@@ -1,6 +1,7 @@
 using KanbanCore.Application.Features.Tasks.GetDetails;
 using KanbanCore.Application.Features.Tasks.GetList;
 using KanbanCore.Domain.Entities;
+using KanbanCore.Application.Features.Tasks.Common;
 
 namespace KanbanCore.Application.Persistence
 {
@@ -31,6 +32,10 @@ namespace KanbanCore.Application.Persistence
             CancellationToken ct);
 
         Task<bool> TaskVersionMatchesAsync(Guid taskId, uint version, CancellationToken ct);
+
+        Task<TaskWorkflowState> GetWorkflowStateAsync(Guid taskId, CancellationToken ct);
+
+        Task<IReadOnlyList<TaskWorkflowState>> GetWorkflowStatesForStatusAsync(Guid statusId, CancellationToken ct);
 
         Task<bool> StatusExistsForBoardAsync(
             Guid boardId,

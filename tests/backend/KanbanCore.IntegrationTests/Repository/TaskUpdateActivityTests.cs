@@ -5,6 +5,9 @@ using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.Activities.Common;
 using KanbanCore.Application.Features.Tasks.Update;
+using KanbanCore.Application.Features.Tasks.Position;
+using KanbanCore.Application.Features.Tasks.Common;
+using KanbanCore.Application.Features.Statuses.Update;
 using KanbanCore.Domain.Entities;
 using KanbanCore.Domain.Enums;
 using KanbanCore.Infrastructure.Persistence;
@@ -77,7 +80,7 @@ public sealed class TaskUpdateActivityTests(PostgresContainerFixture postgres) :
     }
 
     [Fact]
-    public async Task MultipleFieldsAndStatus_RecordsOneActivityWithoutWorkflowSideEffects()
+    public async Task MultipleFieldsAndStatus_RecordsOneWorkflowActivityWithAutomaticEffects()
     {
         await using var db = CreateKanbanDbContext();
         await using var identity = CreateAppDbContext();
@@ -96,8 +99,9 @@ public sealed class TaskUpdateActivityTests(PostgresContainerFixture postgres) :
 
         await using var observer = CreateKanbanDbContext();
         var activity = await observer.Activities.SingleAsync();
+        activity.EventType.Should().Be(ActivityEventType.TaskStatusChanged);
         activity.FieldChanges.Select(change => change.FieldName)
-            .Should().BeEquivalentTo("Title", "Description", "AssigneeUserId", "DueDate");
+            .Should().BeEquivalentTo("Title", "Description", "AssigneeUserId", "DueDate", "StatusId", "Outcome", "FinishedAt", "BoardFinishedAt");
         activity.Task!.Name.Should().Be("Renamed");
         activity.Board!.Name.Should().Be("Board");
         activity.Project!.Name.Should().Be("Project");
@@ -180,7 +184,7 @@ public sealed class TaskUpdateActivityTests(PostgresContainerFixture postgres) :
             Request(task) with { StatusId = terminal.Id }, default);
 
         await using var observer = CreateKanbanDbContext();
-        (await observer.Activities.CountAsync()).Should().Be(0);
+        (await observer.Activities.SingleAsync()).EventType.Should().Be(ActivityEventType.TaskStatusChanged);
         (await observer.TaskItems.SingleAsync()).FinishedAt.Should().NotBeNull();
     }
 
@@ -345,7 +349,7 @@ public sealed class TaskUpdateActivityTests(PostgresContainerFixture postgres) :
 
         failure.FaultInjected.Should().BeTrue();
         await using var observer = CreateKanbanDbContext();
-        (await observer.Activities.CountAsync()).Should().Be(statusOnly ? 0 : 1);
+        (await observer.Activities.CountAsync()).Should().Be(1);
         var saved = await observer.TaskItems.SingleAsync();
         saved.Title.Should().Be(statusOnly ? "Task" : "Changed");
         saved.StatusId.Should().Be(terminal.Id);
@@ -393,7 +397,7 @@ public sealed class TaskUpdateActivityTests(PostgresContainerFixture postgres) :
         saved.StatusId.Should().Be(committed ? terminal.Id : task.StatusId);
         saved.FinishedAt.HasValue.Should().Be(committed);
         (await observer.ProjectMembers.SingleAsync(member => member.UserId == "assignee")).IsActive.Should().BeFalse();
-        (await observer.Activities.CountAsync()).Should().Be(0);
+        (await observer.Activities.CountAsync()).Should().Be(committed ? 1 : 0);
     }
 
     [Fact]
@@ -418,6 +422,277 @@ public sealed class TaskUpdateActivityTests(PostgresContainerFixture postgres) :
         change.OldValueLabel.Should().Be("assignee");
         change.NewValue.Should().BeNull();
     }
+
+    [Fact]
+    public async Task TerminalTransitions_KeepOutcomesNamesAndAutomaticEffectsInOneActivityPerEdit()
+    {
+        await using var db = CreateKanbanDbContext();
+        await using var identity = CreateAppDbContext();
+        var task = await SeedAsync(db, identity);
+        var board = await db.Boards.Include(board => board.Statuses).SingleAsync();
+        foreach (var outcome in new[] { StatusOutcome.Completed, StatusOutcome.Cancelled, StatusOutcome.Rejected })
+            db.Statuses.Add(board.AddStatus(outcome.ToString(), outcome));
+        await db.SaveChangesAsync();
+        var statusIds = await db.Statuses.ToDictionaryAsync(status => status.Outcome, status => status.Id);
+        var previousOutcome = StatusOutcome.None;
+        foreach (var outcome in new[] { StatusOutcome.Completed, StatusOutcome.Cancelled, StatusOutcome.Rejected, StatusOutcome.None }) {
+            db.ChangeTracker.Clear();
+            var previous = await db.TaskItems.AsNoTracking().SingleAsync();
+            await Handler(db, identity).HandleAsync(task.BoardId, task.Id,
+                Request(previous) with { StatusId = statusIds[outcome] }, default);
+            await using var observer = CreateKanbanDbContext();
+            var activity = await observer.Activities.OrderByDescending(activity => activity.OccurredAt).FirstAsync();
+            activity.EventType.Should().Be(ActivityEventType.TaskStatusChanged);
+            activity.ActorUserId.Should().Be("owner");
+            var outcomeChange = activity.FieldChanges.Single(change => change.FieldName == "Outcome");
+            outcomeChange.OldValue.Should().Be(previousOutcome.ToString());
+            outcomeChange.NewValue.Should().Be(outcome.ToString());
+            var saved = await observer.TaskItems.SingleAsync();
+            var finishedChange = activity.FieldChanges.Single(change => change.FieldName == "FinishedAt");
+            finishedChange.OldValue.Should().Be(previous.FinishedAt?.ToString("O", CultureInfo.InvariantCulture));
+            finishedChange.NewValue.Should().Be(saved.FinishedAt?.ToString("O", CultureInfo.InvariantCulture));
+            previousOutcome = outcome;
+        }
+
+        db.ChangeTracker.Clear();
+        foreach (var status in await db.Statuses.ToListAsync())
+            status.Rename("Renamed " + status.Name);
+        await db.SaveChangesAsync();
+        await using var history = CreateKanbanDbContext();
+        var activities = await history.Activities.OrderBy(activity => activity.OccurredAt).ToListAsync();
+        activities.Should().HaveCount(4);
+        var firstStatus = activities[0].FieldChanges.Single(change => change.FieldName == "StatusId");
+        firstStatus.OldValueLabel.Should().Be("Open");
+        firstStatus.NewValueLabel.Should().Be("Completed");
+        (await history.TaskItems.SingleAsync()).FinishedAt.Should().BeNull();
+        (await history.Boards.SingleAsync()).FinishedAt.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task StatusTransitionWithSameOutcome_PreservesFinishedAtWithoutTimestampActivity()
+    {
+        await using var db = CreateKanbanDbContext();
+        await using var identity = CreateAppDbContext();
+        var task = await SeedAsync(db, identity);
+        var board = await db.Boards.Include(board => board.Columns).Include(board => board.Statuses).SingleAsync();
+        var done = board.AddStatus("Done", StatusOutcome.Completed);
+        var approved = board.AddStatus("Approved", StatusOutcome.Completed);
+        db.AddRange(done, approved);
+        await db.SaveChangesAsync();
+        await Handler(db, identity).HandleAsync(task.BoardId, task.Id, Request(task) with { StatusId = done.Id }, default);
+        db.ChangeTracker.Clear();
+        var completed = await db.TaskItems.SingleAsync();
+        await Handler(db, identity).HandleAsync(task.BoardId, task.Id, Request(completed) with { StatusId = approved.Id }, default);
+        await using var observer = CreateKanbanDbContext();
+        var latest = await observer.Activities.OrderByDescending(activity => activity.OccurredAt).FirstAsync();
+        latest.FieldChanges.Should().ContainSingle().Which.FieldName.Should().Be("StatusId");
+        (await observer.TaskItems.SingleAsync()).FinishedAt.Should().Be(completed.FinishedAt);
+        (await observer.Activities.CountAsync()).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task ColumnMove_ShiftsSiblingsButRecordsOnlyTheMovedTaskWithHistoricalNames()
+    {
+        await using var db = CreateKanbanDbContext();
+        await using var identity = CreateAppDbContext();
+        var task = await SeedAsync(db, identity);
+        var board = await db.Boards.Include(board => board.Columns).Include(board => board.Statuses).SingleAsync();
+        var target = board.AddColumn("Doing");
+        db.Columns.Add(target);
+        db.TaskItems.Add(new TaskItem(board.Id, target.Id, task.StatusId, "Sibling", 1, task.DueDate));
+        await db.SaveChangesAsync();
+
+        await PositionHandler(db, identity).HandleAsync(board.Id, task.Id, new(target.Id, 1, task.Version), default);
+
+        db.ChangeTracker.Clear();
+        foreach (var column in await db.Columns.ToListAsync())
+            column.Rename("Renamed " + column.Name);
+        await db.SaveChangesAsync();
+        await using var observer = CreateKanbanDbContext();
+        var activity = await observer.Activities.SingleAsync();
+        activity.EventType.Should().Be(ActivityEventType.TaskMoved);
+        activity.ActorUserId.Should().Be("owner");
+        var change = activity.FieldChanges.Should().ContainSingle().Subject;
+        change.OldValue.Should().Be(task.ColumnId.ToString());
+        change.NewValue.Should().Be(target.Id.ToString());
+        change.OldValueLabel.Should().Be("Tasks");
+        change.NewValueLabel.Should().Be("Doing");
+        (await observer.TaskItems.SingleAsync(item => item.Title == "Sibling")).Order.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task SameColumnNoOpAndReorder_DoNotCreateWorkflowActivities()
+    {
+        await using var db = CreateKanbanDbContext();
+        await using var identity = CreateAppDbContext();
+        var task = await SeedAsync(db, identity);
+        db.TaskItems.Add(new TaskItem(task.BoardId, task.ColumnId, task.StatusId, "Sibling", 2, task.DueDate));
+        await db.SaveChangesAsync();
+        await PositionHandler(db, identity).HandleAsync(task.BoardId, task.Id, new(task.ColumnId, 1, task.Version), default);
+        await PositionHandler(db, identity).HandleAsync(task.BoardId, task.Id, new(task.ColumnId, 99, task.Version), default);
+        await using var observer = CreateKanbanDbContext();
+        (await observer.Activities.CountAsync()).Should().Be(0);
+        (await observer.TaskItems.SingleAsync(item => item.Id == task.Id)).Order.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task StatusConfigurationChange_RecordsEachAutomaticTaskTransitionAndSharedBoardEffectOnce()
+    {
+        await using var db = CreateKanbanDbContext();
+        await using var identity = CreateAppDbContext();
+        var task = await SeedAsync(db, identity);
+        var inactive = new TaskItem(task.BoardId, task.ColumnId, task.StatusId, "Inactive", 2, task.DueDate);
+        inactive.SetActiveState(false);
+        db.TaskItems.Add(inactive);
+        await db.SaveChangesAsync();
+        var status = await db.Statuses.SingleAsync();
+
+        await StatusHandler(db, identity).HandleAsync(task.BoardId, status.Id,
+            new("Finished", status.Version, StatusOutcome.Rejected), default);
+
+        await using var observer = CreateKanbanDbContext();
+        var activities = await observer.Activities.ToListAsync();
+        activities.Should().HaveCount(2).And.OnlyContain(activity =>
+            activity.EventType == ActivityEventType.TaskStatusChanged && activity.ActorUserId == "owner");
+        foreach (var activity in activities) {
+            var change = activity.FieldChanges.Single(change => change.FieldName == "Outcome");
+            change.OldValue.Should().Be("None");
+            change.NewValue.Should().Be("Rejected");
+            change.OldValueLabel.Should().Be("Open");
+            change.NewValueLabel.Should().Be("Finished");
+            activity.FieldChanges.Should().NotContain(change => change.FieldName == "StatusId");
+        }
+        activities.SelectMany(activity => activity.FieldChanges).Count(change => change.FieldName == "BoardFinishedAt")
+            .Should().Be(1);
+        (await observer.TaskItems.ToListAsync()).Should().OnlyContain(item => item.FinishedAt != null);
+    }
+
+    [Theory]
+    [InlineData("move")]
+    [InlineData("status")]
+    public async Task WorkflowActivityFailure_RollsBackBusinessChangesAndLeavesNoAbandonedHistory(string operation)
+    {
+        await using var db = CreateKanbanDbContext();
+        await using var identity = CreateAppDbContext();
+        var task = await SeedAsync(db, identity);
+        var board = await db.Boards.Include(board => board.Columns).Include(board => board.Statuses).SingleAsync();
+        var target = board.AddColumn("Target");
+        db.Columns.Add(target);
+        await db.SaveChangesAsync();
+        var status = await db.Statuses.SingleAsync();
+        var real = new ActivityRecorder(new ActivityRepository(db), TimeProvider.System);
+        var duplicateId = Guid.NewGuid();
+        real.Record(new(ActivityEventType.UserAccountCreated, new("account"), null, ActivityId: duplicateId));
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        var failing = new DuplicateRecorder(real, duplicateId);
+        Func<Task> change = operation == "move"
+            ? () => PositionHandler(db, identity, failing).HandleAsync(task.BoardId, task.Id, new(target.Id, 1, task.Version), default)
+            : () => StatusHandler(db, identity, failing).HandleAsync(task.BoardId, status.Id,
+                new(status.Name, status.Version, StatusOutcome.Completed), default);
+        await change.Should().ThrowAsync<DbUpdateException>();
+        db.ChangeTracker.Entries().Should().BeEmpty();
+        await db.SaveChangesAsync();
+        await using var observer = CreateKanbanDbContext();
+        (await observer.Activities.SingleAsync()).Id.Should().Be(duplicateId);
+        var saved = await observer.TaskItems.SingleAsync();
+        saved.ColumnId.Should().Be(task.ColumnId);
+        saved.FinishedAt.Should().BeNull();
+        (await observer.Statuses.SingleAsync()).Outcome.Should().Be(StatusOutcome.None);
+        (await observer.Boards.SingleAsync()).FinishedAt.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("move", true)]
+    [InlineData("move", false)]
+    [InlineData("status", true)]
+    [InlineData("status", false)]
+    public async Task WorkflowUncertainCommit_RecordsExactlyOneTransition(string operation, bool committed)
+    {
+        var failure = new UncertainCommit(committed);
+        var options = new DbContextOptionsBuilder<KanbanDbContext>()
+            .UseNpgsql(ConnectionString, postgres => postgres.EnableRetryOnFailure()).AddInterceptors(failure).Options;
+        await using var db = new KanbanDbContext(options);
+        await using var identity = CreateAppDbContext();
+        var task = await SeedAsync(db, identity);
+        var board = await db.Boards.Include(board => board.Columns).Include(board => board.Statuses).SingleAsync();
+        var target = board.AddColumn("Target");
+        db.Columns.Add(target);
+        await db.SaveChangesAsync();
+        var status = await db.Statuses.SingleAsync();
+        if (operation == "status") {
+            db.TaskItems.Add(new TaskItem(task.BoardId, task.ColumnId, task.StatusId, "Second task", 2, task.DueDate));
+            await db.SaveChangesAsync();
+        }
+        failure.Enabled = true;
+        if (operation == "move")
+            await PositionHandler(db, identity).HandleAsync(task.BoardId, task.Id, new(target.Id, 1, task.Version), default);
+        else
+            await StatusHandler(db, identity).HandleAsync(task.BoardId, status.Id,
+                new(status.Name, status.Version, StatusOutcome.Cancelled), default);
+        failure.FaultInjected.Should().BeTrue();
+        await using var observer = CreateKanbanDbContext();
+        (await observer.Activities.CountAsync()).Should().Be(operation == "status" ? 2 : 1);
+    }
+
+    [Theory]
+    [InlineData("move", "stale")]
+    [InlineData("move", "unauthorized")]
+    [InlineData("move", "invalid")]
+    [InlineData("status", "stale")]
+    [InlineData("status", "unauthorized")]
+    [InlineData("status", "noop")]
+    public async Task FailedWorkflow_DoesNotPersistHistoryOrAutomaticEffects(string operation, string failure)
+    {
+        await using var db = CreateKanbanDbContext();
+        await using var identity = CreateAppDbContext();
+        var task = await SeedAsync(db, identity);
+        var board = await db.Boards.Include(board => board.Columns).SingleAsync();
+        var target = board.AddColumn("Target");
+        db.Columns.Add(target);
+        await db.SaveChangesAsync();
+        var status = await db.Statuses.SingleAsync();
+        var statusVersion = status.Version;
+        if (failure == "stale") {
+            await using var competing = CreateKanbanDbContext();
+            if (operation == "move") {
+                var winner = await competing.TaskItems.SingleAsync();
+                winner.UpdateDetails("Winner", null, null, winner.StatusId, winner.DueDate);
+            } else {
+                (await competing.Statuses.SingleAsync()).Rename("Winner");
+            }
+            await competing.SaveChangesAsync();
+        }
+        var actor = failure == "unauthorized" ? "outsider" : "owner";
+        var outcome = failure == "noop" ? StatusOutcome.None : StatusOutcome.Completed;
+        Func<Task> change = operation == "move"
+            ? () => PositionHandler(db, identity, actor: actor).HandleAsync(task.BoardId, task.Id,
+                new(failure == "invalid" ? Guid.NewGuid() : target.Id, 1, task.Version), default)
+            : () => StatusHandler(db, identity, actor: actor).HandleAsync(task.BoardId, status.Id,
+                new(status.Name, statusVersion, outcome), default);
+        if (failure == "stale")
+            await change.Should().ThrowAsync<ConcurrencyException>();
+        else if (failure == "noop")
+            await change.Should().ThrowAsync<InvalidInputException>();
+        else
+            await change.Should().ThrowAsync<NotFoundException>();
+        await db.SaveChangesAsync();
+        await using var observer = CreateKanbanDbContext();
+        (await observer.Activities.CountAsync()).Should().Be(0);
+        (await observer.TaskItems.SingleAsync()).ColumnId.Should().Be(task.ColumnId);
+        (await observer.TaskItems.SingleAsync()).FinishedAt.Should().BeNull();
+        (await observer.Boards.SingleAsync()).FinishedAt.Should().BeNull();
+    }
+
+    private static UpdateTaskPositionHandler PositionHandler(KanbanDbContext db, AppDbContext identity, IActivityRecorder? recorder = null,
+        string actor = "owner")
+        => new(new CurrentUser(actor), new ColumnRepository(db), new TaskRepository(db, identity), new TaskNotifier(),
+            recorder ?? new ActivityRecorder(new ActivityRepository(db), TimeProvider.System), new KanbanUnitOfWork(db));
+
+    private static UpdateStatusHandler StatusHandler(KanbanDbContext db, AppDbContext identity, IActivityRecorder? recorder = null,
+        string actor = "owner")
+        => new(new StatusRepository(db), new CurrentUser(actor), new TaskNotifier(), new TaskRepository(db, identity),
+            recorder ?? new ActivityRecorder(new ActivityRepository(db), TimeProvider.System), new KanbanUnitOfWork(db));
 
     private static UpdateTaskHandler Handler(KanbanDbContext db, AppDbContext identity,
         string actor = "owner", IActivityRecorder? recorder = null)
@@ -467,7 +742,7 @@ public sealed class TaskUpdateActivityTests(PostgresContainerFixture postgres) :
         public Task NotifyAsync(KanbanCore.Application.Features.Columns.BoardColumnsChanged notification, CancellationToken ct = default)
             => throw new NotSupportedException();
         public Task NotifyAsync(KanbanCore.Application.Features.Statuses.BoardStatusesChanged notification, CancellationToken ct = default)
-            => throw new NotSupportedException();
+            => Task.CompletedTask;
         public Task NotifyAsync(KanbanCore.Application.Features.TaskComments.TaskCommentsChanged notification, CancellationToken ct = default)
             => throw new NotSupportedException();
     }

@@ -1,3 +1,4 @@
+using KanbanCore.Tests.Common;
 using KanbanCore.Application.Features.Boards.Common;
 using System.Security.Claims;
 using FluentAssertions;
@@ -182,7 +183,7 @@ public sealed class SignalRBoardChangeNotifierTests
             repository.Setup(r => r.GetOwnedStatusWithBoardAsync(status.Id, "owner", It.IsAny<CancellationToken>())).ReturnsAsync(status);
             repository.Setup(r => r.SaveChangesAsync(It.IsAny<CancellationToken>()))
                 .Callback(() => committed = true).Returns(Task.CompletedTask);
-            var handler = new UpdateStatusHandler(repository.Object, user, notifier);
+            var handler = new UpdateStatusHandler(repository.Object, user, notifier, Mock.Of<ITaskRepository>(), Mock.Of<IActivityRecorder>(), new TestKanbanUnitOfWork());
             mutate = () => handler.HandleAsync(board.Id, status.Id, new UpdateStatusRequest("Ready", 1), CancellationToken.None);
         } else {
             var column = board.AddColumn("Backlog");

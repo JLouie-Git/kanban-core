@@ -1,3 +1,4 @@
+using KanbanCore.Tests.Common;
 using KanbanCore.Application.Features.Boards.Common;
 using FluentAssertions;
 using KanbanCore.Api.Controllers;
@@ -78,7 +79,7 @@ namespace KanbanCore.Tests.Api
             statusRepository.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()))
                 .Returns(Task.CompletedTask);
 
-            var handler = new UpdateStatusHandler(statusRepository.Object, currentUser.Object, Mock.Of<IBoardChangeNotifier>());
+            var handler = new UpdateStatusHandler(statusRepository.Object, currentUser.Object, Mock.Of<IBoardChangeNotifier>(), Mock.Of<ITaskRepository>(), Mock.Of<IActivityRecorder>(), new TestKanbanUnitOfWork());
             var controller = new StatusesController();
 
             var result = await controller.Update(board.Id, status.Id, handler, new UpdateStatusRequest("Ready", version), CancellationToken.None);
