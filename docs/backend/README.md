@@ -4,7 +4,7 @@ Kanban Core is an ASP.NET Core Web API for project-based Kanban boards.
 
 - Supports authentication, project membership, and Kanban workflows.
 - Manages boards, columns, statuses, tasks, ordering, and movement.
-- Records task activity history with historical context.
+- Records Board and task activity history with historical context.
 - Uses PostgreSQL with optimistic concurrency.
 
 See [authentication email delivery](authentication-email.md) for provider configuration, link URLs, local development, and test replacements.
@@ -703,6 +703,15 @@ These checks prevent project-limit races, membership restoration after account d
 - Board list, details, drawer, and workspace summary responses include `FinishedAt`. Finalization takes precedence over date-based states; the original schedule is preserved.
 - Task and board deactivation alone preserves timestamps. Outcome changes still update inactive tasks and can change the finished state of inactive boards.
 - Status names never imply outcomes.
+
+### Board Activity History
+
+- Creation records one `BoardCreated` activity with the actor, UTC timestamp, original board name, and Project context.
+- Meaningful edits record one `BoardUpdated` activity with previous/new values for changed name, description, start date, and end date fields. Dates use PostgreSQL microsecond precision.
+- Deactivation records `BoardDeactivated`; reactivation records `BoardActivated`, including the previous/new active state. Boards have no separate restoration workflow.
+- Board and Project names are event-time snapshots retained after later renames or deletion.
+- Each operation and its history commit atomically. Failures, concurrency conflicts, and effective no-ops produce no history; transaction retries do not duplicate activities.
+- Column/Status operations and automatic internal Board updates do not produce separate Board activities.
 
 ### Task Activity History
 

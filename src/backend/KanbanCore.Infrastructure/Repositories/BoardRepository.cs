@@ -25,7 +25,12 @@ namespace KanbanCore.Infrastructure.Repositories
         }
 
         public Task AddAsync(Board board, CancellationToken ct)
-            => _kanbanDbContext.Boards.AddAsync(board, ct).AsTask();
+        {
+            ct.ThrowIfCancellationRequested();
+            // Track only the board: a retry can retain navigation objects from a rolled-back attempt.
+            _kanbanDbContext.Entry(board).State = EntityState.Added;
+            return Task.CompletedTask;
+        }
 
         public async Task<BoardReadAccessReadModel?> GetBoardReadAccessAsync(
             Guid boardId,

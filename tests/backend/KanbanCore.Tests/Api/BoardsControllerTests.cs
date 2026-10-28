@@ -1,3 +1,4 @@
+using KanbanCore.Tests.Common;
 using FluentAssertions;
 using KanbanCore.Api.Controllers;
 using KanbanCore.Application.Common.Abstractions;
@@ -46,7 +47,9 @@ namespace KanbanCore.Tests.Api
             var handler = new CreateBoardHandler(
                 boardRepository.Object,
                 projectRepository.Object,
-                currentUser.Object);
+                currentUser.Object,
+                Mock.Of<IActivityRecorder>(),
+                new TestKanbanUnitOfWork());
             var controller = new BoardsController();
 
             var result = await controller.Create(project.Id, handler, request, CancellationToken.None);
@@ -301,7 +304,9 @@ namespace KanbanCore.Tests.Api
             var handler = new UpdateBoardHandler(
                 boardRepository.Object,
                 projectRepository.Object,
-                currentUser.Object);
+                currentUser.Object,
+                Mock.Of<IActivityRecorder>(),
+                new TestKanbanUnitOfWork());
             var controller = new BoardsController();
 
             var result = await controller.Update(project.Id, board.Id, handler, request, CancellationToken.None);
@@ -332,7 +337,9 @@ namespace KanbanCore.Tests.Api
             var handler = new DeactivateBoardHandler(
                 boardRepository.Object,
                 projectRepository.Object,
-                currentUser.Object);
+                currentUser.Object,
+                Mock.Of<IActivityRecorder>(),
+                new TestKanbanUnitOfWork());
             var controller = new BoardsController();
 
             var result = await controller.Deactivate(project.Id, board.Id, version, handler, CancellationToken.None);
@@ -353,7 +360,9 @@ namespace KanbanCore.Tests.Api
             var handler = new DeactivateBoardHandler(
                 boardRepository.Object,
                 projectRepository.Object,
-                currentUser.Object);
+                currentUser.Object,
+                Mock.Of<IActivityRecorder>(),
+                new TestKanbanUnitOfWork());
             var controller = new BoardsController();
 
             var act = async () => await controller.Deactivate(
@@ -392,7 +401,9 @@ namespace KanbanCore.Tests.Api
             var handler = new ReactivateBoardHandler(
                 boardRepository.Object,
                 projectRepository.Object,
-                currentUser.Object);
+                currentUser.Object,
+                Mock.Of<IActivityRecorder>(),
+                new TestKanbanUnitOfWork());
             var controller = new BoardsController();
 
             var result = await controller.Reactivate(project.Id, board.Id, version, handler, CancellationToken.None);
@@ -413,7 +424,9 @@ namespace KanbanCore.Tests.Api
             var handler = new ReactivateBoardHandler(
                 boardRepository.Object,
                 projectRepository.Object,
-                currentUser.Object);
+                currentUser.Object,
+                Mock.Of<IActivityRecorder>(),
+                new TestKanbanUnitOfWork());
             var controller = new BoardsController();
 
             var act = async () => await controller.Reactivate(
