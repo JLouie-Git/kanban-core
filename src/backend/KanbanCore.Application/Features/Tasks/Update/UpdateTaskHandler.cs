@@ -133,26 +133,13 @@ namespace KanbanCore.Application.Features.Tasks.Update
             TaskItem task, string title, string? description, string? assigneeUserId, DateTime dueDate, CancellationToken ct)
         {
             var changes = new List<ActivityFieldChangeRequest>();
-            if (task.Title != title)
-                changes.Add(
-                    new(ActivityFieldNames.Task.Title,
-                        task.Title, 
-                        title)
-                    );
-
-            if (task.Description != description)
-                changes.Add(
-                    new(ActivityFieldNames.Task.Description,
-                        task.Description, 
-                        description)
-                    );
-
-            if (task.DueDate != dueDate)
-                changes.Add(
-                    new(ActivityFieldNames.Task.DueDate,
-                        task.DueDate.ToString("O", CultureInfo.InvariantCulture),
-                        dueDate.ToString("O", CultureInfo.InvariantCulture))
-                    );
+            AddChange(changes, ActivityFieldNames.Task.Title, task.Title, title);
+            AddChange(changes, ActivityFieldNames.Task.Description, task.Description, description);
+            AddChange(
+                changes,
+                ActivityFieldNames.Task.DueDate,
+                task.DueDate.ToString("O", CultureInfo.InvariantCulture),
+                dueDate.ToString("O", CultureInfo.InvariantCulture));
 
             if (task.AssigneeUserId != assigneeUserId) {
                 var oldLabel = await GetAssigneeLabelAsync(task.AssigneeUserId, ct);
@@ -161,6 +148,16 @@ namespace KanbanCore.Application.Features.Tasks.Update
             }
 
             return changes;
+        }
+
+        private static void AddChange(
+            List<ActivityFieldChangeRequest> changes,
+            string fieldName,
+            string? oldValue,
+            string? newValue)
+        {
+            if (oldValue != newValue)
+                changes.Add(new(fieldName, oldValue, newValue));
         }
 
         private async Task<string?> GetAssigneeLabelAsync(string? userId, CancellationToken ct)

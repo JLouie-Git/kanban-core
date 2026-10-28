@@ -23,41 +23,37 @@ public static class TaskWorkflowActivity
             return false;
 
         var changes = new List<ActivityFieldChangeRequest>(detailChanges ?? []);
-        if (moved)
-            changes.Add(
-                new(ActivityFieldNames.Task.ColumnId, 
-                    previous.ColumnId.ToString(), 
-                    current.ColumnId.ToString(),
-                    previous.ColumnName, 
-                    current.ColumnName));
-
-        if (previous.StatusId != current.StatusId)
-            changes.Add(
-                new(ActivityFieldNames.Task.StatusId, 
-                    previous.StatusId.ToString(), 
-                    current.StatusId.ToString(),
-                    previous.StatusName, 
-                    current.StatusName));
-
-        if (previous.Outcome != current.Outcome)
-            changes.Add(
-                new(ActivityFieldNames.Task.Outcome, 
-                    previous.Outcome.ToString(), 
-                    current.Outcome.ToString(),
-                    previous.StatusName, 
-                    current.StatusName));
-
-        if (previous.FinishedAt != current.FinishedAt)
-            changes.Add(
-                new(ActivityFieldNames.Task.FinishedAt, 
-                    Format(previous.FinishedAt), 
-                    Format(current.FinishedAt)));
-
-        if (previous.BoardFinishedAt != current.BoardFinishedAt)
-            changes.Add(
-                new(ActivityFieldNames.Task.BoardFinishedAt, 
-                    Format(previous.BoardFinishedAt), 
-                    Format(current.BoardFinishedAt)));
+        AddChange(
+            changes,
+            ActivityFieldNames.Task.ColumnId,
+            previous.ColumnId.ToString(),
+            current.ColumnId.ToString(),
+            previous.ColumnName,
+            current.ColumnName);
+        AddChange(
+            changes,
+            ActivityFieldNames.Task.StatusId,
+            previous.StatusId.ToString(),
+            current.StatusId.ToString(),
+            previous.StatusName,
+            current.StatusName);
+        AddChange(
+            changes,
+            ActivityFieldNames.Task.Outcome,
+            previous.Outcome.ToString(),
+            current.Outcome.ToString(),
+            previous.StatusName,
+            current.StatusName);
+        AddChange(
+            changes,
+            ActivityFieldNames.Task.FinishedAt,
+            Format(previous.FinishedAt),
+            Format(current.FinishedAt));
+        AddChange(
+            changes,
+            ActivityFieldNames.Task.BoardFinishedAt,
+            Format(previous.BoardFinishedAt),
+            Format(current.BoardFinishedAt));
 
         var task = new ActivityEntitySnapshot(current.TaskId.ToString(), current.Title);
 
@@ -73,6 +69,18 @@ public static class TaskWorkflowActivity
                 ActivityId: activityId));
 
         return true;
+    }
+
+    private static void AddChange(
+        List<ActivityFieldChangeRequest> changes,
+        string fieldName,
+        string? oldValue,
+        string? newValue,
+        string? oldValueLabel = null,
+        string? newValueLabel = null)
+    {
+        if (oldValue != newValue)
+            changes.Add(new(fieldName, oldValue, newValue, oldValueLabel, newValueLabel));
     }
 
     private static string? Format(DateTime? value) => value?.ToString("O", CultureInfo.InvariantCulture);
