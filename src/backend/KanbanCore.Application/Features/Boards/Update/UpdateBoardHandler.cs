@@ -82,10 +82,16 @@ namespace KanbanCore.Application.Features.Boards.Update
                 var changes = new List<ActivityFieldChangeRequest>();
                 AddChange(changes, ActivityFieldNames.Board.Name, board.Name, name);
                 AddChange(changes, ActivityFieldNames.Board.Description, board.Description, description);
-                AddChange(changes, ActivityFieldNames.Board.StartDate,
-                    BoardActivityValues.FormatDate(board.StartDate), BoardActivityValues.FormatDate(request.StartDate));
-                AddChange(changes, ActivityFieldNames.Board.EndDate,
-                    BoardActivityValues.FormatDate(board.EndDate), BoardActivityValues.FormatDate(request.EndDate));
+                AddChange(
+                    changes,
+                    ActivityFieldNames.Board.StartDate,
+                    BoardActivityValues.FormatDate(board.StartDate),
+                    BoardActivityValues.FormatDate(request.StartDate));
+                AddChange(
+                    changes,
+                    ActivityFieldNames.Board.EndDate,
+                    BoardActivityValues.FormatDate(board.EndDate),
+                    BoardActivityValues.FormatDate(request.EndDate));
 
                 board.UpdateInfo(name, description, request.StartDate, request.EndDate);
 
@@ -115,7 +121,10 @@ namespace KanbanCore.Application.Features.Boards.Update
         }
 
         private static void AddChange(
-            List<ActivityFieldChangeRequest> changes, string fieldName, string? oldValue, string? newValue)
+            List<ActivityFieldChangeRequest> changes,
+            string fieldName,
+            string? oldValue,
+            string? newValue)
         {
             if (oldValue != newValue)
                 changes.Add(new(fieldName, oldValue, newValue));
