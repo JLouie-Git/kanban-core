@@ -129,11 +129,11 @@ The Domain layer defines immutable activity records and snapshots.
 ### Shared workflow transactions
 
 - `IKanbanUnitOfWork.ExecuteAsync` coordinates writes in the scoped Kanban DbContext. Stage and save every workflow write inside its operation, because retries clear tracked state and replay the operation.
-- The unit of work explicitly registers its owned transaction. Task creation and movement join only that transaction and never commit, roll it back, or independently retry it. Unrecognized caller-owned transactions are rejected before those task writes; standalone repository calls retain their existing transaction path.
+- The unit of work explicitly registers its owned transaction. Task creation/movement and Column reordering/deletion join only that transaction and never commit, roll it back, or independently retry it. Unrecognized caller-owned transactions are rejected before those writes; standalone repository calls retain their existing transaction path.
 - Supply a verification query that identifies the committed operation using stable IDs. Reload or reset mutable entities on retries, and send external notifications only after successful execution.
 - Database-dependent snapshots and checks belong inside each attempt. Preserve the caller's original concurrency version when retrying versioned mutations; refreshing state must not silently replace it with a newer version.
 - Unit-of-work `SaveChangesAsync` requires its owned transaction and persists pending changes without committing. A failed or cancelled workflow clears abandoned tracked changes before returning the error.
-- Participation covers Board creation, field updates, activation/deactivation, task creation, detail/status updates, column movement, and status configuration updates. Other repository-owned workflows retain their existing transaction handling; operations using additional contexts or direct SQL must share the intended transaction.
+- Participation covers Board creation, field updates, activation/deactivation, Column creation/renaming/lifecycle/reordering/deletion, task creation, detail/status updates, column movement, and status configuration updates. Other repository-owned workflows retain their existing transaction handling; operations using additional contexts or direct SQL must share the intended transaction.
 
 ## Limitations
 

@@ -192,7 +192,7 @@ public sealed class SignalRBoardChangeNotifierTests
             repository.Setup(r => r.GetOwnedColumnWithBoardAsync(column.Id, "owner", It.IsAny<CancellationToken>())).ReturnsAsync(column);
             repository.Setup(r => r.SaveChangesAsync(It.IsAny<CancellationToken>()))
                 .Callback(() => committed = true).Returns(Task.CompletedTask);
-            var handler = new UpdateColumnHandler(repository.Object, user, notifier);
+            var handler = new UpdateColumnHandler(repository.Object, user, notifier, Mock.Of<IActivityRecorder>(), new TestKanbanUnitOfWork());
             mutate = () => handler.HandleAsync(board.Id, column.Id, new UpdateColumnRequest("Ready", 1), CancellationToken.None);
         }
         try {
@@ -319,7 +319,7 @@ public sealed class SignalRBoardChangeNotifierTests
         proxy.Setup(p => p.SendCoreAsync(KanbanHub.ColumnsChangedEvent, It.IsAny<object[]>(), It.IsAny<CancellationToken>()))
             .Callback(() => committed.Should().BeTrue()).ThrowsAsync(new InvalidOperationException("Transport unavailable."));
         context.Clients.Setup(c => c.Client(It.IsAny<string>())).Returns(proxy.Object);
-        var handler = new UpdateColumnHandler(repository.Object, Mock.Of<ICurrentUser>(u => u.UserId == "owner"), context.Notifier);
+        var handler = new UpdateColumnHandler(repository.Object, Mock.Of<ICurrentUser>(u => u.UserId == "owner"), context.Notifier, Mock.Of<IActivityRecorder>(), new TestKanbanUnitOfWork());
 
         await handler.HandleAsync(board.Id, column.Id, new UpdateColumnRequest("Ready", 1), CancellationToken.None);
 

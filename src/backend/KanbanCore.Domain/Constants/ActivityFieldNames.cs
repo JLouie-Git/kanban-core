@@ -35,6 +35,7 @@ public static class ActivityFieldNames
 
     public static class Column
     {
+        public const string ColumnOrder = "ColumnOrder";
         public const string Name = "Name";
         public const string Order = "Order";
     }

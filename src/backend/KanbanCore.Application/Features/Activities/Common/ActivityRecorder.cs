@@ -131,7 +131,8 @@ public sealed class ActivityRecorder(IActivityRepository repository, TimeProvide
             case ActivityEventType.ColumnUpdated:
                 return fieldName == ActivityFieldNames.Column.Name;
             case ActivityEventType.ColumnReordered:
-                return fieldName == ActivityFieldNames.Column.Order;
+                return fieldName == ActivityFieldNames.Column.Order ||
+                    fieldName == ActivityFieldNames.Column.ColumnOrder;
             default:
                 return false;
         }

@@ -1,3 +1,4 @@
+using KanbanCore.Tests.Common;
 using FluentAssertions;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
@@ -121,15 +122,15 @@ public sealed class ColumnNotificationTests
             Notifier.Setup(n => n.NotifyAsync(It.IsAny<BoardColumnsChanged>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
             Mutate = operation switch
             {
-                "created" => async () => { await new CreateColumnHandler(Boards.Object, Columns.Object, user, Notifier.Object)
+                "created" => async () => { await new CreateColumnHandler(Boards.Object, Columns.Object, user, Notifier.Object, Mock.Of<IActivityRecorder>(), new TestKanbanUnitOfWork())
                     .HandleAsync(Board.Id, new CreateColumnRequest(invalidInput ? "" : "Ready"), CancellationToken.None); },
-                "updated" => () => new UpdateColumnHandler(Columns.Object, user, Notifier.Object)
+                "updated" => () => new UpdateColumnHandler(Columns.Object, user, Notifier.Object, Mock.Of<IActivityRecorder>(), new TestKanbanUnitOfWork())
                     .HandleAsync(Board.Id, Column.Id, new UpdateColumnRequest(invalidInput ? "" : "Ready", 1), CancellationToken.None),
-                "deactivated" or "restored" => () => new UpdateColumnActiveStateHandler(Columns.Object, user, Notifier.Object)
+                "deactivated" or "restored" => () => new UpdateColumnActiveStateHandler(Columns.Object, user, Notifier.Object, Mock.Of<IActivityRecorder>(), new TestKanbanUnitOfWork())
                     .HandleAsync(Board.Id, Column.Id, new UpdateColumnActiveStateRequest(operation == "restored", 1), CancellationToken.None),
-                "deleted" => () => new DeleteColumnHandler(Columns.Object, user, Notifier.Object)
+                "deleted" => () => new DeleteColumnHandler(Columns.Object, user, Notifier.Object, Mock.Of<IActivityRecorder>(), new TestKanbanUnitOfWork())
                     .HandleAsync(Board.Id, Column.Id, 1, CancellationToken.None),
-                "reordered" => () => new ReorderColumnHandler(Columns.Object, user, Notifier.Object)
+                "reordered" => () => new ReorderColumnHandler(Columns.Object, user, Notifier.Object, Mock.Of<IActivityRecorder>(), new TestKanbanUnitOfWork())
                     .HandleAsync(Board.Id, Column.Id, new ReorderColumnRequest(invalidInput ? 0 : 2, 1), CancellationToken.None),
                 _ => throw new ArgumentException("Unknown operation.")
             };
@@ -139,7 +140,8 @@ public sealed class ColumnNotificationTests
         {
             Columns.Setup(r => r.SaveChangesAsync(It.IsAny<CancellationToken>())).Returns(save);
             Columns.Setup(r => r.DeleteAndCompactAsync(Column, It.IsAny<uint>(), It.IsAny<CancellationToken>())).Returns(save);
-            Columns.Setup(r => r.ReorderAsync(Column, It.IsAny<int>(), It.IsAny<uint>(), It.IsAny<CancellationToken>())).Returns(save);
+            Columns.Setup(r => r.ReorderAsync(Column, It.IsAny<int>(), It.IsAny<uint>(), It.IsAny<CancellationToken>()))
+                .Returns(async () => { await save(); return new ColumnReorderResult(1, 2, [], []); });
         }
     }
 }

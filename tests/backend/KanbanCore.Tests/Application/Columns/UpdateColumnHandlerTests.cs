@@ -1,3 +1,4 @@
+using KanbanCore.Tests.Common;
 using FluentAssertions;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
@@ -23,7 +24,7 @@ namespace KanbanCore.Tests.Application.Columns
 
             _currentUser.Setup(x => x.UserId).Returns(OwnerId);
 
-            _handler = new UpdateColumnHandler(_columnRepository.Object, _currentUser.Object, Mock.Of<IBoardChangeNotifier>());
+            _handler = new UpdateColumnHandler(_columnRepository.Object, _currentUser.Object, Mock.Of<IBoardChangeNotifier>(), Mock.Of<IActivityRecorder>(), new TestKanbanUnitOfWork());
         }
 
         [Fact]
