@@ -3,7 +3,6 @@ using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Features.Activities.Common;
 using KanbanCore.Domain.Enums;
 using KanbanCore.Domain.Constants;
-using KanbanCore.Domain.ValueObjects;
 
 namespace KanbanCore.Application.Features.Tasks.Common;
 
@@ -55,18 +54,10 @@ public static class TaskWorkflowActivity
             Format(previous.BoardFinishedAt),
             Format(current.BoardFinishedAt));
 
-        var task = new ActivityEntitySnapshot(current.TaskId.ToString(), current.Title);
-
-        recorder.Record(
-            new RecordActivityRequest(
-                moved ? ActivityEventType.TaskMoved : ActivityEventType.TaskStatusChanged,
-                task, 
-                actorUserId,
-                Project: new(current.ProjectId.ToString(), current.ProjectName),
-                Board: new(current.BoardId.ToString(), current.BoardName),
-                Task: task, 
-                FieldChanges: changes, 
-                ActivityId: activityId));
+        recorder.Record(TaskActivity.Create(
+            current,
+            moved ? ActivityEventType.TaskMoved : ActivityEventType.TaskStatusChanged,
+            actorUserId, activityId, changes));
 
         return true;
     }

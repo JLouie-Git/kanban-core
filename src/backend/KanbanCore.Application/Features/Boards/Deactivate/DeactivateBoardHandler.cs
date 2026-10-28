@@ -1,12 +1,10 @@
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
-using KanbanCore.Application.Features.Activities.Common;
 using KanbanCore.Application.Features.Boards.Common;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Constants;
 using KanbanCore.Domain.Entities;
 using KanbanCore.Domain.Enums;
-using KanbanCore.Domain.ValueObjects;
 
 namespace KanbanCore.Application.Features.Boards.Deactivate
 {
@@ -61,15 +59,9 @@ namespace KanbanCore.Application.Features.Boards.Deactivate
 
                 board.Deactivate();
 
-                var snapshot = new ActivityEntitySnapshot(board.Id.ToString(), board.Name);
-                _activityRecorder.Record(new RecordActivityRequest(
-                    ActivityEventType.BoardDeactivated,
-                    snapshot,
-                    userId,
-                    Project: new ActivityEntitySnapshot(project.Id.ToString(), project.Name),
-                    Board: snapshot,
-                    FieldChanges: [new(ActivityFieldNames.Common.IsActive, bool.TrueString, bool.FalseString)],
-                    ActivityId: activityId));
+                _activityRecorder.Record(BoardActivity.Create(
+                    board, project, ActivityEventType.BoardDeactivated, userId, activityId,
+                    [new(ActivityFieldNames.Common.IsActive, bool.TrueString, bool.FalseString)]));
 
                 // Preserve repository conflict translation while saving history in the same transaction.
                 await _boardRepository.SaveChangesAsync(transactionCt);

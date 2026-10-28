@@ -6,7 +6,6 @@ using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Constants;
 using KanbanCore.Domain.Entities;
 using KanbanCore.Domain.Enums;
-using KanbanCore.Domain.ValueObjects;
 
 namespace KanbanCore.Application.Features.Boards.Update
 {
@@ -95,15 +94,9 @@ namespace KanbanCore.Application.Features.Boards.Update
 
                 board.UpdateInfo(name, description, request.StartDate, request.EndDate);
 
-                var snapshot = new ActivityEntitySnapshot(board.Id.ToString(), board.Name);
-                _activityRecorder.Record(new RecordActivityRequest(
-                    ActivityEventType.BoardUpdated,
-                    snapshot,
-                    userId,
-                    Project: new ActivityEntitySnapshot(project.Id.ToString(), project.Name),
-                    Board: snapshot,
-                    FieldChanges: changes,
-                    ActivityId: activityId));
+                _activityRecorder.Record(BoardActivity.Create(
+                    board, project, ActivityEventType.BoardUpdated, userId, activityId,
+                    changes));
 
                 // Preserve repository conflict translation while saving history in the same transaction.
                 await _boardRepository.SaveChangesAsync(transactionCt);

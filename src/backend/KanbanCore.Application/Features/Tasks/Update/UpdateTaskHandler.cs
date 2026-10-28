@@ -6,7 +6,6 @@ using KanbanCore.Domain.Constants;
 using KanbanCore.Domain.Entities;
 using KanbanCore.Application.Features.Activities.Common;
 using KanbanCore.Domain.Enums;
-using KanbanCore.Domain.ValueObjects;
 using System.Globalization;
 
 namespace KanbanCore.Application.Features.Tasks.Update
@@ -92,18 +91,8 @@ namespace KanbanCore.Application.Features.Tasks.Update
                     var currentWorkflow = await _taskRepository.GetWorkflowStateAsync(taskId, transactionCt);
                     TaskWorkflowActivity.Record(_activityRecorder, previousWorkflow, currentWorkflow, actorUserId, activityId, changes);
                 } else if (changes.Count > 0) {
-                    var snapshot = new ActivityEntitySnapshot(task.Id.ToString(), task.Title);
-                    _activityRecorder.Record(
-                        new RecordActivityRequest(
-                            ActivityEventType.TaskUpdated, 
-                            snapshot, 
-                            actorUserId,
-                            Project: new ActivityEntitySnapshot(task.Board.ProjectId.ToString(), task.Board.Project.Name),
-                            Board: new ActivityEntitySnapshot(task.BoardId.ToString(), task.Board.Name),
-                            Task: snapshot, 
-                            FieldChanges: changes, 
-                            ActivityId: activityId)
-                        );
+                    _activityRecorder.Record(TaskActivity.Create(
+                        task, task.Board, ActivityEventType.TaskUpdated, actorUserId, activityId, changes));
                 }
 
                 await _taskRepository.SaveChangesAsync(transactionCt);

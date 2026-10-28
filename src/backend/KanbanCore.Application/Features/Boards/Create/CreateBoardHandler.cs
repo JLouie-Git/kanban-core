@@ -1,11 +1,9 @@
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
-using KanbanCore.Application.Features.Activities.Common;
 using KanbanCore.Application.Features.Boards.Common;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
 using KanbanCore.Domain.Enums;
-using KanbanCore.Domain.ValueObjects;
 
 namespace KanbanCore.Application.Features.Boards.Create
 {
@@ -71,14 +69,8 @@ namespace KanbanCore.Application.Features.Boards.Create
                 }
 
                 await _boardRepository.AddAsync(board, transactionCt);
-                var snapshot = new ActivityEntitySnapshot(board.Id.ToString(), board.Name);
-                _activityRecorder.Record(new RecordActivityRequest(
-                    ActivityEventType.BoardCreated,
-                    snapshot,
-                    ownerId,
-                    Project: new ActivityEntitySnapshot(project.Id.ToString(), project.Name),
-                    Board: snapshot,
-                    ActivityId: activityId));
+                _activityRecorder.Record(BoardActivity.Create(
+                    board, project, ActivityEventType.BoardCreated, ownerId, activityId));
 
                 // Preserve repository conflict translation while saving history in the same transaction.
                 await _boardRepository.SaveChangesAsync(transactionCt);

@@ -1,13 +1,11 @@
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.Tasks.Common;
-using KanbanCore.Application.Features.Activities.Common;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Constants;
 using KanbanCore.Domain.Entities;
 using KanbanCore.Domain.Enums;
 using KanbanCore.Domain.Services;
-using KanbanCore.Domain.ValueObjects;
 
 namespace KanbanCore.Application.Features.Tasks.Create
 {
@@ -71,19 +69,11 @@ namespace KanbanCore.Application.Features.Tasks.Create
 
                 task.SetOrder(request.Order);
                 var status = await _taskRepository.AddAtOrderAsync(task, transactionCt);
-                var taskSnapshot = new ActivityEntitySnapshot(task.Id.ToString(), task.Title);
-
-                _activityRecorder.Record(new RecordActivityRequest(
-                    ActivityEventType.TaskCreated,
-                    taskSnapshot,
-                    actorUserId,
-                    Project: new ActivityEntitySnapshot(board!.ProjectId.ToString(), board.Project.Name),
-                    Board: new ActivityEntitySnapshot(board.Id.ToString(), board.Name),
-                    Task: taskSnapshot,
-                    ActivityId: activityId));
+                _activityRecorder.Record(TaskActivity.Create(
+                    task, board!, ActivityEventType.TaskCreated, actorUserId, activityId));
 
                 await _unitOfWork.SaveChangesAsync(transactionCt);
-                return (status, board.ProjectId, assigneeIdentity.DisplayName, assigneeIdentity.UserName);
+                return (status, board!.ProjectId, assigneeIdentity.DisplayName, assigneeIdentity.UserName);
             }
 
             // This exact history record proves the workflow committed, even if the task is later deleted.
