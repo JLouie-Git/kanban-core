@@ -42,6 +42,7 @@ public static class ActivityFieldNames
 
     public static class Status
     {
+        public const string StatusOrder = "StatusOrder";
         public const string Name = "Name";
         public const string Outcome = "Outcome";
         public const string Order = "Order";

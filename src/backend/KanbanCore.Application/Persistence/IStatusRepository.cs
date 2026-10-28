@@ -1,5 +1,6 @@
 using KanbanCore.Domain.Entities;
 using KanbanCore.Application.Features.Statuses.GetList;
+using KanbanCore.Application.Features.Statuses.Reorder;
 
 namespace KanbanCore.Application.Persistence
 {
@@ -21,7 +22,7 @@ namespace KanbanCore.Application.Persistence
         Task<bool> StatusHasTasksAsync(Guid boardId, Guid statusId, CancellationToken ct);
         Task<bool> StatusIsInactiveForBoardAsync(Guid boardId, Guid statusId, CancellationToken ct);
         void Remove(Status status);
-        Task ReorderAsync(Status status, int order, uint version, CancellationToken ct);
+        Task<StatusReorderResult?> ReorderAsync(Status status, int order, uint version, CancellationToken ct);
         void SetOriginalXmin(Status status, uint version);
         Task SaveChangesAsync(CancellationToken ct);
         Task<bool> StatusVersionMatchesAsync(Guid statusId, uint version, CancellationToken ct);

@@ -1,3 +1,4 @@
+using KanbanCore.Tests.Common;
 using FluentAssertions;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
@@ -27,7 +28,7 @@ namespace KanbanCore.Tests.Application.Boards
             _handler = new CreateStatusHandler(
                 _boardRepository.Object,
                 _statusRepository.Object,
-                _currentUser.Object, Mock.Of<IBoardChangeNotifier>());
+                _currentUser.Object, Mock.Of<IBoardChangeNotifier>(), Mock.Of<IActivityRecorder>(), new TestKanbanUnitOfWork());
         }
 
         [Fact]

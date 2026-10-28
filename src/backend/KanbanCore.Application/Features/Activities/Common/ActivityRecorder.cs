@@ -142,10 +142,14 @@ public sealed class ActivityRecorder(IActivityRepository repository, TimeProvide
     {
         switch (eventType) {
             case ActivityEventType.StatusCreated:
+                return fieldName == ActivityFieldNames.Status.Name ||
+                    fieldName == ActivityFieldNames.Status.Outcome ||
+                    fieldName == ActivityFieldNames.Status.Order;
             case ActivityEventType.StatusUpdated:
                 return fieldName == ActivityFieldNames.Status.Name || fieldName == ActivityFieldNames.Status.Outcome;
             case ActivityEventType.StatusReordered:
-                return fieldName == ActivityFieldNames.Status.Order;
+                return fieldName == ActivityFieldNames.Status.Order ||
+                    fieldName == ActivityFieldNames.Status.StatusOrder;
             default:
                 return false;
         }

@@ -281,6 +281,22 @@ public sealed class ActivityRecorderTests
         _repository.Verify(repository => repository.Add(It.IsAny<Activity>()), Times.Never);
     }
 
+    [Theory]
+    [InlineData(ActivityEventType.StatusCreated, "Order", null, "3", true)]
+    [InlineData(ActivityEventType.StatusReordered, "StatusOrder", "before", "after", true)]
+    [InlineData(ActivityEventType.StatusUpdated, "Order", "1", "2", false)]
+    [InlineData(ActivityEventType.StatusUpdated, "StatusOrder", "before", "after", false)]
+    public void StatusFields_AreLimitedToRelevantOperations(ActivityEventType eventType, string field,
+        string? previous, string next, bool retained)
+    {
+        var recorder = CreateRecorder();
+        recorder.Record(new(eventType, new(Guid.NewGuid().ToString(), "Status"), "owner",
+            Project: new(Guid.NewGuid().ToString(), "Project"),
+            Board: new(Guid.NewGuid().ToString(), "Board"),
+            FieldChanges: [new(field, previous, next)]));
+        _stagedActivities.Single().FieldChanges.Should().HaveCount(retained ? 1 : 0);
+    }
+
     private ActivityRecorder CreateRecorder()
     {
         _repository.Setup(repository => repository.Add(It.IsAny<Activity>()))
