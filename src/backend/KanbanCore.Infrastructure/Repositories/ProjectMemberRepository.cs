@@ -222,8 +222,13 @@ namespace KanbanCore.Infrastructure.Repositories
             Project project,
             string newOwnerId,
             bool transferAsAdmin,
-            CancellationToken ct)
+            CancellationToken ct,
+            Action<Project, string>? recordActivity = null,
+            Guid? activityId = null)
         {
+            if ((recordActivity is null) != (activityId is null))
+                throw new ArgumentException("Activity recording and its verification ID must be supplied together.");
+
             var strategy = _kanbanDbContext.Database.CreateExecutionStrategy();
 
             // Read the persisted owner before deciding which membership guards to acquire.
@@ -251,7 +256,14 @@ namespace KanbanCore.Infrastructure.Repositories
                     _kanbanDbContext.Database.GetDbConnection());
             }
 
-            await TransferOwnershipInTransactionAsync(strategy, project, newOwnerId, transferAsAdmin, _maxMembershipsPerUser, ct);
+            try {
+                await TransferOwnershipInTransactionAsync(strategy, project, newOwnerId, transferAsAdmin,
+                    _maxMembershipsPerUser, ct, recordActivity, activityId);
+            } catch {
+                if (activityId.HasValue)
+                    _kanbanDbContext.ChangeTracker.Clear();
+                throw;
+            }
         }
 
         public Task<bool> ReactivateProjectWithMemberLimitAsync(
@@ -499,7 +511,9 @@ namespace KanbanCore.Infrastructure.Repositories
             string newOwnerId,
             bool transferAsAdmin,
             int maxProjects,
-            CancellationToken ct)
+            CancellationToken ct,
+            Action<Project, string>? recordActivity,
+            Guid? activityId)
         {
             var attempt = 0;
             uint? transferVersion = null;
@@ -539,6 +553,7 @@ namespace KanbanCore.Infrastructure.Repositories
                     else
                         projectForAttempt.TransferOwnership(state.NewOwnerId, deactivateDemotedOwners);
 
+                    recordActivity?.Invoke(projectForAttempt, previousOwnerId);
                     await SaveChangesAsync(transactionCt);
 
                     // If commit acknowledgement is lost, use the saved version to confirm that this transaction committed successfully.
@@ -558,10 +573,13 @@ namespace KanbanCore.Infrastructure.Repositories
                 }
             }
 
-            // Confirm this transfer's owner and saved version after an uncertain commit.
+            // Verify the exact activity; standalone callers fall back to this attempt's saved version.
             async Task<bool> VerifyTransferCommittedAsync((Project Project, string NewOwnerId) state, CancellationToken verificationCt)
             {
                 _kanbanDbContext.ChangeTracker.Clear();
+                if (activityId.HasValue)
+                    return await _kanbanDbContext.Activities.AsNoTracking()
+                        .AnyAsync(activity => activity.Id == activityId.Value, verificationCt);
                 if (transferVersion is null)
                     return false;
                 return await _kanbanDbContext.Projects

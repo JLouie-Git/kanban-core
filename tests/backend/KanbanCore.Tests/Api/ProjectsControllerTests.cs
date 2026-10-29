@@ -115,8 +115,10 @@ namespace KanbanCore.Tests.Api
                     project,
                     targetUserId,
                     It.IsAny<bool>(),
-                    It.IsAny<CancellationToken>()))
-                .Callback<Project, string, bool, CancellationToken>((transferProject, newOwnerId, transferAsAdmin, _) =>
+                    It.IsAny<CancellationToken>(),
+                    It.IsAny<Action<Project, string>>(),
+                    It.IsAny<Guid?>()))
+                .Callback<Project, string, bool, CancellationToken, Action<Project, string>, Guid?>((transferProject, newOwnerId, transferAsAdmin, _, recordActivity, activityId) =>
                 {
                     if (transferAsAdmin)
                         transferProject.TransferOwnershipAsAdmin(newOwnerId);
@@ -131,7 +133,7 @@ namespace KanbanCore.Tests.Api
                 repository.Object,
                 projectMemberRepository.Object,
                 userService.Object,
-                currentUser.Object, Mock.Of<ISecurityEventWriter>());
+                currentUser.Object, Mock.Of<ISecurityEventWriter>(), Mock.Of<IActivityRecorder>());
             var controller = new ProjectsController();
 
             var result = await controller.TransferOwner(

@@ -710,7 +710,9 @@ These checks prevent project-limit races, membership restoration after account d
 - Meaningful edits record one `ProjectUpdated` activity containing only changed name, description, start date, and end date fields, with previous/new values. Dates use PostgreSQL microsecond precision.
 - Deactivation records `ProjectDeactivated`; owner and administrator reactivation record `ProjectActivated`, each with the previous/new active state. Repeated lifecycle requests produce no additional activity. There is no separate Project restoration operation.
 - Project changes and history commit atomically. Failed operations, version conflicts, and effective no-ops produce no history; retries do not duplicate activities. Historical names and field values remain independent of later edits.
-- Ownership transfers, membership changes, automatic member deactivation, and internal date changes do not create Project activities. Direct repository saves and external SQL bypass handler recording.
+- Owner and administrator ownership transfers record one `ProjectOwnershipTransferred` activity with the actor and previous/new `OwnerUserId` values. User IDs resolve to current display names through user lookup; names are not snapshotted. Automatic member additions, role changes, reactivation, or deactivation within the transfer do not create separate membership activities.
+- Transfer history commits with the ownership change; failures and same-owner requests produce no activity. Existing transfer eligibility, membership limits, and authorization rules apply. Project details and active-state changes are the other supported governance changes; there is no separate governance-settings or member-role editing workflow.
+- Membership changes, automatic member deactivation outside transfers, and internal date changes do not create Project activities. Direct repository saves and external SQL bypass handler recording.
 
 ### Membership Activity History
 

@@ -103,6 +103,9 @@ public sealed class ActivityRecorder(IActivityRepository repository, TimeProvide
 
     private static bool IsProjectField(ActivityEventType eventType, string fieldName)
     {
+        if (eventType == ActivityEventType.ProjectOwnershipTransferred)
+            return fieldName == ActivityFieldNames.Project.OwnerUserId;
+
         if (eventType != ActivityEventType.ProjectCreated && eventType != ActivityEventType.ProjectUpdated)
             return false;
 

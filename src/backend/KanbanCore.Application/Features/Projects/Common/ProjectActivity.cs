@@ -1,6 +1,7 @@
 using System.Globalization;
 using KanbanCore.Application.Features.Activities.Common;
 using KanbanCore.Domain.Entities;
+using KanbanCore.Domain.Constants;
 using KanbanCore.Domain.Enums;
 using KanbanCore.Domain.ValueObjects;
 
@@ -8,6 +9,14 @@ namespace KanbanCore.Application.Features.Projects.Common;
 
 internal static class ProjectActivity
 {
+    public static RecordActivityRequest OwnershipTransferred(
+        Project project, string previousOwnerId, string actorUserId, Guid activityId)
+    {
+        // Store account references so names resolve from the current user profile.
+        return Create(project, ActivityEventType.ProjectOwnershipTransferred, actorUserId, activityId,
+            [new(ActivityFieldNames.Project.OwnerUserId, previousOwnerId, project.OwnerUserId)]);
+    }
+
     public static RecordActivityRequest Create(
         Project project,
         ActivityEventType eventType,

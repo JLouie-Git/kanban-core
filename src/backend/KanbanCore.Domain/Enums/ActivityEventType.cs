@@ -19,6 +19,7 @@ public enum ActivityEventType
     ProjectActivated = 103,
     ProjectDeactivated = 104,
     ProjectRestored = 105,
+    ProjectOwnershipTransferred = 106,
 
     // Boards (200-299)
     BoardCreated = 200,
