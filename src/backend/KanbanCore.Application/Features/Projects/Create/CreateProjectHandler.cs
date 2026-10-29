@@ -38,7 +38,7 @@ namespace KanbanCore.Application.Features.Projects.Create
             if (string.IsNullOrWhiteSpace(description))
                 throw new ArgumentException("Project description is required.");
 
-            request = request with {
+            var normalizedRequest = request with {
                 StartDate = ProjectActivity.NormalizeDate(request.StartDate),
                 EndDate = ProjectActivity.NormalizeDate(request.EndDate)
             };
@@ -54,12 +54,15 @@ namespace KanbanCore.Application.Features.Projects.Create
                 if (exists)
                     throw new ConflictException("Project name already exists.");
 
+                // Precision normalization must not hide an invalid original date range.
+                Project.ValidateDateRange(request.StartDate, request.EndDate);
+
                 project ??= new Project(
                     name,
                     description,
                     ownerId,
-                    request.StartDate,
-                    request.EndDate);
+                    normalizedRequest.StartDate,
+                    normalizedRequest.EndDate);
 
                 await _repository.AddAsync(project, transactionCt);
                 _activityRecorder.Record(ProjectActivity.Create(

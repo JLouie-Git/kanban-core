@@ -44,7 +44,7 @@ namespace KanbanCore.Application.Features.Projects.Update
             if (string.IsNullOrWhiteSpace(requestDescription))
                 throw new ArgumentException("Project description is required.", nameof(requestDescription));
 
-            request = request with {
+            var normalizedRequest = request with {
                 StartDate = ProjectActivity.NormalizeDate(request.StartDate),
                 EndDate = ProjectActivity.NormalizeDate(request.EndDate)
             };
@@ -60,7 +60,15 @@ namespace KanbanCore.Application.Features.Projects.Update
                 if (!project.IsActive)
                     throw new ConflictException("Project is inactive.");
 
-                if (HasNoChanges(project, requestName, requestDescription, request.StartDate, request.EndDate))
+                // Validate original input before comparing the values that PostgreSQL will store.
+                Project.ValidateDateRange(request.StartDate, request.EndDate);
+
+                if (HasNoChanges(
+                    project,
+                    requestName,
+                    requestDescription,
+                    normalizedRequest.StartDate,
+                    normalizedRequest.EndDate))
                     throw new InvalidInputException("No changes detected.");
 
                 _repository.SetOriginalXmin(project, request.Version);
@@ -69,11 +77,15 @@ namespace KanbanCore.Application.Features.Projects.Update
                 AddChange(changes, ActivityFieldNames.Project.Name, project.Name, requestName);
                 AddChange(changes, ActivityFieldNames.Project.Description, project.Description, requestDescription);
                 AddChange(changes, ActivityFieldNames.Project.StartDate,
-                    ProjectActivity.FormatDate(project.StartDate), ProjectActivity.FormatDate(request.StartDate));
+                    ProjectActivity.FormatDate(project.StartDate), ProjectActivity.FormatDate(normalizedRequest.StartDate));
                 AddChange(changes, ActivityFieldNames.Project.EndDate,
-                    ProjectActivity.FormatDate(project.EndDate), ProjectActivity.FormatDate(request.EndDate));
+                    ProjectActivity.FormatDate(project.EndDate), ProjectActivity.FormatDate(normalizedRequest.EndDate));
 
-                project.UpdateInfo(requestName, requestDescription, request.StartDate, request.EndDate);
+                project.UpdateInfo(
+                    requestName,
+                    requestDescription,
+                    normalizedRequest.StartDate,
+                    normalizedRequest.EndDate);
 
                 _activityRecorder.Record(ProjectActivity.Create(
                     project, ActivityEventType.ProjectUpdated, userId, activityId, changes));

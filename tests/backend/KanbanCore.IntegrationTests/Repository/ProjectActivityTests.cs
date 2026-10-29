@@ -247,6 +247,81 @@ public sealed class ProjectActivityTests(PostgresContainerFixture postgres) : In
     }
 
     [Theory]
+    [InlineData("create", false)]
+    [InlineData("update", false)]
+    [InlineData("update", true)]
+    public async Task InvertedDatesWithinOneMicrosecond_AreRejectedWithoutChangesOrActivity(
+        string operation, bool normalizedValuesMatchCurrentDates)
+    {
+        await using var db = CreateKanbanDbContext();
+        var project = await SeedAsync(db);
+        var baseline = project.StartDate!.Value;
+        if (normalizedValuesMatchCurrentDates)
+        {
+            var current = await db.Projects.SingleAsync();
+            current.SetDates(baseline, baseline);
+            await db.SaveChangesAsync();
+            project = current;
+            db.ChangeTracker.Clear();
+        }
+
+        var start = baseline.AddTicks(9);
+        var end = baseline.AddTicks(1);
+        Func<Task> act;
+        if (operation == "create")
+            act = () => Creator(db).HandleAsync(new("New project", "Description", start, end), default);
+        else
+            act = () => Updater(db).HandleAsync(project.Id, Request(project) with { StartDate = start, EndDate = end }, default);
+
+        await act.Should().ThrowAsync<ArgumentException>()
+            .WithMessage("EndDate cannot be earlier than StartDate.");
+        await db.SaveChangesAsync();
+
+        await using var observer = CreateKanbanDbContext();
+        (await observer.Activities.CountAsync()).Should().Be(0);
+        var persisted = await observer.Projects.SingleAsync();
+        persisted.Version.Should().Be(project.Version);
+        persisted.StartDate.Should().Be(project.StartDate);
+        persisted.EndDate.Should().Be(project.EndDate);
+    }
+
+    [Theory]
+    [InlineData("create")]
+    [InlineData("update")]
+    public async Task ValidDatesWithinOneMicrosecond_AreAcceptedAtDatabasePrecision(string operation)
+    {
+        await using var db = CreateKanbanDbContext();
+        var project = await SeedAsync(db);
+        var baseline = project.StartDate!.Value;
+        var start = baseline.AddTicks(1);
+        var end = baseline.AddTicks(9);
+        Guid projectId;
+        if (operation == "create")
+        {
+            var response = await Creator(db).HandleAsync(new("New project", "Description", start, end), default);
+            projectId = response.Id;
+        }
+        else
+        {
+            await Updater(db).HandleAsync(project.Id, Request(project) with { StartDate = start, EndDate = end }, default);
+            projectId = project.Id;
+        }
+
+        await using var observer = CreateKanbanDbContext();
+        var persisted = await observer.Projects.SingleAsync(item => item.Id == projectId);
+        persisted.StartDate.Should().Be(baseline);
+        persisted.EndDate.Should().Be(baseline);
+        var activity = await observer.Activities.SingleAsync();
+        activity.ProjectId.Should().Be(projectId);
+        if (operation == "update")
+        {
+            var change = activity.FieldChanges.Should().ContainSingle().Subject;
+            change.FieldName.Should().Be("EndDate");
+            change.NewValue.Should().Be(baseline.ToString("O", CultureInfo.InvariantCulture));
+        }
+    }
+
+    [Theory]
     [InlineData("create")]
     [InlineData("update")]
     public async Task DuplicateNames_ProduceNoActivity(string operation)
