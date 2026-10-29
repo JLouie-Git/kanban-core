@@ -13,14 +13,17 @@ namespace KanbanCore.Application.Features.Projects.Transfer
         private readonly IProjectMemberRepository _projectMemberRepository;
         private readonly IUserService _userService;
         private readonly ICurrentUser _currentUser;
+        private readonly IActivityRecorder _activityRecorder;
 
         public TransferProjectOwnerHandler(
             IProjectRepository repository,
             IProjectMemberRepository projectMemberRepository,
             IUserService userService,
             ICurrentUser currentUser,
-            ISecurityEventWriter securityEvents)
+            ISecurityEventWriter securityEvents,
+            IActivityRecorder activityRecorder)
         {
+            _activityRecorder = activityRecorder;
             _securityEvents = securityEvents;
             _repository = repository;
             _projectMemberRepository = projectMemberRepository;
@@ -44,11 +47,16 @@ namespace KanbanCore.Application.Features.Projects.Transfer
 
             await ValidateTargetOwnerAsync(project, newOwnerId, ct);
 
+            var activityId = Guid.NewGuid();
             await _projectMemberRepository.TransferOwnershipWithDemotedOwnerLimitAsync(
                 project,
                 newOwnerId,
                 transferAsAdmin: false,
-                ct);
+                ct: ct,
+                recordActivity: (transferredProject, previousOwnerId) =>
+                    _activityRecorder.Record(ProjectActivity.OwnershipTransferred(
+                        transferredProject, previousOwnerId, userId, activityId)),
+                activityId: activityId);
 
             _securityEvents.Write(new SecurityEvent(
                 Action: SecurityAction.ProjectOwnershipTransferred,

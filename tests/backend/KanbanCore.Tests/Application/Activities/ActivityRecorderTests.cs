@@ -25,6 +25,24 @@ public sealed class ActivityRecorderTests
     private readonly Mock<IActivityRepository> _repository = new(MockBehavior.Strict);
 
     [Fact]
+    public void OwnershipTransfer_RetainsOnlyOwnerReferencesAndProjectContext()
+    {
+        var project = new ActivityEntitySnapshot(Guid.NewGuid().ToString(), "Project");
+        CreateRecorder().Record(new(ActivityEventType.ProjectOwnershipTransferred, project, "admin",
+            Project: project, FieldChanges: [
+                new(ActivityFieldNames.Project.OwnerUserId, "previous-owner", "new-owner"),
+                new(ActivityFieldNames.Project.Name, "Old", "New"),
+                new(ActivityFieldNames.ProjectMember.ProjectRole, "Owner", "Member")]));
+
+        var activity = _stagedActivities.Should().ContainSingle().Subject;
+        activity.ActorUserId.Should().Be("admin");
+        activity.Project.Should().Be(project);
+        activity.FieldChanges.Should().Equal(
+            new ActivityFieldChange(ActivityFieldNames.Project.OwnerUserId, "previous-owner", "new-owner"));
+        activity.IsSignificantTaskActivity.Should().BeFalse();
+    }
+
+    [Fact]
     public void WorkflowRecording_UsesSystemActorAndPreservesHistoricalNamesWithoutTimestampOnlyEvents()
     {
         var previous = new TaskWorkflowState(Guid.NewGuid(), "Task", Guid.NewGuid(), "Project", Guid.NewGuid(), "Board",

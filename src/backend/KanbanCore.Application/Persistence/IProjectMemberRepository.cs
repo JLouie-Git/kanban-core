@@ -72,11 +72,15 @@ namespace KanbanCore.Application.Persistence
             Action<Project>? recordActivity = null,
             Guid? activityId = null);
 
+        // Recording receives the successful attempt's Project and previous owner ID.
+        // Supply both callback and stable activity ID for atomic recording and commit verification.
         Task TransferOwnershipWithDemotedOwnerLimitAsync(
             Project project,
             string newOwnerId,
             bool transferAsAdmin,
-            CancellationToken ct);
+            CancellationToken ct,
+            Action<Project, string>? recordActivity = null,
+            Guid? activityId = null);
 
         // Recording runs against each attempt's Project, before its transactional save.
         // Supply both callback and stable activity ID to enable exact commit verification.

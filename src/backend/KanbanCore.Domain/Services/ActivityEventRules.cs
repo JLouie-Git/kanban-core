@@ -25,6 +25,7 @@ public static class ActivityEventRules
         ActivityEventType.ProjectActivated => new(ActivityAction.Activated, ActivityEntityType.Project, false),
         ActivityEventType.ProjectDeactivated => new(ActivityAction.Deactivated, ActivityEntityType.Project, false),
         ActivityEventType.ProjectRestored => new(ActivityAction.Restored, ActivityEntityType.Project, false),
+        ActivityEventType.ProjectOwnershipTransferred => new(ActivityAction.Updated, ActivityEntityType.Project, false),
 
         // Boards
         ActivityEventType.BoardCreated => new(ActivityAction.Created, ActivityEntityType.Board, false),
