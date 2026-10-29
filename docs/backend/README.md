@@ -4,7 +4,7 @@ Kanban Core is an ASP.NET Core Web API for project-based Kanban boards.
 
 - Supports authentication, project membership, and Kanban workflows.
 - Manages boards, columns, statuses, tasks, ordering, and movement.
-- Records Board, Column, Status, and task activity history with historical context.
+- Records Project, Board, Column, Status, and task activity history with historical context.
 - Uses PostgreSQL with optimistic concurrency.
 
 See [authentication email delivery](authentication-email.md) for provider configuration, link URLs, local development, and test replacements.
@@ -703,6 +703,14 @@ These checks prevent project-limit races, membership restoration after account d
 - Board list, details, drawer, and workspace summary responses include `FinishedAt`. Finalization takes precedence over date-based states; the original schedule is preserved.
 - Task and board deactivation alone preserves timestamps. Outcome changes still update inactive tasks and can change the finished state of inactive boards.
 - Status names never imply outcomes.
+
+### Project Activity History
+
+- Creation records one `ProjectCreated` activity with the actor, UTC timestamp, and original Project name. Initial ownership and owner membership do not create separate activities.
+- Meaningful edits record one `ProjectUpdated` activity containing only changed name, description, start date, and end date fields, with previous/new values. Dates use PostgreSQL microsecond precision.
+- Deactivation records `ProjectDeactivated`; owner and administrator reactivation record `ProjectActivated`, each with the previous/new active state. Repeated lifecycle requests produce no additional activity. There is no separate Project restoration operation.
+- Project changes and history commit atomically. Failed operations, version conflicts, and effective no-ops produce no history; retries do not duplicate activities. Historical names and field values remain independent of later edits.
+- Ownership transfers, membership changes, automatic member deactivation, and internal date changes do not create Project activities. Direct repository saves and external SQL bypass handler recording.
 
 ### Board Activity History
 

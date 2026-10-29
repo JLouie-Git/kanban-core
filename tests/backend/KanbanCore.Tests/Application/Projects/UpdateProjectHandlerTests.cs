@@ -25,7 +25,8 @@ namespace KanbanCore.Tests.Application.Projects
 
             _currentUser.Setup(x => x.UserId).Returns(_userId);
 
-            _handler = new UpdateProjectHandler(_repository.Object, _currentUser.Object);
+            _handler = new UpdateProjectHandler(_repository.Object, _currentUser.Object,
+                Mock.Of<IActivityRecorder>(), new KanbanCore.Tests.Common.TestKanbanUnitOfWork());
         }
 
         [Fact]
@@ -56,8 +57,8 @@ namespace KanbanCore.Tests.Application.Projects
 
             project.Name.Should().Be(updatedName);
             project.Description.Should().Be(updatedDescription);
-            project.StartDate.Should().Be(updatedStartDate);
-            project.EndDate.Should().Be(updatedEndDate);
+            project.StartDate.Should().Be(updatedStartDate.AddTicks(-(updatedStartDate.Ticks % TimeSpan.TicksPerMicrosecond)));
+            project.EndDate.Should().Be(updatedEndDate.AddTicks(-(updatedEndDate.Ticks % TimeSpan.TicksPerMicrosecond)));
 
             _repository.Verify(x => x.SetOriginalXmin(project, version), Times.Once);
             _repository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()));
@@ -91,8 +92,8 @@ namespace KanbanCore.Tests.Application.Projects
 
             project.Name.Should().Be(updatedName.Trim());
             project.Description.Should().Be(updatedDescription.Trim());
-            project.StartDate.Should().Be(updatedStartDate);
-            project.EndDate.Should().Be(updatedEndDate);
+            project.StartDate.Should().Be(updatedStartDate.AddTicks(-(updatedStartDate.Ticks % TimeSpan.TicksPerMicrosecond)));
+            project.EndDate.Should().Be(updatedEndDate.AddTicks(-(updatedEndDate.Ticks % TimeSpan.TicksPerMicrosecond)));
 
             _repository.Verify(x => x.SetOriginalXmin(project, version), Times.Once);
             _repository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()));

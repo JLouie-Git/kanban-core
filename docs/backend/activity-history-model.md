@@ -100,6 +100,13 @@ The Domain layer defines immutable activity records and snapshots.
 - Database rollback does not reset EF's tracked entity states. Dispose the failed operation's context or reconcile its tracker before reuse; never save abandoned activities in a later operation.
 - Immutability is enforced for tracked application saves, without database triggers that would block authorized cleanup. Activity cleanup is not currently implemented.
 
+## Project operations
+
+- Creation records one `ProjectCreated` event with historical Project context; the initial owner and owner membership do not produce separate activities. Meaningful field edits record `ProjectUpdated` with only changed name, description, start date, and end date values. Dates are compared and stored at PostgreSQL microsecond precision and formatted as invariant round-trip strings.
+- Deactivation records `ProjectDeactivated`. Owner and administrator reactivation record `ProjectActivated`, preserving the initiating actor and the previous/new active state. There is no separate Project restoration operation. Existing no-op responses and membership-limit rules remain in effect.
+- Creation, field updates, and deactivation use `IKanbanUnitOfWork` to save Project changes and history together. Reactivation retains its repository-owned transaction and membership guard locks; an optional recording callback stages history after activation and before the same save. The callback uses the Project loaded for the successful attempt.
+- Retryable operations reuse a stable activity ID and verify that record after an uncertain commit, even if the Project subsequently changes. Failed operations clear abandoned history and mutations. Direct repository saves, internal date changes, membership operations, and ownership transfers do not create Project activities.
+
 ## Task creation
 
 - The creation handler records one `TaskCreated` activity directly, alongside task creation inside `IKanbanUnitOfWork`. The repository performs ordering and task persistence without receiving activity callbacks.
@@ -133,7 +140,7 @@ The Domain layer defines immutable activity records and snapshots.
 - Supply a verification query that identifies the committed operation using stable IDs. Reload or reset mutable entities on retries, and send external notifications only after successful execution.
 - Database-dependent snapshots and checks belong inside each attempt. Preserve the caller's original concurrency version when retrying versioned mutations; refreshing state must not silently replace it with a newer version.
 - Unit-of-work `SaveChangesAsync` requires its owned transaction and persists pending changes without committing. A failed or cancelled workflow clears abandoned tracked changes before returning the error.
-- Participation covers Board creation, field updates, activation/deactivation, Column and Status creation/renaming/lifecycle/reordering/deletion, task creation, detail/status updates, column movement, and status configuration updates. Other repository-owned workflows retain their existing transaction handling; operations using additional contexts or direct SQL must share the intended transaction.
+- Participation covers Project creation, field updates and deactivation, Board creation, field updates, activation/deactivation, Column and Status creation/renaming/lifecycle/reordering/deletion, task creation, detail/status updates, column movement, and status configuration updates. Other repository-owned workflows retain their existing transaction handling; operations using additional contexts or direct SQL must share the intended transaction.
 
 ## Limitations
 

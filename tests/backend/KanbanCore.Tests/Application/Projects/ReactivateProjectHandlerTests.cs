@@ -27,8 +27,12 @@ namespace KanbanCore.Tests.Application.Projects
             _projectMemberRepository
                 .Setup(x => x.ReactivateProjectWithMemberLimitAsync(
                     It.IsAny<Project>(),
-                    It.IsAny<CancellationToken>()))
-                .Callback<Project, CancellationToken>((project, _) => project.Activate())
+                    It.IsAny<CancellationToken>(), It.IsAny<Action<Project>>(), It.IsAny<Guid?>()))
+                .Callback<Project, CancellationToken, Action<Project>, Guid?>((project, _, recordActivity, _) =>
+                {
+                    project.Activate();
+                    recordActivity(project);
+                })
                 .ReturnsAsync(true);
 
             _currentUser.Setup(x => x.UserId).Returns(_userId);
@@ -36,7 +40,8 @@ namespace KanbanCore.Tests.Application.Projects
             _handler = new ReactivateProjectHandler(
                 _repository.Object,
                 _projectMemberRepository.Object,
-                _currentUser.Object);
+                _currentUser.Object,
+                Mock.Of<IActivityRecorder>());
         }
 
         [Fact]
@@ -62,7 +67,7 @@ namespace KanbanCore.Tests.Application.Projects
             _repository.Verify(x => x.SetOriginalXmin(project, version), Times.Once);
             _projectMemberRepository.Verify(x => x.ReactivateProjectWithMemberLimitAsync(
                 project,
-                It.IsAny<CancellationToken>()), Times.Once);
+                It.IsAny<CancellationToken>(), It.IsAny<Action<Project>>(), It.IsAny<Guid?>()), Times.Once);
         }
 
         [Fact]
@@ -83,7 +88,7 @@ namespace KanbanCore.Tests.Application.Projects
             _repository.Verify(x => x.SetOriginalXmin(It.IsAny<Project>(), It.IsAny<uint>()), Times.Never);
             _projectMemberRepository.Verify(x => x.ReactivateProjectWithMemberLimitAsync(
                 It.IsAny<Project>(),
-                It.IsAny<CancellationToken>()), Times.Never);
+                It.IsAny<CancellationToken>(), It.IsAny<Action<Project>>(), It.IsAny<Guid?>()), Times.Never);
         }
 
         [Fact]
@@ -103,7 +108,7 @@ namespace KanbanCore.Tests.Application.Projects
             _repository.Verify(x => x.SetOriginalXmin(It.IsAny<Project>(), It.IsAny<uint>()), Times.Never);
             _projectMemberRepository.Verify(x => x.ReactivateProjectWithMemberLimitAsync(
                 It.IsAny<Project>(),
-                It.IsAny<CancellationToken>()), Times.Never);
+                It.IsAny<CancellationToken>(), It.IsAny<Action<Project>>(), It.IsAny<Guid?>()), Times.Never);
         }
     }
 }

@@ -1,7 +1,10 @@
-using KanbanCore.Application.Features.Admin.Common;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
+using KanbanCore.Application.Features.Admin.Common;
+using KanbanCore.Application.Features.Projects.Common;
 using KanbanCore.Application.Persistence;
+using KanbanCore.Domain.Constants;
+using KanbanCore.Domain.Enums;
 
 namespace KanbanCore.Application.Features.Admin.Projects.Reactivate
 {
@@ -12,19 +15,22 @@ namespace KanbanCore.Application.Features.Admin.Projects.Reactivate
         private readonly IUserService _userService;
         private readonly IProjectRepository _projectRepository;
         private readonly IProjectMemberRepository _projectMemberRepository;
+        private readonly IActivityRecorder _activityRecorder;
 
         public ReactivateProjectAsAdminHandler(
             ICurrentUser currentUser,
             IUserService userService,
             IProjectRepository projectRepository,
             IProjectMemberRepository projectMemberRepository,
-            ISecurityEventWriter securityEvents)
+            ISecurityEventWriter securityEvents,
+            IActivityRecorder activityRecorder)
         {
             _securityEvents = securityEvents;
             _currentUser = currentUser;
             _userService = userService;
             _projectRepository = projectRepository;
             _projectMemberRepository = projectMemberRepository;
+            _activityRecorder = activityRecorder;
         }
 
         public async Task HandleAsync(Guid projectId, CancellationToken ct)
@@ -50,9 +56,22 @@ namespace KanbanCore.Application.Features.Admin.Projects.Reactivate
                 return;
             }
 
+            var activityId = Guid.NewGuid();
             var projectReactivated = await _projectMemberRepository.ReactivateProjectWithMemberLimitAsync(
                 project,
-                ct);
+                ct,
+                recordActivity: currentProject =>
+                {
+                    var activity = ProjectActivity.Create(
+                        currentProject,
+                        ActivityEventType.ProjectActivated,
+                        requestor,
+                        activityId,
+                        changes: [new(ActivityFieldNames.Common.IsActive, bool.FalseString, bool.TrueString)]);
+
+                    _activityRecorder.Record(activity);
+                },
+                activityId: activityId);
             var outcome = projectReactivated
                 ? SecurityOutcome.Succeeded
                 : SecurityOutcome.NoChange;

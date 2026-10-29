@@ -54,7 +54,8 @@ namespace KanbanCore.Tests.Api
         {
             var repository = new Mock<IProjectRepository>();
             var currentUser = new Mock<ICurrentUser>();
-            var handler = new DeactivateProjectHandler(repository.Object, currentUser.Object);
+            var handler = new DeactivateProjectHandler(repository.Object, currentUser.Object,
+                Mock.Of<IActivityRecorder>(), new KanbanCore.Tests.Common.TestKanbanUnitOfWork());
             var controller = new ProjectsController();
 
             var act = async () => await controller.Deactivate(
@@ -78,7 +79,8 @@ namespace KanbanCore.Tests.Api
             var handler = new ReactivateProjectHandler(
                 repository.Object,
                 projectMemberRepository.Object,
-                currentUser.Object);
+                currentUser.Object,
+                Mock.Of<IActivityRecorder>());
             var controller = new ProjectsController();
 
             var act = async () => await controller.Reactivate(

@@ -10,6 +10,8 @@ using KanbanCore.Application.Features.ProjectMembers.AddMember;
 using KanbanCore.Application.Features.Projects.Create;
 using KanbanCore.Application.Features.Projects.GetDetails;
 using KanbanCore.IntegrationTests.Fixtures;
+using KanbanCore.Domain.Enums;
+using Microsoft.EntityFrameworkCore;
 
 namespace KanbanCore.IntegrationTests.Api
 {
@@ -101,6 +103,43 @@ namespace KanbanCore.IntegrationTests.Api
             transferredProjectDetails.Should().NotBeNull();
             transferredProjectDetails!.Owner.UserId.Should().Be(adminUserId);
             transferredProjectDetails.IsOwner.Should().BeTrue();
+        }
+
+        [Fact]
+        public async Task AdminReactivation_RecordsOneActivityWithAdminActor_AndRepeatedRequestsDoNotDuplicateIt()
+        {
+            await using var factory = new KanbanApiFactory(ConnectionString);
+            using var client = CreateClient(factory);
+            var owner = await RegisterAsync(client);
+            Authenticate(client, owner.Token);
+            var project = await PostJsonAsync<CreateProjectResponse>(client, "/api/projects",
+                new CreateProjectRequest("Recovery project", "Description"));
+            var details = await client.GetFromJsonAsync<GetProjectDetailsResponse>($"/api/projects/{project.Id}");
+            var deactivate = await client.DeleteAsync($"/api/projects/{project.Id}?version={details!.Version}");
+            deactivate.StatusCode.Should().Be(System.Net.HttpStatusCode.NoContent);
+
+            var admin = await LoginAsync(client, "Administrator", "Admin:12345!");
+            Authenticate(client, admin.Token);
+            var adminId = GetUserId(admin.Token);
+            for (var attempt = 0; attempt < 2; attempt++)
+            {
+                var reactivate = await client.PatchAsync($"/api/admin/projects/{project.Id}/reactivate", null);
+                reactivate.StatusCode.Should().Be(System.Net.HttpStatusCode.NoContent);
+            }
+
+            await using var observer = CreateKanbanDbContext();
+            var activities = await observer.Activities.Where(activity => activity.ProjectId == project.Id).ToListAsync();
+            activities.Should().HaveCount(3);
+            activities.Should().ContainSingle(activity => activity.EventType == ActivityEventType.ProjectCreated);
+            activities.Should().ContainSingle(activity => activity.EventType == ActivityEventType.ProjectDeactivated);
+            var activation = activities.Single(activity => activity.EventType == ActivityEventType.ProjectActivated);
+            activation.ActorUserId.Should().Be(adminId);
+            activation.Project!.Name.Should().Be("Recovery project");
+            var change = activation.FieldChanges.Should().ContainSingle().Subject;
+            change.FieldName.Should().Be("IsActive");
+            change.OldValue.Should().Be(bool.FalseString);
+            change.NewValue.Should().Be(bool.TrueString);
+            (await observer.Projects.SingleAsync(item => item.Id == project.Id)).IsActive.Should().BeTrue();
         }
 
         private static string GetUserId(string token)
