@@ -252,13 +252,22 @@ namespace KanbanCore.Infrastructure.Repositories
 
         public Task<bool> ReactivateProjectWithMemberLimitAsync(
             Project project,
-            CancellationToken ct)
-            => ReactivateProjectInTransactionAsync(project, _maxMembershipsPerUser, ct);
+            CancellationToken ct,
+            Action<Project>? recordActivity = null,
+            Guid? activityId = null)
+        {
+            if ((recordActivity is null) != (activityId is null))
+                throw new ArgumentException("Activity recording and its verification ID must be supplied together.");
+
+            return ReactivateProjectInTransactionAsync(project, _maxMembershipsPerUser, ct, recordActivity, activityId);
+        }
 
         private async Task<bool> ReactivateProjectInTransactionAsync(
             Project project,
             int maxProjects,
-            CancellationToken ct)
+            CancellationToken ct,
+            Action<Project>? recordActivity,
+            Guid? activityId)
         {
             var requestedVersion = _kanbanDbContext.Entry(project)
                 .Property(currentProject => currentProject.Version)
@@ -305,6 +314,7 @@ namespace KanbanCore.Infrastructure.Repositories
                 try
                 {
                     projectForAttempt.Activate();
+                    recordActivity?.Invoke(projectForAttempt);
                     await SaveChangesAsync(transactionCt);
                     reactivationVersion = projectForAttempt.Version;
                     return true;
@@ -316,9 +326,13 @@ namespace KanbanCore.Infrastructure.Repositories
                 }
             }
 
-            // Confirm this attempt's saved version if commit acknowledgement is lost.
+            // Prefer the exact history record; standalone calls verify this attempt's saved version.
             Task<bool> VerifyReactivationCommittedAsync(Project targetProject, CancellationToken verificationCt)
             {
+                if (activityId.HasValue)
+                    return _kanbanDbContext.Activities.AsNoTracking()
+                        .AnyAsync(activity => activity.Id == activityId.Value, verificationCt);
+
                 if (reactivationVersion is null)
                     return Task.FromResult(false);
 
@@ -331,13 +345,20 @@ namespace KanbanCore.Infrastructure.Repositories
                         verificationCt);
             }
 
-            return await ExecutionStrategyExtensions.ExecuteInTransactionAsync(
-                strategy: strategy,
-                state: project,
-                operation: ReactivateProjectAsync,
-                verifySucceeded: VerifyReactivationCommittedAsync,
-                beginTransaction: (context, transactionCt) => context.Database.BeginTransactionAsync(transactionCt),
-                cancellationToken: ct);
+            try {
+                return await ExecutionStrategyExtensions.ExecuteInTransactionAsync(
+                    strategy: strategy,
+                    state: project,
+                    operation: ReactivateProjectAsync,
+                    verifySucceeded: VerifyReactivationCommittedAsync,
+                    beginTransaction: (context, transactionCt) => context.Database.BeginTransactionAsync(transactionCt),
+                    cancellationToken: ct);
+            } catch {
+                // Discard abandoned history and mutations after a failed save or commit.
+                if (activityId.HasValue)
+                    _kanbanDbContext.ChangeTracker.Clear();
+                throw;
+            }
         }
 
         private async Task<PagedResponse<ProjectMemberReadModel>> GetProjectMembersFromQueryAsync(

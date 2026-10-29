@@ -72,8 +72,12 @@ namespace KanbanCore.Application.Persistence
             bool transferAsAdmin,
             CancellationToken ct);
 
+        // Recording runs against each attempt's Project, before its transactional save.
+        // Supply both callback and stable activity ID to enable exact commit verification.
         Task<bool> ReactivateProjectWithMemberLimitAsync(
             Project project,
-            CancellationToken ct);
+            CancellationToken ct,
+            Action<Project>? recordActivity = null,
+            Guid? activityId = null);
     }
 }

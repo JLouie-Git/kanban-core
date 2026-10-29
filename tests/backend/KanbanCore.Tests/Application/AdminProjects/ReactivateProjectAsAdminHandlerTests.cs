@@ -30,8 +30,12 @@ namespace KanbanCore.Tests.Application.AdminProjects
             _projectMemberRepository
                 .Setup(x => x.ReactivateProjectWithMemberLimitAsync(
                     It.IsAny<Project>(),
-                    It.IsAny<CancellationToken>()))
-                .Callback<Project, CancellationToken>((project, _) => project.Activate())
+                    It.IsAny<CancellationToken>(), It.IsAny<Action<Project>>(), It.IsAny<Guid?>()))
+                .Callback<Project, CancellationToken, Action<Project>, Guid?>((project, _, recordActivity, _) =>
+                {
+                    project.Activate();
+                    recordActivity(project);
+                })
                 .ReturnsAsync(true);
 
             _currentUser.Setup(x => x.UserId).Returns(AdminUserId);
@@ -40,7 +44,8 @@ namespace KanbanCore.Tests.Application.AdminProjects
                 _currentUser.Object,
                 _userService.Object,
                 _projectRepository.Object,
-                _projectMemberRepository.Object, _securityEvents.Object);
+                _projectMemberRepository.Object, _securityEvents.Object,
+                Mock.Of<IActivityRecorder>());
         }
 
         [Theory]
@@ -58,7 +63,7 @@ namespace KanbanCore.Tests.Application.AdminProjects
             _projectRepository.Setup(x => x.GetProjectWithMembersAsync(project.Id, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(project);
             _projectMemberRepository.Setup(x => x.ReactivateProjectWithMemberLimitAsync(
-                project, It.IsAny<CancellationToken>()))
+                project, It.IsAny<CancellationToken>(), It.IsAny<Action<Project>>(), It.IsAny<Guid?>()))
                 .Callback(() => project.Activate())
                 .ReturnsAsync(changed);
 
@@ -70,7 +75,7 @@ namespace KanbanCore.Tests.Application.AdminProjects
                 outcome, null, AdminUserId, project.Id)), Times.Once);
             _projectMemberRepository.Verify(x => x.ReactivateProjectWithMemberLimitAsync(
                 project,
-                It.IsAny<CancellationToken>()), Times.Once);
+                It.IsAny<CancellationToken>(), It.IsAny<Action<Project>>(), It.IsAny<Guid?>()), Times.Once);
         }
 
         [Fact]
@@ -93,7 +98,7 @@ namespace KanbanCore.Tests.Application.AdminProjects
             project.IsActive.Should().BeTrue();
             _projectMemberRepository.Verify(x => x.ReactivateProjectWithMemberLimitAsync(
                 project,
-                It.IsAny<CancellationToken>()), Times.Once);
+                It.IsAny<CancellationToken>(), It.IsAny<Action<Project>>(), It.IsAny<Guid?>()), Times.Once);
             _userService.Verify(x => x.GetUserStatusAsync(OwnerId, It.IsAny<CancellationToken>()), Times.Never);
         }
 
@@ -116,7 +121,7 @@ namespace KanbanCore.Tests.Application.AdminProjects
             project.UpdatedAt.Should().Be(updatedAt);
             _projectMemberRepository.Verify(x => x.ReactivateProjectWithMemberLimitAsync(
                 It.IsAny<Project>(),
-                It.IsAny<CancellationToken>()), Times.Never);
+                It.IsAny<CancellationToken>(), It.IsAny<Action<Project>>(), It.IsAny<Guid?>()), Times.Never);
         }
 
         [Fact]
@@ -134,7 +139,7 @@ namespace KanbanCore.Tests.Application.AdminProjects
             _projectRepository.Verify(x => x.GetProjectWithMembersAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
             _projectMemberRepository.Verify(x => x.ReactivateProjectWithMemberLimitAsync(
                 It.IsAny<Project>(),
-                It.IsAny<CancellationToken>()), Times.Never);
+                It.IsAny<CancellationToken>(), It.IsAny<Action<Project>>(), It.IsAny<Guid?>()), Times.Never);
         }
 
         [Fact]
@@ -154,7 +159,7 @@ namespace KanbanCore.Tests.Application.AdminProjects
                 .WithMessage("Project not found.");
             _projectMemberRepository.Verify(x => x.ReactivateProjectWithMemberLimitAsync(
                 It.IsAny<Project>(),
-                It.IsAny<CancellationToken>()), Times.Never);
+                It.IsAny<CancellationToken>(), It.IsAny<Action<Project>>(), It.IsAny<Guid?>()), Times.Never);
         }
     }
 }
