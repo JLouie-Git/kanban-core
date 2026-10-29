@@ -56,15 +56,21 @@ namespace KanbanCore.Application.Persistence
             string userId, 
             CancellationToken ct);
 
+        // Recording runs inside the guarded transaction against each attempt's Project.
+        // Supply both callback and stable activity ID for exact commit verification.
         Task<bool> AddMemberIfWithinProjectLimitAsync(
             Project project,
             string userId,
-            CancellationToken ct);
+            CancellationToken ct,
+            Action<Project>? recordActivity = null,
+            Guid? activityId = null);
 
         Task<bool> RejoinMemberIfWithinProjectLimitAsync(
             Project project,
             string userId,
-            CancellationToken ct);
+            CancellationToken ct,
+            Action<Project>? recordActivity = null,
+            Guid? activityId = null);
 
         Task TransferOwnershipWithDemotedOwnerLimitAsync(
             Project project,

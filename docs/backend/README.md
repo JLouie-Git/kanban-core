@@ -600,7 +600,7 @@ Membership additions, rejoins, ownership transfers, and project reactivation enf
 - Membership mutations recheck the target account's active state inside the transaction shared by `AppDbContext` and `KanbanDbContext`.
 - Retry attempts reload projects whose aggregates were detached by an earlier retry or ambiguous-commit verification.
 - A failed confirmation read does not establish that a membership transaction succeeded.
-- Success requires verification of the requested membership and the target account's active state.
+- Membership handlers verify the exact activity ID after an uncertain commit; standalone repository calls verify the requested membership and the target account's active state.
 
 These checks prevent project-limit races, membership restoration after account deactivation, and bulk responses that report a membership which was not persisted.
 
@@ -711,6 +711,15 @@ These checks prevent project-limit races, membership restoration after account d
 - Deactivation records `ProjectDeactivated`; owner and administrator reactivation record `ProjectActivated`, each with the previous/new active state. Repeated lifecycle requests produce no additional activity. There is no separate Project restoration operation.
 - Project changes and history commit atomically. Failed operations, version conflicts, and effective no-ops produce no history; retries do not duplicate activities. Historical names and field values remain independent of later edits.
 - Ownership transfers, membership changes, automatic member deactivation, and internal date changes do not create Project activities. Direct repository saves and external SQL bypass handler recording.
+
+### Membership Activity History
+
+- Successful single and bulk additions record one `MembershipAdded` activity per added member; failed items, duplicates, initial project ownership, and effective no-ops do not create activities.
+- Explicit removals record `MembershipRemoved`; reactivating a former member records `MembershipActivated`. Additions and removals retain the added/removed role, and reactivation retains the previous/new active state.
+- Activities retain the actor ID, affected user ID, and historical Project context. User references support current account-name resolution independently of active membership; names are not copied into membership history.
+- Membership changes and activities commit together. Failed transactions discard both; retries use stable activity IDs and exact commit verification.
+- Ownership transfers and automatic membership changes during account/project lifecycle operations do not create these activities. Project membership roles change only through the project ownership transfer workflow. There is no separate member-role editing workflow; ownership-transfer activities are outside this membership recording scope.
+- Activity retrieval endpoints and a history UI are not currently exposed; recording stores the references needed for current-name resolution.
 
 ### Board Activity History
 

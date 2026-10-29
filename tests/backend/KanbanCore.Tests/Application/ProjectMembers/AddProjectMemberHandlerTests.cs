@@ -36,7 +36,7 @@ namespace KanbanCore.Tests.Application.ProjectMembers
                 _projectRepository.Object,
                 _projectMemberRepository.Object,
                 _projectAccessService.Object,
-                _currentUser.Object);
+                _currentUser.Object, Mock.Of<IActivityRecorder>());
         }
 
         [Fact]
@@ -50,14 +50,14 @@ namespace KanbanCore.Tests.Application.ProjectMembers
                 .ReturnsAsync(new ExistingUserStatusDto(MemberId, true, false));
             _projectMemberRepository.Setup(x => x.HasReachedProjectLimitAsync(MemberId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(false);
-            _projectMemberRepository.Setup(x => x.AddMemberIfWithinProjectLimitAsync(project, MemberId, It.IsAny<CancellationToken>()))
-                .Callback<Project, string, CancellationToken>((p, userId, _) => p.AddMember(userId))
+            _projectMemberRepository.Setup(x => x.AddMemberIfWithinProjectLimitAsync(project, MemberId, It.IsAny<CancellationToken>(), It.IsAny<Action<Project>>(), It.IsAny<Guid?>()))
+                .Callback<Project, string, CancellationToken, Action<Project>, Guid?>((p, userId, _, record, _) => { p.AddMember(userId); record(p); })
                 .ReturnsAsync(true);
 
             await _handler.HandleAsync(project.Id, MemberId, CancellationToken.None);
 
             project.Members.Should().Contain(x => x.UserId == MemberId && x.IsActive);
-            _projectMemberRepository.Verify(x => x.AddMemberIfWithinProjectLimitAsync(project, MemberId, It.IsAny<CancellationToken>()), Times.Once);
+            _projectMemberRepository.Verify(x => x.AddMemberIfWithinProjectLimitAsync(project, MemberId, It.IsAny<CancellationToken>(), It.IsAny<Action<Project>>(), It.IsAny<Guid?>()), Times.Once);
         }
 
         [Fact]
@@ -92,7 +92,7 @@ namespace KanbanCore.Tests.Application.ProjectMembers
                 .ReturnsAsync(new ExistingUserStatusDto(MemberId, true, false));
             _projectMemberRepository.Setup(x => x.HasReachedProjectLimitAsync(MemberId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(false);
-            _projectMemberRepository.Setup(x => x.AddMemberIfWithinProjectLimitAsync(project, MemberId, It.IsAny<CancellationToken>()))
+            _projectMemberRepository.Setup(x => x.AddMemberIfWithinProjectLimitAsync(project, MemberId, It.IsAny<CancellationToken>(), It.IsAny<Action<Project>>(), It.IsAny<Guid?>()))
                 .ReturnsAsync(false);
 
             var act = () => _handler.HandleAsync(project.Id, MemberId, CancellationToken.None);
@@ -170,14 +170,14 @@ namespace KanbanCore.Tests.Application.ProjectMembers
                 .ReturnsAsync(new ExistingUserStatusDto(MemberId, true, true));
             _projectMemberRepository.Setup(x => x.HasReachedProjectLimitAsync(MemberId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(false);
-            _projectMemberRepository.Setup(x => x.AddMemberIfWithinProjectLimitAsync(project, MemberId, It.IsAny<CancellationToken>()))
-                .Callback<Project, string, CancellationToken>((p, userId, _) => p.AddMember(userId))
+            _projectMemberRepository.Setup(x => x.AddMemberIfWithinProjectLimitAsync(project, MemberId, It.IsAny<CancellationToken>(), It.IsAny<Action<Project>>(), It.IsAny<Guid?>()))
+                .Callback<Project, string, CancellationToken, Action<Project>, Guid?>((p, userId, _, record, _) => { p.AddMember(userId); record(p); })
                 .ReturnsAsync(true);
 
             await _handler.HandleAsync(project.Id, MemberId, CancellationToken.None);
 
             project.Members.Should().Contain(x => x.UserId == MemberId && x.IsActive);
-            _projectMemberRepository.Verify(x => x.AddMemberIfWithinProjectLimitAsync(project, MemberId, It.IsAny<CancellationToken>()), Times.Once);
+            _projectMemberRepository.Verify(x => x.AddMemberIfWithinProjectLimitAsync(project, MemberId, It.IsAny<CancellationToken>(), It.IsAny<Action<Project>>(), It.IsAny<Guid?>()), Times.Once);
         }
 
         [Fact]

@@ -107,6 +107,14 @@ The Domain layer defines immutable activity records and snapshots.
 - Creation, field updates, and deactivation use `IKanbanUnitOfWork` to save Project changes and history together. Reactivation retains its repository-owned transaction and membership guard locks; an optional recording callback stages history after activation and before the same save. The callback uses the Project loaded for the successful attempt.
 - Retryable operations reuse a stable activity ID and verify that record after an uncertain commit, even if the Project subsequently changes. Failed operations clear abandoned history and mutations. Direct repository saves, internal date changes, membership operations, and ownership transfers do not create Project activities.
 
+## Membership operations
+
+- Single and bulk add handlers record `MembershipAdded` only for successfully added users. Initial owner membership does not produce an event. Explicit removal records `MembershipRemoved`, and explicit rejoin records `MembershipActivated`.
+- The subject ID is the affected user's ID within the retained Project context. Both actor and affected member use stable user references, without display-name snapshots; retrieval must resolve current names even after membership ends, with a fallback for missing accounts.
+- Add/remove events retain `ProjectRole` as null-to-role or role-to-null. Reactivation records `IsActive` from `False` to `True`. `MembershipRoleChanged` supports previous/new `ProjectRole` values in the recorder. Project membership roles change only through project ownership transfer; there is no separate member-role editing workflow. Ownership transfers are excluded from this membership recording scope.
+- Add/rejoin recording callbacks run inside the existing guarded membership transaction after mutation and before saving. Each bulk item has its own transaction and stable activity ID. Explicit removal uses `IKanbanUnitOfWork`. Failed operations leave no history, and retry/commit recovery verifies the exact activity ID.
+- Project/account lifecycle side effects and direct repository/domain writes do not generate separate membership activities. Activity records have no live membership foreign key, so leaving or deleting a membership does not remove history.
+
 ## Task creation
 
 - The creation handler records one `TaskCreated` activity directly, alongside task creation inside `IKanbanUnitOfWork`. The repository performs ordering and task persistence without receiving activity callbacks.
