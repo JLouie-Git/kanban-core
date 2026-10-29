@@ -213,6 +213,7 @@ public sealed class ActivityRecorder(IActivityRepository repository, TimeProvide
     {
         switch (eventType) {
             case ActivityEventType.MembershipAdded:
+            case ActivityEventType.MembershipRemoved:
             case ActivityEventType.MembershipRoleChanged:
                 return fieldName == ActivityFieldNames.ProjectMember.ProjectRole;
 

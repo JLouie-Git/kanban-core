@@ -36,7 +36,7 @@ namespace KanbanCore.Tests.Application.ProjectMembers
                 _projectRepository.Object,
                 _projectAccessService.Object,
                 _userService.Object,
-                _currentUser.Object);
+                _currentUser.Object, Mock.Of<IActivityRecorder>());
         }
 
         [Fact]
@@ -82,11 +82,11 @@ namespace KanbanCore.Tests.Application.ProjectMembers
                         !ids.Contains("former-member")),
                     It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new HashSet<string> { "limit-user" });
-            _projectMemberRepository.Setup(x => x.AddMemberIfWithinProjectLimitAsync(project, "eligible-user", It.IsAny<CancellationToken>()))
-                .Callback<Project, string, CancellationToken>((p, userId, _) => p.AddMember(userId))
+            _projectMemberRepository.Setup(x => x.AddMemberIfWithinProjectLimitAsync(project, "eligible-user", It.IsAny<CancellationToken>(), It.IsAny<Action<Project>>(), It.IsAny<Guid?>()))
+                .Callback<Project, string, CancellationToken, Action<Project>, Guid?>((p, userId, _, record, _) => { p.AddMember(userId); record(p); })
                 .ReturnsAsync(true);
-            _projectMemberRepository.Setup(x => x.AddMemberIfWithinProjectLimitAsync(project, "admin-user", It.IsAny<CancellationToken>()))
-                .Callback<Project, string, CancellationToken>((p, userId, _) => p.AddMember(userId))
+            _projectMemberRepository.Setup(x => x.AddMemberIfWithinProjectLimitAsync(project, "admin-user", It.IsAny<CancellationToken>(), It.IsAny<Action<Project>>(), It.IsAny<Guid?>()))
+                .Callback<Project, string, CancellationToken, Action<Project>, Guid?>((p, userId, _, record, _) => { p.AddMember(userId); record(p); })
                 .ReturnsAsync(true);
 
             var result = await _handler.HandleAsync(project.Id, new AddProjectMembersRequest(requestedIds), CancellationToken.None);
@@ -106,8 +106,8 @@ namespace KanbanCore.Tests.Application.ProjectMembers
             project.Members.Should().Contain(x => x.UserId == "eligible-user" && x.IsActive);
             project.Members.Should().Contain(x => x.UserId == "admin-user" && x.IsActive);
             project.Members.Single(x => x.UserId == "former-member").IsActive.Should().BeFalse();
-            _projectMemberRepository.Verify(x => x.AddMemberIfWithinProjectLimitAsync(project, "eligible-user", It.IsAny<CancellationToken>()), Times.Once);
-            _projectMemberRepository.Verify(x => x.AddMemberIfWithinProjectLimitAsync(project, "admin-user", It.IsAny<CancellationToken>()), Times.Once);
+            _projectMemberRepository.Verify(x => x.AddMemberIfWithinProjectLimitAsync(project, "eligible-user", It.IsAny<CancellationToken>(), It.IsAny<Action<Project>>(), It.IsAny<Guid?>()), Times.Once);
+            _projectMemberRepository.Verify(x => x.AddMemberIfWithinProjectLimitAsync(project, "admin-user", It.IsAny<CancellationToken>(), It.IsAny<Action<Project>>(), It.IsAny<Guid?>()), Times.Once);
         }
 
         [Fact]
@@ -127,9 +127,9 @@ namespace KanbanCore.Tests.Application.ProjectMembers
                 });
             _projectMemberRepository.Setup(x => x.GetUserIdsAtProjectLimitAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new HashSet<string>());
-            _projectMemberRepository.Setup(x => x.AddMemberIfWithinProjectLimitAsync(project, "race-user", It.IsAny<CancellationToken>()))
+            _projectMemberRepository.Setup(x => x.AddMemberIfWithinProjectLimitAsync(project, "race-user", It.IsAny<CancellationToken>(), It.IsAny<Action<Project>>(), It.IsAny<Guid?>()))
                 .ThrowsAsync(new ConflictException("duplicate"));
-            _projectMemberRepository.Setup(x => x.AddMemberIfWithinProjectLimitAsync(project, "other-user", It.IsAny<CancellationToken>()))
+            _projectMemberRepository.Setup(x => x.AddMemberIfWithinProjectLimitAsync(project, "other-user", It.IsAny<CancellationToken>(), It.IsAny<Action<Project>>(), It.IsAny<Guid?>()))
                 .ThrowsAsync(new ConflictException("duplicate"));
             _projectRepository.Setup(x => x.GetByIdForOwnedProjectWithMembersNoTrackingAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(latestProject);
@@ -178,7 +178,7 @@ namespace KanbanCore.Tests.Application.ProjectMembers
                 .ReturnsAsync(new List<ExistingUserStatusDto> { new(memberId, true, false) });
             _projectMemberRepository.Setup(x => x.GetUserIdsAtProjectLimitAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new HashSet<string>());
-            _projectMemberRepository.Setup(x => x.AddMemberIfWithinProjectLimitAsync(project, memberId, It.IsAny<CancellationToken>()))
+            _projectMemberRepository.Setup(x => x.AddMemberIfWithinProjectLimitAsync(project, memberId, It.IsAny<CancellationToken>(), It.IsAny<Action<Project>>(), It.IsAny<Guid?>()))
                 .ReturnsAsync(false);
 
             var result = await _handler.HandleAsync(

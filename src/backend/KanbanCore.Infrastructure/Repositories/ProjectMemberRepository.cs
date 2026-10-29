@@ -191,27 +191,31 @@ namespace KanbanCore.Infrastructure.Repositories
         public Task<bool> AddMemberIfWithinProjectLimitAsync(
             Project project,
             string userId,
-            CancellationToken ct)
+            CancellationToken ct,
+            Action<Project>? recordActivity = null,
+            Guid? activityId = null)
         {
             return SaveMembershipChangeIfWithinProjectLimitAsync(
                 project,
                 userId,
                 _maxMembershipsPerUser,
                 MembershipChange.Add,
-                ct);
+                ct, recordActivity, activityId);
         }
 
         public Task<bool> RejoinMemberIfWithinProjectLimitAsync(
             Project project,
             string userId,
-            CancellationToken ct)
+            CancellationToken ct,
+            Action<Project>? recordActivity = null,
+            Guid? activityId = null)
         {
             return SaveMembershipChangeIfWithinProjectLimitAsync(
                 project,
                 userId,
                 _maxMembershipsPerUser,
                 MembershipChange.Rejoin,
-                ct);
+                ct, recordActivity, activityId);
         }
 
         public async Task TransferOwnershipWithDemotedOwnerLimitAsync(
@@ -598,8 +602,13 @@ namespace KanbanCore.Infrastructure.Repositories
             string userId,
             int maxProjects,
             MembershipChange change,
-            CancellationToken ct)
+            CancellationToken ct,
+            Action<Project>? recordActivity,
+            Guid? activityId)
         {
+            if ((recordActivity is null) != (activityId is null))
+                throw new ArgumentException("Activity recording and its verification ID must be supplied together.");
+
             var strategy = _kanbanDbContext.Database.CreateExecutionStrategy();
             var attempt = 0;
 
@@ -645,6 +654,7 @@ namespace KanbanCore.Infrastructure.Repositories
                         return false;
 
                     ApplyMembershipChange(projectForAttempt, state.UserId, state.Change);
+                    recordActivity?.Invoke(projectForAttempt);
                     await SaveChangesAsync(transactionCt);
                 }
                 catch
@@ -664,15 +674,31 @@ namespace KanbanCore.Infrastructure.Repositories
                 return true;
             }
 
-            return await ExecutionStrategyExtensions.ExecuteInTransactionAsync(
-                strategy: strategy,
-                state: (Project: project, UserId: userId, MaxProjects: maxProjects, Change: change),
-                operation: ExecuteMembershipChangeAsync,
-                verifySucceeded: (state, verificationCt) =>
-                    MembershipChangeWasCommittedAsync(state.Project.Id, state.UserId, verificationCt),
-                beginTransaction: (context, transactionCt) =>
-                    context.Database.BeginTransactionAsync(IsolationLevel.Serializable, transactionCt),
-                cancellationToken: ct);
+            // Confirm this exact event after an uncertain commit.
+            Task<bool> VerifyMembershipCommittedAsync(
+                (Project Project, string UserId, int MaxProjects, MembershipChange Change) state,
+                CancellationToken verificationCt)
+            {
+                if (activityId.HasValue)
+                    return _kanbanDbContext.Activities.AsNoTracking()
+                        .AnyAsync(activity => activity.Id == activityId.Value, verificationCt);
+                return MembershipChangeWasCommittedAsync(state.Project.Id, state.UserId, verificationCt);
+            }
+
+            try {
+                return await ExecutionStrategyExtensions.ExecuteInTransactionAsync(
+                    strategy: strategy,
+                    state: (Project: project, UserId: userId, MaxProjects: maxProjects, Change: change),
+                    operation: ExecuteMembershipChangeAsync,
+                    verifySucceeded: VerifyMembershipCommittedAsync,
+                    beginTransaction: (context, transactionCt) =>
+                        context.Database.BeginTransactionAsync(IsolationLevel.Serializable, transactionCt),
+                    cancellationToken: ct);
+            } catch {
+                if (activityId.HasValue)
+                    _kanbanDbContext.ChangeTracker.Clear();
+                throw;
+            }
         }
 
         private async Task<bool> MembershipChangeWasCommittedAsync(

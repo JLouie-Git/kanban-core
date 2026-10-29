@@ -1,3 +1,4 @@
+using KanbanCore.Domain.Enums;
 using KanbanCore.Application.Features.ProjectMembers.Common;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
@@ -14,19 +15,22 @@ namespace KanbanCore.Application.Features.ProjectMembers.AddMembers
         private readonly IProjectAccessService _projectAccessService;
         private readonly IUserService _userService;
         private readonly ICurrentUser _currentUser;
+        private readonly IActivityRecorder _activityRecorder;
 
         public AddProjectMembersHandler(
             IProjectMemberRepository projectMemberRepository,
             IProjectRepository projectRepository,
             IProjectAccessService projectAccessService,
             IUserService userService,
-            ICurrentUser currentUser)
+            ICurrentUser currentUser,
+            IActivityRecorder activityRecorder)
         {
             _projectMemberRepository = projectMemberRepository;
             _projectRepository = projectRepository;
             _projectAccessService = projectAccessService;
             _userService = userService;
             _currentUser = currentUser;
+            _activityRecorder = activityRecorder;
         }
 
         public async Task<AddProjectMembersResponse> HandleAsync(Guid projectId, AddProjectMembersRequest request, CancellationToken ct)
@@ -129,10 +133,24 @@ namespace KanbanCore.Application.Features.ProjectMembers.AddMembers
         {
             try
             {
+                var activityId = Guid.NewGuid();
+
                 var added = await _projectMemberRepository.AddMemberIfWithinProjectLimitAsync(
                     project,
                     memberId,
-                    ct);
+                    ct,
+                    recordActivity: currentProject =>
+                    {
+                        var activity = MembershipActivity.Create(
+                            currentProject,
+                            memberId,
+                            ActivityEventType.MembershipAdded,
+                            requestor,
+                            activityId);
+
+                        _activityRecorder.Record(activity);
+                    },
+                    activityId: activityId);
 
                 return added
                     ? AddProjectMemberStatus.Added

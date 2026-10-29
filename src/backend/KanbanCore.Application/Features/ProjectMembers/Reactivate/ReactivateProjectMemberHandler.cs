@@ -1,3 +1,4 @@
+using KanbanCore.Domain.Enums;
 using KanbanCore.Application.Features.ProjectMembers.Common;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
@@ -12,19 +13,22 @@ namespace KanbanCore.Application.Features.ProjectMembers.Reactivate
         private readonly IProjectMemberRepository _projectMemberRepository;
         private readonly IProjectAccessService _projectAccessService;
         private readonly ICurrentUser _currentUser;
+        private readonly IActivityRecorder _activityRecorder;
 
         public ReactivateProjectMemberHandler(
             IUserService userService,
             IProjectRepository projectRepository,
             IProjectMemberRepository projectMemberRepository,
             IProjectAccessService projectAccessService,
-            ICurrentUser currentUser)
+            ICurrentUser currentUser,
+            IActivityRecorder activityRecorder)
         {
             _userService = userService;
             _projectRepository = projectRepository;
             _projectMemberRepository = projectMemberRepository;
             _projectAccessService = projectAccessService;
             _currentUser = currentUser;
+            _activityRecorder = activityRecorder;
         }
 
         public async Task HandleAsync(Guid projectId, string memberId, CancellationToken ct)
@@ -58,10 +62,24 @@ namespace KanbanCore.Application.Features.ProjectMembers.Reactivate
             if (hasReachedProjectLimit)
                 throw new InvalidOperationException("User has reached the maximum number of projects.");
 
+            var activityId = Guid.NewGuid();
+
             var rejoined = await _projectMemberRepository.RejoinMemberIfWithinProjectLimitAsync(
                 project,
                 memberId,
-                ct);
+                ct,
+                recordActivity: currentProject =>
+                {
+                    var activity = MembershipActivity.Create(
+                        currentProject,
+                        memberId,
+                        ActivityEventType.MembershipActivated,
+                        requestor,
+                        activityId);
+
+                    _activityRecorder.Record(activity);
+                },
+                activityId: activityId);
 
             if (!rejoined)
                 throw new InvalidOperationException("User has reached the maximum number of projects.");
