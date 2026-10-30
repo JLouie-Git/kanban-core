@@ -17,6 +17,10 @@ using KanbanCore.Application.Features.TaskComments.Update;
 using KanbanCore.IntegrationTests.Fixtures;
 using Microsoft.EntityFrameworkCore;
 using KanbanCore.Domain.Entities;
+using KanbanCore.Domain.Enums;
+using KanbanCore.Domain.ValueObjects;
+using KanbanCore.Application.Features.Activities.Common;
+using KanbanCore.Application.Persistence;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Features.Boards;
 using KanbanCore.Application.Features.Columns;
@@ -30,6 +34,151 @@ namespace KanbanCore.IntegrationTests.Api;
 
 public sealed class TaskCommentsEndpointsTests(PostgresContainerFixture postgres) : ApiEndpointTestBase(postgres)
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CommentActivity_RecordsOnlyMeaningfulCommittedOperationsWithoutContent(bool isReply)
+    {
+        await using var factory = new KanbanApiFactory(ConnectionString);
+        using var client = CreateClient(factory);
+        var user = await RegisterAsync(client);
+        Authenticate(client, user.Token);
+        using var outsider = CreateClient(factory);
+        Authenticate(outsider, (await RegisterAsync(outsider)).Token);
+        var workspace = await CreateWorkspaceAsync(client);
+        TaskCommentResponse? parent = null;
+        if (isReply)
+            parent = await PostJsonAsync<TaskCommentResponse>(client, workspace.Endpoint, new CreateTaskCommentRequest("Private parent"));
+
+        var comment = await PostJsonAsync<TaskCommentResponse>(client, workspace.Endpoint,
+            new CreateTaskCommentRequest("Private original", parent?.Id));
+        var endpoint = $"{workspace.Endpoint}/{comment.Id}";
+        var events = new List<ActivityEventType> {
+            isReply ? ActivityEventType.TaskReplyCreated : ActivityEventType.TaskCommentCreated
+        };
+        await AssertHistoryAsync();
+
+        // Normalized no-ops keep existing revision/version behavior but add no activity.
+        (await client.PutAsJsonAsync(endpoint, new UpdateTaskCommentRequest("  Private original  ", comment.Version)))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+        var current = await GetJsonAsync<TaskCommentContentResponse>(client, endpoint);
+        await AssertHistoryAsync();
+        (await client.PutAsJsonAsync(endpoint, new UpdateTaskCommentRequest("Private edited", current.Version)))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+        var edited = await GetJsonAsync<TaskCommentContentResponse>(client, endpoint);
+        events.Add(isReply ? ActivityEventType.TaskReplyUpdated : ActivityEventType.TaskCommentUpdated);
+        await AssertHistoryAsync();
+
+        (await client.PutAsJsonAsync(endpoint, new UpdateTaskCommentRequest("Stale", current.Version)))
+            .StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await client.DeleteAsync($"{endpoint}?version={current.Version}"))
+            .StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await client.PutAsJsonAsync(endpoint, new UpdateTaskCommentRequest(" ", edited.Version)))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await outsider.PutAsJsonAsync(endpoint, new UpdateTaskCommentRequest("Unauthorized", edited.Version)))
+            .StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await client.PostAsJsonAsync(workspace.Endpoint, new CreateTaskCommentRequest("Invalid parent", Guid.NewGuid())))
+            .StatusCode.Should().Be(HttpStatusCode.NotFound);
+        await AssertHistoryAsync();
+
+        var reply = await PostJsonAsync<TaskCommentResponse>(client, workspace.Endpoint,
+            new CreateTaskCommentRequest("Private reply", comment.Id));
+        var protectedComment = parent ?? comment;
+        var protectedVersion = isReply ? protectedComment.Version : edited.Version;
+        (await client.DeleteAsync($"{workspace.Endpoint}/{protectedComment.Id}?version={protectedVersion}"))
+            .StatusCode.Should().Be(HttpStatusCode.Conflict);
+        await AssertHistoryAsync();
+        (await client.DeleteAsync($"{workspace.Endpoint}/{reply.Id}?version={reply.Version}"))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await client.DeleteAsync($"{endpoint}?version={edited.Version}"))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        events.Add(isReply ? ActivityEventType.TaskReplyDeleted : ActivityEventType.TaskCommentDeleted);
+        await AssertHistoryAsync();
+        (await client.DeleteAsync($"{endpoint}?version={edited.Version}"))
+            .StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await client.PutAsJsonAsync(endpoint, new UpdateTaskCommentRequest("Deleted", edited.Version)))
+            .StatusCode.Should().Be(HttpStatusCode.NotFound);
+        await AssertHistoryAsync();
+
+        async Task AssertHistoryAsync()
+        {
+            await using var db = CreateKanbanDbContext();
+            var history = await db.Activities.Where(activity => activity.EntityId == comment.Id.ToString())
+                .OrderBy(activity => activity.OccurredAt).ToListAsync();
+            history.Select(activity => activity.EventType).Should().Equal(events);
+            foreach (var activity in history) {
+                activity.ActorUserId.Should().Be(user.UserId);
+                activity.Entity.Should().Be(new ActivityEntitySnapshot(comment.Id.ToString()));
+                activity.FieldChanges.Should().BeEmpty();
+                activity.IsSignificantTaskActivity.Should().BeTrue();
+                activity.EntityType.Should().Be(isReply ? ActivityEntityType.TaskReply : ActivityEntityType.TaskComment);
+                activity.TaskId.Should().Be(workspace.TaskId);
+                activity.BoardId.Should().Be(workspace.BoardId);
+                activity.ProjectId.Should().Be(workspace.ProjectId);
+                activity.Task!.Name.Should().Be("Task");
+                activity.Board!.Name.Should().Be("Board");
+                activity.Project!.Name.Should().Be((await db.Projects.SingleAsync(p => p.Id == workspace.ProjectId)).Name);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("create")]
+    [InlineData("update")]
+    [InlineData("delete")]
+    public async Task CommentActivity_SaveFailureRollsBackCommentAndRevision(string operation)
+    {
+        var fault = new DuplicateCommentActivity();
+        await using var baseFactory = new KanbanApiFactory(ConnectionString);
+        await using var factory = baseFactory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.Replace(ServiceDescriptor.Scoped<IActivityRecorder>(provider =>
+                new DuplicateCommentActivityRecorder(new ActivityRecorder(
+                    provider.GetRequiredService<IActivityRepository>(), provider.GetRequiredService<TimeProvider>()), fault)))));
+        using var client = factory.CreateClient(new() { AllowAutoRedirect = false, BaseAddress = new Uri("https://localhost") });
+        Authenticate(client, (await RegisterAsync(client)).Token);
+        var workspace = await CreateWorkspaceAsync(client);
+        var original = await PostJsonAsync<TaskCommentResponse>(client, workspace.Endpoint, new CreateTaskCommentRequest("Private original"));
+        await using (var db = CreateKanbanDbContext())
+            fault.ActivityId = (await db.Activities.SingleAsync(activity => activity.EntityId == original.Id.ToString())).Id;
+
+        HttpResponseMessage response;
+        if (operation == "create")
+            response = await client.PostAsJsonAsync(workspace.Endpoint, new CreateTaskCommentRequest("Must roll back"));
+        else if (operation == "update")
+            response = await client.PutAsJsonAsync($"{workspace.Endpoint}/{original.Id}", new UpdateTaskCommentRequest("Must roll back", original.Version));
+        else
+            response = await client.DeleteAsync($"{workspace.Endpoint}/{original.Id}?version={original.Version}");
+        using (response)
+            response.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
+
+        await using var observer = CreateKanbanDbContext();
+        var preserved = (await observer.TaskComments.ToListAsync()).Should().ContainSingle().Subject;
+        preserved.Id.Should().Be(original.Id);
+        preserved.Content.Should().Be(original.Content);
+        preserved.Version.Should().Be(original.Version);
+        (await observer.TaskCommentRevisions.CountAsync()).Should().Be(0);
+        (await observer.Activities.CountAsync(activity => activity.EntityType == ActivityEntityType.TaskComment)).Should().Be(1);
+    }
+
+    private sealed class DuplicateCommentActivity
+    {
+        public Guid? ActivityId { get; set; }
+    }
+
+    private sealed class DuplicateCommentActivityRecorder(IActivityRecorder inner, DuplicateCommentActivity fault) : IActivityRecorder
+    {
+        public void Record(RecordActivityRequest request)
+        {
+            if (fault.ActivityId.HasValue && request.EventType is ActivityEventType.TaskCommentCreated or
+                ActivityEventType.TaskCommentUpdated or ActivityEventType.TaskCommentDeleted)
+                request = request with { ActivityId = fault.ActivityId };
+            inner.Record(request);
+        }
+
+        public Task<bool> IsRecordedAsync(Guid activityId, CancellationToken ct)
+            => inner.IsRecordedAsync(activityId, ct);
+    }
+
     [Fact]
     public async Task MismatchedBoardRoutes_CannotReadOrMutateCommentsOrHistory()
     {

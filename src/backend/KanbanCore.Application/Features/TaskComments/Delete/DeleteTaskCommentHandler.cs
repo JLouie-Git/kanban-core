@@ -2,13 +2,15 @@ using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Features.TaskComments.Common;
 using KanbanCore.Application.Persistence;
+using KanbanCore.Domain.Enums;
 
 namespace KanbanCore.Application.Features.TaskComments.Delete
 {
     public sealed class DeleteTaskCommentHandler(
         TaskCommentAccessService access,
         ITaskCommentRepository comments,
-        IBoardChangeNotifier notifier)
+        IBoardChangeNotifier notifier,
+        IActivityRecorder activityRecorder)
     {
         public async Task HandleAsync(
             Guid boardId,
@@ -31,6 +33,8 @@ namespace KanbanCore.Application.Features.TaskComments.Delete
             if (hasReplies)
                 throw new ConflictException("A comment with replies cannot be deleted.");
 
+            activityRecorder.Record(TaskCommentActivity.Create(
+                task, comment, ActivityEventType.TaskCommentDeleted, ActivityEventType.TaskReplyDeleted));
             comments.SetOriginalVersion(comment, version);
             comments.Remove(comment);
 

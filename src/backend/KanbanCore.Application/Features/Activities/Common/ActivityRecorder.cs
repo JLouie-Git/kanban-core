@@ -34,8 +34,11 @@ public sealed class ActivityRecorder(IActivityRepository repository, TimeProvide
         }
 
         var entity = request.Entity;
-        // Account snapshots carry only the stable subject ID, never authentication data or names.
-        if (classification.EntityType == ActivityEntityType.UserAccount)
+        // Account and comment snapshots carry only stable IDs, never sensitive content.
+        if (classification.EntityType is 
+            ActivityEntityType.UserAccount or
+            ActivityEntityType.TaskComment or 
+            ActivityEntityType.TaskReply)
             entity = new ActivityEntitySnapshot(entity.Id);
 
         var activity = new Activity(
@@ -79,7 +82,7 @@ public sealed class ActivityRecorder(IActivityRepository repository, TimeProvide
                 return IsTaskField(eventType, fieldName);
             case ActivityEntityType.TaskComment:
             case ActivityEntityType.TaskReply:
-                return IsTaskCommentField(eventType, fieldName);
+                return false; // Comment content is excluded from activity history.
             case ActivityEntityType.ProjectMember:
                 return IsProjectMemberField(eventType, fieldName);
             default:
@@ -193,20 +196,6 @@ public sealed class ActivityRecorder(IActivityRepository repository, TimeProvide
 
             case ActivityEventType.TaskReordered:
                 return fieldName == ActivityFieldNames.Task.Order;
-            default:
-                return false;
-        }
-    }
-
-    private static bool IsTaskCommentField(ActivityEventType eventType, string fieldName)
-    {
-        switch (eventType) {
-            case ActivityEventType.TaskCommentCreated:
-            case ActivityEventType.TaskCommentUpdated:
-                return fieldName == ActivityFieldNames.TaskComment.Content;
-            case ActivityEventType.TaskReplyCreated:
-            case ActivityEventType.TaskReplyUpdated:
-                return fieldName == ActivityFieldNames.TaskReply.Content;
             default:
                 return false;
         }

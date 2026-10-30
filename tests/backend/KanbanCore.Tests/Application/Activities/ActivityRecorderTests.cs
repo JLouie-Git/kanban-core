@@ -179,8 +179,6 @@ public sealed class ActivityRecorderTests
     [InlineData(ActivityEventType.StatusUpdated, ActivityFieldNames.Status.Outcome, ActivityFieldNames.Task.Title)]
     [InlineData(ActivityEventType.StatusReordered, ActivityFieldNames.Status.Order, ActivityFieldNames.Status.Outcome)]
     [InlineData(ActivityEventType.TaskStatusChanged, ActivityFieldNames.Task.StatusId, ActivityFieldNames.Task.Order)]
-    [InlineData(ActivityEventType.TaskCommentCreated, ActivityFieldNames.TaskComment.Content, ActivityFieldNames.Task.Title)]
-    [InlineData(ActivityEventType.TaskReplyUpdated, ActivityFieldNames.TaskReply.Content, ActivityFieldNames.Task.Title)]
     [InlineData(ActivityEventType.MembershipRoleChanged, ActivityFieldNames.ProjectMember.ProjectRole, ActivityFieldNames.Project.Name)]
     public void Record_OnlyRetainsFieldsRelevantToTheModule(ActivityEventType eventType, string allowedField, string unrelatedField)
     {
@@ -313,6 +311,26 @@ public sealed class ActivityRecorderTests
             Board: new(Guid.NewGuid().ToString(), "Board"),
             FieldChanges: [new(field, previous, next)]));
         _stagedActivities.Single().FieldChanges.Should().HaveCount(retained ? 1 : 0);
+    }
+
+    [Theory]
+    [InlineData(ActivityEventType.TaskCommentCreated)]
+    [InlineData(ActivityEventType.TaskCommentUpdated)]
+    [InlineData(ActivityEventType.TaskCommentDeleted)]
+    [InlineData(ActivityEventType.TaskReplyCreated)]
+    [InlineData(ActivityEventType.TaskReplyUpdated)]
+    [InlineData(ActivityEventType.TaskReplyDeleted)]
+    public void Record_ExcludesCommentContentFromSnapshotsAndChanges(ActivityEventType eventType)
+    {
+        var commentId = Guid.NewGuid().ToString();
+        CreateRecorder().Record(TaskRequest(eventType) with {
+            Entity = new(commentId, "Comment content", "More comment content"),
+            FieldChanges = [new("Content", "Previous secret", "New secret", "Old label", "New label")]
+        });
+        var activity = _stagedActivities.Should().ContainSingle().Subject;
+        activity.Entity.Should().Be(new ActivityEntitySnapshot(commentId));
+        activity.FieldChanges.Should().BeEmpty();
+        activity.IsSignificantTaskActivity.Should().BeTrue();
     }
 
     private ActivityRecorder CreateRecorder()
