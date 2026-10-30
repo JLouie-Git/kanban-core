@@ -323,12 +323,16 @@ public sealed class ActivityRecorderTests
     public void Record_ExcludesCommentContentFromSnapshotsAndChanges(ActivityEventType eventType)
     {
         var commentId = Guid.NewGuid().ToString();
+        Guid? parentCommentId = ActivityEventRules.Classify(eventType).EntityType == ActivityEntityType.TaskReply
+            ? Guid.NewGuid() : null;
         CreateRecorder().Record(TaskRequest(eventType) with {
             Entity = new(commentId, "Comment content", "More comment content"),
+            ParentCommentId = parentCommentId,
             FieldChanges = [new("Content", "Previous secret", "New secret", "Old label", "New label")]
         });
         var activity = _stagedActivities.Should().ContainSingle().Subject;
         activity.Entity.Should().Be(new ActivityEntitySnapshot(commentId));
+        activity.ParentCommentId.Should().Be(parentCommentId);
         activity.FieldChanges.Should().BeEmpty();
         activity.IsSignificantTaskActivity.Should().BeTrue();
     }

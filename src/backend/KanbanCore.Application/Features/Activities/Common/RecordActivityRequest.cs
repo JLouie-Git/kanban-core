@@ -11,4 +11,5 @@ public sealed record RecordActivityRequest(
     ActivityEntitySnapshot? Board = null,
     ActivityEntitySnapshot? Task = null,
     IReadOnlyCollection<ActivityFieldChangeRequest>? FieldChanges = null,
-    Guid? ActivityId = null);
+    Guid? ActivityId = null,
+    Guid? ParentCommentId = null);

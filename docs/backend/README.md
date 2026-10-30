@@ -754,6 +754,7 @@ These checks prevent project-limit races, membership restoration after account d
 
 - Successful creation, meaningful edits, and supported permanent deletion record one `TaskCommentCreated`, `TaskCommentUpdated`, or `TaskCommentDeleted` event. Replies use the corresponding `TaskReply` events.
 - Events retain only the affected comment/reply ID, actor user ID, UTC timestamp, and historical Task, Board, and Project context. Activity snapshots and field changes never store comment content; existing authorized comment revision history remains unchanged.
+- Reply events also retain `ParentCommentId`, the root Comment ID used by the existing flattened reply workflow. This historical ID survives reply and parent deletion without retaining parent content. Activities recorded before this context was added have no parent ID.
 - Activities commit with the comment mutation. Failed operations, stale requests, and edits whose normalized content is unchanged produce no activity. Existing revision/version behavior still applies to unchanged edits.
 - All comment/reply events use the existing significant-task-activity classification. This classification does not change task hard-deletion rules or comment deletion restrictions; comments with replies remain protected from deletion.
 - Recording occurs in comment handlers; direct repository or SQL writes bypass it. No comment activation, deactivation, or restoration workflow is exposed.

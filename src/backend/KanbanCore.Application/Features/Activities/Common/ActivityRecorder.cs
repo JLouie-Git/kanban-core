@@ -50,7 +50,8 @@ public sealed class ActivityRecorder(IActivityRepository repository, TimeProvide
             request.Board, 
             request.Task, 
             changes, 
-            id: request.ActivityId);
+            id: request.ActivityId,
+            parentCommentId: request.ParentCommentId);
 
         repository.Add(activity);
     }
