@@ -1,8 +1,8 @@
 # Activity History Model
 
-The Domain layer defines immutable activity records and snapshots.
+The Domain layer defines separate immutable `Activity` records for project history and `AccountActivity` records for account history. Project records use historical entity snapshots.
 
-## Record contents
+## Project activity record contents
 
 | Data | Meaning |
 | --- | --- |
@@ -10,7 +10,7 @@ The Domain layer defines immutable activity records and snapshots.
 | `Action`, `IsSignificantTaskActivity` | General action and task significance, derived centrally from the event type. |
 | `EntityType`, `EntityId`, `Entity` | Affected entity kind, stable ID, and historical name/description where relevant. |
 | `ActorUserId` | Stable acting user ID; null means a system-generated event. |
-| `Scope` | User account or project scope, determined by affected entity type. |
+| `Scope` | Project scope for collaboration events; account records use their own model and table. |
 | `ProjectId`, `BoardId`, `TaskId` | Hierarchical retrieval keys, derived from the context snapshots. |
 | `Project`, `Board`, `Task` | Historical context snapshots, independent of live entities. |
 | `ParentCommentId` | Historical root Comment ID for reply events, without a foreign key or content; null for other events and older reply history. |
@@ -20,20 +20,19 @@ The Domain layer defines immutable activity records and snapshots.
 
 | Affected entity | Required context |
 | --- | --- |
-| User account | None; project, board, and task context are prohibited. |
 | Project or project member | Project only. |
 | Board, column, or status | Project and board. |
 | Task, task comment, or task reply | Project, board, and task. |
 
 - Context IDs are non-empty GUIDs, and context snapshots require historical names.
-- User account IDs are strings. A project member is identified by its user ID within its project context, matching the existing composite identity.
+- Account records identify users directly with string IDs. A project member is identified by its user ID within its project context, matching the existing composite identity.
 - A project, board, or task event's affected entity snapshot must agree with its matching context snapshot.
 - Deleting a project or board can be represented by one independent event with that parent's snapshot and ancestor context. Descendant records and live entities are not required.
 - These are snapshot values, not navigation properties or foreign-key relationships. Constructing a record does not query or require any entity or account to exist.
 
 ## Event classifications
 
-- Construct `Activity` with an `ActivityEventType`. `ActivityEventRules.Classify` determines its general action, affected entity type, and task significance; callers cannot supply conflicting classifications.
+- Construct `Activity` for project history or `AccountActivity` for account history with an `ActivityEventType`. Both use `ActivityEventRules.Classify` for the event’s general action. Project records also retain its affected entity type and task significance. Callers cannot supply conflicting classifications.
 - General actions are `Created`, `Updated`, `Deleted`, `Activated`, `Deactivated`, `Restored`, and `Moved`.
 - Specific events distinguish account profile/password/email changes, project and board lifecycle changes, column/status reordering, task moves/status/assignee/due-date changes, comment/reply operations, and membership additions/removals/role/active-state changes.
 - Membership events use `ProjectMember`; comments and replies use distinct `TaskComment` and `TaskReply` entity types.
@@ -53,15 +52,15 @@ The Domain layer defines immutable activity records and snapshots.
 
 | Module | Event ID range |
 | --- | --- |
-| User accounts | 1–99 |
-| Projects | 100–199 |
-| Boards | 200–299 |
-| Columns | 300–399 |
-| Statuses | 400–499 |
-| Tasks | 500–599 |
-| Task comments | 600–699 |
-| Task replies | 700–799 |
-| Project memberships | 800–899 |
+| User accounts | 1-99 |
+| Projects | 100-199 |
+| Boards | 200-299 |
+| Columns | 300-399 |
+| Statuses | 400-499 |
+| Tasks | 500-599 |
+| Task comments | 600-699 |
+| Task replies | 700-799 |
+| Project memberships | 800-899 |
 
 ## Historical values and actors
 
@@ -75,20 +74,20 @@ The Domain layer defines immutable activity records and snapshots.
 
 ## Database storage
 
-- Records persist in PostgreSQL's `Activities` table, with nullable context and actor IDs and `jsonb` snapshots and field changes.
+- Project records persist in the Kanban-owned `Activities` table; account records persist in the Identity-owned `AccountActivities` table. Both use nullable actor IDs and `jsonb` field changes. Entity snapshots and hierarchy context belong only to project history.
 - Historical IDs have no foreign keys to live entities or accounts, so entity deletion preserves activity records, original IDs, and snapshots.
 - Both synchronous and asynchronous tracked saves reject updates and individual deletions of existing history. Direct SQL and EF bulk operations bypass this application guard; database access remains trusted.
 
 ## Centralized recording
 
 - Inject `IActivityRecorder` and call `Record(RecordActivityRequest)` with the standardized event, subject/context snapshots, and stable actor user ID. Pass null explicitly for system events; no account or display-name lookup runs during recording.
-- The recorder assigns a UTC timestamp using `TimeProvider` and stages one immutable record in the shared Kanban DbContext. It never calls save, opens a transaction, or commits. The business operation owns saving and transaction boundaries.
+- The recorder assigns a UTC timestamp using `TimeProvider` and stages one immutable `Activity` through `KanbanDbContext` for project events. Account services use the dedicated `AccountActivityRecorder` and `AppDbContext`. It never calls save, opens a transaction, or commits. The business operation owns saving and transaction boundaries.
 - Retryable workflows may supply one stable `ActivityId` in `RecordActivityRequest`, reused across attempts. The existing activity primary key enforces uniqueness; `IsRecordedAsync` checks that exact record after an uncertain commit. Other callers can omit the ID to generate one normally.
 - For bulk operations, call `Record` separately for each affected entity inside the business operation's unit of work.
 - Supply candidate previous/new strings through `ActivityFieldChangeRequest`. Only the exact, case-sensitive field names allowed for that event are retained. Unknown, irrelevant, and authentication fields are excluded, including their labels. Password-change events contain no field values.
 - Use module-specific `ActivityFieldNames` constants in both producers and filtering rules, such as `ActivityFieldNames.Task.Outcome` and `ActivityFieldNames.Status.Outcome`. `Common.IsActive` is shared by lifecycle events. Their literal values are persisted history keys and remain stable independently of entity-property renames.
 - Equal previous/new values are omitted even when labels differ. Null, empty, and whitespace values remain distinct. Retained duplicate field names or invalid hierarchy context reject the record before staging.
-- Account subject snapshots retain only their ID. Subject profile changes may retain `DisplayName`, `UserName`, and `Email`; these describe the affected account, not an actor-name snapshot.
+- Account records retain the affected `UserId` directly, without entity snapshots. Profile changes may retain `DisplayName`, `UserName`, `PhoneNumber`, `Email`, and `EmailConfirmed`; these describe the affected account, not an actor-name snapshot.
 - Comment/reply subject snapshots retain only their ID; the recorder excludes all comment/reply field changes, including content and labels. Creation, meaningful normalized edits, and supported deletion record significant events in the same save as the mutation. Existing authorized revision history is separate and unchanged.
 - Callers must supply only relevant, safe entity/context text and field values, and format values consistently (for example, ISO 8601 dates). The field allowlist does not inspect free text for secrets pasted into an otherwise permitted title or description.
 - The recorder and its repository expose creation only; no activity update or individual-delete operation is provided.
@@ -101,6 +100,15 @@ The Domain layer defines immutable activity records and snapshots.
 - PostgreSQL `xmin` concurrency tokens on business entities remain unchanged. A failed competing update must not leave an activity describing that update.
 - Database rollback does not reset EF's tracked entity states. Dispose the failed operation's context or reconcile its tracker before reuse; never save abandoned activities in a later operation.
 - Immutability is enforced for tracked application saves, without database triggers that would block authorized cleanup. Activity cleanup is not currently implemented.
+
+## User account operations
+
+- Supported Identity services record account creation, meaningful profile/email changes, email verification, password changes/recovery, and administrator activation/deactivation. Initial registration produces one creation event, without separate initial profile or verification events.
+- `AccountActivity` contains only `Id`, `EventType`, derived `Action`, affected `UserId`, nullable `ActorUserId`, UTC `OccurredAt`, and immutable `FieldChanges`. It has no scope/entity snapshots, hierarchy, or task-significance properties.
+- `AccountActivityRecorder` filters candidate changes through the account model’s allowlist. Profile history permits only `DisplayName`, `UserName`, `PhoneNumber`, `Email`, and `EmailConfirmed`. Verification and lifecycle events record their state transition. Password events contain no field values. Labels and unapproved fields are discarded; direct account model construction rejects unapproved fields, labels, and non-account events.
+- `AppDbContext` owns `AccountActivities`, including its Identity migration. Account changes and events use the same save or existing Identity transaction, including rollback and retry recovery. `KanbanDbContext` retains its separate `Activities` table. Account storage has its own mapping and contains no Project/Board/Task columns. Non-account events are rejected by the domain model. Both contexts reject tracked history edits/deletions.
+- Identity validation failures discard staged events. Failed operations and effective no-ops produce no history. Login attempts, session operations, OTP delivery/verification before registration, and email verification requests are excluded.
+- Existing account authorization, credential validation, email verification, and lifecycle safeguards remain unchanged. Direct Identity store/manager writes, seeding, and external SQL do not automatically generate activities.
 
 ## Project operations
 

@@ -1,3 +1,5 @@
+using KanbanCore.Domain.Constants;
+using KanbanCore.Domain.Enums;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Infrastructure.Options;
 using KanbanCore.Application.Common.Exceptions;
@@ -19,6 +21,7 @@ namespace KanbanCore.Infrastructure.Services
 {
     public sealed class UserService : IUserService
     {
+        private readonly ICurrentUser _currentUser;
         private readonly int _maxMembershipsPerUser;
         private readonly KanbanDbContext _kanbanDbContext;
         private readonly AppDbContext _appDbContext;
@@ -26,8 +29,10 @@ namespace KanbanCore.Infrastructure.Services
         public UserService(
             KanbanDbContext kanbanDbContext,
             AppDbContext appDbContext,
-            IOptions<ProjectOptions> projectOptions)
+            IOptions<ProjectOptions> projectOptions,
+            ICurrentUser currentUser)
         {
+            _currentUser = currentUser;
             _maxMembershipsPerUser = projectOptions.Value.MaxMembershipsPerUser;
             _kanbanDbContext = kanbanDbContext;
             _appDbContext = appDbContext;
@@ -416,6 +421,8 @@ namespace KanbanCore.Infrastructure.Services
                 return false;
 
             user.Reactivate();
+            UserAccountActivity.Record(_appDbContext, ActivityEventType.UserAccountActivated, userId, _currentUser.UserId,
+                [new(ActivityFieldNames.Common.IsActive, "False", "True")]);
             // Reject a competing save that read the same inactive account.
             user.ConcurrencyStamp = operationStamp;
 
@@ -520,6 +527,8 @@ namespace KanbanCore.Infrastructure.Services
             }
 
             user.Deactivate();
+            UserAccountActivity.Record(_appDbContext, ActivityEventType.UserAccountDeactivated, userId, _currentUser.UserId,
+                [new(ActivityFieldNames.Common.IsActive, "True", "False")]);
 
             await _appDbContext.SaveChangesAsync(ct);
             return true;

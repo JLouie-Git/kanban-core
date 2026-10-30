@@ -1,3 +1,6 @@
+using KanbanCore.Domain.Constants;
+using KanbanCore.Domain.Enums;
+using KanbanCore.Infrastructure.Persistence;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Infrastructure.Identity;
 using Microsoft.AspNetCore.Identity;
@@ -7,6 +10,7 @@ namespace KanbanCore.Infrastructure.Services;
 
 public sealed class EmailVerificationService(
     UserManager<ApplicationUser> users,
+    AppDbContext db,
     IAuthenticationEmailSender emailSender,
     ILogger<EmailVerificationService> logger,
     ISecurityEventWriter securityEvents) : IEmailVerificationService
@@ -57,7 +61,12 @@ public sealed class EmailVerificationService(
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        var result = await users.ConfirmEmailAsync(user, token);
+        var result = await UserAccountActivity.ExecuteIdentityChangeAsync(
+            db,
+            ActivityEventType.UserAccountEmailVerified,
+            user.Id,
+            operation: () => users.ConfirmEmailAsync(user, token),
+            changes: [new(ActivityFieldNames.UserAccount.EmailConfirmed, "False", "True")]);
         if (!result.Succeeded) {
             securityEvents.Write(new(SecurityAction.EmailVerificationConfirmed, SecurityOutcome.Rejected));
             return false;

@@ -4,7 +4,7 @@ Kanban Core is an ASP.NET Core Web API for project-based Kanban boards.
 
 - Supports authentication, project membership, and Kanban workflows.
 - Manages boards, columns, statuses, tasks, ordering, and movement.
-- Records Project, Board, Column, Status, task, and comment/reply activity history with historical context.
+- Records User Account, Project, Board, Column, Status, task, and comment/reply activity history with historical context.
 - Uses PostgreSQL with optimistic concurrency.
 
 See [authentication email delivery](authentication-email.md) for provider configuration, link URLs, local development, and test replacements.
@@ -703,6 +703,16 @@ These checks prevent project-limit races, membership restoration after account d
 - Board list, details, drawer, and workspace summary responses include `FinishedAt`. Finalization takes precedence over date-based states; the original schedule is preserved.
 - Task and board deactivation alone preserves timestamps. Outcome changes still update inactive tasks and can change the finished state of inactive boards.
 - Status names never imply outcomes.
+
+### User Account Activity History
+
+- Successful registration records one `UserAccountCreated` event, including accounts whose email was verified before creation.
+- Profile edits record changed display name, username, and phone number values. Email changes use `UserAccountProfileUpdated`, retaining previous/new email values and any reset of email verification.
+- Email verification records one `UserAccountEmailVerified` transition. Password changes and successful recovery record `UserAccountPasswordChanged` with no field values; resetting to the current password produces no activity.
+- Administrator deactivation/reactivation records the account transition and administrator ID. Existing ownership, last-admin, session revocation, and membership rules remain unchanged.
+- Account events use a dedicated `AccountActivity` model with the affected user ID and no Project/Board/Task properties. Changes and history commit together in the Identity transaction using its own `AccountActivities` table; project history remains in Kanban's `Activities` table.
+- Failed operations, effective no-ops, login attempts, session activity, OTP requests, and verification requests produce no account history. Passwords, hashes, OTPs, tokens, and authentication secrets are excluded.
+- Apply both Identity and Kanban migrations before running the application. Account history has no retrieval endpoint or UI.
 
 ### Project Activity History
 

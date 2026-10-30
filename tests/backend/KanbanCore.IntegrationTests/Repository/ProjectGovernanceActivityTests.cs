@@ -237,7 +237,7 @@ public sealed class ProjectGovernanceActivityTests(PostgresContainerFixture post
         var services = new ServiceCollection().AddApplication();
         services.AddSingleton<IProjectRepository>(new ProjectRepository(db, identity));
         services.AddSingleton<IProjectMemberRepository>(new ProjectMemberRepository(db, identity, options));
-        services.AddSingleton<IUserService>(new UserService(db, identity, options));
+        services.AddSingleton<IUserService>(new UserService(db, identity, options, new CurrentUser("admin")));
         services.AddSingleton<ICurrentUser>(new CurrentUser(actor));
         services.AddSingleton<IActivityRecorder>(recorder ?? Recorder(db));
         services.AddSingleton<IKanbanUnitOfWork>(new KanbanUnitOfWork(db));

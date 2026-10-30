@@ -112,7 +112,7 @@ public sealed class TaskCreationActivityTests(PostgresContainerFixture postgres)
         var failingRecorder = new DuplicateActivityRecorder(recorder, existingActivityId);
         var notifier = new TaskNotifier();
         var handler = new CreateTaskHandler(new CurrentUser("owner"),
-            new UserService(db, identity, Options.Create(new ProjectOptions())), new TaskRepository(db, identity), notifier,
+            new UserService(db, identity, Options.Create(new ProjectOptions()), new CurrentUser("admin")), new TaskRepository(db, identity), notifier,
             failingRecorder, new KanbanUnitOfWork(db));
 
         var create = () => handler.HandleAsync(board.Id, Request(board), CancellationToken.None);
@@ -369,7 +369,7 @@ public sealed class TaskCreationActivityTests(PostgresContainerFixture postgres)
 
     private static CreateTaskHandler CreateHandler(KanbanDbContext db, AppDbContext identity,
         IBoardChangeNotifier notifier, string actor = "owner")
-        => new(new CurrentUser(actor), new UserService(db, identity, Options.Create(new ProjectOptions())),
+        => new(new CurrentUser(actor), new UserService(db, identity, Options.Create(new ProjectOptions()), new CurrentUser("admin")),
             new TaskRepository(db, identity), notifier,
             new ActivityRecorder(new ActivityRepository(db), TimeProvider.System), new KanbanUnitOfWork(db));
 

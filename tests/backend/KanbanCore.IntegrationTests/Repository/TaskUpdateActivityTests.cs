@@ -699,7 +699,7 @@ public sealed class TaskUpdateActivityTests(PostgresContainerFixture postgres) :
 
     private static UpdateTaskHandler Handler(KanbanDbContext db, AppDbContext identity,
         string actor = "owner", IActivityRecorder? recorder = null)
-        => new(new CurrentUser(actor), new UserService(db, identity, Options.Create(new ProjectOptions())),
+        => new(new CurrentUser(actor), new UserService(db, identity, Options.Create(new ProjectOptions()), new CurrentUser("admin")),
             new TaskRepository(db, identity), new ColumnRepository(db), new StatusRepository(db),
             new TaskNotifier(), recorder ?? new ActivityRecorder(new ActivityRepository(db), TimeProvider.System),
             new KanbanUnitOfWork(db));

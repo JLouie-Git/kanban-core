@@ -1,3 +1,4 @@
+using KanbanCore.Domain.Enums;
 using System.Buffers.Binary;
 using System.Globalization;
 using System.Security.Cryptography;
@@ -232,6 +233,10 @@ public sealed class RegistrationService(
 
             createdUserId = await auth.CreateUserWithDefaultRoleAsync(
                 new RegisterRequest(registration.Email, request.Username, request.Password));
+            
+            UserAccountActivity.Record(db, ActivityEventType.UserAccountCreated, createdUserId, createdUserId);
+            
+            await db.SaveChangesAsync(transactionCt);
             await db.PendingRegistrations.Where(x => x.NormalizedEmail == registration.NormalizedEmail)
                 .ExecuteDeleteAsync(transactionCt);
             return true;
