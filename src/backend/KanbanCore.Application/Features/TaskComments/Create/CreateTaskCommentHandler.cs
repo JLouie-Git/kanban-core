@@ -3,6 +3,7 @@ using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.TaskComments.Common;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
+using KanbanCore.Domain.Enums;
 
 namespace KanbanCore.Application.Features.TaskComments.Create
 {
@@ -11,7 +12,8 @@ namespace KanbanCore.Application.Features.TaskComments.Create
         TaskCommentAccessService access,
         ITaskCommentRepository comments,
         IUserProfileService profiles,
-        IBoardChangeNotifier notifier)
+        IBoardChangeNotifier notifier,
+        IActivityRecorder activityRecorder)
     {
         public async Task<TaskCommentResponse> HandleAsync(
             Guid boardId,
@@ -32,6 +34,8 @@ namespace KanbanCore.Application.Features.TaskComments.Create
 
             var comment = new TaskComment(taskId, currentUser.UserId, request.Content, parent);
             var author = await profiles.GetByIdAsync(currentUser.UserId, ct);
+            activityRecorder.Record(TaskCommentActivity.Create(
+                task, comment, ActivityEventType.TaskCommentCreated, ActivityEventType.TaskReplyCreated));
             comments.Add(comment);
             await comments.SaveChangesAsync(ct);
 

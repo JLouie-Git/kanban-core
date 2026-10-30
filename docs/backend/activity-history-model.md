@@ -88,6 +88,7 @@ The Domain layer defines immutable activity records and snapshots.
 - Use module-specific `ActivityFieldNames` constants in both producers and filtering rules, such as `ActivityFieldNames.Task.Outcome` and `ActivityFieldNames.Status.Outcome`. `Common.IsActive` is shared by lifecycle events. Their literal values are persisted history keys and remain stable independently of entity-property renames.
 - Equal previous/new values are omitted even when labels differ. Null, empty, and whitespace values remain distinct. Retained duplicate field names or invalid hierarchy context reject the record before staging.
 - Account subject snapshots retain only their ID. Subject profile changes may retain `DisplayName`, `UserName`, and `Email`; these describe the affected account, not an actor-name snapshot.
+- Comment/reply subject snapshots retain only their ID; the recorder excludes all comment/reply field changes, including content and labels. Creation, meaningful normalized edits, and supported deletion record significant events in the same save as the mutation. Existing authorized revision history is separate and unchanged.
 - Callers must supply only relevant, safe entity/context text and field values, and format values consistently (for example, ISO 8601 dates). The field allowlist does not inspect free text for secrets pasted into an otherwise permitted title or description.
 - The recorder and its repository expose creation only; no activity update or individual-delete operation is provided.
 

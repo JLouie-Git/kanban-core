@@ -4,7 +4,7 @@ Kanban Core is an ASP.NET Core Web API for project-based Kanban boards.
 
 - Supports authentication, project membership, and Kanban workflows.
 - Manages boards, columns, statuses, tasks, ordering, and movement.
-- Records Project, Board, Column, Status, and task activity history with historical context.
+- Records Project, Board, Column, Status, task, and comment/reply activity history with historical context.
 - Uses PostgreSQL with optimistic concurrency.
 
 See [authentication email delivery](authentication-email.md) for provider configuration, link URLs, local development, and test replacements.
@@ -749,6 +749,14 @@ These checks prevent project-limit races, membership restoration after account d
 - Positions beyond the last status are clamped. Effective no-ops, automatically shifted positions, and internal normalization produce no Status activity.
 - Operations and history commit atomically, preserving actor identity and historical Status, Board, and Project names. Failures leave no history and retries do not duplicate activities.
 - Outcome changes retain the existing affected-task transition history; task and board completion recalculations do not produce additional Status activities.
+
+### Comment Activity History
+
+- Successful creation, meaningful edits, and supported permanent deletion record one `TaskCommentCreated`, `TaskCommentUpdated`, or `TaskCommentDeleted` event. Replies use the corresponding `TaskReply` events.
+- Events retain only the affected comment/reply ID, actor user ID, UTC timestamp, and historical Task, Board, and Project context. Activity snapshots and field changes never store comment content; existing authorized comment revision history remains unchanged.
+- Activities commit with the comment mutation. Failed operations, stale requests, and edits whose normalized content is unchanged produce no activity. Existing revision/version behavior still applies to unchanged edits.
+- All comment/reply events use the existing significant-task-activity classification. This classification does not change task hard-deletion rules or comment deletion restrictions; comments with replies remain protected from deletion.
+- Recording occurs in comment handlers; direct repository or SQL writes bypass it. No comment activation, deactivation, or restoration workflow is exposed.
 
 ### Task Activity History
 
