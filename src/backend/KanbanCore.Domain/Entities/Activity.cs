@@ -26,6 +26,8 @@ public sealed class Activity
     public Guid? ProjectId { get; }
     public Guid? BoardId { get; }
     public Guid? TaskId { get; }
+    // Historical root comment ID for replies; no live relationship or comment content.
+    public Guid? ParentCommentId { get; }
     public IReadOnlyList<ActivityFieldChange> FieldChanges { get; }
 
     private Activity()
@@ -44,7 +46,8 @@ public sealed class Activity
         ActivityEntitySnapshot? board = null,
         ActivityEntitySnapshot? task = null,
         IReadOnlyCollection<ActivityFieldChange>? fieldChanges = null,
-        Guid? id = null)
+        Guid? id = null,
+        Guid? parentCommentId = null)
     {
         var classification = ActivityEventRules.Classify(eventType);
         var entityType = classification.EntityType;
@@ -61,6 +64,13 @@ public sealed class Activity
             throw new ArgumentException("Activity timestamp must be a non-default UTC value.", nameof(occurredAt));
 
         ValidateContext(entityType, entity, project, board, task);
+
+        if (parentCommentId.HasValue) {
+            if (entityType != ActivityEntityType.TaskReply || parentCommentId == Guid.Empty)
+                throw new ArgumentException("Parent comment context requires a reply and a non-empty comment ID.", nameof(parentCommentId));
+            if (parentCommentId == Guid.Parse(entity.Id))
+                throw new ArgumentException("A reply cannot be its own parent comment.", nameof(parentCommentId));
+        }
 
         var changes = fieldChanges?.ToArray() ?? Array.Empty<ActivityFieldChange>();
         var fieldNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -90,6 +100,7 @@ public sealed class Activity
         ProjectId = GetContextId(project);
         BoardId = GetContextId(board);
         TaskId = GetContextId(task);
+        ParentCommentId = parentCommentId;
         FieldChanges = Array.AsReadOnly(changes);
     }
 

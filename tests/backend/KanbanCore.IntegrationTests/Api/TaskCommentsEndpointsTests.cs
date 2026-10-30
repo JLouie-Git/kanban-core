@@ -83,6 +83,11 @@ public sealed class TaskCommentsEndpointsTests(PostgresContainerFixture postgres
 
         var reply = await PostJsonAsync<TaskCommentResponse>(client, workspace.Endpoint,
             new CreateTaskCommentRequest("Private reply", comment.Id));
+        // Replying to a reply keeps the existing flattened root comment context.
+        await using (var db = CreateKanbanDbContext()) {
+            var replyActivity = await db.Activities.SingleAsync(activity => activity.EntityId == reply.Id.ToString());
+            replyActivity.ParentCommentId.Should().Be(parent?.Id ?? comment.Id);
+        }
         var protectedComment = parent ?? comment;
         var protectedVersion = isReply ? protectedComment.Version : edited.Version;
         (await client.DeleteAsync($"{workspace.Endpoint}/{protectedComment.Id}?version={protectedVersion}"))
@@ -100,6 +105,12 @@ public sealed class TaskCommentsEndpointsTests(PostgresContainerFixture postgres
             .StatusCode.Should().Be(HttpStatusCode.NotFound);
         await AssertHistoryAsync();
 
+        if (parent is not null) {
+            (await client.DeleteAsync($"{workspace.Endpoint}/{parent.Id}?version={parent.Version}"))
+                .StatusCode.Should().Be(HttpStatusCode.NoContent);
+            await AssertHistoryAsync();
+        }
+
         async Task AssertHistoryAsync()
         {
             await using var db = CreateKanbanDbContext();
@@ -109,7 +120,9 @@ public sealed class TaskCommentsEndpointsTests(PostgresContainerFixture postgres
             foreach (var activity in history) {
                 activity.ActorUserId.Should().Be(user.UserId);
                 activity.Entity.Should().Be(new ActivityEntitySnapshot(comment.Id.ToString()));
+                activity.ParentCommentId.Should().Be(parent?.Id);
                 activity.FieldChanges.Should().BeEmpty();
+                System.Text.Json.JsonSerializer.Serialize(activity).Should().NotContain("Private");
                 activity.IsSignificantTaskActivity.Should().BeTrue();
                 activity.EntityType.Should().Be(isReply ? ActivityEntityType.TaskReply : ActivityEntityType.TaskComment);
                 activity.TaskId.Should().Be(workspace.TaskId);
@@ -123,10 +136,13 @@ public sealed class TaskCommentsEndpointsTests(PostgresContainerFixture postgres
     }
 
     [Theory]
-    [InlineData("create")]
-    [InlineData("update")]
-    [InlineData("delete")]
-    public async Task CommentActivity_SaveFailureRollsBackCommentAndRevision(string operation)
+    [InlineData("create", false)]
+    [InlineData("update", false)]
+    [InlineData("delete", false)]
+    [InlineData("create", true)]
+    [InlineData("update", true)]
+    [InlineData("delete", true)]
+    public async Task CommentActivity_SaveFailureRollsBackCommentAndRevision(string operation, bool isReply)
     {
         var fault = new DuplicateCommentActivity();
         await using var baseFactory = new KanbanApiFactory(ConnectionString);
@@ -137,13 +153,16 @@ public sealed class TaskCommentsEndpointsTests(PostgresContainerFixture postgres
         using var client = factory.CreateClient(new() { AllowAutoRedirect = false, BaseAddress = new Uri("https://localhost") });
         Authenticate(client, (await RegisterAsync(client)).Token);
         var workspace = await CreateWorkspaceAsync(client);
-        var original = await PostJsonAsync<TaskCommentResponse>(client, workspace.Endpoint, new CreateTaskCommentRequest("Private original"));
+        TaskCommentResponse? parent = null;
+        if (isReply)
+            parent = await PostJsonAsync<TaskCommentResponse>(client, workspace.Endpoint, new CreateTaskCommentRequest("Private parent"));
+        var original = await PostJsonAsync<TaskCommentResponse>(client, workspace.Endpoint, new CreateTaskCommentRequest("Private original", parent?.Id));
         await using (var db = CreateKanbanDbContext())
             fault.ActivityId = (await db.Activities.SingleAsync(activity => activity.EntityId == original.Id.ToString())).Id;
 
         HttpResponseMessage response;
         if (operation == "create")
-            response = await client.PostAsJsonAsync(workspace.Endpoint, new CreateTaskCommentRequest("Must roll back"));
+            response = await client.PostAsJsonAsync(workspace.Endpoint, new CreateTaskCommentRequest("Must roll back", parent?.Id));
         else if (operation == "update")
             response = await client.PutAsJsonAsync($"{workspace.Endpoint}/{original.Id}", new UpdateTaskCommentRequest("Must roll back", original.Version));
         else
@@ -152,12 +171,15 @@ public sealed class TaskCommentsEndpointsTests(PostgresContainerFixture postgres
             response.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
 
         await using var observer = CreateKanbanDbContext();
-        var preserved = (await observer.TaskComments.ToListAsync()).Should().ContainSingle().Subject;
+        (await observer.TaskComments.CountAsync()).Should().Be(isReply ? 2 : 1);
+        var preserved = await observer.TaskComments.SingleAsync(comment => comment.Id == original.Id);
         preserved.Id.Should().Be(original.Id);
         preserved.Content.Should().Be(original.Content);
         preserved.Version.Should().Be(original.Version);
+        preserved.ParentCommentId.Should().Be(parent?.Id);
         (await observer.TaskCommentRevisions.CountAsync()).Should().Be(0);
         (await observer.Activities.CountAsync(activity => activity.EntityType == ActivityEntityType.TaskComment)).Should().Be(1);
+        (await observer.Activities.CountAsync(activity => activity.EntityType == ActivityEntityType.TaskReply)).Should().Be(isReply ? 1 : 0);
     }
 
     private sealed class DuplicateCommentActivity
@@ -170,7 +192,8 @@ public sealed class TaskCommentsEndpointsTests(PostgresContainerFixture postgres
         public void Record(RecordActivityRequest request)
         {
             if (fault.ActivityId.HasValue && request.EventType is ActivityEventType.TaskCommentCreated or
-                ActivityEventType.TaskCommentUpdated or ActivityEventType.TaskCommentDeleted)
+                ActivityEventType.TaskCommentUpdated or ActivityEventType.TaskCommentDeleted or
+                ActivityEventType.TaskReplyCreated or ActivityEventType.TaskReplyUpdated or ActivityEventType.TaskReplyDeleted)
                 request = request with { ActivityId = fault.ActivityId };
             inner.Record(request);
         }

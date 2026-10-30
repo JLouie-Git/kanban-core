@@ -13,6 +13,7 @@ The Domain layer defines immutable activity records and snapshots.
 | `Scope` | User account or project scope, determined by affected entity type. |
 | `ProjectId`, `BoardId`, `TaskId` | Hierarchical retrieval keys, derived from the context snapshots. |
 | `Project`, `Board`, `Task` | Historical context snapshots, independent of live entities. |
+| `ParentCommentId` | Historical root Comment ID for reply events, without a foreign key or content; null for other events and older reply history. |
 | `FieldChanges` | Unique field names with previous/new values and optional historical reference labels. |
 
 ## Hierarchy rules

@@ -8,6 +8,24 @@ namespace KanbanCore.Tests.Domain;
 public sealed class ActivityTests
 {
     [Theory]
+    [InlineData(ActivityEventType.TaskCommentCreated, false)]
+    [InlineData(ActivityEventType.TaskReplyCreated, true)]
+    public void InvalidParentCommentContext_IsRejected(ActivityEventType eventType, bool isReply)
+    {
+        var entity = new ActivityEntitySnapshot(Guid.NewGuid().ToString());
+        var project = Snapshot("Project");
+        var board = Snapshot("Board");
+        var task = Snapshot("Task");
+        var invalidParent = () => new Activity(eventType, entity, "actor", DateTime.UtcNow,
+            project, board, task, parentCommentId: isReply ? Guid.Empty : Guid.NewGuid());
+        invalidParent.Should().Throw<ArgumentException>();
+
+        var selfParent = () => new Activity(ActivityEventType.TaskReplyCreated, entity, "actor", DateTime.UtcNow,
+            project, board, task, parentCommentId: Guid.Parse(entity.Id));
+        selfParent.Should().Throw<ArgumentException>();
+    }
+
+    [Theory]
     [InlineData(ActivityEventType.ProjectDeleted, ActivityEntityType.Project)]
     [InlineData(ActivityEventType.MembershipRemoved, ActivityEntityType.ProjectMember)]
     [InlineData(ActivityEventType.BoardDeleted, ActivityEntityType.Board)]

@@ -24,6 +24,7 @@ public sealed class ActivityConfiguration : IEntityTypeConfiguration<Activity>
         b.Property(activity => activity.ProjectId).IsRequired(false);
         b.Property(activity => activity.BoardId).IsRequired(false);
         b.Property(activity => activity.TaskId).IsRequired(false);
+        b.Property(activity => activity.ParentCommentId).IsRequired(false);
 
         ConfigureSnapshot(b.Property<ActivityEntitySnapshot?>(activity => activity.Entity), isRequired: true);
         ConfigureSnapshot(b.Property(activity => activity.Project), isRequired: false);

@@ -17,5 +17,6 @@ internal static class TaskCommentActivity
             comment.AuthorUserId,
             Project: new ActivityEntitySnapshot(task.Board.ProjectId.ToString(), task.Board.Project.Name),
             Board: new ActivityEntitySnapshot(task.BoardId.ToString(), task.Board.Name),
-            Task: new ActivityEntitySnapshot(task.Id.ToString(), task.Title));
+            Task: new ActivityEntitySnapshot(task.Id.ToString(), task.Title),
+            ParentCommentId: comment.ParentCommentId);
 }

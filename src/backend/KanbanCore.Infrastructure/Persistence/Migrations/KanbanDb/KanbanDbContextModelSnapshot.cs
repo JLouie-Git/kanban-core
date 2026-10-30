@@ -64,6 +64,9 @@ namespace KanbanCore.Infrastructure.Persistence.Migrations.KanbanDb
                     b.Property<DateTime>("OccurredAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid?>("ParentCommentId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Project")
                         .HasColumnType("jsonb");
 
