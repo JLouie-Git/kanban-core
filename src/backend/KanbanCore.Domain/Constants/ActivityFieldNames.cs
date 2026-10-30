@@ -11,6 +11,7 @@ public static class ActivityFieldNames
     public static class UserAccount
     {
         public const string DisplayName = "DisplayName";
+        public const string PhoneNumber = "PhoneNumber";
         public const string UserName = "UserName";
         public const string Email = "Email";
         public const string EmailConfirmed = "EmailConfirmed";

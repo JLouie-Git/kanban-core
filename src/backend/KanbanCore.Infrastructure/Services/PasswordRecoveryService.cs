@@ -1,3 +1,5 @@
+using KanbanCore.Domain.Enums;
+using KanbanCore.Infrastructure.Persistence;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Infrastructure.Identity;
@@ -8,6 +10,7 @@ namespace KanbanCore.Infrastructure.Services;
 
 public sealed class PasswordRecoveryService(
     UserManager<ApplicationUser> users,
+    AppDbContext db,
     IAuthenticationEmailSender emailSender,
     ISecurityEventWriter securityEvents,
     ILogger<PasswordRecoveryService> logger,
@@ -53,7 +56,18 @@ public sealed class PasswordRecoveryService(
         }
 
         // Identity validates the token and password, and atomically updates the password and security stamp.
-        var result = await users.ResetPasswordAsync(user, token, newPassword);
+        var passwordChanged = user.PasswordHash is null ||
+            users.PasswordHasher.VerifyHashedPassword(user, user.PasswordHash, newPassword) == PasswordVerificationResult.Failed;
+        IdentityResult result;
+        if (passwordChanged) {
+            result = await UserAccountActivity.ExecuteIdentityChangeAsync(
+                db,
+                ActivityEventType.UserAccountPasswordChanged,
+                user.Id,
+                operation: () => users.ResetPasswordAsync(user, token, newPassword));
+        } else {
+            result = await users.ResetPasswordAsync(user, token, newPassword);
+        }
         if (!result.Succeeded) {
             securityEvents.Write(new(SecurityAction.PasswordResetRejected, SecurityOutcome.Rejected));
             throw new InvalidInputException("Unable to reset your password with the provided details.");
