@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using KanbanCore.Application.Features.Projects.Reactivate;
 using KanbanCore.Application.Features.Projects.Transfer;
+using KanbanCore.Application.Features.Activities.GetProjectList;
 
 namespace KanbanCore.Api.Controllers
 {
@@ -17,6 +18,17 @@ namespace KanbanCore.Api.Controllers
     [Authorize]
     public sealed class ProjectsController : ControllerBase
     {
+        [HttpGet("{projectId:guid}/activities")]
+        public async Task<ActionResult<PagedResponse<ActivityResponse>>> GetActivities(
+            [FromRoute] Guid projectId,
+            [FromQuery] PaginationRequest pagination,
+            [FromServices] GetProjectActivitiesHandler handler,
+            CancellationToken ct)
+        {
+            var result = await handler.HandleAsync(projectId, pagination, ct);
+            return Ok(result);
+        }
+
         [HttpPost]
         public async Task<ActionResult<CreateProjectResponse>> Create(
             [FromServices] CreateProjectHandler handler,

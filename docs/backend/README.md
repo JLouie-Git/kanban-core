@@ -731,7 +731,9 @@ These checks prevent project-limit races, membership restoration after account d
 - Activities retain the actor ID, affected user ID, and historical Project context. User references support current account-name resolution independently of active membership; names are not copied into membership history.
 - Membership changes and activities commit together. Failed transactions discard both; retries use stable activity IDs and exact commit verification.
 - Ownership transfers and automatic membership changes during account/project lifecycle operations do not create these activities. Project membership roles change only through the project ownership transfer workflow. There is no separate member-role editing workflow; ownership-transfer activities are outside this membership recording scope.
-- Activity retrieval endpoints and a history UI are not currently exposed; recording stores the references needed for current-name resolution.
+- `GET /api/projects/{projectId}/activities?page=1&pageSize=20` returns project history, newest first, with stable ID ordering when timestamps tie. Page size is limited to 100. Project owners and active members can read history; only owners can read inactive projects.
+- Responses resolve `Actor`, `AffectedMember`, `PreviousOwner`, and `NewOwner` names from current accounts on every request, including former members and inactive accounts. Missing display names fall back to username, then user ID; deleted accounts retain their user ID as the display fallback. A null actor represents a system event. Historical snapshots and field values are unchanged.
+- Account history retrieval and a history UI are not currently exposed.
 
 ### Board Activity History
 
