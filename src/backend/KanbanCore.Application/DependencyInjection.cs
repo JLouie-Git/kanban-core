@@ -1,4 +1,5 @@
 using KanbanCore.Application.Features.Activities.Common;
+using KanbanCore.Application.Features.Activities.GetProjectList;
 using KanbanCore.Application.Features.ProjectMembers.Common;
 using KanbanCore.Application.Features.Boards.Common;
 using KanbanCore.Application.Features.Auth.Login;
@@ -78,6 +79,7 @@ namespace KanbanCore.Application
         {
             // Activity History
             services.AddScoped<IActivityRecorder, ActivityRecorder>();
+            services.AddScoped<GetProjectActivitiesHandler>();
 
             // Project
             services.AddScoped<CreateProjectHandler>();

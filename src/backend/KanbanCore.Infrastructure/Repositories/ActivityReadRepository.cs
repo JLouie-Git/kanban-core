@@ -1,0 +1,93 @@
+using KanbanCore.Application.Common.Pagination;
+using KanbanCore.Application.Features.Activities.GetProjectList;
+using KanbanCore.Application.Persistence;
+using KanbanCore.Domain.Constants;
+using KanbanCore.Domain.Enums;
+using KanbanCore.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+
+namespace KanbanCore.Infrastructure.Repositories;
+
+public sealed class ActivityReadRepository(KanbanDbContext db, AppDbContext identity) : IActivityReadRepository
+{
+    public async Task<PagedResponse<ActivityResponse>> GetProjectPageAsync(
+        Guid projectId, int page, int pageSize, CancellationToken ct)
+    {
+        var query = db.Activities.AsNoTracking().Where(activity => activity.ProjectId == projectId);
+        var totalCount = await query.CountAsync(ct);
+        var totalPages = (int)Math.Ceiling((double)totalCount / pageSize);
+        var offset = (long)(page - 1) * pageSize;
+        if (offset >= totalCount)
+            return new([], page, pageSize, totalCount, totalPages);
+
+        var activities = await query.OrderByDescending(activity => activity.OccurredAt)
+            .ThenByDescending(activity => activity.Id)
+            .Skip((int)offset).Take(pageSize).ToListAsync(ct);
+
+        var userIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var activity in activities) {
+            if (activity.ActorUserId is not null)
+                userIds.Add(activity.ActorUserId);
+            if (activity.EntityType == ActivityEntityType.ProjectMember)
+                userIds.Add(activity.EntityId);
+            if (activity.EventType == ActivityEventType.ProjectOwnershipTransferred) {
+                foreach (var change in activity.FieldChanges.Where(change => change.FieldName == ActivityFieldNames.Project.OwnerUserId)) {
+                    if (change.OldValue is not null)
+                        userIds.Add(change.OldValue);
+                    if (change.NewValue is not null)
+                        userIds.Add(change.NewValue);
+                }
+            }
+        }
+
+        var users = new Dictionary<string, ActivityUserResponse>(StringComparer.Ordinal);
+        if (userIds.Count > 0) {
+            // Resolve the whole page in one query, independently of membership and account active state.
+            var profiles = await identity.Users.AsNoTracking().Where(user => userIds.Contains(user.Id))
+                .Select(user => new { user.Id, user.DisplayName, user.UserName }).ToListAsync(ct);
+            foreach (var profile in profiles) {
+                var name = profile.DisplayName;
+                if (string.IsNullOrWhiteSpace(name))
+                    name = profile.UserName;
+
+                if (string.IsNullOrWhiteSpace(name))
+                    name = profile.Id;
+
+                users.Add(profile.Id, new(profile.Id, name));
+            }
+        }
+
+        var items = new List<ActivityResponse>(activities.Count);
+        foreach (var activity in activities) {
+            ActivityUserResponse? affectedMember = null;
+            ActivityUserResponse? previousOwner = null;
+            ActivityUserResponse? newOwner = null;
+
+            if (activity.EntityType == ActivityEntityType.ProjectMember)
+                affectedMember = ResolveUser(activity.EntityId, users);
+
+            if (activity.EventType == ActivityEventType.ProjectOwnershipTransferred) {
+                var ownership = activity.FieldChanges.SingleOrDefault(change => change.FieldName == ActivityFieldNames.Project.OwnerUserId);
+                previousOwner = ResolveUser(ownership?.OldValue, users);
+                newOwner = ResolveUser(ownership?.NewValue, users);
+            }
+
+            items.Add(new(activity.Id, activity.EventType, activity.Action, activity.IsSignificantTaskActivity,
+                activity.EntityType, activity.Entity, activity.OccurredAt, activity.Project, activity.Board,
+                activity.Task, activity.ParentCommentId, activity.FieldChanges,
+                ResolveUser(activity.ActorUserId, users), affectedMember, previousOwner, newOwner));
+        }
+
+        return new(items, page, pageSize, totalCount, totalPages);
+    }
+
+    private static ActivityUserResponse? ResolveUser(string? userId, IReadOnlyDictionary<string, ActivityUserResponse> users)
+    {
+        if (userId is null)
+            return null;
+
+        if (users.TryGetValue(userId, out var user))
+            return user;
+        return new(userId, userId);
+    }
+}

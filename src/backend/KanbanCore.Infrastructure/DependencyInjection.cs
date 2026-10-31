@@ -129,6 +129,7 @@ namespace KanbanCore.Infrastructure
             // Repository registration
             services.AddScoped<IKanbanUnitOfWork, KanbanUnitOfWork>();
             services.AddScoped<IActivityRepository, ActivityRepository>();
+            services.AddScoped<IActivityReadRepository, ActivityReadRepository>();
             services.AddScoped<IProjectRepository, ProjectRepository>();
             services.AddScoped<IProjectMemberRepository, ProjectMemberRepository>();
             services.AddScoped<IBoardRepository, BoardRepository>();

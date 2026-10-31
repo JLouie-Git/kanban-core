@@ -162,6 +162,13 @@ The Domain layer defines separate immutable `Activity` records for project histo
 - Unit-of-work `SaveChangesAsync` requires its owned transaction and persists pending changes without committing. A failed or cancelled workflow clears abandoned tracked changes before returning the error.
 - Participation covers Project creation, field updates and deactivation, Board creation, field updates, activation/deactivation, Column and Status creation/renaming/lifecycle/reordering/deletion, task creation, detail/status updates, column movement, and status configuration updates. Other repository-owned workflows retain their existing transaction handling; operations using additional contexts or direct SQL must share the intended transaction.
 
+## Project history retrieval
+
+- `GET /api/projects/{projectId}/activities` accepts the standard `Page` and `PageSize` parameters (default 1/20, maximum size 100). Results sort by UTC event time and activity ID, both descending.
+- The handler applies the existing project read policy before querying history: owner or active membership is required, with inactive projects readable only by their owner. Former membership alone does not grant access.
+- The read repository resolves actors, affected members, and previous/new owners from current Identity profiles in one lookup per page. Membership and account active state do not filter name resolution. Null actors remain null; absent display names fall back to username, then stable user ID, including for deleted accounts.
+- Responses preserve historical entity/context snapshots and field changes. Resolving names never updates stored history or rewrites historical reference labels.
+
 ## Limitations
 
-- Retrieval APIs and recording from other business workflows are not currently implemented.
+- Account history retrieval, history UI, and recording from other business workflows are not currently implemented.
