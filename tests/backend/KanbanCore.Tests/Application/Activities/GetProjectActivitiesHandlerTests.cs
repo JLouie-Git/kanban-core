@@ -26,7 +26,7 @@ public sealed class GetProjectActivitiesHandlerTests
         projects.Setup(repository => repository.GetProjectStatusAsync(projectId, default)).ReturnsAsync((exists, false));
         projects.Setup(repository => repository.IsProjectOwnerAsync(projectId, "reader", default)).ReturnsAsync(owner);
         var expected = new PagedResponse<ActivityResponse>([], 1, 20, 0, 0);
-        activities.Setup(repository => repository.GetProjectPageAsync(projectId, 1, 20, default)).ReturnsAsync(expected);
+        activities.Setup(repository => repository.GetProjectPageAsync(projectId, 1, 20, default, null)).ReturnsAsync(expected);
         var handler = new GetProjectActivitiesHandler(activities.Object, projects.Object, currentUser.Object);
         var operation = () => handler.HandleAsync(projectId, new(), default);
 
@@ -38,7 +38,7 @@ public sealed class GetProjectActivitiesHandlerTests
             (await operation()).Should().BeSameAs(expected);
 
         var expectedReads = canAccess && exists && owner ? Times.Once() : Times.Never();
-        activities.Verify(repository => repository.GetProjectPageAsync(projectId, 1, 20, default), expectedReads);
+        activities.Verify(repository => repository.GetProjectPageAsync(projectId, 1, 20, default, null), expectedReads);
     }
 
     [Theory]

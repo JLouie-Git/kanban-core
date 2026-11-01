@@ -1,4 +1,5 @@
-﻿using KanbanCore.Application.Features.Projects.Create;
+using KanbanCore.Application.Features.Activities.Common;
+using KanbanCore.Application.Features.Projects.Create;
 using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.ProjectMembers.GetAvailableUsers;
 using KanbanCore.Application.Features.Projects.GetDetails;
@@ -22,10 +23,11 @@ namespace KanbanCore.Api.Controllers
         public async Task<ActionResult<PagedResponse<ActivityResponse>>> GetActivities(
             [FromRoute] Guid projectId,
             [FromQuery] PaginationRequest pagination,
+            [FromQuery] ActivityFilterRequest filters,
             [FromServices] GetProjectActivitiesHandler handler,
             CancellationToken ct)
         {
-            var result = await handler.HandleAsync(projectId, pagination, ct);
+            var result = await handler.HandleAsync(projectId, pagination, ct, filters);
             return Ok(result);
         }
 

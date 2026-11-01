@@ -3,7 +3,7 @@ using KanbanCore.Domain.ValueObjects;
 
 namespace KanbanCore.Application.Features.Activities.GetProjectList;
 
-public sealed record ActivityUserResponse(string? UserId, string DisplayName);
+public sealed record ActivityUserResponse(string? UserId, string DisplayName, string? Email = null);
 
 public sealed record ActivityResponse(
     Guid Id,

@@ -68,7 +68,7 @@ public sealed class ActivityHistoryEndpointsTests(PostgresContainerFixture postg
         Authenticate(client, member.Token);
         var before = await GetJsonAsync<PagedResponse<ActivityResponse>>(client, endpoint);
         before.Items.Select(item => item.Id).Should().Equal(expected.Select(item => item.Id));
-        before.Items[0].Actor.Should().Be(new ActivityUserResponse(owner.UserId, owner.Username));
+        before.Items[0].Actor.Should().Be(new ActivityUserResponse(owner.UserId, "No Display Name", owner.Email));
         before.Items[1].Actor.Should().Be(new ActivityUserResponse("missing-actor", "Deleted User"));
         before.Items[2].Actor.Should().Be(new ActivityUserResponse(null, "System"));
         before.Items[0].OccurredAt.Should().Be(now);
@@ -79,7 +79,7 @@ public sealed class ActivityHistoryEndpointsTests(PostgresContainerFixture postg
         var after = await GetJsonAsync<PagedResponse<ActivityResponse>>(client, endpoint + "?pageSize=2");
         after.TotalCount.Should().Be(4);
         after.TotalPages.Should().Be(2);
-        after.Items[0].Actor.Should().Be(new ActivityUserResponse(owner.UserId, "Renamed owner"));
+        after.Items[0].Actor.Should().Be(new ActivityUserResponse(owner.UserId, "Renamed owner", owner.Email));
         after.Items[0].Task!.Name.Should().Be("Historical task");
         after.Items[0].FieldChanges.Should().BeEquivalentTo(expected[0].FieldChanges);
         var second = await GetJsonAsync<PagedResponse<ActivityResponse>>(client, endpoint + "?page=2&pageSize=2");

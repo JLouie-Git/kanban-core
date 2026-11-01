@@ -1,3 +1,4 @@
+using KanbanCore.Application.Features.Activities.Common;
 using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Activities.GetProjectList;
 using KanbanCore.Application.Persistence;
@@ -12,29 +13,48 @@ namespace KanbanCore.Infrastructure.Repositories;
 public sealed class ActivityReadRepository(KanbanDbContext db, AppDbContext identity) : IActivityReadRepository
 {
     public Task<PagedResponse<ActivityResponse>> GetProjectPageAsync(
-        Guid projectId, int page, int pageSize, CancellationToken ct)
+        Guid projectId, int page, int pageSize, CancellationToken ct, ActivityFilterRequest? filters = null)
     {
-        return GetPageAsync(db.Activities.Where(activity => activity.ProjectId == projectId), page, pageSize, ct);
+        return GetPageAsync(db.Activities.Where(activity => activity.ProjectId == projectId), page, pageSize, ct, filters);
     }
 
     public Task<PagedResponse<ActivityResponse>> GetBoardPageAsync(
-        Guid projectId, Guid boardId, int page, int pageSize, CancellationToken ct)
+        Guid projectId, Guid boardId, int page, int pageSize, CancellationToken ct, ActivityFilterRequest? filters = null)
     {
         return GetPageAsync(db.Activities.Where(activity => activity.ProjectId == projectId && activity.BoardId == boardId),
-            page, pageSize, ct);
+            page, pageSize, ct, filters);
     }
 
     public Task<PagedResponse<ActivityResponse>> GetTaskPageAsync(
-        Guid boardId, Guid taskId, int page, int pageSize, CancellationToken ct)
+        Guid boardId, Guid taskId, int page, int pageSize, CancellationToken ct, ActivityFilterRequest? filters = null)
     {
         return GetPageAsync(db.Activities.Where(activity => activity.BoardId == boardId && activity.TaskId == taskId),
-            page, pageSize, ct);
+            page, pageSize, ct, filters);
     }
 
     private async Task<PagedResponse<ActivityResponse>> GetPageAsync(
-        IQueryable<Activity> source, int page, int pageSize, CancellationToken ct)
+        IQueryable<Activity> source, int page, int pageSize, CancellationToken ct, ActivityFilterRequest? filters = null)
     {
         var query = source.AsNoTracking();
+        if (filters?.ActorUserId is not null)
+            query = query.Where(activity => activity.ActorUserId == filters.ActorUserId);
+        
+        if (filters?.SystemOnly == true)
+            query = query.Where(activity => activity.ActorUserId == null);
+        
+        if (filters?.EventType is not null)
+            query = query.Where(activity => activity.EventType == filters.EventType.Value);
+        
+        if (filters?.StartAt is not null) {
+            var startAt = filters.StartAt.Value.UtcDateTime;
+            query = query.Where(activity => activity.OccurredAt >= startAt);
+        }
+        
+        if (filters?.EndAt is not null) {
+            var endAt = filters.EndAt.Value.UtcDateTime;
+            query = query.Where(activity => activity.OccurredAt < endAt);
+        }
+
         var totalCount = await query.CountAsync(ct);
         var totalPages = (int)Math.Ceiling((double)totalCount / pageSize);
         var offset = (long)(page - 1) * pageSize;
@@ -65,16 +85,13 @@ public sealed class ActivityReadRepository(KanbanDbContext db, AppDbContext iden
         if (userIds.Count > 0) {
             // Resolve the whole page in one query, independently of membership and account active state.
             var profiles = await identity.Users.AsNoTracking().Where(user => userIds.Contains(user.Id))
-                .Select(user => new { user.Id, user.DisplayName, user.UserName }).ToListAsync(ct);
+                .Select(user => new { user.Id, user.DisplayName, user.Email }).ToListAsync(ct);
             foreach (var profile in profiles) {
                 var name = profile.DisplayName;
                 if (string.IsNullOrWhiteSpace(name))
-                    name = profile.UserName;
+                    name = "No Display Name";
 
-                if (string.IsNullOrWhiteSpace(name))
-                    name = profile.Id;
-
-                users.Add(profile.Id, new(profile.Id, name));
+                users.Add(profile.Id, new(profile.Id, name, profile.Email));
             }
         }
 
