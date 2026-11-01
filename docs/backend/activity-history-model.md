@@ -178,7 +178,7 @@ The Domain layer defines separate immutable `Activity` records for project histo
   | `startAt` | Optional inclusive UTC lower bound: `OccurredAt >= startAt`. |
   | `endAt` | Optional exclusive UTC upper bound: `OccurredAt < endAt`. |
 
-- Send timestamps with zero UTC offset (`Z` or URL-encoded `+00:00`). Nonzero offsets, malformed values, undefined events, and ranges with `startAt >= endAt` return HTTP 400. Either timestamp can be supplied alone. Authorization and matching-parent checks still run even when filters would return no matches.
+- Send timestamps with zero UTC offset (`Z` or URL-encoded `+00:00`). Nonzero offsets, malformed values, undefined events, and ranges with `startAt >= endAt` return HTTP 400. Either timestamp can be supplied alone. Choose a date and a time in 30-minute increments: bounds must fall on `HH:00` or `HH:30`, with zero seconds and fractions (for example, `2026-11-01T09:30:00Z`). Other times return HTTP 400. This restricts filter inputs only; activity timestamps retain their original precision and are compared against the bounds without rounding. A range may span any number of half-hour intervals and multiple dates. Authorization and matching-parent checks still run even when filters would return no matches.
 
   ```http
   GET /api/projects/{projectId}/activities?actorUserId={userId}&eventType=TaskUpdated&startAt=2026-10-01T00:00:00Z&endAt=2026-11-01T00:00:00Z&pageSize=20

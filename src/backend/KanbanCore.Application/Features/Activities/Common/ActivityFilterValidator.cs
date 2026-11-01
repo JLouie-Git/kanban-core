@@ -2,6 +2,8 @@ namespace KanbanCore.Application.Features.Activities.Common;
 
 public static class ActivityFilterValidator
 {
+    private static readonly TimeSpan FilterInterval = TimeSpan.FromMinutes(30);
+
     public static void Validate(ActivityFilterRequest? filters)
     {
         if (filters is null)
@@ -21,6 +23,12 @@ public static class ActivityFilterValidator
 
         if (filters.EndAt.HasValue && filters.EndAt.Value.Offset != TimeSpan.Zero)
             throw new ArgumentException("EndAt must use UTC (Z or +00:00).", nameof(filters.EndAt));
+
+        if (filters.StartAt.HasValue && filters.StartAt.Value.Ticks % FilterInterval.Ticks != 0)
+            throw new ArgumentException("StartAt must use a 30-minute interval (HH:00 or HH:30, with zero seconds and fractions).", nameof(filters.StartAt));
+
+        if (filters.EndAt.HasValue && filters.EndAt.Value.Ticks % FilterInterval.Ticks != 0)
+            throw new ArgumentException("EndAt must use a 30-minute interval (HH:00 or HH:30, with zero seconds and fractions).", nameof(filters.EndAt));
 
         if (filters.StartAt.HasValue && filters.EndAt.HasValue && filters.StartAt >= filters.EndAt)
             throw new ArgumentException("StartAt must be earlier than EndAt.", nameof(filters.EndAt));
