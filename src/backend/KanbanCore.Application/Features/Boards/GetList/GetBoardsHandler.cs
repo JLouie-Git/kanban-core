@@ -32,8 +32,7 @@ namespace KanbanCore.Application.Features.Boards.GetList
         {
             PaginationValidator.Validate(pagination);
 
-            if (projectId == Guid.Empty)
-                throw new ArgumentException("Project ID is required.", nameof(projectId));
+            ValidationHelper.EnsureIdProvided(projectId, nameof(projectId), "Project");
 
             var requestor = _currentUser.UserId;
             await BoardAccessChecks.EnsureCanReadProjectAsync(

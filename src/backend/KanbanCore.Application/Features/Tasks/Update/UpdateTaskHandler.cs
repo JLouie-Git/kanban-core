@@ -1,3 +1,4 @@
+using KanbanCore.Application.Common.Validations;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.Tasks.Common;
@@ -47,14 +48,14 @@ namespace KanbanCore.Application.Features.Tasks.Update
             UpdateTaskRequest request,
             CancellationToken ct)
         {
-            ValidateRoute(boardId, taskId);
+            ValidationHelper.EnsureIdProvided(boardId, nameof(boardId), "Board");
+            ValidationHelper.EnsureIdProvided(taskId, nameof(taskId), "Task");
 
             var title = NormalizeTitle(request.Title);
             var description = NormalizeOptionalText(request.Description);
             var assigneeUserId = NormalizeOptionalText(request.AssigneeUserId);
 
-            if (request.StatusId == Guid.Empty)
-                throw new ArgumentException("Status ID is required.", nameof(request.StatusId));
+            ValidationHelper.EnsureIdProvided(request.StatusId, nameof(request.StatusId), "Status");
 
             var dueDateUtc = NormalizeDueDate(request.DueDate);
 
@@ -165,15 +166,6 @@ namespace KanbanCore.Application.Features.Tasks.Update
                 // A removed account must not prevent clearing an existing assignment.
                 return userId;
             }
-        }
-
-        private static void ValidateRoute(Guid boardId, Guid taskId)
-        {
-            if (boardId == Guid.Empty)
-                throw new ArgumentException("Board ID is required.", nameof(boardId));
-
-            if (taskId == Guid.Empty)
-                throw new ArgumentException("Task ID is required.", nameof(taskId));
         }
 
         private static string NormalizeTitle(string? title)

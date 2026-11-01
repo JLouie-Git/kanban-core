@@ -1,3 +1,4 @@
+using KanbanCore.Application.Common.Validations;
 using KanbanCore.Application.Features.Columns.Common;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
@@ -29,11 +30,9 @@ namespace KanbanCore.Application.Features.Columns.Delete
 
         public async Task HandleAsync(Guid boardId, Guid columnId, uint version, CancellationToken ct)
         {
-            if (boardId == Guid.Empty)
-                throw new ArgumentException("Board ID is required.", nameof(boardId));
+            ValidationHelper.EnsureIdProvided(boardId, nameof(boardId), "Board");
 
-            if (columnId == Guid.Empty)
-                throw new ArgumentException("Column ID is required.", nameof(columnId));
+            ValidationHelper.EnsureIdProvided(columnId, nameof(columnId), "Column");
 
             var userId = _currentUser.UserId;
             var activityId = Guid.NewGuid();

@@ -1,3 +1,4 @@
+using KanbanCore.Application.Common.Validations;
 using KanbanCore.Application.Features.Projects.Common;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
@@ -25,8 +26,7 @@ namespace KanbanCore.Application.Features.Projects.GetDetails
         {
             var userId = _currentUser.UserId;
 
-            if (projectId == Guid.Empty)
-                throw new ArgumentException("Project ID is required.", nameof(projectId));
+            ValidationHelper.EnsureIdProvided(projectId, nameof(projectId), "Project");
 
             var project = await _repository.GetProjectOverviewForUserAsync(projectId, userId, ct);
 

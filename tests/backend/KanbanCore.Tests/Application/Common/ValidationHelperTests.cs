@@ -6,6 +6,30 @@ namespace KanbanCore.Tests.Application.Common
     public class ValidationHelperTests
     {
         [Theory]
+        [InlineData("boardId", "Board")]
+        [InlineData("projectId", "Project")]
+        [InlineData("taskId", "Task")]
+        [InlineData("columnId", "Column")]
+        [InlineData("statusId", "Status")]
+        [InlineData("TargetColumnId", "Target column")]
+        public void EnsureIdProvided_WhenEmpty_PreservesErrorMessageAndParameterName(string parameterName, string resourceName)
+        {
+            var validate = () => ValidationHelper.EnsureIdProvided(Guid.Empty, parameterName, resourceName);
+
+            validate.Should().ThrowExactly<ArgumentException>()
+                .WithParameterName(parameterName)
+                .WithMessage($"{resourceName} ID is required.*");
+        }
+
+        [Fact]
+        public void EnsureIdProvided_WhenNonEmpty_AllowsId()
+        {
+            var validate = () => ValidationHelper.EnsureIdProvided(Guid.NewGuid(), "boardId", "Board");
+
+            validate.Should().NotThrow();
+        }
+
+        [Theory]
         [InlineData(null, false)]
         [InlineData("", false)]
         [InlineData("   ", false)]

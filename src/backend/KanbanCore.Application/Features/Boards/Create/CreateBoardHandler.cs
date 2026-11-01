@@ -1,3 +1,4 @@
+using KanbanCore.Application.Common.Validations;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.Boards.Common;
@@ -34,8 +35,7 @@ namespace KanbanCore.Application.Features.Boards.Create
             CreateBoardRequest request,
             CancellationToken ct)
         {
-            if (projectId == Guid.Empty)
-                throw new ArgumentException("Project ID is required.", nameof(projectId));
+            ValidationHelper.EnsureIdProvided(projectId, nameof(projectId), "Project");
 
             var ownerId = _currentUser.UserId;
             var name = request.Name?.Trim();

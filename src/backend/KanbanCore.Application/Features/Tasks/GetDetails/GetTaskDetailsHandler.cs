@@ -1,3 +1,4 @@
+using KanbanCore.Application.Common.Validations;
 using KanbanCore.Application.Features.Boards.Common;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
@@ -26,11 +27,9 @@ namespace KanbanCore.Application.Features.Tasks.GetDetails
             Guid taskId,
             CancellationToken ct)
         {
-            if (boardId == Guid.Empty)
-                throw new ArgumentException("Board ID is required.", nameof(boardId));
+            ValidationHelper.EnsureIdProvided(boardId, nameof(boardId), "Board");
 
-            if (taskId == Guid.Empty)
-                throw new ArgumentException("Task ID is required.", nameof(taskId));
+            ValidationHelper.EnsureIdProvided(taskId, nameof(taskId), "Task");
 
             await _boardReadAccessService.EnsureCanReadBoardAsync(
                 boardId,

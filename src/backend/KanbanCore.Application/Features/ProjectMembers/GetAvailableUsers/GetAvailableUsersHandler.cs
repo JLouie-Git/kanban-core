@@ -26,8 +26,7 @@ namespace KanbanCore.Application.Features.ProjectMembers.GetAvailableUsers
             var pagination = new PaginationRequest(request.Page, request.PageSize);
             PaginationValidator.Validate(pagination);
 
-            if (request.ProjectId == Guid.Empty)
-                throw new ArgumentException("Project ID is required.", nameof(request.ProjectId));
+            ValidationHelper.EnsureIdProvided(request.ProjectId, nameof(request.ProjectId), "Project");
 
             // Returns not found
             // even if project exist but requestor is not the owner.

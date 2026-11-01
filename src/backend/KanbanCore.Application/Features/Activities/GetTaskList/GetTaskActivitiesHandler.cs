@@ -15,11 +15,9 @@ public sealed class GetTaskActivitiesHandler(
         Guid boardId, Guid taskId, PaginationRequest pagination, CancellationToken ct)
     {
         PaginationValidator.Validate(pagination);
-        if (boardId == Guid.Empty)
-            throw new ArgumentException("Board ID is required.", nameof(boardId));
+        ValidationHelper.EnsureIdProvided(boardId, nameof(boardId), "Board");
 
-        if (taskId == Guid.Empty)
-            throw new ArgumentException("Task ID is required.", nameof(taskId));
+        ValidationHelper.EnsureIdProvided(taskId, nameof(taskId), "Task");
 
         await boardAccess.EnsureCanReadBoardAsync(boardId, currentUser.UserId, "Task not found.", ct);
         var task = await tasks.GetDetailsForUserAsync(boardId, taskId, currentUser.UserId, ct);

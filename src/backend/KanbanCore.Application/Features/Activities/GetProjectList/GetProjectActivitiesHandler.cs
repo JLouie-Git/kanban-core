@@ -13,8 +13,7 @@ public sealed class GetProjectActivitiesHandler(
         Guid projectId, PaginationRequest pagination, CancellationToken ct)
     {
         PaginationValidator.Validate(pagination);
-        if (projectId == Guid.Empty)
-            throw new ArgumentException("Project ID is required.", nameof(projectId));
+        ValidationHelper.EnsureIdProvided(projectId, nameof(projectId), "Project");
 
         await BoardAccessChecks.EnsureCanReadProjectAsync(
             projects, projectId, currentUser.UserId, "Project not found.", ct);

@@ -1,3 +1,4 @@
+using KanbanCore.Application.Common.Validations;
 using KanbanCore.Domain.Entities;
 using KanbanCore.Domain.Enums;
 using KanbanCore.Application.Features.Statuses.Common;
@@ -28,11 +29,9 @@ namespace KanbanCore.Application.Features.Statuses.Delete
 
         public async Task HandleAsync(Guid boardId, Guid statusId, uint version, CancellationToken ct)
         {
-            if (boardId == Guid.Empty)
-                throw new ArgumentException("Board ID is required.", nameof(boardId));
+            ValidationHelper.EnsureIdProvided(boardId, nameof(boardId), "Board");
 
-            if (statusId == Guid.Empty)
-                throw new ArgumentException("Status ID is required.", nameof(statusId));
+            ValidationHelper.EnsureIdProvided(statusId, nameof(statusId), "Status");
 
             var userId = _currentUser.UserId;
             var activityId = Guid.NewGuid();

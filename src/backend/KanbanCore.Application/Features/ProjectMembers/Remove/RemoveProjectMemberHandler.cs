@@ -1,3 +1,4 @@
+using KanbanCore.Application.Common.Validations;
 using KanbanCore.Domain.Enums;
 using KanbanCore.Domain.Entities;
 using KanbanCore.Application.Features.ProjectMembers.Common;
@@ -33,8 +34,7 @@ namespace KanbanCore.Application.Features.ProjectMembers.Remove
         {
             var requestor = _currentUser.UserId;
 
-            if (projectId == Guid.Empty)
-                throw new ArgumentException("Project ID is required.", nameof(projectId));
+            ValidationHelper.EnsureIdProvided(projectId, nameof(projectId), "Project");
 
             if (string.IsNullOrWhiteSpace(memberId))
                 throw new ArgumentException("Member Id is required.", nameof(memberId));

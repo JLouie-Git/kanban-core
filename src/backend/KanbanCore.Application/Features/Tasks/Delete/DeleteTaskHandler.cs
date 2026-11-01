@@ -1,3 +1,4 @@
+using KanbanCore.Application.Common.Validations;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.Tasks.Common;
@@ -27,7 +28,8 @@ namespace KanbanCore.Application.Features.Tasks.Delete
             uint version,
             CancellationToken ct)
         {
-            ValidateRoute(boardId, taskId);
+            ValidationHelper.EnsureIdProvided(boardId, nameof(boardId), "Board");
+            ValidationHelper.EnsureIdProvided(taskId, nameof(taskId), "Task");
 
             var task = await _taskRepository.GetTaskForUpdateAsync(
                 boardId,
@@ -53,15 +55,6 @@ namespace KanbanCore.Application.Features.Tasks.Delete
                 Reason: changeReason);
 
             await _notifier.NotifyAsync(notification, CancellationToken.None);
-        }
-
-        private static void ValidateRoute(Guid boardId, Guid taskId)
-        {
-            if (boardId == Guid.Empty)
-                throw new ArgumentException("Board ID is required.", nameof(boardId));
-
-            if (taskId == Guid.Empty)
-                throw new ArgumentException("Task ID is required.", nameof(taskId));
         }
     }
 }

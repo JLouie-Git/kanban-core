@@ -38,8 +38,7 @@ namespace KanbanCore.Application.Features.Admin.Projects.GetMembers
 
             PaginationValidator.Validate(paginationRequest);
 
-            if (projectId == Guid.Empty)
-                throw new ArgumentException("Project ID is required.", nameof(projectId));
+            ValidationHelper.EnsureIdProvided(projectId, nameof(projectId), "Project");
 
             var isAdmin = await _userService.IsAdminAsync(requestor, ct);
             if (!await _userService.IsActiveUserAsync(requestor, ct) || !isAdmin)

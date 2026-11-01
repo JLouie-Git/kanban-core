@@ -1,3 +1,4 @@
+using KanbanCore.Application.Common.Validations;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.Tasks.Common;
@@ -39,7 +40,7 @@ namespace KanbanCore.Application.Features.Tasks.Create
             CreateTaskRequest request,
             CancellationToken ct)
         {
-            ValidateRoute(boardId);
+            ValidationHelper.EnsureIdProvided(boardId, nameof(boardId), "Board");
 
             var title = NormalizeTitle(request.Title);
             var description = NormalizeOptionalText(request.Description);
@@ -115,12 +116,6 @@ namespace KanbanCore.Application.Features.Tasks.Create
                 createdTask.FinishedAt);
         }
 
-        private static void ValidateRoute(Guid boardId)
-        {
-            if (boardId == Guid.Empty)
-                throw new ArgumentException("Board ID is required.", nameof(boardId));
-        }
-
         private static string NormalizeTitle(string? title)
         {
             var normalizedTitle = title?.Trim();
@@ -144,11 +139,9 @@ namespace KanbanCore.Application.Features.Tasks.Create
             if (request.Order < 1)
                 throw new ArgumentException("Task order must be greater than or equal to 1.", nameof(request.Order));
 
-            if (request.ColumnId == Guid.Empty)
-                throw new ArgumentException("Column ID is required.", nameof(request.ColumnId));
+            ValidationHelper.EnsureIdProvided(request.ColumnId, nameof(request.ColumnId), "Column");
 
-            if (request.StatusId == Guid.Empty)
-                throw new ArgumentException("Status ID is required.", nameof(request.StatusId));
+            ValidationHelper.EnsureIdProvided(request.StatusId, nameof(request.StatusId), "Status");
 
             if (request.DueDate is null)
                 throw new ArgumentException("DueDate is required.", nameof(request.DueDate));

@@ -15,11 +15,9 @@ public sealed class GetBoardActivitiesHandler(
         Guid projectId, Guid boardId, PaginationRequest pagination, CancellationToken ct)
     {
         PaginationValidator.Validate(pagination);
-        if (projectId == Guid.Empty)
-            throw new ArgumentException("Project ID is required.", nameof(projectId));
+        ValidationHelper.EnsureIdProvided(projectId, nameof(projectId), "Project");
 
-        if (boardId == Guid.Empty)
-            throw new ArgumentException("Board ID is required.", nameof(boardId));
+        ValidationHelper.EnsureIdProvided(boardId, nameof(boardId), "Board");
 
         await BoardAccessChecks.EnsureCanReadProjectAsync(
             projects, projectId, currentUser.UserId, "Board not found.", ct);
