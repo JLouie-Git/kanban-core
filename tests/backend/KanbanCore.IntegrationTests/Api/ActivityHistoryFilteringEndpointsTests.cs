@@ -1,7 +1,6 @@
 using System.Net;
 using FluentAssertions;
-using KanbanCore.Application.Common.Pagination;
-using KanbanCore.Application.Features.Activities.GetProjectList;
+using KanbanCore.Application.Features.Activities.Common;
 using KanbanCore.Domain.Entities;
 using KanbanCore.Domain.Enums;
 using KanbanCore.Domain.ValueObjects;
@@ -45,12 +44,12 @@ public sealed class ActivityHistoryFilteringEndpointsTests(PostgresContainerFixt
         };
         var start = Uri.EscapeDataString(atStart.OccurredAt.ToString("O"));
         var end = Uri.EscapeDataString(atEnd.OccurredAt.ToString("O"));
-        var from = await GetJsonAsync<PagedResponse<ActivityResponse>>(client, endpoint + $"?startAt={start}");
+        var from = await GetJsonAsync<ActivityPageResponse>(client, endpoint + $"?startAt={start}");
         from.Items.Select(item => item.Id).Should().Equal(atEnd.Id, atStart.Id);
-        from.TotalCount.Should().Be(2);
-        var until = await GetJsonAsync<PagedResponse<ActivityResponse>>(client, endpoint + $"?endAt={start}");
+        from.Items.Should().HaveCount(2);
+        var until = await GetJsonAsync<ActivityPageResponse>(client, endpoint + $"?endAt={start}");
         until.Items.Should().ContainSingle().Which.Id.Should().Be(before.Id);
-        var range = await GetJsonAsync<PagedResponse<ActivityResponse>>(client, endpoint + $"?startAt={start}&endAt={end}");
+        var range = await GetJsonAsync<ActivityPageResponse>(client, endpoint + $"?startAt={start}&endAt={end}");
         range.Items.Should().ContainSingle().Which.Id.Should().Be(atStart.Id);
 
         foreach (var parameter in new[] { "startAt", "endAt" }) {
@@ -120,43 +119,43 @@ public sealed class ActivityHistoryFilteringEndpointsTests(PostgresContainerFixt
         await identity.SaveChangesAsync();
         Authenticate(client, member.Token);
         var actorFilter = $"actorUserId={owner.UserId}";
-        var actorPage = await GetJsonAsync<PagedResponse<ActivityResponse>>(client, endpoint + "?" + actorFilter);
+        var actorPage = await GetJsonAsync<ActivityPageResponse>(client, endpoint + "?" + actorFilter);
         actorPage.Items.Select(item => item.Id).Should().Equal(expected[0].Id, expected[3].Id);
-        actorPage.TotalCount.Should().Be(2);
-        var missingActor = await GetJsonAsync<PagedResponse<ActivityResponse>>(client, endpoint + "?actorUserId=missing-actor");
+        actorPage.Items.Should().HaveCount(2);
+        var missingActor = await GetJsonAsync<ActivityPageResponse>(client, endpoint + "?actorUserId=missing-actor");
         missingActor.Items.Should().ContainSingle().Which.Id.Should().Be(expected[1].Id);
-        var system = await GetJsonAsync<PagedResponse<ActivityResponse>>(client, endpoint + "?systemOnly=true");
+        var system = await GetJsonAsync<ActivityPageResponse>(client, endpoint + "?systemOnly=true");
         system.Items.Should().ContainSingle().Which.Id.Should().Be(expected[2].Id);
-        var events = await GetJsonAsync<PagedResponse<ActivityResponse>>(client, endpoint + "?eventType=TaskUpdated");
+        var events = await GetJsonAsync<ActivityPageResponse>(client, endpoint + "?eventType=TaskUpdated");
         events.Items.Select(item => item.Id).Should().Equal(expected.Take(3).Select(item => item.Id));
         var start = Uri.EscapeDataString(now.AddMinutes(-60).ToString("O"));
         var end = Uri.EscapeDataString(now.AddMinutes(-30).ToString("O"));
-        var from = await GetJsonAsync<PagedResponse<ActivityResponse>>(client, endpoint + $"?startAt={start}");
+        var from = await GetJsonAsync<ActivityPageResponse>(client, endpoint + $"?startAt={start}");
         from.Items.Select(item => item.Id).Should().Equal(expected.Take(3).Select(item => item.Id));
-        var until = await GetJsonAsync<PagedResponse<ActivityResponse>>(client, endpoint + $"?endAt={end}");
+        var until = await GetJsonAsync<ActivityPageResponse>(client, endpoint + $"?endAt={end}");
         until.Items.Select(item => item.Id).Should().Equal(expected.Skip(2).Select(item => item.Id));
-        var range = await GetJsonAsync<PagedResponse<ActivityResponse>>(client, endpoint + $"?startAt={start}&endAt={end}");
+        var range = await GetJsonAsync<ActivityPageResponse>(client, endpoint + $"?startAt={start}&endAt={end}");
         range.Items.Should().ContainSingle().Which.Id.Should().Be(expected[2].Id);
         var combined = $"{actorFilter}&eventType=TaskUpdated&startAt={start}&endAt={Uri.EscapeDataString(now.AddMinutes(30).ToString("O"))}";
-        var match = await GetJsonAsync<PagedResponse<ActivityResponse>>(client, endpoint + "?" + combined);
+        var match = await GetJsonAsync<ActivityPageResponse>(client, endpoint + "?" + combined);
         match.Items.Should().ContainSingle().Which.Id.Should().Be(expected[0].Id);
-        var systemMatch = await GetJsonAsync<PagedResponse<ActivityResponse>>(client,
+        var systemMatch = await GetJsonAsync<ActivityPageResponse>(client,
             endpoint + $"?systemOnly=true&eventType=TaskUpdated&startAt={start}&endAt={end}");
         systemMatch.Items.Should().ContainSingle().Which.Id.Should().Be(expected[2].Id);
-        var filteredFirst = await GetJsonAsync<PagedResponse<ActivityResponse>>(client, endpoint + $"?{actorFilter}&pageSize=1");
-        filteredFirst.TotalCount.Should().Be(2);
-        filteredFirst.TotalPages.Should().Be(2);
+        var filteredFirst = await GetJsonAsync<ActivityPageResponse>(client, endpoint + $"?{actorFilter}&pageSize=1");
+        filteredFirst.HasMore.Should().BeTrue();
+        filteredFirst.NextCursor.Should().NotBeNull();
         filteredFirst.Items.Should().ContainSingle().Which.Id.Should().Be(expected[0].Id);
-        var filteredSecond = await GetJsonAsync<PagedResponse<ActivityResponse>>(client, endpoint + $"?{actorFilter}&pageSize=1&page=2");
+        var filteredSecond = await GetJsonAsync<ActivityPageResponse>(client, endpoint + $"?{actorFilter}&pageSize=1&cursor={Uri.EscapeDataString(filteredFirst.NextCursor!)}");
         filteredSecond.Items.Should().ContainSingle().Which.Id.Should().Be(expected[3].Id);
-        var empty = await GetJsonAsync<PagedResponse<ActivityResponse>>(client, endpoint + "?actorUserId=no-matching-actor");
+        var empty = await GetJsonAsync<ActivityPageResponse>(client, endpoint + "?actorUserId=no-matching-actor");
         empty.Items.Should().BeEmpty();
-        empty.TotalCount.Should().Be(0);
-        empty.TotalPages.Should().Be(0);
-        var emptyCombination = await GetJsonAsync<PagedResponse<ActivityResponse>>(client,
+        empty.HasMore.Should().BeFalse();
+        empty.NextCursor.Should().BeNull();
+        var emptyCombination = await GetJsonAsync<ActivityPageResponse>(client,
             endpoint + $"?{actorFilter}&eventType=TaskUpdated&startAt={start}&endAt={end}");
         emptyCombination.Items.Should().BeEmpty();
-        var displayName = await GetJsonAsync<PagedResponse<ActivityResponse>>(client, endpoint + "?actorUserId=Renamed%20owner");
+        var displayName = await GetJsonAsync<ActivityPageResponse>(client, endpoint + "?actorUserId=Renamed%20owner");
         displayName.Items.Should().BeEmpty();
         Authenticate(client, outsider.Token);
         (await client.GetAsync(endpoint + "?" + combined)).StatusCode.Should().Be(HttpStatusCode.NotFound);
