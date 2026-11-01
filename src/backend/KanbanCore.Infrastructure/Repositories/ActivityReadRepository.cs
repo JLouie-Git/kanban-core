@@ -2,6 +2,7 @@ using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Activities.GetProjectList;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Constants;
+using KanbanCore.Domain.Entities;
 using KanbanCore.Domain.Enums;
 using KanbanCore.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -10,10 +11,30 @@ namespace KanbanCore.Infrastructure.Repositories;
 
 public sealed class ActivityReadRepository(KanbanDbContext db, AppDbContext identity) : IActivityReadRepository
 {
-    public async Task<PagedResponse<ActivityResponse>> GetProjectPageAsync(
+    public Task<PagedResponse<ActivityResponse>> GetProjectPageAsync(
         Guid projectId, int page, int pageSize, CancellationToken ct)
     {
-        var query = db.Activities.AsNoTracking().Where(activity => activity.ProjectId == projectId);
+        return GetPageAsync(db.Activities.Where(activity => activity.ProjectId == projectId), page, pageSize, ct);
+    }
+
+    public Task<PagedResponse<ActivityResponse>> GetBoardPageAsync(
+        Guid projectId, Guid boardId, int page, int pageSize, CancellationToken ct)
+    {
+        return GetPageAsync(db.Activities.Where(activity => activity.ProjectId == projectId && activity.BoardId == boardId),
+            page, pageSize, ct);
+    }
+
+    public Task<PagedResponse<ActivityResponse>> GetTaskPageAsync(
+        Guid boardId, Guid taskId, int page, int pageSize, CancellationToken ct)
+    {
+        return GetPageAsync(db.Activities.Where(activity => activity.BoardId == boardId && activity.TaskId == taskId),
+            page, pageSize, ct);
+    }
+
+    private async Task<PagedResponse<ActivityResponse>> GetPageAsync(
+        IQueryable<Activity> source, int page, int pageSize, CancellationToken ct)
+    {
+        var query = source.AsNoTracking();
         var totalCount = await query.CountAsync(ct);
         var totalPages = (int)Math.Ceiling((double)totalCount / pageSize);
         var offset = (long)(page - 1) * pageSize;
@@ -72,10 +93,14 @@ public sealed class ActivityReadRepository(KanbanDbContext db, AppDbContext iden
                 newOwner = ResolveUser(ownership?.NewValue, users);
             }
 
+            var actor = activity.ActorUserId is null
+                ? new ActivityUserResponse(null, "System")
+                : ResolveUser(activity.ActorUserId, users)!;
+
             items.Add(new(activity.Id, activity.EventType, activity.Action, activity.IsSignificantTaskActivity,
                 activity.EntityType, activity.Entity, activity.OccurredAt, activity.Project, activity.Board,
                 activity.Task, activity.ParentCommentId, activity.FieldChanges,
-                ResolveUser(activity.ActorUserId, users), affectedMember, previousOwner, newOwner));
+                actor, affectedMember, previousOwner, newOwner));
         }
 
         return new(items, page, pageSize, totalCount, totalPages);
@@ -88,6 +113,6 @@ public sealed class ActivityReadRepository(KanbanDbContext db, AppDbContext iden
 
         if (users.TryGetValue(userId, out var user))
             return user;
-        return new(userId, userId);
+        return new(userId, "Deleted User");
     }
 }

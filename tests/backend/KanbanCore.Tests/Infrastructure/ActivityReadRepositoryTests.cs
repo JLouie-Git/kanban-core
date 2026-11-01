@@ -77,11 +77,28 @@ public sealed class ActivityReadRepositoryTests
         first.TotalCount.Should().Be(3);
         first.TotalPages.Should().Be(2);
         first.Items[0].Actor!.DisplayName.Should().Be("Current Login");
-        first.Items[0].AffectedMember!.DisplayName.Should().Be("deleted-member");
-        first.Items[1].Actor!.DisplayName.Should().Be("deleted-actor");
+        first.Items[0].AffectedMember!.DisplayName.Should().Be("Deleted User");
+        first.Items[1].Actor!.DisplayName.Should().Be("Deleted User");
         var second = await repository.GetProjectPageAsync(Guid.Parse(project.Id), 2, 2, default);
-        second.Items.Should().ContainSingle().Which.Actor.Should().BeNull();
+        second.Items.Should().ContainSingle().Which.Actor.Should().Be(new ActivityUserResponse(null, "System"));
         (await repository.GetProjectPageAsync(Guid.Parse(project.Id), 3, 2, default)).Items.Should().BeEmpty();
         (await repository.GetProjectPageAsync(Guid.Parse(project.Id), int.MaxValue, 100, default)).Items.Should().BeEmpty();
+    }
+    [Fact]
+    public async Task Read_WhenActorLookupFails_PropagatesFailureInsteadOfReturningDeletedUser()
+    {
+        await using var db = new KanbanDbContext(new DbContextOptionsBuilder<KanbanDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        var identity = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        var project = new ActivityEntitySnapshot(Guid.NewGuid().ToString(), "Project");
+        db.Activities.Add(new Activity(ActivityEventType.ProjectCreated, project, "actor", DateTime.UtcNow, project));
+        await db.SaveChangesAsync();
+        await identity.DisposeAsync();
+        var repository = new ActivityReadRepository(db, identity);
+
+        var read = () => repository.GetProjectPageAsync(Guid.Parse(project.Id), 1, 20, default);
+
+        await read.Should().ThrowAsync<ObjectDisposedException>();
     }
 }
