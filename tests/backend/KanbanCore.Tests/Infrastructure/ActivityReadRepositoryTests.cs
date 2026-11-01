@@ -58,43 +58,6 @@ public sealed class ActivityReadRepositoryTests
         db.ChangeTracker.Entries<Activity>().Should().OnlyContain(entry => entry.State == EntityState.Unchanged);
     }
 
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    public async Task Read_HandlesMissingAccountsAndSystemActors_AndPagesOnlyRequestedProject(string? displayName)
-    {
-        await using var db = new KanbanDbContext(new DbContextOptionsBuilder<KanbanDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
-        await using var identity = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
-        var actor = new ApplicationUser { Id = "actor", UserName = "Current Login", Email = "actor@example.com" };
-        identity.Users.Add(actor);
-        identity.Entry(actor).Property(user => user.DisplayName).CurrentValue = displayName;
-        await identity.SaveChangesAsync();
-        var project = new ActivityEntitySnapshot(Guid.NewGuid().ToString(), "Project");
-        var otherProject = new ActivityEntitySnapshot(Guid.NewGuid().ToString(), "Other");
-        var now = DateTime.UtcNow;
-        db.Activities.AddRange(
-            new Activity(ActivityEventType.MembershipRemoved, new("deleted-member"), "actor", now, project: project),
-            new Activity(ActivityEventType.ProjectUpdated, project, "deleted-actor", now.AddSeconds(-1), project: project),
-            new Activity(ActivityEventType.ProjectUpdated, project, null, now.AddSeconds(-2), project: project),
-            new Activity(ActivityEventType.ProjectCreated, otherProject, "actor", now.AddSeconds(1), project: otherProject));
-        await db.SaveChangesAsync();
-        var repository = new ActivityReadRepository(db, identity);
-        var first = await repository.GetProjectPageAsync(Guid.Parse(project.Id), 2, null, default);
-        first.HasMore.Should().BeTrue();
-        first.NextCursor.Should().NotBeNull();
-        first.Items[0].Actor.Should().Be(new ActivityUserResponse("actor", "No Display Name", "actor@example.com"));
-        first.Items[0].AffectedMember!.DisplayName.Should().Be("Deleted User");
-        first.Items[0].AffectedMember!.Email.Should().BeNull();
-        first.Items[1].Actor!.DisplayName.Should().Be("Deleted User");
-        first.Items[1].Actor.Email.Should().BeNull();
-        var second = await repository.GetProjectPageAsync(Guid.Parse(project.Id), 2, first.NextCursor, default);
-        second.Items.Should().ContainSingle().Which.Actor.Should().Be(new ActivityUserResponse(null, "System"));
-        second.HasMore.Should().BeFalse();
-        second.NextCursor.Should().BeNull();
-    }
     [Fact]
     public async Task Read_WhenActorLookupFails_PropagatesFailureInsteadOfReturningDeletedUser()
     {

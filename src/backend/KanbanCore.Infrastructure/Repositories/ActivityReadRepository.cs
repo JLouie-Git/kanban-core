@@ -39,9 +39,12 @@ public sealed class ActivityReadRepository(KanbanDbContext db, AppDbContext iden
         var position = ActivityCursor.Decode(cursor, scope, parentId, resourceId, filters);
         var query = ApplyFilters(source, filters);
 
-        if (position is not null)
-            query = query.Where(activity => activity.OccurredAt < position.OccurredAt ||
-                (activity.OccurredAt == position.OccurredAt && activity.Id.CompareTo(position.Id) < 0));
+        if (position is not null) {
+            // A row comparison lets PostgreSQL seek on the composite timestamp/ID index.
+            query = query.Where(activity => EF.Functions.LessThan(
+                ValueTuple.Create(activity.OccurredAt, activity.Id),
+                ValueTuple.Create(position.OccurredAt, position.Id)));
+        }
 
         var activities = await query.OrderByDescending(activity => activity.OccurredAt)
             .ThenByDescending(activity => activity.Id)
