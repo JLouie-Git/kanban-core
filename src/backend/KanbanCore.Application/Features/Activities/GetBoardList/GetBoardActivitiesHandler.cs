@@ -1,3 +1,4 @@
+using KanbanCore.Application.Features.Activities.Common;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Common.Pagination;
@@ -12,9 +13,10 @@ public sealed class GetBoardActivitiesHandler(
     IActivityReadRepository activities, IBoardRepository boards, IProjectRepository projects, ICurrentUser currentUser)
 {
     public async Task<PagedResponse<ActivityResponse>> HandleAsync(
-        Guid projectId, Guid boardId, PaginationRequest pagination, CancellationToken ct)
+        Guid projectId, Guid boardId, PaginationRequest pagination, CancellationToken ct, ActivityFilterRequest? filters = null)
     {
         PaginationValidator.Validate(pagination);
+        ActivityFilterValidator.Validate(filters);
         ValidationHelper.EnsureIdProvided(projectId, nameof(projectId), "Project");
 
         ValidationHelper.EnsureIdProvided(boardId, nameof(boardId), "Board");
@@ -25,6 +27,6 @@ public sealed class GetBoardActivitiesHandler(
         if (board is null)
             throw new NotFoundException("Board not found.");
 
-        return await activities.GetBoardPageAsync(projectId, boardId, pagination.Page, pagination.PageSize, ct);
+        return await activities.GetBoardPageAsync(projectId, boardId, pagination.Page, pagination.PageSize, ct, filters);
     }
 }

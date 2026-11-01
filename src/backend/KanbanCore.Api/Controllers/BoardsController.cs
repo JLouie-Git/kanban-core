@@ -1,3 +1,4 @@
+using KanbanCore.Application.Features.Activities.Common;
 using KanbanCore.Application.Features.Activities.GetBoardList;
 using KanbanCore.Application.Features.Activities.GetProjectList;
 using KanbanCore.Application.Common.Pagination;
@@ -25,10 +26,11 @@ namespace KanbanCore.Api.Controllers
             [FromRoute] Guid projectId,
             [FromRoute] Guid boardId,
             [FromQuery] PaginationRequest pagination,
+            [FromQuery] ActivityFilterRequest filters,
             [FromServices] GetBoardActivitiesHandler handler,
             CancellationToken ct)
         {
-            var result = await handler.HandleAsync(projectId, boardId, pagination, ct);
+            var result = await handler.HandleAsync(projectId, boardId, pagination, ct, filters);
             return Ok(result);
         }
 
