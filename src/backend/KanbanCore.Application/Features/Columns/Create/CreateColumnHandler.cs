@@ -1,3 +1,4 @@
+using KanbanCore.Application.Common.Validations;
 using KanbanCore.Application.Features.Columns.Common;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Constants;
@@ -39,8 +40,7 @@ namespace KanbanCore.Application.Features.Columns.Create
             CreateColumnRequest request,
             CancellationToken ct)
         {
-            if (boardId == Guid.Empty)
-                throw new ArgumentException("Board ID is required.", nameof(boardId));
+            ValidationHelper.EnsureIdProvided(boardId, nameof(boardId), "Board");
 
             var name = request.Name?.Trim();
             if (string.IsNullOrWhiteSpace(name))

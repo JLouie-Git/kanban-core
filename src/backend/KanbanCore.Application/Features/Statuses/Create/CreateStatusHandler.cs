@@ -1,3 +1,4 @@
+using KanbanCore.Application.Common.Validations;
 using KanbanCore.Application.Features.Activities.Common;
 using KanbanCore.Domain.Constants;
 using KanbanCore.Domain.Entities;
@@ -40,8 +41,7 @@ namespace KanbanCore.Application.Features.Statuses.Create
             CreateStatusRequest request,
             CancellationToken ct)
         {
-            if (boardId == Guid.Empty)
-                throw new ArgumentException("Board ID is required.", nameof(boardId));
+            ValidationHelper.EnsureIdProvided(boardId, nameof(boardId), "Board");
 
             var name = request.Name?.Trim();
             if (string.IsNullOrWhiteSpace(name))

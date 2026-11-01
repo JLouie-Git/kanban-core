@@ -1,3 +1,4 @@
+using KanbanCore.Application.Common.Validations;
 using KanbanCore.Domain.Enums;
 using KanbanCore.Application.Features.ProjectMembers.Common;
 using KanbanCore.Application.Common.Abstractions;
@@ -35,8 +36,7 @@ namespace KanbanCore.Application.Features.ProjectMembers.AddMember
         {
             var requestor = _currentUser.UserId;
 
-            if (projectId == Guid.Empty)
-                throw new ArgumentException("Project ID is required.", nameof(projectId));
+            ValidationHelper.EnsureIdProvided(projectId, nameof(projectId), "Project");
 
             if (string.IsNullOrWhiteSpace(newMemberId))
                 throw new ArgumentException("Member Id is required.", nameof(newMemberId));

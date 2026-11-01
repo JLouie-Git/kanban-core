@@ -1,3 +1,4 @@
+using KanbanCore.Application.Common.Validations;
 using System.Globalization;
 using System.Text.Json;
 using KanbanCore.Application.Features.Columns.Common;
@@ -33,11 +34,9 @@ namespace KanbanCore.Application.Features.Columns.Reorder
 
         public async Task HandleAsync(Guid boardId, Guid columnId, ReorderColumnRequest request, CancellationToken ct)
         {
-            if (boardId == Guid.Empty)
-                throw new ArgumentException("Board ID is required.", nameof(boardId));
+            ValidationHelper.EnsureIdProvided(boardId, nameof(boardId), "Board");
 
-            if (columnId == Guid.Empty)
-                throw new ArgumentException("Column ID is required.", nameof(columnId));
+            ValidationHelper.EnsureIdProvided(columnId, nameof(columnId), "Column");
 
             if (request.Order < 1)
                 throw new ArgumentException("Order must be greater than or equal to 1.", nameof(request.Order));

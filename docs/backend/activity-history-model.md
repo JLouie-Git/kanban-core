@@ -162,11 +162,12 @@ The Domain layer defines separate immutable `Activity` records for project histo
 - Unit-of-work `SaveChangesAsync` requires its owned transaction and persists pending changes without committing. A failed or cancelled workflow clears abandoned tracked changes before returning the error.
 - Participation covers Project creation, field updates and deactivation, Board creation, field updates, activation/deactivation, Column and Status creation/renaming/lifecycle/reordering/deletion, task creation, detail/status updates, column movement, and status configuration updates. Other repository-owned workflows retain their existing transaction handling; operations using additional contexts or direct SQL must share the intended transaction.
 
-## Project history retrieval
+## Activity history retrieval
 
 - `GET /api/projects/{projectId}/activities` accepts the standard `Page` and `PageSize` parameters (default 1/20, maximum size 100). Results sort by UTC event time and activity ID, both descending.
 - The handler applies the existing project read policy before querying history: owner or active membership is required, with inactive projects readable only by their owner. Former membership alone does not grant access.
-- The read repository resolves actors, affected members, and previous/new owners from current Identity profiles in one lookup per page. Membership and account active state do not filter name resolution. Null actors remain null; absent display names fall back to username, then stable user ID, including for deleted accounts.
+- The read repository resolves actors, affected members, and previous/new owners from current Identity profiles in one lookup per page. Membership and account active state do not filter name resolution. System actors return a null user ID and `System` display name. Missing accounts return `Deleted User` while retaining the recorded user ID; lookup failures propagate rather than producing that fallback. Existing accounts without a display name fall back to username, then stable user ID.
+- Board history uses `GET /api/projects/{projectId}/boards/{boardId}/activities`; task history uses `GET /api/boards/{boardId}/tasks/{taskId}/activities`. Both share the project response contract, pagination, and ordering. Authorization follows the corresponding resource read policy and requires a matching live parent/resource. Project and board histories include descendant events carrying their context; task history includes its comment/reply events. Empty histories return an empty page.
 - Responses preserve historical entity/context snapshots and field changes. Resolving names never updates stored history or rewrites historical reference labels.
 
 ## Limitations

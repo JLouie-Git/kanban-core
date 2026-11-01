@@ -10,6 +10,12 @@ namespace KanbanCore.Application.Common.Validations
         private const int MinimumUsernameLength = 3;
         private const int MaximumUsernameLength = 32;
 
+        public static void EnsureIdProvided(Guid id, string parameterName, string resourceName)
+        {
+            if (id == Guid.Empty)
+                throw new ArgumentException($"{resourceName} ID is required.", parameterName);
+        }
+
         public static bool IsValidPhoneNumber(string phone)
         {
             if (string.IsNullOrWhiteSpace(phone))

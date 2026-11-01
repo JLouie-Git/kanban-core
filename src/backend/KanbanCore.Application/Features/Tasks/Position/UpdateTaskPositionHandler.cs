@@ -1,3 +1,4 @@
+using KanbanCore.Application.Common.Validations;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.Tasks.Common;
@@ -36,7 +37,8 @@ namespace KanbanCore.Application.Features.Tasks.Position
             UpdateTaskPositionRequest request,
             CancellationToken ct)
         {
-            ValidateRoute(boardId, taskId);
+            ValidationHelper.EnsureIdProvided(boardId, nameof(boardId), "Board");
+            ValidationHelper.EnsureIdProvided(taskId, nameof(taskId), "Task");
             ValidateRequest(request);
 
             var actorUserId = _currentUser.UserId;
@@ -111,19 +113,9 @@ namespace KanbanCore.Application.Features.Tasks.Position
             await _notifier.NotifyAsync(notification, CancellationToken.None);
         }
 
-        private static void ValidateRoute(Guid boardId, Guid taskId)
-        {
-            if (boardId == Guid.Empty)
-                throw new ArgumentException("Board ID is required.", nameof(boardId));
-
-            if (taskId == Guid.Empty)
-                throw new ArgumentException("Task ID is required.", nameof(taskId));
-        }
-
         private static void ValidateRequest(UpdateTaskPositionRequest request)
         {
-            if (request.TargetColumnId == Guid.Empty)
-                throw new ArgumentException("Target column ID is required.", nameof(request.TargetColumnId));
+            ValidationHelper.EnsureIdProvided(request.TargetColumnId, nameof(request.TargetColumnId), "Target column");
 
             if (request.Order < 1)
                 throw new ArgumentException("Task order must be greater than or equal to 1.", nameof(request.Order));

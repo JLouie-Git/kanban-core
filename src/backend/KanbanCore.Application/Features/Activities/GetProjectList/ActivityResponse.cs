@@ -3,7 +3,7 @@ using KanbanCore.Domain.ValueObjects;
 
 namespace KanbanCore.Application.Features.Activities.GetProjectList;
 
-public sealed record ActivityUserResponse(string UserId, string DisplayName);
+public sealed record ActivityUserResponse(string? UserId, string DisplayName);
 
 public sealed record ActivityResponse(
     Guid Id,
@@ -18,7 +18,7 @@ public sealed record ActivityResponse(
     ActivityEntitySnapshot? Task,
     Guid? ParentCommentId,
     IReadOnlyList<ActivityFieldChange> FieldChanges,
-    ActivityUserResponse? Actor,
+    ActivityUserResponse Actor,
     ActivityUserResponse? AffectedMember,
     ActivityUserResponse? PreviousOwner,
     ActivityUserResponse? NewOwner);

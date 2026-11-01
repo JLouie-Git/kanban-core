@@ -32,8 +32,7 @@ namespace KanbanCore.Application.Features.Projects.Transfer
             var pagination = new PaginationRequest(request.Page, request.PageSize);
             PaginationValidator.Validate(pagination);
 
-            if (projectId == Guid.Empty)
-                throw new ArgumentException("Project ID is required.", nameof(projectId));
+            ValidationHelper.EnsureIdProvided(projectId, nameof(projectId), "Project");
 
             if (!await _projectRepository.IsProjectOwnerAsync(projectId, userId, ct))
                 throw new NotFoundException("Project not found.");

@@ -1,3 +1,4 @@
+using KanbanCore.Application.Common.Validations;
 using KanbanCore.Application.Features.Statuses.Common;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
@@ -40,11 +41,9 @@ namespace KanbanCore.Application.Features.Statuses.Update
             UpdateStatusRequest request,
             CancellationToken ct)
         {
-            if (boardId == Guid.Empty)
-                throw new ArgumentException("Board ID is required.", nameof(boardId));
+            ValidationHelper.EnsureIdProvided(boardId, nameof(boardId), "Board");
 
-            if (statusId == Guid.Empty)
-                throw new ArgumentException("Status ID is required.", nameof(statusId));
+            ValidationHelper.EnsureIdProvided(statusId, nameof(statusId), "Status");
 
             var name = request.Name?.Trim();
             if (string.IsNullOrWhiteSpace(name))

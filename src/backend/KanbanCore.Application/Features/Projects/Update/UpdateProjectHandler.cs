@@ -1,3 +1,4 @@
+using KanbanCore.Application.Common.Validations;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.Activities.Common;
@@ -32,8 +33,7 @@ namespace KanbanCore.Application.Features.Projects.Update
         {
             var userId = _currentUser.UserId;
 
-            if (projectId == Guid.Empty)
-                throw new ArgumentException("Project ID is required.", nameof(projectId));
+            ValidationHelper.EnsureIdProvided(projectId, nameof(projectId), "Project");
 
             var requestName = request.Name.Trim();
             var requestDescription = request.Description.Trim();

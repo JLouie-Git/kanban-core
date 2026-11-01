@@ -1,3 +1,4 @@
+using KanbanCore.Application.Common.Validations;
 using KanbanCore.Application.Features.Admin.Common;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
@@ -36,8 +37,7 @@ namespace KanbanCore.Application.Features.Admin.Projects.Transfer
             var requestor = _currentUser.UserId;
             var trimmedUserId = userId.Trim();
 
-            if (projectId == Guid.Empty)
-                throw new ArgumentException("Project ID is required.", nameof(projectId));
+            ValidationHelper.EnsureIdProvided(projectId, nameof(projectId), "Project");
 
             if (string.IsNullOrWhiteSpace(trimmedUserId))
                 throw new ArgumentException("User ID is required.", nameof(trimmedUserId));
