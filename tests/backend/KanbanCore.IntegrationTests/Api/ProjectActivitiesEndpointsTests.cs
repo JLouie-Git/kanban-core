@@ -34,7 +34,12 @@ public sealed class ProjectActivitiesEndpointsTests(PostgresContainerFixture pos
         await db.SaveChangesAsync();
         var endpoint = $"/api/projects/{project.Id}/activities";
         var before = await GetJsonAsync<PagedResponse<ActivityResponse>>(client, endpoint);
-        before.Items.Should().OnlyContain(item => item.Actor!.DisplayName == owner.Username);
+        before.Items.Should().OnlyContain(item => item.Actor.DisplayName == "No Display Name" && item.Actor.Email == owner.Email);
+        before.Items.Single(item => item.EntityType == ActivityEntityType.ProjectMember)
+            .AffectedMember.Should().Be(new ActivityUserResponse(member.UserId, "No Display Name", member.Email));
+        var initialOwnership = before.Items.Single(item => item.Id == transfer.Id);
+        initialOwnership.PreviousOwner.Should().Be(new ActivityUserResponse(owner.UserId, "No Display Name", owner.Email));
+        initialOwnership.NewOwner.Should().Be(new ActivityUserResponse(member.UserId, "No Display Name", member.Email));
         var firstPage = await GetJsonAsync<PagedResponse<ActivityResponse>>(client, endpoint + "?pageSize=1");
         var secondPage = await GetJsonAsync<PagedResponse<ActivityResponse>>(client, endpoint + "?page=2&pageSize=1");
         firstPage.TotalCount.Should().Be(2);

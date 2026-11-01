@@ -85,16 +85,13 @@ public sealed class ActivityReadRepository(KanbanDbContext db, AppDbContext iden
         if (userIds.Count > 0) {
             // Resolve the whole page in one query, independently of membership and account active state.
             var profiles = await identity.Users.AsNoTracking().Where(user => userIds.Contains(user.Id))
-                .Select(user => new { user.Id, user.DisplayName, user.UserName }).ToListAsync(ct);
+                .Select(user => new { user.Id, user.DisplayName, user.Email }).ToListAsync(ct);
             foreach (var profile in profiles) {
                 var name = profile.DisplayName;
                 if (string.IsNullOrWhiteSpace(name))
-                    name = profile.UserName;
+                    name = "No Display Name";
 
-                if (string.IsNullOrWhiteSpace(name))
-                    name = profile.Id;
-
-                users.Add(profile.Id, new(profile.Id, name));
+                users.Add(profile.Id, new(profile.Id, name, profile.Email));
             }
         }
 
