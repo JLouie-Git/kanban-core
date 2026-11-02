@@ -2946,6 +2946,41 @@ describe('KanbanCore routing', () => {
     )
   })
 
+  it('opens project and board history from their action rails using their scoped APIs', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse())
+      .mockResolvedValueOnce(projectBoardsResponse())
+      .mockResolvedValueOnce(projectMembersResponse())
+    vi.stubGlobal('fetch', fetcher)
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+    const projectActions = await screen.findByRole('navigation', { name: 'Project actions' })
+    await screen.findByRole('list', { name: /project boards/i })
+    fetcher.mockResolvedValueOnce(jsonResponse({ items: [], hasMore: false, nextCursor: null }))
+    fireEvent.click(within(projectActions).getByRole('button', { name: 'View project activity history' }))
+    await screen.findByText('No activity yet.')
+    expect(fetcher).toHaveBeenLastCalledWith(
+      'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/activities?pageSize=20',
+      expect.objectContaining({ method: 'GET' }),
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Close activity history' }))
+    fetcher.mockResolvedValueOnce(boardDetailsResponse())
+    fireEvent.click(within(screen.getByRole('list', { name: /project boards/i })).getByRole('button', { name: /delivery board/i }))
+    const drawer = await screen.findByRole('dialog', { name: /delivery board/i })
+    const history = await within(drawer).findByRole('button', { name: 'View board activity history' })
+    fetcher.mockResolvedValueOnce(jsonResponse({ items: [], hasMore: false, nextCursor: null }))
+    fireEvent.click(history)
+    await screen.findByText('No activity yet.')
+    expect(fetcher).toHaveBeenLastCalledWith(
+      'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/activities?pageSize=20',
+      expect.objectContaining({ method: 'GET' }),
+    )
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('dialog', { name: 'Activity History' })).not.toBeInTheDocument()
+    expect(drawer).toBeInTheDocument()
+  })
+
   it('/projects/:id shows a loading state while project details are loading', async () => {
     let resolveProject!: (response: Response) => void
     const projectPromise = new Promise<Response>((resolve) => {
@@ -3020,6 +3055,14 @@ describe('KanbanCore routing', () => {
     expect(overviewNavLink).toHaveClass('project-side-action-page-nav')
     expect(memberNavLink).toHaveClass('project-side-action-page-nav')
     expect(boardNavLink).toHaveClass('project-side-action-page-nav')
+    const projectEdit = within(actionRail).getByRole('link', { name: 'Edit project' })
+    const projectHistory = within(actionRail).getByRole('button', { name: 'View project activity history' })
+    expect(projectEdit).toBeVisible()
+    expect(projectHistory).toBeVisible()
+    expect(projectHistory.previousElementSibling).toHaveClass('project-side-action-separator')
+    expect(projectHistory.nextElementSibling).toHaveClass('project-side-action-separator')
+    expect(projectHistory.nextElementSibling?.nextElementSibling).toBe(within(actionRail).getByRole('link', { name: 'Back to projects' }))
+    expect(projectEdit.compareDocumentPosition(projectHistory) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(within(actionRail).getByRole('button', { name: /create board/i }))
       .toHaveClass('project-side-action')
     const pageNavLabels = Array.from(
@@ -3357,7 +3400,16 @@ describe('KanbanCore routing', () => {
     expect(await within(drawer).findByText('No comments yet.')).toBeInTheDocument()
     expect(getComputedStyle(drawer.querySelector('.task-details-drawer-content')!).gridAutoRows).toBe('max-content')
     expect(within(drawer).queryByRole('button', { name: /edit task/i })).not.toBeInTheDocument()
-    expect(drawer.querySelector('.task-details-drawer-content')).not.toHaveClass('has-action-rail')
+    expect(drawer.querySelector('.task-details-drawer-content')).toHaveClass('has-action-rail')
+    fetcher.mockResolvedValueOnce(jsonResponse({ items: [], hasMore: false, nextCursor: null }))
+    fireEvent.click(within(drawer).getByRole('button', { name: 'View task activity history' }))
+    await screen.findByText('No activity yet.')
+    expect(fetcher).toHaveBeenLastCalledWith(
+      'https://localhost:7195/api/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/tasks/task-one/activities?pageSize=20',
+      expect.objectContaining({ method: 'GET' }),
+    )
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(drawer).toBeInTheDocument()
     expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/tasks/task-one'))).toHaveLength(1)
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(screen.queryByRole('dialog', { name: /draft launch plan/i })).not.toBeInTheDocument()
@@ -4800,6 +4852,11 @@ describe('KanbanCore routing', () => {
     fireEvent.click(await screen.findByRole('button', { name: /open draft launch plan details/i }))
     const drawer = await screen.findByRole('dialog', { name: /draft launch plan/i })
     expect(drawer.querySelector('.task-details-drawer-content')).toHaveClass('has-action-rail')
+    const taskEdit = within(drawer).getByRole('button', { name: 'Edit task' })
+    const taskHistory = within(drawer).getByRole('button', { name: 'View task activity history' })
+    expect(taskEdit).toBeVisible()
+    expect(taskHistory).toBeVisible()
+    expect(taskEdit.compareDocumentPosition(taskHistory) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     fireEvent.click(within(drawer).getByRole('button', { name: /edit task/i }))
 
     const editDialog = await screen.findByRole('dialog', { name: /edit task/i })
@@ -7815,6 +7872,11 @@ describe('KanbanCore routing', () => {
     fireEvent.click(await screen.findByRole('button', { name: /delivery board/i }))
     const drawer = await screen.findByRole('dialog', { name: /delivery board/i })
     const boardActions = within(drawer).getByRole('navigation', { name: /board actions/i })
+    const boardEdit = within(boardActions).getByRole('button', { name: 'Edit board' })
+    const boardHistory = within(boardActions).getByRole('button', { name: 'View board activity history' })
+    expect(boardEdit).toBeVisible()
+    expect(boardHistory).toBeVisible()
+    expect(boardEdit.compareDocumentPosition(boardHistory) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 
     expect(within(drawer).queryByLabelText(/board name/i)).not.toBeInTheDocument()
     expect(within(drawer).queryByLabelText(/board description/i)).not.toBeInTheDocument()

@@ -1,3 +1,4 @@
+import { ActivityHistoryAction } from '../../activities/ActivityHistory'
 import { MarkdownRenderer } from '../../components/MarkdownRenderer'
 import { MarkdownEditor } from '../../components/MarkdownEditor'
 import {
@@ -1656,6 +1657,8 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
                       ) : null}
                     </>
                   )}
+                  <span className="project-side-action-separator" aria-hidden="true" />
+                  <ActivityHistoryAction resource={{ type: 'board', projectId: projectId ?? '', boardId: selectedBoard.id }} />
                 </nav>
               ) : null}
 
@@ -2402,6 +2405,8 @@ export function ProjectDetailsPage() {
       )
     }
 
+
+
     if (actions.length > 0) {
       actions.push(
         <span
@@ -2458,6 +2463,14 @@ export function ProjectDetailsPage() {
         className="project-side-action-separator"
         aria-hidden="true"
       />,
+    )
+
+    actions.push(
+      <ActivityHistoryAction key="history" resource={{ type: 'project', projectId: projectId ?? '' }} />,
+    )
+
+    actions.push(
+      <span key="project-return-action-separator" className="project-side-action-separator" aria-hidden="true" />,
     )
 
     actions.push(
