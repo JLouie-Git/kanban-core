@@ -2,9 +2,9 @@
   z-index: 100;
 }
 
-.activity-history-modal {
-  width: min(100%, 760px);
-  height: min(80dvh, 780px);
+.create-project-modal.activity-history-modal {
+  width: min(100%, 1120px);
+  height: min(88dvh, 940px);
   grid-template-rows: auto minmax(0, 1fr) auto;
   row-gap: 6px;
 }
@@ -33,14 +33,54 @@
   overflow-wrap: anywhere;
 }
 
-.activity-timeline {
-  list-style: none;
-  margin: 0;
-  padding: 0;
+.activity-table {
+  width: 100%;
+  min-width: 640px;
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+  font-size: 0.9rem;
 }
 
-.activity-list-item {
+.activity-table th,
+.activity-table td {
+  padding: 10px 12px;
   border-bottom: 1px solid var(--border-strong);
+  text-align: left;
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+}
+
+.activity-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--panel-bg);
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.activity-table th:nth-child(1) { width: 18%; }
+.activity-table th:nth-child(2) { width: 42%; }
+.activity-table th:nth-child(3) { width: 15%; }
+.activity-table th:nth-child(4) { width: 25%; }
+
+.activity-table-summary {
+  cursor: pointer;
+}
+
+.activity-table-summary:hover,
+.activity-table-entry:has(button[aria-expanded='true']) .activity-table-summary {
+  background: var(--panel-bg-soft);
+}
+
+.activity-date {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.activity-table .activity-details-cell {
+  padding: 0;
 }
 
 .activity-list-row {
@@ -48,7 +88,7 @@
   width: 100%;
   align-items: center;
   gap: 12px;
-  padding: 8px;
+  padding: 0;
   border: 0;
   border-radius: 4px;
   color: var(--text);
@@ -88,10 +128,10 @@
 }
 
 .activity-details {
-  padding: 0 8px 16px;
+  padding: 0 12px 16px;
 }
 
-.activity-timeline p {
+.activity-table p {
   margin: 8px 0;
 }
 

@@ -22,7 +22,7 @@ The frontend is a React and TypeScript single-page application built with Vite.
 - Project page, board drawer, and task drawer action rails open a shared Activity History modal, including for read-only users with access to the resource.
 - Project history includes descendant activity; board history includes its Column, Status, and Task activity. Task history uses the task-scoped API.
 - History loads fresh on every open, newest first. Load more retrieves older records using the API cursor while preserving visible entries; failed requests offer Retry.
-- Activities appear as compact rows; click a row to expand its details and labeled Before/After values, displayed side by side on larger screens and stacked on smaller screens. Each activity groups the field changes supplied in that record. Separate records remain separate; no operation grouping is inferred.
+- Activities appear in an Actor / Activity / Action / Date table within a large modal; click a row to expand its details and labeled Before/After values, displayed side by side on larger screens and stacked on smaller screens. Each activity groups the field changes supplied in that record. Separate records remain separate; no operation grouping is inferred.
 - Actors use current names returned by the API, including System and Deleted User labels. Field values and labels retain their historical content and display as safe plain text. Timestamps use the browser's local timezone.
 - History has no live updates, polling, or background refresh. Account history has no frontend integration.
 

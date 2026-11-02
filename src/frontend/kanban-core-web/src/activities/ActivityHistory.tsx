@@ -8,70 +8,89 @@ function readableName(value: string) {
   return value.replace(/([a-z])([A-Z])/g, '$1 $2')
 }
 
-function ActivityListItem({ activity }: { activity: Activity }) {
+function ActivityTableEntry({ activity }: { activity: Activity }) {
   const [isExpanded, setIsExpanded] = useState(false)
   const detailsId = useId()
 
   return (
-    <li className="activity-list-item">
-      <button
-        type="button"
-        className="activity-list-row"
-        aria-expanded={isExpanded}
-        aria-controls={detailsId}
-        onClick={() => setIsExpanded(current => !current)}
-      >
-        <span className="activity-row-content">
-          <span className="activity-meta">
-            <strong>{activity.actor.displayName}</strong>
-            <time dateTime={activity.occurredAt}>{new Date(activity.occurredAt).toLocaleString()}</time>
-          </span>
-          <span><strong>{readableName(activity.eventType)}</strong> · {activity.entity.name ?? activity.entity.id}</span>
-        </span>
-        <svg className="activity-chevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
-          <path d="m9 5 7 7-7 7" />
-        </svg>
-      </button>
-      <div id={detailsId} hidden={!isExpanded} className="activity-details">
-        {isExpanded && <>
-          {activity.board?.name && <p className="activity-context">Board: {activity.board.name}</p>}
-          {activity.task?.name && <p className="activity-context">Task: {activity.task.name}</p>}
-          {activity.affectedMember && <p>Member: {activity.affectedMember.displayName}</p>}
-          {activity.previousOwner && <p>Previous owner: {activity.previousOwner.displayName}</p>}
-          {activity.newOwner && <p>New owner: {activity.newOwner.displayName}</p>}
-          {activity.fieldChanges.length === 0 ? (
-            <small className="activity-detail-tip">No field changes were recorded for this activity.</small>
-          ) : (
-            <dl className="activity-changes">
-              {activity.fieldChanges.map((change, index) => (
-                <div key={`${change.fieldName}-${index}`}>
-                  <dt>{readableName(change.fieldName)}</dt>
-                  <dd className="activity-comparison">
-                    <div>
-                      <span className="activity-value-heading">Before</span>
-                      <span className="activity-value">{change.oldValueLabel ?? change.oldValue ?? 'Not set'}</span>
+    <tbody className="activity-table-entry">
+      <tr className="activity-table-summary" onClick={() => setIsExpanded(current => !current)}>
+        <td><strong>{activity.actor.displayName}</strong></td>
+        <td>
+          <button
+            type="button"
+            className="activity-list-row"
+            aria-expanded={isExpanded}
+            aria-controls={detailsId}
+            onClick={event => {
+              event.stopPropagation()
+              setIsExpanded(current => !current)
+            }}
+          >
+            <span className="activity-row-content">
+              <strong>{readableName(activity.eventType)}</strong>
+              <span className="activity-context">{activity.entity.name ?? activity.entity.id}</span>
+            </span>
+            <svg className="activity-chevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
+              <path d="m9 5 7 7-7 7" />
+            </svg>
+          </button>
+        </td>
+        <td>{readableName(activity.action)}</td>
+        <td className="activity-date"><time dateTime={activity.occurredAt}>{new Date(activity.occurredAt).toLocaleString()}</time></td>
+      </tr>
+      <tr hidden={!isExpanded}>
+        <td colSpan={4} className="activity-details-cell">
+          <div id={detailsId} hidden={!isExpanded} className="activity-details">
+            {isExpanded && <>
+              {activity.board?.name && <p className="activity-context">Board: {activity.board.name}</p>}
+              {activity.task?.name && <p className="activity-context">Task: {activity.task.name}</p>}
+              {activity.affectedMember && <p>Member: {activity.affectedMember.displayName}</p>}
+              {activity.previousOwner && <p>Previous owner: {activity.previousOwner.displayName}</p>}
+              {activity.newOwner && <p>New owner: {activity.newOwner.displayName}</p>}
+              {activity.fieldChanges.length === 0 ? (
+                <small className="activity-detail-tip">No field changes were recorded for this activity.</small>
+              ) : (
+                <dl className="activity-changes">
+                  {activity.fieldChanges.map((change, index) => (
+                    <div key={`${change.fieldName}-${index}`}>
+                      <dt>{readableName(change.fieldName)}</dt>
+                      <dd className="activity-comparison">
+                        <div>
+                          <span className="activity-value-heading">Before</span>
+                          <span className="activity-value">{change.oldValueLabel ?? change.oldValue ?? 'Not set'}</span>
+                        </div>
+                        <div>
+                          <span className="activity-value-heading">After</span>
+                          <span className="activity-value">{change.newValueLabel ?? change.newValue ?? 'Not set'}</span>
+                        </div>
+                      </dd>
                     </div>
-                    <div>
-                      <span className="activity-value-heading">After</span>
-                      <span className="activity-value">{change.newValueLabel ?? change.newValue ?? 'Not set'}</span>
-                    </div>
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          )}
-        </>}
-      </div>
-    </li>
+                  ))}
+                </dl>
+              )}
+            </>}
+          </div>
+        </td>
+      </tr>
+    </tbody>
   )
 }
 
 export function ActivityTimeline({ activities }: { activities: Activity[] }) {
   // Keep the API's timestamp/ID order and each row's expansion state across loaded pages.
   return (
-    <ol className="activity-timeline" aria-label="Activities, newest first">
-      {activities.map(activity => <ActivityListItem key={activity.id} activity={activity} />)}
-    </ol>
+    <table className="activity-table" aria-label="Activities, newest first">
+      <thead>
+        <tr>
+          <th scope="col">Actor</th>
+          <th scope="col">Activity</th>
+          <th scope="col">Action</th>
+          <th scope="col">Date</th>
+        </tr>
+      </thead>
+      {activities.map(activity => <ActivityTableEntry key={activity.id} activity={activity} />)}
+    </table>
   )
 }
 
