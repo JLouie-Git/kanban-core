@@ -1,3 +1,4 @@
+import { DrawerReturnAction } from '../components/DrawerActions'
 import {
   forwardRef,
   useCallback,
@@ -1187,15 +1188,10 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
         <div
           className="project-drawer-backdrop"
           role="presentation"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) {
-              closeMemberDrawer()
-            }
-          }}
         >
           <aside
             ref={memberDrawerRef}
-            className="project-details-drawer"
+            className="project-details-drawer board-details-drawer"
             aria-labelledby="member-drawer-title"
             aria-modal="true"
             role="dialog"
@@ -1211,99 +1207,88 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
                   <span aria-hidden="true" />
                   {selectedMember.isActive ? 'Active' : 'Inactive'}
                 </span>
-                <button
-                  type="button"
-                  className="project-drawer-close"
-                  aria-label="Close member details"
-                  onClick={closeMemberDrawer}
-                >
-                  <svg
-                    aria-hidden="true"
-                    className="project-drawer-close-icon"
-                    focusable="false"
-                    viewBox="0 0 24 24"
-                  >
-                    <path d="M18 6 6 18" />
-                    <path d="m6 6 12 12" />
-                  </svg>
-                </button>
               </div>
             </div>
 
-            <div className="project-drawer-content">
-              <dl className="project-drawer-facts project-drawer-card" aria-label="Member facts">
-                <div>
-                  <dt>
-                    <EmailIcon />
-                    <span>Email</span>
-                  </dt>
-                  <dd>{selectedMember.email || 'No email set'}</dd>
-                </div>
-                <div>
-                  <dt>
-                    <UserIcon />
-                    <span>Username</span>
-                  </dt>
-                  <dd>{selectedMember.userName || 'Not set'}</dd>
-                </div>
-                <div>
-                  <dt>
-                    <RoleIcon />
-                    <span>Role</span>
-                  </dt>
-                  <dd>{selectedMember.projectRole}</dd>
-                </div>
-                <div>
-                  <dt>
-                    <StatusIcon />
-                    <span>Status</span>
-                  </dt>
-                  <dd>{selectedMember.isActive ? 'Active' : 'Inactive'}</dd>
-                </div>
-                <div>
-                  <dt>
-                    <CalendarIcon />
-                    <span>Joined</span>
-                  </dt>
-                  <dd>{formatJoinedAt(selectedMember.joinedAt)}</dd>
-                </div>
-                <div>
-                  <dt>
-                    <ExitIcon />
-                    <span>Left</span>
-                  </dt>
-                  <dd>{selectedMember.leftAt ? formatJoinedAt(selectedMember.leftAt) : 'Still a member'}</dd>
-                </div>
-              </dl>
-              {showMemberActions && selectedMember.projectRole.toLowerCase() !== 'owner' ? (
-                <div className="member-drawer-actions">
-                  {selectedMember.isActive ? (
-                    <button
-                      type="button"
-                      className="danger-button"
-                      disabled={Boolean(updatingUserId)}
-                      onClick={() => {
-                        setActionError('')
-                        setPendingRemoval(selectedMember)
-                      }}
-                    >
-                      Remove
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      className="primary-action-button"
-                      disabled={Boolean(updatingUserId)}
-                      onClick={() => {
-                        setActionError('')
-                        setPendingReactivation(selectedMember)
-                      }}
-                    >
-                      {updatingUserId === selectedMember.userId ? 'Reactivating...' : 'Reactivate'}
-                    </button>
-                  )}
-                </div>
-              ) : null}
+            <div className="board-drawer-body">
+              <nav className="board-drawer-action-rail" aria-label="Member actions">
+                <DrawerReturnAction label="Close member details" onReturn={closeMemberDrawer} />
+              </nav>
+              <div className="project-drawer-content">
+                <dl className="project-drawer-facts project-drawer-card" aria-label="Member facts">
+                  <div>
+                    <dt>
+                      <EmailIcon />
+                      <span>Email</span>
+                    </dt>
+                    <dd>{selectedMember.email || 'No email set'}</dd>
+                  </div>
+                  <div>
+                    <dt>
+                      <UserIcon />
+                      <span>Username</span>
+                    </dt>
+                    <dd>{selectedMember.userName || 'Not set'}</dd>
+                  </div>
+                  <div>
+                    <dt>
+                      <RoleIcon />
+                      <span>Role</span>
+                    </dt>
+                    <dd>{selectedMember.projectRole}</dd>
+                  </div>
+                  <div>
+                    <dt>
+                      <StatusIcon />
+                      <span>Status</span>
+                    </dt>
+                    <dd>{selectedMember.isActive ? 'Active' : 'Inactive'}</dd>
+                  </div>
+                  <div>
+                    <dt>
+                      <CalendarIcon />
+                      <span>Joined</span>
+                    </dt>
+                    <dd>{formatJoinedAt(selectedMember.joinedAt)}</dd>
+                  </div>
+                  <div>
+                    <dt>
+                      <ExitIcon />
+                      <span>Left</span>
+                    </dt>
+                    <dd>{selectedMember.leftAt ? formatJoinedAt(selectedMember.leftAt) : 'Still a member'}</dd>
+                  </div>
+                </dl>
+                {showMemberActions && selectedMember.projectRole.toLowerCase() !== 'owner' ? (
+                  <div className="member-drawer-actions">
+                    {selectedMember.isActive ? (
+                      <button
+                        type="button"
+                        className="danger-button"
+                        disabled={Boolean(updatingUserId)}
+                        onClick={() => {
+                          setActionError('')
+                          setPendingRemoval(selectedMember)
+                        }}
+                      >
+                        Remove
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="primary-action-button"
+                        disabled={Boolean(updatingUserId)}
+                        onClick={() => {
+                          setActionError('')
+                          setPendingReactivation(selectedMember)
+                        }}
+                      >
+                        {updatingUserId === selectedMember.userId ? 'Reactivating...' : 'Reactivate'}
+                      </button>
+                    )}
+                  </div>
+                ) : null}
+              </div>
             </div>
           </aside>
         </div>

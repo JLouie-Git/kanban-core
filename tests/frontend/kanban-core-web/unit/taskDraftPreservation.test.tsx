@@ -113,6 +113,24 @@ async function setupCommentConflict() {
   return context
 }
 
+it.each([false, true])('Escape returns from the task drawer and protects unsaved edits (dirty: %s)', async dirty => {
+  await setup()
+  await act(async () => {})
+  if (!dirty) fireEvent.change(screen.getByLabelText('Task title'), { target: { value: 'Original task' } })
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+  if (dirty) {
+    fireEvent.change(screen.getByLabelText('Task title'), { target: { value: 'Unsaved title' } })
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(confirm).toHaveBeenCalledWith('Discard unsaved task changes?')
+    expect(screen.getByLabelText('Task title')).toHaveValue('Unsaved title')
+    confirm.mockReturnValue(true)
+  }
+  fireEvent.keyDown(document, { key: 'Escape' })
+  expect(screen.queryByRole('dialog', { name: 'Edit task' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('dialog', { name: 'Original task' })).not.toBeInTheDocument()
+  if (!dirty) expect(confirm).not.toHaveBeenCalled()
+})
+
 it.each(['Escape', 'close button', 'backdrop'])('preserves a conflicting comment draft during %s dismissal', async dismissal => {
   await setupCommentConflict()
   const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
@@ -125,7 +143,7 @@ it.each(['Escape', 'close button', 'backdrop'])('preserves a conflicting comment
     expect(confirm).toHaveBeenCalledWith('Discard unsaved comment changes?')
   } else {
     fireEvent.mouseDown(screen.getByRole('dialog', { name: 'Original task' }).parentElement!)
-    expect(confirm).toHaveBeenCalledWith('Discard unsaved comment changes?')
+    expect(confirm).not.toHaveBeenCalled()
   }
   expect(screen.getByLabelText('Comment content')).toHaveValue('Conflicting comment draft')
   expect(screen.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()

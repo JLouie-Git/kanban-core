@@ -1,3 +1,5 @@
+import { DrawerDetailsLink, DrawerReturnAction } from '../../components/DrawerActions'
+import { ActivityHistoryAction } from '../../activities/ActivityHistory'
 import { MarkdownRenderer } from '../../components/MarkdownRenderer'
 import { MarkdownEditor } from '../../components/MarkdownEditor'
 import {
@@ -1140,7 +1142,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
   }
 
   const closeBoardDrawer = useCallback(() => {
-    if (isCreateBoardModalOpen || boardLifecycleAction || isUpdatingBoardLifecycle) {
+    if (isSavingBoardDrawer || isCreateBoardModalOpen || boardLifecycleAction || isUpdatingBoardLifecycle) {
       return
     }
 
@@ -1161,7 +1163,7 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
     boardLifecycleRequestRef.current = null
     setBoardLifecycleAction(null)
     setBoardLifecycleTarget(null)
-  }, [boardLifecycleAction, isCreateBoardModalOpen, isUpdatingBoardLifecycle])
+  }, [boardLifecycleAction, isCreateBoardModalOpen, isUpdatingBoardLifecycle, isSavingBoardDrawer])
 
   useEffect(() => {
     if (canManageBoards) {
@@ -1558,28 +1560,12 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
                     {formatBoardStatus(selectedBoardStatusSource.status)}
                   </span>
                 ) : null}
-                <button
-                  type="button"
-                  className="project-drawer-close"
-                  aria-label="Close board details"
-                  onClick={closeBoardDrawer}
-                >
-                  <svg
-                    className="project-drawer-close-icon"
-                    aria-hidden="true"
-                    focusable="false"
-                    viewBox="0 0 24 24"
-                  >
-                    <path d="M18 6 6 18" />
-                    <path d="m6 6 12 12" />
-                  </svg>
-                </button>
               </div>
             </div>
 
             <div className="board-drawer-body">
-              {selectedBoardDetails ? (
-                <nav className="board-drawer-action-rail" aria-label="Board actions">
+              <nav className="board-drawer-action-rail" aria-label="Board actions">
+                {selectedBoardDetails && <>
                   {isBoardDrawerEditing ? (
                     <>
                       <button
@@ -1605,14 +1591,11 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
                     </>
                   ) : (
                     <>
-                      <Link
-                        className="project-side-action board-rail-open-action"
-                        aria-label="Open board"
-                        title="Open board"
+                      <DrawerDetailsLink
+                        label="Open board"
                         to={`/projects/${projectId}/boards/${selectedBoard.id}`}
-                      >
-                        <ProjectBoardsIcon />
-                      </Link>
+                      />
+                      {canManageBoards ? <span className="project-side-action-separator" aria-hidden="true" /> : null}
                       {canManageBoards && selectedBoardDetails.isActive ? (
                         <>
                           <button
@@ -1656,8 +1639,11 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
                       ) : null}
                     </>
                   )}
-                </nav>
-              ) : null}
+                  <span className="project-side-action-separator" aria-hidden="true" />
+                  <ActivityHistoryAction resource={{ type: 'board', projectId: projectId ?? '', boardId: selectedBoard.id }} />
+                </>}
+                <DrawerReturnAction label="Close board details" onReturn={closeBoardDrawer} disabled={isSavingBoardDrawer || isUpdatingBoardLifecycle} />
+              </nav>
 
               <div className="project-drawer-content">
               {loadingBoardId === selectedBoard.id && !selectedBoardDetails ? (
@@ -2402,6 +2388,8 @@ export function ProjectDetailsPage() {
       )
     }
 
+
+
     if (actions.length > 0) {
       actions.push(
         <span
@@ -2458,6 +2446,14 @@ export function ProjectDetailsPage() {
         className="project-side-action-separator"
         aria-hidden="true"
       />,
+    )
+
+    actions.push(
+      <ActivityHistoryAction key="history" resource={{ type: 'project', projectId: projectId ?? '' }} />,
+    )
+
+    actions.push(
+      <span key="project-return-action-separator" className="project-side-action-separator" aria-hidden="true" />,
     )
 
     actions.push(

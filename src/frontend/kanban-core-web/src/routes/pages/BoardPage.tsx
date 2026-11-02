@@ -1,3 +1,5 @@
+import { DrawerReturnAction } from '../../components/DrawerActions'
+import { ActivityHistoryAction } from '../../activities/ActivityHistory'
 import { MarkdownRenderer } from '../../components/MarkdownRenderer'
 import { MarkdownEditor } from '../../components/MarkdownEditor'
 import { isTerminalOutcome, getOutcomeLabel, type StatusOutcome } from '../../boards/statusOutcomes'
@@ -2134,16 +2136,13 @@ function TaskDetailsDrawer({
     function handleTaskDetailsKeyDown(event: globalThis.KeyboardEvent) {
       if (event.key !== 'Escape' || isSaving || isTaskActionPending) return
 
-      if (isTaskEditing) {
-        if (confirmDiscardDraft()) setIsEditing(false)
-      } else {
-        closeDrawer()
-      }
+      event.preventDefault()
+      closeDrawer()
     }
 
     document.addEventListener('keydown', handleTaskDetailsKeyDown)
     return () => document.removeEventListener('keydown', handleTaskDetailsKeyDown)
-  }, [isSaving, isTaskActionPending, isTaskEditing, closeDrawer, confirmDiscardDraft])
+  }, [isSaving, isTaskActionPending, closeDrawer])
 
   async function handleEditSubmit(values: TaskFormValues, baseline?: BoardTaskDetails) {
     if (!task) return
@@ -2225,88 +2224,91 @@ function TaskDetailsDrawer({
   const drawerRefreshError = didAttemptColumnRefresh ? columnRefreshError : ''
 
   return (
-    <div className="project-drawer-backdrop task-details-drawer-backdrop" role="presentation" onMouseDown={(event) => {
-      if (event.target === event.currentTarget && !isSaving && !isTaskActionPending) closeDrawer()
-    }}>
+    <div className="project-drawer-backdrop task-details-drawer-backdrop" role="presentation">
       <aside className="project-details-drawer board-details-drawer task-details-drawer" role="dialog" aria-modal="true" aria-labelledby="task-details-title">
         <header className="project-drawer-header task-details-drawer-header">
           <div>
             <h2 id="task-details-title">{isTaskEditing ? 'Edit task' : task?.title ?? 'Loading task...'}</h2>
           </div>
-          <button type="button" className="project-drawer-close" aria-label="Close task details" disabled={isSaving || isTaskActionPending} onClick={closeDrawer}>
-            <CloseModalIcon />
-          </button>
         </header>
 
         <div className="board-drawer-body">
-          {task && (canEdit || isEditing) ? (
-            <nav className="board-drawer-action-rail" aria-label="Task actions">
-              {isTaskEditing ? (
+          <nav className="board-drawer-action-rail" aria-label="Task actions">
+            {task && <>
+              {canEdit || isEditing ? (
                 <>
-                  <button
-                    key="confirm-task-edit"
-                    type="submit"
-                    form="task-drawer-edit-form"
-                    className="project-side-action board-rail-confirm-action"
-                    aria-label="Confirm task changes"
-                    title="Confirm task changes"
-                    disabled={isSaving || isColumnRefreshRequired || isTaskSaveBlocked}
-                  >
-                    <ConfirmActionIcon />
-                  </button>
-                  <button
-                    key="cancel-task-edit"
-                    type="button"
-                    className="project-side-action board-rail-cancel-action"
-                    aria-label="Cancel task changes"
-                    title="Cancel task changes"
-                    disabled={isSaving}
-                    onClick={() => { if (confirmDiscardDraft()) setIsEditing(false) }}
-                  >
-                    <CancelActionIcon />
-                  </button>
+                  {isTaskEditing ? (
+                    <>
+                      <button
+                        key="confirm-task-edit"
+                        type="submit"
+                        form="task-drawer-edit-form"
+                        className="project-side-action board-rail-confirm-action"
+                        aria-label="Confirm task changes"
+                        title="Confirm task changes"
+                        disabled={isSaving || isColumnRefreshRequired || isTaskSaveBlocked}
+                      >
+                        <ConfirmActionIcon />
+                      </button>
+                      <button
+                        key="cancel-task-edit"
+                        type="button"
+                        className="project-side-action board-rail-cancel-action"
+                        aria-label="Cancel task changes"
+                        title="Cancel task changes"
+                        disabled={isSaving}
+                        onClick={() => { if (confirmDiscardDraft()) setIsEditing(false) }}
+                      >
+                        <CancelActionIcon />
+                      </button>
+                    </>
+                  ) : task.isActive !== false ? (
+                    <>
+                    {isCurrentColumnActive ? (
+                    <button
+                      key="start-task-edit"
+                      type="button"
+                      className="project-side-action"
+                      aria-label="Edit task"
+                      title="Edit task"
+                      disabled={isTaskActionPending || isColumnRefreshRequired || didUpdateTaskState || didDeleteTask}
+                      onClick={(event) => {
+                        if (isTaskActionPending || isColumnRefreshRequired || didUpdateTaskState || didDeleteTask) return
+                        event.preventDefault()
+                        event.stopPropagation()
+                        onEditStart()
+                        setEditRecoveryError('')
+                        setDidAttemptColumnRefresh(false)
+                        setEditSessionId(currentSessionId => currentSessionId + 1)
+                        setIsEditing(true)
+                      }}
+                    >
+                      <EditColumnIcon />
+                    </button>
+                    ) : null}
+                    <button type="button" className="project-side-action lifecycle-action-deactivate" aria-label="Deactivate task" title="Deactivate task" disabled={isTaskActionPending || isColumnRefreshRequired} onClick={() => void handleTaskActiveState()}>
+                      <LifecycleIcon action="deactivate" />
+                    </button>
+                    </>
+                  ) : (
+                    <>
+                      <button type="button" className="project-side-action lifecycle-action-reactivate" aria-label="Reactivate task" title={taskReactivationUnavailableMessage || 'Reactivate task'} disabled={isTaskActionPending || isColumnRefreshRequired || Boolean(taskReactivationUnavailableMessage)} onClick={() => void handleTaskActiveState()}>
+                        <LifecycleIcon action="reactivate" />
+                      </button>
+                      <button type="button" className="project-side-action project-side-action-danger" aria-label="Permanently delete task" title="Permanently delete task" disabled={isTaskActionPending || isColumnRefreshRequired} onClick={() => setIsDeleteConfirming(true)}>
+                        <DeleteColumnIcon />
+                      </button>
+                    </>
+                  )}
                 </>
-              ) : task.isActive !== false ? (
-                <>
-                {isCurrentColumnActive ? (
-                <button
-                  key="start-task-edit"
-                  type="button"
-                  className="project-side-action"
-                  aria-label="Edit task"
-                  title="Edit task"
-                  disabled={isTaskActionPending || isColumnRefreshRequired || didUpdateTaskState || didDeleteTask}
-                  onClick={(event) => {
-                    if (isTaskActionPending || isColumnRefreshRequired || didUpdateTaskState || didDeleteTask) return
-                    event.preventDefault()
-                    event.stopPropagation()
-                    onEditStart()
-                    setEditRecoveryError('')
-                    setDidAttemptColumnRefresh(false)
-                    setEditSessionId(currentSessionId => currentSessionId + 1)
-                    setIsEditing(true)
-                  }}
-                >
-                  <EditColumnIcon />
-                </button>
-                ) : null}
-                <button type="button" className="project-side-action lifecycle-action-deactivate" aria-label="Deactivate task" title="Deactivate task" disabled={isTaskActionPending || isColumnRefreshRequired} onClick={() => void handleTaskActiveState()}>
-                  <LifecycleIcon action="deactivate" />
-                </button>
-                </>
-              ) : (
-                <>
-                  <button type="button" className="project-side-action lifecycle-action-reactivate" aria-label="Reactivate task" title={taskReactivationUnavailableMessage || 'Reactivate task'} disabled={isTaskActionPending || isColumnRefreshRequired || Boolean(taskReactivationUnavailableMessage)} onClick={() => void handleTaskActiveState()}>
-                    <LifecycleIcon action="reactivate" />
-                  </button>
-                  <button type="button" className="project-side-action project-side-action-danger" aria-label="Permanently delete task" title="Permanently delete task" disabled={isTaskActionPending || isColumnRefreshRequired} onClick={() => setIsDeleteConfirming(true)}>
-                    <DeleteColumnIcon />
-                  </button>
-                </>
-              )}
-            </nav>
-          ) : null}
-          <div className={`task-details-drawer-content${canEdit ? ' has-action-rail' : ''}`}>
+              ) : null}
+              {canEdit || isEditing ? <span className="project-side-action-separator" aria-hidden="true" /> : null}
+              <ActivityHistoryAction resource={{ type: 'task', boardId, taskId }} />
+            </>}
+            <DrawerReturnAction label="Close task details" onReturn={closeDrawer} disabled={isSaving || isTaskActionPending} />
+          </nav>
+
+          <div className="task-details-drawer-content has-action-rail">
             {task && isDeleteConfirming ? (
               <section className="form-error" role="alertdialog" aria-label="Permanently delete task">
                 <p>Permanently delete <strong>{task.title}</strong>? This process is irreversible.</p>

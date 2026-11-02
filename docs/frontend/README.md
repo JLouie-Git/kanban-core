@@ -17,6 +17,15 @@ The frontend is a React and TypeScript single-page application built with Vite.
 - Vitest and Testing Library
 - ESLint
 
+## Activity History
+
+- Project page, board drawer, and task drawer action rails open a shared Activity History modal, including for read-only users with access to the resource.
+- Project history includes descendant activity; board history includes its Column, Status, and Task activity. Task history uses the task-scoped API.
+- History loads fresh on every open, newest first. Load more retrieves older records using the API cursor while preserving visible entries; failed requests offer Retry.
+- Activities appear in an Actor / Activity / Action / Date table within a large modal; click a row to expand its details and labeled Before/After values, displayed side by side on larger screens and stacked on smaller screens. Each activity groups the field changes supplied in that record. Separate records remain separate; no operation grouping is inferred.
+- Actors use current names returned by the API, including System and Deleted User labels. Field values and labels retain their historical content and display as safe plain text. Timestamps use the browser's local timezone.
+- History has no live updates, polling, or background refresh. Account history has no frontend integration.
+
 ## Markdown Content
 
 - Task comments and project, board, and task descriptions share a Markdown editor with Write/Preview tabs and a formatting toolbar. Toolbar actions format selected text or insert Markdown at the cursor.
@@ -230,7 +239,7 @@ This prevents the interface from displaying one user while API calls execute wit
 
 - Page-level routes own data loading and workflow state.
 - Shared state components provide consistent loading, empty, error, and retry experiences.
-- Modals are used for focused create, confirmation, and conflict workflows; drawers preserve context for details.
+- Modals are used for focused create, confirmation, and conflict workflows; drawers preserve context for details. Outside clicks do not dismiss drawers. Use Escape or the Return action at the bottom of the drawer rail; pending operations and unsaved-draft safeguards still apply. Project previews expose View Details through their action rail.
 - Destructive and state-changing actions expose disabled, pending, success, and failure states.
 - Forms provide client-side validation, accessible labels, field errors, and server-error feedback.
 - Layout and controls are responsive and keyboard-accessible; icon-only actions require accessible names.
