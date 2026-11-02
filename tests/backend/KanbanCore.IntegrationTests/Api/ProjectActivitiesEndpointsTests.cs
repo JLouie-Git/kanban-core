@@ -1,6 +1,6 @@
 using System.Net;
 using FluentAssertions;
-using KanbanCore.Application.Common.Pagination;
+using KanbanCore.Application.Features.Activities.Common;
 using KanbanCore.Application.Features.Activities.GetProjectList;
 using KanbanCore.Domain.Constants;
 using KanbanCore.Domain.Entities;
@@ -33,17 +33,17 @@ public sealed class ProjectActivitiesEndpointsTests(PostgresContainerFixture pos
                 project: snapshot));
         await db.SaveChangesAsync();
         var endpoint = $"/api/projects/{project.Id}/activities";
-        var before = await GetJsonAsync<PagedResponse<ActivityResponse>>(client, endpoint);
+        var before = await GetJsonAsync<ActivityPageResponse>(client, endpoint);
         before.Items.Should().OnlyContain(item => item.Actor.DisplayName == "No Display Name" && item.Actor.Email == owner.Email);
         before.Items.Single(item => item.EntityType == ActivityEntityType.ProjectMember)
             .AffectedMember.Should().Be(new ActivityUserResponse(member.UserId, "No Display Name", member.Email));
         var initialOwnership = before.Items.Single(item => item.Id == transfer.Id);
         initialOwnership.PreviousOwner.Should().Be(new ActivityUserResponse(owner.UserId, "No Display Name", owner.Email));
         initialOwnership.NewOwner.Should().Be(new ActivityUserResponse(member.UserId, "No Display Name", member.Email));
-        var firstPage = await GetJsonAsync<PagedResponse<ActivityResponse>>(client, endpoint + "?pageSize=1");
-        var secondPage = await GetJsonAsync<PagedResponse<ActivityResponse>>(client, endpoint + "?page=2&pageSize=1");
-        firstPage.TotalCount.Should().Be(2);
-        firstPage.TotalPages.Should().Be(2);
+        var firstPage = await GetJsonAsync<ActivityPageResponse>(client, endpoint + "?pageSize=1");
+        var secondPage = await GetJsonAsync<ActivityPageResponse>(client, endpoint + $"?pageSize=1&cursor={Uri.EscapeDataString(firstPage.NextCursor!)}");
+        firstPage.HasMore.Should().BeTrue();
+        firstPage.NextCursor.Should().NotBeNull();
         firstPage.Items.Single().Id.Should().Be(before.Items[0].Id);
         secondPage.Items.Single().Id.Should().Be(before.Items[1].Id);
 
@@ -53,7 +53,7 @@ public sealed class ProjectActivitiesEndpointsTests(PostgresContainerFixture pos
         await identity.SaveChangesAsync();
         project.RemoveMember(member.UserId);
         await db.SaveChangesAsync();
-        var after = await GetJsonAsync<PagedResponse<ActivityResponse>>(client, endpoint);
+        var after = await GetJsonAsync<ActivityPageResponse>(client, endpoint);
         after.Items.Should().OnlyContain(item => item.Actor!.DisplayName == "Current Owner");
         after.Items.Single(item => item.EntityType == ActivityEntityType.ProjectMember)
             .AffectedMember!.DisplayName.Should().Be("Current Member");
@@ -86,13 +86,13 @@ public sealed class ProjectActivitiesEndpointsTests(PostgresContainerFixture pos
         Authenticate(client, outsider.Token);
         (await client.GetAsync(endpoint)).StatusCode.Should().Be(HttpStatusCode.NotFound);
         Authenticate(client, member.Token);
-        (await GetJsonAsync<PagedResponse<ActivityResponse>>(client, endpoint)).Items.Should().BeEmpty();
+        (await GetJsonAsync<ActivityPageResponse>(client, endpoint)).Items.Should().BeEmpty();
         project.Deactivate();
         await db.SaveChangesAsync();
         (await client.GetAsync(endpoint)).StatusCode.Should().Be(HttpStatusCode.NotFound);
         Authenticate(client, owner.Token);
         (await client.GetAsync(endpoint)).StatusCode.Should().Be(HttpStatusCode.OK);
-        (await client.GetAsync(endpoint + "?page=0")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await client.GetAsync(endpoint + "?pageSize=0")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await client.GetAsync(endpoint + "?pageSize=101")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await client.GetAsync($"/api/projects/{Guid.NewGuid()}/activities")).StatusCode.Should().Be(HttpStatusCode.NotFound);
     }

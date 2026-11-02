@@ -22,10 +22,10 @@ namespace KanbanCore.Api.Controllers
     public sealed class BoardsController : ControllerBase
     {
         [HttpGet("{boardId:guid}/activities")]
-        public async Task<ActionResult<PagedResponse<ActivityResponse>>> GetActivities(
+        public async Task<ActionResult<ActivityPageResponse>> GetActivities(
             [FromRoute] Guid projectId,
             [FromRoute] Guid boardId,
-            [FromQuery] PaginationRequest pagination,
+            [FromQuery] ActivityPageRequest pagination,
             [FromQuery] ActivityFilterRequest filters,
             [FromServices] GetBoardActivitiesHandler handler,
             CancellationToken ct)

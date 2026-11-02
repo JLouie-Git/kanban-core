@@ -20,9 +20,9 @@ namespace KanbanCore.Api.Controllers
     public sealed class ProjectsController : ControllerBase
     {
         [HttpGet("{projectId:guid}/activities")]
-        public async Task<ActionResult<PagedResponse<ActivityResponse>>> GetActivities(
+        public async Task<ActionResult<ActivityPageResponse>> GetActivities(
             [FromRoute] Guid projectId,
-            [FromQuery] PaginationRequest pagination,
+            [FromQuery] ActivityPageRequest pagination,
             [FromQuery] ActivityFilterRequest filters,
             [FromServices] GetProjectActivitiesHandler handler,
             CancellationToken ct)

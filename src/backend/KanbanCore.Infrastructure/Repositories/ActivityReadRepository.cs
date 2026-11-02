@@ -1,5 +1,4 @@
 using KanbanCore.Application.Features.Activities.Common;
-using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Activities.GetProjectList;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Constants;
@@ -12,28 +11,60 @@ namespace KanbanCore.Infrastructure.Repositories;
 
 public sealed class ActivityReadRepository(KanbanDbContext db, AppDbContext identity) : IActivityReadRepository
 {
-    public Task<PagedResponse<ActivityResponse>> GetProjectPageAsync(
-        Guid projectId, int page, int pageSize, CancellationToken ct, ActivityFilterRequest? filters = null)
+    public Task<ActivityPageResponse> GetProjectPageAsync(
+        Guid projectId, int pageSize, string? cursor, CancellationToken ct, ActivityFilterRequest? filters = null)
     {
-        return GetPageAsync(db.Activities.Where(activity => activity.ProjectId == projectId), page, pageSize, ct, filters);
+        return GetPageAsync(db.Activities.Where(activity => activity.ProjectId == projectId),
+            pageSize, cursor, ct, filters, ActivityCursor.ProjectScope, null, projectId);
     }
 
-    public Task<PagedResponse<ActivityResponse>> GetBoardPageAsync(
-        Guid projectId, Guid boardId, int page, int pageSize, CancellationToken ct, ActivityFilterRequest? filters = null)
+    public Task<ActivityPageResponse> GetBoardPageAsync(
+        Guid projectId, Guid boardId, int pageSize, string? cursor, CancellationToken ct, ActivityFilterRequest? filters = null)
     {
         return GetPageAsync(db.Activities.Where(activity => activity.ProjectId == projectId && activity.BoardId == boardId),
-            page, pageSize, ct, filters);
+            pageSize, cursor, ct, filters, ActivityCursor.BoardScope, projectId, boardId);
     }
 
-    public Task<PagedResponse<ActivityResponse>> GetTaskPageAsync(
-        Guid boardId, Guid taskId, int page, int pageSize, CancellationToken ct, ActivityFilterRequest? filters = null)
+    public Task<ActivityPageResponse> GetTaskPageAsync(
+        Guid boardId, Guid taskId, int pageSize, string? cursor, CancellationToken ct, ActivityFilterRequest? filters = null)
     {
         return GetPageAsync(db.Activities.Where(activity => activity.BoardId == boardId && activity.TaskId == taskId),
-            page, pageSize, ct, filters);
+            pageSize, cursor, ct, filters, ActivityCursor.TaskScope, boardId, taskId);
     }
 
-    private async Task<PagedResponse<ActivityResponse>> GetPageAsync(
-        IQueryable<Activity> source, int page, int pageSize, CancellationToken ct, ActivityFilterRequest? filters = null)
+    private async Task<ActivityPageResponse> GetPageAsync(
+        IQueryable<Activity> source, int pageSize, string? cursor, CancellationToken ct, ActivityFilterRequest? filters,
+        string scope, Guid? parentId, Guid resourceId)
+    {
+        var position = ActivityCursor.Decode(cursor, scope, parentId, resourceId, filters);
+        var query = ApplyFilters(source, filters);
+
+        if (position is not null) {
+            // A row comparison lets PostgreSQL seek on the composite timestamp/ID index.
+            query = query.Where(activity => EF.Functions.LessThan(
+                ValueTuple.Create(activity.OccurredAt, activity.Id),
+                ValueTuple.Create(position.OccurredAt, position.Id)));
+        }
+
+        var activities = await query.OrderByDescending(activity => activity.OccurredAt)
+            .ThenByDescending(activity => activity.Id)
+            .Take(pageSize + 1).ToListAsync(ct);
+        var hasMore = activities.Count > pageSize;
+        if (hasMore)
+            activities.RemoveAt(pageSize);
+
+        string? nextCursor = null;
+        if (hasMore) {
+            var last = activities[^1];
+            nextCursor = new ActivityCursor(scope, parentId, resourceId, filters ?? new(), last.OccurredAt, last.Id).Encode();
+        }
+
+        var users = await LoadUsersAsync(activities, ct);
+        var items = MapActivities(activities, users);
+        return new(items, hasMore, nextCursor);
+    }
+
+    private static IQueryable<Activity> ApplyFilters(IQueryable<Activity> source, ActivityFilterRequest? filters)
     {
         var query = source.AsNoTracking();
         if (filters?.ActorUserId is not null)
@@ -55,16 +86,12 @@ public sealed class ActivityReadRepository(KanbanDbContext db, AppDbContext iden
             query = query.Where(activity => activity.OccurredAt < endAt);
         }
 
-        var totalCount = await query.CountAsync(ct);
-        var totalPages = (int)Math.Ceiling((double)totalCount / pageSize);
-        var offset = (long)(page - 1) * pageSize;
-        if (offset >= totalCount)
-            return new([], page, pageSize, totalCount, totalPages);
+        return query;
+    }
 
-        var activities = await query.OrderByDescending(activity => activity.OccurredAt)
-            .ThenByDescending(activity => activity.Id)
-            .Skip((int)offset).Take(pageSize).ToListAsync(ct);
-
+    private async Task<IReadOnlyDictionary<string, ActivityUserResponse>> LoadUsersAsync(
+        IReadOnlyList<Activity> activities, CancellationToken ct)
+    {
         var userIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var activity in activities) {
             if (activity.ActorUserId is not null)
@@ -95,6 +122,12 @@ public sealed class ActivityReadRepository(KanbanDbContext db, AppDbContext iden
             }
         }
 
+        return users;
+    }
+
+    private static IReadOnlyList<ActivityResponse> MapActivities(
+        IReadOnlyList<Activity> activities, IReadOnlyDictionary<string, ActivityUserResponse> users)
+    {
         var items = new List<ActivityResponse>(activities.Count);
         foreach (var activity in activities) {
             ActivityUserResponse? affectedMember = null;
@@ -120,7 +153,7 @@ public sealed class ActivityReadRepository(KanbanDbContext db, AppDbContext iden
                 actor, affectedMember, previousOwner, newOwner));
         }
 
-        return new(items, page, pageSize, totalCount, totalPages);
+        return items;
     }
 
     private static ActivityUserResponse? ResolveUser(string? userId, IReadOnlyDictionary<string, ActivityUserResponse> users)
