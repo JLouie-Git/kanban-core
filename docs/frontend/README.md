@@ -239,7 +239,7 @@ This prevents the interface from displaying one user while API calls execute wit
 
 - Page-level routes own data loading and workflow state.
 - Shared state components provide consistent loading, empty, error, and retry experiences.
-- Modals are used for focused create, confirmation, and conflict workflows; drawers preserve context for details.
+- Modals are used for focused create, confirmation, and conflict workflows; drawers preserve context for details. Outside clicks do not dismiss drawers. Use Escape or the Return action at the bottom of the drawer rail; pending operations and unsaved-draft safeguards still apply. Project previews expose View Details through their action rail.
 - Destructive and state-changing actions expose disabled, pending, success, and failure states.
 - Forms provide client-side validation, accessible labels, field errors, and server-error feedback.
 - Layout and controls are responsive and keyboard-accessible; icon-only actions require accessible names.

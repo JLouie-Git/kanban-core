@@ -1,3 +1,4 @@
+import { DrawerDetailsLink, DrawerReturnAction } from '../../components/DrawerActions'
 import { MarkdownRenderer } from '../../components/MarkdownRenderer'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
@@ -292,9 +293,9 @@ function MembersIcon() {
   )
 }
 
-function ProjectsIcon() {
+function ProjectsIcon({ className = 'member-meta-icon' }: { className?: string }) {
   return (
-    <svg className="member-meta-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+    <svg className={className} aria-hidden="true" focusable="false" viewBox="0 0 24 24">
       <path d="M4 6h7v6H4z" />
       <path d="M13 6h7v6h-7z" />
       <path d="M4 14h7v4H4z" />
@@ -339,20 +340,6 @@ function TransferOwnershipIcon() {
       <path d="M12 3 4 7v6c0 5 3.5 7.5 8 8 4.5-.5 8-3 8-8V7Z" />
       <path d="M9 13h6" />
       <path d="m12 10 3 3-3 3" />
-    </svg>
-  )
-}
-
-function CloseDrawerIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      className="project-drawer-close-icon"
-      focusable="false"
-      viewBox="0 0 24 24"
-    >
-      <path d="M18 6 6 18" />
-      <path d="m6 6 12 12" />
     </svg>
   )
 }
@@ -407,6 +394,7 @@ export function AdminUsersPage() {
     statusFilter,
   } = userFilters
   const [selectedUserPreview, setSelectedUserPreview] = useState<AdminUser | null>(null)
+  const [selectedUserFailure, setSelectedUserFailure] = useState<{ userId: string | null; message: string } | null>(null)
   const [pendingAction, setPendingAction] = useState<{
     action: UserStatusAction
     user: AdminUser
@@ -486,9 +474,15 @@ export function AdminUsersPage() {
     return getAdminUser(selectedUserId)
   }, [selectedUserId])
 
+  // Keep failure feedback mounted during retries, scoped to the currently opened user.
+  const handleSelectedUserError = useCallback((error: unknown) => {
+    setSelectedUserFailure({ userId: selectedUserId, message: toReadableAdminUsersError(error) })
+  }, [selectedUserId])
+  const handleSelectedUserLoaded = useCallback(() => setSelectedUserFailure(null), [])
+  const selectedUserError = selectedUserFailure?.userId === selectedUserId ? selectedUserFailure.message : ''
+
   const {
     data: loadedSelectedUser,
-    error: selectedUserError,
     isLoading: isLoadingSelectedUser,
     reload: reloadSelectedUser,
     reset: resetSelectedUser,
@@ -497,6 +491,8 @@ export function AdminUsersPage() {
     enabled: Boolean(selectedUserId),
     getErrorMessage: toReadableAdminUsersError,
     load: loadSelectedUser,
+    onError: handleSelectedUserError,
+    onSuccess: handleSelectedUserLoaded,
   })
 
   useEffect(() => {
@@ -548,6 +544,7 @@ export function AdminUsersPage() {
 
   const resetUserDrawerState = useCallback(() => {
     setSelectedUserPreview(null)
+    setSelectedUserFailure(null)
     resetSelectedUser(null)
   }, [resetSelectedUser])
 
@@ -853,14 +850,9 @@ export function AdminUsersPage() {
         <div
           className="project-drawer-backdrop"
           role="presentation"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) {
-              closeUserDrawer()
-            }
-          }}
         >
           <aside
-            className="project-details-drawer admin-user-drawer"
+            className="project-details-drawer board-details-drawer admin-user-drawer"
             aria-labelledby="admin-user-drawer-title"
             aria-modal="true"
             role="dialog"
@@ -873,135 +865,141 @@ export function AdminUsersPage() {
                 </span>
                 <h2 id="admin-user-drawer-title">{selectedUser ? getUserLabel(selectedUser) : 'User details'}</h2>
                 {selectedUser ? <UserStatusPill isActive={selectedUser.isActive} /> : null}
-                <button
-                  type="button"
-                  className="project-drawer-close"
-                  aria-label="Close user details"
-                  onClick={closeUserDrawer}
-                >
-                  <CloseDrawerIcon />
-                </button>
               </div>
             </div>
 
-            <div className="project-drawer-content">
-              {isLoadingSelectedUser ? (
-                <LoadingState title="Loading user" message="Getting account details." />
-              ) : null}
-
-              {selectedUserError ? (
-                <ErrorState
-                  title="User details unavailable"
-                  message={selectedUserError}
-                  onRetry={() => void reloadSelectedUser()}
-                />
-              ) : null}
-
-              {selectedUser ? (
-                <dl
-                  className={[
-                    'project-drawer-facts',
-                    'project-drawer-card',
-                    'admin-user-drawer-facts',
-                    selectedUser.isActive ? 'admin-user-drawer-facts-active' : '',
-                  ].filter(Boolean).join(' ')}
-                  aria-label="User facts"
-                >
-                  <div>
-                    <dt>Email</dt>
-                    <dd>{selectedUser.email?.trim() || 'Not set'}</dd>
-                  </div>
-                  <div>
-                    <dt>Username</dt>
-                    <dd>{selectedUser.userName?.trim() || 'Not set'}</dd>
-                  </div>
-                  <div>
-                    <dt>Display name</dt>
-                    <dd>{selectedUser.displayName?.trim() || 'Not set'}</dd>
-                  </div>
-                  <div>
-                    <dt>Status</dt>
-                    <dd>{selectedUser.isActive ? 'Active' : 'Inactive'}</dd>
-                  </div>
-                  <div>
-                    <dt>Active owned</dt>
-                    <dd>{formatCountLabel(selectedUser.activeOwnedProjectCount, 'project')}</dd>
-                  </div>
-                  <div>
-                    <dt>Inactive owned</dt>
-                    <dd>{formatCountLabel(selectedUser.inactiveOwnedProjectCount, 'project')}</dd>
-                  </div>
-                  <div>
-                    <dt>Active memberships</dt>
-                    <dd>{formatCountLabel(selectedUser.activeMembershipCount, 'membership')}</dd>
-                  </div>
-                  <div>
-                    <dt>Inactive memberships</dt>
-                    <dd>{formatCountLabel(selectedUser.inactiveMembershipCount, 'membership')}</dd>
-                  </div>
-                  <div>
-                    <dt>Deactivated projects history</dt>
-                    <dd>{formatCountLabel(selectedUser.deactivatedProjectsCount, 'project')}</dd>
-                  </div>
-                  <div>
-                    <dt>Created</dt>
-                    <dd>{formatAdminDate(selectedUser.createdAt)}</dd>
-                  </div>
-                  {!selectedUser.isActive ? (
-                    <div>
-                      <dt>Deactivated</dt>
-                      <dd>{formatAdminDate(selectedUser.deactivatedAt)}</dd>
-                    </div>
-                  ) : null}
-                  <div>
-                    <dt>Last updated</dt>
-                    <dd>{formatAdminDate(selectedUser.updatedAt)}</dd>
-                  </div>
-                </dl>
-              ) : null}
-
-              {selectedUser && (canViewOwnedProjects || canDeactivateSelectedUser || canReactivateSelectedUser) ? (
-                <div className="member-drawer-actions">
-                  {canViewOwnedProjects ? (
-                    <button
-                      type="button"
-                      className="admin-owned-projects-button"
-                      aria-label="View owned projects"
-                      onClick={() => viewOwnedProjects(selectedUser)}
-                    >
-                      View Owned Projects
+            <div className="board-drawer-body">
+              <nav className="board-drawer-action-rail" aria-label="User actions">
+                {selectedUser && (canViewOwnedProjects || canDeactivateSelectedUser || canReactivateSelectedUser) ? (
+                  <>
+                    {canViewOwnedProjects ? (
+                      <button
+                        type="button"
+                        className="project-side-action board-rail-open-action"
+                        title="View owned projects"
+                        aria-label="View owned projects"
+                        onClick={() => viewOwnedProjects(selectedUser)}
+                      >
+                        <ProjectsIcon className="project-side-action-icon" />
+                      </button>
+                    ) : null}
+                    {canViewOwnedProjects && (canDeactivateSelectedUser || canReactivateSelectedUser) ? (
+                      <span className="project-side-action-separator" aria-hidden="true" />
+                    ) : null}
+                    {canDeactivateSelectedUser ? (
+                      <button
+                        type="button"
+                        className="project-side-action project-side-action-warning"
+                        title="Deactivate user"
+                        aria-label="Deactivate user"
+                        disabled={isUpdatingUser}
+                        onClick={() => {
+                          setActionError('')
+                          setPendingAction({ action: 'deactivate', user: selectedUser })
+                        }}
+                      >
+                        <DeactivateUserIcon />
+                      </button>
+                    ) : null}
+                    {canReactivateSelectedUser ? (
+                      <button
+                        type="button"
+                        className="project-side-action project-side-action-success"
+                        title="Reactivate user"
+                        aria-label="Reactivate user"
+                        disabled={isUpdatingUser}
+                        onClick={() => {
+                          setActionError('')
+                          setPendingAction({ action: 'reactivate', user: selectedUser })
+                        }}
+                      >
+                        <ReactivateUserIcon />
+                      </button>
+                    ) : null}
+                  </>
+                ) : null}
+                <DrawerReturnAction label="Close user details" onReturn={closeUserDrawer} />
+              </nav>
+              <div className="project-drawer-content" aria-busy={isLoadingSelectedUser}>
+                <div className="admin-user-drawer-feedback">
+                  <p role={selectedUserError ? 'alert' : 'status'}>
+                    {selectedUserError || (isLoadingSelectedUser ? 'Loading user details…' : '')}
+                  </p>
+                  {selectedUserError && (
+                    <button type="button" className="secondary-button" disabled={isLoadingSelectedUser} onClick={() => void reloadSelectedUser()}>
+                      Retry
                     </button>
-                  ) : null}
-                  {canDeactivateSelectedUser ? (
-                    <button
-                      type="button"
-                      className="warning-button"
-                      aria-label="Deactivate user"
-                      disabled={isUpdatingUser}
-                      onClick={() => {
-                        setActionError('')
-                        setPendingAction({ action: 'deactivate', user: selectedUser })
-                      }}
-                    >
-                      Deactivate
-                    </button>
-                  ) : null}
-                  {canReactivateSelectedUser ? (
-                    <button
-                      type="button"
-                      className="primary-action-button"
-                      aria-label="Reactivate user"
-                      disabled={isUpdatingUser}
-                      onClick={() => {
-                        setActionError('')
-                        setPendingAction({ action: 'reactivate', user: selectedUser })
-                      }}
-                    >
-                      Reactivate
-                    </button>
-                  ) : null}
+                  )}
                 </div>
-              ) : null}
+                {isLoadingSelectedUser && !selectedUser ? (
+                  <LoadingState title="Loading user" message="Getting account details." />
+                ) : null}
+
+                {selectedUser ? (
+                  <dl
+                    className={[
+                      'project-drawer-facts',
+                      'project-drawer-card',
+                      'admin-user-drawer-facts',
+                      selectedUser.isActive ? 'admin-user-drawer-facts-active' : '',
+                    ].filter(Boolean).join(' ')}
+                    aria-label="User facts"
+                  >
+                    <div>
+                      <dt>Email</dt>
+                      <dd>{selectedUser.email?.trim() || 'Not set'}</dd>
+                    </div>
+                    <div>
+                      <dt>Username</dt>
+                      <dd>{selectedUser.userName?.trim() || 'Not set'}</dd>
+                    </div>
+                    <div>
+                      <dt>Display name</dt>
+                      <dd>{selectedUser.displayName?.trim() || 'Not set'}</dd>
+                    </div>
+                    <div>
+                      <dt>Status</dt>
+                      <dd>{selectedUser.isActive ? 'Active' : 'Inactive'}</dd>
+                    </div>
+                    <div>
+                      <dt>Active owned</dt>
+                      <dd>{formatCountLabel(selectedUser.activeOwnedProjectCount, 'project')}</dd>
+                    </div>
+                    <div>
+                      <dt>Inactive owned</dt>
+                      <dd>{formatCountLabel(selectedUser.inactiveOwnedProjectCount, 'project')}</dd>
+                    </div>
+                    <div>
+                      <dt>Active memberships</dt>
+                      <dd>{formatCountLabel(selectedUser.activeMembershipCount, 'membership')}</dd>
+                    </div>
+                    <div>
+                      <dt>Inactive memberships</dt>
+                      <dd>{formatCountLabel(selectedUser.inactiveMembershipCount, 'membership')}</dd>
+                    </div>
+                    <div>
+                      <dt>Deactivated projects history</dt>
+                      <dd>{formatCountLabel(selectedUser.deactivatedProjectsCount, 'project')}</dd>
+                    </div>
+                    <div>
+                      <dt>Created</dt>
+                      <dd>{formatAdminDate(selectedUser.createdAt)}</dd>
+                    </div>
+                    {!selectedUser.isActive ? (
+                      <div>
+                        <dt>Deactivated</dt>
+                        <dd>{formatAdminDate(selectedUser.deactivatedAt)}</dd>
+                      </div>
+                    ) : null}
+                    <div>
+                      <dt>Last updated</dt>
+                      <dd>{formatAdminDate(selectedUser.updatedAt)}</dd>
+                    </div>
+                  </dl>
+                ) : null}
+
+
+              </div>
             </div>
           </aside>
         </div>
@@ -1379,14 +1377,9 @@ export function AdminProjectsPage() {
         <div
           className="project-drawer-backdrop"
           role="presentation"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) {
-              closeProjectDrawer()
-            }
-          }}
         >
           <aside
-            className="project-details-drawer admin-project-drawer"
+            className="project-details-drawer board-details-drawer admin-project-drawer"
             aria-labelledby="admin-project-drawer-title"
             aria-modal="true"
             role="dialog"
@@ -1402,74 +1395,60 @@ export function AdminProjectsPage() {
                   <span aria-hidden="true" />
                   {selectedProject.isActive ? 'Active' : 'Inactive'}
                 </span>
-                <button
-                  type="button"
-                  className="project-drawer-close"
-                  aria-label="Close project overview"
-                  onClick={closeProjectDrawer}
-                >
-                  <CloseDrawerIcon />
-                </button>
               </div>
             </div>
 
-            <div className="project-drawer-content">
-              {selectedProject.description.trim() ? (
-                <section className="project-drawer-card project-drawer-description-card">
-                  <MarkdownRenderer className="project-drawer-description" value={selectedProject.description} />
-                </section>
-              ) : null}
-
-              <dl
-                className="project-drawer-facts project-drawer-card"
-                aria-label="Project overview facts"
-              >
-                <div>
-                  <dt>Owner</dt>
-                  <dd>{getOwnerLabel(selectedProject)}</dd>
-                </div>
-                <div>
-                  <dt>Owner status</dt>
-                  <dd>{selectedProject.ownerIsActive === false ? 'Inactive' : 'Active'}</dd>
-                </div>
-                <div>
-                  <dt>Members</dt>
-                  <dd>{formatCountLabel(selectedProject.memberCount, 'member')}</dd>
-                </div>
-                <div>
-                  <dt>Active members</dt>
-                  <dd>{formatCountLabel(selectedProject.activeMemberCount, 'member')}</dd>
-                </div>
-                <div>
-                  <dt>Boards</dt>
-                  <dd>{formatCountLabel(selectedProject.boardCount, 'board')}</dd>
-                </div>
-                <div>
-                  <dt>Created</dt>
-                  <dd>{formatAdminDate(selectedProject.createdAt)}</dd>
-                </div>
-                <div>
-                  <dt>Updated</dt>
-                  <dd>{formatAdminDate(selectedProject.updatedAt)}</dd>
-                </div>
-                {selectedProject.deactivatedAt ? (
-                  <div>
-                    <dt>Deactivated</dt>
-                    <dd>{formatAdminDate(selectedProject.deactivatedAt)}</dd>
-                  </div>
+            <div className="board-drawer-body">
+              <nav className="board-drawer-action-rail" aria-label="Project overview actions">
+                <DrawerDetailsLink to={{ pathname: `/administration/projects/${selectedProject.projectId}`, search: location.search }} />
+                <DrawerReturnAction label="Close project overview" onReturn={closeProjectDrawer} />
+              </nav>
+              <div className="project-drawer-content">
+                {selectedProject.description.trim() ? (
+                  <section className="project-drawer-card project-drawer-description-card">
+                    <MarkdownRenderer className="project-drawer-description" value={selectedProject.description} />
+                  </section>
                 ) : null}
-              </dl>
 
-              <div className="member-drawer-actions">
-                <Link
-                  className="button-link primary-button-link"
-                  to={{
-                    pathname: `/administration/projects/${selectedProject.projectId}`,
-                    search: location.search,
-                  }}
+                <dl
+                  className="project-drawer-facts project-drawer-card"
+                  aria-label="Project overview facts"
                 >
-                  View Details
-                </Link>
+                  <div>
+                    <dt>Owner</dt>
+                    <dd>{getOwnerLabel(selectedProject)}</dd>
+                  </div>
+                  <div>
+                    <dt>Owner status</dt>
+                    <dd>{selectedProject.ownerIsActive === false ? 'Inactive' : 'Active'}</dd>
+                  </div>
+                  <div>
+                    <dt>Members</dt>
+                    <dd>{formatCountLabel(selectedProject.memberCount, 'member')}</dd>
+                  </div>
+                  <div>
+                    <dt>Active members</dt>
+                    <dd>{formatCountLabel(selectedProject.activeMemberCount, 'member')}</dd>
+                  </div>
+                  <div>
+                    <dt>Boards</dt>
+                    <dd>{formatCountLabel(selectedProject.boardCount, 'board')}</dd>
+                  </div>
+                  <div>
+                    <dt>Created</dt>
+                    <dd>{formatAdminDate(selectedProject.createdAt)}</dd>
+                  </div>
+                  <div>
+                    <dt>Updated</dt>
+                    <dd>{formatAdminDate(selectedProject.updatedAt)}</dd>
+                  </div>
+                  {selectedProject.deactivatedAt ? (
+                    <div>
+                      <dt>Deactivated</dt>
+                      <dd>{formatAdminDate(selectedProject.deactivatedAt)}</dd>
+                    </div>
+                  ) : null}
+                </dl>
               </div>
             </div>
           </aside>

@@ -1,3 +1,4 @@
+import { DrawerReturnAction } from '../../components/DrawerActions'
 import { ActivityHistoryAction } from '../../activities/ActivityHistory'
 import { MarkdownRenderer } from '../../components/MarkdownRenderer'
 import { MarkdownEditor } from '../../components/MarkdownEditor'
@@ -2135,16 +2136,13 @@ function TaskDetailsDrawer({
     function handleTaskDetailsKeyDown(event: globalThis.KeyboardEvent) {
       if (event.key !== 'Escape' || isSaving || isTaskActionPending) return
 
-      if (isTaskEditing) {
-        if (confirmDiscardDraft()) setIsEditing(false)
-      } else {
-        closeDrawer()
-      }
+      event.preventDefault()
+      closeDrawer()
     }
 
     document.addEventListener('keydown', handleTaskDetailsKeyDown)
     return () => document.removeEventListener('keydown', handleTaskDetailsKeyDown)
-  }, [isSaving, isTaskActionPending, isTaskEditing, closeDrawer, confirmDiscardDraft])
+  }, [isSaving, isTaskActionPending, closeDrawer])
 
   async function handleEditSubmit(values: TaskFormValues, baseline?: BoardTaskDetails) {
     if (!task) return
@@ -2226,22 +2224,17 @@ function TaskDetailsDrawer({
   const drawerRefreshError = didAttemptColumnRefresh ? columnRefreshError : ''
 
   return (
-    <div className="project-drawer-backdrop task-details-drawer-backdrop" role="presentation" onMouseDown={(event) => {
-      if (event.target === event.currentTarget && !isSaving && !isTaskActionPending) closeDrawer()
-    }}>
+    <div className="project-drawer-backdrop task-details-drawer-backdrop" role="presentation">
       <aside className="project-details-drawer board-details-drawer task-details-drawer" role="dialog" aria-modal="true" aria-labelledby="task-details-title">
         <header className="project-drawer-header task-details-drawer-header">
           <div>
             <h2 id="task-details-title">{isTaskEditing ? 'Edit task' : task?.title ?? 'Loading task...'}</h2>
           </div>
-          <button type="button" className="project-drawer-close" aria-label="Close task details" disabled={isSaving || isTaskActionPending} onClick={closeDrawer}>
-            <CloseModalIcon />
-          </button>
         </header>
 
         <div className="board-drawer-body">
-          {task ? (
-            <nav className="board-drawer-action-rail" aria-label="Task actions">
+          <nav className="board-drawer-action-rail" aria-label="Task actions">
+            {task && <>
               {canEdit || isEditing ? (
                 <>
                   {isTaskEditing ? (
@@ -2311,9 +2304,11 @@ function TaskDetailsDrawer({
               ) : null}
               {canEdit || isEditing ? <span className="project-side-action-separator" aria-hidden="true" /> : null}
               <ActivityHistoryAction resource={{ type: 'task', boardId, taskId }} />
-            </nav>
-          ) : null}
-          <div className={`task-details-drawer-content${task ? ' has-action-rail' : ''}`}>
+            </>}
+            <DrawerReturnAction label="Close task details" onReturn={closeDrawer} disabled={isSaving || isTaskActionPending} />
+          </nav>
+
+          <div className="task-details-drawer-content has-action-rail">
             {task && isDeleteConfirming ? (
               <section className="form-error" role="alertdialog" aria-label="Permanently delete task">
                 <p>Permanently delete <strong>{task.title}</strong>? This process is irreversible.</p>

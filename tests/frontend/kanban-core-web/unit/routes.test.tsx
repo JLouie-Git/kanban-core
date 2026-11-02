@@ -28,6 +28,19 @@ vi.mock('@app/realtime/useBoardRealtime', () => ({
   },
 }))
 
+function expectDrawerReturnAction(drawer: HTMLElement, label: string) {
+  const backdrop = drawer.parentElement!
+  fireEvent.mouseDown(backdrop)
+  fireEvent.mouseUp(backdrop)
+  fireEvent.click(backdrop)
+  expect(drawer).toBeInTheDocument()
+  const action = within(drawer).getByRole('button', { name: label })
+  expect(action).toHaveAttribute('title', 'Return')
+  expect(action.closest('nav')).toHaveClass('board-drawer-action-rail')
+  expect(action.previousElementSibling).toHaveClass('project-side-action-separator')
+  expect(drawer.querySelector('.project-drawer-header .project-drawer-close')).toBeNull()
+}
+
 function renderRoute(path: string) {
   return render(
     <MemoryRouter initialEntries={[path]}>
@@ -1301,6 +1314,58 @@ describe('KanbanCore routing', () => {
       .not.toBeInTheDocument()
   })
 
+  it.each([false, true])('/administration/users keeps drawer content stable through a delayed detail request (retry: %s)', async failFirst => {
+    const user = (await adminUsersResponse().json()).items[1]
+    let resolveDetails!: (value: Response) => void
+    const details = new Promise<Response>(resolve => { resolveDetails = resolve })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: jwtWithClaims({ role: 'Admin' }), expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(adminUsersResponse())
+      .mockReturnValueOnce(details)
+    vi.stubGlobal('fetch', fetcher)
+    renderRoute('/administration/users')
+    const list = await screen.findByRole('list', { name: /^users$/i })
+    fireEvent.click(within(list).getAllByRole('button', { name: /alan turing/i })[0])
+    const drawer = await screen.findByRole('dialog', { name: /alan turing/i })
+    const facts = drawer.querySelector('dl[aria-label="User facts"]')!
+    const feedback = drawer.querySelector('.admin-user-drawer-feedback')!
+    const returnAction = within(drawer).getByRole('button', { name: 'Close user details' })
+    const reactivateAction = within(drawer).getByRole('button', { name: 'Reactivate user' })
+    returnAction.focus()
+    await waitFor(() => expect(within(drawer).getByRole('status')).toHaveTextContent('Loading user details'))
+    expect(within(drawer).queryByRole('heading', { name: 'Loading user' })).not.toBeInTheDocument()
+    expect(within(drawer).getByText('alan@example.com')).toBeInTheDocument()
+    expect(feedback.nextElementSibling).toBe(facts)
+    await act(async () => resolveDetails(failFirst
+      ? jsonResponse({ error: 'Temporary user lookup failure.' }, { status: 503 })
+      : jsonResponse(user)))
+    if (failFirst) {
+      expect(await within(drawer).findByRole('alert')).toHaveTextContent('Temporary user lookup failure.')
+      let resolveRetry!: (value: Response) => void
+      const retryDetails = new Promise<Response>(resolve => { resolveRetry = resolve })
+      fetcher.mockReturnValueOnce(retryDetails)
+      const retry = within(drawer).getByRole('button', { name: 'Retry' })
+      retry.focus()
+      fireEvent.click(retry)
+      expect(retry).toBeDisabled()
+      expect(retry).toHaveFocus()
+      expect(within(drawer).getByRole('alert')).toHaveTextContent('Temporary user lookup failure.')
+      expect(feedback.nextElementSibling).toBe(facts)
+      expect(within(drawer).getByText('alan@example.com')).toBeInTheDocument()
+      await act(async () => resolveRetry(jsonResponse(user)))
+      expect(within(drawer).queryByRole('alert')).not.toBeInTheDocument()
+    } else {
+      expect(returnAction).toHaveFocus()
+    }
+    expect(screen.getByRole('dialog', { name: /alan turing/i })).toBe(drawer)
+    expect(drawer.querySelector('.admin-user-drawer-feedback')).toBe(feedback)
+    expect(feedback.nextElementSibling).toBe(facts)
+    expect(within(drawer).getByRole('button', { name: 'Close user details' })).toBe(returnAction)
+    expect(within(drawer).getByRole('button', { name: 'Reactivate user' })).toBe(reactivateAction)
+    expect(within(drawer).getByRole('status')).toBeEmptyDOMElement()
+  })
+
   it('/administration/users opens user details in a drawer and reactivates after confirmation', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
@@ -1369,6 +1434,13 @@ describe('KanbanCore routing', () => {
       expect.objectContaining({ method: 'GET' }),
     )
 
+    const actions = within(drawer).getByRole('navigation', { name: 'User actions' })
+    const ownedProjects = within(actions).getByRole('button', { name: 'View owned projects' })
+    expect(ownedProjects).toHaveClass('project-side-action')
+    expect(ownedProjects.nextElementSibling).toHaveClass('project-side-action-separator')
+    expect(within(actions).getByRole('button', { name: 'Reactivate user' })).toHaveClass('project-side-action')
+    expect(within(actions).getByRole('button', { name: 'Close user details' })).toBeInTheDocument()
+
     fireEvent.click(within(drawer).getByRole('button', { name: /reactivate user/i }))
     const dialog = screen.getByRole('alertdialog', { name: /reactivate user/i })
     fireEvent.click(within(dialog).getByRole('button', { name: /^reactivate$/i }))
@@ -1415,7 +1487,7 @@ describe('KanbanCore routing', () => {
     const usersList = screen.getByRole('list', { name: /^users$/i })
     fireEvent.click(within(usersList).getAllByRole('button', { name: /alan turing/i })[0])
 
-    expect(await screen.findByRole('dialog', { name: /alan turing/i })).toBeInTheDocument()
+    expectDrawerReturnAction(await screen.findByRole('dialog', { name: /alan turing/i }), 'Close user details')
     fireEvent.keyDown(document, { key: 'Escape' })
 
     expect(screen.queryByRole('dialog', { name: /alan turing/i })).not.toBeInTheDocument()
@@ -1787,6 +1859,7 @@ describe('KanbanCore routing', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /launch roadmap/i }))
     const drawer = screen.getByRole('dialog', { name: /launch roadmap/i })
+    expectDrawerReturnAction(drawer, 'Close project overview')
     expect(within(drawer).getByText(/^owner$/i)).toBeInTheDocument()
     expect(within(drawer).getByText(/ada owner/i)).toBeInTheDocument()
     expect(within(drawer).getByText(/^active members$/i)).toBeInTheDocument()
@@ -2869,9 +2942,10 @@ describe('KanbanCore routing', () => {
       'href',
       '/projects/11111111-1111-1111-1111-111111111111',
     )
-    const closeButton = within(drawer).getByRole('button', { name: /close project details/i })
+    expect(within(drawer).getByRole('button', { name: /close project details/i })).toBeEnabled()
 
-    await waitFor(() => expect(closeButton).toHaveFocus())
+    expectDrawerReturnAction(drawer, 'Close project details')
+    await waitFor(() => expect(within(drawer).getByRole('link', { name: /view details/i })).toHaveFocus())
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(screen.queryByRole('dialog', { name: /launch roadmap/i })).not.toBeInTheDocument()
     expect(projectButton).toHaveFocus()
@@ -3076,7 +3150,7 @@ describe('KanbanCore routing', () => {
     ])
     expect(
       container.querySelectorAll('.project-side-actions .project-side-action-separator'),
-    ).toHaveLength(2)
+    ).toHaveLength(3)
     expect(fetcher).toHaveBeenCalledWith(
       'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/boards/project-list?page=1&pageSize=20',
       expect.objectContaining({ method: 'GET' }),
@@ -3122,6 +3196,7 @@ describe('KanbanCore routing', () => {
     expect(within(boardList).queryByRole('link', { name: /open board/i })).not.toBeInTheDocument()
     fireEvent.click(within(boardList).getByRole('button', { name: /delivery board/i }))
     const drawer = await screen.findByRole('dialog', { name: /delivery board/i })
+    expectDrawerReturnAction(drawer, 'Close board details')
     const boardActions = within(drawer).getByRole('navigation', { name: /board actions/i })
     fireEvent.click(within(boardActions).getByRole('link', { name: /open board/i }))
 
@@ -3400,6 +3475,7 @@ describe('KanbanCore routing', () => {
     expect(await within(drawer).findByText('No comments yet.')).toBeInTheDocument()
     expect(getComputedStyle(drawer.querySelector('.task-details-drawer-content')!).gridAutoRows).toBe('max-content')
     expect(within(drawer).queryByRole('button', { name: /edit task/i })).not.toBeInTheDocument()
+    expectDrawerReturnAction(drawer, 'Close task details')
     expect(drawer.querySelector('.task-details-drawer-content')).toHaveClass('has-action-rail')
     fetcher.mockResolvedValueOnce(jsonResponse({ items: [], hasMore: false, nextCursor: null }))
     fireEvent.click(within(drawer).getByRole('button', { name: 'View task activity history' }))
@@ -4867,7 +4943,7 @@ describe('KanbanCore routing', () => {
     expect(within(editDialog).getByLabelText(/description/i)).toHaveValue('Coordinate the complete launch plan across product and operations.')
     expect(screen.queryByText(/no changes detected/i)).not.toBeInTheDocument()
     expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'PUT')).toHaveLength(0)
-    fireEvent.keyDown(document, { key: 'Escape' })
+    fireEvent.click(within(editDialog).getByRole('button', { name: 'Cancel task changes' }))
     expect(await screen.findByRole('dialog', { name: /draft launch plan/i })).toBeInTheDocument()
     fireEvent.click(within(drawer).getByRole('button', { name: /edit task/i }))
     const reopenedEditDialog = await screen.findByRole('dialog', { name: /edit task/i })
@@ -7873,6 +7949,7 @@ describe('KanbanCore routing', () => {
     const drawer = await screen.findByRole('dialog', { name: /delivery board/i })
     const boardActions = within(drawer).getByRole('navigation', { name: /board actions/i })
     const boardEdit = within(boardActions).getByRole('button', { name: 'Edit board' })
+    expect(within(boardActions).getByRole('link', { name: 'Open board' }).nextElementSibling).toHaveClass('project-side-action-separator')
     const boardHistory = within(boardActions).getByRole('button', { name: 'View board activity history' })
     expect(boardEdit).toBeVisible()
     expect(boardHistory).toBeVisible()
@@ -10393,6 +10470,7 @@ describe('KanbanCore routing', () => {
       await vi.advanceTimersByTimeAsync(0)
     })
 
+    expectDrawerReturnAction(screen.getByRole('dialog'), 'Close member details')
     fireEvent.click(screen.getByRole('button', { name: /close member details/i }))
 
     await waitFor(() => {

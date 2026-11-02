@@ -49,7 +49,7 @@ describe('Activity timeline', () => {
     const older = activity({ id: 'older', occurredAt: '2026-11-01T15:30:00Z', fieldChanges: [] })
     const { container } = render(<ActivityTimeline activities={[activity(), older]} />)
     const entries = Array.from((screen.getByRole('table') as HTMLTableElement).tBodies)
-    expect(screen.getAllByRole('columnheader').map(header => header.textContent)).toEqual(['Actor', 'Activity', 'Action', 'Date'])
+    expect(screen.getAllByRole('columnheader').map(header => header.textContent).filter(Boolean)).toEqual(['Actor', 'Activity', 'Action', 'Date'])
     expect(within(entries[0]).getByText('Updated', { exact: true })).toBeInTheDocument()
     expect(entries).toHaveLength(2)
     expect(screen.queryByText('Old title')).not.toBeInTheDocument()

@@ -15,11 +15,11 @@ function ActivityTableEntry({ activity }: { activity: Activity }) {
   return (
     <tbody className="activity-table-entry">
       <tr className="activity-table-summary" onClick={() => setIsExpanded(current => !current)}>
-        <td><strong>{activity.actor.displayName}</strong></td>
         <td>
           <button
             type="button"
-            className="activity-list-row"
+            className="activity-expand-button"
+            aria-label={`${readableName(activity.eventType)}: ${activity.entity.name ?? activity.entity.id}`}
             aria-expanded={isExpanded}
             aria-controls={detailsId}
             onClick={event => {
@@ -27,20 +27,23 @@ function ActivityTableEntry({ activity }: { activity: Activity }) {
               setIsExpanded(current => !current)
             }}
           >
-            <span className="activity-row-content">
-              <strong>{readableName(activity.eventType)}</strong>
-              <span className="activity-context">{activity.entity.name ?? activity.entity.id}</span>
-            </span>
             <svg className="activity-chevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
               <path d="m9 5 7 7-7 7" />
             </svg>
           </button>
         </td>
+        <td><strong>{activity.actor.displayName}</strong></td>
+        <td>
+          <span className="activity-row-content">
+            <strong>{readableName(activity.eventType)}</strong>
+            <span className="activity-context">{activity.entity.name ?? activity.entity.id}</span>
+          </span>
+        </td>
         <td>{readableName(activity.action)}</td>
         <td className="activity-date"><time dateTime={activity.occurredAt}>{new Date(activity.occurredAt).toLocaleString()}</time></td>
       </tr>
       <tr hidden={!isExpanded}>
-        <td colSpan={4} className="activity-details-cell">
+        <td colSpan={5} className="activity-details-cell">
           <div id={detailsId} hidden={!isExpanded} className="activity-details">
             {isExpanded && <>
               {activity.board?.name && <p className="activity-context">Board: {activity.board.name}</p>}
@@ -83,6 +86,7 @@ export function ActivityTimeline({ activities }: { activities: Activity[] }) {
     <table className="activity-table" aria-label="Activities, newest first">
       <thead>
         <tr>
+          <th scope="col" aria-label="Expand activity" />
           <th scope="col">Actor</th>
           <th scope="col">Activity</th>
           <th scope="col">Action</th>
