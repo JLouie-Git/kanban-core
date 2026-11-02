@@ -3492,7 +3492,8 @@ h1 {
   display: grid;
 }
 
-.task-form .task-select-trigger {
+.task-form .task-select-trigger,
+.activity-filters .task-select-trigger {
   display: flex;
   width: 100%;
   min-height: 44px;
@@ -3509,12 +3510,15 @@ h1 {
   text-align: left;
 }
 
-.task-form .task-select-trigger:hover {
+.task-form .task-select-trigger:hover,
+.activity-filters .task-select-trigger:hover {
   background: var(--panel-bg);
 }
 
 .task-form .task-select-trigger:focus-visible,
-.task-form .task-select-trigger[aria-expanded="true"] {
+.task-form .task-select-trigger[aria-expanded="true"],
+.activity-filters .task-select-trigger:focus-visible,
+.activity-filters .task-select-trigger[aria-expanded="true"] {
   outline: none;
   border-color: var(--accent);
   box-shadow: 0 0 0 3px rgba(47, 143, 131, 0.16);
@@ -3548,7 +3552,8 @@ h1 {
   box-shadow: 0 18px 42px var(--shadow);
 }
 
-.task-form .task-select-option {
+.task-form .task-select-option,
+.activity-filters .task-select-option {
   display: block;
   width: 100%;
   min-height: 40px;
@@ -3565,13 +3570,17 @@ h1 {
   cursor: pointer;
 }
 
-.task-form .task-select-option:last-child {
+.task-form .task-select-option:last-child,
+.activity-filters .task-select-option:last-child {
   border-bottom: 0;
 }
 
 .task-form .task-select-option:hover,
 .task-form .task-select-option:focus-visible,
-.task-form .task-select-option[aria-selected="true"] {
+.task-form .task-select-option[aria-selected="true"],
+.activity-filters .task-select-option:hover,
+.activity-filters .task-select-option[aria-selected="true"],
+.activity-filters .activity-filter-option-active {
   color: var(--heading);
   background: rgba(47, 143, 131, 0.14);
 }
