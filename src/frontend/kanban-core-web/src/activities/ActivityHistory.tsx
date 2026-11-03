@@ -505,7 +505,7 @@ export function ActivityHistoryModal({ path, onClose }: {
           </button>
         )}
         {data?.hasMore && data.nextCursor && !requestError && (
-          <button type="button" className="secondary-button" disabled={isLoading || showingPreviousResults} onClick={() => {
+          <button type="button" className="secondary-button activity-load-more" disabled={isLoading || showingPreviousResults} onClick={() => {
             if (!pendingRequest.current && data.nextCursor && !showingPreviousResults) startRequest(request.filters, data.nextCursor)
           }}>
             Load more
