@@ -105,7 +105,8 @@ namespace KanbanCore.Infrastructure.Services
                 .Select(u => new AvailableUserDto(
                     u.Id,
                     u.DisplayName,
-                    u.Email!))
+                    u.Email!,
+                    u.UserName))
                 .ToListAsync(ct);
 
             return new PagedResponse<AvailableUserDto>(

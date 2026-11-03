@@ -233,6 +233,7 @@ function getMemberEmailPreview(email: string) {
 function getAvailableUserLabel(user: AvailableProjectUser) {
   return (
     user.displayName?.trim() ||
+    user.userName?.trim() ||
     user.email.trim() ||
     user.id
   )

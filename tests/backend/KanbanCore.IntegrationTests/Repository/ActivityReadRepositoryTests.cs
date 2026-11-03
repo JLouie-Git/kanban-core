@@ -36,7 +36,7 @@ public sealed class ActivityReadRepositoryTests(PostgresContainerFixture postgre
         var first = await repository.GetProjectPageAsync(Guid.Parse(project.Id), 2, null, default);
         first.HasMore.Should().BeTrue();
         first.NextCursor.Should().NotBeNull();
-        first.Items[0].Actor.Should().Be(new ActivityUserResponse("actor", "No Display Name", "actor@example.com"));
+        first.Items[0].Actor.Should().Be(new ActivityUserResponse("actor", "Current Login", "actor@example.com"));
         first.Items[0].AffectedMember!.DisplayName.Should().Be("Deleted User");
         first.Items[0].AffectedMember!.Email.Should().BeNull();
         first.Items[1].Actor!.DisplayName.Should().Be("Deleted User");

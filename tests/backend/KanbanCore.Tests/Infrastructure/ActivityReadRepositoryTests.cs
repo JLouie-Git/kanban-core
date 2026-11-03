@@ -13,6 +13,37 @@ namespace KanbanCore.Tests.Infrastructure;
 
 public sealed class ActivityReadRepositoryTests
 {
+    [Theory]
+    [InlineData("Grace Hopper", "grace-login", "grace@example.com", "Grace Hopper")]
+    [InlineData(null, "grace-login", "grace@example.com", "grace-login")]
+    [InlineData("  ", "grace-login", "grace@example.com", "grace-login")]
+    [InlineData(null, null, "grace@example.com", "grace@example.com")]
+    [InlineData(null, "  ", "grace@example.com", "grace@example.com")]
+    [InlineData(null, null, null, "No Display Name")]
+    public async Task Read_ResolvesUserLabelsWithDisplayNameThenUserNameThenEmail(
+        string? displayName, string? userName, string? email, string expectedLabel)
+    {
+        await using var db = new KanbanDbContext(new DbContextOptionsBuilder<KanbanDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        await using var identity = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        var user = new ApplicationUser { Id = "member", UserName = userName, Email = email };
+        identity.Users.Add(user);
+        identity.Entry(user).Property(profile => profile.DisplayName).CurrentValue = displayName;
+        await identity.SaveChangesAsync();
+        var project = new ActivityEntitySnapshot(Guid.NewGuid().ToString(), "Project");
+        db.Activities.Add(new Activity(ActivityEventType.MembershipAdded, new("member"), "member", DateTime.UtcNow, project: project));
+        await db.SaveChangesAsync();
+
+        var page = await new ActivityReadRepository(db, identity)
+            .GetProjectPageAsync(Guid.Parse(project.Id), 20, null, default);
+
+        var item = page.Items.Should().ContainSingle().Which;
+        item.Actor.DisplayName.Should().Be(expectedLabel);
+        item.AffectedMember!.DisplayName.Should().Be(expectedLabel);
+        item.Entity.Id.Should().Be("member");
+    }
+
     [Fact]
     public async Task Read_ResolvesRenamedActorsMembersAndOwners_WithoutChangingHistory()
     {

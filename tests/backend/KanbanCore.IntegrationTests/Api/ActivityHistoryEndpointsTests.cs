@@ -68,7 +68,7 @@ public sealed class ActivityHistoryEndpointsTests(PostgresContainerFixture postg
         Authenticate(client, member.Token);
         var before = await GetJsonAsync<ActivityPageResponse>(client, endpoint);
         before.Items.Select(item => item.Id).Should().Equal(expected.Select(item => item.Id));
-        before.Items[0].Actor.Should().Be(new ActivityUserResponse(owner.UserId, "No Display Name", owner.Email));
+        before.Items[0].Actor.Should().Be(new ActivityUserResponse(owner.UserId, owner.Username, owner.Email));
         before.Items[1].Actor.Should().Be(new ActivityUserResponse("missing-actor", "Deleted User"));
         before.Items[2].Actor.Should().Be(new ActivityUserResponse(null, "System"));
         before.Items[0].OccurredAt.Should().Be(now);

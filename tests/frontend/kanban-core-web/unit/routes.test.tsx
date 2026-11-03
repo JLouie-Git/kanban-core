@@ -10760,6 +10760,34 @@ describe('KanbanCore routing', () => {
     expect(screen.queryByRole('dialog', { name: /ada owner/i })).not.toBeInTheDocument()
   })
 
+  it.each([
+    ['Grace Hopper', 'Grace Hopper'],
+    [null, 'grace'],
+    ['  ', 'grace'],
+  ])('/projects/:id/members shows display name %j or username above the email', async (displayName, label) => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse({ isOwner: true }))
+      .mockResolvedValueOnce(projectMembersResponse())
+      .mockResolvedValueOnce(availableProjectUsersResponse({
+        items: [{ id: 'grace-user', displayName, userName: 'grace', email: 'grace@example.com' }],
+        totalCount: 1,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/members')
+    fireEvent.click(await screen.findByRole('button', { name: /^add member$/i }))
+    fireEvent.change(screen.getByLabelText(/find users to add/i), { target: { value: 'gr' } })
+    const add = await screen.findByRole('button', { name: `Add ${label} to pending members` })
+    const available = screen.getByRole('list', { name: 'Available users' })
+    expect(available.querySelector('strong')).toHaveTextContent(label!)
+    expect(within(available).getByText('grace@example.com')).toBeInTheDocument()
+    fireEvent.click(add)
+    const pending = screen.getByRole('list', { name: /pending members to add/i })
+    expect(pending.querySelector('strong')).toHaveTextContent(label!)
+    expect(within(pending).getByText('grace@example.com')).toBeInTheDocument()
+  })
+
   it('/projects/:id/members lets owners bulk add selected users from a modal', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(

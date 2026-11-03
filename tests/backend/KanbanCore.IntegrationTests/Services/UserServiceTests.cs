@@ -58,6 +58,35 @@ namespace KanbanCore.IntegrationTests.Services
         }
 
         [Fact]
+        public async Task GetAvailableUsersForProjectAsync_ShouldReturnUserNameWhenDisplayNameIsMissing()
+        {
+            await using (var appDb = CreateAppDbContext())
+            {
+                appDb.Users.Add(new ApplicationUser
+                {
+                    Id = "user-without-display-name",
+                    UserName = "Grace",
+                    NormalizedUserName = "GRACE",
+                    Email = "grace@example.com",
+                    NormalizedEmail = "GRACE@EXAMPLE.COM"
+                });
+                await appDb.SaveChangesAsync();
+            }
+
+            await using var kanbanDb = CreateKanbanDbContext();
+            await using var verifyAppDb = CreateAppDbContext();
+            var service = new UserService(kanbanDb, verifyAppDb, Options.Create(new ProjectOptions()), new CurrentUser("owner"));
+
+            var result = await service.GetAvailableUsersForProjectAsync(
+                Guid.NewGuid(), "Grace", 1, 10, CancellationToken.None);
+
+            var user = result.Items.Should().ContainSingle().Which;
+            user.DisplayName.Should().BeNull();
+            user.UserName.Should().Be("Grace");
+            user.Email.Should().Be("grace@example.com");
+        }
+
+        [Fact]
         public async Task GetAvailableUsersForProjectAsync_ShouldExcludeActiveMembersAndUsersAtLimit_ButIncludeAdminsAndInactiveFormerMembers()
         {
             var targetProjectId = Guid.NewGuid();

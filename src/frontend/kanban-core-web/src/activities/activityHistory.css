@@ -5,7 +5,7 @@
 .create-project-modal.activity-history-modal {
   width: min(100%, 1120px);
   height: min(88dvh, 940px);
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
   row-gap: 6px;
 }
 
@@ -33,6 +33,153 @@
   overflow-wrap: anywhere;
 }
 
+.activity-filters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) repeat(2, 212px) auto;
+  gap: 8px;
+}
+
+.activity-filters > label,
+.activity-filter-field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  font-size: 0.85rem;
+}
+
+.activity-filter-trigger {
+  position: relative;
+}
+
+.activity-filters .activity-filter-trigger .task-select-trigger {
+  height: 44px;
+  padding: 0 32px 0 12px;
+  text-overflow: ellipsis;
+}
+
+.activity-filter-trigger .task-select-chevron {
+  position: absolute;
+  right: 14px;
+  top: 50%;
+  pointer-events: none;
+}
+
+.activity-filters .task-select-option {
+  overflow-wrap: anywhere;
+}
+
+.activity-filter-no-options {
+  margin: 0;
+  padding: 12px 14px;
+  color: var(--muted);
+}
+
+.activity-filters input,
+.activity-filters select {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  box-sizing: border-box;
+  padding: 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--panel-bg);
+  color: var(--text);
+  font: inherit;
+}
+
+.activity-date-picker,
+.activity-date-trigger {
+  position: relative;
+}
+
+.activity-filters .activity-date-trigger input {
+  padding-right: 28px;
+  cursor: pointer;
+}
+
+.activity-date-trigger input::-webkit-calendar-picker-indicator {
+  display: none;
+}
+
+.activity-calendar-icon {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 16px;
+  height: 16px;
+  pointer-events: none;
+}
+
+.activity-date-popup {
+  position: absolute;
+  z-index: 50;
+  top: calc(100% + 6px);
+  right: 0;
+  display: grid;
+  gap: 12px;
+  width: 280px;
+  max-width: calc(100vw - 64px);
+  box-sizing: border-box;
+  padding: 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--panel-bg);
+  box-shadow: 0 18px 42px var(--shadow);
+}
+
+.activity-date-popup > label {
+  display: grid;
+  gap: 4px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.activity-time-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.activity-time-options legend {
+  margin-bottom: 4px;
+}
+
+.activity-date-section-heading {
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.activity-date-popup .activity-filter-actions > button {
+  min-height: 32px;
+  padding: 0 12px;
+  font-size: 0.8rem;
+}
+
+.activity-filter-actions {
+  display: flex;
+  align-self: end;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.activity-filter-help,
+.activity-filters > p {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.activity-filter-help {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
 .activity-table {
   width: 100%;
   min-width: 640px;
@@ -55,9 +202,14 @@
   position: sticky;
   top: 0;
   z-index: 1;
+  border-top: 1px solid var(--border-strong);
   background: var(--panel-bg);
   color: var(--muted);
   font-weight: 600;
+}
+
+.activity-table th:nth-child(n + 3) {
+  border-left: 1px solid var(--border);
 }
 
 .activity-table th:nth-child(1) { width: 44px; }
@@ -136,13 +288,42 @@
   margin: 8px 0;
 }
 
+.activity-table .activity-resource-context {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 8px 0 0;
+  padding: 8px 12px;
+  border-left: 3px solid var(--accent);
+  border-radius: 4px;
+  background: var(--panel-bg-soft);
+  color: var(--heading);
+}
+
+.activity-resource-context > span {
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.activity-resource-context > strong {
+  font-size: 1rem;
+  font-weight: 700;
+}
+
 .activity-changes {
-  margin: 12px 0 0;
+  margin: 0;
 }
 
 .activity-changes > div {
   padding: 8px 0;
-  border-top: 1px solid var(--border-strong);
+  border-top: 1px solid var(--border);
+}
+
+.activity-changes > div:first-child {
+  padding-top: 0;
+  border-top: 0;
 }
 
 .activity-changes dt {
@@ -157,9 +338,10 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
+  margin-top: 12px;
 }
 
-.activity-comparison > div {
+.activity-comparison > section {
   display: grid;
   align-content: start;
   gap: 8px;
@@ -171,6 +353,10 @@
 }
 
 .activity-value-heading {
+  margin: 0;
+  text-align: center;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border-strong);
   color: var(--muted);
   font-size: 0.85rem;
   font-weight: 600;
@@ -190,6 +376,18 @@
 
 .activity-history-footer p {
   margin: 0;
+}
+
+.activity-history-footer .activity-load-more {
+  align-self: center;
+  min-height: 32px;
+  padding: 0 12px;
+  font-size: 0.8rem;
+}
+
+.activity-load-more[aria-disabled='true'] {
+  cursor: wait;
+  opacity: 0.72;
 }
 
 .activity-footer-note {
@@ -218,6 +416,28 @@
   color: var(--muted);
   font-size: 0.75rem;
   line-height: 1.4;
+}
+
+@media (max-width: 1050px) {
+  .activity-date-popup {
+    left: 0;
+    right: auto;
+  }
+
+  .activity-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .activity-filter-actions {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 700px) {
+  .activity-date-picker {
+    grid-column: 1 / -1;
+    width: min(100%, 212px);
+  }
 }
 
 @media (max-width: 600px) {

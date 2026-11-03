@@ -58,7 +58,8 @@ namespace KanbanCore.Tests.Application.Projects
                 .Which.Should().BeEquivalentTo(new AvailableUserDto(
                     "grace-user",
                     "Grace Hopper",
-                    "grace@example.com"));
+                    "grace@example.com",
+                    "grace"));
         }
     }
 }

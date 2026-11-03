@@ -35,6 +35,26 @@ export type Activity = {
   newOwner: ActivityUser | null
 }
 export type ActivityPage = { items: Activity[]; hasMore: boolean; nextCursor: string | null }
+export type ActivityFilters = {
+  actorUserId?: string
+  systemOnly?: boolean
+  eventType?: string
+  startAt?: string
+  endAt?: string
+}
+
+// Resource-history events from the backend ActivityEventType contract.
+export const ACTIVITY_EVENT_TYPES = [
+  'ProjectCreated', 'ProjectUpdated', 'ProjectDeleted', 'ProjectActivated', 'ProjectDeactivated', 'ProjectRestored', 'ProjectOwnershipTransferred',
+  'BoardCreated', 'BoardUpdated', 'BoardDeleted', 'BoardActivated', 'BoardDeactivated', 'BoardRestored',
+  'ColumnCreated', 'ColumnUpdated', 'ColumnDeleted', 'ColumnActivated', 'ColumnDeactivated', 'ColumnRestored', 'ColumnReordered',
+  'StatusCreated', 'StatusUpdated', 'StatusDeleted', 'StatusActivated', 'StatusDeactivated', 'StatusRestored', 'StatusReordered',
+  'TaskCreated', 'TaskUpdated', 'TaskDeleted', 'TaskActivated', 'TaskDeactivated', 'TaskRestored', 'TaskMoved', 'TaskReordered',
+  'TaskStatusChanged', 'TaskAssigneeChanged', 'TaskDueDateChanged',
+  'TaskCommentCreated', 'TaskCommentUpdated', 'TaskCommentDeleted',
+  'TaskReplyCreated', 'TaskReplyUpdated', 'TaskReplyDeleted',
+  'MembershipAdded', 'MembershipRoleChanged', 'MembershipRemoved', 'MembershipActivated', 'MembershipDeactivated',
+] as const
 
 export function activityPath(resource: ActivityResource) {
   switch (resource.type) {
@@ -44,8 +64,11 @@ export function activityPath(resource: ActivityResource) {
   }
 }
 
-export function getActivities(path: string, cursor: string | null) {
+export function getActivities(path: string, cursor: string | null, filters: ActivityFilters = {}) {
   const params = new URLSearchParams({ pageSize: String(ACTIVITY_PAGE_SIZE) })
   if (cursor) params.set('cursor', cursor)
+  for (const [key, value] of Object.entries(filters)) {
+    if (value !== undefined && value !== '' && value !== false) params.set(key, String(value))
+  }
   return apiClient.get<ActivityPage>(`${path}?${params}`)
 }

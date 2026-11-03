@@ -53,7 +53,8 @@ namespace KanbanCore.Application.Features.Projects.Transfer
                 .Select(member => new AvailableUserDto(
                     member.UserId,
                     member.DisplayName,
-                    member.Email))
+                    member.Email,
+                    member.UserName))
                 .ToList();
 
             return new PagedResponse<AvailableUserDto>(
