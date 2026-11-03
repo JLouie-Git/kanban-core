@@ -385,6 +385,11 @@
   font-size: 0.8rem;
 }
 
+.activity-load-more[aria-disabled='true'] {
+  cursor: wait;
+  opacity: 0.72;
+}
+
 .activity-footer-note {
   display: flex;
   width: 100%;

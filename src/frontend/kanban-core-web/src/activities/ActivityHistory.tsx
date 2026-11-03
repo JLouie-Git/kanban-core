@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { toReadableRequestError, useRequestQuery } from '../lib/requestState'
 import { activityPath, getActivities, ACTIVITY_EVENT_TYPES, type Activity, type ActivityResource, type ActivityFilters, type ActivityUser } from './activitiesApi'
+import { toActivityDateBound } from './activityDateBounds'
 import './activityHistory.css'
 
 function readableName(value: string) {
@@ -320,6 +321,7 @@ export function ActivityHistoryModal({ path, onClose }: {
   const [request, setRequest] = useState<{ filters: ActivityFilters; cursor: string | null }>({ filters: {}, cursor: null })
   const [displayedFilters, setDisplayedFilters] = useState<ActivityFilters | null>(null)
   const [validationError, setValidationError] = useState('')
+  const [dateAdjustmentNotice, setDateAdjustmentNotice] = useState('')
   // Preserve the failure message and Retry control while a retry is pending.
   const [requestError, setRequestError] = useState('')
   const [isStartingRequest, setIsStartingRequest] = useState(false)
@@ -373,11 +375,12 @@ export function ActivityHistoryModal({ path, onClose }: {
     if (actor === 'system') filters.systemOnly = true
     else if (actor) filters.actorUserId = actor
     if (pendingFilters.eventType) filters.eventType = pendingFilters.eventType
+    let dateBoundsAdjusted = false
     for (const key of ['startAt', 'endAt'] as const) {
       if (!pendingFilters[key]) continue
       const date = new Date(pendingFilters[key])
-      if (!Number.isFinite(date.getTime()) || date.getTime() % (30 * 60 * 1000) !== 0) {
-        setValidationError('Choose dates on UTC half-hour boundaries with zero seconds. Times are entered in your local timezone.')
+      if (!Number.isFinite(date.getTime())) {
+        setValidationError('Choose a valid date and time.')
         return
       }
       filters[key] = date.toISOString()
@@ -386,6 +389,19 @@ export function ActivityHistoryModal({ path, onClose }: {
       setValidationError('Start must be earlier than end.')
       return
     }
+    for (const key of ['startAt', 'endAt'] as const) {
+      if (!filters[key]) continue
+      const selectedBound = filters[key]
+      filters[key] = toActivityDateBound(new Date(selectedBound), key)
+      if (filters[key] !== selectedBound) dateBoundsAdjusted = true
+    }
+    let adjustmentNotice = ''
+    if (dateBoundsAdjusted) {
+      const start = filters.startAt ? `${new Date(filters.startAt).toLocaleString()} (inclusive)` : 'No start limit'
+      const end = filters.endAt ? `${new Date(filters.endAt).toLocaleString()} (exclusive)` : 'Latest activity'
+      adjustmentNotice = `Date range expanded to UTC half-hour boundaries. Effective local range: ${start} to ${end}.`
+    }
+    setDateAdjustmentNotice(adjustmentNotice)
     setValidationError('')
     setSubmittedFilters(pendingFilters)
     startRequest(filters)
@@ -396,6 +412,7 @@ export function ActivityHistoryModal({ path, onClose }: {
     setPendingFilters(empty)
     setSubmittedFilters(empty)
     setValidationError('')
+    setDateAdjustmentNotice('')
     startRequest({})
   }
 
@@ -407,6 +424,7 @@ export function ActivityHistoryModal({ path, onClose }: {
 
   const hasFilters = Object.keys(request.filters).length > 0
   const showingPreviousResults = displayedFilters !== null && displayedFilters !== request.filters
+  const hasPaginationError = Boolean(requestError && request.cursor)
 
   useEffect(() => {
     const previousFocus = document.activeElement
@@ -489,7 +507,8 @@ export function ActivityHistoryModal({ path, onClose }: {
           <button type="submit" className="primary-action-button" disabled={isLoading && JSON.stringify(pendingFilters) === JSON.stringify(submittedFilters)}>Apply</button>
           <button type="button" className="secondary-button" disabled={isLoading && !hasFilters && !request.cursor && !Object.values(pendingFilters).some(Boolean)} onClick={clearFilters}>Clear</button>
         </div>
-        <small className="activity-filter-help">Choose an actor suggestion, enter an actor ID, or enter “system”. Dates use local time on UTC half-hour boundaries; leaving end blank includes the latest activity.</small>
+        <small className="activity-filter-help">Choose an actor suggestion, enter an actor ID, or enter “system”. Dates use local time. Start rounds down and end rounds up to UTC half-hour boundaries when needed; leaving end blank includes the latest activity.</small>
+        {dateAdjustmentNotice && <p className="activity-filter-help" aria-live="polite">{dateAdjustmentNotice}</p>}
         {validationError && <p className="form-error" role="alert">{validationError}</p>}
       </form>
       <div className="activity-history-content" aria-busy={isLoading}>
@@ -499,16 +518,28 @@ export function ActivityHistoryModal({ path, onClose }: {
       </div>
       <footer className="activity-history-footer">
         {requestError && <p className="form-error" role="alert">{requestError}</p>}
-        {requestError && (
+        {requestError && !hasPaginationError && (
           <button type="button" className="secondary-button" disabled={isLoading} onClick={retry}>
             Retry
           </button>
         )}
-        {data?.hasMore && data.nextCursor && !requestError && (
-          <button type="button" className="secondary-button activity-load-more" disabled={isLoading || showingPreviousResults} onClick={() => {
-            if (!pendingRequest.current && data.nextCursor && !showingPreviousResults) startRequest(request.filters, data.nextCursor)
-          }}>
-            Load more
+        {data?.hasMore && data.nextCursor && (!requestError || hasPaginationError) && (
+          // Keep the same control focusable through pagination failures and retries.
+          <button
+            type="button"
+            className="secondary-button activity-load-more"
+            disabled={showingPreviousResults}
+            aria-disabled={isLoading || showingPreviousResults}
+            onClick={() => {
+              if (isLoading || showingPreviousResults || pendingRequest.current) return
+              if (hasPaginationError) {
+                retry()
+                return
+              }
+              if (data.nextCursor) startRequest(request.filters, data.nextCursor)
+            }}
+          >
+            {hasPaginationError ? 'Retry' : 'Load more'}
           </button>
         )}
         <div className="activity-footer-note">

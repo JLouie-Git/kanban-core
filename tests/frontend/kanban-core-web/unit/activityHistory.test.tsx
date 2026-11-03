@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ActivityHistoryAction, ActivityTimeline } from '@app/activities/ActivityHistory'
 import { getActivities, type Activity, type ActivityPage, type ActivityResource } from '@app/activities/activitiesApi'
 
@@ -58,7 +58,15 @@ function selectDateTime(label: string, value: string) {
   fireEvent.click(picker.getByRole('button', { name: 'Done' }))
 }
 
+const originalTimezoneEnvironment = process.env.TZ
+const originalTimezone = originalTimezoneEnvironment ?? Intl.DateTimeFormat().resolvedOptions().timeZone
 beforeEach(() => { vi.resetAllMocks(); vi.mocked(getActivities).mockResolvedValue(page) })
+afterEach(() => {
+  vi.unstubAllEnvs()
+  // On Windows, deleting TZ alone does not reset Node's cached local timezone.
+  process.env.TZ = originalTimezone
+  if (originalTimezoneEnvironment === undefined) delete process.env.TZ
+})
 
 describe('Activity timeline', () => {
   it.each(['Grace Hopper', 'grace-login', 'grace@example.com', 'Deleted User'])(
@@ -137,6 +145,46 @@ describe('Activity timeline', () => {
 })
 
 describe('Activity history modal', () => {
+  it.each([
+    { timezone: 'Asia/Kathmandu', start: '2026-11-03T09:00', end: '2026-11-03T09:30',
+      startAt: '2026-11-03T03:00:00.000Z', endAt: '2026-11-03T04:00:00.000Z', adjusted: true },
+    { timezone: 'Asia/Kathmandu', start: '2026-11-03T00:00', end: '2026-11-03T00:30',
+      startAt: '2026-11-02T18:00:00.000Z', endAt: '2026-11-02T19:00:00.000Z', adjusted: true },
+    { timezone: 'Asia/Kolkata', start: '2026-11-03T09:00', end: '2026-11-03T09:30',
+      startAt: '2026-11-03T03:30:00.000Z', endAt: '2026-11-03T04:00:00.000Z', adjusted: false },
+  ])('converts date bounds in $timezone starting $start to supported API intervals', async ({ timezone, start, end, startAt, endAt, adjusted }) => {
+    vi.stubEnv('TZ', timezone)
+    open()
+    await expandFirstActivity()
+    selectDateTime('Start (inclusive)', start)
+    selectDateTime('End (exclusive)', end)
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
+    await waitFor(() => expect(getActivities).toHaveBeenLastCalledWith('/projects/project/activities', null, {
+      startAt, endAt,
+    }))
+    if (adjusted) {
+      const notice = screen.getByText(/Effective local range:/)
+      expect(notice).toHaveTextContent(new Date(startAt).toLocaleString())
+      expect(notice).toHaveTextContent(new Date(endAt).toLocaleString())
+    } else {
+      expect(screen.queryByText(/Effective local range:/)).not.toBeInTheDocument()
+    }
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Clear', exact: true }))
+    expect(screen.queryByText(/Effective local range:/)).not.toBeInTheDocument()
+  })
+
+  it.each(['09:00', '08:30'])('rejects equal or reversed local bounds ending %s before rounding', async end => {
+    vi.stubEnv('TZ', 'Asia/Kathmandu')
+    open()
+    await expandFirstActivity()
+    selectDateTime('Start (inclusive)', '2026-11-03T09:00')
+    selectDateTime('End (exclusive)', `2026-11-03T${end}`)
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Start must be earlier than end.')
+    expect(getActivities).toHaveBeenCalledOnce()
+  })
+
   it('searches event labels without loading activities until a selected event is applied', async () => {
     open()
     await expandFirstActivity()
@@ -290,7 +338,7 @@ describe('Activity history modal', () => {
     const filters = { actorUserId: 'user', eventType: 'TaskUpdated', startAt: new Date('2026-11-01T09:30').toISOString(), endAt: new Date('2026-11-02T10:00').toISOString() }
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
     await waitFor(() => expect(getActivities).toHaveBeenLastCalledWith('/projects/project/activities', null, filters))
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Load more' })).toBeEnabled())
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Load more' })).toHaveAttribute('aria-disabled', 'false'))
     // Editing the next selection must not alter the applied cursor's filters.
     fireEvent.change(screen.getByLabelText('Actor'), { target: { value: 'system' } })
     const next = deferred<ActivityPage>()
@@ -458,17 +506,22 @@ describe('Activity history modal', () => {
     const more = screen.getByRole('button', { name: 'Load more' })
     more.focus()
     fireEvent.click(more)
-    await waitFor(() => expect(more).toBeDisabled())
+    await waitFor(() => expect(more).toHaveAttribute('aria-disabled', 'true'))
     expect((screen.getByRole('table') as HTMLTableElement).tBodies[0]).toBe(entry)
     expect(within(entry).getByRole('button')).toHaveAttribute('aria-expanded', 'true')
     expect(within(entry).getByText('Old title')).toBeInTheDocument()
     expect(more).toHaveFocus()
     await act(async () => next.reject(new Error('Offline')))
+    const retryButton = screen.getByRole('button', { name: 'Retry' })
+    expect(retryButton).toBe(more)
+    expect(retryButton).toHaveFocus()
     expect((screen.getByRole('table') as HTMLTableElement).tBodies[0]).toBe(entry)
     const retryRequest = deferred<ActivityPage>()
     vi.mocked(getActivities).mockReturnValueOnce(retryRequest.promise)
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
-    expect(screen.getByRole('button', { name: 'Retry' })).toBeDisabled()
+    act(() => { fireEvent.click(retryButton); fireEvent.click(retryButton) })
+    expect(retryButton).toHaveAttribute('aria-disabled', 'true')
+    expect(retryButton).toHaveFocus()
+    await waitFor(() => expect(getActivities).toHaveBeenCalledTimes(3))
     expect((screen.getByRole('table') as HTMLTableElement).tBodies[0]).toBe(entry)
     await act(async () => retryRequest.resolve({ items: [activity({ id: 'older', fieldChanges: [] })], hasMore: false, nextCursor: null }))
     expect(Array.from((screen.getByRole('table') as HTMLTableElement).tBodies)).toHaveLength(2)
