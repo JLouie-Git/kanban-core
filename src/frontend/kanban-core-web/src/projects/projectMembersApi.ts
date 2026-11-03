@@ -20,6 +20,7 @@ type PagedProjectMembersResponse = PagedApiResponse<ProjectMember>
 export type AvailableProjectUser = {
   id: string
   displayName: string | null
+  userName?: string | null
   email: string
 }
 

@@ -3,6 +3,7 @@
     public sealed record AvailableUserDto(
         string Id,
         string? DisplayName,
-        string Email
+        string Email,
+        string? UserName = null
     );
 }
