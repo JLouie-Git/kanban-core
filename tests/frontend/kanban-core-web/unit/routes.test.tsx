@@ -3020,6 +3020,42 @@ describe('KanbanCore routing', () => {
     )
   })
 
+  it.each([
+    { isOwner: true, isActive: true, isActiveMember: true, canViewHistory: true },
+    { isOwner: true, isActive: false, isActiveMember: false, canViewHistory: true },
+    { isOwner: false, isActive: true, isActiveMember: true, canViewHistory: true },
+    { isOwner: false, isActive: true, isActiveMember: false, canViewHistory: false },
+    { isOwner: false, isActive: false, isActiveMember: true, canViewHistory: false },
+    { isOwner: false, isActive: false, isActiveMember: false, canViewHistory: false },
+  ])('matches project history visibility to resource access: %j', async ({ canViewHistory, ...projectAccess }) => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectDetailsResponse(projectAccess))
+    if (canViewHistory) {
+      fetcher.mockResolvedValueOnce(projectBoardsResponse())
+        .mockResolvedValueOnce(projectMembersResponse())
+    }
+    vi.stubGlobal('fetch', fetcher)
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111')
+    const actions = await screen.findByRole('navigation', { name: 'Project actions' })
+    expect(within(actions).getByRole('link', { name: 'Back to projects' })).toBeVisible()
+    if (!canViewHistory) {
+      expect(within(actions).queryByRole('button', { name: 'View project activity history' })).not.toBeInTheDocument()
+      return
+    }
+
+    await screen.findByRole('list', { name: /project boards/i })
+    await screen.findByRole('list', { name: /project members/i })
+    fetcher.mockResolvedValueOnce(jsonResponse({ items: [], hasMore: false, nextCursor: null }))
+    fireEvent.click(within(actions).getByRole('button', { name: 'View project activity history' }))
+    expect(await screen.findByText('No activity yet.')).toBeVisible()
+    expect(fetcher).toHaveBeenLastCalledWith(
+      'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111/activities?pageSize=20',
+      expect.objectContaining({ method: 'GET' }),
+    )
+  })
+
   it('opens project and board history from their action rails using their scoped APIs', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))

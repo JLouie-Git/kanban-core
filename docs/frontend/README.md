@@ -20,6 +20,7 @@ The frontend is a React and TypeScript single-page application built with Vite.
 ## Activity History
 
 - Project page, board drawer, and task drawer action rails open a shared Activity History modal, including for read-only users with access to the resource.
+- Project history is available to owners, including on inactive projects, and active members of active projects. Inactive members can view the project overview but do not see the history action.
 - Project history includes descendant activity; board history includes its Column, Status, and Task activity. Task history uses the task-scoped API.
 - History loads fresh on every open, newest first. Load more retrieves older records using the API cursor while preserving visible entries. Pagination failures change the same button to Retry, retaining focus; pending requests block repeated activation.
 - Combine actor, event type, and date filters with Apply. Selections remain pending until applied; Apply and Clear restart pagination in the current resource scope. Load more retains the applied filters.

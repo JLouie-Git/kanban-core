@@ -2448,13 +2448,12 @@ export function ProjectDetailsPage() {
       />,
     )
 
-    actions.push(
-      <ActivityHistoryAction key="history" resource={{ type: 'project', projectId: projectId ?? '' }} />,
-    )
-
-    actions.push(
-      <span key="project-return-action-separator" className="project-side-action-separator" aria-hidden="true" />,
-    )
+    if (canViewBoards) {
+      actions.push(
+        <ActivityHistoryAction key="history" resource={{ type: 'project', projectId: projectId ?? '' }} />,
+        <span key="project-return-action-separator" className="project-side-action-separator" aria-hidden="true" />,
+      )
+    }
 
     actions.push(
       <Link
