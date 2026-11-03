@@ -220,6 +220,10 @@ function ActivityFilterDropdown({ label, value, options, placeholder, editable =
 function ActivityTableEntry({ activity }: { activity: Activity }) {
   const [isExpanded, setIsExpanded] = useState(false)
   const detailsId = useId()
+  let entityLabel = activity.entity.name ?? activity.entity.id
+  if (activity.entityType === 'ProjectMember' && activity.affectedMember) {
+    entityLabel = activity.affectedMember.displayName
+  }
 
   return (
     <tbody className="activity-table-entry">
@@ -228,7 +232,7 @@ function ActivityTableEntry({ activity }: { activity: Activity }) {
           <button
             type="button"
             className="activity-expand-button"
-            aria-label={`${readableName(activity.eventType)}: ${activity.entity.name ?? activity.entity.id}`}
+            aria-label={`${readableName(activity.eventType)}: ${entityLabel}`}
             aria-expanded={isExpanded}
             aria-controls={detailsId}
             onClick={event => {
@@ -245,7 +249,7 @@ function ActivityTableEntry({ activity }: { activity: Activity }) {
         <td>
           <span className="activity-row-content">
             <strong>{readableName(activity.eventType)}</strong>
-            <span className="activity-context">{activity.entity.name ?? activity.entity.id}</span>
+            <span className="activity-context">{entityLabel}</span>
           </span>
         </td>
         <td>{readableName(activity.action)}</td>

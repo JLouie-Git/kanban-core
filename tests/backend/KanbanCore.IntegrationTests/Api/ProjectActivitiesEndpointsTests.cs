@@ -34,12 +34,12 @@ public sealed class ProjectActivitiesEndpointsTests(PostgresContainerFixture pos
         await db.SaveChangesAsync();
         var endpoint = $"/api/projects/{project.Id}/activities";
         var before = await GetJsonAsync<ActivityPageResponse>(client, endpoint);
-        before.Items.Should().OnlyContain(item => item.Actor.DisplayName == "No Display Name" && item.Actor.Email == owner.Email);
+        before.Items.Should().OnlyContain(item => item.Actor.DisplayName == owner.Username && item.Actor.Email == owner.Email);
         before.Items.Single(item => item.EntityType == ActivityEntityType.ProjectMember)
-            .AffectedMember.Should().Be(new ActivityUserResponse(member.UserId, "No Display Name", member.Email));
+            .AffectedMember.Should().Be(new ActivityUserResponse(member.UserId, member.Username, member.Email));
         var initialOwnership = before.Items.Single(item => item.Id == transfer.Id);
-        initialOwnership.PreviousOwner.Should().Be(new ActivityUserResponse(owner.UserId, "No Display Name", owner.Email));
-        initialOwnership.NewOwner.Should().Be(new ActivityUserResponse(member.UserId, "No Display Name", member.Email));
+        initialOwnership.PreviousOwner.Should().Be(new ActivityUserResponse(owner.UserId, owner.Username, owner.Email));
+        initialOwnership.NewOwner.Should().Be(new ActivityUserResponse(member.UserId, member.Username, member.Email));
         var firstPage = await GetJsonAsync<ActivityPageResponse>(client, endpoint + "?pageSize=1");
         var secondPage = await GetJsonAsync<ActivityPageResponse>(client, endpoint + $"?pageSize=1&cursor={Uri.EscapeDataString(firstPage.NextCursor!)}");
         firstPage.HasMore.Should().BeTrue();

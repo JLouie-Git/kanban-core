@@ -61,6 +61,19 @@ function selectDateTime(label: string, value: string) {
 beforeEach(() => { vi.resetAllMocks(); vi.mocked(getActivities).mockResolvedValue(page) })
 
 describe('Activity timeline', () => {
+  it.each(['Grace Hopper', 'grace-login', 'grace@example.com', 'Deleted User'])(
+    'shows the resolved membership user label %s instead of their raw ID', label => {
+      render(<ActivityTimeline activities={[activity({
+        eventType: 'MembershipAdded', entityType: 'ProjectMember', action: 'Created',
+        entity: { id: 'raw-member-id', name: null, description: null },
+        affectedMember: { userId: 'raw-member-id', displayName: label, email: 'grace@example.com' },
+      })]} />)
+      expect(screen.getByText(label)).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: `Membership Added: ${label}` })).toBeInTheDocument()
+      expect(screen.queryByText('raw-member-id')).not.toBeInTheDocument()
+    },
+  )
+
   it('preserves API order, groups only fields within a record, and safely displays historical values and current actors', () => {
     const older = activity({ id: 'older', occurredAt: '2026-11-01T15:30:00Z', fieldChanges: [] })
     const { container } = render(<ActivityTimeline activities={[activity(), older]} />)
