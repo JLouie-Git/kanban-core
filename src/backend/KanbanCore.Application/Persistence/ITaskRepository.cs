@@ -2,6 +2,7 @@ using KanbanCore.Application.Features.Tasks.GetDetails;
 using KanbanCore.Application.Features.Tasks.GetList;
 using KanbanCore.Domain.Entities;
 using KanbanCore.Application.Features.Tasks.Common;
+using KanbanCore.Application.Features.Tasks.Delete;
 
 namespace KanbanCore.Application.Persistence
 {
@@ -33,6 +34,8 @@ namespace KanbanCore.Application.Persistence
 
         Task<bool> TaskVersionMatchesAsync(Guid taskId, uint version, CancellationToken ct);
 
+        Task<bool> TaskExistsAsync(Guid taskId, CancellationToken ct);
+
         Task<TaskWorkflowState> GetWorkflowStateAsync(Guid taskId, CancellationToken ct);
 
         Task<IReadOnlyList<TaskWorkflowState>> GetWorkflowStatesForStatusAsync(Guid statusId, CancellationToken ct);
@@ -54,7 +57,11 @@ namespace KanbanCore.Application.Persistence
             string userId,
             CancellationToken ct);
 
-        Task<bool> HasCommentsAsync(Guid taskId, CancellationToken ct);
+        Task<TaskDeletionContext?> GetTaskForDeletionAsync(
+            Guid boardId,
+            Guid taskId,
+            string userId,
+            CancellationToken ct);
 
         Task<Status> AddAtOrderAsync(TaskItem task, CancellationToken ct);
 

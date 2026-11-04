@@ -11,11 +11,13 @@ using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 using System.Data;
 using KanbanCore.Application.Features.Tasks.Common;
+using KanbanCore.Application.Features.Tasks.Delete;
 
 namespace KanbanCore.Infrastructure.Repositories
 {
     public sealed class TaskRepository : ITaskRepository
     {
+        private static readonly ActivityEventType[] RoutineTaskEventTypes = ActivityEventRules.RoutineTaskEventTypes.ToArray();
         private readonly KanbanDbContext _kanbanDbContext;
         private readonly AppDbContext _appDbContext;
 
@@ -178,6 +180,9 @@ namespace KanbanCore.Infrastructure.Repositories
                 .AsNoTracking()
                 .AnyAsync(task => task.Id == taskId && task.Version == version, ct);
 
+        public Task<bool> TaskExistsAsync(Guid taskId, CancellationToken ct)
+            => _kanbanDbContext.TaskItems.AsNoTracking().AnyAsync(task => task.Id == taskId, ct);
+
         public Task<TaskWorkflowState> GetWorkflowStateAsync(Guid taskId, CancellationToken ct)
             => WorkflowStates(_kanbanDbContext.TaskItems.Where(task => task.Id == taskId)).SingleAsync(ct);
 
@@ -221,8 +226,28 @@ namespace KanbanCore.Infrastructure.Repositories
                     member.IsActive,
                     ct);
 
-        public Task<bool> HasCommentsAsync(Guid taskId, CancellationToken ct)
-            => _kanbanDbContext.TaskComments.AnyAsync(comment => comment.TaskId == taskId, ct);
+        public Task<TaskDeletionContext?> GetTaskForDeletionAsync(
+            Guid boardId,
+            Guid taskId,
+            string userId,
+            CancellationToken ct)
+        {
+            return _kanbanDbContext.TaskItems
+                .Include(task => task.Board)
+                    .ThenInclude(board => board.Project)
+                .Where(task =>
+                    task.Id == taskId &&
+                    task.BoardId == boardId &&
+                    (task.Board.Project.OwnerUserId == userId ||
+                        task.Board.Project.Members.Any(member => member.UserId == userId && member.IsActive)))
+                .Select(task => new TaskDeletionContext(
+                    task,
+                    _kanbanDbContext.TaskComments.Any(comment => comment.TaskId == task.Id),
+                    // Unknown events also match because only explicit routine types are excluded.
+                    _kanbanDbContext.Activities.Any(activity =>
+                        activity.TaskId == task.Id && !RoutineTaskEventTypes.Contains(activity.EventType))))
+                .FirstOrDefaultAsync(ct);
+        }
 
         public async Task<Status> AddAtOrderAsync(TaskItem task, CancellationToken ct)
         {
@@ -345,6 +370,13 @@ namespace KanbanCore.Infrastructure.Repositories
             uint version,
             CancellationToken ct)
         {
+            var currentTransaction = _kanbanDbContext.Database.CurrentTransaction;
+            if (currentTransaction is not null) {
+                if (!ReferenceEquals(currentTransaction, _kanbanDbContext.UnitOfWorkTransaction) ||
+                    currentTransaction.GetDbTransaction().IsolationLevel != IsolationLevel.Serializable)
+                    throw new InvalidOperationException("Task deletion requires the serializable Kanban unit-of-work transaction.");
+            }
+
             try
             {
                 // Delete the task and compact its column within each transaction attempt.
@@ -379,17 +411,20 @@ namespace KanbanCore.Infrastructure.Repositories
                     }
                 }
 
-                await ExecuteSerializableTransactionAsync(
-                    operation: DeleteTaskAndCompactAsync,
-                    // Confirm task deletion after an uncertain commit.
-                    verifySucceeded: verificationCt => TaskPersistenceMatchesAsync(
-                        task.Id,
-                        shouldExist: false,
-                        verificationCt),
-                    ct);
-            }
-            catch (PostgresException ex) when (IsSerializationFailure(ex))
-            {
+                if (currentTransaction is not null) {
+                    // The application unit of work owns validation, retries, and the final commit.
+                    await DeleteTaskAndCompactAsync(false);
+                } else {
+                    await ExecuteSerializableTransactionAsync(
+                        operation: DeleteTaskAndCompactAsync,
+                        // Confirm task deletion after an uncertain commit.
+                        verifySucceeded: verificationCt => TaskPersistenceMatchesAsync(
+                            task.Id,
+                            shouldExist: false,
+                            verificationCt),
+                        ct);
+                }
+            } catch (PostgresException ex) when (IsSerializationFailure(ex)) {
                 DetachChangedTasks();
                 throw new ConcurrencyException("Task order was modified by another user.");
             }

@@ -498,6 +498,7 @@ function isTaskDeleteConflict(error: unknown) {
   const message = error.message.trim().replace(/\.$/, '').toLowerCase()
   return message === 'task must be inactive before it can be permanently deleted'
     || message === 'tasks with comments or replies cannot be permanently deleted'
+    || message === 'tasks with significant activity history cannot be permanently deleted'
     || message === 'task was modified by another user'
 }
 
@@ -2312,7 +2313,7 @@ function TaskDetailsDrawer({
             {task && isDeleteConfirming ? (
               <section className="form-error" role="alertdialog" aria-label="Permanently delete task">
                 <p>Permanently delete <strong>{task.title}</strong>? This process is irreversible.</p>
-                <p>Tasks with comments or replies cannot be permanently deleted.</p>
+                <p>Tasks with comments, replies, or significant activity history cannot be permanently deleted.</p>
                 <div className="form-actions">
                   <button type="button" className="danger-button" disabled={isTaskActionPending} onClick={() => void handleTaskDelete()}>
                     {isPermanentlyDeletingTask ? 'Deleting...' : 'Delete permanently'}

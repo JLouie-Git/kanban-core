@@ -79,12 +79,13 @@ namespace KanbanCore.Tests.Api
             var currentUser = new Mock<ICurrentUser>();
 
             currentUser.Setup(x => x.UserId).Returns(OwnerId);
-            taskRepository.Setup(x => x.GetTaskForUpdateAsync(board.Id, task.Id, OwnerId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(task);
+            taskRepository.Setup(x => x.GetTaskForDeletionAsync(board.Id, task.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new TaskDeletionContext(task, false, false));
             taskRepository.Setup(x => x.DeleteAndCompactAsync(task, version, It.IsAny<CancellationToken>()))
                 .Returns(Task.CompletedTask);
 
-            var handler = new DeleteTaskHandler(currentUser.Object, taskRepository.Object, Mock.Of<IBoardChangeNotifier>());
+            var handler = new DeleteTaskHandler(currentUser.Object, taskRepository.Object,
+                Mock.Of<IBoardChangeNotifier>(), new TestKanbanUnitOfWork());
             var controller = new BoardTasksController();
 
             var result = await controller.Delete(

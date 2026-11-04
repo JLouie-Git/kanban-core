@@ -564,6 +564,7 @@ namespace KanbanCore.Tests.Infrastructure
             var column = new Column(board.Id, "Backlog", 1);
             var status = new Status(board.Id, "Open");
             var task = new TaskItem(board.Id, column.Id, status.Id, "Task", 1, DateTime.UtcNow.AddDays(1));
+            task.SetActiveState(false);
 
             await using (var seedCtx = new KanbanDbContext(options))
             {

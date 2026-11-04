@@ -81,9 +81,9 @@ public sealed class ActivityEventRulesTests
     [InlineData(ActivityEventType.TaskReordered, false)]
     [InlineData(ActivityEventType.TaskUpdated, true)]
     [InlineData(ActivityEventType.TaskDeleted, true)]
-    [InlineData(ActivityEventType.TaskActivated, true)]
-    [InlineData(ActivityEventType.TaskDeactivated, true)]
-    [InlineData(ActivityEventType.TaskRestored, true)]
+    [InlineData(ActivityEventType.TaskActivated, false)]
+    [InlineData(ActivityEventType.TaskDeactivated, false)]
+    [InlineData(ActivityEventType.TaskRestored, false)]
     [InlineData(ActivityEventType.TaskMoved, true)]
     [InlineData(ActivityEventType.TaskStatusChanged, true)]
     [InlineData(ActivityEventType.TaskAssigneeChanged, true)]
@@ -97,6 +97,15 @@ public sealed class ActivityEventRulesTests
     public void TaskHistory_HasExplicitSignificance(ActivityEventType eventType, bool significant)
     {
         ActivityEventRules.Classify(eventType).IsSignificantTaskActivity.Should().Be(significant);
+    }
+
+    [Fact]
+    public void RoutineTaskEvents_OnlyIncludeExplicitlyRoutineTaskClassifications()
+    {
+        ActivityEventRules.RoutineTaskEventTypes.Should().BeEquivalentTo(new[] {
+            ActivityEventType.TaskCreated, ActivityEventType.TaskActivated,
+            ActivityEventType.TaskDeactivated, ActivityEventType.TaskRestored, ActivityEventType.TaskReordered });
+        ActivityEventRules.RoutineTaskEventTypes.Should().NotContain((ActivityEventType)int.MaxValue);
     }
 
     [Theory]
