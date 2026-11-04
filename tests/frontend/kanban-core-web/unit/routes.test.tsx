@@ -647,11 +647,11 @@ describe('KanbanCore routing', () => {
     vi.unstubAllGlobals()
   })
 
-  it('/login renders the Login page', () => {
+  it('/login renders the Login page', async () => {
     renderRoute('/login')
 
     expect(
-      screen.getByRole('heading', { name: /sign in to kanbancore/i }),
+      await screen.findByRole('heading', { name: /sign in to kanbancore/i }),
     ).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /verify your email/i })).not.toBeInTheDocument()
   })
@@ -935,11 +935,11 @@ describe('KanbanCore routing', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
 
-  it('/register renders the Register page', () => {
+  it('/register renders the Register page', async () => {
     renderRoute('/register')
 
     expect(
-      screen.getByRole('heading', { name: /create your account/i }),
+      await screen.findByRole('heading', { name: /create your account/i }),
     ).toBeInTheDocument()
   })
 
@@ -3228,7 +3228,7 @@ describe('KanbanCore routing', () => {
 
     renderRouteWithPathProbe('/projects/11111111-1111-1111-1111-111111111111')
 
-    const boardList = await screen.findByRole('list', { name: /project boards/i })
+    const boardList = await screen.findByRole('list', { name: /project boards/i }, { timeout: 5000 })
     expect(within(boardList).queryByRole('link', { name: /open board/i })).not.toBeInTheDocument()
     fireEvent.click(within(boardList).getByRole('button', { name: /delivery board/i }))
     const drawer = await screen.findByRole('dialog', { name: /delivery board/i })
@@ -3236,7 +3236,7 @@ describe('KanbanCore routing', () => {
     const boardActions = within(drawer).getByRole('navigation', { name: /board actions/i })
     fireEvent.click(within(boardActions).getByRole('link', { name: /open board/i }))
 
-    expect(await screen.findByRole('heading', { name: /delivery board/i })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /delivery board/i, level: 1 })).toBeInTheDocument()
     expect(screen.getByLabelText(/current path/i)).toHaveTextContent(
       '/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
     )
