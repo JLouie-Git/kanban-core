@@ -2097,6 +2097,7 @@ function TaskDetailsDrawer({
   const [didUpdateTaskState, setDidUpdateTaskState] = useState(false)
   const [isUpdatingTaskState, setIsUpdatingTaskState] = useState(false)
   const [isPermanentlyDeletingTask, setIsPermanentlyDeletingTask] = useState(false)
+  const [isRefreshingTaskDetails, setIsRefreshingTaskDetails] = useState(false)
   const taskStateRequestPendingRef = useRef(false)
   const taskDeleteRequestPendingRef = useRef(false)
   const isTaskActionPending = isUpdatingTaskState || isPermanentlyDeletingTask
@@ -2104,11 +2105,11 @@ function TaskDetailsDrawer({
   const [commentsReady, setCommentsReady] = useState(false)
   const handleTaskLoaded = useCallback(() => setCommentsReady(true), [])
   const { data: task, error, isLoading, reload, reset: resetTask } = useRequestQuery<BoardTaskDetails>({
-    clearDataOnLoad: true,
     getErrorMessage: toReadableTaskDetailsError,
     load: loadTask,
     onSuccess: handleTaskLoaded,
   })
+  const isTaskMutationBlocked = isTaskActionPending || isColumnRefreshRequired || isLoading || Boolean(error)
   const lastRefreshRevision = useRef(refreshRevision)
   useEffect(() => {
     // Keep the editor mounted with its original version while the user has a draft.
@@ -2148,7 +2149,7 @@ function TaskDetailsDrawer({
   async function handleEditSubmit(values: TaskFormValues, baseline?: BoardTaskDetails) {
     if (!task) return
 
-    if (!canEdit || isColumnRefreshRequired) throw new Error('Task changes cannot be saved in the current board state.')
+    if (!canEdit || isTaskMutationBlocked) throw new Error('Task changes cannot be saved in the current board state.')
     await onSubmit(baseline ?? task, values)
     setIsDraftDirty(false)
     setIsEditing(false)
@@ -2176,7 +2177,7 @@ function TaskDetailsDrawer({
   }
 
   async function handleTaskActiveState() {
-    if (!task || taskStateRequestPendingRef.current || taskReactivationUnavailableMessage) return
+    if (!task || isTaskMutationBlocked || taskStateRequestPendingRef.current || taskReactivationUnavailableMessage) return
     taskStateRequestPendingRef.current = true
     setIsUpdatingTaskState(true)
 
@@ -2201,7 +2202,7 @@ function TaskDetailsDrawer({
   }
 
   async function handleTaskDelete() {
-    if (!task || taskDeleteRequestPendingRef.current) return
+    if (!task || isTaskMutationBlocked || taskDeleteRequestPendingRef.current) return
     taskDeleteRequestPendingRef.current = true
     setIsPermanentlyDeletingTask(true)
 
@@ -2213,13 +2214,19 @@ function TaskDetailsDrawer({
         setEditRecoveryError('Task permanently deleted. Refresh columns to see the latest board state.')
       }
     } catch (error) {
-      await reload()
+      const didRefreshTask = await reload()
       setIsDeleteConfirming(false)
-      setEditRecoveryError(toReadableTaskMutationError(error, 'Unable to permanently delete task. Please try again.'))
+      setEditRecoveryError(didRefreshTask ? toReadableTaskMutationError(error, 'Unable to permanently delete task. Please try again.') : '')
     } finally {
       taskDeleteRequestPendingRef.current = false
       setIsPermanentlyDeletingTask(false)
     }
+  }
+
+  async function handleTaskDetailsRefresh() {
+    setIsRefreshingTaskDetails(true)
+    if (await reload()) setEditRecoveryError('')
+    setIsRefreshingTaskDetails(false)
   }
 
   const drawerRefreshError = didAttemptColumnRefresh ? columnRefreshError : ''
@@ -2229,7 +2236,7 @@ function TaskDetailsDrawer({
       <aside className="project-details-drawer board-details-drawer task-details-drawer" role="dialog" aria-modal="true" aria-labelledby="task-details-title">
         <header className="project-drawer-header task-details-drawer-header">
           <div>
-            <h2 id="task-details-title">{isTaskEditing ? 'Edit task' : task?.title ?? 'Loading task...'}</h2>
+            <h2 id="task-details-title">{isTaskEditing ? 'Edit task' : task?.title ?? (error ? 'Task unavailable' : 'Loading task...')}</h2>
           </div>
         </header>
 
@@ -2247,7 +2254,7 @@ function TaskDetailsDrawer({
                         className="project-side-action board-rail-confirm-action"
                         aria-label="Confirm task changes"
                         title="Confirm task changes"
-                        disabled={isSaving || isColumnRefreshRequired || isTaskSaveBlocked}
+                        disabled={isSaving || isTaskMutationBlocked || isTaskSaveBlocked}
                       >
                         <ConfirmActionIcon />
                       </button>
@@ -2272,9 +2279,9 @@ function TaskDetailsDrawer({
                       className="project-side-action"
                       aria-label="Edit task"
                       title="Edit task"
-                      disabled={isTaskActionPending || isColumnRefreshRequired || didUpdateTaskState || didDeleteTask}
+                      disabled={isTaskMutationBlocked || didUpdateTaskState || didDeleteTask}
                       onClick={(event) => {
-                        if (isTaskActionPending || isColumnRefreshRequired || didUpdateTaskState || didDeleteTask) return
+                        if (isTaskMutationBlocked || didUpdateTaskState || didDeleteTask) return
                         event.preventDefault()
                         event.stopPropagation()
                         onEditStart()
@@ -2287,16 +2294,16 @@ function TaskDetailsDrawer({
                       <EditColumnIcon />
                     </button>
                     ) : null}
-                    <button type="button" className="project-side-action lifecycle-action-deactivate" aria-label="Deactivate task" title="Deactivate task" disabled={isTaskActionPending || isColumnRefreshRequired} onClick={() => void handleTaskActiveState()}>
+                    <button type="button" className="project-side-action lifecycle-action-deactivate" aria-label="Deactivate task" title="Deactivate task" disabled={isTaskMutationBlocked} onClick={() => void handleTaskActiveState()}>
                       <LifecycleIcon action="deactivate" />
                     </button>
                     </>
                   ) : (
                     <>
-                      <button type="button" className="project-side-action lifecycle-action-reactivate" aria-label="Reactivate task" title={taskReactivationUnavailableMessage || 'Reactivate task'} disabled={isTaskActionPending || isColumnRefreshRequired || Boolean(taskReactivationUnavailableMessage)} onClick={() => void handleTaskActiveState()}>
+                      <button type="button" className="project-side-action lifecycle-action-reactivate" aria-label="Reactivate task" title={taskReactivationUnavailableMessage || 'Reactivate task'} disabled={isTaskMutationBlocked || Boolean(taskReactivationUnavailableMessage)} onClick={() => void handleTaskActiveState()}>
                         <LifecycleIcon action="reactivate" />
                       </button>
-                      <button type="button" className="project-side-action project-side-action-danger" aria-label="Permanently delete task" title="Permanently delete task" disabled={isTaskActionPending || isColumnRefreshRequired} onClick={() => setIsDeleteConfirming(true)}>
+                      <button type="button" className="project-side-action project-side-action-danger" aria-label="Permanently delete task" title="Permanently delete task" disabled={isTaskMutationBlocked} onClick={() => setIsDeleteConfirming(true)}>
                         <DeleteColumnIcon />
                       </button>
                     </>
@@ -2315,7 +2322,7 @@ function TaskDetailsDrawer({
                 <p>Permanently delete <strong>{task.title}</strong>? This process is irreversible.</p>
                 <p>Tasks with comments, replies, or significant activity history cannot be permanently deleted.</p>
                 <div className="form-actions">
-                  <button type="button" className="danger-button" disabled={isTaskActionPending} onClick={() => void handleTaskDelete()}>
+                  <button type="button" className="danger-button" disabled={isTaskMutationBlocked} onClick={() => void handleTaskDelete()}>
                     {isPermanentlyDeletingTask ? 'Deleting...' : 'Delete permanently'}
                   </button>
                   <button type="button" className="cancel-button" disabled={isTaskActionPending} onClick={() => setIsDeleteConfirming(false)}>Cancel</button>
@@ -2325,9 +2332,14 @@ function TaskDetailsDrawer({
             {taskReactivationUnavailableMessage ? (
               <p className="member-action-hint" role="note">{taskReactivationUnavailableMessage}</p>
             ) : null}
-            {drawerRefreshError || editRecoveryError || isColumnRefreshRequired ? (
+            {drawerRefreshError || (task && error) || editRecoveryError || isColumnRefreshRequired || isRefreshingTaskDetails ? (
               <div className="form-error" role="alert">
-                {drawerRefreshError || editRecoveryError || 'Board columns may be out of date. Refresh columns before editing task details.'}
+                {drawerRefreshError || error || editRecoveryError || (isRefreshingTaskDetails ? 'Refreshing task details...' : 'Board columns may be out of date. Refresh columns before editing task details.')}
+                {task && (error || isRefreshingTaskDetails) ? (
+                  <button type="button" className="secondary-button" disabled={isLoading} onClick={() => void handleTaskDetailsRefresh()}>
+                    {isRefreshingTaskDetails ? 'Refreshing task...' : 'Refresh task'}
+                  </button>
+                ) : null}
                 {isColumnRefreshRequired ? (
                   <button type="button" className="secondary-button" disabled={isRefreshingColumns} onClick={() => void handleDrawerRefreshColumns()}>
                     {isRefreshingColumns ? 'Refreshing...' : 'Refresh columns'}
@@ -2337,7 +2349,7 @@ function TaskDetailsDrawer({
             ) : null}
             {isLoading && !task ? (
               <LoadingState title="Loading task" message="Getting full task information." />
-            ) : error ? (
+            ) : error && !task ? (
               <ErrorState title="Task unavailable" message={error} action={<button type="button" onClick={() => void reload()}>Try again</button>} />
             ) : task && isTaskEditing ? (
               <>
@@ -2349,7 +2361,7 @@ function TaskDetailsDrawer({
                   isSaving={isSaving}
                   latestTask={latestVisibleTask}
                   refreshRevision={refreshRevision}
-                  saveBlocked={!canEdit || isColumnRefreshRequired || latestVisibleTask?.isActive === false}
+                  saveBlocked={!canEdit || isTaskMutationBlocked || latestVisibleTask?.isActive === false}
                   onDirtyChange={setIsDraftDirty}
                   onSaveBlockedChange={setIsTaskSaveBlocked}
                   onReviewLoaded={resetTask}
@@ -2380,8 +2392,8 @@ function TaskDetailsDrawer({
               </>
             ) : null}
             {/* Keep drafts and pending posts mounted while task content refreshes or switches to editing. */}
-            <div hidden={!task || isTaskEditing || Boolean(error)}>
-              {commentsReady ? <TaskComments boardId={boardId} taskId={taskId} syncRevision={commentRefreshRevision} canComment={canEdit && !error && Boolean(task) && task?.isActive !== false} onPendingWorkChange={handleCommentWorkChange} /> : null}
+            <div hidden={!task || isTaskEditing}>
+              {commentsReady ? <TaskComments boardId={boardId} taskId={taskId} syncRevision={commentRefreshRevision} canComment={canEdit && !error && !isLoading && Boolean(task) && task?.isActive !== false} onPendingWorkChange={handleCommentWorkChange} /> : null}
             </div>
           </div>
         </div>

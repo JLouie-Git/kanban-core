@@ -4589,6 +4589,78 @@ describe('KanbanCore routing', () => {
     }
   })
 
+  it('/projects/:projectId/boards/:boardId preserves task details through failed deletion recovery and a delayed retry', async () => {
+    let rejectRecovery!: (error: Error) => void
+    const recoveryRequest = new Promise<Response>((_, reject) => { rejectRecovery = reject })
+    let resolveRetry!: (response: Response) => void
+    const retryRequest = new Promise<Response>(resolve => { resolveRetry = resolve })
+    const inactiveTask = {
+      id: 'task-one',
+      boardId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+      columnId: 'column-todo',
+      statusId: 'status-open',
+      title: 'Draft launch plan',
+      order: 1,
+      dueDate: '2026-05-15T00:00:00Z',
+      version: 3,
+      isActive: false,
+    }
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: 'refreshed-token', expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(boardWorkspaceSummaryResponse({ isActiveMember: true }))
+      .mockResolvedValueOnce(boardColumnsResponse())
+      .mockResolvedValueOnce(boardStatusesResponse())
+      .mockResolvedValueOnce(boardTasksResponse([inactiveTask]))
+      .mockResolvedValueOnce(boardTasksResponse([]))
+      .mockResolvedValueOnce(boardTaskDetailsResponse({ isActive: false }))
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockReturnValueOnce(recoveryRequest)
+      .mockReturnValueOnce(retryRequest)
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/projects/11111111-1111-1111-1111-111111111111/boards/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+    fireEvent.click(await screen.findByRole('button', { name: /open draft launch plan details/i }))
+    const drawer = await screen.findByRole('dialog', { name: /draft launch plan/i })
+    const description = within(drawer).getByRole('region', { name: 'Description' })
+    const comments = within(drawer).getByRole('region', { name: 'Comments' })
+    fireEvent.click(within(drawer).getByRole('button', { name: /permanently delete task/i }))
+    fireEvent.click(within(drawer).getByRole('button', { name: /delete permanently/i }))
+
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(10))
+    expect(within(drawer).getByRole('region', { name: 'Description' })).toBe(description)
+    expect(within(drawer).getByRole('region', { name: 'Comments' })).toBe(comments)
+    expect(within(drawer).queryByText('Loading task...')).not.toBeInTheDocument()
+    expect(within(drawer).getByRole('button', { name: /deleting/i })).toBeDisabled()
+
+    await act(async () => { rejectRecovery(new TypeError('Failed to fetch')); await recoveryRequest.catch(() => {}) })
+    const alert = await within(drawer).findByRole('alert')
+    expect(alert).toHaveTextContent('Unable to reach KanbanCore. Please try again.')
+    expect(within(drawer).queryByText('Task unavailable')).not.toBeInTheDocument()
+    expect(within(drawer).getByRole('region', { name: 'Description' })).toBe(description)
+    expect(within(drawer).getByRole('region', { name: 'Comments' })).toBe(comments)
+    expect(within(drawer).getByRole('button', { name: /permanently delete task/i })).toBeDisabled()
+    expect(within(drawer).getByRole('button', { name: /reactivate task/i })).toBeDisabled()
+
+    const refreshButton = within(alert).getByRole('button', { name: 'Refresh task' })
+    refreshButton.focus()
+    fireEvent.click(refreshButton)
+    expect(refreshButton).toHaveTextContent('Refreshing task...')
+    expect(refreshButton).toBeDisabled()
+    expect(refreshButton).toHaveFocus()
+    expect(within(drawer).getByRole('region', { name: 'Description' })).toBe(description)
+    expect(within(drawer).getByRole('region', { name: 'Comments' })).toBe(comments)
+
+    await act(async () => {
+      resolveRetry(boardTaskDetailsResponse({ isActive: true, version: 4 }))
+      await retryRequest
+    })
+    expect(within(drawer).queryByRole('alert')).not.toBeInTheDocument()
+    expect(within(drawer).getByRole('button', { name: /deactivate task/i })).toBeEnabled()
+    expect(within(drawer).queryByRole('button', { name: /permanently delete task/i })).not.toBeInTheDocument()
+    expect(within(drawer).getByRole('region', { name: 'Description' })).toBe(description)
+  })
+
   it('/projects/:projectId/boards/:boardId submits permanent task deletion only once while pending', async () => {
     let resolveDeleteRequest!: (response: Response) => void
     const deleteRequest = new Promise<Response>((resolve) => {

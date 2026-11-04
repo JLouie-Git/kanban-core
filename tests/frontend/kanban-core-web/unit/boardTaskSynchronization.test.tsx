@@ -486,7 +486,9 @@ describe('board task synchronization through REST', () => {
         status: 500, headers: { 'content-type': 'application/json' },
       }) : json(task())))
       if (failRefresh) {
-        const retry = await screen.findByRole('button', { name: 'Try again' })
+        const retry = await screen.findByRole('button', { name: 'Refresh task' })
+        expect(screen.getByText('Original description')).toBeInTheDocument()
+        expect(screen.queryByText('Task unavailable')).not.toBeInTheDocument()
         expect(commentInput).toBeInTheDocument()
         expect(commentInput).toHaveValue('Unsent comment draft')
         pendingRead = undefined
