@@ -46,12 +46,12 @@ namespace KanbanCore.Infrastructure.Repositories
         public Task AddAsync(Column column, CancellationToken ct)
             => _kanbanDbContext.Columns.AddAsync(column, ct).AsTask();
 
-        public async Task<Column?> GetOwnedColumnWithBoardAsync(
+        public Task<Column?> GetOwnedColumnWithBoardAsync(
             Guid columnId,
             string userId,
             CancellationToken ct)
         {
-            return await _kanbanDbContext.Columns
+            return _kanbanDbContext.Columns
                 .Include(c => c.Board)
                     .ThenInclude(b => b.Project)
                 .Where(c => c.Id == columnId && c.Board.Project.OwnerUserId == userId)
@@ -210,9 +210,9 @@ namespace KanbanCore.Infrastructure.Repositories
             });
         }
 
-        private async Task<Column> LoadColumnForRetryAsync(Guid columnId, CancellationToken ct)
+        private Task<Column> LoadColumnForRetryAsync(Guid columnId, CancellationToken ct)
         {
-            return await _kanbanDbContext.Columns
+            return _kanbanDbContext.Columns
                 .SingleAsync(column => column.Id == columnId, ct);
         }
 

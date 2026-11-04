@@ -22,24 +22,24 @@ public sealed class KanbanHub(
     public const string SubscriptionRevokedEvent = "BoardSubscriptionRevoked";
     public static string BoardGroup(Guid boardId) => $"board:{boardId:D}";
 
-    public override async Task OnConnectedAsync()
+    public override Task OnConnectedAsync()
     {
         subscriptions.Register(Context.ConnectionId);
         logger.LogInformation("Kanban connection established {ConnectionId}", Context.ConnectionId);
-        await base.OnConnectedAsync();
+        return base.OnConnectedAsync();
     }
 
-    public async Task JoinBoard(Guid boardId)
+    public Task JoinBoard(Guid boardId)
     {
-        await subscriptions.ExecuteAsync(
+        return subscriptions.ExecuteAsync(
             connectionId: Context.ConnectionId,
             operation: () => JoinBoardCoreAsync(boardId),
             ct: Context.ConnectionAborted);
     }
 
-    public async Task LeaveBoard(Guid boardId)
+    public Task LeaveBoard(Guid boardId)
     {
-        await subscriptions.ExecuteAsync(
+        return subscriptions.ExecuteAsync(
             connectionId: Context.ConnectionId,
             operation: () => LeaveBoardCoreAsync(boardId),
             ct: Context.ConnectionAborted);

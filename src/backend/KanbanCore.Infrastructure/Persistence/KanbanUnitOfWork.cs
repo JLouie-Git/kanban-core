@@ -19,7 +19,7 @@ public sealed class KanbanUnitOfWork(KanbanDbContext db) : IKanbanUnitOfWork
         var attempt = 0;
 
         // Replay the whole workflow after rollback, without retaining writes from a failed attempt.
-        async Task<T> ExecuteOperationAsync(
+        Task<T> ExecuteOperationAsync(
             (Func<CancellationToken, Task<T>> Operation, Func<CancellationToken, Task<bool>> VerifySucceeded) state,
             CancellationToken transactionCt) {
             if (attempt++ > 0)
@@ -27,15 +27,15 @@ public sealed class KanbanUnitOfWork(KanbanDbContext db) : IKanbanUnitOfWork
 
             db.UnitOfWorkTransaction = db.Database.CurrentTransaction
                 ?? throw new InvalidOperationException("The Kanban unit of work requires an active transaction.");
-            return await state.Operation(transactionCt);
+            return state.Operation(transactionCt);
         }
 
         // A lost commit acknowledgement must not replay an already committed workflow.
-        async Task<bool> VerifyOperationCommittedAsync(
+        Task<bool> VerifyOperationCommittedAsync(
             (Func<CancellationToken, Task<T>> Operation, Func<CancellationToken, Task<bool>> VerifySucceeded) state,
             CancellationToken verificationCt) {
             db.ChangeTracker.Clear();
-            return await state.VerifySucceeded(verificationCt);
+            return state.VerifySucceeded(verificationCt);
         }
 
         try {
@@ -56,12 +56,12 @@ public sealed class KanbanUnitOfWork(KanbanDbContext db) : IKanbanUnitOfWork
         }
     }
 
-    public async Task SaveChangesAsync(CancellationToken ct)
+    public Task SaveChangesAsync(CancellationToken ct)
     {
         if (db.UnitOfWorkTransaction is null ||
             !ReferenceEquals(db.Database.CurrentTransaction, db.UnitOfWorkTransaction))
             throw new InvalidOperationException("Kanban unit-of-work saves require its owned transaction.");
 
-        await db.SaveChangesAsync(ct);
+        return db.SaveChangesAsync(ct);
     }
 }

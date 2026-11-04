@@ -30,13 +30,13 @@ namespace KanbanCore.Infrastructure.Repositories
             _appDbContext = appDbContext;
         }
 
-        public async Task<Board?> GetBoardForTaskCreateAsync(
+        public Task<Board?> GetBoardForTaskCreateAsync(
             Guid boardId,
             Guid columnId,
             string userId,
             CancellationToken ct)
         {
-            return await _kanbanDbContext.Boards
+            return _kanbanDbContext.Boards
                 .AsNoTracking()
                 .Include(b => b.Project)
                     .ThenInclude(p => p.Members)
@@ -161,13 +161,13 @@ namespace KanbanCore.Infrastructure.Repositories
                 .ToList();
         }
 
-        public async Task<TaskItem?> GetTaskForUpdateAsync(
+        public Task<TaskItem?> GetTaskForUpdateAsync(
             Guid boardId,
             Guid taskId,
             string userId,
             CancellationToken ct)
         {
-            return await _kanbanDbContext.TaskItems
+            return _kanbanDbContext.TaskItems
                 .Include(t => t.Board)
                     .ThenInclude(b => b.Project)
                 .Where(t =>
@@ -483,9 +483,9 @@ namespace KanbanCore.Infrastructure.Repositories
                 .OriginalValue = version;
         }
 
-        public async Task SaveChangesAsync(CancellationToken ct)
+        public Task SaveChangesAsync(CancellationToken ct)
         {
-            await SaveChangesWithOutcomeAsync(assignedStatusId: null, ct);
+            return SaveChangesWithOutcomeAsync(assignedStatusId: null, ct);
         }
 
         private static IQueryable<TaskWorkflowState> WorkflowStates(IQueryable<TaskItem> tasks)
@@ -539,12 +539,12 @@ namespace KanbanCore.Infrastructure.Repositories
             }
 
             // Verify commit success using fresh tracked state.
-            async Task<bool> VerifyOperationCommittedAsync(
+            Task<bool> VerifyOperationCommittedAsync(
                 (Func<bool, Task> Operation, Func<CancellationToken, Task<bool>> VerifySucceeded) state,
                 CancellationToken verificationCt)
             {
                 _kanbanDbContext.ChangeTracker.Clear();
-                return await state.VerifySucceeded(verificationCt);
+                return state.VerifySucceeded(verificationCt);
             }
 
             await ExecutionStrategyExtensions.ExecuteInTransactionAsync(
@@ -570,9 +570,9 @@ namespace KanbanCore.Infrastructure.Repositories
             return exists == shouldExist;
         }
 
-        private async Task<TaskItem> LoadTaskForRetryAsync(Guid taskId, CancellationToken ct)
+        private Task<TaskItem> LoadTaskForRetryAsync(Guid taskId, CancellationToken ct)
         {
-            return await _kanbanDbContext.TaskItems
+            return _kanbanDbContext.TaskItems
                 .SingleAsync(task => task.Id == taskId, ct);
         }
 
@@ -717,14 +717,14 @@ namespace KanbanCore.Infrastructure.Repositories
             return assignedStatus;
         }
 
-        private async Task<Dictionary<string, (string? DisplayName, string? UserName)>> GetTaskAssigneesByIdAsync(
+        private Task<Dictionary<string, (string? DisplayName, string? UserName)>> GetTaskAssigneesByIdAsync(
             IReadOnlyCollection<string> userIds,
             CancellationToken ct)
         {
             if (userIds.Count == 0)
-                return new Dictionary<string, (string? DisplayName, string? UserName)>();
+                return Task.FromResult(new Dictionary<string, (string? DisplayName, string? UserName)>());
 
-            return await _appDbContext.Users
+            return _appDbContext.Users
                 .AsNoTracking()
                 .Where(user => userIds.Contains(user.Id))
                 .Select(user => new
@@ -830,13 +830,13 @@ namespace KanbanCore.Infrastructure.Repositories
             task.Move(targetColumnId, task.StatusId, targetOrder);
         }
 
-        private async Task TemporarilyClearTaskOrderAsync(TaskItem task, CancellationToken ct)
+        private Task TemporarilyClearTaskOrderAsync(TaskItem task, CancellationToken ct)
         {
             _kanbanDbContext.Entry(task)
                 .Property(t => t.Order)
                 .CurrentValue = 0;
 
-            await SaveChangesAsync(ct);
+            return SaveChangesAsync(ct);
         }
 
         private static bool IsSerializationFailure(Exception? ex)

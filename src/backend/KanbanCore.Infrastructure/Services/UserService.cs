@@ -133,11 +133,11 @@ namespace KanbanCore.Infrastructure.Services
                 .ToListAsync(ct);
         }
 
-        public async Task<bool> UserExistsAsync(string userId, CancellationToken ct)
-            => await _appDbContext.Users.AsNoTracking().AnyAsync(u => u.Id == userId, ct);
+        public Task<bool> UserExistsAsync(string userId, CancellationToken ct)
+            => _appDbContext.Users.AsNoTracking().AnyAsync(u => u.Id == userId, ct);
 
-        public async Task<bool> IsActiveUserAsync(string userId, CancellationToken ct)
-            => await _appDbContext.Users.AsNoTracking().AnyAsync(u => u.Id == userId && u.IsActive, ct);
+        public Task<bool> IsActiveUserAsync(string userId, CancellationToken ct)
+            => _appDbContext.Users.AsNoTracking().AnyAsync(u => u.Id == userId && u.IsActive, ct);
 
         public Task<ExistingUserStatusDto?> GetUserStatusAsync(string userId, CancellationToken ct)
         {
@@ -158,9 +158,9 @@ namespace KanbanCore.Infrastructure.Services
                     user.Id, user.IsActive, user.DisplayName, user.UserName))
                 .SingleOrDefaultAsync(ct);
 
-        public async Task<bool> IsAdminAsync(string userId, CancellationToken ct)
+        public Task<bool> IsAdminAsync(string userId, CancellationToken ct)
         {
-            return await _appDbContext.UserRoles
+            return _appDbContext.UserRoles
                 .AsNoTracking()
                 .Join(
                     _appDbContext.Roles.AsNoTracking(),
@@ -171,9 +171,9 @@ namespace KanbanCore.Infrastructure.Services
                 .AnyAsync(x => x.UserId == userId && x.Name == ApplicationUserRoles.Admin, ct);
         }
 
-        public async Task<int> CountActiveAdminsAsync(CancellationToken ct)
+        public Task<int> CountActiveAdminsAsync(CancellationToken ct)
         {
-            return await _appDbContext.Users
+            return _appDbContext.Users
                 .AsNoTracking()
                 .Where(u => u.IsActive)
                 .Join(

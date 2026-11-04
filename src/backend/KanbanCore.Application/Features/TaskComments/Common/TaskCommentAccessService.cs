@@ -27,9 +27,9 @@ namespace KanbanCore.Application.Features.TaskComments.Common
                 throw new NotFoundException("Parent comment not found.");
         }
 
-        public async Task EnsureCanReadTaskAsync(Guid boardId, Guid taskId, CancellationToken ct)
+        public Task EnsureCanReadTaskAsync(Guid boardId, Guid taskId, CancellationToken ct)
         {
-            await GetAccessibleTaskAsync(boardId, taskId, ct);
+            return GetAccessibleTaskAsync(boardId, taskId, ct);
         }
 
         public void EnsureCanWriteTask(TaskItem task)

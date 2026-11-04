@@ -50,12 +50,12 @@ namespace KanbanCore.Infrastructure.Repositories
             => _kanbanDbContext.Statuses.AsNoTracking()
                 .AnyAsync(status => status.Id == statusId && status.Version == version, ct);
 
-        public async Task<Status?> GetOwnedStatusWithBoardAsync(
+        public Task<Status?> GetOwnedStatusWithBoardAsync(
             Guid statusId,
             string userId,
             CancellationToken ct)
         {
-            return await _kanbanDbContext.Statuses
+            return _kanbanDbContext.Statuses
                 .Include(s => s.Board)
                     .ThenInclude(b => b.Project)
                 .Where(s => s.Id == statusId && s.Board.Project.OwnerUserId == userId)
@@ -217,13 +217,13 @@ namespace KanbanCore.Infrastructure.Repositories
             }
 
             // Confirm this transaction's moving-row version, not merely another writer's matching order.
-            async Task<bool> VerifyReorderCommittedAsync(CancellationToken verificationCt)
+            Task<bool> VerifyReorderCommittedAsync(CancellationToken verificationCt)
             {
                 if (writtenOrder is null)
-                    return false;
+                    return Task.FromResult(false);
 
                 var savedOrder = writtenOrder.Value;
-                return await _kanbanDbContext.Statuses
+                return _kanbanDbContext.Statuses
                     .AsNoTracking()
                     .AnyAsync(candidate =>
                         candidate.Id == status.Id &&

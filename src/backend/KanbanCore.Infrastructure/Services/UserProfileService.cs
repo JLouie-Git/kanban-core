@@ -205,7 +205,7 @@ namespace KanbanCore.Infrastructure.Services
                     state: (UserId: userId, Request: request),
                     operation: ChangePasswordAsync,
                     // Confirm the credential change after an uncertain commit.
-                    verifySucceeded: async (state, verificationCt) => await PasswordChangeWasCommittedAsync(
+                    verifySucceeded: (state, verificationCt) => PasswordChangeWasCommittedAsync(
                         state.UserId,
                         state.Request.NewPassword,
                         verificationCt),
