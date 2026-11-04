@@ -3,6 +3,8 @@ using FluentAssertions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Features.Tasks.Delete;
+using KanbanCore.Application.Features.Activities.Common;
+using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
 using KanbanCore.Domain.Enums;
 using KanbanCore.Domain.Services;
@@ -13,11 +15,110 @@ using KanbanCore.IntegrationTests.Fixtures;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Npgsql;
+using KanbanCore.Infrastructure.Identity;
 
 namespace KanbanCore.IntegrationTests.Repository;
 
 public sealed class TaskDeletionEligibilityTests(PostgresContainerFixture postgres) : IntegrationTestBase(postgres)
 {
+    [Fact]
+    public async Task Deletion_RemovesTaskHistoryAndPreservesMinimalEventInBothParents()
+    {
+        await using var db = CreateKanbanDbContext();
+        await using var identity = CreateAppDbContext();
+        var task = await SeedAsync(db);
+        var other = new TaskItem(task.BoardId, task.ColumnId, task.StatusId, "Other", 2, DateTime.UtcNow);
+        db.Add(other);
+        var otherHistory = new Activity(ActivityEventType.BoardCreated,
+            new(task.BoardId.ToString(), "Board"), "owner", DateTime.UtcNow,
+            new(task.Board.ProjectId.ToString(), "Project"), new(task.BoardId.ToString(), "Board"));
+        db.Add(otherHistory);
+        foreach (var eventType in ActivityEventRules.RoutineTaskEventTypes)
+            db.Add(History(task, eventType));
+        task.UpdateDetails("Title at deletion", "Sensitive description", null, task.StatusId, task.DueDate);
+        await db.SaveChangesAsync();
+        var actor = new ApplicationUser { Id = "owner", UserName = "owner-login", Email = "owner@example.com" };
+        identity.Users.Add(actor);
+        await identity.SaveChangesAsync();
+        var before = DateTime.UtcNow;
+
+        await Handler(db, identity).HandleAsync(task.BoardId, task.Id, task.Version, default);
+
+        await using var observer = CreateKanbanDbContext();
+        (await observer.TaskItems.AnyAsync(item => item.Id == task.Id)).Should().BeFalse();
+        (await observer.TaskItems.SingleAsync()).Order.Should().Be(1);
+        (await observer.Activities.AnyAsync(item => item.TaskId == task.Id)).Should().BeFalse();
+        (await observer.Activities.CountAsync()).Should().Be(2);
+        var deletion = await observer.Activities.SingleAsync(item => item.EventType == ActivityEventType.TaskDeleted);
+        deletion.Entity.Should().Be(new ActivityEntitySnapshot(task.Id.ToString(), task.Title));
+        deletion.ActorUserId.Should().Be("owner");
+        deletion.OccurredAt.Should().BeOnOrAfter(before.AddMicroseconds(-1)).And.BeOnOrBefore(DateTime.UtcNow);
+        deletion.TaskId.Should().BeNull();
+        deletion.Task.Should().BeNull();
+        deletion.FieldChanges.Should().BeEmpty();
+        deletion.Entity.Description.Should().BeNull();
+
+        // Actor labels are still resolved from the current account after deletion.
+        identity.Entry(actor).Property(user => user.DisplayName).CurrentValue = "Current owner name";
+        await identity.SaveChangesAsync();
+        var read = new ActivityReadRepository(observer, identity);
+        var boardHistory = await read.GetBoardPageAsync(task.Board.ProjectId, task.BoardId, 20, null, default);
+        var projectHistory = await read.GetProjectPageAsync(task.Board.ProjectId, 20, null, default);
+        foreach (var history in new[] { boardHistory, projectHistory }) {
+            var entry = history.Items.Single(item => item.Id == deletion.Id);
+            entry.Entity.Should().Be(deletion.Entity);
+            entry.Actor.UserId.Should().Be("owner");
+            entry.Actor.DisplayName.Should().Be("Current owner name");
+            entry.Task.Should().BeNull();
+        }
+    }
+
+    [Theory]
+    [InlineData("cleanup")]
+    [InlineData("stale-version")]
+    [InlineData("recording")]
+    [InlineData("activity-insert")]
+    public async Task DeletionFailure_RollsBackTaskHistoryAndCompaction(string failureStage)
+    {
+        await using var db = CreateKanbanDbContext();
+        await using var identity = CreateAppDbContext();
+        var task = await SeedAsync(db);
+        var following = new TaskItem(task.BoardId, task.ColumnId, task.StatusId, "Following", 2, DateTime.UtcNow);
+        var originalHistory = History(task, ActivityEventType.TaskCreated);
+        var survivingHistory = new Activity(ActivityEventType.ProjectCreated,
+            new(task.Board.ProjectId.ToString(), "Project"), "owner", DateTime.UtcNow,
+            new(task.Board.ProjectId.ToString(), "Project"));
+        db.AddRange(following, originalHistory, survivingHistory);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        var activities = new ActivityRepository(db);
+        var recorder = new ActivityRecorder(activities, TimeProvider.System);
+        var notifier = new TaskNotifier();
+        var handler = new DeleteTaskHandler(new CurrentUser(), new TaskRepository(db, identity), notifier,
+            new KanbanUnitOfWork(db), failureStage == "cleanup" ? new FailingCleanup(activities) : activities,
+            failureStage is "recording" or "activity-insert"
+                ? new FailingRecorder(recorder, failureStage == "recording", survivingHistory.Id)
+                : recorder);
+        var delete = () => handler.HandleAsync(task.BoardId, task.Id,
+            failureStage == "stale-version" ? task.Version + 1 : task.Version, default);
+
+        if (failureStage == "stale-version")
+            await delete.Should().ThrowAsync<ConcurrencyException>();
+        else if (failureStage == "activity-insert")
+            await delete.Should().ThrowAsync<DbUpdateException>();
+        else
+            await delete.Should().ThrowAsync<InvalidOperationException>();
+
+        notifier.Count.Should().Be(0);
+        db.ChangeTracker.Entries().Should().BeEmpty();
+        await db.SaveChangesAsync();
+        await using var observer = CreateKanbanDbContext();
+        (await observer.TaskItems.CountAsync()).Should().Be(2);
+        (await observer.TaskItems.SingleAsync(item => item.Id == following.Id)).Order.Should().Be(2);
+        (await observer.Activities.Select(item => item.Id).ToListAsync()).Should()
+            .BeEquivalentTo(new[] { originalHistory.Id, survivingHistory.Id });
+    }
+
     [Fact]
     public async Task DeletionContext_LoadsTaskAndBothExistenceFlagsInOneQuery()
     {
@@ -82,7 +183,7 @@ public sealed class TaskDeletionEligibilityTests(PostgresContainerFixture postgr
 
         await using var verify = CreateKanbanDbContext();
         (await verify.TaskItems.AnyAsync(candidate => candidate.Id == task.Id)).Should().Be(blocked);
-        (await verify.Activities.AnyAsync(candidate => candidate.Id == activity.Id)).Should().BeTrue();
+        (await verify.Activities.AnyAsync(candidate => candidate.Id == activity.Id)).Should().Be(blocked);
     }
 
     [Fact]
@@ -226,7 +327,7 @@ public sealed class TaskDeletionEligibilityTests(PostgresContainerFixture postgr
         await saveEdit.Should().ThrowAsync<DbUpdateConcurrencyException>();
         await using var verify = CreateKanbanDbContext();
         (await verify.TaskItems.AnyAsync()).Should().BeFalse();
-        (await verify.Activities.AnyAsync()).Should().BeFalse();
+        (await verify.Activities.SingleAsync()).EventType.Should().Be(ActivityEventType.TaskDeleted);
     }
 
     [Theory]
@@ -260,10 +361,13 @@ public sealed class TaskDeletionEligibilityTests(PostgresContainerFixture postgr
         await using var verify = CreateKanbanDbContext();
         (await verify.TaskItems.AnyAsync(candidate => candidate.Id == task.Id)).Should().Be(!committed);
         (await verify.TaskItems.SingleAsync(candidate => candidate.Id == following.Id)).Order.Should().Be(committed ? 1 : 2);
+        (await verify.Activities.CountAsync(item => item.EventType == ActivityEventType.TaskDeleted))
+            .Should().Be(committed ? 1 : 0);
     }
 
     private static DeleteTaskHandler Handler(KanbanDbContext db, AppDbContext identity)
-        => new(new CurrentUser(), new TaskRepository(db, identity), new TaskNotifier(), new KanbanUnitOfWork(db));
+        => new(new CurrentUser(), new TaskRepository(db, identity), new TaskNotifier(), new KanbanUnitOfWork(db), new ActivityRepository(db),
+            new ActivityRecorder(new ActivityRepository(db), TimeProvider.System));
 
     private static async Task<TaskItem> SeedAsync(KanbanDbContext db)
     {
@@ -287,6 +391,30 @@ public sealed class TaskDeletionEligibilityTests(PostgresContainerFixture postgr
             new(task.Board.ProjectId.ToString(), "Project"), new(task.BoardId.ToString(), "Board"), snapshot);
     }
 
+    private sealed class FailingCleanup(IActivityRepository repository) : IActivityRepository
+    {
+        public void Add(Activity activity) => repository.Add(activity);
+        public Task<bool> ExistsAsync(Guid activityId, CancellationToken ct) => repository.ExistsAsync(activityId, ct);
+
+        public async Task DeleteTaskHistoryAsync(Guid taskId, CancellationToken ct)
+        {
+            await repository.DeleteTaskHistoryAsync(taskId, ct);
+            throw new InvalidOperationException("Simulated cleanup failure.");
+        }
+    }
+
+    private sealed class FailingRecorder(IActivityRecorder recorder, bool throwOnRecord, Guid duplicateId) : IActivityRecorder
+    {
+        public void Record(RecordActivityRequest request)
+        {
+            if (throwOnRecord)
+                throw new InvalidOperationException("Simulated recording failure.");
+            recorder.Record(request with { ActivityId = duplicateId });
+        }
+
+        public Task<bool> IsRecordedAsync(Guid activityId, CancellationToken ct) => recorder.IsRecordedAsync(activityId, ct);
+    }
+
     private sealed class CurrentUser : ICurrentUser
     {
         public string UserId => "owner";
@@ -294,8 +422,12 @@ public sealed class TaskDeletionEligibilityTests(PostgresContainerFixture postgr
 
     private sealed class TaskNotifier : IBoardChangeNotifier
     {
+        public int Count { get; private set; }
         public Task NotifyAsync(KanbanCore.Application.Features.Tasks.BoardTasksChanged notification, CancellationToken ct = default)
-            => Task.CompletedTask;
+        {
+            Count++;
+            return Task.CompletedTask;
+        }
         public Task NotifyAsync(KanbanCore.Application.Features.Boards.BoardResourceChanged notification, CancellationToken ct = default)
             => throw new NotSupportedException();
         public Task NotifyAsync(KanbanCore.Application.Features.Columns.BoardColumnsChanged notification, CancellationToken ct = default)

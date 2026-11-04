@@ -7,6 +7,22 @@ namespace KanbanCore.Tests.Domain;
 
 public sealed class ActivityTests
 {
+    [Fact]
+    public void TaskDeletion_PreservesIdentityInParentHistoryWithoutTaskContext()
+    {
+        var entity = Snapshot("Deleted title");
+        var project = Snapshot("Project");
+        var board = Snapshot("Board");
+        var activity = new Activity(ActivityEventType.TaskDeleted, entity, "actor", DateTime.UtcNow,
+            project, board);
+
+        activity.Entity.Should().Be(entity);
+        activity.BoardId.Should().Be(Guid.Parse(board.Id));
+        activity.ProjectId.Should().Be(Guid.Parse(project.Id));
+        activity.Task.Should().BeNull();
+        activity.TaskId.Should().BeNull();
+    }
+
     [Theory]
     [InlineData(ActivityEventType.TaskCommentCreated, false)]
     [InlineData(ActivityEventType.TaskReplyCreated, true)]
@@ -126,7 +142,7 @@ public sealed class ActivityTests
     [Theory]
     [InlineData(ActivityEventType.ProjectDeleted, false, false, false)]
     [InlineData(ActivityEventType.BoardDeleted, true, false, false)]
-    [InlineData(ActivityEventType.TaskDeleted, true, true, false)]
+    [InlineData(ActivityEventType.TaskUpdated, true, true, false)]
     [InlineData(ActivityEventType.TaskCommentDeleted, true, false, true)]
     [InlineData(ActivityEventType.TaskReplyDeleted, true, true, false)]
     [InlineData(ActivityEventType.TaskReplyDeleted, true, false, true)]
