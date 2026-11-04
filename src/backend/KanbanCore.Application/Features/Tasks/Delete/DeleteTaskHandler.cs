@@ -45,8 +45,7 @@ namespace KanbanCore.Application.Features.Tasks.Delete
                     userId,
                     transactionCt);
 
-                if (context is null)
-                    throw new NotFoundException("Task not found.");
+                TaskAccessChecks.EnsureTaskExists(context);
 
                 var task = context.Task;
                 TaskAccessChecks.EnsureTaskInActiveBoard(task);

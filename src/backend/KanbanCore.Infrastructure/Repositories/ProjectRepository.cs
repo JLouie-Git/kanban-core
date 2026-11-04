@@ -4,6 +4,7 @@ using KanbanCore.Application.Features.Admin.Projects.GetAll;
 using KanbanCore.Application.Features.Admin.Projects.Lookup;
 using KanbanCore.Application.Features.Admin.Users.Deactivate;
 using KanbanCore.Application.Features.Projects.GetMine;
+using KanbanCore.Application.Features.Projects.Common;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
 using KanbanCore.Domain.Services;
@@ -35,7 +36,7 @@ namespace KanbanCore.Infrastructure.Repositories
             return _kanbanDbContext.Projects
                 .AsNoTracking()
                 .AnyAsync(p => p.OwnerUserId == ownerUserId && p.NormalizedName == normalizedName, ct);
-        } 
+        }
 
         public async Task SaveChangesAsync(CancellationToken ct)
         {
@@ -119,6 +120,13 @@ namespace KanbanCore.Infrastructure.Repositories
                 .OriginalValue = version;
         }
 
+        public Task<ProjectAccessReadModel?> GetProjectAccessAsync(Guid projectId, string userId, CancellationToken ct)
+            => _kanbanDbContext.Projects.AsNoTracking()
+                .Where(project => project.Id == projectId &&
+                    (project.OwnerUserId == userId || project.Members.Any(member => member.UserId == userId && member.IsActive)))
+                .Select(project => new ProjectAccessReadModel(project.IsActive, project.OwnerUserId == userId))
+                .SingleOrDefaultAsync(ct);
+
         public async Task<bool> IsProjectOwnerAsync(Guid projectId, string userId, CancellationToken ct)
         {
             return await _kanbanDbContext.Projects
@@ -136,7 +144,7 @@ namespace KanbanCore.Infrastructure.Repositories
                         p.Members.Any(m => m.UserId == userId && m.IsActive)),
                     ct);
         }
-    
+
         public async Task<(bool Exists, bool IsActive)> GetProjectStatusAsync(Guid projectId, CancellationToken ct)
         {
             var result = await _kanbanDbContext.Projects

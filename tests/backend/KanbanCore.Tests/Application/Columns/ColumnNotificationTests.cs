@@ -81,6 +81,10 @@ public sealed class ColumnNotificationTests
                 .ReturnsAsync((Board?)null);
             context.Columns.Setup(r => r.GetOwnedColumnWithBoardAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((Column?)null);
+            context.Columns.Setup(r => r.GetColumnDeletionContextAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((ColumnDeletionContext?)null);
+            context.Columns.Setup(r => r.GetColumnUpdateContextAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((ColumnUpdateContext?)null);
         }
 
         await context.Mutate.Should().ThrowAsync<ExpectedApplicationException>();
@@ -119,6 +123,8 @@ public sealed class ColumnNotificationTests
             var user = Mock.Of<ICurrentUser>(u => u.UserId == "owner");
             Boards.Setup(r => r.GetOwnedBoardWithColumnsAsync(Board.Id, "owner", It.IsAny<CancellationToken>())).ReturnsAsync(Board);
             Columns.Setup(r => r.GetOwnedColumnWithBoardAsync(Column.Id, "owner", It.IsAny<CancellationToken>())).ReturnsAsync(Column);
+            Columns.Setup(r => r.GetColumnDeletionContextAsync(Column.Id, "owner", It.IsAny<CancellationToken>())).ReturnsAsync(new ColumnDeletionContext(Column, false));
+            Columns.Setup(r => r.GetColumnUpdateContextAsync(Column.Id, "owner", It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(new ColumnUpdateContext(Column, false));
             Notifier.Setup(n => n.NotifyAsync(It.IsAny<BoardColumnsChanged>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
             Mutate = operation switch
             {

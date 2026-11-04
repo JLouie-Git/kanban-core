@@ -1,15 +1,28 @@
 using System.Diagnostics.CodeAnalysis;
 using KanbanCore.Application.Common.Exceptions;
-using KanbanCore.Domain.Entities;
 
 namespace KanbanCore.Application.Features.Projects.Common
 {
     internal static class ProjectAccessChecks
     {
-        public static void EnsureProjectExists([NotNull] Project? project)
+        private const string NotFoundMessage = "Project not found.";
+
+        public static void EnsureProjectExists<T>([NotNull] T? project)
         {
             if (project is null)
-                throw new NotFoundException("Project not found.");
+                throw new NotFoundException(NotFoundMessage);
+        }
+
+        public static void EnsureProjectExists(bool exists)
+        {
+            if (!exists)
+                throw new NotFoundException(NotFoundMessage);
+        }
+
+        public static void EnsureOwnedProject([NotNull] ProjectAccessReadModel? project)
+        {
+            if (project is null || !project.IsOwner)
+                throw new NotFoundException(NotFoundMessage);
         }
     }
 }

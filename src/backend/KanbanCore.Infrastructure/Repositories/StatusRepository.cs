@@ -1,3 +1,5 @@
+using KanbanCore.Application.Features.Statuses.Update;
+using KanbanCore.Application.Features.Statuses.Delete;
 using KanbanCore.Application.Features.Statuses.Reorder;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.Statuses.GetList;
@@ -17,6 +19,28 @@ namespace KanbanCore.Infrastructure.Repositories
         public StatusRepository(KanbanDbContext kanbanDbContext)
         {
             _kanbanDbContext = kanbanDbContext;
+        }
+
+        public Task<StatusDeletionContext?> GetStatusDeletionContextAsync(Guid statusId, string userId, CancellationToken ct)
+        {
+            return _kanbanDbContext.Statuses
+                .Include(status => status.Board).ThenInclude(board => board.Project)
+                .Where(status => status.Id == statusId && status.Board.Project.OwnerUserId == userId)
+                .Select(status => new StatusDeletionContext(status,
+                    _kanbanDbContext.TaskItems.Any(task => task.StatusId == status.Id)))
+                .SingleOrDefaultAsync(ct);
+        }
+
+        public Task<StatusUpdateContext?> GetStatusUpdateContextAsync(Guid statusId, string userId, string name, CancellationToken ct)
+        {
+            var normalizedName = NameNormalizer.Normalize(name);
+            return _kanbanDbContext.Statuses
+                .Include(status => status.Board).ThenInclude(board => board.Project)
+                .Where(status => status.Id == statusId && status.Board.Project.OwnerUserId == userId)
+                .Select(status => new StatusUpdateContext(status,
+                    _kanbanDbContext.Statuses.Any(other => other.BoardId == status.BoardId && other.Id != status.Id &&
+                        other.NormalizedName == normalizedName)))
+                .SingleOrDefaultAsync(ct);
         }
 
         public Task AddAsync(Status status, CancellationToken ct)

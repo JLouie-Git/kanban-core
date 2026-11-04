@@ -1,6 +1,5 @@
 using KanbanCore.Application.Features.Activities.Common;
 using KanbanCore.Application.Common.Abstractions;
-using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Common.Validations;
 using KanbanCore.Application.Features.Boards.Common;
 using KanbanCore.Application.Persistence;
@@ -22,8 +21,7 @@ public sealed class GetBoardActivitiesHandler(
         await BoardAccessChecks.EnsureCanReadProjectAsync(
             projects, projectId, currentUser.UserId, "Board not found.", ct);
         var board = await boards.GetBoardDetailsForUserAsync(projectId, boardId, currentUser.UserId, ct);
-        if (board is null)
-            throw new NotFoundException("Board not found.");
+        BoardAccessChecks.EnsureBoardExists(board);
 
         return await activities.GetBoardPageAsync(projectId, boardId, pagination.PageSize, pagination.Cursor, ct, filters);
     }

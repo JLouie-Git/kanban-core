@@ -1,3 +1,4 @@
+using KanbanCore.Application.Features.Statuses.Common;
 using KanbanCore.Application.Common.Validations;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
@@ -16,8 +17,6 @@ namespace KanbanCore.Application.Features.Tasks.Update
         private readonly ICurrentUser _currentUser;
         private readonly IUserService _userService;
         private readonly ITaskRepository _taskRepository;
-        private readonly IColumnRepository _columnRepository;
-        private readonly IStatusRepository _statusRepository;
         private readonly IBoardChangeNotifier _notifier;
         private readonly IActivityRecorder _activityRecorder;
         private readonly IKanbanUnitOfWork _unitOfWork;
@@ -26,8 +25,6 @@ namespace KanbanCore.Application.Features.Tasks.Update
             ICurrentUser currentUser,
             IUserService userService,
             ITaskRepository taskRepository,
-            IColumnRepository columnRepository,
-            IStatusRepository statusRepository,
             IBoardChangeNotifier notifier,
             IActivityRecorder activityRecorder,
             IKanbanUnitOfWork unitOfWork)
@@ -36,8 +33,6 @@ namespace KanbanCore.Application.Features.Tasks.Update
             _notifier = notifier;
             _userService = userService;
             _taskRepository = taskRepository;
-            _columnRepository = columnRepository;
-            _statusRepository = statusRepository;
             _activityRecorder = activityRecorder;
             _unitOfWork = unitOfWork;
         }
@@ -65,25 +60,30 @@ namespace KanbanCore.Application.Features.Tasks.Update
             // Reload and validate each attempt so history describes the write that commits.
             async Task<Guid> UpdateTaskWithActivityAsync(CancellationToken transactionCt)
             {
-                var task = await _taskRepository.GetTaskForUpdateAsync(
+                var context = await _taskRepository.GetTaskUpdateContextAsync(
                     boardId,
                     taskId,
                     actorUserId,
+                    request.StatusId,
+                    title,
+                    assigneeUserId,
                     transactionCt);
 
-                await EnsureTaskCanBeUpdatedAsync(task, request.StatusId, title, transactionCt);
-                EnsureDueDateIsNotNewlyPast(task!, dueDateUtc);
-                await EnsureAssigneeCanBeAssignedAsync(task!, assigneeUserId, transactionCt);
+                TaskAccessChecks.EnsureTaskExists(context);
+                EnsureTaskCanBeUpdated(context);
+                var task = context.Task;
+                EnsureDueDateIsNotNewlyPast(task, dueDateUtc);
+                var assignee = await GetEligibleAssigneeAsync(context, assigneeUserId, transactionCt);
 
-                if (NoChangesDetected(task!, title, description, assigneeUserId, request.StatusId, dueDateUtc))
+                if (NoChangesDetected(task, title, description, assigneeUserId, request.StatusId, dueDateUtc))
                     throw new InvalidInputException("No changes detected.");
 
-                var changes = await GetFieldChangesAsync(task!, title, description, assigneeUserId, dueDateUtc, transactionCt);
-                var statusChanged = task!.StatusId != request.StatusId;
+                var changes = await GetFieldChangesAsync(task, title, description, assigneeUserId, assignee, dueDateUtc, transactionCt);
+                var statusChanged = task.StatusId != request.StatusId;
                 var previousWorkflow = statusChanged
                     ? await _taskRepository.GetWorkflowStateAsync(taskId, transactionCt)
                     : null;
-                task!.UpdateDetails(title, description, assigneeUserId, request.StatusId, dueDateUtc);
+                task.UpdateDetails(title, description, assigneeUserId, request.StatusId, dueDateUtc);
 
                 _taskRepository.SetOriginalXmin(task, request.Version);
 
@@ -120,7 +120,8 @@ namespace KanbanCore.Application.Features.Tasks.Update
         }
 
         private async Task<List<ActivityFieldChangeRequest>> GetFieldChangesAsync(
-            TaskItem task, string title, string? description, string? assigneeUserId, DateTime dueDate, CancellationToken ct)
+            TaskItem task, string title, string? description, string? assigneeUserId, TaskAssigneeReadModel? assignee,
+            DateTime dueDate, CancellationToken ct)
         {
             var changes = new List<ActivityFieldChangeRequest>();
             AddChange(changes, ActivityFieldNames.Task.Title, task.Title, title);
@@ -133,7 +134,7 @@ namespace KanbanCore.Application.Features.Tasks.Update
 
             if (task.AssigneeUserId != assigneeUserId) {
                 var oldLabel = await GetAssigneeLabelAsync(task.AssigneeUserId, ct);
-                var newLabel = await GetAssigneeLabelAsync(assigneeUserId, ct);
+                var newLabel = GetAssigneeLabel(assignee, assigneeUserId);
                 changes.Add(new(ActivityFieldNames.Task.AssigneeUserId, task.AssigneeUserId, assigneeUserId, oldLabel, newLabel));
             }
 
@@ -155,17 +156,17 @@ namespace KanbanCore.Application.Features.Tasks.Update
             if (userId is null)
                 return null;
 
-            try {
-                var user = await _userService.GetUserDetailsAsync(userId, ct);
-                if (!string.IsNullOrWhiteSpace(user.DisplayName))
-                    return user.DisplayName;
-                if (!string.IsNullOrWhiteSpace(user.UserName))
-                    return user.UserName;
-                return userId;
-            } catch (NotFoundException) {
-                // A removed account must not prevent clearing an existing assignment.
-                return userId;
-            }
+            var user = await _userService.GetTaskAssigneeAsync(userId, ct);
+            return GetAssigneeLabel(user, userId);
+        }
+
+        private static string? GetAssigneeLabel(TaskAssigneeReadModel? user, string? userId)
+        {
+            if (!string.IsNullOrWhiteSpace(user?.DisplayName))
+                return user.DisplayName;
+            if (!string.IsNullOrWhiteSpace(user?.UserName))
+                return user.UserName;
+            return userId;
         }
 
         private static string NormalizeTitle(string? title)
@@ -199,27 +200,21 @@ namespace KanbanCore.Application.Features.Tasks.Update
             return new DateTime(normalizedTicks, DateTimeKind.Utc);
         }
 
-        private async Task EnsureTaskCanBeUpdatedAsync(
-            TaskItem? task,
-            Guid statusId,
-            string title,
-            CancellationToken ct)
+        private static void EnsureTaskCanBeUpdated(TaskUpdateContext context)
         {
+            var task = context.Task;
             TaskAccessChecks.EnsureTaskInActiveBoard(task);
 
             if (!task.IsActive)
                 throw new ConflictException("Task is inactive.");
-            if (await _columnRepository.ColumnIsInactiveForBoardAsync(task.BoardId, task.ColumnId, ct))
+            if (context.IsColumnInactive)
                 throw new ConflictException("Column is inactive.");
 
-            var statusExists = await _taskRepository.StatusExistsForBoardAsync(task.BoardId, statusId, ct);
-            if (!statusExists)
-                throw new NotFoundException("Status not found.");
-            if (await _statusRepository.StatusIsInactiveForBoardAsync(task.BoardId, statusId, ct))
+            StatusAccessChecks.EnsureStatusExists(context.IsStatusActive);
+            if (context.IsStatusActive == false)
                 throw new ConflictException("Status is inactive.");
 
-            var titleExists = await _taskRepository.TaskTitleExistsAsync(task.BoardId, title, task.Id, ct);
-            if (titleExists)
+            if (context.TitleExists)
                 throw new ConflictException("Task title already exists.");
         }
 
@@ -229,24 +224,21 @@ namespace KanbanCore.Application.Features.Tasks.Update
                 throw new ArgumentException("DueDate cannot be earlier than today.", nameof(UpdateTaskRequest.DueDate));
         }
 
-        private async Task EnsureAssigneeCanBeAssignedAsync(TaskItem task, string? assigneeUserId, CancellationToken ct)
+        private async Task<TaskAssigneeReadModel?> GetEligibleAssigneeAsync(TaskUpdateContext context, string? assigneeUserId, CancellationToken ct)
         {
+            var task = context.Task;
             if (assigneeUserId is null || assigneeUserId == task.AssigneeUserId)
-                return;
+                return null;
 
-            var assigneeStatus = await _userService.GetUserStatusAsync(assigneeUserId, ct);
-            if (assigneeStatus is null)
-                throw new NotFoundException("Assignee not found.");
+            var assigneeStatus = await _userService.GetTaskAssigneeAsync(assigneeUserId, ct);
+            TaskAccessChecks.EnsureAssigneeExists(assigneeStatus);
 
             if (!assigneeStatus.IsActive)
                 throw new ConflictException("Assignee is inactive.");
 
-            var isActiveProjectMember = await _taskRepository.ActiveProjectMemberExistsAsync(
-                task.Board.ProjectId,
-                assigneeUserId,
-                ct);
-            if (!isActiveProjectMember)
+            if (!context.IsAssigneeMember)
                 throw new ConflictException("Assignee must be an active project member.");
+            return assigneeStatus;
         }
 
         private static bool NoChangesDetected(

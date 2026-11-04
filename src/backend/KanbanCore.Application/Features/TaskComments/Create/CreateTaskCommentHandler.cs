@@ -1,5 +1,4 @@
 using KanbanCore.Application.Common.Abstractions;
-using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.TaskComments.Common;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
@@ -28,8 +27,7 @@ namespace KanbanCore.Application.Features.TaskComments.Create
 
             if (request.ParentCommentId is Guid parentId) {
                 parent = await comments.GetAsync(taskId, parentId, ct);
-                if (parent is null)
-                    throw new NotFoundException("Parent comment not found.");
+                access.EnsureParentCommentExists(parent);
             }
 
             var comment = new TaskComment(taskId, currentUser.UserId, request.Content, parent);

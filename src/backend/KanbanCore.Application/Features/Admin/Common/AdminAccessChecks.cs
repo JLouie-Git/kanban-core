@@ -7,8 +7,8 @@ namespace KanbanCore.Application.Features.Admin.Common
     {
         public static async Task EnsureActiveAdminAsync(IUserService users, string userId, CancellationToken ct)
         {
-            if (!await users.IsActiveUserAsync(userId, ct) ||
-                !await users.IsAdminAsync(userId, ct))
+            var user = await users.GetUserStatusAsync(userId, ct);
+            if (user is null || !user.IsActive || !user.IsAdmin)
                 throw new ForbiddenException("Unauthorized access.");
         }
     }

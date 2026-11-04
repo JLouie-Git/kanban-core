@@ -1,3 +1,5 @@
+using KanbanCore.Application.Features.Statuses.Common;
+using KanbanCore.Application.Features.Columns.Common;
 using KanbanCore.Application.Common.Validations;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
@@ -59,8 +61,7 @@ namespace KanbanCore.Application.Features.Tasks.Create
                     boardId, request.ColumnId, actorUserId, transactionCt);
 
                 EnsureBoardCanAcceptTask(board, request.ColumnId, request.StatusId, title);
-                await EnsureAssigneeCanBeAssignedAsync(board, assigneeUserId, transactionCt);
-                var assigneeIdentity = await GetAssigneeIdentityAsync(assigneeUserId, transactionCt);
+                var assignee = await GetEligibleAssigneeAsync(board!, assigneeUserId, transactionCt);
 
                 // Keep the task ID stable while preserving validation before domain construction.
                 if (task is null) {
@@ -74,7 +75,7 @@ namespace KanbanCore.Application.Features.Tasks.Create
                     task, board!, ActivityEventType.TaskCreated, actorUserId, activityId));
 
                 await _unitOfWork.SaveChangesAsync(transactionCt);
-                return (status, board!.ProjectId, assigneeIdentity.DisplayName, assigneeIdentity.UserName);
+                return (status, board!.ProjectId, assignee?.DisplayName, assignee?.UserName);
             }
 
             // This exact history record proves the workflow committed, even if the task is later deleted.
@@ -158,8 +159,7 @@ namespace KanbanCore.Application.Features.Tasks.Create
 
         private static void EnsureBoardCanAcceptTask(Board? board, Guid columnId, Guid statusId, string title)
         {
-            if (board is null)
-                throw new NotFoundException("Column not found.");
+            ColumnAccessChecks.EnsureColumnExists(board);
 
             TaskAccessChecks.EnsureActiveBoard(board);
 
@@ -168,8 +168,7 @@ namespace KanbanCore.Application.Features.Tasks.Create
                 throw new ConflictException("Column is inactive.");
 
             var status = board.Statuses.SingleOrDefault(status => status.Id == statusId);
-            if (status is null)
-                throw new NotFoundException("Status not found.");
+            StatusAccessChecks.EnsureStatusExists(status);
             if (!status.IsActive)
                 throw new ConflictException("Status is inactive.");
 
@@ -178,34 +177,23 @@ namespace KanbanCore.Application.Features.Tasks.Create
                 throw new ConflictException("Task title already exists.");
         }
 
-        private async Task EnsureAssigneeCanBeAssignedAsync(Board? board, string? assigneeUserId, CancellationToken ct)
+        private async Task<TaskAssigneeReadModel?> GetEligibleAssigneeAsync(Board board, string? assigneeUserId, CancellationToken ct)
         {
             if (assigneeUserId is null)
-                return;
+                return null;
 
-            var assigneeStatus = await _userService.GetUserStatusAsync(assigneeUserId, ct);
-            if (assigneeStatus is null)
-                throw new NotFoundException("Assignee not found.");
+            var assigneeStatus = await _userService.GetTaskAssigneeAsync(assigneeUserId, ct);
+            TaskAccessChecks.EnsureAssigneeExists(assigneeStatus);
 
             if (!assigneeStatus.IsActive)
                 throw new ConflictException("Assignee is inactive.");
 
-            var isActiveProjectMember = board!.Project.Members
+            var isActiveProjectMember = board.Project.Members
                 .Any(member => member.UserId == assigneeUserId && member.IsActive);
 
             if (!isActiveProjectMember)
                 throw new ConflictException("Assignee must be an active project member.");
-        }
-
-        private async Task<(string? DisplayName, string? UserName)> GetAssigneeIdentityAsync(
-            string? assigneeUserId,
-            CancellationToken ct)
-        {
-            if (assigneeUserId is null)
-                return (null, null);
-
-            var assignee = await _userService.GetUserDetailsAsync(assigneeUserId, ct);
-            return (assignee.DisplayName, assignee.UserName);
+            return assigneeStatus;
         }
     }
 }

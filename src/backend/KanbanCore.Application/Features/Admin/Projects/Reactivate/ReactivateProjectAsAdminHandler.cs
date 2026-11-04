@@ -1,6 +1,5 @@
 using KanbanCore.Application.Common.Validations;
 using KanbanCore.Application.Common.Abstractions;
-using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.Admin.Common;
 using KanbanCore.Application.Features.Projects.Common;
 using KanbanCore.Application.Persistence;
@@ -43,8 +42,7 @@ namespace KanbanCore.Application.Features.Admin.Projects.Reactivate
             await AdminAccessChecks.EnsureActiveAdminAsync(_userService, requestor, ct);
 
             var project = await _projectRepository.GetProjectWithMembersAsync(projectId, ct);
-            if (project is null)
-                throw new NotFoundException("Project not found.");
+            ProjectAccessChecks.EnsureProjectExists(project);
 
             if (project.IsActive)
             {

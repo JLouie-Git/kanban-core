@@ -1,10 +1,9 @@
+using KanbanCore.Application.Features.Tasks.Common;
 using KanbanCore.Tests.Common;
 using KanbanCore.Domain.Enums;
 using FluentAssertions;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
-using KanbanCore.Application.Features.Admin.Users.GetAll;
-using KanbanCore.Application.Features.ProjectMembers.Common;
 using KanbanCore.Application.Features.Tasks.Create;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
@@ -100,19 +99,8 @@ namespace KanbanCore.Tests.Application
 
             var userService = new Mock<IUserService>();
             userService
-                .Setup(service => service.GetUserStatusAsync(assigneeUserId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new ExistingUserStatusDto(assigneeUserId, true, true));
-            userService
-                .Setup(service => service.GetUserDetailsAsync(assigneeUserId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new UserDetailsDto(
-                    assigneeUserId,
-                    "assignee@example.test",
-                    "assignee-user",
-                    "Assignee Display",
-                    DateTime.UtcNow,
-                    DateTime.UtcNow,
-                    null,
-                    true));
+                .Setup(service => service.GetTaskAssigneeAsync(assigneeUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new TaskAssigneeReadModel(assigneeUserId, true, "Assignee Display", "assignee-user"));
             var repository = new Mock<ITaskRepository>();
             repository
                 .Setup(repo => repo.GetBoardForTaskCreateAsync(
@@ -202,8 +190,8 @@ namespace KanbanCore.Tests.Application
 
             var userService = new Mock<IUserService>();
             userService
-                .Setup(service => service.GetUserStatusAsync("missing-user", It.IsAny<CancellationToken>()))
-                .ReturnsAsync((ExistingUserStatusDto?)null);
+                .Setup(service => service.GetTaskAssigneeAsync("missing-user", It.IsAny<CancellationToken>()))
+                .ReturnsAsync((TaskAssigneeReadModel?)null);
 
             var repository = new Mock<ITaskRepository>();
             repository
@@ -229,8 +217,8 @@ namespace KanbanCore.Tests.Application
 
             var userService = new Mock<IUserService>();
             userService
-                .Setup(service => service.GetUserStatusAsync("outsider-id", It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new ExistingUserStatusDto("outsider-id", true, false));
+                .Setup(service => service.GetTaskAssigneeAsync("outsider-id", It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new TaskAssigneeReadModel("outsider-id", true));
 
             var repository = new Mock<ITaskRepository>();
             repository

@@ -32,10 +32,9 @@ namespace KanbanCore.Tests.Application.Boards
             var (_, board, status) = CreateOwnedStatus();
             const uint version = 7;
 
-            _statusRepository.Setup(x => x.GetOwnedStatusWithBoardAsync(status.Id, OwnerId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(status);
-            _statusRepository.Setup(x => x.StatusHasTasksAsync(board.Id, status.Id, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(false);
+            _statusRepository.Setup(x => x.GetStatusDeletionContextAsync(status.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new StatusDeletionContext(status, false));
+
             _statusRepository.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()))
                 .Returns(Task.CompletedTask);
 
@@ -51,10 +50,8 @@ namespace KanbanCore.Tests.Application.Boards
         {
             var (_, board, status) = CreateOwnedStatus();
 
-            _statusRepository.Setup(x => x.GetOwnedStatusWithBoardAsync(status.Id, OwnerId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(status);
-            _statusRepository.Setup(x => x.StatusHasTasksAsync(board.Id, status.Id, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(true);
+            _statusRepository.Setup(x => x.GetStatusDeletionContextAsync(status.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new StatusDeletionContext(status, true));
 
             var act = async () => await _handler.HandleAsync(board.Id, status.Id, 1, CancellationToken.None);
 
@@ -70,10 +67,9 @@ namespace KanbanCore.Tests.Application.Boards
             var (_, board, status) = CreateOwnedStatus();
             const uint version = 99;
 
-            _statusRepository.Setup(x => x.GetOwnedStatusWithBoardAsync(status.Id, OwnerId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(status);
-            _statusRepository.Setup(x => x.StatusHasTasksAsync(board.Id, status.Id, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(false);
+            _statusRepository.Setup(x => x.GetStatusDeletionContextAsync(status.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new StatusDeletionContext(status, false));
+
             _statusRepository.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()))
                 .ThrowsAsync(new ConcurrencyException("Status was modified by another user."));
 
@@ -88,8 +84,8 @@ namespace KanbanCore.Tests.Application.Boards
         {
             var statusId = Guid.NewGuid();
 
-            _statusRepository.Setup(x => x.GetOwnedStatusWithBoardAsync(statusId, OwnerId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync((Status?)null);
+            _statusRepository.Setup(x => x.GetStatusDeletionContextAsync(statusId, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync((StatusDeletionContext?)null);
 
             var act = async () => await _handler.HandleAsync(Guid.NewGuid(), statusId, 1, CancellationToken.None);
 
@@ -103,8 +99,8 @@ namespace KanbanCore.Tests.Application.Boards
         {
             var (_, _, status) = CreateOwnedStatus();
 
-            _statusRepository.Setup(x => x.GetOwnedStatusWithBoardAsync(status.Id, OwnerId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(status);
+            _statusRepository.Setup(x => x.GetStatusDeletionContextAsync(status.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new StatusDeletionContext(status, false));
 
             var act = async () => await _handler.HandleAsync(Guid.NewGuid(), status.Id, 1, CancellationToken.None);
 
@@ -119,8 +115,8 @@ namespace KanbanCore.Tests.Application.Boards
             var (project, board, status) = CreateOwnedStatus();
             project.Deactivate();
 
-            _statusRepository.Setup(x => x.GetOwnedStatusWithBoardAsync(status.Id, OwnerId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(status);
+            _statusRepository.Setup(x => x.GetStatusDeletionContextAsync(status.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new StatusDeletionContext(status, false));
 
             var act = async () => await _handler.HandleAsync(board.Id, status.Id, 1, CancellationToken.None);
 
@@ -135,8 +131,8 @@ namespace KanbanCore.Tests.Application.Boards
             var (_, board, status) = CreateOwnedStatus();
             board.Deactivate();
 
-            _statusRepository.Setup(x => x.GetOwnedStatusWithBoardAsync(status.Id, OwnerId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(status);
+            _statusRepository.Setup(x => x.GetStatusDeletionContextAsync(status.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new StatusDeletionContext(status, false));
 
             var act = async () => await _handler.HandleAsync(board.Id, status.Id, 1, CancellationToken.None);
 

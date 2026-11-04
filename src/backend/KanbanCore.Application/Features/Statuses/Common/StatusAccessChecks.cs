@@ -1,14 +1,22 @@
 using System.Diagnostics.CodeAnalysis;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Domain.Entities;
+using KanbanCore.Application.Features.Boards.Common;
 
 namespace KanbanCore.Application.Features.Statuses.Common
 {
     internal static class StatusAccessChecks
     {
+        public static void EnsureStatusExists<T>([NotNull] T? status)
+        {
+            if (status is null)
+                throw new NotFoundException("Status not found.");
+        }
+
         public static void EnsureStatusInActiveBoard([NotNull] Status? status, Guid boardId)
         {
-            if (status is null || status.BoardId != boardId)
+            EnsureStatusExists(status);
+            if (status.BoardId != boardId)
                 throw new NotFoundException("Status not found.");
 
             EnsureActiveBoard(status.Board);
@@ -16,8 +24,7 @@ namespace KanbanCore.Application.Features.Statuses.Common
 
         public static void EnsureActiveBoard([NotNull] Board? board)
         {
-            if (board is null)
-                throw new NotFoundException("Board not found.");
+            BoardAccessChecks.EnsureBoardExists(board);
 
             if (!board.Project.IsActive)
                 throw new ConflictException("Project is inactive.");

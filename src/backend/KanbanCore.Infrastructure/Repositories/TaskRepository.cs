@@ -12,6 +12,9 @@ using Npgsql;
 using System.Data;
 using KanbanCore.Application.Features.Tasks.Common;
 using KanbanCore.Application.Features.Tasks.Delete;
+using KanbanCore.Application.Features.Tasks.Update;
+using KanbanCore.Application.Features.Tasks.Position;
+using KanbanCore.Application.Features.Tasks.ActiveState;
 
 namespace KanbanCore.Infrastructure.Repositories
 {
@@ -174,6 +177,49 @@ namespace KanbanCore.Infrastructure.Repositories
                         t.Board.Project.Members.Any(m => m.UserId == userId && m.IsActive)))
                 .FirstOrDefaultAsync(ct);
         }
+
+        public Task<TaskUpdateContext?> GetTaskUpdateContextAsync(
+            Guid boardId, Guid taskId, string userId, Guid statusId, string title, string? assigneeUserId, CancellationToken ct)
+        {
+            var normalizedTitle = NameNormalizer.Normalize(title);
+            return _kanbanDbContext.TaskItems
+                .Include(task => task.Board).ThenInclude(board => board.Project)
+                .Where(task => task.Id == taskId && task.BoardId == boardId &&
+                    (task.Board.Project.OwnerUserId == userId ||
+                        task.Board.Project.Members.Any(member => member.UserId == userId && member.IsActive)))
+                .Select(task => new TaskUpdateContext(
+                    task,
+                    _kanbanDbContext.Columns.Any(column => column.BoardId == boardId && column.Id == task.ColumnId && !column.IsActive),
+                    _kanbanDbContext.Statuses.Where(status => status.BoardId == boardId && status.Id == statusId)
+                        .Select(status => (bool?)status.IsActive).FirstOrDefault(),
+                    _kanbanDbContext.TaskItems.Any(other => other.BoardId == boardId && other.Id != task.Id &&
+                        other.NormalizedTitle == normalizedTitle),
+                    assigneeUserId == null || assigneeUserId == task.AssigneeUserId ||
+                        task.Board.Project.Members.Any(member => member.UserId == assigneeUserId && member.IsActive)))
+                .SingleOrDefaultAsync(ct);
+        }
+
+        public Task<TaskPositionContext?> GetTaskPositionContextAsync(
+            Guid boardId, Guid taskId, string userId, Guid targetColumnId, CancellationToken ct)
+            => _kanbanDbContext.TaskItems.Include(task => task.Board).ThenInclude(board => board.Project)
+                .Where(task => task.Id == taskId && task.BoardId == boardId &&
+                    (task.Board.Project.OwnerUserId == userId ||
+                        task.Board.Project.Members.Any(member => member.UserId == userId && member.IsActive)))
+                .Select(task => new TaskPositionContext(task,
+                    _kanbanDbContext.Columns.Where(column => column.BoardId == boardId && column.Id == targetColumnId)
+                        .Select(column => (bool?)column.IsActive).FirstOrDefault()))
+                .SingleOrDefaultAsync(ct);
+
+        public Task<TaskActiveStateContext?> GetTaskActiveStateContextAsync(
+            Guid boardId, Guid taskId, string userId, CancellationToken ct)
+            => _kanbanDbContext.TaskItems.Include(task => task.Board).ThenInclude(board => board.Project)
+                .Where(task => task.Id == taskId && task.BoardId == boardId &&
+                    (task.Board.Project.OwnerUserId == userId ||
+                        task.Board.Project.Members.Any(member => member.UserId == userId && member.IsActive)))
+                .Select(task => new TaskActiveStateContext(task,
+                    _kanbanDbContext.Columns.Any(column => column.BoardId == boardId && column.Id == task.ColumnId && !column.IsActive),
+                    _kanbanDbContext.Statuses.Any(status => status.BoardId == boardId && status.Id == task.StatusId && !status.IsActive)))
+                .SingleOrDefaultAsync(ct);
 
         public Task<bool> TaskVersionMatchesAsync(Guid taskId, uint version, CancellationToken ct)
             => _kanbanDbContext.TaskItems

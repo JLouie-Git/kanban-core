@@ -102,10 +102,9 @@ namespace KanbanCore.Tests.Api
             var currentUser = new Mock<ICurrentUser>();
 
             currentUser.Setup(x => x.UserId).Returns(OwnerId);
-            columnRepository.Setup(x => x.GetOwnedColumnWithBoardAsync(column.Id, OwnerId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(column);
-            columnRepository.Setup(x => x.ColumnNameExistsAsync(board.Id, "Ready", column.Id, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(false);
+            columnRepository.Setup(x => x.GetColumnUpdateContextAsync(column.Id, OwnerId, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ColumnUpdateContext(column, false));
+
             columnRepository.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()))
                 .Returns(Task.CompletedTask);
 

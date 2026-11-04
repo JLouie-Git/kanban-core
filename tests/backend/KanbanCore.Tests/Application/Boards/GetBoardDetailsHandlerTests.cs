@@ -1,3 +1,4 @@
+using KanbanCore.Application.Features.Projects.Common;
 using FluentAssertions;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
@@ -40,10 +41,9 @@ namespace KanbanCore.Tests.Application.Boards
             var board = new Board(projectId, "Sprint Board", "Delivery work", startDate, endDate);
             board.Deactivate();
 
-            _projectRepository.Setup(x => x.CanAccessProjectAsync(projectId, UserId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(true);
-            _projectRepository.Setup(x => x.GetProjectStatusAsync(projectId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync((true, true));
+            _projectRepository.Setup(x => x.GetProjectAccessAsync(projectId, UserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ProjectAccessReadModel(true, false));
+
             _boardRepository.Setup(x => x.GetBoardDetailsForUserAsync(projectId, board.Id, UserId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new BoardDetailsReadModel(
                     board.Id, board.ProjectId, board.Name, board.Description, board.StartDate, board.EndDate,
@@ -72,10 +72,9 @@ namespace KanbanCore.Tests.Application.Boards
             var projectId = Guid.NewGuid();
             var boardId = Guid.NewGuid();
 
-            _projectRepository.Setup(x => x.CanAccessProjectAsync(projectId, UserId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(true);
-            _projectRepository.Setup(x => x.GetProjectStatusAsync(projectId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync((true, true));
+            _projectRepository.Setup(x => x.GetProjectAccessAsync(projectId, UserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ProjectAccessReadModel(true, false));
+
             _boardRepository.Setup(x => x.GetBoardDetailsForUserAsync(projectId, boardId, UserId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync((BoardDetailsReadModel?)null);
 
@@ -91,12 +90,9 @@ namespace KanbanCore.Tests.Application.Boards
             var projectId = Guid.NewGuid();
             var board = new Board(projectId, "Sprint Board", "Delivery work", null, null);
 
-            _projectRepository.Setup(x => x.CanAccessProjectAsync(projectId, UserId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(true);
-            _projectRepository.Setup(x => x.GetProjectStatusAsync(projectId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync((true, false));
-            _projectRepository.Setup(x => x.IsProjectOwnerAsync(projectId, UserId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(true);
+            _projectRepository.Setup(x => x.GetProjectAccessAsync(projectId, UserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ProjectAccessReadModel(false, true));
+
             _boardRepository.Setup(x => x.GetBoardDetailsForUserAsync(projectId, board.Id, UserId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new BoardDetailsReadModel(
                     board.Id, board.ProjectId, board.Name, board.Description, board.StartDate, board.EndDate,
@@ -114,12 +110,8 @@ namespace KanbanCore.Tests.Application.Boards
             var projectId = Guid.NewGuid();
             var boardId = Guid.NewGuid();
 
-            _projectRepository.Setup(x => x.CanAccessProjectAsync(projectId, UserId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(true);
-            _projectRepository.Setup(x => x.GetProjectStatusAsync(projectId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync((true, false));
-            _projectRepository.Setup(x => x.IsProjectOwnerAsync(projectId, UserId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(false);
+            _projectRepository.Setup(x => x.GetProjectAccessAsync(projectId, UserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ProjectAccessReadModel(false, false));
 
             var act = async () => await _handler.HandleAsync(projectId, boardId, CancellationToken.None);
 

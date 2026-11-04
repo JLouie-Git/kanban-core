@@ -1,3 +1,5 @@
+using KanbanCore.Application.Features.Columns.Update;
+using KanbanCore.Application.Features.Columns.Delete;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.Columns.GetList;
 using KanbanCore.Application.Features.Columns.Reorder;
@@ -17,6 +19,28 @@ namespace KanbanCore.Infrastructure.Repositories
         public ColumnRepository(KanbanDbContext kanbanDbContext)
         {
             _kanbanDbContext = kanbanDbContext;
+        }
+
+        public Task<ColumnDeletionContext?> GetColumnDeletionContextAsync(Guid columnId, string userId, CancellationToken ct)
+        {
+            return _kanbanDbContext.Columns
+                .Include(column => column.Board).ThenInclude(board => board.Project)
+                .Where(column => column.Id == columnId && column.Board.Project.OwnerUserId == userId)
+                .Select(column => new ColumnDeletionContext(column,
+                    _kanbanDbContext.TaskItems.Any(task => task.ColumnId == column.Id)))
+                .SingleOrDefaultAsync(ct);
+        }
+
+        public Task<ColumnUpdateContext?> GetColumnUpdateContextAsync(Guid columnId, string userId, string name, CancellationToken ct)
+        {
+            var normalizedName = NameNormalizer.Normalize(name);
+            return _kanbanDbContext.Columns
+                .Include(column => column.Board).ThenInclude(board => board.Project)
+                .Where(column => column.Id == columnId && column.Board.Project.OwnerUserId == userId)
+                .Select(column => new ColumnUpdateContext(column,
+                    _kanbanDbContext.Columns.Any(other => other.BoardId == column.BoardId && other.Id != column.Id &&
+                        other.NormalizedName == normalizedName)))
+                .SingleOrDefaultAsync(ct);
         }
 
         public Task AddAsync(Column column, CancellationToken ct)

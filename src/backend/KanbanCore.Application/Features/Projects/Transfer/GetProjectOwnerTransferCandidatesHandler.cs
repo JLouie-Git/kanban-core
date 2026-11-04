@@ -1,5 +1,5 @@
+using KanbanCore.Application.Features.Projects.Common;
 using KanbanCore.Application.Common.Abstractions;
-using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Common.Validations;
 using KanbanCore.Application.Features.ProjectMembers.GetAvailableUsers;
@@ -34,12 +34,8 @@ namespace KanbanCore.Application.Features.Projects.Transfer
 
             ValidationHelper.EnsureIdProvided(projectId, nameof(projectId), "Project");
 
-            if (!await _projectRepository.IsProjectOwnerAsync(projectId, userId, ct))
-                throw new NotFoundException("Project not found.");
-
-            var projectStatus = await _projectRepository.GetProjectStatusAsync(projectId, ct);
-            if (!projectStatus.Exists)
-                throw new NotFoundException("Project not found.");
+            var projectStatus = await _projectRepository.GetProjectAccessAsync(projectId, userId, ct);
+            ProjectAccessChecks.EnsureOwnedProject(projectStatus);
 
             var candidates = await _projectMemberRepository.GetOwnerTransferCandidatesAsync(
                 projectId,

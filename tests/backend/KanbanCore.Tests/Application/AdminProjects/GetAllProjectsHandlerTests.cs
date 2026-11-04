@@ -1,3 +1,4 @@
+using KanbanCore.Application.Features.ProjectMembers.Common;
 using FluentAssertions;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
@@ -62,10 +63,9 @@ namespace KanbanCore.Tests.Application.AdminProjects
                 6,
                 2);
 
-            _userService.Setup(x => x.IsActiveUserAsync(AdminUserId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(true);
-            _userService.Setup(x => x.IsAdminAsync(AdminUserId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(true);
+            _userService.Setup(x => x.GetUserStatusAsync(AdminUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ExistingUserStatusDto(AdminUserId, true, true));
+
             _projectRepository.Setup(x => x.GetAllProjectsAsync(request.Search, true, request.OwnerId, request.Page, request.PageSize, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(response);
 
@@ -78,8 +78,8 @@ namespace KanbanCore.Tests.Application.AdminProjects
         [Fact]
         public async Task HandleAsync_ShouldThrowForbidden_WhenRequestorIsInactive()
         {
-            _userService.Setup(x => x.IsActiveUserAsync(AdminUserId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(false);
+            _userService.Setup(x => x.GetUserStatusAsync(AdminUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ExistingUserStatusDto(AdminUserId, false, false));
 
             var act = () => _handler.HandleAsync(new GetAllProjectsRequest(), CancellationToken.None);
 
@@ -92,10 +92,8 @@ namespace KanbanCore.Tests.Application.AdminProjects
         [Fact]
         public async Task HandleAsync_ShouldThrowForbidden_WhenRequestorIsNotAdmin()
         {
-            _userService.Setup(x => x.IsActiveUserAsync(AdminUserId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(true);
-            _userService.Setup(x => x.IsAdminAsync(AdminUserId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(false);
+            _userService.Setup(x => x.GetUserStatusAsync(AdminUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ExistingUserStatusDto(AdminUserId, true, false));
 
             var act = () => _handler.HandleAsync(new GetAllProjectsRequest(), CancellationToken.None);
 

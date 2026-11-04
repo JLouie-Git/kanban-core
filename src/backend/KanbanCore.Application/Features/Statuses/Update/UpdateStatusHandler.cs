@@ -58,15 +58,17 @@ namespace KanbanCore.Application.Features.Statuses.Update
             async Task<Guid> UpdateStatusWithActivitiesAsync(CancellationToken transactionCt)
             {
                 recordedActivityId = null;
-                var status = await _statusRepository.GetOwnedStatusWithBoardAsync(statusId, userId, transactionCt);
+                var context = await _statusRepository.GetStatusUpdateContextAsync(statusId, userId, name, transactionCt);
+                StatusAccessChecks.EnsureStatusExists(context);
+
+                var status = context.Status;
                 StatusAccessChecks.EnsureStatusInActiveBoard(status, boardId);
 
                 var outcome = request.Outcome ?? status.Outcome;
                 if (status.Name == name && status.Outcome == outcome)
                     throw new InvalidInputException("No changes detected.");
 
-                var nameExists = await _statusRepository.StatusNameExistsAsync(status.BoardId, name, status.Id, transactionCt);
-                if (nameExists)
+                if (context.NameExists)
                     throw new ConflictException("Status name already exists.");
 
                 IReadOnlyList<TaskWorkflowState> previousTasks = [];

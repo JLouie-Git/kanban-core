@@ -1,6 +1,5 @@
 using KanbanCore.Application.Features.TaskComments.Common;
 using KanbanCore.Application.Persistence;
-using KanbanCore.Application.Common.Exceptions;
 
 namespace KanbanCore.Application.Features.TaskComments.GetList
 {
@@ -27,8 +26,7 @@ namespace KanbanCore.Application.Features.TaskComments.GetList
 
             if (parentCommentId is Guid parentId) {
                 var parent = await comments.GetAsync(taskId, parentId, ct);
-                if (parent is null)
-                    throw new NotFoundException("Parent comment not found.");
+                access.EnsureParentCommentExists(parent);
 
                 if (parent.ParentCommentId is not null)
                     throw new ArgumentException("Replies must be requested from a top-level comment.", nameof(parentCommentId));

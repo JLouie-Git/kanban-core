@@ -32,22 +32,20 @@ namespace KanbanCore.Tests.Api
             typeof(TaskItem).GetProperty(nameof(TaskItem.Board))!.SetValue(task, board);
 
             var taskRepository = new Mock<ITaskRepository>();
-            var columnRepository = new Mock<IColumnRepository>();
             var currentUser = new Mock<ICurrentUser>();
 
             currentUser.Setup(x => x.UserId).Returns(OwnerId);
-            taskRepository.Setup(x => x.GetTaskForUpdateAsync(board.Id, task.Id, OwnerId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(task);
+            taskRepository.Setup(x => x.GetTaskPositionContextAsync(board.Id, task.Id, OwnerId, It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new TaskPositionContext(task, true));
             taskRepository.Setup(x => x.GetWorkflowStateAsync(task.Id, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(() => new TaskWorkflowState(task.Id, task.Title, board.ProjectId, project.Name,
                     board.Id, board.Name, task.ColumnId, sourceColumn.Name, task.StatusId, status.Name,
                     status.Outcome, null, null));
-            columnRepository.Setup(x => x.ColumnExistsForBoardAsync(board.Id, targetColumn.Id, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(true);
+
             taskRepository.Setup(x => x.MoveToPositionAsync(task, targetColumn.Id, 2, version, It.IsAny<CancellationToken>()))
                 .Returns(Task.CompletedTask);
 
-            var handler = new UpdateTaskPositionHandler(currentUser.Object, columnRepository.Object, taskRepository.Object, Mock.Of<IBoardChangeNotifier>(), Mock.Of<IActivityRecorder>(), new TestKanbanUnitOfWork());
+            var handler = new UpdateTaskPositionHandler(currentUser.Object, taskRepository.Object, Mock.Of<IBoardChangeNotifier>(), Mock.Of<IActivityRecorder>(), new TestKanbanUnitOfWork());
             var controller = new BoardTasksController();
 
             var result = await controller.UpdatePosition(

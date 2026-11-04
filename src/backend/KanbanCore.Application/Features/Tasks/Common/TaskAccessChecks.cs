@@ -6,10 +6,21 @@ namespace KanbanCore.Application.Features.Tasks.Common
 {
     internal static class TaskAccessChecks
     {
-        public static void EnsureTaskInActiveBoard([NotNull] TaskItem? task)
+        public static void EnsureTaskExists<T>([NotNull] T? task)
         {
             if (task is null)
                 throw new NotFoundException("Task not found.");
+        }
+
+        public static void EnsureAssigneeExists([NotNull] TaskAssigneeReadModel? assignee)
+        {
+            if (assignee is null)
+                throw new NotFoundException("Assignee not found.");
+        }
+
+        public static void EnsureTaskInActiveBoard([NotNull] TaskItem? task)
+        {
+            EnsureTaskExists(task);
 
             EnsureActiveBoard(task.Board);
         }

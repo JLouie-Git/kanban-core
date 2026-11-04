@@ -180,7 +180,7 @@ public sealed class SignalRBoardChangeNotifierTests
             var status = board.AddStatus("Backlog");
             typeof(Status).GetProperty(nameof(Status.Board))!.SetValue(status, board);
             var repository = new Mock<IStatusRepository>();
-            repository.Setup(r => r.GetOwnedStatusWithBoardAsync(status.Id, "owner", It.IsAny<CancellationToken>())).ReturnsAsync(status);
+            repository.Setup(r => r.GetStatusUpdateContextAsync(status.Id, "owner", It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(new StatusUpdateContext(status, false));
             repository.Setup(r => r.SaveChangesAsync(It.IsAny<CancellationToken>()))
                 .Callback(() => committed = true).Returns(Task.CompletedTask);
             var handler = new UpdateStatusHandler(repository.Object, user, notifier, Mock.Of<ITaskRepository>(), Mock.Of<IActivityRecorder>(), new TestKanbanUnitOfWork());
@@ -189,7 +189,7 @@ public sealed class SignalRBoardChangeNotifierTests
             var column = board.AddColumn("Backlog");
             typeof(Column).GetProperty(nameof(Column.Board))!.SetValue(column, board);
             var repository = new Mock<IColumnRepository>();
-            repository.Setup(r => r.GetOwnedColumnWithBoardAsync(column.Id, "owner", It.IsAny<CancellationToken>())).ReturnsAsync(column);
+            repository.Setup(r => r.GetColumnUpdateContextAsync(column.Id, "owner", It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(new ColumnUpdateContext(column, false));
             repository.Setup(r => r.SaveChangesAsync(It.IsAny<CancellationToken>()))
                 .Callback(() => committed = true).Returns(Task.CompletedTask);
             var handler = new UpdateColumnHandler(repository.Object, user, notifier, Mock.Of<IActivityRecorder>(), new TestKanbanUnitOfWork());
@@ -313,7 +313,7 @@ public sealed class SignalRBoardChangeNotifierTests
         typeof(Column).GetProperty(nameof(Column.Board))!.SetValue(column, board);
         var committed = false;
         var repository = new Mock<IColumnRepository>();
-        repository.Setup(r => r.GetOwnedColumnWithBoardAsync(column.Id, "owner", It.IsAny<CancellationToken>())).ReturnsAsync(column);
+        repository.Setup(r => r.GetColumnUpdateContextAsync(column.Id, "owner", It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(new ColumnUpdateContext(column, false));
         repository.Setup(r => r.SaveChangesAsync(It.IsAny<CancellationToken>())).Callback(() => committed = true).Returns(Task.CompletedTask);
         var proxy = new Mock<ISingleClientProxy>();
         proxy.Setup(p => p.SendCoreAsync(KanbanHub.ColumnsChangedEvent, It.IsAny<object[]>(), It.IsAny<CancellationToken>()))

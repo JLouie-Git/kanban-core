@@ -3,6 +3,8 @@ using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
+using System.Diagnostics.CodeAnalysis;
+using KanbanCore.Application.Features.Tasks.Common;
 
 namespace KanbanCore.Application.Features.TaskComments.Common
 {
@@ -12,6 +14,19 @@ namespace KanbanCore.Application.Features.TaskComments.Common
         ITaskRepository tasks,
         ITaskCommentRepository comments)
     {
+        public void EnsureCommentExists<T>([NotNull] T? comment,
+            string notFoundMessage = "Comment was deleted or does not exist.")
+        {
+            if (comment is null)
+                throw new NotFoundException(notFoundMessage);
+        }
+
+        public void EnsureParentCommentExists([NotNull] TaskComment? parent)
+        {
+            if (parent is null)
+                throw new NotFoundException("Parent comment not found.");
+        }
+
         public async Task EnsureCanReadTaskAsync(Guid boardId, Guid taskId, CancellationToken ct)
         {
             await GetAccessibleTaskAsync(boardId, taskId, ct);
@@ -30,8 +45,7 @@ namespace KanbanCore.Application.Features.TaskComments.Common
         public async Task<TaskComment> GetAuthoredCommentAsync(Guid taskId, Guid commentId, CancellationToken ct)
         {
             var comment = await comments.GetAsync(taskId, commentId, ct);
-            if (comment is null)
-                throw new NotFoundException("Comment was deleted or does not exist.");
+            EnsureCommentExists(comment);
 
             if (comment.AuthorUserId != currentUser.UserId)
                 throw new ForbiddenException("Only the comment author can modify or delete this comment.");
@@ -47,8 +61,7 @@ namespace KanbanCore.Application.Features.TaskComments.Common
             await boardReadAccess.EnsureCanReadBoardAsync(boardId, currentUser.UserId, "Task not found.", ct);
 
             var task = await tasks.GetTaskForUpdateAsync(boardId, taskId, currentUser.UserId, ct);
-            if (task is null)
-                throw new NotFoundException("Task not found.");
+            TaskAccessChecks.EnsureTaskExists(task);
 
             return task;
         }

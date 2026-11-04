@@ -1,3 +1,4 @@
+using KanbanCore.Application.Features.Tasks.Common;
 ﻿using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Admin.Users.GetAll;
 using KanbanCore.Application.Features.Admin.Users.Lookup;
@@ -24,6 +25,8 @@ namespace KanbanCore.Application.Common.Abstractions
         Task<bool> IsActiveUserAsync(string userId, CancellationToken ct);
 
         Task<ExistingUserStatusDto?> GetUserStatusAsync(string userId, CancellationToken ct);
+
+        Task<TaskAssigneeReadModel?> GetTaskAssigneeAsync(string userId, CancellationToken ct);
 
         Task<bool> IsAdminAsync(string userId, CancellationToken ct);
 

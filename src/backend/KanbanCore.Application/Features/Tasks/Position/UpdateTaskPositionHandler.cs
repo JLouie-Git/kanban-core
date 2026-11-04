@@ -1,3 +1,4 @@
+using KanbanCore.Application.Features.Columns.Common;
 using KanbanCore.Application.Common.Validations;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
@@ -9,7 +10,6 @@ namespace KanbanCore.Application.Features.Tasks.Position
     public sealed class UpdateTaskPositionHandler
     {
         private readonly ICurrentUser _currentUser;
-        private readonly IColumnRepository _columnRepository;
         private readonly ITaskRepository _taskRepository;
         private readonly IBoardChangeNotifier _notifier;
         private readonly IActivityRecorder _activityRecorder;
@@ -17,7 +17,6 @@ namespace KanbanCore.Application.Features.Tasks.Position
 
         public UpdateTaskPositionHandler(
             ICurrentUser currentUser,
-            IColumnRepository columnRepository,
             ITaskRepository taskRepository,
             IBoardChangeNotifier notifier,
             IActivityRecorder activityRecorder,
@@ -25,7 +24,6 @@ namespace KanbanCore.Application.Features.Tasks.Position
         {
             _currentUser = currentUser;
             _notifier = notifier;
-            _columnRepository = columnRepository;
             _taskRepository = taskRepository;
             _activityRecorder = activityRecorder;
             _unitOfWork = unitOfWork;
@@ -49,25 +47,23 @@ namespace KanbanCore.Application.Features.Tasks.Position
             // Recheck access and workflow state within every serializable attempt.
             async Task<Guid> MoveTaskWithActivityAsync(CancellationToken transactionCt)
             {
-                var task = await _taskRepository.GetTaskForUpdateAsync(
+                var context = await _taskRepository.GetTaskPositionContextAsync(
                     boardId,
                     taskId,
                     actorUserId,
+                    request.TargetColumnId,
                     transactionCt);
 
+                TaskAccessChecks.EnsureTaskExists(context);
+                var task = context.Task;
                 TaskAccessChecks.EnsureTaskInActiveBoard(task);
 
                 if (!task.IsActive)
                     throw new ConflictException("Task is inactive.");
 
-                var targetColumnExists = await _columnRepository.ColumnExistsForBoardAsync(
-                    task.BoardId,
-                    request.TargetColumnId,
-                    transactionCt);
-                if (!targetColumnExists)
-                    throw new NotFoundException("Column not found.");
+                ColumnAccessChecks.EnsureColumnExists(context.IsTargetColumnActive);
 
-                if (await _columnRepository.ColumnIsInactiveForBoardAsync(task.BoardId, request.TargetColumnId, transactionCt))
+                if (context.IsTargetColumnActive == false)
                     throw new ConflictException("Target column is inactive.");
 
                 var previous = task.ColumnId != request.TargetColumnId

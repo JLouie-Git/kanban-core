@@ -2,15 +2,21 @@ using System.Diagnostics.CodeAnalysis;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
+using KanbanCore.Application.Features.Projects.Common;
 
 namespace KanbanCore.Application.Features.Boards.Common
 {
     internal static class BoardAccessChecks
     {
+        public static void EnsureBoardExists<T>([NotNull] T? board)
+        {
+            if (board is null)
+                throw new NotFoundException("Board not found.");
+        }
+
         public static void EnsureActiveOwnedProject([NotNull] Project? project)
         {
-            if (project is null)
-                throw new NotFoundException("Project not found.");
+            ProjectAccessChecks.EnsureProjectExists(project);
 
             if (!project.IsActive)
                 throw new ConflictException("Project is inactive.");
@@ -24,26 +30,19 @@ namespace KanbanCore.Application.Features.Boards.Common
             CancellationToken ct)
         {
             var projectStatus = await GetAccessibleProjectStatusAsync(projects, projectId, userId, notFoundMessage, ct);
-            if (!projectStatus.IsActive) {
-                var isOwner = await projects.IsProjectOwnerAsync(projectId, userId, ct);
-                if (!isOwner)
-                    throw new ConflictException("Project is inactive.");
-            }
+            if (!projectStatus.IsActive && !projectStatus.IsOwner)
+                throw new ConflictException("Project is inactive.");
         }
 
-        public static async Task<(bool Exists, bool IsActive)> GetAccessibleProjectStatusAsync(
+        public static async Task<ProjectAccessReadModel> GetAccessibleProjectStatusAsync(
             IProjectRepository projects,
             Guid projectId,
             string userId,
             string notFoundMessage,
             CancellationToken ct)
         {
-            var canAccessProject = await projects.CanAccessProjectAsync(projectId, userId, ct);
-            if (!canAccessProject)
-                throw new NotFoundException(notFoundMessage);
-
-            var projectStatus = await projects.GetProjectStatusAsync(projectId, ct);
-            if (!projectStatus.Exists)
+            var projectStatus = await projects.GetProjectAccessAsync(projectId, userId, ct);
+            if (projectStatus is null)
                 throw new NotFoundException(notFoundMessage);
 
             return projectStatus;

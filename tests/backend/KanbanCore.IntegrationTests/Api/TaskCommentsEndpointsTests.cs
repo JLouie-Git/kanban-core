@@ -289,8 +289,12 @@ public sealed class TaskCommentsEndpointsTests(PostgresContainerFixture postgres
         (await owner.PatchAsJsonAsync($"{endpoint}/active-state", new UpdateTaskActiveStateRequest(false, task.Version)))
             .StatusCode.Should().Be(HttpStatusCode.NoContent);
         task = await GetJsonAsync<GetTaskDetailsResponse>(owner, endpoint);
-        (await owner.DeleteAsync($"{endpoint}?version={task.Version}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
-        (await owner.GetAsync(endpoint)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await GetCommentsAsync(owner, workspace.Endpoint)).Should().BeEmpty();
+        var historyBlocked = await owner.DeleteAsync($"{endpoint}?version={task.Version}");
+        historyBlocked.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await historyBlocked.Content.ReadAsStringAsync())
+            .Should().Contain("Tasks with significant activity history cannot be permanently deleted.");
+        (await owner.GetAsync(endpoint)).StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
     [Fact]

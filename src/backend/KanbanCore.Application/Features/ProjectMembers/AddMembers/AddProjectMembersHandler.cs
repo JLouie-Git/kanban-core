@@ -1,3 +1,4 @@
+using KanbanCore.Application.Features.Projects.Common;
 using KanbanCore.Domain.Enums;
 using KanbanCore.Application.Features.ProjectMembers.Common;
 using KanbanCore.Application.Common.Abstractions;
@@ -161,8 +162,7 @@ namespace KanbanCore.Application.Features.ProjectMembers.AddMembers
                 var latestProject = await _projectRepository
                     .GetByIdForOwnedProjectWithMembersNoTrackingAsync(projectId, requestor, ct);
 
-                if (latestProject is null)
-                    throw new NotFoundException("Project not found.");
+                ProjectAccessChecks.EnsureProjectExists(latestProject);
 
                 var latestActiveMemberUserIds = latestProject.Members
                     .Where(m => m.IsActive)
