@@ -109,14 +109,14 @@ namespace KanbanCore.Infrastructure.Repositories
                 .ToHashSet();
         }
 
-        public async Task<Dictionary<string, int>> GetJoinedProjectCountsAsync(
+        public Task<Dictionary<string, int>> GetJoinedProjectCountsAsync(
             IReadOnlyCollection<string> userIds,
             CancellationToken ct)
         {
             if (userIds.Count == 0)
-                return new Dictionary<string, int>();
+                return Task.FromResult(new Dictionary<string, int>());
 
-            return await _kanbanDbContext.ProjectMembers
+            return _kanbanDbContext.ProjectMembers
                 .AsNoTracking()
                 .Where(pm => pm.IsActive && userIds.Contains(pm.UserId))
                 .Join(
@@ -161,9 +161,9 @@ namespace KanbanCore.Infrastructure.Repositories
                 .ToList();
         }
 
-        public async Task<bool> IsProjectMember(Guid projectId, string userId, CancellationToken ct)
+        public Task<bool> IsProjectMember(Guid projectId, string userId, CancellationToken ct)
         {
-            return await _kanbanDbContext.ProjectMembers
+            return _kanbanDbContext.ProjectMembers
                 .AnyAsync(pm => 
                     pm.ProjectId == projectId && 
                     pm.UserId == userId && 
@@ -171,9 +171,9 @@ namespace KanbanCore.Infrastructure.Repositories
                 );
         }
 
-        public async Task<int> GetJoinedProjectCountsAsync(string userId, CancellationToken ct)
+        public Task<int> GetJoinedProjectCountsAsync(string userId, CancellationToken ct)
         {
-            return await _kanbanDbContext.ProjectMembers
+            return _kanbanDbContext.ProjectMembers
                 .AsNoTracking()
                 .Where(pm => pm.UserId == userId && pm.IsActive)
                 .Join(
@@ -574,15 +574,15 @@ namespace KanbanCore.Infrastructure.Repositories
             }
 
             // Verify the exact activity; standalone callers fall back to this attempt's saved version.
-            async Task<bool> VerifyTransferCommittedAsync((Project Project, string NewOwnerId) state, CancellationToken verificationCt)
+            Task<bool> VerifyTransferCommittedAsync((Project Project, string NewOwnerId) state, CancellationToken verificationCt)
             {
                 _kanbanDbContext.ChangeTracker.Clear();
                 if (activityId.HasValue)
-                    return await _kanbanDbContext.Activities.AsNoTracking()
+                    return _kanbanDbContext.Activities.AsNoTracking()
                         .AnyAsync(activity => activity.Id == activityId.Value, verificationCt);
                 if (transferVersion is null)
-                    return false;
-                return await _kanbanDbContext.Projects
+                    return Task.FromResult(false);
+                return _kanbanDbContext.Projects
                     .AsNoTracking()
                     .AnyAsync(currentProject =>
                         currentProject.Id == state.Project.Id &&
@@ -742,7 +742,7 @@ namespace KanbanCore.Infrastructure.Repositories
                 .AnyAsync(user => user.Id == userId && user.IsActive, ct);
         }
 
-        private async Task<Project> GetProjectForAttemptAsync(
+        private Task<Project> GetProjectForAttemptAsync(
             Project project,
             bool isRetry,
             CancellationToken ct)
@@ -750,12 +750,12 @@ namespace KanbanCore.Infrastructure.Repositories
             if (!isRetry &&
                 _kanbanDbContext.Entry(project).State != EntityState.Detached)
             {
-                return project;
+                return Task.FromResult(project);
             }
 
             _kanbanDbContext.ChangeTracker.Clear();
 
-            return await _kanbanDbContext.Projects
+            return _kanbanDbContext.Projects
                 .Include(currentProject => currentProject.Members)
                 .SingleAsync(currentProject => currentProject.Id == project.Id, ct);
         }

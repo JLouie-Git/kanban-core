@@ -95,8 +95,10 @@ public sealed class TaskNotificationTests
     public async Task MissingWorkflowResource_DoesNotPersistOrPublish(string operation)
     {
         var context = new TestContext(operation);
-        context.Columns.Setup(r => r.ColumnExistsForBoardAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
-        context.Tasks.Setup(r => r.StatusExistsForBoardAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        context.Tasks.Setup(r => r.GetTaskPositionContextAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new TaskPositionContext(context.TaskItem, null));
+        context.Tasks.Setup(r => r.GetTaskUpdateContextAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new TaskUpdateContext(context.TaskItem, false, null, false, true));
 
         await FluentActions.Awaiting(() => context.Mutate(CancellationToken.None)).Should().ThrowAsync<NotFoundException>();
 
@@ -109,7 +111,6 @@ public sealed class TaskNotificationTests
     {
         public TestKanbanUnitOfWork UnitOfWork { get; } = new();
         public Mock<ITaskRepository> Tasks { get; } = new();
-        public Mock<IColumnRepository> Columns { get; } = new();
         public Mock<IBoardChangeNotifier> Notifier { get; } = new();
         public Board Board { get; }
         public TaskItem TaskItem { get; }
@@ -131,14 +132,15 @@ public sealed class TaskNotificationTests
             PersistedTaskId = TaskItem.Id;
             if (operation is "reactivated" or "deleted") TaskItem.SetActiveState(false);
             var user = Mock.Of<ICurrentUser>(u => u.UserId == "owner");
-            var columns = Columns;
-            columns.Setup(r => r.ColumnExistsForBoardAsync(Board.Id, column.Id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
-            columns.Setup(r => r.ColumnExistsForBoardAsync(Board.Id, targetColumn.Id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
-            var statuses = new Mock<IStatusRepository>();
-            Tasks.Setup(r => r.StatusExistsForBoardAsync(Board.Id, status.Id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
-            Tasks.Setup(r => r.StatusExistsForBoardAsync(Board.Id, requestedStatus.Id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
             Tasks.Setup(r => r.GetBoardForTaskCreateAsync(Board.Id, column.Id, "owner", It.IsAny<CancellationToken>())).ReturnsAsync(Board);
-            Tasks.Setup(r => r.GetTaskForUpdateAsync(Board.Id, TaskItem.Id, "owner", It.IsAny<CancellationToken>())).ReturnsAsync(TaskItem);
+            Tasks.Setup(r => r.GetTaskUpdateContextAsync(Board.Id, TaskItem.Id, "owner", It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new TaskUpdateContext(TaskItem, false, true, false, true));
+            Tasks.Setup(r => r.GetTaskPositionContextAsync(Board.Id, TaskItem.Id, "owner", It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new TaskPositionContext(TaskItem, true));
+            Tasks.Setup(r => r.GetTaskActiveStateContextAsync(Board.Id, TaskItem.Id, "owner", It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new TaskActiveStateContext(TaskItem, false, false));
+            Tasks.Setup(r => r.GetTaskForDeletionAsync(Board.Id, TaskItem.Id, "owner", It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new TaskDeletionContext(TaskItem, false, false));
             Tasks.Setup(r => r.GetWorkflowStateAsync(TaskItem.Id, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(() => new TaskWorkflowState(TaskItem.Id, TaskItem.Title, project.Id, project.Name,
                     Board.Id, Board.Name, TaskItem.ColumnId, column.Name, TaskItem.StatusId, status.Name,
@@ -147,12 +149,12 @@ public sealed class TaskNotificationTests
             {
                 "created" => async ct => { await new CreateTaskHandler(user, Mock.Of<IUserService>(), Tasks.Object, Notifier.Object, Mock.Of<IActivityRecorder>(), UnitOfWork)
                     .HandleAsync(Board.Id, new CreateTaskRequest(column.Id, "New", null, null, 1, status.Id, dueDate), ct); },
-                "updated" or "status-changed" => ct => new UpdateTaskHandler(user, Mock.Of<IUserService>(), Tasks.Object, columns.Object, statuses.Object, Notifier.Object, Mock.Of<IActivityRecorder>(), UnitOfWork)
+                "updated" or "status-changed" => ct => new UpdateTaskHandler(user, Mock.Of<IUserService>(), Tasks.Object, Notifier.Object, Mock.Of<IActivityRecorder>(), UnitOfWork)
                     .HandleAsync(Board.Id, TaskItem.Id, new UpdateTaskRequest(operation == "updated" ? "Updated" : TaskItem.Title, null, null, requestedStatus.Id, dueDate, 1), ct),
-                "reactivated" or "deactivated" => ct => new UpdateTaskActiveStateHandler(Tasks.Object, columns.Object, statuses.Object, user, Notifier.Object)
+                "reactivated" or "deactivated" => ct => new UpdateTaskActiveStateHandler(Tasks.Object, user, Notifier.Object)
                     .HandleAsync(Board.Id, TaskItem.Id, new UpdateTaskActiveStateRequest(operation == "reactivated", 1), ct),
-                "deleted" => ct => new DeleteTaskHandler(user, Tasks.Object, Notifier.Object).HandleAsync(Board.Id, TaskItem.Id, 1, ct),
-                "moved" or "reordered" or "move-and-reorder" => ct => new UpdateTaskPositionHandler(user, columns.Object, Tasks.Object, Notifier.Object, Mock.Of<IActivityRecorder>(), UnitOfWork)
+                "deleted" => ct => new DeleteTaskHandler(user, Tasks.Object, Notifier.Object, UnitOfWork).HandleAsync(Board.Id, TaskItem.Id, 1, ct),
+                "moved" or "reordered" or "move-and-reorder" => ct => new UpdateTaskPositionHandler(user, Tasks.Object, Notifier.Object, Mock.Of<IActivityRecorder>(), UnitOfWork)
                     .HandleAsync(Board.Id, TaskItem.Id, new UpdateTaskPositionRequest(targetColumn.Id, operation == "moved" ? 1 : 2, 1), ct),
                 _ => throw new ArgumentException("Unknown operation.")
             };

@@ -257,7 +257,7 @@ public sealed class RealtimeEndpointsTests(PostgresContainerFixture postgres) : 
             new CreateTaskRequest(column.Id, "Task", null, null, 1, status.Id, dueDate));
         var taskEndpoint = $"{endpoint}/{created.Id}";
         async Task<GetTaskDetailsResponse> ReadTask() => await GetJsonAsync<GetTaskDetailsResponse>(client, taskEndpoint);
-        async Task AssertNotification(string reason)
+        async Task AssertNotification(string reason, Guid? taskId = null)
         {
             count++;
             foreach (var socket in new[] { origin, secondSession })
@@ -269,7 +269,7 @@ public sealed class RealtimeEndpointsTests(PostgresContainerFixture postgres) : 
                 payload.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo("projectId", "boardId", "taskId", "reason");
                 payload.GetProperty("projectId").GetGuid().Should().Be(project.Id);
                 payload.GetProperty("boardId").GetGuid().Should().Be(board.Id);
-                payload.GetProperty("taskId").GetGuid().Should().Be(created.Id);
+                payload.GetProperty("taskId").GetGuid().Should().Be(taskId ?? created.Id);
                 payload.GetProperty("reason").GetString().Should().Be(reason);
             }
             await unrelated.Barrier();
@@ -291,9 +291,19 @@ public sealed class RealtimeEndpointsTests(PostgresContainerFixture postgres) : 
             await AssertNotification(active ? "reactivated" : "deactivated");
             (await ReadTask()).IsActive.Should().Be(active);
         }
-        (await client.DeleteAsync($"{taskEndpoint}?version={(await ReadTask()).Version}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
-        await AssertNotification("deleted");
-        (await client.GetAsync(taskEndpoint)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        // Meaningful edits retain significant history. Use a routine-only task to exercise deletion hints.
+        (await client.DeleteAsync($"{taskEndpoint}?version={(await ReadTask()).Version}")).StatusCode.Should().Be(HttpStatusCode.Conflict);
+        var disposable = await PostJsonAsync<CreateTaskResponse>(client, endpoint,
+            new CreateTaskRequest(column.Id, "Disposable", null, null, 2, status.Id, dueDate));
+        await AssertNotification("created", disposable.Id);
+        var disposableEndpoint = $"{endpoint}/{disposable.Id}";
+        (await client.PatchAsJsonAsync($"{disposableEndpoint}/active-state", new UpdateTaskActiveStateRequest(false, disposable.Version)))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        await AssertNotification("deactivated", disposable.Id);
+        var disposableState = await GetJsonAsync<GetTaskDetailsResponse>(client, disposableEndpoint);
+        (await client.DeleteAsync($"{disposableEndpoint}?version={disposableState.Version}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        await AssertNotification("deleted", disposable.Id);
+        (await client.GetAsync(disposableEndpoint)).StatusCode.Should().Be(HttpStatusCode.NotFound);
         (await client.PostAsJsonAsync(endpoint, new CreateTaskRequest(column.Id, "", null, null, 1, status.Id, dueDate))).IsSuccessStatusCode.Should().BeFalse();
         (await outsiderClient.PostAsJsonAsync(endpoint, new CreateTaskRequest(column.Id, "Unauthorized", null, null, 1, status.Id, dueDate)))
             .StatusCode.Should().Be(HttpStatusCode.NotFound);

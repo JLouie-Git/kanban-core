@@ -1,3 +1,4 @@
+using KanbanCore.Application.Features.Projects.Common;
 using FluentAssertions;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
@@ -43,10 +44,9 @@ namespace KanbanCore.Tests.Application.ProjectMembers
                 1,
                 1);
 
-            _projectRepository.Setup(x => x.IsProjectOwnerAsync(projectId, OwnerId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(true);
-            _projectRepository.Setup(x => x.GetProjectStatusAsync(projectId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync((true, true));
+            _projectRepository.Setup(x => x.GetProjectAccessAsync(projectId, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ProjectAccessReadModel(true, true));
+
             _userService.Setup(x => x.GetAvailableUsersForProjectAsync(projectId, "test", 1, 10, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(expected);
 
@@ -61,8 +61,8 @@ namespace KanbanCore.Tests.Application.ProjectMembers
             var projectId = Guid.NewGuid();
             var request = new GetAvailableUsersRequest(projectId, null, 1, 10);
 
-            _projectRepository.Setup(x => x.IsProjectOwnerAsync(projectId, OwnerId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(false);
+            _projectRepository.Setup(x => x.GetProjectAccessAsync(projectId, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync((ProjectAccessReadModel?)null);
 
             var act = () => _handler.HandleAsync(request, CancellationToken.None);
 
@@ -76,10 +76,8 @@ namespace KanbanCore.Tests.Application.ProjectMembers
             var projectId = Guid.NewGuid();
             var request = new GetAvailableUsersRequest(projectId, null, 1, 10);
 
-            _projectRepository.Setup(x => x.IsProjectOwnerAsync(projectId, OwnerId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(true);
-            _projectRepository.Setup(x => x.GetProjectStatusAsync(projectId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync((true, false));
+            _projectRepository.Setup(x => x.GetProjectAccessAsync(projectId, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ProjectAccessReadModel(false, true));
 
             var act = () => _handler.HandleAsync(request, CancellationToken.None);
 

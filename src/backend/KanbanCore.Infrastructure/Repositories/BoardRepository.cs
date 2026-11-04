@@ -32,12 +32,12 @@ namespace KanbanCore.Infrastructure.Repositories
             return Task.CompletedTask;
         }
 
-        public async Task<BoardReadAccessReadModel?> GetBoardReadAccessAsync(
+        public Task<BoardReadAccessReadModel?> GetBoardReadAccessAsync(
             Guid boardId,
             string userId,
             CancellationToken ct)
         {
-            return await _kanbanDbContext.Boards
+            return _kanbanDbContext.Boards
                 .AsNoTracking()
                 .Where(b => b.Id == boardId)
                 .Select(b => new BoardReadAccessReadModel(
@@ -143,13 +143,13 @@ namespace KanbanCore.Infrastructure.Repositories
                 totalPages);
         }
 
-        public async Task<BoardDetailsReadModel?> GetBoardDetailsForUserAsync(
+        public Task<BoardDetailsReadModel?> GetBoardDetailsForUserAsync(
             Guid projectId,
             Guid boardId,
             string userId,
             CancellationToken ct)
         {
-            return await _kanbanDbContext.Boards
+            return _kanbanDbContext.Boards
                 .AsNoTracking()
                 .Where(b =>
                     b.Id == boardId &&
@@ -176,13 +176,13 @@ namespace KanbanCore.Infrastructure.Repositories
                 .FirstOrDefaultAsync(ct);
         }
 
-        public async Task<BoardDrawerDetailsReadModel?> GetBoardDrawerDetailsForUserAsync(
+        public Task<BoardDrawerDetailsReadModel?> GetBoardDrawerDetailsForUserAsync(
             Guid projectId,
             Guid boardId,
             string userId,
             CancellationToken ct)
         {
-            return await _kanbanDbContext.Boards
+            return _kanbanDbContext.Boards
                 .AsNoTracking()
                 .Where(b =>
                     b.Id == boardId &&
@@ -207,13 +207,13 @@ namespace KanbanCore.Infrastructure.Repositories
                 .FirstOrDefaultAsync(ct);
         }
 
-        public async Task<BoardWorkspaceSummaryReadModel?> GetBoardWorkspaceSummaryForUserAsync(
+        public Task<BoardWorkspaceSummaryReadModel?> GetBoardWorkspaceSummaryForUserAsync(
             Guid projectId,
             Guid boardId,
             string userId,
             CancellationToken ct)
         {
-            return await _kanbanDbContext.Boards
+            return _kanbanDbContext.Boards
                 .AsNoTracking()
                 .Where(b =>
                     b.Id == boardId &&
@@ -236,22 +236,22 @@ namespace KanbanCore.Infrastructure.Repositories
                 .FirstOrDefaultAsync(ct);
         }
 
-        public async Task<Board?> GetByIdForProjectAsync(
+        public Task<Board?> GetByIdForProjectAsync(
             Guid projectId,
             Guid boardId,
             CancellationToken ct)
         {
-            return await _kanbanDbContext.Boards
+            return _kanbanDbContext.Boards
                 .Where(b => b.Id == boardId && b.ProjectId == projectId)
                 .FirstOrDefaultAsync(ct);
         }
 
-        public async Task<Board?> GetOwnedBoardWithColumnsAsync(
+        public Task<Board?> GetOwnedBoardWithColumnsAsync(
             Guid boardId,
             string userId,
             CancellationToken ct)
         {
-            return await _kanbanDbContext.Boards
+            return _kanbanDbContext.Boards
                 .AsNoTracking()
                 .Include(b => b.Project)
                 .Include(b => b.Columns)
@@ -259,12 +259,12 @@ namespace KanbanCore.Infrastructure.Repositories
                 .FirstOrDefaultAsync(ct);
         }
 
-        public async Task<Board?> GetOwnedBoardWithStatusesAsync(
+        public Task<Board?> GetOwnedBoardWithStatusesAsync(
             Guid boardId,
             string userId,
             CancellationToken ct)
         {
-            return await _kanbanDbContext.Boards
+            return _kanbanDbContext.Boards
                 .AsNoTracking()
                 .Include(b => b.Project)
                 .Include(b => b.Statuses)

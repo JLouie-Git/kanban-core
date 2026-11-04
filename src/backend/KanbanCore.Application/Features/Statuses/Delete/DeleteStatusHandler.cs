@@ -39,13 +39,15 @@ namespace KanbanCore.Application.Features.Statuses.Delete
             // Reload access and context on each transaction attempt.
             async Task<Status> ApplyStatusOperationAsync(CancellationToken transactionCt)
             {
-                var status = await _statusRepository.GetOwnedStatusWithBoardAsync(statusId, userId, transactionCt);
+                var context = await _statusRepository.GetStatusDeletionContextAsync(statusId, userId, transactionCt);
+                StatusAccessChecks.EnsureStatusExists(context);
+
+                var status = context.Status;
                 StatusAccessChecks.EnsureStatusInActiveBoard(status, boardId);
                 if (status.IsActive)
                     throw new ConflictException("Status must be inactive before it can be permanently deleted.");
 
-                var hasTasks = await _statusRepository.StatusHasTasksAsync(boardId, statusId, transactionCt);
-                if (hasTasks)
+                if (context.HasTasks)
                     throw new ConflictException("Status is used by tasks.");
 
                 _statusRepository.SetOriginalXmin(status, version);

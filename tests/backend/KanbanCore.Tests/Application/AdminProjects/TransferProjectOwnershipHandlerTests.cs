@@ -30,10 +30,9 @@ namespace KanbanCore.Tests.Application.AdminProjects
             _projectMemberRepository = new Mock<IProjectMemberRepository>();
 
             _currentUser.Setup(x => x.UserId).Returns(AdminUserId);
-            _userService.Setup(x => x.IsActiveUserAsync(AdminUserId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(true);
-            _userService.Setup(x => x.IsAdminAsync(AdminUserId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(true);
+            _userService.Setup(x => x.GetUserStatusAsync(AdminUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ExistingUserStatusDto(AdminUserId, true, true));
+
             _projectMemberRepository
                 .Setup(x => x.TransferOwnershipWithDemotedOwnerLimitAsync(
                     It.IsAny<Project>(),

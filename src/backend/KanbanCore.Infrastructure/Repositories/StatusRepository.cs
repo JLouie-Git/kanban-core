@@ -1,3 +1,5 @@
+using KanbanCore.Application.Features.Statuses.Update;
+using KanbanCore.Application.Features.Statuses.Delete;
 using KanbanCore.Application.Features.Statuses.Reorder;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.Statuses.GetList;
@@ -19,6 +21,28 @@ namespace KanbanCore.Infrastructure.Repositories
             _kanbanDbContext = kanbanDbContext;
         }
 
+        public Task<StatusDeletionContext?> GetStatusDeletionContextAsync(Guid statusId, string userId, CancellationToken ct)
+        {
+            return _kanbanDbContext.Statuses
+                .Include(status => status.Board).ThenInclude(board => board.Project)
+                .Where(status => status.Id == statusId && status.Board.Project.OwnerUserId == userId)
+                .Select(status => new StatusDeletionContext(status,
+                    _kanbanDbContext.TaskItems.Any(task => task.StatusId == status.Id)))
+                .SingleOrDefaultAsync(ct);
+        }
+
+        public Task<StatusUpdateContext?> GetStatusUpdateContextAsync(Guid statusId, string userId, string name, CancellationToken ct)
+        {
+            var normalizedName = NameNormalizer.Normalize(name);
+            return _kanbanDbContext.Statuses
+                .Include(status => status.Board).ThenInclude(board => board.Project)
+                .Where(status => status.Id == statusId && status.Board.Project.OwnerUserId == userId)
+                .Select(status => new StatusUpdateContext(status,
+                    _kanbanDbContext.Statuses.Any(other => other.BoardId == status.BoardId && other.Id != status.Id &&
+                        other.NormalizedName == normalizedName)))
+                .SingleOrDefaultAsync(ct);
+        }
+
         public Task AddAsync(Status status, CancellationToken ct)
             => _kanbanDbContext.Statuses.AddAsync(status, ct).AsTask();
 
@@ -26,12 +50,12 @@ namespace KanbanCore.Infrastructure.Repositories
             => _kanbanDbContext.Statuses.AsNoTracking()
                 .AnyAsync(status => status.Id == statusId && status.Version == version, ct);
 
-        public async Task<Status?> GetOwnedStatusWithBoardAsync(
+        public Task<Status?> GetOwnedStatusWithBoardAsync(
             Guid statusId,
             string userId,
             CancellationToken ct)
         {
-            return await _kanbanDbContext.Statuses
+            return _kanbanDbContext.Statuses
                 .Include(s => s.Board)
                     .ThenInclude(b => b.Project)
                 .Where(s => s.Id == statusId && s.Board.Project.OwnerUserId == userId)
@@ -193,13 +217,13 @@ namespace KanbanCore.Infrastructure.Repositories
             }
 
             // Confirm this transaction's moving-row version, not merely another writer's matching order.
-            async Task<bool> VerifyReorderCommittedAsync(CancellationToken verificationCt)
+            Task<bool> VerifyReorderCommittedAsync(CancellationToken verificationCt)
             {
                 if (writtenOrder is null)
-                    return false;
+                    return Task.FromResult(false);
 
                 var savedOrder = writtenOrder.Value;
-                return await _kanbanDbContext.Statuses
+                return _kanbanDbContext.Statuses
                     .AsNoTracking()
                     .AnyAsync(candidate =>
                         candidate.Id == status.Id &&

@@ -5,6 +5,16 @@ namespace KanbanCore.Domain.Services;
 
 public static class ActivityEventRules
 {
+    // Only explicitly routine task events may pass the deletion history check.
+    // Building this list classifies every enum value, so new events require a policy decision.
+    public static IReadOnlyList<ActivityEventType> RoutineTaskEventTypes { get; } = Array.AsReadOnly(
+        Enum.GetValues<ActivityEventType>()
+            .Where(eventType => {
+                var classification = Classify(eventType);
+                return classification.EntityType == ActivityEntityType.Task && !classification.IsSignificantTaskActivity;
+            })
+            .ToArray());
+
     // Significance belongs to the business event, not its general action or descriptive text.
     // Unknown events fail explicitly so extending the enum also requires a policy decision.
     public static ActivityEventClassification Classify(ActivityEventType eventType) => eventType switch
@@ -57,9 +67,9 @@ public static class ActivityEventRules
         ActivityEventType.TaskCreated => new(ActivityAction.Created, ActivityEntityType.Task, false),
         ActivityEventType.TaskUpdated => new(ActivityAction.Updated, ActivityEntityType.Task, true),
         ActivityEventType.TaskDeleted => new(ActivityAction.Deleted, ActivityEntityType.Task, true),
-        ActivityEventType.TaskActivated => new(ActivityAction.Activated, ActivityEntityType.Task, true),
-        ActivityEventType.TaskDeactivated => new(ActivityAction.Deactivated, ActivityEntityType.Task, true),
-        ActivityEventType.TaskRestored => new(ActivityAction.Restored, ActivityEntityType.Task, true),
+        ActivityEventType.TaskActivated => new(ActivityAction.Activated, ActivityEntityType.Task, false),
+        ActivityEventType.TaskDeactivated => new(ActivityAction.Deactivated, ActivityEntityType.Task, false),
+        ActivityEventType.TaskRestored => new(ActivityAction.Restored, ActivityEntityType.Task, false),
         ActivityEventType.TaskMoved => new(ActivityAction.Moved, ActivityEntityType.Task, true),
         ActivityEventType.TaskReordered => new(ActivityAction.Moved, ActivityEntityType.Task, false),
         ActivityEventType.TaskStatusChanged => new(ActivityAction.Updated, ActivityEntityType.Task, true),

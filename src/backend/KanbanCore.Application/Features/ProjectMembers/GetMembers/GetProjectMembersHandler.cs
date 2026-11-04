@@ -1,3 +1,4 @@
+using KanbanCore.Application.Features.Projects.Common;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Constants;
 using KanbanCore.Application.Common.Exceptions;
@@ -30,15 +31,10 @@ namespace KanbanCore.Application.Features.ProjectMembers.GetMembers
 
             ValidationHelper.EnsureIdProvided(projectId, nameof(projectId), "Project");
 
-            var canAccessProject = await _projectRepository.CanAccessProjectAsync(projectId, requestor, ct);
-            if (!canAccessProject)
-                throw new NotFoundException("Project not found.");
+            var projectStatus = await _projectRepository.GetProjectAccessAsync(projectId, requestor, ct);
+            ProjectAccessChecks.EnsureProjectExists(projectStatus);
 
-            var projectStatus = await _projectRepository.GetProjectStatusAsync(projectId, ct);
-            if (!projectStatus.Exists)
-                throw new NotFoundException("Project not found.");
-
-            var isOwner = await _projectRepository.IsProjectOwnerAsync(projectId, requestor, ct);
+            var isOwner = projectStatus.IsOwner;
 
             if (!projectStatus.IsActive && !isOwner)
                 throw new ConflictException("Project is inactive.");

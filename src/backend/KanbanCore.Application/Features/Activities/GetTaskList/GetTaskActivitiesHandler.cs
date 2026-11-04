@@ -1,6 +1,6 @@
+using KanbanCore.Application.Features.Tasks.Common;
 using KanbanCore.Application.Features.Activities.Common;
 using KanbanCore.Application.Common.Abstractions;
-using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Common.Validations;
 using KanbanCore.Application.Features.Boards.Common;
 using KanbanCore.Application.Persistence;
@@ -21,8 +21,7 @@ public sealed class GetTaskActivitiesHandler(
 
         await boardAccess.EnsureCanReadBoardAsync(boardId, currentUser.UserId, "Task not found.", ct);
         var task = await tasks.GetDetailsForUserAsync(boardId, taskId, currentUser.UserId, ct);
-        if (task is null)
-            throw new NotFoundException("Task not found.");
+        TaskAccessChecks.EnsureTaskExists(task);
 
         return await activities.GetTaskPageAsync(boardId, taskId, pagination.PageSize, pagination.Cursor, ct, filters);
     }

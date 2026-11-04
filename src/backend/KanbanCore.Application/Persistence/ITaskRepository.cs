@@ -2,6 +2,10 @@ using KanbanCore.Application.Features.Tasks.GetDetails;
 using KanbanCore.Application.Features.Tasks.GetList;
 using KanbanCore.Domain.Entities;
 using KanbanCore.Application.Features.Tasks.Common;
+using KanbanCore.Application.Features.Tasks.Delete;
+using KanbanCore.Application.Features.Tasks.Update;
+using KanbanCore.Application.Features.Tasks.Position;
+using KanbanCore.Application.Features.Tasks.ActiveState;
 
 namespace KanbanCore.Application.Persistence
 {
@@ -33,6 +37,17 @@ namespace KanbanCore.Application.Persistence
 
         Task<bool> TaskVersionMatchesAsync(Guid taskId, uint version, CancellationToken ct);
 
+        Task<TaskUpdateContext?> GetTaskUpdateContextAsync(
+            Guid boardId, Guid taskId, string userId, Guid statusId, string title, string? assigneeUserId, CancellationToken ct);
+
+        Task<bool> TaskExistsAsync(Guid taskId, CancellationToken ct);
+
+        Task<TaskPositionContext?> GetTaskPositionContextAsync(
+            Guid boardId, Guid taskId, string userId, Guid targetColumnId, CancellationToken ct);
+
+        Task<TaskActiveStateContext?> GetTaskActiveStateContextAsync(
+            Guid boardId, Guid taskId, string userId, CancellationToken ct);
+
         Task<TaskWorkflowState> GetWorkflowStateAsync(Guid taskId, CancellationToken ct);
 
         Task<IReadOnlyList<TaskWorkflowState>> GetWorkflowStatesForStatusAsync(Guid statusId, CancellationToken ct);
@@ -41,7 +56,6 @@ namespace KanbanCore.Application.Persistence
             Guid boardId,
             Guid statusId,
             CancellationToken ct);
-
 
         Task<bool> TaskTitleExistsAsync(
             Guid boardId,
@@ -54,7 +68,11 @@ namespace KanbanCore.Application.Persistence
             string userId,
             CancellationToken ct);
 
-        Task<bool> HasCommentsAsync(Guid taskId, CancellationToken ct);
+        Task<TaskDeletionContext?> GetTaskForDeletionAsync(
+            Guid boardId,
+            Guid taskId,
+            string userId,
+            CancellationToken ct);
 
         Task<Status> AddAtOrderAsync(TaskItem task, CancellationToken ct);
 

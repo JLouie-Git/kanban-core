@@ -661,8 +661,10 @@ These checks prevent project-limit races, membership restoration after account d
 - Tasks can be moved within the same column or across columns.
 - Due dates must be UTC.
 - `CreatedAt` and `UpdatedAt` are stored in UTC.
-- Permanent deletion requires an inactive task with no comments or replies; blocked requests return `409`. Deactivation and reactivation preserve discussions.
-- PostgreSQL restricts task deletion while comments exist, including concurrent comment creation. Once authors remove all replies and comments, the task can be deactivated and permanently deleted.
+- Permanent deletion requires an inactive task with no existing comments or replies and no significant activity history; blocked requests return `409` with the applicable restriction. Deactivation and reactivation preserve discussions.
+- Routine task events are `TaskCreated`, `TaskActivated`, `TaskDeactivated`, `TaskRestored`, and `TaskReordered`. All other task events and all comment/reply events are significant, including deleted discussions. Removing comments does not remove their history or make the task eligible again.
+- Deletion determines significance from the centralized event-type classification, independent of payloads and the legacy stored significance flag. Unknown task-linked event types block deletion; new event types require explicit classification.
+- Eligibility is checked again inside each serializable deletion attempt. Concurrent task edits use the versioned task row, and PostgreSQL restricts task deletion while comments exist, including concurrent comment creation. These restrictions apply only to task permanent deletion, not parent-resource deletion.
 
 ### Task Comments
 
@@ -773,7 +775,7 @@ These checks prevent project-limit races, membership restoration after account d
 - Events retain only the affected comment/reply ID, actor user ID, UTC timestamp, and historical Task, Board, and Project context. Activity snapshots and field changes never store comment content; existing authorized comment revision history remains unchanged.
 - Reply events also retain `ParentCommentId`, the root Comment ID used by the existing flattened reply workflow. This historical ID survives reply and parent deletion without retaining parent content. Activities recorded before this context was added have no parent ID.
 - Activities commit with the comment mutation. Failed operations, stale requests, and edits whose normalized content is unchanged produce no activity. Existing revision/version behavior still applies to unchanged edits.
-- All comment/reply events use the existing significant-task-activity classification. This classification does not change task hard-deletion rules or comment deletion restrictions; comments with replies remain protected from deletion.
+- All comment/reply events are significant and prevent task permanent deletion even after the discussion is removed. Comment deletion restrictions are unchanged; comments with replies remain protected from deletion.
 - Recording occurs in comment handlers; direct repository or SQL writes bypass it. No comment activation, deactivation, or restoration workflow is exposed.
 
 ### Task Activity History

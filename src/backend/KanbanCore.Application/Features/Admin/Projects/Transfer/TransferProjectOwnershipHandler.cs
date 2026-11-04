@@ -1,7 +1,6 @@
 using KanbanCore.Application.Common.Validations;
 using KanbanCore.Application.Features.Admin.Common;
 using KanbanCore.Application.Common.Abstractions;
-using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Application.Features.Projects.Common;
 
@@ -45,12 +44,10 @@ namespace KanbanCore.Application.Features.Admin.Projects.Transfer
             await AdminAccessChecks.EnsureActiveAdminAsync(_userService, requestor, ct);
 
             var project = await _projectRepository.GetProjectWithMembersAsync(projectId, ct);
-            if (project is null)
-                throw new NotFoundException("Project not found.");
+            ProjectAccessChecks.EnsureProjectExists(project);
 
             var targetUserStatus = await _userService.GetUserStatusAsync(trimmedUserId, ct);
-            if (targetUserStatus is null)
-                throw new NotFoundException("User not found.");
+            UserAccessChecks.EnsureUserExists(targetUserStatus);
 
             if (!targetUserStatus.IsActive)
                 throw new InvalidOperationException("Target user is inactive.");

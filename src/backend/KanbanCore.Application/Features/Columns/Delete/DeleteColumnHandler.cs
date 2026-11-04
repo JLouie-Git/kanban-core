@@ -40,13 +40,14 @@ namespace KanbanCore.Application.Features.Columns.Delete
             // Reload authorization and historical context inside each transaction attempt.
             async Task<Column> ApplyColumnOperationAsync(CancellationToken transactionCt)
             {
-                var column = await _columnRepository.GetOwnedColumnWithBoardAsync(columnId, userId, transactionCt);
+                var context = await _columnRepository.GetColumnDeletionContextAsync(columnId, userId, transactionCt);
+                ColumnAccessChecks.EnsureColumnExists(context);
+                var column = context.Column;
                 ColumnAccessChecks.EnsureColumnInActiveBoard(column, boardId);
                 if (column.IsActive)
                     throw new ConflictException("Column must be inactive before it can be permanently deleted.");
 
-                var hasTasks = await _columnRepository.ColumnHasTasksAsync(boardId, columnId, transactionCt);
-                if (hasTasks)
+                if (context.HasTasks)
                     throw new ConflictException("Column contains tasks.");
 
                 await _columnRepository.DeleteAndCompactAsync(column, version, transactionCt);

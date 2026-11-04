@@ -13,8 +13,8 @@ public sealed class BoardNotificationHostedService<TNotification>(
     public const int MaxConcurrentBoards = 4;
     private static readonly TimeSpan PublicationTimeout = TimeSpan.FromSeconds(10);
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-        => await Task.WhenAll(Enumerable.Range(0, MaxConcurrentBoards)
+    protected override Task ExecuteAsync(CancellationToken stoppingToken)
+        => Task.WhenAll(Enumerable.Range(0, MaxConcurrentBoards)
             .Select(_ => DeliverBoardsAsync(stoppingToken)));
 
     private async Task DeliverBoardsAsync(CancellationToken stoppingToken)

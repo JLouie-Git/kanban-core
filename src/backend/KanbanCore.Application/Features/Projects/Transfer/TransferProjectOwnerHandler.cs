@@ -1,7 +1,6 @@
 using KanbanCore.Application.Common.Validations;
 using KanbanCore.Application.Features.Projects.Common;
 using KanbanCore.Application.Common.Abstractions;
-using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
 
@@ -69,8 +68,7 @@ namespace KanbanCore.Application.Features.Projects.Transfer
         private async Task ValidateTargetOwnerAsync(Project project, string newOwnerId, CancellationToken ct)
         {
             var targetUserStatus = await _userService.GetUserStatusAsync(newOwnerId, ct);
-            if (targetUserStatus is null)
-                throw new NotFoundException("User not found.");
+            UserAccessChecks.EnsureUserExists(targetUserStatus);
 
             if (!targetUserStatus.IsActive)
                 throw new InvalidOperationException("Target user is inactive.");

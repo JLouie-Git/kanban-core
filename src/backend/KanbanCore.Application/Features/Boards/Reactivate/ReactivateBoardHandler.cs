@@ -48,8 +48,7 @@ namespace KanbanCore.Application.Features.Boards.Reactivate
                 BoardAccessChecks.EnsureActiveOwnedProject(project);
 
                 var board = await _boardRepository.GetByIdForProjectAsync(projectId, boardId, transactionCt);
-                if (board is null)
-                    throw new NotFoundException("Board not found.");
+                BoardAccessChecks.EnsureBoardExists(board);
 
                 if (board.IsActive)
                     throw new ConflictException("Board is active.");

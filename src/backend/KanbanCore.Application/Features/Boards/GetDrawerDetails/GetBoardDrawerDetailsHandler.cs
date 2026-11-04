@@ -1,7 +1,6 @@
 using KanbanCore.Application.Common.Validations;
 using KanbanCore.Application.Features.Boards.Common;
 using KanbanCore.Application.Common.Abstractions;
-using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Enums;
 using KanbanCore.Domain.Services;
@@ -38,8 +37,7 @@ namespace KanbanCore.Application.Features.Boards.GetDrawerDetails
                 _projectRepository, projectId, userId, "Board not found.", ct);
 
             var board = await _boardRepository.GetBoardDrawerDetailsForUserAsync(projectId, boardId, userId, ct);
-            if (board is null)
-                throw new NotFoundException("Board not found.");
+            BoardAccessChecks.EnsureBoardExists(board);
 
             return new GetBoardDrawerDetailsResponse(
                 board.Id,

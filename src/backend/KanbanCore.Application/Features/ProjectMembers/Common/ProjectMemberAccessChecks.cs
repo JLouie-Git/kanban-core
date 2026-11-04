@@ -1,5 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
-using KanbanCore.Application.Common.Exceptions;
+using KanbanCore.Application.Common.Validations;
 
 namespace KanbanCore.Application.Features.ProjectMembers.Common
 {
@@ -7,8 +7,7 @@ namespace KanbanCore.Application.Features.ProjectMembers.Common
     {
         public static void EnsureActiveTargetUser([NotNull] ExistingUserStatusDto? user)
         {
-            if (user is null)
-                throw new NotFoundException("User not found.");
+            UserAccessChecks.EnsureUserExists(user);
 
             if (!user.IsActive)
                 throw new InvalidOperationException("Target user is inactive.");

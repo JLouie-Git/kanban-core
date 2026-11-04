@@ -30,10 +30,10 @@ namespace KanbanCore.Infrastructure.Services
             }
 
             // Verify commit success using fresh database state.
-            async Task<bool> VerifyOperationCommittedAsync(CancellationToken verificationCt)
+            Task<bool> VerifyOperationCommittedAsync(CancellationToken verificationCt)
             {
                 _db.ChangeTracker.Clear();
-                return await verifySucceeded(verificationCt);
+                return verifySucceeded(verificationCt);
             }
 
             await strategy.ExecuteInTransactionAsync(

@@ -1,3 +1,4 @@
+using KanbanCore.Application.Features.Projects.Common;
 ﻿using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Common.Pagination;
@@ -12,7 +13,7 @@ namespace KanbanCore.Application.Features.ProjectMembers.GetAvailableUsers
         private readonly IUserService _userService;
         private readonly ICurrentUser _currentUser;
 
-        public GetAvailableUsersHandler(IProjectRepository projectRepository, IUserService userService, ICurrentUser currentUser) 
+        public GetAvailableUsersHandler(IProjectRepository projectRepository, IUserService userService, ICurrentUser currentUser)
         {
             _projectRepository = projectRepository;
             _userService = userService;
@@ -28,14 +29,8 @@ namespace KanbanCore.Application.Features.ProjectMembers.GetAvailableUsers
 
             ValidationHelper.EnsureIdProvided(request.ProjectId, nameof(request.ProjectId), "Project");
 
-            // Returns not found
-            // even if project exist but requestor is not the owner.
-            if (!await _projectRepository.IsProjectOwnerAsync(request.ProjectId, requestor, ct))
-                throw new NotFoundException("Project not found.");
-
-            var projectStatus = await _projectRepository.GetProjectStatusAsync(request.ProjectId, ct);
-            if (!projectStatus.Exists)
-                throw new NotFoundException("Project not found.");
+            var projectStatus = await _projectRepository.GetProjectAccessAsync(request.ProjectId, requestor, ct);
+            ProjectAccessChecks.EnsureOwnedProject(projectStatus);
 
             if (!projectStatus.IsActive)
                 throw new ConflictException("Project is inactive.");

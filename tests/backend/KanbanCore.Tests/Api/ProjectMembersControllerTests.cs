@@ -1,3 +1,4 @@
+using KanbanCore.Application.Features.Projects.Common;
 using FluentAssertions;
 using KanbanCore.Api.Controllers;
 using KanbanCore.Application.Common.Abstractions;
@@ -53,12 +54,8 @@ namespace KanbanCore.Tests.Api
             var currentUser = new Mock<ICurrentUser>();
 
             currentUser.Setup(x => x.UserId).Returns(MemberId);
-            projectRepository.Setup(x => x.CanAccessProjectAsync(projectId, MemberId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(true);
-            projectRepository.Setup(x => x.IsProjectOwnerAsync(projectId, MemberId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(false);
-            projectRepository.Setup(x => x.GetProjectStatusAsync(projectId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync((true, true));
+            projectRepository.Setup(x => x.GetProjectAccessAsync(projectId, MemberId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ProjectAccessReadModel(true, false));
             projectMemberRepository.Setup(x => x.GetProjectMembersForActiveMemberAsync(projectId, 1, 10, null, null, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(repositoryResponse);
 
@@ -95,10 +92,8 @@ namespace KanbanCore.Tests.Api
             var currentUser = new Mock<ICurrentUser>();
 
             currentUser.Setup(x => x.UserId).Returns(OwnerId);
-            projectRepository.Setup(x => x.IsProjectOwnerAsync(projectId, OwnerId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(true);
-            projectRepository.Setup(x => x.GetProjectStatusAsync(projectId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync((true, true));
+            projectRepository.Setup(x => x.GetProjectAccessAsync(projectId, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ProjectAccessReadModel(true, true));
             userService.Setup(x => x.GetAvailableUsersForProjectAsync(projectId, "john", 1, 10, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(response);
 

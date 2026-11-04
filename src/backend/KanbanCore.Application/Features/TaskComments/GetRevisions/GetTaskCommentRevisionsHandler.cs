@@ -1,4 +1,3 @@
-using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.TaskComments.Common;
 using KanbanCore.Application.Persistence;
 
@@ -11,8 +10,7 @@ public sealed class GetTaskCommentRevisionsHandler(TaskCommentAccessService acce
     {
         await access.EnsureCanReadTaskAsync(boardId, taskId, ct);
         var comment = await comments.GetAsync(taskId, commentId, ct);
-        if (comment is null)
-            throw new NotFoundException("Comment not found.");
+        access.EnsureCommentExists(comment, "Comment not found.");
 
         return await comments.GetRevisionsAsync(commentId, ct);
     }

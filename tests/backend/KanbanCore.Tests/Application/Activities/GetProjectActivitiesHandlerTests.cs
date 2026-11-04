@@ -5,6 +5,7 @@ using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.Activities.Common;
 using KanbanCore.Application.Persistence;
 using Moq;
+using KanbanCore.Application.Features.Projects.Common;
 
 namespace KanbanCore.Tests.Application.Activities;
 
@@ -22,9 +23,8 @@ public sealed class GetProjectActivitiesHandlerTests
         var activities = new Mock<IActivityReadRepository>(MockBehavior.Strict);
         var currentUser = new Mock<ICurrentUser>();
         currentUser.SetupGet(user => user.UserId).Returns("reader");
-        projects.Setup(repository => repository.CanAccessProjectAsync(projectId, "reader", default)).ReturnsAsync(canAccess);
-        projects.Setup(repository => repository.GetProjectStatusAsync(projectId, default)).ReturnsAsync((exists, false));
-        projects.Setup(repository => repository.IsProjectOwnerAsync(projectId, "reader", default)).ReturnsAsync(owner);
+        projects.Setup(repository => repository.GetProjectAccessAsync(projectId, "reader", default))
+            .ReturnsAsync(canAccess && exists ? new ProjectAccessReadModel(false, owner) : null);
         var expected = new ActivityPageResponse([], false, null);
         activities.Setup(repository => repository.GetProjectPageAsync(projectId, 20, null, default, null)).ReturnsAsync(expected);
         var handler = new GetProjectActivitiesHandler(activities.Object, projects.Object, currentUser.Object);

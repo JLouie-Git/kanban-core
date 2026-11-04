@@ -72,10 +72,9 @@ namespace KanbanCore.Tests.Api
             var currentUser = new Mock<ICurrentUser>();
 
             currentUser.Setup(x => x.UserId).Returns(OwnerId);
-            statusRepository.Setup(x => x.GetOwnedStatusWithBoardAsync(status.Id, OwnerId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(status);
-            statusRepository.Setup(x => x.StatusNameExistsAsync(board.Id, "Ready", status.Id, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(false);
+            statusRepository.Setup(x => x.GetStatusUpdateContextAsync(status.Id, OwnerId, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new StatusUpdateContext(status, false));
+
             statusRepository.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()))
                 .Returns(Task.CompletedTask);
 
@@ -137,10 +136,9 @@ namespace KanbanCore.Tests.Api
             var currentUser = new Mock<ICurrentUser>();
 
             currentUser.Setup(x => x.UserId).Returns(OwnerId);
-            statusRepository.Setup(x => x.GetOwnedStatusWithBoardAsync(status.Id, OwnerId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(status);
-            statusRepository.Setup(x => x.StatusHasTasksAsync(board.Id, status.Id, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(false);
+            statusRepository.Setup(x => x.GetStatusDeletionContextAsync(status.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new StatusDeletionContext(status, false));
+
             statusRepository.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()))
                 .Returns(Task.CompletedTask);
 

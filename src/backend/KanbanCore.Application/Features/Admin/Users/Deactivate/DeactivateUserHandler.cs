@@ -1,3 +1,4 @@
+using KanbanCore.Application.Common.Validations;
 using KanbanCore.Application.Features.Admin.Common;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
@@ -38,8 +39,7 @@ namespace KanbanCore.Application.Features.Admin.Users.Deactivate
                 throw new InvalidOperationException("Cannot deactivate self.");
 
             var userStatus = await _userService.GetUserStatusAsync(trimmedUserId, ct);
-            if (userStatus is null)
-                throw new NotFoundException("User not found.");
+            UserAccessChecks.EnsureUserExists(userStatus);
 
             if (userStatus.IsActive)
             {

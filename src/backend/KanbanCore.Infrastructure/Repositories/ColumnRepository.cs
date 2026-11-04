@@ -1,3 +1,5 @@
+using KanbanCore.Application.Features.Columns.Update;
+using KanbanCore.Application.Features.Columns.Delete;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.Columns.GetList;
 using KanbanCore.Application.Features.Columns.Reorder;
@@ -19,15 +21,37 @@ namespace KanbanCore.Infrastructure.Repositories
             _kanbanDbContext = kanbanDbContext;
         }
 
+        public Task<ColumnDeletionContext?> GetColumnDeletionContextAsync(Guid columnId, string userId, CancellationToken ct)
+        {
+            return _kanbanDbContext.Columns
+                .Include(column => column.Board).ThenInclude(board => board.Project)
+                .Where(column => column.Id == columnId && column.Board.Project.OwnerUserId == userId)
+                .Select(column => new ColumnDeletionContext(column,
+                    _kanbanDbContext.TaskItems.Any(task => task.ColumnId == column.Id)))
+                .SingleOrDefaultAsync(ct);
+        }
+
+        public Task<ColumnUpdateContext?> GetColumnUpdateContextAsync(Guid columnId, string userId, string name, CancellationToken ct)
+        {
+            var normalizedName = NameNormalizer.Normalize(name);
+            return _kanbanDbContext.Columns
+                .Include(column => column.Board).ThenInclude(board => board.Project)
+                .Where(column => column.Id == columnId && column.Board.Project.OwnerUserId == userId)
+                .Select(column => new ColumnUpdateContext(column,
+                    _kanbanDbContext.Columns.Any(other => other.BoardId == column.BoardId && other.Id != column.Id &&
+                        other.NormalizedName == normalizedName)))
+                .SingleOrDefaultAsync(ct);
+        }
+
         public Task AddAsync(Column column, CancellationToken ct)
             => _kanbanDbContext.Columns.AddAsync(column, ct).AsTask();
 
-        public async Task<Column?> GetOwnedColumnWithBoardAsync(
+        public Task<Column?> GetOwnedColumnWithBoardAsync(
             Guid columnId,
             string userId,
             CancellationToken ct)
         {
-            return await _kanbanDbContext.Columns
+            return _kanbanDbContext.Columns
                 .Include(c => c.Board)
                     .ThenInclude(b => b.Project)
                 .Where(c => c.Id == columnId && c.Board.Project.OwnerUserId == userId)
@@ -186,9 +210,9 @@ namespace KanbanCore.Infrastructure.Repositories
             });
         }
 
-        private async Task<Column> LoadColumnForRetryAsync(Guid columnId, CancellationToken ct)
+        private Task<Column> LoadColumnForRetryAsync(Guid columnId, CancellationToken ct)
         {
-            return await _kanbanDbContext.Columns
+            return _kanbanDbContext.Columns
                 .SingleAsync(column => column.Id == columnId, ct);
         }
 

@@ -5,6 +5,7 @@ using KanbanCore.Application.Features.Tasks.Delete;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
 using Moq;
+using KanbanCore.Tests.Common;
 
 namespace KanbanCore.Tests.Application.Tasks
 {
@@ -20,7 +21,8 @@ namespace KanbanCore.Tests.Application.Tasks
             var currentUser = new Mock<ICurrentUser>();
             currentUser.Setup(x => x.UserId).Returns(OwnerId);
 
-            _handler = new DeleteTaskHandler(currentUser.Object, _taskRepository.Object, Mock.Of<IBoardChangeNotifier>());
+            _handler = new DeleteTaskHandler(currentUser.Object, _taskRepository.Object,
+                Mock.Of<IBoardChangeNotifier>(), new TestKanbanUnitOfWork());
         }
 
         [Fact]
@@ -29,8 +31,8 @@ namespace KanbanCore.Tests.Application.Tasks
             var (_, board, _, _, task) = CreateBoardWithTask();
             const uint version = 7;
 
-            _taskRepository.Setup(x => x.GetTaskForUpdateAsync(board.Id, task.Id, OwnerId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(task);
+            _taskRepository.Setup(x => x.GetTaskForDeletionAsync(board.Id, task.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new TaskDeletionContext(task, false, false));
             _taskRepository.Setup(x => x.DeleteAndCompactAsync(task, version, It.IsAny<CancellationToken>()))
                 .Returns(Task.CompletedTask);
 
@@ -40,13 +42,27 @@ namespace KanbanCore.Tests.Application.Tasks
         }
 
         [Fact]
+        public async Task HandleAsync_ShouldThrow_WhenTaskHasSignificantActivity()
+        {
+            var (_, board, _, _, task) = CreateBoardWithTask();
+            _taskRepository.Setup(x => x.GetTaskForDeletionAsync(board.Id, task.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new TaskDeletionContext(task, false, true));
+
+            var act = () => _handler.HandleAsync(board.Id, task.Id, 1, CancellationToken.None);
+
+            await act.Should().ThrowAsync<ConflictException>()
+                .WithMessage("Tasks with significant activity history cannot be permanently deleted.");
+            _taskRepository.Verify(x => x.DeleteAndCompactAsync(It.IsAny<TaskItem>(), It.IsAny<uint>(), It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Fact]
         public async Task HandleAsync_ShouldThrow_WhenTaskIsActive()
         {
             var (_, board, _, _, task) = CreateBoardWithTask();
             task.SetActiveState(true);
 
-            _taskRepository.Setup(x => x.GetTaskForUpdateAsync(board.Id, task.Id, OwnerId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(task);
+            _taskRepository.Setup(x => x.GetTaskForDeletionAsync(board.Id, task.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new TaskDeletionContext(task, false, false));
 
             var act = async () => await _handler.HandleAsync(board.Id, task.Id, 1, CancellationToken.None);
 
@@ -60,10 +76,8 @@ namespace KanbanCore.Tests.Application.Tasks
         {
             var (_, board, _, _, task) = CreateBoardWithTask();
 
-            _taskRepository.Setup(x => x.GetTaskForUpdateAsync(board.Id, task.Id, OwnerId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(task);
-            _taskRepository.Setup(x => x.HasCommentsAsync(task.Id, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(true);
+            _taskRepository.Setup(x => x.GetTaskForDeletionAsync(board.Id, task.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new TaskDeletionContext(task, true, false));
 
             var act = async () => await _handler.HandleAsync(board.Id, task.Id, 1, CancellationToken.None);
 
@@ -78,8 +92,8 @@ namespace KanbanCore.Tests.Application.Tasks
             var boardId = Guid.NewGuid();
             var taskId = Guid.NewGuid();
 
-            _taskRepository.Setup(x => x.GetTaskForUpdateAsync(boardId, taskId, OwnerId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync((TaskItem?)null);
+            _taskRepository.Setup(x => x.GetTaskForDeletionAsync(boardId, taskId, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync((TaskDeletionContext?)null);
 
             var act = async () => await _handler.HandleAsync(boardId, taskId, 1, CancellationToken.None);
 
@@ -94,8 +108,8 @@ namespace KanbanCore.Tests.Application.Tasks
             var (project, board, _, _, task) = CreateBoardWithTask();
             project.Deactivate();
 
-            _taskRepository.Setup(x => x.GetTaskForUpdateAsync(board.Id, task.Id, OwnerId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(task);
+            _taskRepository.Setup(x => x.GetTaskForDeletionAsync(board.Id, task.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new TaskDeletionContext(task, false, false));
 
             var act = async () => await _handler.HandleAsync(board.Id, task.Id, 1, CancellationToken.None);
 
@@ -110,8 +124,8 @@ namespace KanbanCore.Tests.Application.Tasks
             var (_, board, _, _, task) = CreateBoardWithTask();
             board.Deactivate();
 
-            _taskRepository.Setup(x => x.GetTaskForUpdateAsync(board.Id, task.Id, OwnerId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(task);
+            _taskRepository.Setup(x => x.GetTaskForDeletionAsync(board.Id, task.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new TaskDeletionContext(task, false, false));
 
             var act = async () => await _handler.HandleAsync(board.Id, task.Id, 1, CancellationToken.None);
 
@@ -126,8 +140,8 @@ namespace KanbanCore.Tests.Application.Tasks
             var (_, board, _, _, task) = CreateBoardWithTask();
             const uint version = 11;
 
-            _taskRepository.Setup(x => x.GetTaskForUpdateAsync(board.Id, task.Id, OwnerId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(task);
+            _taskRepository.Setup(x => x.GetTaskForDeletionAsync(board.Id, task.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new TaskDeletionContext(task, false, false));
             _taskRepository.Setup(x => x.DeleteAndCompactAsync(task, version, It.IsAny<CancellationToken>()))
                 .ThrowsAsync(new ConcurrencyException("Task was modified by another user."));
 

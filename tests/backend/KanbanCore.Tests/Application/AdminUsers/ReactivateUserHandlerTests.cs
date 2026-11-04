@@ -33,10 +33,9 @@ namespace KanbanCore.Tests.Application.AdminUsers
         public async Task HandleAsync_ShouldUsePersistedOutcome_WhenTargetWasInitiallyInactive(
             bool accountReactivated, SecurityOutcome outcome)
         {
-            _userService.Setup(x => x.IsActiveUserAsync(AdminUserId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(true);
-            _userService.Setup(x => x.IsAdminAsync(AdminUserId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(true);
+            _userService.Setup(x => x.GetUserStatusAsync(AdminUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ExistingUserStatusDto(AdminUserId, true, true));
+
             _userService.Setup(x => x.GetUserStatusAsync(TargetUserId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new ExistingUserStatusDto(TargetUserId, false, false));
             _userService.Setup(x => x.ReactivateUserAsync(TargetUserId, It.IsAny<CancellationToken>()))
@@ -53,10 +52,9 @@ namespace KanbanCore.Tests.Application.AdminUsers
         [Fact]
         public async Task HandleAsync_ShouldThrow_WhenTargetIsAlreadyActive()
         {
-            _userService.Setup(x => x.IsActiveUserAsync(AdminUserId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(true);
-            _userService.Setup(x => x.IsAdminAsync(AdminUserId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(true);
+            _userService.Setup(x => x.GetUserStatusAsync(AdminUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ExistingUserStatusDto(AdminUserId, true, true));
+
             _userService.Setup(x => x.GetUserStatusAsync(TargetUserId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new ExistingUserStatusDto(TargetUserId, true, false));
 
@@ -71,8 +69,8 @@ namespace KanbanCore.Tests.Application.AdminUsers
         [Fact]
         public async Task HandleAsync_ShouldThrowForbidden_WhenRequestorIsInactive()
         {
-            _userService.Setup(x => x.IsActiveUserAsync(AdminUserId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(false);
+            _userService.Setup(x => x.GetUserStatusAsync(AdminUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ExistingUserStatusDto(AdminUserId, false, false));
 
             var act = () => _handler.HandleAsync(TargetUserId, CancellationToken.None);
 

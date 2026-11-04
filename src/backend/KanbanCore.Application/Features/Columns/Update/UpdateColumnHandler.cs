@@ -52,14 +52,15 @@ namespace KanbanCore.Application.Features.Columns.Update
             // Reload authorization and historical context inside each transaction attempt.
             async Task<Column> ApplyColumnOperationAsync(CancellationToken transactionCt)
             {
-                var column = await _columnRepository.GetOwnedColumnWithBoardAsync(columnId, userId, transactionCt);
+                var context = await _columnRepository.GetColumnUpdateContextAsync(columnId, userId, name, transactionCt);
+                ColumnAccessChecks.EnsureColumnExists(context);
+                var column = context.Column;
                 ColumnAccessChecks.EnsureColumnInActiveBoard(column, boardId);
 
                 if (column.Name == name)
                     throw new InvalidInputException("No changes detected.");
 
-                var nameExists = await _columnRepository.ColumnNameExistsAsync(column.BoardId, name, column.Id, transactionCt);
-                if (nameExists)
+                if (context.NameExists)
                     throw new ConflictException("Column name already exists.");
 
                 var changes = new[] { new ActivityFieldChangeRequest(ActivityFieldNames.Column.Name, column.Name, name) };

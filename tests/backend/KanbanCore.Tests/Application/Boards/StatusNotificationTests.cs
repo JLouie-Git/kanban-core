@@ -81,6 +81,10 @@ public sealed class StatusNotificationTests
                 .ReturnsAsync((Board?)null);
             context.Statuses.Setup(r => r.GetOwnedStatusWithBoardAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((Status?)null);
+            context.Statuses.Setup(r => r.GetStatusDeletionContextAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((StatusDeletionContext?)null);
+            context.Statuses.Setup(r => r.GetStatusUpdateContextAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((StatusUpdateContext?)null);
         }
 
         await context.Mutate.Should().ThrowAsync<ExpectedApplicationException>();
@@ -129,6 +133,8 @@ public sealed class StatusNotificationTests
             var user = Mock.Of<ICurrentUser>(u => u.UserId == "owner");
             Boards.Setup(r => r.GetOwnedBoardWithStatusesAsync(Board.Id, "owner", It.IsAny<CancellationToken>())).ReturnsAsync(Board);
             Statuses.Setup(r => r.GetOwnedStatusWithBoardAsync(Status.Id, "owner", It.IsAny<CancellationToken>())).ReturnsAsync(Status);
+            Statuses.Setup(r => r.GetStatusDeletionContextAsync(Status.Id, "owner", It.IsAny<CancellationToken>())).ReturnsAsync(new StatusDeletionContext(Status, false));
+            Statuses.Setup(r => r.GetStatusUpdateContextAsync(Status.Id, "owner", It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(new StatusUpdateContext(Status, false));
             Notifier.Setup(n => n.NotifyAsync(It.IsAny<BoardStatusesChanged>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
             Mutate = operation switch
             {

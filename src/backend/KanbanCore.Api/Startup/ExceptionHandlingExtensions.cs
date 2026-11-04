@@ -13,7 +13,7 @@ public static class ExceptionHandlingExtensions
             errorApp.UseProductionHsts(app.Configuration);
 
         // Map handled failures to the existing public status and error response.
-        async Task WriteErrorResponseAsync(HttpContext context)
+        Task WriteErrorResponseAsync(HttpContext context)
         {
             var exception = context.Features.Get<IExceptionHandlerFeature>()?.Error;
 
@@ -43,7 +43,7 @@ public static class ExceptionHandlingExtensions
             var message = statusCode >= 500
                 ? "An unexpected error occurred."
                 : exception?.Message ?? "An error occurred.";
-            await context.Response.WriteAsJsonAsync(new { error = message });
+            return context.Response.WriteAsJsonAsync(new { error = message });
         }
 
         errorApp.Run(WriteErrorResponseAsync);

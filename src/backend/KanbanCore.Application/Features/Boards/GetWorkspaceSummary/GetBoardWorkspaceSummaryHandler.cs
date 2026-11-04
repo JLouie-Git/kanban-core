@@ -37,14 +37,13 @@ namespace KanbanCore.Application.Features.Boards.GetWorkspaceSummary
             var projectStatus = await BoardAccessChecks.GetAccessibleProjectStatusAsync(
                 _projectRepository, projectId, userId, "Board not found.", ct);
 
-            var isOwner = await _projectRepository.IsProjectOwnerAsync(projectId, userId, ct);
+            var isOwner = projectStatus.IsOwner;
 
             if (!projectStatus.IsActive && !isOwner)
                 throw new ConflictException("Project is inactive.");
 
             var board = await _boardRepository.GetBoardWorkspaceSummaryForUserAsync(projectId, boardId, userId, ct);
-            if (board is null)
-                throw new NotFoundException("Board not found.");
+            BoardAccessChecks.EnsureBoardExists(board);
 
             return new GetBoardWorkspaceSummaryResponse(
                 board.Id,
