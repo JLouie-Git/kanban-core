@@ -83,7 +83,7 @@ namespace KanbanCore.Tests.Api
                 .Returns(Task.CompletedTask);
 
             var handler = new DeleteTaskHandler(currentUser.Object, taskRepository.Object,
-                Mock.Of<IBoardChangeNotifier>(), new TestKanbanUnitOfWork());
+                Mock.Of<IBoardChangeNotifier>(), new TestKanbanUnitOfWork(), Mock.Of<IActivityRepository>(), Mock.Of<IActivityRecorder>());
             var controller = new BoardTasksController();
 
             var result = await controller.Delete(

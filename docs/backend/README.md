@@ -781,6 +781,7 @@ These checks prevent project-limit races, membership restoration after account d
 ### Task Activity History
 
 - Task creation atomically records one `TaskCreated` activity with the actor, UTC timestamp, original title, and Project/Board context; initial assignments do not create separate update activities.
+- Permanent deletion removes the eligible task's activity records and records one `TaskDeleted` event in Board and Project History, retaining the actor, UTC timestamp, task ID, and title at deletion time. The event has no task-history context or live-task dependency; cleanup, deletion, column compaction, and event recording commit atomically. Existing authorization and deletion restrictions still apply.
 - Task detail edits record one `TaskUpdated` activity containing changed title, description, assignee, and due-date values, with historical assignee labels. Unchanged fields are omitted.
 - Column moves record `TaskMoved`; status and terminal-outcome transitions record `TaskStatusChanged`, preserving previous/new names and values.
 - Combined status/detail edits produce one workflow activity. Automatic task and board `FinishedAt` changes are included in the corresponding transition rather than separate activities.

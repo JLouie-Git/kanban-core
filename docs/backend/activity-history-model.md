@@ -25,6 +25,7 @@ The Domain layer defines separate immutable `Activity` records for project histo
 | Task, task comment, or task reply | Project, board, and task. |
 
 - Context IDs are non-empty GUIDs, and context snapshots require historical names.
+- Permanent task deletion records `TaskDeleted` with Project and Board context only. Its affected entity snapshot retains the task ID and title; `Task`/`TaskId` are null so the event survives in parent histories independently of the deleted task. Existing task-scoped deletion snapshots remain valid historical data.
 - Account records identify users directly with string IDs. A project member is identified by its user ID within its project context, matching the existing composite identity.
 - A project, board, or task event's affected entity snapshot must agree with its matching context snapshot.
 - Deleting a project or board can be represented by one independent event with that parent's snapshot and ancestor context. Descendant records and live entities are not required.

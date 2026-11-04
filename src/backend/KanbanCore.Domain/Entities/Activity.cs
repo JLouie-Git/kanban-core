@@ -63,7 +63,7 @@ public sealed class Activity
         if (occurredAt == default || occurredAt.Kind != DateTimeKind.Utc)
             throw new ArgumentException("Activity timestamp must be a non-default UTC value.", nameof(occurredAt));
 
-        ValidateContext(entityType, entity, project, board, task);
+        ValidateContext(eventType, entityType, entity, project, board, task);
 
         if (parentCommentId.HasValue) {
             if (entityType != ActivityEntityType.TaskReply || parentCommentId == Guid.Empty)
@@ -105,6 +105,7 @@ public sealed class Activity
     }
 
     private static void ValidateContext(
+        ActivityEventType eventType,
         ActivityEntityType entityType,
         ActivityEntitySnapshot entity,
         ActivityEntitySnapshot? project,
@@ -136,6 +137,12 @@ public sealed class Activity
         var requiresTask = entityType is ActivityEntityType.Task 
             or ActivityEntityType.TaskComment 
             or ActivityEntityType.TaskReply;
+
+        // Permanent deletion survives at the board level. 
+        // Existing task-scoped snapshots remain valid for historical data.
+        // New deletion workflows omit task context.
+        if (eventType == ActivityEventType.TaskDeleted && task is null)
+            requiresTask = false;
 
         if ((board is not null) != requiresBoard || (task is not null) != requiresTask)
             throw new ArgumentException("Hierarchy context must match the affected entity level.");
