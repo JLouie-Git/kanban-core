@@ -507,7 +507,13 @@ export function ActivityHistoryModal({ path, eventTypes = ACTIVITY_EVENT_TYPES, 
           options={[
             { id: '', name: 'All actors' },
             { id: 'system', name: 'System' },
-            ...actors.map(actor => ({ id: actor.userId!, name: `${actor.displayName} (${actor.email ?? actor.userId})`, selectedName: actor.displayName })),
+            ...actors.map(actor => ({
+              id: actor.userId!,
+              name: actor.displayName === actor.email
+                ? actor.displayName
+                : `${actor.displayName} (${actor.email ?? actor.userId})`,
+              selectedName: actor.displayName,
+            })),
           ]}
           onChange={actor => setPendingFilters(current => ({ ...current, actor }))} />
         <ActivityFilterDropdown label="Event type" value={pendingFilters.eventType} placeholder="All event types" searchable

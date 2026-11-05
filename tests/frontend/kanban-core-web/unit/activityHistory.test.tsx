@@ -81,6 +81,19 @@ afterEach(() => {
 })
 
 describe('Account activity history', () => {
+  it('shows the email once when it is the actor’s only label', async () => {
+    const email = 'email-only@example.test'
+    vi.mocked(getActivities).mockResolvedValueOnce({
+      items: [{ ...accountProfileChange, actor: { userId: 'email-only', displayName: email, email } }],
+      hasMore: false,
+      nextCursor: null,
+    })
+    open({ type: 'account' })
+    await screen.findByRole('button', { name: /User Account Profile Updated/ })
+    fireEvent.click(screen.getByRole('combobox', { name: 'Actor' }))
+    expect(screen.getByRole('option', { name: email, exact: true })).toBeInTheDocument()
+  })
+
   it('shows recorded names and hides values on password events', async () => {
     vi.mocked(getActivities).mockResolvedValueOnce({
       items: [accountProfileChange, {
