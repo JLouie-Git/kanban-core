@@ -2,6 +2,7 @@ using KanbanCore.Application.Features.AccountActivities.GetList;
 using KanbanCore.Application.Features.Activities.Common;
 using KanbanCore.Application.Features.Activities.GetProjectList;
 using KanbanCore.Application.Persistence;
+using KanbanCore.Domain.Constants;
 using KanbanCore.Domain.Entities;
 using KanbanCore.Domain.ValueObjects;
 using KanbanCore.Infrastructure.Persistence;
@@ -113,9 +114,10 @@ public sealed class AccountActivityReadRepository(AppDbContext identity) : IAcco
             else
                 actor = new(activity.ActorUserId, "Deleted User");
 
-            // Fail closed for persisted metadata; keep approved historical values unchanged.
+            // Exclude email values from records written outside the recorder.
             var changes = activity.FieldChanges
-                .Where(change => AccountActivity.AllowsField(activity.EventType, change.FieldName))
+                .Where(change => change.FieldName != ActivityFieldNames.UserAccount.Email &&
+                    AccountActivity.AllowsField(activity.EventType, change.FieldName))
                 .Select(change => new ActivityFieldChange(
                     change.FieldName, change.OldValue, change.NewValue)).ToArray();
             items.Add(new(activity.Id, activity.EventType, activity.Action, activity.UserId,

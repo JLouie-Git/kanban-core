@@ -13,7 +13,7 @@ namespace KanbanCore.IntegrationTests.Api;
 public sealed class AccountActivityEndpointsTests(PostgresContainerFixture postgres) : ApiEndpointTestBase(postgres)
 {
     [Fact]
-    public async Task History_ExcludesUnapprovedPersistedMetadataAndLabels()
+    public async Task History_ExcludesPersistedEmailValuesUnapprovedMetadataAndLabels()
     {
         await using var factory = new KanbanApiFactory(ConnectionString);
         using var client = CreateClient(factory);
@@ -22,9 +22,10 @@ public sealed class AccountActivityEndpointsTests(PostgresContainerFixture postg
         var activity = new AccountActivity(ActivityEventType.UserAccountProfileUpdated, owner.UserId, null, DateTime.UtcNow);
         identity.AccountActivities.Add(activity);
         await identity.SaveChangesAsync();
-        // Simulate legacy or externally written metadata that bypassed the domain allowlist.
+        // Insert metadata directly to exercise the read filter independently of the recorder.
         const string metadata = """
             [{"FieldName":"PasswordHash","OldValue":"private-secret","NewValue":null},
+             {"FieldName":"Email","OldValue":"old-private@example.test","NewValue":"new-private@example.test"},
              {"FieldName":"DisplayName","OldValue":"Before","NewValue":"After","OldValueLabel":"private-label"}]
             """;
         await identity.Database.ExecuteSqlInterpolatedAsync(
@@ -41,6 +42,7 @@ public sealed class AccountActivityEndpointsTests(PostgresContainerFixture postg
         change.NewValueLabel.Should().BeNull();
         var body = await client.GetStringAsync("/api/me/activities");
         body.Should().NotContain("private-secret").And.NotContain("private-label").And.NotContain("PasswordHash");
+        body.Should().NotContain("old-private@example.test").And.NotContain("new-private@example.test");
     }
 
     [Theory]
