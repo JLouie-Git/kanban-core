@@ -114,9 +114,10 @@ public sealed class AccountActivityReadRepository(AppDbContext identity) : IAcco
             else
                 actor = new(activity.ActorUserId, "Deleted User");
 
-            // Exclude email values from records written outside the recorder.
+            // Exclude email values and label-only changes from records written outside the recorder.
             var changes = activity.FieldChanges
                 .Where(change => change.FieldName != ActivityFieldNames.UserAccount.Email &&
+                    change.OldValue != change.NewValue &&
                     AccountActivity.AllowsField(activity.EventType, change.FieldName))
                 .Select(change => new ActivityFieldChange(
                     change.FieldName, change.OldValue, change.NewValue)).ToArray();

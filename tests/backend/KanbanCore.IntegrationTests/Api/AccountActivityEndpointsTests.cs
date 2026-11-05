@@ -13,7 +13,7 @@ namespace KanbanCore.IntegrationTests.Api;
 public sealed class AccountActivityEndpointsTests(PostgresContainerFixture postgres) : ApiEndpointTestBase(postgres)
 {
     [Fact]
-    public async Task History_ExcludesPersistedEmailValuesUnapprovedMetadataAndLabels()
+    public async Task History_ReturnsOnlyApprovedValueChangesWithoutLabels()
     {
         await using var factory = new KanbanApiFactory(ConnectionString);
         using var client = CreateClient(factory);
@@ -26,6 +26,7 @@ public sealed class AccountActivityEndpointsTests(PostgresContainerFixture postg
         const string metadata = """
             [{"FieldName":"PasswordHash","OldValue":"private-secret","NewValue":null},
              {"FieldName":"Email","OldValue":"old-private@example.test","NewValue":"new-private@example.test"},
+             {"FieldName":"UserName","OldValue":"same-user","NewValue":"same-user","OldValueLabel":"Before label","NewValueLabel":"After label"},
              {"FieldName":"DisplayName","OldValue":"Before","NewValue":"After","OldValueLabel":"private-label"}]
             """;
         await identity.Database.ExecuteSqlInterpolatedAsync(
