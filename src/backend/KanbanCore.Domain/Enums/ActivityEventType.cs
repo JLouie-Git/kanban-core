@@ -11,6 +11,7 @@ public enum ActivityEventType
     UserAccountActivated = 5,
     UserAccountDeactivated = 6,
     UserAccountDeleted = 7,
+    UserAccountEmailChanged = 8,
 
     // Projects (100-199)
     ProjectCreated = 100,

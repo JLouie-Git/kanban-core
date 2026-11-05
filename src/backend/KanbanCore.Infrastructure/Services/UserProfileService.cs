@@ -135,17 +135,12 @@ namespace KanbanCore.Infrastructure.Services
                 throw new ConflictException("Email is already taken.");
 
             _dbContext.Entry(user).Property(x => x.ConcurrencyStamp).OriginalValue = request.ConcurrencyStamp;
-            var changes = new List<ActivityFieldChangeRequest> {
-                new(ActivityFieldNames.UserAccount.Email, user.Email, request.Email)
-            };
-            if (user.EmailConfirmed)
-                changes.Add(new(ActivityFieldNames.UserAccount.EmailConfirmed, "True", "False"));
             user.Email = request.Email;
             user.NormalizedEmail = normalizedEmail;
             user.EmailConfirmed = false;
             user.MarkUpdated();
             user.ConcurrencyStamp = await _userManager.GenerateConcurrencyStampAsync(user);
-            UserAccountActivity.Record(_dbContext, ActivityEventType.UserAccountProfileUpdated, userId, userId, changes);
+            UserAccountActivity.Record(_dbContext, ActivityEventType.UserAccountEmailChanged, userId, userId);
             try {
                 await _dbContext.SaveChangesAsync(ct);
             } catch (DbUpdateConcurrencyException) {
