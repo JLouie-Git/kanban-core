@@ -1,7 +1,17 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { toReadableRequestError, useRequestQuery } from '../lib/requestState'
-import { activityPath, getActivities, ACTIVITY_EVENT_TYPES, type Activity, type ActivityResource, type ActivityFilters, type ActivityUser } from './activitiesApi'
+import {
+  ACCOUNT_ACTIVITY_EVENT_TYPES,
+  ACCOUNT_PASSWORD_CHANGED,
+  ACTIVITY_EVENT_TYPES,
+  activityPath,
+  getActivities,
+  type ActivityPage,
+  type ActivityResource,
+  type ActivityFilters,
+  type ActivityUser,
+} from './activitiesApi'
 import { toActivityDateBound } from './activityDateBounds'
 import './activityHistory.css'
 
@@ -218,13 +228,16 @@ function ActivityFilterDropdown({ label, value, options, placeholder, editable =
   </div>
 }
 
-function ActivityTableEntry({ activity }: { activity: Activity }) {
+function ActivityTableEntry({ activity }: { activity: ActivityPage['items'][number] }) {
   const [isExpanded, setIsExpanded] = useState(false)
   const detailsId = useId()
-  let entityLabel = activity.entity.name ?? activity.entity.id
-  if (activity.entityType === 'ProjectMember' && activity.affectedMember) {
-    entityLabel = activity.affectedMember.displayName
+  const resourceActivity = 'entity' in activity ? activity : null
+  let entityLabel = resourceActivity?.entity.name ?? resourceActivity?.entity.id ?? 'Account'
+  if (resourceActivity?.entityType === 'ProjectMember' && resourceActivity.affectedMember) {
+    entityLabel = resourceActivity.affectedMember.displayName
   }
+  // Password events are metadata-only, even if a response unexpectedly contains fields.
+  const fieldChanges = activity.eventType === ACCOUNT_PASSWORD_CHANGED ? [] : activity.fieldChanges
 
   return (
     <tbody className="activity-table-entry">
@@ -260,12 +273,12 @@ function ActivityTableEntry({ activity }: { activity: Activity }) {
         <td colSpan={5} className="activity-details-cell">
           <div id={detailsId} hidden={!isExpanded} className="activity-details">
             {isExpanded && <>
-              {activity.board?.name && <p className="activity-resource-context"><span>Board:</span> <strong>{activity.board.name}</strong></p>}
-              {activity.task?.name && <p className="activity-resource-context"><span>Task:</span> <strong>{activity.task.name}</strong></p>}
-              {activity.affectedMember && <p>Member: {activity.affectedMember.displayName}</p>}
-              {activity.previousOwner && <p>Previous owner: {activity.previousOwner.displayName}</p>}
-              {activity.newOwner && <p>New owner: {activity.newOwner.displayName}</p>}
-              {activity.fieldChanges.length === 0 ? (
+              {resourceActivity?.board?.name && <p className="activity-resource-context"><span>Board:</span> <strong>{resourceActivity.board.name}</strong></p>}
+              {resourceActivity?.task?.name && <p className="activity-resource-context"><span>Task:</span> <strong>{resourceActivity.task.name}</strong></p>}
+              {resourceActivity?.affectedMember && <p>Member: {resourceActivity.affectedMember.displayName}</p>}
+              {resourceActivity?.previousOwner && <p>Previous owner: {resourceActivity.previousOwner.displayName}</p>}
+              {resourceActivity?.newOwner && <p>New owner: {resourceActivity.newOwner.displayName}</p>}
+              {fieldChanges.length === 0 ? (
                 <small className="activity-detail-tip">No field changes were recorded for this activity.</small>
               ) : (
                 <div className="activity-comparison">
@@ -273,7 +286,7 @@ function ActivityTableEntry({ activity }: { activity: Activity }) {
                     <section key={side} aria-label={side}>
                       <h3 className="activity-value-heading">{side}</h3>
                       <dl className="activity-changes">
-                        {activity.fieldChanges.map((change, index) => (
+                        {fieldChanges.map((change, index) => (
                           <div key={`${change.fieldName}-${index}`}>
                             <dt>{readableName(change.fieldName)}</dt>
                             <dd className="activity-value">{side === 'Before'
@@ -294,7 +307,7 @@ function ActivityTableEntry({ activity }: { activity: Activity }) {
   )
 }
 
-export function ActivityTimeline({ activities }: { activities: Activity[] }) {
+export function ActivityTimeline({ activities }: { activities: ActivityPage['items'] }) {
   // Keep the API's timestamp/ID order and each row's expansion state across loaded pages.
   return (
     <table className="activity-table" aria-label="Activities, newest first">
@@ -312,8 +325,9 @@ export function ActivityTimeline({ activities }: { activities: Activity[] }) {
   )
 }
 
-export function ActivityHistoryModal({ path, onClose }: {
+export function ActivityHistoryModal({ path, eventTypes = ACTIVITY_EVENT_TYPES, onClose }: {
   path: string
+  eventTypes?: readonly string[]
   onClose: () => void
 }) {
   const [pendingFilters, setPendingFilters] = useState({ actor: '', eventType: '', startAt: '', endAt: '' })
@@ -325,7 +339,7 @@ export function ActivityHistoryModal({ path, onClose }: {
   // Preserve the failure message and Retry control while a retry is pending.
   const [requestError, setRequestError] = useState('')
   const [isStartingRequest, setIsStartingRequest] = useState(false)
-  const [activities, setActivities] = useState<Activity[]>([])
+  const [activities, setActivities] = useState<ActivityPage['items']>([])
   const [actors, setActors] = useState<ActivityUser[]>([])
   const dialogRef = useRef<HTMLElement>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
@@ -335,7 +349,7 @@ export function ActivityHistoryModal({ path, onClose }: {
     pendingRequest.current = JSON.stringify(request)
     return getActivities(path, request.cursor, request.filters)
   }, [path, request])
-  const onSuccess = useCallback((page: { items: Activity[] }) => {
+  const onSuccess = useCallback((page: ActivityPage) => {
     pendingRequest.current = null
     setIsStartingRequest(false)
     setRequestError('')
@@ -497,7 +511,7 @@ export function ActivityHistoryModal({ path, onClose }: {
           ]}
           onChange={actor => setPendingFilters(current => ({ ...current, actor }))} />
         <ActivityFilterDropdown label="Event type" value={pendingFilters.eventType} placeholder="All event types" searchable
-          options={[{ id: '', name: 'All event types' }, ...ACTIVITY_EVENT_TYPES.map(type => ({ id: type, name: readableName(type) }))]}
+          options={[{ id: '', name: 'All event types' }, ...eventTypes.map(type => ({ id: type, name: readableName(type) }))]}
           onChange={eventType => setPendingFilters(current => ({ ...current, eventType }))} />
         <ActivityDateFilter label="Start (inclusive)" value={pendingFilters.startAt}
           onChange={startAt => setPendingFilters(current => ({ ...current, startAt }))} />
@@ -567,6 +581,8 @@ export function ActivityHistoryAction({ resource }: { resource: ActivityResource
         <path d="M3 11a9 9 0 1 1 2.5 7M3 4v7h7M12 7v5l3 2" />
       </svg>
     </button>
-    {isOpen && <ActivityHistoryModal key={path} path={path} onClose={close} />}
+    {isOpen && <ActivityHistoryModal key={path} path={path}
+      eventTypes={resource.type === 'account' ? ACCOUNT_ACTIVITY_EVENT_TYPES : ACTIVITY_EVENT_TYPES}
+      onClose={close} />}
   </>
 }

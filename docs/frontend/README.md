@@ -22,6 +22,8 @@ The frontend is a React and TypeScript single-page application built with Vite.
 - Project page, board drawer, and task drawer action rails open a shared Activity History modal, including for read-only users with access to the resource.
 - Project history is available to owners, including on inactive projects, and active members of active projects. Inactive members can view the project overview but do not see the history action.
 - Project history includes descendant activity; board history includes its Column, Status, and Task activity. Task history uses the task-scoped API.
+- The Account page action rail opens the signed-in user's history. System administrators can open a managed account's history from its user details drawer, including for inactive accounts. Account history uses account-only events and event filter options.
+- Account activity shows recorded Before and After values for changes such as display name. Password changes show event metadata, and account activation and deactivation show the responsible actor.
 - History loads fresh on every open, newest first. Load more retrieves older records using the API cursor while preserving visible entries. Pagination failures change the same button to Retry, retaining focus; pending requests block repeated activation.
 - Combine actor, event type, and date filters with Apply. Selections remain pending until applied; Apply and Clear restart pagination in the current resource scope. Load more retains the applied filters.
 - Type in Event type to search its options, then select a matching event. Search text narrows the dropdown only; Apply sends the selected event to the activity API.
@@ -30,7 +32,7 @@ The frontend is a React and TypeScript single-page application built with Vite.
 - Existing rows and expanded details remain visible while requests are pending or fail. Empty filtered results have a dedicated message; late responses after filter changes or closure are ignored.
 - Activities appear in an Actor / Activity / Action / Date table within a large modal; click a row to expand its details. All changed fields in that record share one Before panel and one After panel, with field names inside each panel. Panels appear side by side on larger screens and stack on smaller screens. Separate records remain separate; no operation grouping is inferred.
 - Actors and affected members use current names returned by the API, falling back from display name to username to email. Membership activity rows show the affected user's resolved name instead of their recorded ID. System and missing accounts retain System and Deleted User labels. Field values and labels retain their historical content and display as safe plain text. Timestamps use the browser's local timezone.
-- History has no live updates, polling, or background refresh. Account history has no frontend integration.
+- History has no live updates, polling, or background refresh.
 
 ## Markdown Content
 

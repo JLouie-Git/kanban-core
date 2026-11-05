@@ -195,4 +195,4 @@ The Domain layer defines separate immutable `Activity` records for project histo
 
 ## Limitations
 
-- An account history UI and recording from other business workflows are not currently implemented.
+- Account history records only the account workflows documented above.

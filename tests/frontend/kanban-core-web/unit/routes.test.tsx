@@ -984,16 +984,19 @@ describe('KanbanCore routing', () => {
     )
   })
 
-  it('/profile displays navigation and top account actions', async () => {
-    const fetcher = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(
-        jsonResponse({
+  it('/profile opens signed-in account history from the action rail', async () => {
+    const fetcher = vi.fn<typeof fetch>(async input => {
+      const path = new URL(String(input)).pathname
+      if (path === '/api/auth/refresh') {
+        return jsonResponse({
           token: 'refreshed-token',
           expiresAt: '2099-01-01T00:00:00.000Z',
-        }),
-      )
-      .mockResolvedValueOnce(profileResponse())
-      .mockResolvedValueOnce(profileResponse())
+        })
+      }
+      if (path === '/api/me') return profileResponse()
+      if (path === '/api/me/activities') return jsonResponse({ items: [], hasMore: false, nextCursor: null })
+      throw new Error(`Unexpected request: ${path}`)
+    })
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/profile')
@@ -1013,6 +1016,15 @@ describe('KanbanCore routing', () => {
     expect(within(screen.getByRole('navigation', { name: /primary navigation/i }))
       .queryByText(/^boards$/i)).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: /sign out/i })).toBeInTheDocument()
+
+    const actions = await screen.findByRole('navigation', { name: 'Profile actions' })
+    fireEvent.click(within(actions).getByRole('button', { name: 'View account activity history' }))
+    const history = screen.getByRole('dialog', { name: 'Activity History' })
+    expect(await within(history).findByText('No activity yet.')).toBeInTheDocument()
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://localhost:7195/api/me/activities?pageSize=20',
+      expect.objectContaining({ method: 'GET' }),
+    )
   })
 
   it('admin users can access the dedicated admin layout and navigation', async () => {
@@ -1366,7 +1378,7 @@ describe('KanbanCore routing', () => {
     expect(within(drawer).getByRole('status')).toBeEmptyDOMElement()
   })
 
-  it('/administration/users opens user details in a drawer and reactivates after confirmation', async () => {
+  it('/administration/users opens inactive account history and reactivates after confirmation', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
         jsonResponse({
@@ -1391,6 +1403,19 @@ describe('KanbanCore routing', () => {
         activeMembershipCount: 0,
         inactiveMembershipCount: 2,
         deactivatedProjectsCount: 2,
+      }))
+      .mockResolvedValueOnce(jsonResponse({
+        items: [{
+          id: 'deactivation',
+          userId: 'alan-user',
+          eventType: 'UserAccountDeactivated',
+          action: 'Deactivated',
+          occurredAt: '2026-05-02T00:00:00Z',
+          actor: { userId: 'admin-id', displayName: 'Current Admin Name', email: null },
+          fieldChanges: [{ fieldName: 'IsActive', oldValue: 'True', newValue: 'False', oldValueLabel: null, newValueLabel: null }],
+        }],
+        hasMore: false,
+        nextCursor: null,
       }))
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
       .mockResolvedValueOnce(adminUsersResponse())
@@ -1440,6 +1465,21 @@ describe('KanbanCore routing', () => {
     expect(ownedProjects.nextElementSibling).toHaveClass('project-side-action-separator')
     expect(within(actions).getByRole('button', { name: 'Reactivate user' })).toHaveClass('project-side-action')
     expect(within(actions).getByRole('button', { name: 'Close user details' })).toBeInTheDocument()
+
+    const historyAction = within(actions).getByRole('button', { name: 'View account activity history' })
+    historyAction.focus()
+    fireEvent.click(historyAction)
+    const history = screen.getByRole('dialog', { name: 'Activity History' })
+    const deactivation = await within(history).findByRole('row', { name: /User Account Deactivated/ })
+    expect(deactivation).toHaveTextContent('Current Admin Name')
+    expect(fetcher).toHaveBeenLastCalledWith(
+      'https://localhost:7195/api/admin/users/alan-user/activities?pageSize=20',
+      expect.objectContaining({ method: 'GET' }),
+    )
+    fireEvent.keyDown(within(history).getByRole('button', { name: 'Close activity history' }), { key: 'Escape' })
+    expect(history).not.toBeInTheDocument()
+    expect(drawer).toBeInTheDocument()
+    expect(historyAction).toHaveFocus()
 
     fireEvent.click(within(drawer).getByRole('button', { name: /reactivate user/i }))
     const dialog = screen.getByRole('alertdialog', { name: /reactivate user/i })
