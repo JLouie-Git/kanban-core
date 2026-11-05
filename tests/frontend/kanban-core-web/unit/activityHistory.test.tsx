@@ -29,7 +29,7 @@ const accountProfileChange: AccountActivity = {
   eventType: 'UserAccountProfileUpdated',
   action: 'Updated',
   occurredAt: '2026-11-01T16:30:00Z',
-  actor: { userId: 'account-user', displayName: 'Current display name', email: null },
+  actor: { userId: 'account-user', displayName: 'Current display name', email: 'account@example.test' },
   fieldChanges: [{
     fieldName: 'DisplayName', oldValue: 'Recorded old name', newValue: 'Recorded new name',
     oldValueLabel: null, newValueLabel: null,
@@ -105,11 +105,14 @@ describe('Account activity history', () => {
     expect(screen.queryByText(/old-secret|new-secret|Password Hash/)).not.toBeInTheDocument()
   })
 
-  it('filters by account event and date, then retries a delayed page without replacing the visible row', async () => {
+  it('filters by actor, event, and date, then retries a delayed page without replacing the visible row', async () => {
     vi.stubEnv('TZ', 'UTC')
     const accountPage = { items: [accountProfileChange], hasMore: true, nextCursor: 'account-cursor' }
     vi.mocked(getActivities).mockResolvedValue(accountPage)
     open({ type: 'account' })
+    await screen.findByRole('button', { name: /User Account Profile Updated/ })
+    fireEvent.click(screen.getByRole('combobox', { name: 'Actor' }))
+    fireEvent.click(screen.getByRole('option', { name: 'Current display name (account@example.test)' }))
     const eventType = screen.getByRole('combobox', { name: 'Event type' })
     fireEvent.click(eventType)
     expect(screen.queryByRole('option', { name: 'Project Updated' })).not.toBeInTheDocument()
@@ -118,6 +121,7 @@ describe('Account activity history', () => {
     selectDateTime('End (exclusive)', '2026-11-01T18:30')
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
     const filters = {
+      actorUserId: 'account-user',
       eventType: 'UserAccountProfileUpdated',
       startAt: '2026-11-01T16:00:00.000Z',
       endAt: '2026-11-01T18:30:00.000Z',

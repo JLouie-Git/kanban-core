@@ -692,7 +692,7 @@
     transform: none;
   }
 
-  .project-side-action-separator {
+  .project-side-actions:not(.admin-project-details-rail) > .project-side-action-separator {
     width: 1px;
     height: 44px;
     margin: 0 2px;

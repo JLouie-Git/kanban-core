@@ -73,7 +73,14 @@ public sealed class AccountActivityEndpointsTests(PostgresContainerFixture postg
             expectedName = actor.Username;
         else if (hasEmail)
             expectedName = actor.Email;
-        page.Items.Should().ContainSingle().Which.Actor.DisplayName.Should().Be(expectedName);
+        var resolvedActor = page.Items.Should().ContainSingle().Which.Actor;
+        resolvedActor.DisplayName.Should().Be(expectedName);
+        resolvedActor.Email.Should().Be(hasEmail ? actor.Email : null);
+
+        var admin = await LoginAsync(client, "Administrator", "Admin:12345!");
+        Authenticate(client, admin.Token);
+        var adminPage = await GetJsonAsync<AccountActivityPageResponse>(client, $"/api/admin/users/{owner.UserId}/activities");
+        adminPage.Items.Should().ContainSingle().Which.Actor.Email.Should().Be(hasEmail ? actor.Email : null);
     }
 
     [Fact]
@@ -146,11 +153,13 @@ public sealed class AccountActivityEndpointsTests(PostgresContainerFixture postg
         page.Items.Select(item => item.Id).Should().Equal(history.Select(item => item.Id));
         page.Items.Should().OnlyContain(item => item.UserId == owner.UserId);
         page.Items[0].Actor.DisplayName.Should().Be("Current name");
-        page.Items[0].Actor.Email.Should().BeNull();
+        page.Items[0].Actor.Email.Should().Be(owner.Email);
         page.Items[0].FieldChanges.Should().BeEquivalentTo(history[0].FieldChanges);
         page.Items[1].Actor.DisplayName.Should().Be("System");
+        page.Items[1].Actor.Email.Should().BeNull();
         page.Items[1].FieldChanges.Should().BeEmpty();
         page.Items[2].Actor.DisplayName.Should().Be("Deleted User");
+        page.Items[2].Actor.Email.Should().BeNull();
         page.HasMore.Should().BeFalse();
         page.NextCursor.Should().BeNull();
         var projects = await GetJsonAsync<ActivityPageResponse>(client, $"/api/projects/{project.Id}/activities");
