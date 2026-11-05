@@ -71,15 +71,14 @@ public sealed class UserAccountActivityTests(PostgresContainerFixture postgres) 
         await using var observer = CreateAppDbContext();
         var activities = await observer.AccountActivities.OrderBy(activity => activity.OccurredAt).ToListAsync();
         activities.Should().HaveCount(2);
-        activities.Should().OnlyContain(activity => activity.EventType == ActivityEventType.UserAccountProfileUpdated);
+        activities[0].EventType.Should().Be(ActivityEventType.UserAccountProfileUpdated);
+        activities[1].EventType.Should().Be(ActivityEventType.UserAccountEmailChanged);
         activities[0].FieldChanges.Select(change => change.FieldName).Should().BeEquivalentTo(
             [ActivityFieldNames.UserAccount.DisplayName, ActivityFieldNames.UserAccount.UserName, ActivityFieldNames.UserAccount.PhoneNumber]);
         activities[0].FieldChanges.Should().Contain(change => change.FieldName == ActivityFieldNames.UserAccount.DisplayName &&
             change.OldValue == "Original Name" && change.NewValue == "New Name");
-        activities[1].FieldChanges.Should().Contain(change => change.FieldName == ActivityFieldNames.UserAccount.Email &&
-            change.OldValue == "original@example.test" && change.NewValue == "new@example.test");
-        activities[1].FieldChanges.Should().Contain(change => change.FieldName == ActivityFieldNames.UserAccount.EmailConfirmed &&
-            change.OldValue == "True" && change.NewValue == "False");
+        activities[1].FieldChanges.Should().BeEmpty();
+        JsonSerializer.Serialize(activities).Should().NotContain("original@example.test").And.NotContain("new@example.test");
         user.EmailConfirmed.Should().BeFalse();
         AssertAccountScope(activities, user.Id, user.Id);
         AssertNoSecrets(activities, user);
@@ -244,6 +243,12 @@ public sealed class UserAccountActivityTests(PostgresContainerFixture postgres) 
         var service = new UserService(kanban, db, Options.Create(new ProjectOptions()), new CurrentUser("admin"));
         (await service.DeactivateUserAsync(user.Id, default)).Should().BeTrue();
         (await service.DeactivateUserAsync(user.Id, default)).Should().BeFalse();
+        await using (var inactiveObserver = CreateAppDbContext()) {
+            (await inactiveObserver.Users.SingleAsync(account => account.Id == user.Id)).IsActive.Should().BeFalse();
+            var inactiveHistory = await inactiveObserver.AccountActivities.Where(activity => activity.UserId == user.Id).ToListAsync();
+            inactiveHistory.Should().ContainSingle().Which.ActorUserId.Should().Be("admin");
+            (await inactiveObserver.AccountActivities.AnyAsync(activity => activity.UserId == "admin")).Should().BeFalse();
+        }
         (await service.ReactivateUserAsync(user.Id, default)).Should().BeTrue();
         (await service.ReactivateUserAsync(user.Id, default)).Should().BeFalse();
         await using var observer = CreateAppDbContext();
@@ -253,6 +258,8 @@ public sealed class UserAccountActivityTests(PostgresContainerFixture postgres) 
         activities.Should().OnlyContain(activity => activity.FieldChanges.Count == 1 &&
             activity.FieldChanges[0].FieldName == ActivityFieldNames.Common.IsActive);
         AssertAccountScope(activities, user.Id, "admin");
+        (await observer.AccountActivities.AnyAsync(activity => activity.UserId == "admin")).Should().BeFalse();
+        (await kanban.Activities.CountAsync()).Should().Be(0);
     }
 
     [Fact]

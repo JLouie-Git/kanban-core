@@ -44,6 +44,7 @@ public sealed class ActivityEventRulesTests
     [InlineData(ActivityEventType.UserAccountActivated, ActivityAction.Activated, ActivityEntityType.UserAccount)]
     [InlineData(ActivityEventType.UserAccountDeactivated, ActivityAction.Deactivated, ActivityEntityType.UserAccount)]
     [InlineData(ActivityEventType.ProjectUpdated, ActivityAction.Updated, ActivityEntityType.Project)]
+    [InlineData(ActivityEventType.UserAccountEmailChanged, ActivityAction.Updated, ActivityEntityType.UserAccount)]
     [InlineData(ActivityEventType.ProjectOwnershipTransferred, ActivityAction.Updated, ActivityEntityType.Project)]
     [InlineData(ActivityEventType.ProjectRestored, ActivityAction.Restored, ActivityEntityType.Project)]
     [InlineData(ActivityEventType.BoardCreated, ActivityAction.Created, ActivityEntityType.Board)]

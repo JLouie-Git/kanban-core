@@ -18,6 +18,7 @@ public sealed class AccountActivityRecorderTests
     [InlineData(ActivityEventType.UserAccountPasswordChanged)]
     [InlineData(ActivityEventType.UserAccountEmailVerified)]
     [InlineData(ActivityEventType.UserAccountCreated)]
+    [InlineData(ActivityEventType.UserAccountEmailChanged)]
     [InlineData(ActivityEventType.UserAccountActivated)]
     [InlineData(ActivityEventType.UserAccountDeactivated)]
     public void Record_ExcludesSecretFieldsAndLabels(ActivityEventType eventType)
@@ -65,6 +66,21 @@ public sealed class AccountActivityRecorderTests
         new AccountActivityRecorder(repository, new Clock()).Record(new(ActivityEventType.UserAccountPasswordChanged,
             "subject", "subject", [new(ActivityFieldNames.UserAccount.Email, "old-secret", "new-secret")]));
         repository.Activities.Should().ContainSingle().Which.FieldChanges.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(ActivityEventType.UserAccountProfileUpdated)]
+    [InlineData(ActivityEventType.UserAccountEmailChanged)]
+    public void Record_EmailAddressesAreExcluded(ActivityEventType eventType)
+    {
+        var repository = new Repository();
+        new AccountActivityRecorder(repository, new Clock()).Record(new(eventType, "subject", "subject",
+            [new(ActivityFieldNames.UserAccount.Email, "old@example.test", "new@example.test")]));
+
+        var activity = repository.Activities.Should().ContainSingle().Subject;
+        activity.EventType.Should().Be(eventType);
+        activity.FieldChanges.Should().BeEmpty();
+        JsonSerializer.Serialize(activity).Should().NotContain("@example.test");
     }
 
     private sealed class Repository : IAccountActivityRepository

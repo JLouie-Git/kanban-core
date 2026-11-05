@@ -709,9 +709,9 @@ These checks prevent project-limit races, membership restoration after account d
 ### User Account Activity History
 
 - Successful registration records one `UserAccountCreated` event, including accounts whose email was verified before creation.
-- Profile edits record changed display name, username, and phone number values. Email changes use `UserAccountProfileUpdated`, retaining previous/new email values and any reset of email verification.
+- Profile edits record changed display name, username, and phone number values. Email changes record `UserAccountEmailChanged` without retaining previous/new addresses or other field values. The account's email verification is reset.
 - Email verification records one `UserAccountEmailVerified` transition. Password changes and successful recovery record `UserAccountPasswordChanged` with no field values; resetting to the current password produces no activity.
-- Administrator deactivation/reactivation records the account transition and administrator ID. Existing ownership, last-admin, session revocation, and membership rules remain unchanged.
+- Administrator deactivation/reactivation records the account transition and administrator ID in the affected account's history, including while it is inactive. Performing the action does not add an event to the administrator's own history. Existing ownership, last-admin, session revocation, and membership rules remain unchanged.
 - Account events use a dedicated `AccountActivity` model with the affected user ID and no Project/Board/Task properties. Changes and history commit together in the Identity transaction using its own `AccountActivities` table; project history remains in Kanban's `Activities` table.
 - Failed operations, effective no-ops, login attempts, session activity, OTP requests, and verification requests produce no account history. Passwords, hashes, OTPs, tokens, and authentication secrets are excluded.
 - Apply both Identity and Kanban migrations before running the application. Account history has no retrieval endpoint or UI.

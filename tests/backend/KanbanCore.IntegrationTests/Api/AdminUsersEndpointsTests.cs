@@ -4,6 +4,8 @@ using FluentAssertions;
 using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Admin.Users.GetAll;
 using KanbanCore.IntegrationTests.Fixtures;
+using KanbanCore.Domain.Enums;
+using Microsoft.EntityFrameworkCore;
 
 namespace KanbanCore.IntegrationTests.Api
 {
@@ -37,8 +39,26 @@ namespace KanbanCore.IntegrationTests.Api
             var deactivate = await client.DeleteAsync($"/api/admin/users/{user.UserId}");
             deactivate.StatusCode.Should().Be(HttpStatusCode.NoContent);
 
+            await using (var inactiveDb = CreateAppDbContext()) {
+                var administrator = await inactiveDb.Users.SingleAsync(account => account.UserName == "Administrator");
+                var history = await inactiveDb.AccountActivities.Where(activity => activity.UserId == user.UserId).ToListAsync();
+                history.Should().ContainSingle().Which.EventType.Should().Be(ActivityEventType.UserAccountDeactivated);
+                history[0].ActorUserId.Should().Be(administrator.Id);
+                (await inactiveDb.AccountActivities.AnyAsync(activity => activity.UserId == administrator.Id)).Should().BeFalse();
+            }
+
             var reactivate = await client.PatchAsync($"/api/admin/users/{user.UserId}/reactivate", null);
             reactivate.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+            await using var db = CreateAppDbContext();
+            var adminId = await db.Users.Where(account => account.UserName == "Administrator").Select(account => account.Id).SingleAsync();
+            var accountHistory = await db.AccountActivities.Where(activity => activity.UserId == user.UserId).ToListAsync();
+            accountHistory.Select(activity => activity.EventType).Should().BeEquivalentTo(
+                [ActivityEventType.UserAccountDeactivated, ActivityEventType.UserAccountActivated]);
+            accountHistory.Should().OnlyContain(activity => activity.ActorUserId == adminId);
+            (await db.AccountActivities.AnyAsync(activity => activity.UserId == adminId)).Should().BeFalse();
+            await using var kanban = CreateKanbanDbContext();
+            (await kanban.Activities.CountAsync()).Should().Be(0);
         }
     }
 }

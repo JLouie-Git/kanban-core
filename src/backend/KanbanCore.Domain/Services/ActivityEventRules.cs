@@ -22,6 +22,7 @@ public static class ActivityEventRules
         // User Accounts
         ActivityEventType.UserAccountCreated => new(ActivityAction.Created, ActivityEntityType.UserAccount, false),
         ActivityEventType.UserAccountProfileUpdated => new(ActivityAction.Updated, ActivityEntityType.UserAccount, false),
+        ActivityEventType.UserAccountEmailChanged => new(ActivityAction.Updated, ActivityEntityType.UserAccount, false),
         ActivityEventType.UserAccountPasswordChanged => new(ActivityAction.Updated, ActivityEntityType.UserAccount, false),
         ActivityEventType.UserAccountEmailVerified => new(ActivityAction.Updated, ActivityEntityType.UserAccount, false),
         ActivityEventType.UserAccountActivated => new(ActivityAction.Activated, ActivityEntityType.UserAccount, false),
