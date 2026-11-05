@@ -1018,7 +1018,11 @@ describe('KanbanCore routing', () => {
     expect(screen.getByRole('button', { name: /sign out/i })).toBeInTheDocument()
 
     const actions = await screen.findByRole('navigation', { name: 'Profile actions' })
-    fireEvent.click(within(actions).getByRole('button', { name: 'View account activity history' }))
+    const historyAction = within(actions).getByRole('button', { name: 'View account activity history' })
+    const changeEmail = within(actions).getByRole('button', { name: 'Change email' })
+    expect(changeEmail.nextElementSibling).toHaveClass('project-side-action-separator')
+    expect(changeEmail.nextElementSibling?.nextElementSibling).toBe(historyAction)
+    fireEvent.click(historyAction)
     const history = screen.getByRole('dialog', { name: 'Activity History' })
     expect(await within(history).findByText('No activity yet.')).toBeInTheDocument()
     expect(fetcher).toHaveBeenCalledWith(
@@ -1463,10 +1467,15 @@ describe('KanbanCore routing', () => {
     const ownedProjects = within(actions).getByRole('button', { name: 'View owned projects' })
     expect(ownedProjects).toHaveClass('project-side-action')
     expect(ownedProjects.nextElementSibling).toHaveClass('project-side-action-separator')
-    expect(within(actions).getByRole('button', { name: 'Reactivate user' })).toHaveClass('project-side-action')
-    expect(within(actions).getByRole('button', { name: 'Close user details' })).toBeInTheDocument()
-
+    const reactivate = within(actions).getByRole('button', { name: 'Reactivate user' })
+    const returnAction = within(actions).getByRole('button', { name: 'Close user details' })
     const historyAction = within(actions).getByRole('button', { name: 'View account activity history' })
+    expect(reactivate).toHaveClass('project-side-action')
+    expect(reactivate.nextElementSibling).toHaveClass('project-side-action-separator')
+    expect(reactivate.nextElementSibling?.nextElementSibling).toBe(historyAction)
+    expect(historyAction.nextElementSibling).toHaveClass('project-side-action-separator')
+    expect(historyAction.nextElementSibling?.nextElementSibling).toBe(returnAction)
+
     historyAction.focus()
     fireEvent.click(historyAction)
     const history = screen.getByRole('dialog', { name: 'Activity History' })

@@ -528,7 +528,9 @@ export function ActivityHistoryModal({ path, eventTypes = ACTIVITY_EVENT_TYPES, 
       <div className="activity-history-content" aria-busy={isLoading}>
         <ActivityTimeline activities={activities} />
         {showingPreviousResults && <p>Showing previous results until the selected filters load successfully.</p>}
-        {!isLoading && !requestError && activities.length === 0 && <p>{hasFilters ? 'No activities match these filters.' : 'No activity yet.'}</p>}
+        {!isLoading && !requestError && activities.length === 0 && (
+          <p className="activity-empty-state">{hasFilters ? 'No activities match these filters.' : 'No activity yet.'}</p>
+        )}
       </div>
       <footer className="activity-history-footer">
         {requestError && <p className="form-error" role="alert">{requestError}</p>}

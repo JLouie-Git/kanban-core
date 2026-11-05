@@ -873,7 +873,6 @@ export function AdminUsersPage() {
               <nav className="board-drawer-action-rail" aria-label="User actions">
                 {selectedUser ? (
                   <>
-                    <ActivityHistoryAction key={selectedUser.userId} resource={{ type: 'account', userId: selectedUser.userId }} />
                     {canViewOwnedProjects ? (
                       <button
                         type="button"
@@ -885,7 +884,7 @@ export function AdminUsersPage() {
                         <ProjectsIcon className="project-side-action-icon" />
                       </button>
                     ) : null}
-                    {canDeactivateSelectedUser || canReactivateSelectedUser ? (
+                    {canViewOwnedProjects && (canDeactivateSelectedUser || canReactivateSelectedUser) ? (
                       <span className="project-side-action-separator" aria-hidden="true" />
                     ) : null}
                     {canDeactivateSelectedUser ? (
@@ -918,6 +917,10 @@ export function AdminUsersPage() {
                         <ReactivateUserIcon />
                       </button>
                     ) : null}
+                    {canViewOwnedProjects || canDeactivateSelectedUser || canReactivateSelectedUser ? (
+                      <span className="project-side-action-separator" aria-hidden="true" />
+                    ) : null}
+                    <ActivityHistoryAction key={selectedUser.userId} resource={{ type: 'account', userId: selectedUser.userId }} />
                   </>
                 ) : null}
                 <DrawerReturnAction label="Close user details" onReturn={closeUserDrawer} />
