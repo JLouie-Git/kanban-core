@@ -714,7 +714,11 @@ These checks prevent project-limit races, membership restoration after account d
 - Administrator deactivation/reactivation records the account transition and administrator ID in the affected account's history, including while it is inactive. Performing the action does not add an event to the administrator's own history. Existing ownership, last-admin, session revocation, and membership rules remain unchanged.
 - Account events use a dedicated `AccountActivity` model with the affected user ID and no Project/Board/Task properties. Changes and history commit together in the Identity transaction using its own `AccountActivities` table; project history remains in Kanban's `Activities` table.
 - Failed operations, effective no-ops, login attempts, session activity, OTP requests, and verification requests produce no account history. Passwords, hashes, OTPs, tokens, and authentication secrets are excluded.
-- Apply both Identity and Kanban migrations before running the application. Account history has no retrieval endpoint or UI.
+- `GET /api/me/activities` retrieves only the authenticated account's history; the account ID comes from authentication, not request input.
+- `GET /api/admin/users/{userId}/activities` requires an active system administrator, checked against current account status before target lookup. Project ownership and project roles grant no access. Administrators can retrieve deactivated accounts; nonexistent targets return `404` only after authorization.
+- Both endpoints return `items`, `hasMore`, and `nextCursor`, ordered by UTC timestamp then ID descending. They share the activity filters below (`eventType`, `startAt`, `endAt`, `actorUserId`, `systemOnly`) and pagination rules (default 20, range 1–100). Account cursors are bound to the account, account scope, and filters; they cannot be reused across accounts or project history.
+- Account responses include the affected user ID, event/action, timestamp, approved historical field changes, and current actor ID/display name. Actor names use display name → username → email → `No Display Name`; null and missing actors use `System` and `Deleted User`. Inactive actors still resolve. Actor profiles omit a separate email value and authentication metadata; name resolution never rewrites historical display-name changes. Account and project retrieval query separate tables.
+- Apply both Identity and Kanban migrations before running the application. Account history has no UI.
 
 ### Project Activity History
 
@@ -740,7 +744,7 @@ These checks prevent project-limit races, membership restoration after account d
 - Retrieval follows the corresponding resource read rules, including parent-resource matching, and returns an empty page when no activity exists. It does not update stored history or expose persistence metadata.
 - All three history endpoints accept optional `actorUserId`, `eventType`, `startAt`, `endAt`, and `systemOnly` query parameters. Filters combine with AND and apply on the server before pagination; omitting them returns all scoped history. Actor IDs are exact stable IDs, including IDs of deleted accounts, never display names. `systemOnly=true` selects null-actor events and cannot be combined with `actorUserId`.
 - `eventType` accepts a defined `ActivityEventType` name or numeric value. Timestamps use UTC (zero offset, for example `2026-11-01T00:00:00Z`): `startAt` is inclusive and `endAt` is exclusive. Choose a date and a time in 30-minute increments: bounds must fall on `HH:00` or `HH:30`, with zero seconds and fractions. Other times return HTTP 400. Activity timestamps retain their original precision. Either bound may be omitted; when both are supplied, start must precede end. Blank actor IDs, undefined events, malformed filters, non-UTC offsets, and invalid ranges return HTTP 400. No matches return an empty page with `hasMore: false` and `nextCursor: null`. See [activity history filtering](activity-history-model.md#activity-history-retrieval) for an example.
-- Account history retrieval and a history UI are not currently exposed.
+- Account history uses the separate self-service and system administrator endpoints described above.
 
 ### Board Activity History
 
