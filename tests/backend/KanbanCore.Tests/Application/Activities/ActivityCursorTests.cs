@@ -7,6 +7,24 @@ namespace KanbanCore.Tests.Application.Activities;
 public sealed class ActivityCursorTests
 {
     [Fact]
+    public void Decode_BindsAccountStringIdAndRejectsProjectScope()
+    {
+        var cursor = new ActivityCursor(ActivityCursor.AccountScope, null, Guid.Empty, new(),
+            DateTime.UtcNow, Guid.NewGuid(), AccountUserId: "identity-string-id");
+        ActivityCursor.Decode(cursor.Encode(), ActivityCursor.AccountScope, null, Guid.Empty, null,
+            "identity-string-id").Should().Be(cursor);
+        var wrongAccount = () => ActivityCursor.Decode(cursor.Encode(), ActivityCursor.AccountScope,
+            null, Guid.Empty, null, "another-account");
+        wrongAccount.Should().Throw<ArgumentException>();
+        var missingAccount = () => ActivityCursor.Decode(cursor.Encode(), ActivityCursor.AccountScope,
+            null, Guid.Empty, null);
+        missingAccount.Should().Throw<ArgumentException>();
+        var project = () => ActivityCursor.Decode(cursor.Encode(), ActivityCursor.ProjectScope,
+            null, Guid.Empty, null, "identity-string-id");
+        project.Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
     public void Decode_BindsEveryFilterAndResourceIdentifier()
     {
         var resourceId = Guid.NewGuid();

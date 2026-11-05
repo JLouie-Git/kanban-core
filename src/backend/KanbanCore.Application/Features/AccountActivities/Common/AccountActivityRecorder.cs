@@ -14,7 +14,7 @@ public sealed class AccountActivityRecorder(IAccountActivityRepository repositor
         foreach (var change in request.FieldChanges ?? []) {
             ArgumentNullException.ThrowIfNull(change);
 
-            // Email values are unnecessary for history. Keep legacy records readable, but never stage new values.
+            // Account history records the email change event without storing either address.
             if (change.FieldName == ActivityFieldNames.UserAccount.Email ||
                 !AccountActivity.AllowsField(request.EventType, change.FieldName) || 
                 change.OldValue == change.NewValue)

@@ -1,5 +1,7 @@
 ﻿using KanbanCore.Application.Features.Me.ChangePassword;
 using KanbanCore.Api.Auth;
+using KanbanCore.Application.Features.AccountActivities.GetList;
+using KanbanCore.Application.Features.Activities.Common;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Features.Me.GetMyProfile;
 using KanbanCore.Application.Features.Me.Update;
@@ -15,6 +17,17 @@ namespace KanbanCore.Api.Controllers
     [Authorize]
     public sealed class MeController : ControllerBase
     {
+        [HttpGet("activities")]
+        public async Task<ActionResult<AccountActivityPageResponse>> GetActivities(
+            [FromQuery] ActivityPageRequest pagination,
+            [FromQuery] ActivityFilterRequest filters,
+            [FromServices] GetAccountActivitiesHandler handler,
+            CancellationToken ct)
+        {
+            var result = await handler.HandleMineAsync(pagination, ct, filters);
+            return Ok(result);
+        }
+
         [HttpPost("change-email")]
         [EnableRateLimiting(AuthRateLimitPolicies.ChangePassword)]
         public async Task<ActionResult> ChangeEmail(

@@ -1,5 +1,7 @@
 using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Admin.Users.Deactivate;
+using KanbanCore.Application.Features.AccountActivities.GetList;
+using KanbanCore.Application.Features.Activities.Common;
 using KanbanCore.Application.Features.Admin.Users.GetAll;
 using KanbanCore.Application.Features.Admin.Users.GetDetails;
 using KanbanCore.Application.Features.Admin.Users.Lookup;
@@ -14,6 +16,18 @@ namespace KanbanCore.Api.Controllers
     [Authorize]
     public sealed class AdminUsersController : ControllerBase
     {
+        [HttpGet("{userId}/activities")]
+        public async Task<ActionResult<AccountActivityPageResponse>> GetActivities(
+            string userId,
+            [FromQuery] ActivityPageRequest pagination,
+            [FromQuery] ActivityFilterRequest filters,
+            [FromServices] GetAccountActivitiesHandler handler,
+            CancellationToken ct)
+        {
+            var result = await handler.HandleAsAdminAsync(userId, pagination, ct, filters);
+            return Ok(result);
+        }
+
         [HttpGet]
         public async Task<ActionResult<PagedResponse<UserDetailsDto>>> GetAll(
             [FromQuery] GetAllUsersRequest request,

@@ -188,6 +188,11 @@ The Domain layer defines separate immutable `Activity` records for project histo
 
 - Responses preserve historical entity/context snapshots and field changes. Resolving names never updates stored history or rewrites historical reference labels.
 
+### Account history retrieval
+
+- Account history uses `GET /api/me/activities` and `GET /api/admin/users/{userId}/activities`, with the same filter validation and cursor pagination rules. The self-service endpoint derives its account ID from authentication; the administrator endpoint checks current active system administrator status before looking up the account, including deactivated targets. Project roles grant no account-history access.
+- Account retrieval queries Identity's `AccountActivities` independently of project history. Cursors are account/scope/filter bound. Responses include approved historical changes and current actor ID/display name, with `System`/`Deleted User` fallbacks; profile resolution does not rewrite historical field values or return authentication metadata.
+
 ## Limitations
 
-- Account history retrieval, history UI, and recording from other business workflows are not currently implemented.
+- An account history UI and recording from other business workflows are not currently implemented.
