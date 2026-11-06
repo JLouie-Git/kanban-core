@@ -1,3 +1,4 @@
+import { ActivityHistoryAction } from '../../activities/ActivityHistory'
 import { DrawerDetailsLink, DrawerReturnAction } from '../../components/DrawerActions'
 import { MarkdownRenderer } from '../../components/MarkdownRenderer'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -870,7 +871,7 @@ export function AdminUsersPage() {
 
             <div className="board-drawer-body">
               <nav className="board-drawer-action-rail" aria-label="User actions">
-                {selectedUser && (canViewOwnedProjects || canDeactivateSelectedUser || canReactivateSelectedUser) ? (
+                {selectedUser ? (
                   <>
                     {canViewOwnedProjects ? (
                       <button
@@ -916,6 +917,10 @@ export function AdminUsersPage() {
                         <ReactivateUserIcon />
                       </button>
                     ) : null}
+                    {canViewOwnedProjects || canDeactivateSelectedUser || canReactivateSelectedUser ? (
+                      <span className="project-side-action-separator" aria-hidden="true" />
+                    ) : null}
+                    <ActivityHistoryAction key={selectedUser.userId} resource={{ type: 'account', userId: selectedUser.userId }} />
                   </>
                 ) : null}
                 <DrawerReturnAction label="Close user details" onReturn={closeUserDrawer} />

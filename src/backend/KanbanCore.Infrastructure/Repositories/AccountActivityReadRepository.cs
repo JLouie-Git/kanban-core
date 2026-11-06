@@ -94,8 +94,7 @@ public sealed class AccountActivityReadRepository(AppDbContext identity) : IAcco
             if (string.IsNullOrWhiteSpace(name))
                 name = "No Display Name";
 
-            // Actor profiles expose only the ID and resolved name.
-            actors.Add(profile.Id, new(profile.Id, name));
+            actors.Add(profile.Id, new(profile.Id, name, profile.Email));
         }
 
         return actors;

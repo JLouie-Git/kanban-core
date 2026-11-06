@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ActivityHistoryAction, ActivityTimeline } from '@app/activities/ActivityHistory'
-import { getActivities, type Activity, type ActivityPage, type ActivityResource } from '@app/activities/activitiesApi'
+import { getActivities, type AccountActivity, type Activity, type ActivityPage, type ActivityResource } from '@app/activities/activitiesApi'
 
 vi.mock('@app/activities/activitiesApi', async importOriginal => ({
   ...await importOriginal<typeof import('@app/activities/activitiesApi')>(),
@@ -23,6 +23,18 @@ function activity(overrides: Partial<Activity> = {}): Activity {
   }
 }
 const page: ActivityPage = { items: [activity()], hasMore: false, nextCursor: null }
+const accountProfileChange: AccountActivity = {
+  id: 'account-profile-change',
+  userId: 'account-user',
+  eventType: 'UserAccountProfileUpdated',
+  action: 'Updated',
+  occurredAt: '2026-11-01T16:30:00Z',
+  actor: { userId: 'account-user', displayName: 'Current display name', email: 'account@example.test' },
+  fieldChanges: [{
+    fieldName: 'DisplayName', oldValue: 'Recorded old name', newValue: 'Recorded new name',
+    oldValueLabel: null, newValueLabel: null,
+  }],
+}
 function deferred<T>() {
   let resolve!: (value: T) => void
   let reject!: (error: Error) => void
@@ -66,6 +78,97 @@ afterEach(() => {
   // On Windows, deleting TZ alone does not reset Node's cached local timezone.
   process.env.TZ = originalTimezone
   if (originalTimezoneEnvironment === undefined) delete process.env.TZ
+})
+
+describe('Account activity history', () => {
+  it('shows the email once when it is the actor’s only label', async () => {
+    const email = 'email-only@example.test'
+    vi.mocked(getActivities).mockResolvedValueOnce({
+      items: [{ ...accountProfileChange, actor: { userId: 'email-only', displayName: email, email } }],
+      hasMore: false,
+      nextCursor: null,
+    })
+    open({ type: 'account' })
+    await screen.findByRole('button', { name: /User Account Profile Updated/ })
+    fireEvent.click(screen.getByRole('combobox', { name: 'Actor' }))
+    expect(screen.getByRole('option', { name: email, exact: true })).toBeInTheDocument()
+  })
+
+  it('shows recorded names and hides values on password events', async () => {
+    vi.mocked(getActivities).mockResolvedValueOnce({
+      items: [accountProfileChange, {
+        ...accountProfileChange,
+        id: 'password-change',
+        eventType: 'UserAccountPasswordChanged',
+        fieldChanges: [{
+          fieldName: 'PasswordHash', oldValue: 'old-secret', newValue: 'new-secret',
+          oldValueLabel: null, newValueLabel: null,
+        }],
+      }],
+      hasMore: false,
+      nextCursor: null,
+    })
+    open({ type: 'account' })
+    fireEvent.click(await screen.findByRole('button', { name: /User Account Profile Updated/ }))
+    expect(within(screen.getByRole('region', { name: 'Before' })).getByText('Recorded old name')).toBeInTheDocument()
+    expect(within(screen.getByRole('region', { name: 'After' })).getByText('Recorded new name')).toBeInTheDocument()
+    expect(screen.getAllByText('Current display name')).toHaveLength(2)
+    fireEvent.click(screen.getByRole('button', { name: /User Account Password Changed/ }))
+    expect(screen.getByText('No field changes were recorded for this activity.')).toBeInTheDocument()
+    expect(screen.queryByText(/old-secret|new-secret|Password Hash/)).not.toBeInTheDocument()
+  })
+
+  it('filters by actor, event, and date, then retries a delayed page without replacing the visible row', async () => {
+    vi.stubEnv('TZ', 'UTC')
+    const accountPage = { items: [accountProfileChange], hasMore: true, nextCursor: 'account-cursor' }
+    vi.mocked(getActivities).mockResolvedValue(accountPage)
+    open({ type: 'account' })
+    await screen.findByRole('button', { name: /User Account Profile Updated/ })
+    fireEvent.click(screen.getByRole('combobox', { name: 'Actor' }))
+    fireEvent.click(screen.getByRole('option', { name: 'Current display name (account@example.test)' }))
+    const eventType = screen.getByRole('combobox', { name: 'Event type' })
+    fireEvent.click(eventType)
+    expect(screen.queryByRole('option', { name: 'Project Updated' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('option', { name: 'User Account Profile Updated' }))
+    selectDateTime('Start (inclusive)', '2026-11-01T16:00')
+    selectDateTime('End (exclusive)', '2026-11-01T18:30')
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
+    const filters = {
+      actorUserId: 'account-user',
+      eventType: 'UserAccountProfileUpdated',
+      startAt: '2026-11-01T16:00:00.000Z',
+      endAt: '2026-11-01T18:30:00.000Z',
+    }
+    await waitFor(() => expect(getActivities).toHaveBeenLastCalledWith('/me/activities', null, filters))
+    const entry = await screen.findByRole('button', { name: /User Account Profile Updated/ })
+    fireEvent.click(entry)
+    const more = screen.getByRole('button', { name: 'Load more' })
+    await waitFor(() => expect(more).toHaveAttribute('aria-disabled', 'false'))
+    const next = deferred<ActivityPage>()
+    vi.mocked(getActivities).mockReturnValueOnce(next.promise)
+    more.focus()
+    fireEvent.click(more)
+    expect(more).toHaveAttribute('aria-disabled', 'true')
+    expect(entry).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByText('Recorded old name')).toBeInTheDocument()
+    await act(async () => next.reject(new Error('Offline')))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Unable to reach KanbanCore')
+    expect(screen.getByRole('button', { name: 'Retry' })).toBe(more)
+    expect(more).toHaveFocus()
+
+    vi.mocked(getActivities).mockResolvedValueOnce({
+      items: [{ ...accountProfileChange, id: 'older-account-change', occurredAt: '2026-11-01T16:10:00Z' }],
+      hasMore: false,
+      nextCursor: null,
+    })
+    fireEvent.click(more)
+    const entries = () => screen.getAllByRole('button', { name: /User Account Profile Updated/ })
+    await waitFor(() => expect(entries()).toHaveLength(2))
+    expect(entries()[0]).toBe(entry)
+    expect(entry).toHaveAttribute('aria-expanded', 'true')
+    expect(getActivities).toHaveBeenLastCalledWith('/me/activities', 'account-cursor', filters)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
 })
 
 describe('Activity timeline', () => {

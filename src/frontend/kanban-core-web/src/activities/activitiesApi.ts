@@ -6,6 +6,7 @@ export type ActivityResource =
   | { type: 'project'; projectId: string }
   | { type: 'board'; projectId: string; boardId: string }
   | { type: 'task'; boardId: string; taskId: string }
+  | { type: 'account'; userId?: string }
 
 export type ActivityUser = { userId: string | null; displayName: string; email: string | null }
 export type ActivitySnapshot = { id: string; name: string | null; description: string | null }
@@ -34,7 +35,11 @@ export type Activity = {
   previousOwner: ActivityUser | null
   newOwner: ActivityUser | null
 }
-export type ActivityPage = { items: Activity[]; hasMore: boolean; nextCursor: string | null }
+export type AccountActivity = Pick<Activity, 'id' | 'action' | 'occurredAt' | 'fieldChanges' | 'actor'> & {
+  eventType: typeof ACCOUNT_ACTIVITY_EVENT_TYPES[number]
+  userId: string
+}
+export type ActivityPage = { items: (Activity | AccountActivity)[]; hasMore: boolean; nextCursor: string | null }
 export type ActivityFilters = {
   actorUserId?: string
   systemOnly?: boolean
@@ -56,11 +61,21 @@ export const ACTIVITY_EVENT_TYPES = [
   'MembershipAdded', 'MembershipRoleChanged', 'MembershipRemoved', 'MembershipActivated', 'MembershipDeactivated',
 ] as const
 
+export const ACCOUNT_PASSWORD_CHANGED = 'UserAccountPasswordChanged'
+export const ACCOUNT_ACTIVITY_EVENT_TYPES = [
+  'UserAccountCreated', 'UserAccountProfileUpdated', ACCOUNT_PASSWORD_CHANGED,
+  'UserAccountEmailVerified', 'UserAccountActivated', 'UserAccountDeactivated',
+  'UserAccountDeleted', 'UserAccountEmailChanged',
+] as const
+
 export function activityPath(resource: ActivityResource) {
   switch (resource.type) {
     case 'project': return `/projects/${resource.projectId}/activities`
     case 'board': return `/projects/${resource.projectId}/boards/${resource.boardId}/activities`
     case 'task': return `/boards/${resource.boardId}/tasks/${resource.taskId}/activities`
+    case 'account': return resource.userId === undefined
+      ? '/me/activities'
+      : `/admin/users/${encodeURIComponent(resource.userId)}/activities`
   }
 }
 

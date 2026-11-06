@@ -33,6 +33,22 @@
   overflow-wrap: anywhere;
 }
 
+.activity-history-content:has(> .activity-empty-state) {
+  display: flex;
+  flex-direction: column;
+}
+
+.activity-empty-state {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  margin: 0;
+  padding: 12px;
+  color: var(--muted);
+  font-size: 0.85rem;
+  text-align: center;
+}
+
 .activity-filters {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr)) repeat(2, 212px) auto;
