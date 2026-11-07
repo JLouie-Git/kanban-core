@@ -1,5 +1,6 @@
+using KanbanCore.Application.Common.Validations;
+using KanbanCore.Application.Features.Boards.Common;
 using KanbanCore.Application.Common.Abstractions;
-using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Persistence;
 
 namespace KanbanCore.Application.Features.Columns.GetList
@@ -24,8 +25,7 @@ namespace KanbanCore.Application.Features.Columns.GetList
             Guid boardId,
             CancellationToken ct)
         {
-            if (boardId == Guid.Empty)
-                throw new ArgumentException("Board ID is required.", nameof(boardId));
+            ValidationHelper.EnsureIdProvided(boardId, nameof(boardId), "Board");
 
             await _boardReadAccessService.EnsureCanReadBoardAsync(
                 boardId,
@@ -38,8 +38,7 @@ namespace KanbanCore.Application.Features.Columns.GetList
                 _currentUser.UserId,
                 ct);
 
-            if (columns is null)
-                throw new NotFoundException("Board not found.");
+            BoardAccessChecks.EnsureBoardExists(columns);
 
             return columns
                 .Select(column => new GetColumnListItemResponse(

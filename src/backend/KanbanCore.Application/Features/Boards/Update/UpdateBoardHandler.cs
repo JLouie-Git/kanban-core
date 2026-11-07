@@ -1,7 +1,12 @@
+using KanbanCore.Application.Common.Validations;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
+using KanbanCore.Application.Features.Activities.Common;
+using KanbanCore.Application.Features.Boards.Common;
 using KanbanCore.Application.Persistence;
+using KanbanCore.Domain.Constants;
 using KanbanCore.Domain.Entities;
+using KanbanCore.Domain.Enums;
 
 namespace KanbanCore.Application.Features.Boards.Update
 {
@@ -10,15 +15,21 @@ namespace KanbanCore.Application.Features.Boards.Update
         private readonly IBoardRepository _boardRepository;
         private readonly IProjectRepository _projectRepository;
         private readonly ICurrentUser _currentUser;
+        private readonly IActivityRecorder _activityRecorder;
+        private readonly IKanbanUnitOfWork _unitOfWork;
 
         public UpdateBoardHandler(
             IBoardRepository boardRepository,
             IProjectRepository projectRepository,
-            ICurrentUser currentUser)
+            ICurrentUser currentUser,
+            IActivityRecorder activityRecorder,
+            IKanbanUnitOfWork unitOfWork)
         {
             _boardRepository = boardRepository;
             _projectRepository = projectRepository;
             _currentUser = currentUser;
+            _activityRecorder = activityRecorder;
+            _unitOfWork = unitOfWork;
         }
 
         public async Task HandleAsync(
@@ -27,11 +38,9 @@ namespace KanbanCore.Application.Features.Boards.Update
             UpdateBoardRequest request,
             CancellationToken ct)
         {
-            if (projectId == Guid.Empty)
-                throw new ArgumentException("Project ID is required.", nameof(projectId));
+            ValidationHelper.EnsureIdProvided(projectId, nameof(projectId), "Project");
 
-            if (boardId == Guid.Empty)
-                throw new ArgumentException("Board ID is required.", nameof(boardId));
+            ValidationHelper.EnsureIdProvided(boardId, nameof(boardId), "Board");
 
             var userId = _currentUser.UserId;
             var name = request.Name?.Trim();
@@ -40,31 +49,76 @@ namespace KanbanCore.Application.Features.Boards.Update
             if (string.IsNullOrWhiteSpace(name))
                 throw new ArgumentException("Board name is required.", nameof(request.Name));
 
-            var project = await _projectRepository.GetByIdForOwnedProjectAsync(projectId, userId, ct);
-            if (project is null)
-                throw new NotFoundException("Project not found.");
+            request = request with {
+                StartDate = BoardActivityValues.NormalizeDate(request.StartDate),
+                EndDate = BoardActivityValues.NormalizeDate(request.EndDate)
+            };
 
-            if (!project.IsActive)
-                throw new ConflictException("Project is inactive.");
+            var activityId = Guid.NewGuid();
 
-            var board = await _boardRepository.GetByIdForProjectAsync(projectId, boardId, ct);
-            if (board is null)
-                throw new NotFoundException("Board not found.");
+            // Recheck ownership and reload historical context on every transaction attempt.
+            async Task<Board> UpdateBoardWithActivityAsync(CancellationToken transactionCt)
+            {
+                var project = await _projectRepository.GetByIdForOwnedProjectAsync(projectId, userId, transactionCt);
+                BoardAccessChecks.EnsureActiveOwnedProject(project);
 
-            EnsureBoardStartDateIsNotNewlyOutsideLeeway(board, request.StartDate);
+                var board = await _boardRepository.GetByIdForProjectAsync(projectId, boardId, transactionCt);
+                BoardAccessChecks.EnsureBoardExists(board);
 
-            if (HasNoChanges(board, name, description, request.StartDate, request.EndDate))
-                throw new InvalidInputException("No changes detected.");
+                EnsureBoardStartDateIsNotNewlyOutsideLeeway(board, request.StartDate);
 
-            var nameExists = await _boardRepository.BoardNameExistsAsync(projectId, name, boardId, ct);
-            if (nameExists)
-                throw new ConflictException("Board name already exists.");
+                if (HasNoChanges(board, name, description, request.StartDate, request.EndDate))
+                    throw new InvalidInputException("No changes detected.");
 
-            _boardRepository.SetOriginalXmin(board, request.Version);
+                var nameExists = await _boardRepository.BoardNameExistsAsync(projectId, name, boardId, transactionCt);
+                if (nameExists)
+                    throw new ConflictException("Board name already exists.");
 
-            board.UpdateInfo(name, description, request.StartDate, request.EndDate);
+                _boardRepository.SetOriginalXmin(board, request.Version);
 
-            await _boardRepository.SaveChangesAsync(ct);
+                var changes = new List<ActivityFieldChangeRequest>();
+                AddChange(changes, ActivityFieldNames.Board.Name, board.Name, name);
+                AddChange(changes, ActivityFieldNames.Board.Description, board.Description, description);
+                AddChange(
+                    changes,
+                    ActivityFieldNames.Board.StartDate,
+                    BoardActivityValues.FormatDate(board.StartDate),
+                    BoardActivityValues.FormatDate(request.StartDate));
+                AddChange(
+                    changes,
+                    ActivityFieldNames.Board.EndDate,
+                    BoardActivityValues.FormatDate(board.EndDate),
+                    BoardActivityValues.FormatDate(request.EndDate));
+
+                board.UpdateInfo(name, description, request.StartDate, request.EndDate);
+
+                _activityRecorder.Record(BoardActivity.Create(
+                    board, project, ActivityEventType.BoardUpdated, userId, activityId,
+                    changes));
+
+                // Preserve repository conflict translation while saving history in the same transaction.
+                await _boardRepository.SaveChangesAsync(transactionCt);
+                return board;
+            }
+
+            // The exact activity proves a commit even if access or board state changes afterward.
+            Task<bool> VerifyBoardOperationCommittedAsync(CancellationToken verificationCt)
+                => _activityRecorder.IsRecordedAsync(activityId, verificationCt);
+
+            await _unitOfWork.ExecuteAsync(
+                operation: UpdateBoardWithActivityAsync,
+                verifySucceeded: VerifyBoardOperationCommittedAsync,
+                ct: ct);
+        }
+
+        private static void AddChange(
+            List<ActivityFieldChangeRequest> changes,
+            string fieldName,
+            string? oldValue,
+            string? newValue)
+        {
+            if (oldValue != newValue)
+                changes.Add(new(fieldName, oldValue, newValue));
         }
 
         private static bool HasNoChanges(

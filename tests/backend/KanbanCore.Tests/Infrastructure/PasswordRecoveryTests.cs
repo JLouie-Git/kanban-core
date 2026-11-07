@@ -117,7 +117,7 @@ public sealed class PasswordRecoveryTests
         sender.Setup(s => s.SendPasswordRecoveryAsync(user.Email!, user.Id, It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .Callback<string, string, string, CancellationToken>((email, userId, token, ct) => deliveredToken = token)
             .Returns(Task.CompletedTask);
-        var service = new PasswordRecoveryService(users, sender.Object, Mock.Of<ISecurityEventWriter>(),
+        var service = new PasswordRecoveryService(users, scope.ServiceProvider.GetRequiredService<AppDbContext>(), sender.Object, Mock.Of<ISecurityEventWriter>(),
             NullLogger<PasswordRecoveryService>.Instance, CreateQueue());
         await service.DeliverAsync(user.Email!);
         deliveredToken.Should().NotBeNullOrWhiteSpace();
@@ -153,7 +153,7 @@ public sealed class PasswordRecoveryTests
         if (scenario == "inactive") user.Deactivate();
         if (scenario == "changed-stamp") await users.UpdateSecurityStampAsync(user);
         await users.UpdateAsync(user);
-        var service = new PasswordRecoveryService(users, Mock.Of<IAuthenticationEmailSender>(),
+        var service = new PasswordRecoveryService(users, scope.ServiceProvider.GetRequiredService<AppDbContext>(), Mock.Of<IAuthenticationEmailSender>(),
             Mock.Of<ISecurityEventWriter>(), NullLogger<PasswordRecoveryService>.Instance, CreateQueue());
         var password = scenario == "weak-password" ? "weak" : "NewPassword123!";
         if (!expected)
@@ -182,7 +182,7 @@ public sealed class PasswordRecoveryTests
         var sender = new Mock<IAuthenticationEmailSender>();
         sender.Setup(s => s.SendPasswordRecoveryAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("delivery failed"));
-        var service = new PasswordRecoveryService(users, sender.Object, Mock.Of<ISecurityEventWriter>(), NullLogger<PasswordRecoveryService>.Instance, CreateQueue());
+        var service = new PasswordRecoveryService(users, scope.ServiceProvider.GetRequiredService<AppDbContext>(), sender.Object, Mock.Of<ISecurityEventWriter>(), NullLogger<PasswordRecoveryService>.Instance, CreateQueue());
         await service.DeliverAsync("unknown@example.test");
         await service.DeliverAsync(user.Email!);
         user.EmailConfirmed = true;
@@ -209,7 +209,7 @@ public sealed class PasswordRecoveryTests
                 throw new InvalidOperationException($"{token} password cookie authorization provider-secret"));
         var logger = new Mock<Microsoft.Extensions.Logging.ILogger<PasswordRecoveryService>>();
         var events = new Mock<ISecurityEventWriter>();
-        var service = new PasswordRecoveryService(users, sender.Object, events.Object, logger.Object, CreateQueue());
+        var service = new PasswordRecoveryService(users, scope.ServiceProvider.GetRequiredService<AppDbContext>(), sender.Object, events.Object, logger.Object, CreateQueue());
 
         await service.DeliverAsync(user.Email!);
         var log = logger.Invocations.Should().ContainSingle().Subject;

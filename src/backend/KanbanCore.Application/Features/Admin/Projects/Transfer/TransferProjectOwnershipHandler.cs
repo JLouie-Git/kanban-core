@@ -1,6 +1,8 @@
+using KanbanCore.Application.Common.Validations;
+using KanbanCore.Application.Features.Admin.Common;
 using KanbanCore.Application.Common.Abstractions;
-using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Persistence;
+using KanbanCore.Application.Features.Projects.Common;
 
 namespace KanbanCore.Application.Features.Admin.Projects.Transfer
 {
@@ -11,14 +13,17 @@ namespace KanbanCore.Application.Features.Admin.Projects.Transfer
         private readonly IUserService _userService;
         private readonly IProjectRepository _projectRepository;
         private readonly IProjectMemberRepository _projectMemberRepository;
+        private readonly IActivityRecorder _activityRecorder;
 
         public TransferProjectOwnershipHandler(
             ICurrentUser currentUser,
             IUserService userService,
             IProjectRepository projectRepository,
             IProjectMemberRepository projectMemberRepository,
-            ISecurityEventWriter securityEvents)
+            ISecurityEventWriter securityEvents,
+            IActivityRecorder activityRecorder)
         {
+            _activityRecorder = activityRecorder;
             _securityEvents = securityEvents;
             _currentUser = currentUser;
             _userService = userService;
@@ -31,32 +36,32 @@ namespace KanbanCore.Application.Features.Admin.Projects.Transfer
             var requestor = _currentUser.UserId;
             var trimmedUserId = userId.Trim();
 
-            if (projectId == Guid.Empty)
-                throw new ArgumentException("Project ID is required.", nameof(projectId));
+            ValidationHelper.EnsureIdProvided(projectId, nameof(projectId), "Project");
 
             if (string.IsNullOrWhiteSpace(trimmedUserId))
                 throw new ArgumentException("User ID is required.", nameof(trimmedUserId));
 
-            if (!await _userService.IsActiveUserAsync(requestor, ct) ||
-                !await _userService.IsAdminAsync(requestor, ct))
-                throw new ForbiddenException("Unauthorized access.");
+            await AdminAccessChecks.EnsureActiveAdminAsync(_userService, requestor, ct);
 
             var project = await _projectRepository.GetProjectWithMembersAsync(projectId, ct);
-            if (project is null)
-                throw new NotFoundException("Project not found.");
+            ProjectAccessChecks.EnsureProjectExists(project);
 
             var targetUserStatus = await _userService.GetUserStatusAsync(trimmedUserId, ct);
-            if (targetUserStatus is null)
-                throw new NotFoundException("User not found.");
+            UserAccessChecks.EnsureUserExists(targetUserStatus);
 
             if (!targetUserStatus.IsActive)
                 throw new InvalidOperationException("Target user is inactive.");
 
+            var activityId = Guid.NewGuid();
             await _projectMemberRepository.TransferOwnershipWithDemotedOwnerLimitAsync(
                 project,
                 trimmedUserId,
                 transferAsAdmin: true,
-                ct);
+                ct: ct,
+                recordActivity: (transferredProject, previousOwnerId) =>
+                    _activityRecorder.Record(ProjectActivity.OwnershipTransferred(
+                        transferredProject, previousOwnerId, requestor, activityId)),
+                activityId: activityId);
 
             _securityEvents.Write(new SecurityEvent(
                 Action: SecurityAction.AdminProjectOwnershipTransferred,

@@ -1,3 +1,4 @@
+using KanbanCore.Application.Features.Boards.Common;
 using System.Security.Claims;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
@@ -14,30 +15,31 @@ public sealed class KanbanHub(
 {
     public const string Endpoint = "/api/hubs/kanban";
     public const string ChangedEvent = "BoardResourceChanged";
+    public const string CommentsChangedEvent = "TaskCommentsChanged";
     public const string TasksChangedEvent = "BoardTasksChanged";
     public const string StatusesChangedEvent = "BoardStatusesChanged";
     public const string ColumnsChangedEvent = "BoardColumnsChanged";
     public const string SubscriptionRevokedEvent = "BoardSubscriptionRevoked";
     public static string BoardGroup(Guid boardId) => $"board:{boardId:D}";
 
-    public override async Task OnConnectedAsync()
+    public override Task OnConnectedAsync()
     {
         subscriptions.Register(Context.ConnectionId);
         logger.LogInformation("Kanban connection established {ConnectionId}", Context.ConnectionId);
-        await base.OnConnectedAsync();
+        return base.OnConnectedAsync();
     }
 
-    public async Task JoinBoard(Guid boardId)
+    public Task JoinBoard(Guid boardId)
     {
-        await subscriptions.ExecuteAsync(
+        return subscriptions.ExecuteAsync(
             connectionId: Context.ConnectionId,
             operation: () => JoinBoardCoreAsync(boardId),
             ct: Context.ConnectionAborted);
     }
 
-    public async Task LeaveBoard(Guid boardId)
+    public Task LeaveBoard(Guid boardId)
     {
-        await subscriptions.ExecuteAsync(
+        return subscriptions.ExecuteAsync(
             connectionId: Context.ConnectionId,
             operation: () => LeaveBoardCoreAsync(boardId),
             ct: Context.ConnectionAborted);

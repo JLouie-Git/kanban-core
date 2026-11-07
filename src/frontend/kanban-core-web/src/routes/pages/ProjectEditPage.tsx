@@ -1,3 +1,4 @@
+import { MarkdownEditor } from '../../components/MarkdownEditor'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { formatDateInputValue, getDateInputFormatError, toUtcIsoDate } from '../../boards/boardForms'
@@ -385,7 +386,7 @@ export function ProjectEditPage() {
 
           <div className="form-field">
             <label htmlFor="project-edit-description">Project description</label>
-            <textarea
+            <MarkdownEditor
               id="project-edit-description"
               value={form.description}
               aria-invalid={Boolean(errors.description)}

@@ -1,6 +1,10 @@
+using KanbanCore.Application.Common.Validations;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
+using KanbanCore.Application.Features.Projects.Common;
 using KanbanCore.Application.Persistence;
+using KanbanCore.Domain.Constants;
+using KanbanCore.Domain.Enums;
 
 namespace KanbanCore.Application.Features.Projects.Reactivate
 {
@@ -8,15 +12,18 @@ namespace KanbanCore.Application.Features.Projects.Reactivate
     {
         private readonly IProjectRepository _repository;
         private readonly IProjectMemberRepository _projectMemberRepository;
+        private readonly IActivityRecorder _activityRecorder;
         private readonly ICurrentUser _currentUser;
 
         public ReactivateProjectHandler(
             IProjectRepository repository,
             IProjectMemberRepository projectMemberRepository,
-            ICurrentUser currentUser)
+            ICurrentUser currentUser,
+            IActivityRecorder activityRecorder)
         {
             _repository = repository;
             _projectMemberRepository = projectMemberRepository;
+            _activityRecorder = activityRecorder;
             _currentUser = currentUser;
         }
 
@@ -24,22 +31,33 @@ namespace KanbanCore.Application.Features.Projects.Reactivate
         {
             var userId = _currentUser.UserId;
 
-            if (projectId == Guid.Empty)
-                throw new ArgumentException("Project ID is required.", nameof(projectId));
+            ValidationHelper.EnsureIdProvided(projectId, nameof(projectId), "Project");
 
             var project = await _repository.GetByIdForOwnedProjectWithMembersAsync(projectId, userId, ct);
 
-            if (project == null)
-                throw new NotFoundException("Project not found.");
+            ProjectAccessChecks.EnsureProjectExists(project);
 
             if (project.IsActive)
                 return;
 
             _repository.SetOriginalXmin(project, version);
 
+            var activityId = Guid.NewGuid();
             await _projectMemberRepository.ReactivateProjectWithMemberLimitAsync(
                 project,
-                ct);
+                ct,
+                recordActivity: currentProject =>
+                {
+                    var activity = ProjectActivity.Create(
+                        currentProject,
+                        ActivityEventType.ProjectActivated,
+                        userId,
+                        activityId,
+                        changes: [new(ActivityFieldNames.Common.IsActive, bool.FalseString, bool.TrueString)]);
+
+                    _activityRecorder.Record(activity);
+                },
+                activityId: activityId);
         }
     }
 }

@@ -1,4 +1,7 @@
-﻿using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Domain.Constants;
+using KanbanCore.Domain.Enums;
+using KanbanCore.Application.Features.Activities.Common;
+using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.Me.ChangePassword;
 using KanbanCore.Application.Features.Me.GetMyProfile;
@@ -54,22 +57,27 @@ namespace KanbanCore.Infrastructure.Services
             if (!userProfile.IsActive)
                 throw new UnauthorizedAccessException("Your account is deactivated and cannot perform this action.");
 
+            var changes = new List<ActivityFieldChangeRequest>();
             var profileChanged = false;
             var displayNameChanged = !string.Equals(userProfile.DisplayName, request.DisplayName, StringComparison.Ordinal);
 
             if (displayNameChanged) {
+                var oldDisplayName = userProfile.DisplayName;
                 userProfile.SetDisplayName(request.DisplayName);
+                changes.Add(new(ActivityFieldNames.UserAccount.DisplayName, oldDisplayName, userProfile.DisplayName));
                 profileChanged = true;
             }
 
             var newNormalizedUserName = _userManager.NormalizeName(request.UserName);
             if (!string.Equals(userProfile.NormalizedUserName, newNormalizedUserName, StringComparison.Ordinal)) {
+                changes.Add(new(ActivityFieldNames.UserAccount.UserName, userProfile.UserName, request.UserName));
                 userProfile.UserName = request.UserName;
                 userProfile.NormalizedUserName = newNormalizedUserName;
                 profileChanged = true;
             }
 
             if (!string.Equals(userProfile.PhoneNumber, request.PhoneNumber, StringComparison.Ordinal)) {
+                changes.Add(new(ActivityFieldNames.UserAccount.PhoneNumber, userProfile.PhoneNumber, request.PhoneNumber));
                 userProfile.PhoneNumber = request.PhoneNumber;
                 userProfile.PhoneNumberConfirmed = false;
                 profileChanged = true;
@@ -87,6 +95,8 @@ namespace KanbanCore.Infrastructure.Services
 
             // Set new concurrency stamp
             userProfile.ConcurrencyStamp = await _userManager.GenerateConcurrencyStampAsync(userProfile);
+
+            UserAccountActivity.Record(_dbContext, ActivityEventType.UserAccountProfileUpdated, userId, userId, changes);
 
             try {
                 await _dbContext.SaveChangesAsync(ct);
@@ -130,6 +140,7 @@ namespace KanbanCore.Infrastructure.Services
             user.EmailConfirmed = false;
             user.MarkUpdated();
             user.ConcurrencyStamp = await _userManager.GenerateConcurrencyStampAsync(user);
+            UserAccountActivity.Record(_dbContext, ActivityEventType.UserAccountEmailChanged, userId, userId);
             try {
                 await _dbContext.SaveChangesAsync(ct);
             } catch (DbUpdateConcurrencyException) {
@@ -189,7 +200,7 @@ namespace KanbanCore.Infrastructure.Services
                     state: (UserId: userId, Request: request),
                     operation: ChangePasswordAsync,
                     // Confirm the credential change after an uncertain commit.
-                    verifySucceeded: async (state, verificationCt) => await PasswordChangeWasCommittedAsync(
+                    verifySucceeded: (state, verificationCt) => PasswordChangeWasCommittedAsync(
                         state.UserId,
                         state.Request.NewPassword,
                         verificationCt),
@@ -237,10 +248,11 @@ namespace KanbanCore.Infrastructure.Services
             ChangeMyPasswordRequest request,
             CancellationToken ct)
         {
-            var result = await _userManager.ChangePasswordAsync(
-                user,
-                request.CurrentPassword,
-                request.NewPassword);
+            var result = await UserAccountActivity.ExecuteIdentityChangeAsync(
+                _dbContext,
+                ActivityEventType.UserAccountPasswordChanged,
+                user.Id,
+                operation: () => _userManager.ChangePasswordAsync(user, request.CurrentPassword, request.NewPassword));
 
             if (!result.Succeeded)
                 throw new InvalidOperationException(string.Join(", ", result.Errors.Select(e => e.Description)));

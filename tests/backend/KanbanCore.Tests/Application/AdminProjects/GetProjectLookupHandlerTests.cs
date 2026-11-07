@@ -1,3 +1,4 @@
+using KanbanCore.Application.Features.ProjectMembers.Common;
 using FluentAssertions;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
@@ -30,10 +31,9 @@ namespace KanbanCore.Tests.Application.AdminProjects
                 1);
 
             currentUser.Setup(x => x.UserId).Returns(AdminUserId);
-            userService.Setup(x => x.IsActiveUserAsync(AdminUserId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(true);
-            userService.Setup(x => x.IsAdminAsync(AdminUserId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(true);
+            userService.Setup(x => x.GetUserStatusAsync(AdminUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ExistingUserStatusDto(AdminUserId, true, true));
+
             projectRepository.Setup(x => x.GetProjectLookupAsync(request.Search, request.Page, request.PageSize, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(response);
 
@@ -52,10 +52,8 @@ namespace KanbanCore.Tests.Application.AdminProjects
             var userService = new Mock<IUserService>();
             var projectRepository = new Mock<IProjectRepository>();
             currentUser.Setup(x => x.UserId).Returns(AdminUserId);
-            userService.Setup(x => x.IsActiveUserAsync(AdminUserId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(true);
-            userService.Setup(x => x.IsAdminAsync(AdminUserId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(false);
+            userService.Setup(x => x.GetUserStatusAsync(AdminUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ExistingUserStatusDto(AdminUserId, true, false));
 
             var handler = new GetProjectLookupHandler(currentUser.Object, userService.Object, projectRepository.Object);
 

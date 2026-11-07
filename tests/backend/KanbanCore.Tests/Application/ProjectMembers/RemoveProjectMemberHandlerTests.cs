@@ -1,3 +1,4 @@
+using KanbanCore.Application.Features.ProjectMembers.Common;
 using FluentAssertions;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
@@ -26,7 +27,7 @@ namespace KanbanCore.Tests.Application.ProjectMembers
 
             _currentUser.Setup(x => x.UserId).Returns(OwnerId);
 
-            _handler = new RemoveProjectMemberHandler(_projectAccessService.Object, _projectRepository.Object, _currentUser.Object);
+            _handler = new RemoveProjectMemberHandler(_projectAccessService.Object, _projectRepository.Object, _currentUser.Object, Mock.Of<IActivityRecorder>(), new KanbanCore.Tests.Common.TestKanbanUnitOfWork());
         }
 
         [Fact]

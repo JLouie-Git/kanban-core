@@ -1,3 +1,8 @@
+using KanbanCore.Application.Features.TaskComments.Common;
+using KanbanCore.Application.Features.TaskComments.Create;
+using KanbanCore.Application.Features.TaskComments.Update;
+using KanbanCore.Application.Features.TaskComments.Get;
+using KanbanCore.Application.Features.Boards.Common;
 using KanbanCore.Application.Features.Tasks.Create;
 using KanbanCore.Application.Features.Tasks.Update;
 using KanbanCore.Application.Features.Tasks.ActiveState;
@@ -150,6 +155,81 @@ public sealed class RealtimeEndpointsTests(PostgresContainerFixture postgres) : 
     }
 
     [Fact]
+    public async Task CommentMutations_NotifySameBoardSessionsIncludingSender_AndReconcileThroughRest()
+    {
+        await using var factory = new KanbanApiFactory(ConnectionString);
+        using var client = CreateClient(factory);
+        using var outsider = CreateClient(factory);
+        var owner = await RegisterAsync(client);
+        Authenticate(client, owner.Token);
+        Authenticate(outsider, (await RegisterAsync(outsider)).Token);
+        var project = await PostJsonAsync<CreateProjectResponse>(client, "/api/projects", new CreateProjectRequest("Comments", "Realtime"));
+        var board = await CreateBoard(client, project.Id, "Board");
+        var otherBoard = await CreateBoard(client, project.Id, "Other board");
+        var column = await PostJsonAsync<CreateColumnResponse>(client, $"/api/boards/{board.Id}/columns", new CreateColumnRequest("Backlog"));
+        var status = await PostJsonAsync<CreateStatusResponse>(client, $"/api/boards/{board.Id}/statuses", new CreateStatusRequest("Open"));
+        var task = await PostJsonAsync<CreateTaskResponse>(client, $"/api/boards/{board.Id}/tasks",
+            new CreateTaskRequest(column.Id, "Task", null, null, 1, status.Id, DateTime.UtcNow.Date.AddDays(1)));
+        using var origin = await HubSocket.Connect(factory.Server, owner.Token, true);
+        using var second = await HubSocket.Connect(factory.Server, owner.Token, false);
+        using var unrelated = await HubSocket.Connect(factory.Server, owner.Token, true);
+        await origin.Invoke("JoinBoard", board.Id);
+        await second.Invoke("JoinBoard", board.Id);
+        await unrelated.Invoke("JoinBoard", otherBoard.Id);
+        var endpoint = $"/api/boards/{board.Id}/tasks/{task.Id}/comments";
+        var count = 0;
+        async Task AssertHint(string reason)
+        {
+            count++;
+            foreach (var socket in new[] { origin, second })
+            {
+                await socket.WaitForCommentNotifications(count);
+                await socket.Barrier();
+                socket.CommentNotifications.Should().HaveCount(count);
+                var hint = socket.CommentNotifications[^1];
+                hint.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo("projectId", "boardId", "taskId", "reason");
+                hint.GetProperty("projectId").GetGuid().Should().Be(project.Id);
+                hint.GetProperty("boardId").GetGuid().Should().Be(board.Id);
+                hint.GetProperty("taskId").GetGuid().Should().Be(task.Id);
+                hint.GetProperty("reason").GetString().Should().Be(reason);
+                socket.TaskNotifications.Should().BeEmpty();
+            }
+            await unrelated.Barrier();
+            unrelated.CommentNotifications.Should().BeEmpty();
+        }
+        var root = await PostJsonAsync<TaskCommentResponse>(client, endpoint, new CreateTaskCommentRequest("Root"));
+        await AssertHint("created");
+        var reply = await PostJsonAsync<TaskCommentResponse>(client, endpoint, new CreateTaskCommentRequest("Reply", root.Id));
+        await AssertHint("created");
+        foreach (var comment in new[] { root, reply })
+        {
+            var commentEndpoint = $"{endpoint}/{comment.Id}";
+            (await client.PutAsJsonAsync(commentEndpoint, new UpdateTaskCommentRequest("Updated", comment.Version)))
+                .StatusCode.Should().Be(HttpStatusCode.OK);
+            await AssertHint("updated");
+            var latest = await GetJsonAsync<TaskCommentContentResponse>(client, commentEndpoint);
+            latest.Content.Should().Be("Updated");
+            (await client.PutAsJsonAsync(commentEndpoint, new UpdateTaskCommentRequest("Stale", comment.Version)))
+                .StatusCode.Should().Be(HttpStatusCode.Conflict);
+        }
+        (await outsider.PostAsJsonAsync(endpoint, new CreateTaskCommentRequest("Denied")))
+            .StatusCode.Should().Be(HttpStatusCode.NotFound);
+        foreach (var comment in new[] { reply, root })
+        {
+            var latest = await GetJsonAsync<TaskCommentContentResponse>(client, $"{endpoint}/{comment.Id}");
+            (await client.DeleteAsync($"{endpoint}/{comment.Id}?version={latest.Version}"))
+                .StatusCode.Should().Be(HttpStatusCode.NoContent);
+            await AssertHint("deleted");
+        }
+        (await GetJsonAsync<TaskCommentPageResponse>(client, endpoint)).Items.Should().BeEmpty();
+        await second.Invoke("LeaveBoard", board.Id);
+        await PostJsonAsync<TaskCommentResponse>(client, endpoint, new CreateTaskCommentRequest("After leaving"));
+        await origin.WaitForCommentNotifications(count + 1);
+        await second.Barrier();
+        second.CommentNotifications.Should().HaveCount(count);
+    }
+
+    [Fact]
     public async Task TaskMutations_NotifyCommittedRestState_ToSameBoardSessionsOnly()
     {
         await using var factory = new KanbanApiFactory(ConnectionString);
@@ -177,7 +257,7 @@ public sealed class RealtimeEndpointsTests(PostgresContainerFixture postgres) : 
             new CreateTaskRequest(column.Id, "Task", null, null, 1, status.Id, dueDate));
         var taskEndpoint = $"{endpoint}/{created.Id}";
         async Task<GetTaskDetailsResponse> ReadTask() => await GetJsonAsync<GetTaskDetailsResponse>(client, taskEndpoint);
-        async Task AssertNotification(string reason)
+        async Task AssertNotification(string reason, Guid? taskId = null)
         {
             count++;
             foreach (var socket in new[] { origin, secondSession })
@@ -189,7 +269,7 @@ public sealed class RealtimeEndpointsTests(PostgresContainerFixture postgres) : 
                 payload.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo("projectId", "boardId", "taskId", "reason");
                 payload.GetProperty("projectId").GetGuid().Should().Be(project.Id);
                 payload.GetProperty("boardId").GetGuid().Should().Be(board.Id);
-                payload.GetProperty("taskId").GetGuid().Should().Be(created.Id);
+                payload.GetProperty("taskId").GetGuid().Should().Be(taskId ?? created.Id);
                 payload.GetProperty("reason").GetString().Should().Be(reason);
             }
             await unrelated.Barrier();
@@ -211,9 +291,19 @@ public sealed class RealtimeEndpointsTests(PostgresContainerFixture postgres) : 
             await AssertNotification(active ? "reactivated" : "deactivated");
             (await ReadTask()).IsActive.Should().Be(active);
         }
-        (await client.DeleteAsync($"{taskEndpoint}?version={(await ReadTask()).Version}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
-        await AssertNotification("deleted");
-        (await client.GetAsync(taskEndpoint)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        // Meaningful edits retain significant history. Use a routine-only task to exercise deletion hints.
+        (await client.DeleteAsync($"{taskEndpoint}?version={(await ReadTask()).Version}")).StatusCode.Should().Be(HttpStatusCode.Conflict);
+        var disposable = await PostJsonAsync<CreateTaskResponse>(client, endpoint,
+            new CreateTaskRequest(column.Id, "Disposable", null, null, 2, status.Id, dueDate));
+        await AssertNotification("created", disposable.Id);
+        var disposableEndpoint = $"{endpoint}/{disposable.Id}";
+        (await client.PatchAsJsonAsync($"{disposableEndpoint}/active-state", new UpdateTaskActiveStateRequest(false, disposable.Version)))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        await AssertNotification("deactivated", disposable.Id);
+        var disposableState = await GetJsonAsync<GetTaskDetailsResponse>(client, disposableEndpoint);
+        (await client.DeleteAsync($"{disposableEndpoint}?version={disposableState.Version}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        await AssertNotification("deleted", disposable.Id);
+        (await client.GetAsync(disposableEndpoint)).StatusCode.Should().Be(HttpStatusCode.NotFound);
         (await client.PostAsJsonAsync(endpoint, new CreateTaskRequest(column.Id, "", null, null, 1, status.Id, dueDate))).IsSuccessStatusCode.Should().BeFalse();
         (await outsiderClient.PostAsJsonAsync(endpoint, new CreateTaskRequest(column.Id, "Unauthorized", null, null, 1, status.Id, dueDate)))
             .StatusCode.Should().Be(HttpStatusCode.NotFound);
@@ -710,6 +800,7 @@ public sealed class RealtimeEndpointsTests(PostgresContainerFixture postgres) : 
         private int _invocation;
         public List<JsonElement> Notifications { get; } = new();
         public List<JsonElement> ColumnNotifications { get; } = new();
+        public List<JsonElement> CommentNotifications { get; } = new();
         public List<JsonElement> TaskNotifications { get; } = new();
         public List<JsonElement> StatusNotifications { get; } = new();
         public List<Guid> RevokedBoards { get; } = new();
@@ -763,6 +854,8 @@ public sealed class RealtimeEndpointsTests(PostgresContainerFixture postgres) : 
                         RevokedBoards.Add(message.GetProperty("arguments")[0].GetGuid());
                     else if (message.GetProperty("target").GetString() == KanbanHub.ColumnsChangedEvent)
                         ColumnNotifications.Add(message.GetProperty("arguments")[0].Clone());
+                    else if (message.GetProperty("target").GetString() == KanbanHub.CommentsChangedEvent)
+                        CommentNotifications.Add(message.GetProperty("arguments")[0].Clone());
                     else if (message.GetProperty("target").GetString() == KanbanHub.TasksChangedEvent)
                         TaskNotifications.Add(message.GetProperty("arguments")[0].Clone());
                     else if (message.GetProperty("target").GetString() == KanbanHub.StatusesChangedEvent)
@@ -819,6 +912,17 @@ public sealed class RealtimeEndpointsTests(PostgresContainerFixture postgres) : 
             }
             using var document = JsonDocument.Parse(_messages.Dequeue());
             return document.RootElement.Clone();
+        }
+
+        public async Task WaitForCommentNotifications(int count)
+        {
+            while (CommentNotifications.Count < count)
+            {
+                var message = await Read();
+                message.GetProperty("type").GetInt32().Should().Be(1);
+                message.GetProperty("target").GetString().Should().Be(KanbanHub.CommentsChangedEvent);
+                CommentNotifications.Add(message.GetProperty("arguments")[0].Clone());
+            }
         }
 
         public async Task WaitForTaskNotifications(int count)

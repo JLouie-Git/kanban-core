@@ -1,7 +1,9 @@
+using KanbanCore.Tests.Common;
 using FluentAssertions;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.Tasks.Position;
+using KanbanCore.Application.Features.Tasks.Common;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
 using Moq;
@@ -11,18 +13,16 @@ namespace KanbanCore.Tests.Application.Tasks
     public class UpdateTaskPositionHandlerTests
     {
         private const string OwnerId = "owner-user";
-        private readonly Mock<IColumnRepository> _columnRepository;
         private readonly Mock<ITaskRepository> _taskRepository;
         private readonly UpdateTaskPositionHandler _handler;
 
         public UpdateTaskPositionHandlerTests()
         {
-            _columnRepository = new Mock<IColumnRepository>();
             _taskRepository = new Mock<ITaskRepository>();
             var currentUser = new Mock<ICurrentUser>();
             currentUser.Setup(x => x.UserId).Returns(OwnerId);
 
-            _handler = new UpdateTaskPositionHandler(currentUser.Object, _columnRepository.Object, _taskRepository.Object, Mock.Of<IBoardChangeNotifier>());
+            _handler = new UpdateTaskPositionHandler(currentUser.Object, _taskRepository.Object, Mock.Of<IBoardChangeNotifier>(), Mock.Of<IActivityRecorder>(), new TestKanbanUnitOfWork());
         }
 
         [Fact]
@@ -31,10 +31,13 @@ namespace KanbanCore.Tests.Application.Tasks
             var (_, board, sourceColumn, targetColumn, _, task) = CreateBoardWithTask();
             var request = new UpdateTaskPositionRequest(targetColumn.Id, 2, 12);
 
-            _taskRepository.Setup(x => x.GetTaskForUpdateAsync(board.Id, task.Id, OwnerId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(task);
-            _columnRepository.Setup(x => x.ColumnExistsForBoardAsync(board.Id, targetColumn.Id, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(true);
+            _taskRepository.Setup(x => x.GetTaskPositionContextAsync(board.Id, task.Id, OwnerId, It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new TaskPositionContext(task, true));
+            _taskRepository.Setup(x => x.GetWorkflowStateAsync(task.Id, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => new TaskWorkflowState(task.Id, task.Title, board.ProjectId, board.Project.Name,
+                    board.Id, board.Name, task.ColumnId, sourceColumn.Name, task.StatusId, "Open",
+                    KanbanCore.Domain.Enums.StatusOutcome.None, null, null));
+
             _taskRepository.Setup(x => x.MoveToPositionAsync(task, request.TargetColumnId, request.Order, request.Version, It.IsAny<CancellationToken>()))
                 .Returns(Task.CompletedTask);
 
@@ -64,8 +67,8 @@ namespace KanbanCore.Tests.Application.Tasks
             var taskId = Guid.NewGuid();
             var request = new UpdateTaskPositionRequest(Guid.NewGuid(), 1, 1);
 
-            _taskRepository.Setup(x => x.GetTaskForUpdateAsync(columnId, taskId, OwnerId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync((TaskItem?)null);
+            _taskRepository.Setup(x => x.GetTaskPositionContextAsync(columnId, taskId, OwnerId, It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((TaskPositionContext?)null);
 
             var act = async () => await _handler.HandleAsync(columnId, taskId, request, CancellationToken.None);
 
@@ -80,10 +83,8 @@ namespace KanbanCore.Tests.Application.Tasks
             var (_, board, sourceColumn, targetColumn, _, task) = CreateBoardWithTask();
             var request = new UpdateTaskPositionRequest(targetColumn.Id, 1, 1);
 
-            _taskRepository.Setup(x => x.GetTaskForUpdateAsync(board.Id, task.Id, OwnerId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(task);
-            _columnRepository.Setup(x => x.ColumnExistsForBoardAsync(board.Id, targetColumn.Id, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(false);
+            _taskRepository.Setup(x => x.GetTaskPositionContextAsync(board.Id, task.Id, OwnerId, It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new TaskPositionContext(task, null));
 
             var act = async () => await _handler.HandleAsync(board.Id, task.Id, request, CancellationToken.None);
 
@@ -99,8 +100,8 @@ namespace KanbanCore.Tests.Application.Tasks
             project.Deactivate();
             var request = new UpdateTaskPositionRequest(targetColumn.Id, 1, 1);
 
-            _taskRepository.Setup(x => x.GetTaskForUpdateAsync(task.BoardId, task.Id, OwnerId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(task);
+            _taskRepository.Setup(x => x.GetTaskPositionContextAsync(task.BoardId, task.Id, OwnerId, It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new TaskPositionContext(task, true));
 
             var act = async () => await _handler.HandleAsync(task.BoardId, task.Id, request, CancellationToken.None);
 
@@ -116,16 +117,13 @@ namespace KanbanCore.Tests.Application.Tasks
             board.Deactivate();
             var request = new UpdateTaskPositionRequest(targetColumn.Id, 1, 1);
 
-            _taskRepository.Setup(x => x.GetTaskForUpdateAsync(board.Id, task.Id, OwnerId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(task);
+            _taskRepository.Setup(x => x.GetTaskPositionContextAsync(board.Id, task.Id, OwnerId, It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new TaskPositionContext(task, true));
 
             var act = async () => await _handler.HandleAsync(board.Id, task.Id, request, CancellationToken.None);
 
             await act.Should().ThrowAsync<ConflictException>()
                 .WithMessage("*Board is inactive*");
-            _columnRepository.Verify(
-                x => x.ColumnExistsForBoardAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()),
-                Times.Never);
             _taskRepository.Verify(x => x.MoveToPositionAsync(It.IsAny<TaskItem>(), It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<uint>(), It.IsAny<CancellationToken>()), Times.Never);
         }
 
@@ -135,10 +133,9 @@ namespace KanbanCore.Tests.Application.Tasks
             var (_, board, sourceColumn, targetColumn, _, task) = CreateBoardWithTask();
             var request = new UpdateTaskPositionRequest(targetColumn.Id, 2, 12);
 
-            _taskRepository.Setup(x => x.GetTaskForUpdateAsync(board.Id, task.Id, OwnerId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(task);
-            _columnRepository.Setup(x => x.ColumnExistsForBoardAsync(board.Id, targetColumn.Id, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(true);
+            _taskRepository.Setup(x => x.GetTaskPositionContextAsync(board.Id, task.Id, OwnerId, It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new TaskPositionContext(task, true));
+
             _taskRepository.Setup(x => x.MoveToPositionAsync(task, request.TargetColumnId, request.Order, request.Version, It.IsAny<CancellationToken>()))
                 .ThrowsAsync(new ConcurrencyException("Task was modified by another user."));
 

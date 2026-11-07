@@ -1,3 +1,4 @@
+using KanbanCore.Application.Features.Projects.Common;
 using FluentAssertions;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
@@ -40,10 +41,9 @@ namespace KanbanCore.Tests.Application.Boards
             var createdAt = DateTime.UtcNow.Date.AddDays(-10);
             var updatedAt = DateTime.UtcNow.Date;
 
-            _projectRepository.Setup(x => x.CanAccessProjectAsync(projectId, UserId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(true);
-            _projectRepository.Setup(x => x.GetProjectStatusAsync(projectId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync((true, true));
+            _projectRepository.Setup(x => x.GetProjectAccessAsync(projectId, UserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ProjectAccessReadModel(true, false));
+
             _boardRepository.Setup(x => x.GetBoardDrawerDetailsForUserAsync(projectId, boardId, UserId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new BoardDrawerDetailsReadModel(
                     boardId,
@@ -77,10 +77,9 @@ namespace KanbanCore.Tests.Application.Boards
             var projectId = Guid.NewGuid();
             var boardId = Guid.NewGuid();
 
-            _projectRepository.Setup(x => x.CanAccessProjectAsync(projectId, UserId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(true);
-            _projectRepository.Setup(x => x.GetProjectStatusAsync(projectId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync((true, true));
+            _projectRepository.Setup(x => x.GetProjectAccessAsync(projectId, UserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ProjectAccessReadModel(true, false));
+
             _boardRepository.Setup(x => x.GetBoardDrawerDetailsForUserAsync(projectId, boardId, UserId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync((BoardDrawerDetailsReadModel?)null);
 
@@ -96,12 +95,8 @@ namespace KanbanCore.Tests.Application.Boards
             var projectId = Guid.NewGuid();
             var boardId = Guid.NewGuid();
 
-            _projectRepository.Setup(x => x.CanAccessProjectAsync(projectId, UserId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(true);
-            _projectRepository.Setup(x => x.GetProjectStatusAsync(projectId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync((true, false));
-            _projectRepository.Setup(x => x.IsProjectOwnerAsync(projectId, UserId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(false);
+            _projectRepository.Setup(x => x.GetProjectAccessAsync(projectId, UserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ProjectAccessReadModel(false, false));
 
             var act = async () => await _handler.HandleAsync(projectId, boardId, CancellationToken.None);
 

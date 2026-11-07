@@ -1,3 +1,4 @@
+using KanbanCore.Application.Features.Projects.Common;
 ﻿using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Admin.Projects.GetAll;
 using KanbanCore.Application.Features.Admin.Projects.Lookup;
@@ -21,6 +22,8 @@ namespace KanbanCore.Application.Persistence
         Task SaveChangesAsync(CancellationToken ct);
         void SetOriginalXmin(Project project, uint version);
         Task<bool> CanAccessProjectAsync(Guid projectId, string userId, CancellationToken ct);
+        Task<ProjectAccessReadModel?> GetProjectAccessAsync(
+            Guid projectId, string userId, CancellationToken ct);
         Task<bool> IsProjectOwnerAsync(Guid projectId, string userId, CancellationToken ct);
         Task<(bool Exists, bool IsActive)> GetProjectStatusAsync(Guid projectId, CancellationToken ct);
         Task<Project?> GetByIdForOwnedProjectWithMembersAsync(Guid projectId, string userId, CancellationToken ct);

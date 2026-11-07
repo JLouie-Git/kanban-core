@@ -13,14 +13,27 @@ See the [frontend developer manual](../../../docs/frontend/README.md) for config
    cd src\frontend\kanban-core-web
    ```
 
-3. Install dependencies and start Vite:
+3. Install dependencies:
 
    ```powershell
    npm install
+   ```
+
+4. Trust and export the HTTPS development certificate:
+
+   ```powershell
+   dotnet dev-certs https --trust
+   New-Item -ItemType Directory -Force .certs
+   dotnet dev-certs https --export-path .certs/localhost.pem --format PEM --no-password
+   ```
+
+5. Start Vite:
+
+   ```powershell
    npm run dev
    ```
 
-- The frontend runs at `http://localhost:5173`.
+- The frontend runs at `https://localhost:5173`.
 - Development API requests are proxied to `http://localhost:5102`.
 - Port 5173 must be available.
 

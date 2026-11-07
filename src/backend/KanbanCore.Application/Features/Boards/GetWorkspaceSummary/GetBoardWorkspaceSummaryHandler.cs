@@ -1,5 +1,7 @@
+using KanbanCore.Application.Common.Validations;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
+using KanbanCore.Application.Features.Boards.Common;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Enums;
 using KanbanCore.Domain.Services;
@@ -27,29 +29,21 @@ namespace KanbanCore.Application.Features.Boards.GetWorkspaceSummary
             Guid boardId,
             CancellationToken ct)
         {
-            if (projectId == Guid.Empty)
-                throw new ArgumentException("Project ID is required.", nameof(projectId));
+            ValidationHelper.EnsureIdProvided(projectId, nameof(projectId), "Project");
 
-            if (boardId == Guid.Empty)
-                throw new ArgumentException("Board ID is required.", nameof(boardId));
+            ValidationHelper.EnsureIdProvided(boardId, nameof(boardId), "Board");
 
             var userId = _currentUser.UserId;
-            var canAccessProject = await _projectRepository.CanAccessProjectAsync(projectId, userId, ct);
-            if (!canAccessProject)
-                throw new NotFoundException("Board not found.");
+            var projectStatus = await BoardAccessChecks.GetAccessibleProjectStatusAsync(
+                _projectRepository, projectId, userId, "Board not found.", ct);
 
-            var projectStatus = await _projectRepository.GetProjectStatusAsync(projectId, ct);
-            if (!projectStatus.Exists)
-                throw new NotFoundException("Board not found.");
-
-            var isOwner = await _projectRepository.IsProjectOwnerAsync(projectId, userId, ct);
+            var isOwner = projectStatus.IsOwner;
 
             if (!projectStatus.IsActive && !isOwner)
                 throw new ConflictException("Project is inactive.");
 
             var board = await _boardRepository.GetBoardWorkspaceSummaryForUserAsync(projectId, boardId, userId, ct);
-            if (board is null)
-                throw new NotFoundException("Board not found.");
+            BoardAccessChecks.EnsureBoardExists(board);
 
             return new GetBoardWorkspaceSummaryResponse(
                 board.Id,

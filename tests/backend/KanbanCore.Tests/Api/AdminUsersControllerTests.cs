@@ -37,10 +37,8 @@ namespace KanbanCore.Tests.Api
             var currentUser = new Mock<ICurrentUser>();
             var userService = new Mock<IUserService>();
             currentUser.Setup(x => x.UserId).Returns(AdminUserId);
-            userService.Setup(x => x.IsActiveUserAsync(AdminUserId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(true);
-            userService.Setup(x => x.IsAdminAsync(AdminUserId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(true);
+            userService.Setup(x => x.GetUserStatusAsync(AdminUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ExistingUserStatusDto(AdminUserId, true, true));
             userService.Setup(x => x.GetAllUsersAsync(request.Search, null, request.Page, request.PageSize, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(response);
 
@@ -70,10 +68,8 @@ namespace KanbanCore.Tests.Api
             var currentUser = new Mock<ICurrentUser>();
             var userService = new Mock<IUserService>();
             currentUser.Setup(x => x.UserId).Returns(AdminUserId);
-            userService.Setup(x => x.IsActiveUserAsync(AdminUserId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(true);
-            userService.Setup(x => x.IsAdminAsync(AdminUserId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(true);
+            userService.Setup(x => x.GetUserStatusAsync(AdminUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ExistingUserStatusDto(AdminUserId, true, true));
             userService.Setup(x => x.GetUserLookupAsync(request.Search, request.Page, request.PageSize, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(response);
 
@@ -93,10 +89,8 @@ namespace KanbanCore.Tests.Api
             var userService = new Mock<IUserService>();
             var projectRepository = new Mock<IProjectRepository>();
             currentUser.Setup(x => x.UserId).Returns(AdminUserId);
-            userService.Setup(x => x.IsActiveUserAsync(AdminUserId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(true);
-            userService.Setup(x => x.IsAdminAsync(AdminUserId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(true);
+            userService.Setup(x => x.GetUserStatusAsync(AdminUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ExistingUserStatusDto(AdminUserId, true, true));
             userService.Setup(x => x.GetUserStatusAsync(TargetUserId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new ExistingUserStatusDto(TargetUserId, true, false));
             projectRepository.Setup(x => x.GetActiveProjectsOwnedByUserAsync(TargetUserId, It.IsAny<CancellationToken>()))
@@ -117,10 +111,8 @@ namespace KanbanCore.Tests.Api
             var currentUser = new Mock<ICurrentUser>();
             var userService = new Mock<IUserService>();
             currentUser.Setup(x => x.UserId).Returns(AdminUserId);
-            userService.Setup(x => x.IsActiveUserAsync(AdminUserId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(true);
-            userService.Setup(x => x.IsAdminAsync(AdminUserId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(true);
+            userService.Setup(x => x.GetUserStatusAsync(AdminUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ExistingUserStatusDto(AdminUserId, true, true));
             userService.Setup(x => x.GetUserStatusAsync(TargetUserId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new ExistingUserStatusDto(TargetUserId, false, false));
 

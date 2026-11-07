@@ -1,10 +1,11 @@
+using KanbanCore.Application.Features.Projects.Common;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Constants;
-using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Common.Validations;
 using KanbanCore.Application.Features.ProjectMembers.GetMembers;
 using KanbanCore.Application.Persistence;
+using KanbanCore.Application.Features.Admin.Common;
 
 namespace KanbanCore.Application.Features.Admin.Projects.GetMembers
 {
@@ -38,16 +39,12 @@ namespace KanbanCore.Application.Features.Admin.Projects.GetMembers
 
             PaginationValidator.Validate(paginationRequest);
 
-            if (projectId == Guid.Empty)
-                throw new ArgumentException("Project ID is required.", nameof(projectId));
+            ValidationHelper.EnsureIdProvided(projectId, nameof(projectId), "Project");
 
-            var isAdmin = await _userService.IsAdminAsync(requestor, ct);
-            if (!await _userService.IsActiveUserAsync(requestor, ct) || !isAdmin)
-                throw new ForbiddenException("Unauthorized access.");
+            await AdminAccessChecks.EnsureActiveAdminAsync(_userService, requestor, ct);
 
             var projectStatus = await _projectRepository.GetProjectStatusAsync(projectId, ct);
-            if (!projectStatus.Exists)
-                throw new NotFoundException("Project not found.");
+            ProjectAccessChecks.EnsureProjectExists(projectStatus.Exists);
 
             var members = await _projectMemberRepository.GetProjectMembersForAdminAsync(
                 projectId,

@@ -1,3 +1,5 @@
+using KanbanCore.Application.Features.Projects.Common;
+using KanbanCore.Tests.Common;
 using FluentAssertions;
 using KanbanCore.Api.Controllers;
 using KanbanCore.Application.Common.Abstractions;
@@ -46,7 +48,9 @@ namespace KanbanCore.Tests.Api
             var handler = new CreateBoardHandler(
                 boardRepository.Object,
                 projectRepository.Object,
-                currentUser.Object);
+                currentUser.Object,
+                Mock.Of<IActivityRecorder>(),
+                new TestKanbanUnitOfWork());
             var controller = new BoardsController();
 
             var result = await controller.Create(project.Id, handler, request, CancellationToken.None);
@@ -68,10 +72,8 @@ namespace KanbanCore.Tests.Api
             var currentUser = new Mock<ICurrentUser>();
 
             currentUser.Setup(x => x.UserId).Returns(OwnerId);
-            projectRepository.Setup(x => x.CanAccessProjectAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(true);
-            projectRepository.Setup(x => x.GetProjectStatusAsync(project.Id, It.IsAny<CancellationToken>()))
-                .ReturnsAsync((true, true));
+            projectRepository.Setup(x => x.GetProjectAccessAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ProjectAccessReadModel(true, true));
             boardRepository.Setup(x => x.GetBoardsForUserAsync(project.Id, OwnerId, 1, 20, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new PagedResponse<BoardListItemReadModel>(
                     new List<BoardListItemReadModel>
@@ -117,10 +119,8 @@ namespace KanbanCore.Tests.Api
             var currentUser = new Mock<ICurrentUser>();
 
             currentUser.Setup(x => x.UserId).Returns(OwnerId);
-            projectRepository.Setup(x => x.CanAccessProjectAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(true);
-            projectRepository.Setup(x => x.GetProjectStatusAsync(project.Id, It.IsAny<CancellationToken>()))
-                .ReturnsAsync((true, true));
+            projectRepository.Setup(x => x.GetProjectAccessAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ProjectAccessReadModel(true, true));
             boardRepository.Setup(x => x.GetProjectBoardListForUserAsync(project.Id, OwnerId, 1, 20, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new PagedResponse<ProjectBoardListItemReadModel>(
                     new List<ProjectBoardListItemReadModel>
@@ -166,10 +166,8 @@ namespace KanbanCore.Tests.Api
             var currentUser = new Mock<ICurrentUser>();
 
             currentUser.Setup(x => x.UserId).Returns(OwnerId);
-            projectRepository.Setup(x => x.CanAccessProjectAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(true);
-            projectRepository.Setup(x => x.GetProjectStatusAsync(project.Id, It.IsAny<CancellationToken>()))
-                .ReturnsAsync((true, true));
+            projectRepository.Setup(x => x.GetProjectAccessAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ProjectAccessReadModel(true, true));
             boardRepository.Setup(x => x.GetBoardDetailsForUserAsync(project.Id, board.Id, OwnerId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new BoardDetailsReadModel(
                     board.Id, board.ProjectId, board.Name, board.Description, board.StartDate, board.EndDate,
@@ -201,10 +199,8 @@ namespace KanbanCore.Tests.Api
             var currentUser = new Mock<ICurrentUser>();
 
             currentUser.Setup(x => x.UserId).Returns(OwnerId);
-            projectRepository.Setup(x => x.CanAccessProjectAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(true);
-            projectRepository.Setup(x => x.GetProjectStatusAsync(project.Id, It.IsAny<CancellationToken>()))
-                .ReturnsAsync((true, true));
+            projectRepository.Setup(x => x.GetProjectAccessAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ProjectAccessReadModel(true, true));
             boardRepository.Setup(x => x.GetBoardDrawerDetailsForUserAsync(project.Id, board.Id, OwnerId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new BoardDrawerDetailsReadModel(
                     board.Id,
@@ -243,12 +239,8 @@ namespace KanbanCore.Tests.Api
             var currentUser = new Mock<ICurrentUser>();
 
             currentUser.Setup(x => x.UserId).Returns(OwnerId);
-            projectRepository.Setup(x => x.CanAccessProjectAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(true);
-            projectRepository.Setup(x => x.GetProjectStatusAsync(project.Id, It.IsAny<CancellationToken>()))
-                .ReturnsAsync((true, true));
-            projectRepository.Setup(x => x.IsProjectOwnerAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(true);
+            projectRepository.Setup(x => x.GetProjectAccessAsync(project.Id, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ProjectAccessReadModel(true, true));
             boardRepository.Setup(x => x.GetBoardWorkspaceSummaryForUserAsync(project.Id, board.Id, OwnerId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new BoardWorkspaceSummaryReadModel(
                     board.Id,
@@ -301,7 +293,9 @@ namespace KanbanCore.Tests.Api
             var handler = new UpdateBoardHandler(
                 boardRepository.Object,
                 projectRepository.Object,
-                currentUser.Object);
+                currentUser.Object,
+                Mock.Of<IActivityRecorder>(),
+                new TestKanbanUnitOfWork());
             var controller = new BoardsController();
 
             var result = await controller.Update(project.Id, board.Id, handler, request, CancellationToken.None);
@@ -332,7 +326,9 @@ namespace KanbanCore.Tests.Api
             var handler = new DeactivateBoardHandler(
                 boardRepository.Object,
                 projectRepository.Object,
-                currentUser.Object);
+                currentUser.Object,
+                Mock.Of<IActivityRecorder>(),
+                new TestKanbanUnitOfWork());
             var controller = new BoardsController();
 
             var result = await controller.Deactivate(project.Id, board.Id, version, handler, CancellationToken.None);
@@ -353,7 +349,9 @@ namespace KanbanCore.Tests.Api
             var handler = new DeactivateBoardHandler(
                 boardRepository.Object,
                 projectRepository.Object,
-                currentUser.Object);
+                currentUser.Object,
+                Mock.Of<IActivityRecorder>(),
+                new TestKanbanUnitOfWork());
             var controller = new BoardsController();
 
             var act = async () => await controller.Deactivate(
@@ -392,7 +390,9 @@ namespace KanbanCore.Tests.Api
             var handler = new ReactivateBoardHandler(
                 boardRepository.Object,
                 projectRepository.Object,
-                currentUser.Object);
+                currentUser.Object,
+                Mock.Of<IActivityRecorder>(),
+                new TestKanbanUnitOfWork());
             var controller = new BoardsController();
 
             var result = await controller.Reactivate(project.Id, board.Id, version, handler, CancellationToken.None);
@@ -413,7 +413,9 @@ namespace KanbanCore.Tests.Api
             var handler = new ReactivateBoardHandler(
                 boardRepository.Object,
                 projectRepository.Object,
-                currentUser.Object);
+                currentUser.Object,
+                Mock.Of<IActivityRecorder>(),
+                new TestKanbanUnitOfWork());
             var controller = new BoardsController();
 
             var act = async () => await controller.Reactivate(

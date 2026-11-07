@@ -1,8 +1,14 @@
+using KanbanCore.Application.Features.Statuses.Common;
+using KanbanCore.Application.Common.Validations;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
+using KanbanCore.Application.Features.Tasks.Common;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Constants;
 using KanbanCore.Domain.Entities;
+using KanbanCore.Application.Features.Activities.Common;
+using KanbanCore.Domain.Enums;
+using System.Globalization;
 
 namespace KanbanCore.Application.Features.Tasks.Update
 {
@@ -11,24 +17,24 @@ namespace KanbanCore.Application.Features.Tasks.Update
         private readonly ICurrentUser _currentUser;
         private readonly IUserService _userService;
         private readonly ITaskRepository _taskRepository;
-        private readonly IColumnRepository _columnRepository;
-        private readonly IStatusRepository _statusRepository;
         private readonly IBoardChangeNotifier _notifier;
+        private readonly IActivityRecorder _activityRecorder;
+        private readonly IKanbanUnitOfWork _unitOfWork;
 
         public UpdateTaskHandler(
             ICurrentUser currentUser,
             IUserService userService,
             ITaskRepository taskRepository,
-            IColumnRepository columnRepository,
-            IStatusRepository statusRepository,
-            IBoardChangeNotifier notifier)
+            IBoardChangeNotifier notifier,
+            IActivityRecorder activityRecorder,
+            IKanbanUnitOfWork unitOfWork)
         {
             _currentUser = currentUser;
             _notifier = notifier;
             _userService = userService;
             _taskRepository = taskRepository;
-            _columnRepository = columnRepository;
-            _statusRepository = statusRepository;
+            _activityRecorder = activityRecorder;
+            _unitOfWork = unitOfWork;
         }
 
         public async Task HandleAsync(
@@ -37,49 +43,130 @@ namespace KanbanCore.Application.Features.Tasks.Update
             UpdateTaskRequest request,
             CancellationToken ct)
         {
-            ValidateRoute(boardId, taskId);
+            ValidationHelper.EnsureIdProvided(boardId, nameof(boardId), "Board");
+            ValidationHelper.EnsureIdProvided(taskId, nameof(taskId), "Task");
 
             var title = NormalizeTitle(request.Title);
             var description = NormalizeOptionalText(request.Description);
             var assigneeUserId = NormalizeOptionalText(request.AssigneeUserId);
-            var dueDateUtc = NormalizeRequest(request);
 
-            var task = await _taskRepository.GetTaskForUpdateAsync(
-                boardId,
-                taskId,
-                _currentUser.UserId,
-                ct);
+            ValidationHelper.EnsureIdProvided(request.StatusId, nameof(request.StatusId), "Status");
 
-            await EnsureTaskCanBeUpdatedAsync(task, request.StatusId, title, ct);
-            EnsureDueDateIsNotNewlyPast(task!, dueDateUtc);
-            await EnsureAssigneeCanBeAssignedAsync(task!, assigneeUserId, ct);
+            var dueDateUtc = NormalizeDueDate(request.DueDate);
 
-            if (NoChangesDetected(task!, title, description, assigneeUserId, request.StatusId, dueDateUtc))
-                throw new InvalidInputException("No changes detected.");
+            var actorUserId = _currentUser.UserId;
+            var activityId = Guid.NewGuid();
 
-            task!.UpdateDetails(title, description, assigneeUserId, request.StatusId, dueDateUtc);
+            // Reload and validate each attempt so history describes the write that commits.
+            async Task<Guid> UpdateTaskWithActivityAsync(CancellationToken transactionCt)
+            {
+                var context = await _taskRepository.GetTaskUpdateContextAsync(
+                    boardId,
+                    taskId,
+                    actorUserId,
+                    request.StatusId,
+                    title,
+                    assigneeUserId,
+                    transactionCt);
 
-            _taskRepository.SetOriginalXmin(task, request.Version);
+                TaskAccessChecks.EnsureTaskExists(context);
+                EnsureTaskCanBeUpdated(context);
+                var task = context.Task;
+                EnsureDueDateIsNotNewlyPast(task, dueDateUtc);
+                var assignee = await GetEligibleAssigneeAsync(context, assigneeUserId, transactionCt);
 
-            await _taskRepository.SaveChangesAsync(ct);
+                if (NoChangesDetected(task, title, description, assigneeUserId, request.StatusId, dueDateUtc))
+                    throw new InvalidInputException("No changes detected.");
+
+                var changes = await GetFieldChangesAsync(task, title, description, assigneeUserId, assignee, dueDateUtc, transactionCt);
+                var statusChanged = task.StatusId != request.StatusId;
+                var previousWorkflow = statusChanged
+                    ? await _taskRepository.GetWorkflowStateAsync(taskId, transactionCt)
+                    : null;
+                task.UpdateDetails(title, description, assigneeUserId, request.StatusId, dueDateUtc);
+
+                _taskRepository.SetOriginalXmin(task, request.Version);
+
+                if (previousWorkflow is not null) {
+                    await _taskRepository.SaveChangesAsync(transactionCt);
+                    var currentWorkflow = await _taskRepository.GetWorkflowStateAsync(taskId, transactionCt);
+                    TaskWorkflowActivity.Record(_activityRecorder, previousWorkflow, currentWorkflow, actorUserId, activityId, changes);
+                } else if (changes.Count > 0) {
+                    _activityRecorder.Record(TaskActivity.Create(
+                        task, task.Board, ActivityEventType.TaskUpdated, actorUserId, activityId, changes));
+                }
+
+                await _taskRepository.SaveChangesAsync(transactionCt);
+                return task.Board.ProjectId;
+            }
+
+            // Every meaningful edit has one stable activity proving that the whole workflow committed.
+            Task<bool> VerifyTaskUpdateCommittedAsync(CancellationToken verificationCt)
+                => _activityRecorder.IsRecordedAsync(activityId, verificationCt);
+
+            var projectId = await _unitOfWork.ExecuteAsync(
+                operation: UpdateTaskWithActivityAsync,
+                verifySucceeded: VerifyTaskUpdateCommittedAsync,
+                ct: ct);
 
             var changeReason = BoardTaskChangeReasons.Updated;
             var notification = new BoardTasksChanged(
-                ProjectId: task.Board.ProjectId,
+                ProjectId: projectId,
                 BoardId: boardId,
-                TaskId: task.Id,
+                TaskId: taskId,
                 Reason: changeReason);
 
             await _notifier.NotifyAsync(notification, CancellationToken.None);
         }
 
-        private static void ValidateRoute(Guid boardId, Guid taskId)
+        private async Task<List<ActivityFieldChangeRequest>> GetFieldChangesAsync(
+            TaskItem task, string title, string? description, string? assigneeUserId, TaskAssigneeReadModel? assignee,
+            DateTime dueDate, CancellationToken ct)
         {
-            if (boardId == Guid.Empty)
-                throw new ArgumentException("Board ID is required.", nameof(boardId));
+            var changes = new List<ActivityFieldChangeRequest>();
+            AddChange(changes, ActivityFieldNames.Task.Title, task.Title, title);
+            AddChange(changes, ActivityFieldNames.Task.Description, task.Description, description);
+            AddChange(
+                changes,
+                ActivityFieldNames.Task.DueDate,
+                task.DueDate.ToString("O", CultureInfo.InvariantCulture),
+                dueDate.ToString("O", CultureInfo.InvariantCulture));
 
-            if (taskId == Guid.Empty)
-                throw new ArgumentException("Task ID is required.", nameof(taskId));
+            if (task.AssigneeUserId != assigneeUserId) {
+                var oldLabel = await GetAssigneeLabelAsync(task.AssigneeUserId, ct);
+                var newLabel = GetAssigneeLabel(assignee, assigneeUserId);
+                changes.Add(new(ActivityFieldNames.Task.AssigneeUserId, task.AssigneeUserId, assigneeUserId, oldLabel, newLabel));
+            }
+
+            return changes;
+        }
+
+        private static void AddChange(
+            List<ActivityFieldChangeRequest> changes,
+            string fieldName,
+            string? oldValue,
+            string? newValue)
+        {
+            if (oldValue != newValue)
+                changes.Add(new(fieldName, oldValue, newValue));
+        }
+
+        private async Task<string?> GetAssigneeLabelAsync(string? userId, CancellationToken ct)
+        {
+            if (userId is null)
+                return null;
+
+            var user = await _userService.GetTaskAssigneeAsync(userId, ct);
+            return GetAssigneeLabel(user, userId);
+        }
+
+        private static string? GetAssigneeLabel(TaskAssigneeReadModel? user, string? userId)
+        {
+            if (!string.IsNullOrWhiteSpace(user?.DisplayName))
+                return user.DisplayName;
+            if (!string.IsNullOrWhiteSpace(user?.UserName))
+                return user.UserName;
+            return userId;
         }
 
         private static string NormalizeTitle(string? title)
@@ -100,47 +187,34 @@ namespace KanbanCore.Application.Features.Tasks.Update
             return string.IsNullOrWhiteSpace(normalizedValue) ? null : normalizedValue;
         }
 
-        private static DateTime NormalizeRequest(UpdateTaskRequest request)
+        private static DateTime NormalizeDueDate(DateTime? dueDate)
         {
-            if (request.StatusId == Guid.Empty)
-                throw new ArgumentException("Status ID is required.", nameof(request.StatusId));
+            if (dueDate is null)
+                throw new ArgumentException("DueDate is required.", nameof(UpdateTaskRequest.DueDate));
 
-            if (request.DueDate is null)
-                throw new ArgumentException("DueDate is required.", nameof(request.DueDate));
+            if (dueDate.Value.Kind != DateTimeKind.Utc)
+                throw new ArgumentException("DueDate must be UTC.", nameof(UpdateTaskRequest.DueDate));
 
-            if (request.DueDate.Value.Kind != DateTimeKind.Utc)
-                throw new ArgumentException("DueDate must be UTC.", nameof(request.DueDate));
-
-            return request.DueDate.Value;
+            // PostgreSQL timestamps store microseconds; compare and record the value it will persist.
+            var normalizedTicks = dueDate.Value.Ticks - dueDate.Value.Ticks % TimeSpan.TicksPerMicrosecond;
+            return new DateTime(normalizedTicks, DateTimeKind.Utc);
         }
 
-        private async Task EnsureTaskCanBeUpdatedAsync(
-            TaskItem? task,
-            Guid statusId,
-            string title,
-            CancellationToken ct)
+        private static void EnsureTaskCanBeUpdated(TaskUpdateContext context)
         {
-            if (task is null)
-                throw new NotFoundException("Task not found.");
+            var task = context.Task;
+            TaskAccessChecks.EnsureTaskInActiveBoard(task);
 
-            if (!task.Board.Project.IsActive)
-                throw new ConflictException("Project is inactive.");
-
-            if (!task.Board.IsActive)
-                throw new ConflictException("Board is inactive.");
             if (!task.IsActive)
                 throw new ConflictException("Task is inactive.");
-            if (await _columnRepository.ColumnIsInactiveForBoardAsync(task.BoardId, task.ColumnId, ct))
+            if (context.IsColumnInactive)
                 throw new ConflictException("Column is inactive.");
 
-            var statusExists = await _taskRepository.StatusExistsForBoardAsync(task.BoardId, statusId, ct);
-            if (!statusExists)
-                throw new NotFoundException("Status not found.");
-            if (await _statusRepository.StatusIsInactiveForBoardAsync(task.BoardId, statusId, ct))
+            StatusAccessChecks.EnsureStatusExists(context.IsStatusActive);
+            if (context.IsStatusActive == false)
                 throw new ConflictException("Status is inactive.");
 
-            var titleExists = await _taskRepository.TaskTitleExistsAsync(task.BoardId, title, task.Id, ct);
-            if (titleExists)
+            if (context.TitleExists)
                 throw new ConflictException("Task title already exists.");
         }
 
@@ -150,24 +224,21 @@ namespace KanbanCore.Application.Features.Tasks.Update
                 throw new ArgumentException("DueDate cannot be earlier than today.", nameof(UpdateTaskRequest.DueDate));
         }
 
-        private async Task EnsureAssigneeCanBeAssignedAsync(TaskItem task, string? assigneeUserId, CancellationToken ct)
+        private async Task<TaskAssigneeReadModel?> GetEligibleAssigneeAsync(TaskUpdateContext context, string? assigneeUserId, CancellationToken ct)
         {
+            var task = context.Task;
             if (assigneeUserId is null || assigneeUserId == task.AssigneeUserId)
-                return;
+                return null;
 
-            var assigneeStatus = await _userService.GetUserStatusAsync(assigneeUserId, ct);
-            if (assigneeStatus is null)
-                throw new NotFoundException("Assignee not found.");
+            var assigneeStatus = await _userService.GetTaskAssigneeAsync(assigneeUserId, ct);
+            TaskAccessChecks.EnsureAssigneeExists(assigneeStatus);
 
             if (!assigneeStatus.IsActive)
                 throw new ConflictException("Assignee is inactive.");
 
-            var isActiveProjectMember = await _taskRepository.ActiveProjectMemberExistsAsync(
-                task.Board.ProjectId,
-                assigneeUserId,
-                ct);
-            if (!isActiveProjectMember)
+            if (!context.IsAssigneeMember)
                 throw new ConflictException("Assignee must be an active project member.");
+            return assigneeStatus;
         }
 
         private static bool NoChangesDetected(

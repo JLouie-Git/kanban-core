@@ -309,6 +309,9 @@ playwright-report/
 test-results/
 .env.local
 .env.*.local
+.env.*
+!.env.example
+.certs/
 
 # Visual Studio 6 build log
 *.plg

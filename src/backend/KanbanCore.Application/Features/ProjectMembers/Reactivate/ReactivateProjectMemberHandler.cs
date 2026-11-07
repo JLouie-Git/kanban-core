@@ -1,3 +1,6 @@
+using KanbanCore.Application.Common.Validations;
+using KanbanCore.Domain.Enums;
+using KanbanCore.Application.Features.ProjectMembers.Common;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Persistence;
@@ -11,27 +14,29 @@ namespace KanbanCore.Application.Features.ProjectMembers.Reactivate
         private readonly IProjectMemberRepository _projectMemberRepository;
         private readonly IProjectAccessService _projectAccessService;
         private readonly ICurrentUser _currentUser;
+        private readonly IActivityRecorder _activityRecorder;
 
         public ReactivateProjectMemberHandler(
             IUserService userService,
             IProjectRepository projectRepository,
             IProjectMemberRepository projectMemberRepository,
             IProjectAccessService projectAccessService,
-            ICurrentUser currentUser)
+            ICurrentUser currentUser,
+            IActivityRecorder activityRecorder)
         {
             _userService = userService;
             _projectRepository = projectRepository;
             _projectMemberRepository = projectMemberRepository;
             _projectAccessService = projectAccessService;
             _currentUser = currentUser;
+            _activityRecorder = activityRecorder;
         }
 
         public async Task HandleAsync(Guid projectId, string memberId, CancellationToken ct)
         {
             var requestor = _currentUser.UserId;
 
-            if (projectId == Guid.Empty)
-                throw new ArgumentException("Project ID is required.", nameof(projectId));
+            ValidationHelper.EnsureIdProvided(projectId, nameof(projectId), "Project");
 
             if (string.IsNullOrWhiteSpace(memberId))
                 throw new ArgumentException("Member Id is required.", nameof(memberId));
@@ -43,11 +48,7 @@ namespace KanbanCore.Application.Features.ProjectMembers.Reactivate
                 throw new InvalidOperationException("Owner cannot be rejoined as a member.");
 
             var memberStatus = await _userService.GetUserStatusAsync(memberId, ct);
-            if (memberStatus is null)
-                throw new NotFoundException("User not found.");
-
-            if (!memberStatus.IsActive)
-                throw new InvalidOperationException("Target user is inactive.");
+            ProjectMemberAccessChecks.EnsureActiveTargetUser(memberStatus);
 
             var existingMember = project.Members.FirstOrDefault(m => m.UserId == memberId);
             if (existingMember is null)
@@ -61,10 +62,24 @@ namespace KanbanCore.Application.Features.ProjectMembers.Reactivate
             if (hasReachedProjectLimit)
                 throw new InvalidOperationException("User has reached the maximum number of projects.");
 
+            var activityId = Guid.NewGuid();
+
             var rejoined = await _projectMemberRepository.RejoinMemberIfWithinProjectLimitAsync(
                 project,
                 memberId,
-                ct);
+                ct,
+                recordActivity: currentProject =>
+                {
+                    var activity = MembershipActivity.Create(
+                        currentProject,
+                        memberId,
+                        ActivityEventType.MembershipActivated,
+                        requestor,
+                        activityId);
+
+                    _activityRecorder.Record(activity);
+                },
+                activityId: activityId);
 
             if (!rejoined)
                 throw new InvalidOperationException("User has reached the maximum number of projects.");

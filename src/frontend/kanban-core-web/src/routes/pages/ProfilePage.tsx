@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
+import { ActivityHistoryAction } from '../../activities/ActivityHistory'
 import { ApiError } from '../../lib/api'
 import {
   changeMyPassword,
@@ -1083,6 +1084,8 @@ export function ProfilePage() {
           <button type="button" className="project-side-action" aria-label="Change email" title="Change email" onClick={openEmailModal}>
             <ChangeEmailIcon />
           </button>
+          <span className="project-side-action-separator" aria-hidden="true" />
+          <ActivityHistoryAction resource={{ type: 'account' }} />
         </nav>
       ) : null}
     </div>

@@ -1,3 +1,5 @@
+using KanbanCore.Tests.Common;
+using KanbanCore.Application.Features.Boards.Common;
 using System.Security.Claims;
 using FluentAssertions;
 using KanbanCore.Api.Auth;
@@ -9,6 +11,7 @@ using KanbanCore.Application.Features.Boards;
 using KanbanCore.Application.Features.Columns;
 using KanbanCore.Application.Features.Statuses;
 using KanbanCore.Application.Features.Tasks;
+using KanbanCore.Application.Features.TaskComments;
 using KanbanCore.Application.Features.Columns.Update;
 using KanbanCore.Application.Features.Statuses.Update;
 using KanbanCore.Application.Persistence;
@@ -25,6 +28,34 @@ namespace KanbanCore.Tests.Api;
 
 public sealed class SignalRBoardChangeNotifierTests
 {
+    [Fact]
+    public Task CommentHint_TargetsOnlyAuthorizedBoardSubscribers_WithMetadataOnly()
+        => AssertNotificationScopeAsync(boardId => new TaskCommentsChanged(Guid.NewGuid(), boardId, Guid.NewGuid(), "updated"),
+            KanbanHub.CommentsChangedEvent, notifier => notifier);
+
+    [Fact]
+    public async Task CommentQueue_PreservesHintsForDifferentTasksOnSameBoard()
+    {
+        var queue = new BoardNotificationQueue<TaskCommentsChanged>(NullLogger<BoardNotificationQueue<TaskCommentsChanged>>.Instance);
+        var first = new TaskCommentsChanged(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "created");
+        var second = first with { TaskId = Guid.NewGuid() };
+        queue.Enqueue(first, CancellationToken.None);
+        queue.Enqueue(second, CancellationToken.None);
+        queue.Enqueue(first with { Reason = "updated" }, CancellationToken.None);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        await using var reader = queue.ReadAllAsync(timeout.Token).GetAsyncEnumerator();
+        (await reader.MoveNextAsync()).Should().BeTrue();
+        reader.Current.Should().Be(first with { Reason = "updated" });
+        queue.Complete(first.BoardId, first.TaskId);
+        (await reader.MoveNextAsync()).Should().BeTrue();
+        reader.Current.Should().Be(second);
+        queue.Complete(second.BoardId, second.TaskId);
+        queue.Enqueue(first, CancellationToken.None);
+        (await reader.MoveNextAsync()).Should().BeTrue();
+        reader.Current.Should().Be(first);
+        queue.Complete(first.BoardId, first.TaskId);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -141,7 +172,7 @@ public sealed class SignalRBoardChangeNotifierTests
                 services.GetRequiredService<IServiceScopeFactory>(), NullLogger<BoardNotificationHostedService<BoardColumnsChanged>>.Instance);
         await worker.StartAsync(CancellationToken.None);
         var taskQueue = new BoardNotificationQueue<BoardTasksChanged>(NullLogger<BoardNotificationQueue<BoardTasksChanged>>.Instance);
-        var notifier = new QueuedBoardChangeNotifier(taskQueue, columnQueue, statusQueue, context.Notifier);
+        var notifier = new QueuedBoardChangeNotifier(new BoardNotificationQueue<TaskCommentsChanged>(NullLogger<BoardNotificationQueue<TaskCommentsChanged>>.Instance), taskQueue, columnQueue, statusQueue, context.Notifier);
         var user = Mock.Of<ICurrentUser>(u => u.UserId == "owner");
         var committed = false;
         Func<Task> mutate;
@@ -149,19 +180,19 @@ public sealed class SignalRBoardChangeNotifierTests
             var status = board.AddStatus("Backlog");
             typeof(Status).GetProperty(nameof(Status.Board))!.SetValue(status, board);
             var repository = new Mock<IStatusRepository>();
-            repository.Setup(r => r.GetOwnedStatusWithBoardAsync(status.Id, "owner", It.IsAny<CancellationToken>())).ReturnsAsync(status);
+            repository.Setup(r => r.GetStatusUpdateContextAsync(status.Id, "owner", It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(new StatusUpdateContext(status, false));
             repository.Setup(r => r.SaveChangesAsync(It.IsAny<CancellationToken>()))
                 .Callback(() => committed = true).Returns(Task.CompletedTask);
-            var handler = new UpdateStatusHandler(repository.Object, user, notifier);
+            var handler = new UpdateStatusHandler(repository.Object, user, notifier, Mock.Of<ITaskRepository>(), Mock.Of<IActivityRecorder>(), new TestKanbanUnitOfWork());
             mutate = () => handler.HandleAsync(board.Id, status.Id, new UpdateStatusRequest("Ready", 1), CancellationToken.None);
         } else {
             var column = board.AddColumn("Backlog");
             typeof(Column).GetProperty(nameof(Column.Board))!.SetValue(column, board);
             var repository = new Mock<IColumnRepository>();
-            repository.Setup(r => r.GetOwnedColumnWithBoardAsync(column.Id, "owner", It.IsAny<CancellationToken>())).ReturnsAsync(column);
+            repository.Setup(r => r.GetColumnUpdateContextAsync(column.Id, "owner", It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(new ColumnUpdateContext(column, false));
             repository.Setup(r => r.SaveChangesAsync(It.IsAny<CancellationToken>()))
                 .Callback(() => committed = true).Returns(Task.CompletedTask);
-            var handler = new UpdateColumnHandler(repository.Object, user, notifier);
+            var handler = new UpdateColumnHandler(repository.Object, user, notifier, Mock.Of<IActivityRecorder>(), new TestKanbanUnitOfWork());
             mutate = () => handler.HandleAsync(board.Id, column.Id, new UpdateColumnRequest("Ready", 1), CancellationToken.None);
         }
         try {
@@ -208,7 +239,7 @@ public sealed class SignalRBoardChangeNotifierTests
         var columnQueue = new BoardNotificationQueue<BoardColumnsChanged>(NullLogger<BoardNotificationQueue<BoardColumnsChanged>>.Instance);
         var statusQueue = new BoardNotificationQueue<BoardStatusesChanged>(NullLogger<BoardNotificationQueue<BoardStatusesChanged>>.Instance);
         var taskQueue = new BoardNotificationQueue<BoardTasksChanged>(NullLogger<BoardNotificationQueue<BoardTasksChanged>>.Instance);
-        var notifier = new QueuedBoardChangeNotifier(taskQueue, columnQueue, statusQueue, context.Notifier);
+        var notifier = new QueuedBoardChangeNotifier(new BoardNotificationQueue<TaskCommentsChanged>(NullLogger<BoardNotificationQueue<TaskCommentsChanged>>.Instance), taskQueue, columnQueue, statusQueue, context.Notifier);
         var column = new BoardColumnsChanged(Guid.NewGuid(), context.BoardId, "updated");
         var status = new BoardStatusesChanged(column.ProjectId, context.BoardId, "updated");
         var task = new BoardTasksChanged(column.ProjectId, context.BoardId, Guid.NewGuid(), "created");
@@ -264,7 +295,7 @@ public sealed class SignalRBoardChangeNotifierTests
         proxy.Verify(p => p.SendCoreAsync(eventName, It.IsAny<object[]>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
         context.Clients.Verify(c => c.Client("other-board"), Times.Never);
         typeof(TNotification).GetProperties().Select(p => p.Name).Should().BeEquivalentTo(
-            typeof(TNotification) == typeof(BoardTasksChanged)
+            typeof(TNotification) == typeof(BoardTasksChanged) || typeof(TNotification) == typeof(TaskCommentsChanged)
                 ? new[] { "ProjectId", "BoardId", "TaskId", "Reason" }
                 : new[] { "ProjectId", "BoardId", "Reason" });
     }
@@ -282,13 +313,13 @@ public sealed class SignalRBoardChangeNotifierTests
         typeof(Column).GetProperty(nameof(Column.Board))!.SetValue(column, board);
         var committed = false;
         var repository = new Mock<IColumnRepository>();
-        repository.Setup(r => r.GetOwnedColumnWithBoardAsync(column.Id, "owner", It.IsAny<CancellationToken>())).ReturnsAsync(column);
+        repository.Setup(r => r.GetColumnUpdateContextAsync(column.Id, "owner", It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(new ColumnUpdateContext(column, false));
         repository.Setup(r => r.SaveChangesAsync(It.IsAny<CancellationToken>())).Callback(() => committed = true).Returns(Task.CompletedTask);
         var proxy = new Mock<ISingleClientProxy>();
         proxy.Setup(p => p.SendCoreAsync(KanbanHub.ColumnsChangedEvent, It.IsAny<object[]>(), It.IsAny<CancellationToken>()))
             .Callback(() => committed.Should().BeTrue()).ThrowsAsync(new InvalidOperationException("Transport unavailable."));
         context.Clients.Setup(c => c.Client(It.IsAny<string>())).Returns(proxy.Object);
-        var handler = new UpdateColumnHandler(repository.Object, Mock.Of<ICurrentUser>(u => u.UserId == "owner"), context.Notifier);
+        var handler = new UpdateColumnHandler(repository.Object, Mock.Of<ICurrentUser>(u => u.UserId == "owner"), context.Notifier, Mock.Of<IActivityRecorder>(), new TestKanbanUnitOfWork());
 
         await handler.HandleAsync(board.Id, column.Id, new UpdateColumnRequest("Ready", 1), CancellationToken.None);
 

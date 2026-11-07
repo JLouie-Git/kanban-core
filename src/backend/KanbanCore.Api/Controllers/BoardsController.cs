@@ -1,3 +1,6 @@
+using KanbanCore.Application.Features.Activities.Common;
+using KanbanCore.Application.Features.Activities.GetBoardList;
+using KanbanCore.Application.Features.Activities.GetProjectList;
 using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Boards.Create;
 using KanbanCore.Application.Features.Boards.Deactivate;
@@ -16,8 +19,21 @@ namespace KanbanCore.Api.Controllers
     [ApiController]
     [Route("api/projects/{projectId:guid}/boards")]
     [Authorize]
-    public class BoardsController : ControllerBase
+    public sealed class BoardsController : ControllerBase
     {
+        [HttpGet("{boardId:guid}/activities")]
+        public async Task<ActionResult<ActivityPageResponse>> GetActivities(
+            [FromRoute] Guid projectId,
+            [FromRoute] Guid boardId,
+            [FromQuery] ActivityPageRequest pagination,
+            [FromQuery] ActivityFilterRequest filters,
+            [FromServices] GetBoardActivitiesHandler handler,
+            CancellationToken ct)
+        {
+            var result = await handler.HandleAsync(projectId, boardId, pagination, ct, filters);
+            return Ok(result);
+        }
+
         [HttpPost]
         public async Task<ActionResult<CreateBoardResponse>> Create(
             [FromRoute] Guid projectId,

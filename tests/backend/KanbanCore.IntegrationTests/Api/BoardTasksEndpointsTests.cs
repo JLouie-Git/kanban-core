@@ -1003,6 +1003,18 @@ namespace KanbanCore.IntegrationTests.Api
                 $"/api/boards/{board.Id}/tasks/{staleCandidate.Id}?version={staleCandidate.Version}");
             staleVersionResponse.StatusCode.Should().Be(HttpStatusCode.Conflict);
 
+            // A fresh version cannot bypass the meaningful edit's retained history.
+            await using (var db = CreateKanbanDbContext())
+            {
+                var currentVersion = await db.TaskItems.Where(task => task.Id == staleCandidate.Id)
+                    .Select(task => task.Version).SingleAsync();
+                var significantHistoryResponse = await ownerClient.DeleteAsync(
+                    $"/api/boards/{board.Id}/tasks/{staleCandidate.Id}?version={currentVersion}");
+                significantHistoryResponse.StatusCode.Should().Be(HttpStatusCode.Conflict);
+                (await significantHistoryResponse.Content.ReadAsStringAsync())
+                    .Should().Contain("Tasks with significant activity history cannot be permanently deleted.");
+            }
+
             await using var verifyDb = CreateKanbanDbContext();
             var deletedExists = await verifyDb.TaskItems
                 .AsNoTracking()

@@ -1,11 +1,16 @@
+using KanbanCore.Application.Features.Statuses.Update;
+using KanbanCore.Application.Features.Statuses.Delete;
 using KanbanCore.Domain.Entities;
 using KanbanCore.Application.Features.Statuses.GetList;
+using KanbanCore.Application.Features.Statuses.Reorder;
 
 namespace KanbanCore.Application.Persistence
 {
     public interface IStatusRepository
     {
         Task AddAsync(Status status, CancellationToken ct);
+        Task<StatusUpdateContext?> GetStatusUpdateContextAsync(Guid statusId, string userId, string name, CancellationToken ct);
+        Task<StatusDeletionContext?> GetStatusDeletionContextAsync(Guid statusId, string userId, CancellationToken ct);
         Task<Status?> GetOwnedStatusWithBoardAsync(Guid statusId, string userId, CancellationToken ct);
         Task<IReadOnlyList<StatusListItemReadModel>?> GetStatusesForBoardForUserAsync(
             Guid boardId,
@@ -20,9 +25,10 @@ namespace KanbanCore.Application.Persistence
 
         Task<bool> StatusHasTasksAsync(Guid boardId, Guid statusId, CancellationToken ct);
         Task<bool> StatusIsInactiveForBoardAsync(Guid boardId, Guid statusId, CancellationToken ct);
-        Task DeleteAsync(Status status, uint version, CancellationToken ct);
-        Task ReorderAsync(Status status, int order, uint version, CancellationToken ct);
+        void Remove(Status status);
+        Task<StatusReorderResult?> ReorderAsync(Status status, int order, uint version, CancellationToken ct);
         void SetOriginalXmin(Status status, uint version);
         Task SaveChangesAsync(CancellationToken ct);
+        Task<bool> StatusVersionMatchesAsync(Guid statusId, uint version, CancellationToken ct);
     }
 }

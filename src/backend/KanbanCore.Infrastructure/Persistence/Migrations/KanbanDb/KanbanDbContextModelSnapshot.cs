@@ -22,6 +22,79 @@ namespace KanbanCore.Infrastructure.Persistence.Migrations.KanbanDb
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("KanbanCore.Domain.Entities.Activity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Action")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ActorUserId")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Board")
+                        .HasColumnType("jsonb");
+
+                    b.Property<Guid?>("BoardId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Entity")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("EntityId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int>("EntityType")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("EventType")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("FieldChanges")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<bool>("IsSignificantTaskActivity")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("OccurredAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ParentCommentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Project")
+                        .HasColumnType("jsonb");
+
+                    b.Property<Guid?>("ProjectId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Scope")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Task")
+                        .HasColumnType("jsonb");
+
+                    b.Property<Guid?>("TaskId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BoardId", "OccurredAt", "Id");
+
+                    b.HasIndex("ProjectId", "OccurredAt", "Id");
+
+                    b.HasIndex("TaskId", "OccurredAt", "Id");
+
+                    b.HasIndex("Scope", "EntityId", "OccurredAt", "Id");
+
+                    b.ToTable("Activities", (string)null);
+                });
+
             modelBuilder.Entity("KanbanCore.Domain.Entities.Board", b =>
                 {
                     b.Property<Guid>("Id")
@@ -279,6 +352,102 @@ namespace KanbanCore.Infrastructure.Persistence.Migrations.KanbanDb
                         });
                 });
 
+            modelBuilder.Entity("KanbanCore.Domain.Entities.TaskComment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AuthorUserId")
+                        .IsRequired()
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsRoot")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasComputedColumnSql("\"ParentCommentId\" IS NULL", true);
+
+                    b.Property<Guid?>("ParentCommentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("ParentIsRoot")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("boolean")
+                        .HasComputedColumnSql("TRUE", true);
+
+                    b.Property<int>("RevisionCount")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("TaskId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AuthorUserId");
+
+                    b.HasIndex("TaskId", "ParentCommentId", "ParentIsRoot");
+
+                    b.HasIndex("TaskId", "ParentCommentId", "CreatedAt", "Id");
+
+                    b.ToTable("TaskComments", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_TaskComments_Content", "\"Content\" ~ '[^[:space:]]'");
+
+                            t.HasCheckConstraint("CK_TaskComments_NotSelfParent", "\"ParentCommentId\" IS NULL OR \"ParentCommentId\" <> \"Id\"");
+                        });
+                });
+
+            modelBuilder.Entity("KanbanCore.Domain.Entities.TaskCommentRevision", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CommentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)");
+
+                    b.Property<string>("EditorUserId")
+                        .IsRequired()
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
+
+                    b.Property<DateTime>("ReplacedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("RevisionNumber")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CommentId", "RevisionNumber")
+                        .IsUnique();
+
+                    b.ToTable("TaskCommentRevisions", (string)null);
+                });
+
             modelBuilder.Entity("KanbanCore.Domain.Entities.TaskItem", b =>
                 {
                     b.Property<Guid>("Id")
@@ -394,6 +563,30 @@ namespace KanbanCore.Infrastructure.Persistence.Migrations.KanbanDb
                         .IsRequired();
 
                     b.Navigation("Board");
+                });
+
+            modelBuilder.Entity("KanbanCore.Domain.Entities.TaskComment", b =>
+                {
+                    b.HasOne("KanbanCore.Domain.Entities.TaskItem", null)
+                        .WithMany()
+                        .HasForeignKey("TaskId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("KanbanCore.Domain.Entities.TaskComment", null)
+                        .WithMany()
+                        .HasForeignKey("TaskId", "ParentCommentId", "ParentIsRoot")
+                        .HasPrincipalKey("TaskId", "Id", "IsRoot")
+                        .OnDelete(DeleteBehavior.NoAction);
+                });
+
+            modelBuilder.Entity("KanbanCore.Domain.Entities.TaskCommentRevision", b =>
+                {
+                    b.HasOne("KanbanCore.Domain.Entities.TaskComment", null)
+                        .WithMany()
+                        .HasForeignKey("CommentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("KanbanCore.Domain.Entities.TaskItem", b =>

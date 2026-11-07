@@ -17,6 +17,32 @@ The frontend is a React and TypeScript single-page application built with Vite.
 - Vitest and Testing Library
 - ESLint
 
+## Activity History
+
+- Project page, board drawer, and task drawer action rails open a shared Activity History modal, including for read-only users with access to the resource.
+- Project history is available to owners, including on inactive projects, and active members of active projects. Inactive members can view the project overview but do not see the history action.
+- Project history includes descendant activity; board history includes its Column, Status, and Task activity. Task history uses the task-scoped API.
+- The Account page action rail opens the signed-in user's history. System administrators can open a managed account's history from its user details drawer, including for inactive accounts. Account history uses account-only events and event filter options.
+- Account activity shows recorded Before and After values for changes such as display name. Password changes show event metadata, and account activation and deactivation show the responsible actor.
+- History loads fresh on every open, newest first. Load more retrieves older records using the API cursor while preserving visible entries. Pagination failures change the same button to Retry, retaining focus; pending requests block repeated activation.
+- Combine actor, event type, and date filters with Apply. Selections remain pending until applied; Apply and Clear restart pagination in the current resource scope. Load more retains the applied filters.
+- Type in Event type to search its options, then select a matching event. Search text narrows the dropdown only; Apply sends the selected event to the activity API.
+- Actor suggestions come from loaded history and use stable user IDs; enter another actor ID to include actors outside those suggestions, or choose `system` for system activity. Filtering and pagination run on the backend without total-count requests.
+- Date bounds use compact combined date-time fields. Each opens a date and time popup with hours `1`–`12`, separate AM/PM selection, and minutes limited to `00` and `30`. Selections convert from local time to UTC. If needed, start rounds down and end rounds up to the API's half-hour boundaries; an adjustment notice shows the effective local range. Already aligned bounds remain unchanged. Invalid dates and ranges where start is not earlier than end are rejected before rounding. Start is inclusive, end is exclusive, and an omitted end includes the latest activity.
+- Existing rows and expanded details remain visible while requests are pending or fail. Empty filtered results have a dedicated message; late responses after filter changes or closure are ignored.
+- Activities appear in an Actor / Activity / Action / Date table within a large modal; click a row to expand its details. All changed fields in that record share one Before panel and one After panel, with field names inside each panel. Panels appear side by side on larger screens and stack on smaller screens. Separate records remain separate; no operation grouping is inferred.
+- Actors and affected members use current names returned by the API, falling back from display name to username to email. Membership activity rows show the affected user's resolved name instead of their recorded ID. System and missing accounts retain System and Deleted User labels. Field values and labels retain their historical content and display as safe plain text. Timestamps use the browser's local timezone.
+- History has no live updates, polling, or background refresh.
+
+## Markdown Content
+
+- Task comments and project, board, and task descriptions share a Markdown editor with Write/Preview tabs and a formatting toolbar. Toolbar actions format selected text or insert Markdown at the cursor.
+- Block formatting applies to complete lines. The editor manages undo/redo for typing, paste, and toolbar changes through Undo/Redo buttons and Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z, or Ctrl+Y. History retains up to 100 edit steps for the active editing session and resets when an external update replaces the draft. Browser-native Undo menus may not reflect editor-managed history.
+- Supports headings, bold, italic, ordered and unordered lists, links, inline and fenced code, Unicode emojis, and symbols. Single line breaks remain visible.
+- Content is stored as text and remains editable. Markdown syntax is interpreted when displayed.
+- Raw HTML is displayed as text. Links allow HTTP, HTTPS, mailto, and relative destinations; unsafe schemes are blocked. Markdown links open in a new tab. Embedded images and interactive checklists are unavailable.
+- Compact project cards and draft conflict comparisons show source text; detail views render Markdown.
+
 ## Workspace Structure
 
 ```text
@@ -44,6 +70,7 @@ tests/frontend/kanban-core-web/
 
 - Node.js compatible with the versions required by Vite 8
 - npm
+- .NET SDK to export the local HTTPS development certificate
 - The Kanban Core API running locally
 
 1. Start the API using the [backend setup instructions](../backend/README.md#setup-instructions).
@@ -59,13 +86,24 @@ tests/frontend/kanban-core-web/
    npm install
    ```
 
-4. Start the development server:
+4. Trust and export the .NET development certificate for Vite:
+
+   ```powershell
+   dotnet dev-certs https --trust
+   New-Item -ItemType Directory -Force .certs
+   dotnet dev-certs https --export-path .certs/localhost.pem --format PEM --no-password
+   ```
+
+   The certificate and private key remain in the Git-ignored `.certs` directory, which Vite blocks from HTTP access. Repeat the export when the development certificate expires or is replaced.
+
+5. Start the development server:
 
    ```powershell
    npm run dev
    ```
 
-- Vite uses `http://localhost:5173`; that port must be available.
+- Vite uses `https://localhost:5173`; that port must be available. Use `localhost` consistently for both frontend and API URLs.
+- HTTPS keeps registration and refresh cookies same-site when the API uses `https://localhost:7195/api`, including in private browsing. The backend HTTPS launch profile supplies that endpoint, and the development CORS allowlist includes the frontend HTTPS origin.
 - Development proxies `/api` to `http://localhost:5102`.
 
 ## API Configuration
@@ -137,9 +175,26 @@ npm run build
 - Status conflict recovery also refreshes outcome views when it discovers a changed outcome. If that refresh fails, status changes remain blocked until **Refresh statuses** succeeds.
 - Task conflict recovery and manual column refreshes reload board state alongside task cards so outcome and finished badges reflect the latest task state.
 - Active project members can create, view, update, move, activate, deactivate, and delete tasks.
+- Permanent deletion requires an inactive task with no comments or replies. The confirmation explains this restriction, and blocked deletion displays the server's error. Deactivation and reactivation preserve discussions.
 - Task details are displayed in a drawer; create and edit actions use focused forms and dialogs.
+- The task drawer includes Markdown comments and one-level replies. Owners and active members can post on active tasks in active boards and projects. Replies appear in an indented thread with connecting lines beneath their parent. The Reply to comment action opens a composer inside that thread; its draft survives collapsed threads, background refreshes, and failed submissions. Finish or cancel the current reply before choosing another thread.
+- Authors can edit their comments inline and delete comments after confirmation; comments with replies cannot be deleted. Collapsing a thread with an active edit moves the editor outside the hidden thread so its draft and Save/Cancel controls remain accessible. Modified comments show `(edited)`. View history loads previous versions on demand, newest first, with editor identity and replacement time.
+- Comment and reply creation, edits, and deletions synchronize through the existing board connection while that task is viewed. Reconnection refreshes its comments through REST. Loaded pages and expanded threads remain open, unsaved drafts are preserved, and changed or deleted comments show conflict controls without automatically replacing edits. Comment hints do not refresh task details or trigger task-edit conflicts. Failed synchronization preserves visible comments and drafts and offers a retry.
+- Comments initially load 20 at a time. Expand a thread to retrieve replies, and use Load More for additional comments or replies. Collapsing keeps loaded replies, pagination, and drafts mounted; reopening shows them immediately while refreshing in the background. Loaded replies also stay visible when newly posted parent comments refresh into the discussion. The compact toggle indicates the first load without briefly displaying a loading panel. Successful posts clear the form and appear immediately; failed submissions preserve the draft.
+- Comments and revisions show the current display name, falling back to username, with an initials avatar placeholder. Profile pictures are not currently stored. Timestamps use relative labels that refresh every minute; hover for the complete local date and time.
+- Consecutive comments by the same author less than one minute apart stack beneath a single avatar and name, including across loaded pages. Each comment keeps its own content, timestamp tooltip, and history/reply actions.
+- Unsent comments and pending posts survive temporary failures during background task and workspace refreshes. Submission stays disabled until the workspace recovers; confirmed access loss still closes the drawer. Successful posts appear immediately even when older discussion pages remain unloaded, and are deduplicated as those pages load.
 - Long task descriptions have **See more** and **See less** controls in the drawer and update review.
 - Drag-and-drop task movement preserves the latest server version and recovers from stale or failed moves by reloading authoritative board state.
+
+### Task Drafts And Update Review
+
+- Task edit drafts stay in the active editing session during realtime updates, stale saves, and failed requests.
+- Closing, cancelling, signing out, or navigating away from an editor with unsaved changes asks before discarding them, including browser Back navigation.
+- A newer task version blocks saving until **Review updates** fetches that task and compares the original, draft, and server values. Only changed fields appear; outcome, finished time, and other server-controlled fields are read-only.
+- Every review requires confirmation. User-only changes remain in the draft, server-only changes use the server value, identical changes agree automatically, and different changes to the same field require a choice.
+- Confirming a review updates the editing baseline and concurrency version without saving. Another detected update requires another review.
+- Deleted, inactive, or inaccessible tasks preserve the draft and block unsafe saves.
 
 ### Administration
 
@@ -191,11 +246,13 @@ This prevents the interface from displaying one user while API calls execute wit
 ## UI Conventions
 
 - Page-level routes own data loading and workflow state.
+- Most page code loads on demand. Navigation keeps the current page visible while the next page's code downloads; an initial visit shows a loading indicator, and failed page downloads offer a reload action. Password recovery and email verification remain eagerly loaded so URL credentials are cleared immediately.
 - Shared state components provide consistent loading, empty, error, and retry experiences.
-- Modals are used for focused create, confirmation, and conflict workflows; drawers preserve context for details.
+- Modals are used for focused create, confirmation, and conflict workflows; drawers preserve context for details. Outside clicks do not dismiss drawers. Use Escape or the Return action at the bottom of the drawer rail; pending operations and unsaved-draft safeguards still apply. Project previews expose View Details through their action rail.
 - Destructive and state-changing actions expose disabled, pending, success, and failure states.
 - Forms provide client-side validation, accessible labels, field errors, and server-error feedback.
-- Layout and controls are responsive and keyboard-accessible; icon-only actions require accessible names.
+- The desktop layout supports browser viewports of 1024 × 720 CSS pixels and larger.
+- Layout and controls are responsive and keyboard-accessible. Icon-only actions require accessible names.
 
 ## Scripts And Validation
 
@@ -228,11 +285,8 @@ Update tests in the external frontend test workspace when behavior changes.
 
 ## Known Limitations
 
-- Task edit drafts stay in the active editing session during realtime updates, stale saves, and failed requests. Closing, cancelling, signing out, or navigating away from an editor with unsaved changes asks before discarding them, including browser Back navigation. Session expiry and other forced sign-outs still clear authentication immediately.
-- A newer Task version blocks saving until **Review updates** fetches that Task and compares the original, draft, and server values. Only changed fields appear; outcome, finished time, and other server-controlled fields are read-only.
-- Every review requires confirmation. User-only changes remain in the draft, server-only changes use the server value, identical changes agree automatically, and different changes to the same field require a choice.
-- Confirming a review updates the editing baseline and concurrency version without saving. Another detected update requires another review. Deleted, inactive, or inaccessible tasks preserve the draft and block unsafe saves.
-- Projects, boards, columns, and statuses retain their existing reload-based recovery; Task comparison does not apply to these entities.
+- Session expiry and other forced sign-outs clear authentication immediately, without waiting for unsaved-draft confirmation.
+- Field-by-field update review applies only to tasks. Project, board, column, and status conflicts use reload-based recovery.
 
 ## Production Notes
 

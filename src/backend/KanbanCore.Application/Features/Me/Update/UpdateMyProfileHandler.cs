@@ -14,7 +14,7 @@ namespace KanbanCore.Application.Features.Me.Update
             _userProfileService = userProfileService;
         }
 
-        public async Task HandleAsync(UpdateMyProfileRequest request, CancellationToken ct)
+        public Task HandleAsync(UpdateMyProfileRequest request, CancellationToken ct)
         {
             var userId = _currentUser.UserId;
             var cleanedRequest = new UpdateMyProfileRequest(
@@ -26,7 +26,7 @@ namespace KanbanCore.Application.Features.Me.Update
 
             ValidateProfileUpdate(cleanedRequest);
 
-            await _userProfileService.UpdateProfileByIdAsync(cleanedRequest, userId, ct);
+            return _userProfileService.UpdateProfileByIdAsync(cleanedRequest, userId, ct);
         }
 
         private static void ValidateProfileUpdate(UpdateMyProfileRequest request)

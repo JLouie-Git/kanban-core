@@ -1,6 +1,10 @@
+using KanbanCore.Application.Common.Validations;
+using KanbanCore.Application.Features.Columns.Common;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Persistence;
+using KanbanCore.Domain.Entities;
+using KanbanCore.Domain.Enums;
 
 namespace KanbanCore.Application.Features.Columns.Delete
 {
@@ -9,41 +13,57 @@ namespace KanbanCore.Application.Features.Columns.Delete
         private readonly IColumnRepository _columnRepository;
         private readonly ICurrentUser _currentUser;
         private readonly IBoardChangeNotifier _notifier;
+        private readonly IActivityRecorder _activityRecorder;
+        private readonly IKanbanUnitOfWork _unitOfWork;
 
         public DeleteColumnHandler(IColumnRepository columnRepository, ICurrentUser currentUser,
-            IBoardChangeNotifier notifier)
+            IBoardChangeNotifier notifier,
+            IActivityRecorder activityRecorder,
+            IKanbanUnitOfWork unitOfWork)
         {
             _columnRepository = columnRepository;
             _currentUser = currentUser;
             _notifier = notifier;
+            _activityRecorder = activityRecorder;
+            _unitOfWork = unitOfWork;
         }
 
         public async Task HandleAsync(Guid boardId, Guid columnId, uint version, CancellationToken ct)
         {
-            if (boardId == Guid.Empty)
-                throw new ArgumentException("Board ID is required.", nameof(boardId));
+            ValidationHelper.EnsureIdProvided(boardId, nameof(boardId), "Board");
 
-            if (columnId == Guid.Empty)
-                throw new ArgumentException("Column ID is required.", nameof(columnId));
+            ValidationHelper.EnsureIdProvided(columnId, nameof(columnId), "Column");
 
             var userId = _currentUser.UserId;
-            var column = await _columnRepository.GetOwnedColumnWithBoardAsync(columnId, userId, ct);
-            if (column is null || column.BoardId != boardId)
-                throw new NotFoundException("Column not found.");
+            var activityId = Guid.NewGuid();
 
-            if (!column.Board.Project.IsActive)
-                throw new ConflictException("Project is inactive.");
+            // Reload authorization and historical context inside each transaction attempt.
+            async Task<Column> ApplyColumnOperationAsync(CancellationToken transactionCt)
+            {
+                var context = await _columnRepository.GetColumnDeletionContextAsync(columnId, userId, transactionCt);
+                ColumnAccessChecks.EnsureColumnExists(context);
+                var column = context.Column;
+                ColumnAccessChecks.EnsureColumnInActiveBoard(column, boardId);
+                if (column.IsActive)
+                    throw new ConflictException("Column must be inactive before it can be permanently deleted.");
 
-            if (!column.Board.IsActive)
-                throw new ConflictException("Board is inactive.");
-            if (column.IsActive)
-                throw new ConflictException("Column must be inactive before it can be permanently deleted.");
+                if (context.HasTasks)
+                    throw new ConflictException("Column contains tasks.");
 
-            var hasTasks = await _columnRepository.ColumnHasTasksAsync(boardId, columnId, ct);
-            if (hasTasks)
-                throw new ConflictException("Column contains tasks.");
+                await _columnRepository.DeleteAndCompactAsync(column, version, transactionCt);
+                _activityRecorder.Record(ColumnActivity.Create(column, column.Board, ActivityEventType.ColumnDeleted, userId, activityId));
+                await _columnRepository.SaveChangesAsync(transactionCt);
+                return column;
+            }
 
-            await _columnRepository.DeleteAndCompactAsync(column, version, ct);
+            // Verify the exact history record after a lost commit acknowledgement.
+            Task<bool> VerifyColumnOperationCommittedAsync(CancellationToken verificationCt)
+                => _activityRecorder.IsRecordedAsync(activityId, verificationCt);
+
+            var column = await _unitOfWork.ExecuteAsync(
+                operation: ApplyColumnOperationAsync,
+                verifySucceeded: VerifyColumnOperationCommittedAsync,
+                ct: ct);
 
             var notification = new BoardColumnsChanged(
                 ProjectId: column.Board.ProjectId,

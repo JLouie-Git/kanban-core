@@ -1,6 +1,12 @@
+using KanbanCore.Application.Common.Validations;
+using KanbanCore.Application.Features.Columns.Common;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Persistence;
+using KanbanCore.Application.Features.Activities.Common;
+using KanbanCore.Domain.Constants;
+using KanbanCore.Domain.Entities;
+using KanbanCore.Domain.Enums;
 
 namespace KanbanCore.Application.Features.Columns.Update
 {
@@ -9,15 +15,21 @@ namespace KanbanCore.Application.Features.Columns.Update
         private readonly IColumnRepository _columnRepository;
         private readonly ICurrentUser _currentUser;
         private readonly IBoardChangeNotifier _notifier;
+        private readonly IActivityRecorder _activityRecorder;
+        private readonly IKanbanUnitOfWork _unitOfWork;
 
         public UpdateColumnHandler(
             IColumnRepository columnRepository,
             ICurrentUser currentUser,
-            IBoardChangeNotifier notifier)
+            IBoardChangeNotifier notifier,
+            IActivityRecorder activityRecorder,
+            IKanbanUnitOfWork unitOfWork)
         {
             _columnRepository = columnRepository;
             _currentUser = currentUser;
             _notifier = notifier;
+            _activityRecorder = activityRecorder;
+            _unitOfWork = unitOfWork;
         }
 
         public async Task HandleAsync(
@@ -26,39 +38,49 @@ namespace KanbanCore.Application.Features.Columns.Update
             UpdateColumnRequest request,
             CancellationToken ct)
         {
-            if (boardId == Guid.Empty)
-                throw new ArgumentException("Board ID is required.", nameof(boardId));
+            ValidationHelper.EnsureIdProvided(boardId, nameof(boardId), "Board");
 
-            if (columnId == Guid.Empty)
-                throw new ArgumentException("Column ID is required.", nameof(columnId));
+            ValidationHelper.EnsureIdProvided(columnId, nameof(columnId), "Column");
 
             var name = request.Name?.Trim();
             if (string.IsNullOrWhiteSpace(name))
                 throw new ArgumentException("Column name is required.", nameof(request.Name));
 
             var userId = _currentUser.UserId;
-            var column = await _columnRepository.GetOwnedColumnWithBoardAsync(columnId, userId, ct);
-            if (column is null || column.BoardId != boardId)
-                throw new NotFoundException("Column not found.");
+            var activityId = Guid.NewGuid();
 
-            if (!column.Board.Project.IsActive)
-                throw new ConflictException("Project is inactive.");
+            // Reload authorization and historical context inside each transaction attempt.
+            async Task<Column> ApplyColumnOperationAsync(CancellationToken transactionCt)
+            {
+                var context = await _columnRepository.GetColumnUpdateContextAsync(columnId, userId, name, transactionCt);
+                ColumnAccessChecks.EnsureColumnExists(context);
+                var column = context.Column;
+                ColumnAccessChecks.EnsureColumnInActiveBoard(column, boardId);
 
-            if (!column.Board.IsActive)
-                throw new ConflictException("Board is inactive.");
+                if (column.Name == name)
+                    throw new InvalidInputException("No changes detected.");
 
-            if (column.Name == name)
-                throw new InvalidInputException("No changes detected.");
+                if (context.NameExists)
+                    throw new ConflictException("Column name already exists.");
 
-            var nameExists = await _columnRepository.ColumnNameExistsAsync(column.BoardId, name, column.Id, ct);
-            if (nameExists)
-                throw new ConflictException("Column name already exists.");
+                var changes = new[] { new ActivityFieldChangeRequest(ActivityFieldNames.Column.Name, column.Name, name) };
+                column.Rename(name);
 
-            column.Rename(name);
+                _columnRepository.SetOriginalXmin(column, request.Version);
 
-            _columnRepository.SetOriginalXmin(column, request.Version);
+                _activityRecorder.Record(ColumnActivity.Create(column, column.Board, ActivityEventType.ColumnUpdated, userId, activityId, changes));
+                await _columnRepository.SaveChangesAsync(transactionCt);
+                return column;
+            }
 
-            await _columnRepository.SaveChangesAsync(ct);
+            // Verify the exact history record after a lost commit acknowledgement.
+            Task<bool> VerifyColumnOperationCommittedAsync(CancellationToken verificationCt)
+                => _activityRecorder.IsRecordedAsync(activityId, verificationCt);
+
+            var column = await _unitOfWork.ExecuteAsync(
+                operation: ApplyColumnOperationAsync,
+                verifySucceeded: VerifyColumnOperationCommittedAsync,
+                ct: ct);
 
             var notification = new BoardColumnsChanged(
                 ProjectId: column.Board.ProjectId,

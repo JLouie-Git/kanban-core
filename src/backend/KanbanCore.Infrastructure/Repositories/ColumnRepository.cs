@@ -1,5 +1,8 @@
+using KanbanCore.Application.Features.Columns.Update;
+using KanbanCore.Application.Features.Columns.Delete;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.Columns.GetList;
+using KanbanCore.Application.Features.Columns.Reorder;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
 using KanbanCore.Domain.Services;
@@ -18,15 +21,37 @@ namespace KanbanCore.Infrastructure.Repositories
             _kanbanDbContext = kanbanDbContext;
         }
 
+        public Task<ColumnDeletionContext?> GetColumnDeletionContextAsync(Guid columnId, string userId, CancellationToken ct)
+        {
+            return _kanbanDbContext.Columns
+                .Include(column => column.Board).ThenInclude(board => board.Project)
+                .Where(column => column.Id == columnId && column.Board.Project.OwnerUserId == userId)
+                .Select(column => new ColumnDeletionContext(column,
+                    _kanbanDbContext.TaskItems.Any(task => task.ColumnId == column.Id)))
+                .SingleOrDefaultAsync(ct);
+        }
+
+        public Task<ColumnUpdateContext?> GetColumnUpdateContextAsync(Guid columnId, string userId, string name, CancellationToken ct)
+        {
+            var normalizedName = NameNormalizer.Normalize(name);
+            return _kanbanDbContext.Columns
+                .Include(column => column.Board).ThenInclude(board => board.Project)
+                .Where(column => column.Id == columnId && column.Board.Project.OwnerUserId == userId)
+                .Select(column => new ColumnUpdateContext(column,
+                    _kanbanDbContext.Columns.Any(other => other.BoardId == column.BoardId && other.Id != column.Id &&
+                        other.NormalizedName == normalizedName)))
+                .SingleOrDefaultAsync(ct);
+        }
+
         public Task AddAsync(Column column, CancellationToken ct)
             => _kanbanDbContext.Columns.AddAsync(column, ct).AsTask();
 
-        public async Task<Column?> GetOwnedColumnWithBoardAsync(
+        public Task<Column?> GetOwnedColumnWithBoardAsync(
             Guid columnId,
             string userId,
             CancellationToken ct)
         {
-            return await _kanbanDbContext.Columns
+            return _kanbanDbContext.Columns
                 .Include(c => c.Board)
                     .ThenInclude(b => b.Project)
                 .Where(c => c.Id == columnId && c.Board.Project.OwnerUserId == userId)
@@ -96,25 +121,28 @@ namespace KanbanCore.Infrastructure.Repositories
                     .AnyAsync(existingColumn => existingColumn.Id == column.Id, verificationCt);
             }
 
+            if (JoinUnitOfWorkTransaction()) {
+                await DeleteColumnAndCompactAsync(ct);
+                return;
+            }
+
             await strategy.ExecuteInTransactionAsync(
                 operation: DeleteColumnAndCompactAsync,
                 verifySucceeded: VerifyColumnDeletedAsync,
                 cancellationToken: ct);
         }
 
-        public async Task ReorderAsync(Column column, int order, uint version, CancellationToken ct)
+        public async Task<ColumnReorderResult?> ReorderAsync(Column column, int order, uint version, CancellationToken ct)
         {
             var strategy = _kanbanDbContext.Database.CreateExecutionStrategy();
             var attempt = 0;
 
-            // Reorder the column and its neighbors within each retry transaction.
-            await strategy.ExecuteAsync(async () =>
+            // Each attempt returns only the user move and immutable before/after ordering context.
+            async Task<ColumnReorderResult?> ReorderColumnsAsync()
             {
                 var isRetry = attempt++ > 0;
                 if (isRetry)
                     _kanbanDbContext.ChangeTracker.Clear();
-
-                await using var transaction = await _kanbanDbContext.Database.BeginTransactionAsync(ct);
 
                 var columnForAttempt = isRetry
                     ? await LoadColumnForRetryAsync(column.Id, ct)
@@ -132,8 +160,9 @@ namespace KanbanCore.Infrastructure.Repositories
                 var originalOrder = columnForAttempt.Order;
 
                 if (targetOrder == originalOrder)
-                    return;
+                    return null;
 
+                var previousColumns = columns.Select(c => new ColumnOrderSnapshot(c.Id, c.Name, c.Order)).ToArray();
                 columnForAttempt.SetOrder(0);
                 await SaveChangesAsync(ct);
 
@@ -164,13 +193,26 @@ namespace KanbanCore.Infrastructure.Repositories
 
                 columnForAttempt.SetOrder(targetOrder);
                 await SaveChangesAsync(ct);
-                await transaction.CommitAsync(ct);
+                var newColumns = columns.OrderBy(c => c.Order).ThenBy(c => c.Id)
+                    .Select(c => new ColumnOrderSnapshot(c.Id, c.Name, c.Order)).ToArray();
+                return new ColumnReorderResult(originalOrder, targetOrder, previousColumns, newColumns);
+            }
+
+            if (JoinUnitOfWorkTransaction())
+                return await ReorderColumnsAsync();
+
+            return await strategy.ExecuteAsync(async () => {
+                await using var transaction = await _kanbanDbContext.Database.BeginTransactionAsync(ct);
+                var result = await ReorderColumnsAsync();
+                if (result is not null)
+                    await transaction.CommitAsync(ct);
+                return result;
             });
         }
 
-        private async Task<Column> LoadColumnForRetryAsync(Guid columnId, CancellationToken ct)
+        private Task<Column> LoadColumnForRetryAsync(Guid columnId, CancellationToken ct)
         {
-            return await _kanbanDbContext.Columns
+            return _kanbanDbContext.Columns
                 .SingleAsync(column => column.Id == columnId, ct);
         }
 
@@ -255,6 +297,18 @@ namespace KanbanCore.Infrastructure.Repositories
 
                 throw new ConflictException(message);
             }
+        }
+
+        private bool JoinUnitOfWorkTransaction()
+        {
+            var transaction = _kanbanDbContext.Database.CurrentTransaction;
+            if (transaction is null)
+                return false;
+
+            if (!ReferenceEquals(transaction, _kanbanDbContext.UnitOfWorkTransaction))
+                throw new InvalidOperationException("Column ordering can only join a transaction owned by the Kanban unit of work.");
+
+            return true;
         }
 
         private void DetachChangedColumns()

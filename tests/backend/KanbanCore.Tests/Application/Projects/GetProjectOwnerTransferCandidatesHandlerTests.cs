@@ -1,3 +1,4 @@
+using KanbanCore.Application.Features.Projects.Common;
 using FluentAssertions;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Pagination;
@@ -40,10 +41,9 @@ namespace KanbanCore.Tests.Application.Projects
                 1);
 
             currentUser.Setup(x => x.UserId).Returns(OwnerId);
-            projectRepository.Setup(x => x.IsProjectOwnerAsync(projectId, OwnerId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(true);
-            projectRepository.Setup(x => x.GetProjectStatusAsync(projectId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync((true, true));
+            projectRepository.Setup(x => x.GetProjectAccessAsync(projectId, OwnerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ProjectAccessReadModel(true, true));
+
             projectMemberRepository.Setup(x => x.GetOwnerTransferCandidatesAsync(projectId, 1, 5, true, "grace", It.IsAny<CancellationToken>()))
                 .ReturnsAsync(repositoryResponse);
 
@@ -58,7 +58,8 @@ namespace KanbanCore.Tests.Application.Projects
                 .Which.Should().BeEquivalentTo(new AvailableUserDto(
                     "grace-user",
                     "Grace Hopper",
-                    "grace@example.com"));
+                    "grace@example.com",
+                    "grace"));
         }
     }
 }

@@ -1,5 +1,6 @@
+import { DrawerDetailsLink, DrawerReturnAction } from '../../components/DrawerActions'
+import { MarkdownRenderer } from '../../components/MarkdownRenderer'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
 import { useAuth } from '../../auth/useAuth'
 import { CreateProjectModal } from '../../components/CreateProjectModal'
 import { EmptyState, ErrorState, LoadingState } from '../../components/StateComponents'
@@ -507,15 +508,10 @@ export function ProjectsPage() {
         <div
           className="project-drawer-backdrop"
           role="presentation"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) {
-              closeProjectDrawer()
-            }
-          }}
         >
           <aside
             ref={drawerRef}
-            className="project-details-drawer"
+            className="project-details-drawer board-details-drawer"
             aria-labelledby="project-drawer-title"
             aria-modal="true"
             role="dialog"
@@ -530,112 +526,93 @@ export function ProjectsPage() {
                 <span className={selectedProject.isActive ? 'status-pill active' : 'status-pill'}>
                   {selectedProject.isActive ? 'Active' : 'Inactive'}
                 </span>
-                <button
-                  type="button"
-                  className="project-drawer-close"
-                  aria-label="Close project details"
-                  onClick={closeProjectDrawer}
-                >
-                  <svg
-                    aria-hidden="true"
-                    className="project-drawer-close-icon"
-                    focusable="false"
-                    viewBox="0 0 24 24"
-                  >
-                    <path d="M18 6 6 18" />
-                    <path d="m6 6 12 12" />
-                  </svg>
-                </button>
               </div>
             </div>
 
-            <div className="project-drawer-content">
-              <section className="project-drawer-card project-drawer-description-card" aria-label="Project description">
-                <p className="project-drawer-description">
-                  {selectedProjectDetails?.description?.trim() || getProjectDescription(selectedProject)}
-                </p>
-              </section>
+            <div className="board-drawer-body">
+              <nav className="board-drawer-action-rail" aria-label="Project drawer actions">
+                <DrawerDetailsLink to={`/projects/${selectedProject.id}`} />
+                <DrawerReturnAction label="Close project details" onReturn={closeProjectDrawer} />
+              </nav>
+              <div className="project-drawer-content">
+                <section className="project-drawer-card project-drawer-description-card" aria-label="Project description">
+                  <MarkdownRenderer className="project-drawer-description" value={selectedProjectDetails?.description || getProjectDescription(selectedProject)} />
+                </section>
 
-              {shouldShowProjectDrawerFacts ? (
-                <dl className="project-drawer-facts project-drawer-card" aria-label="Project facts">
-                  {typeof selectedProject.boardCount === 'number' ? (
-                    <div>
-                      <dt>
-                        <ProjectMetadataIcon icon="boards" className="project-drawer-fact-icon" />
-                        <span>Boards</span>
-                      </dt>
-                      <dd>{selectedProject.boardCount}</dd>
-                    </div>
-                  ) : null}
-                  {typeof selectedProject.memberCount === 'number' ? (
-                    <div>
-                      <dt>
-                        <ProjectMetadataIcon icon="members" className="project-drawer-fact-icon" />
-                        <span>Members</span>
-                      </dt>
-                      <dd>{selectedProject.memberCount}</dd>
-                    </div>
-                  ) : null}
-                  {selectedProjectDetails ? (
-                    <>
+                {shouldShowProjectDrawerFacts ? (
+                  <dl className="project-drawer-facts project-drawer-card" aria-label="Project facts">
+                    {typeof selectedProject.boardCount === 'number' ? (
                       <div>
                         <dt>
-                          <ProjectMetadataIcon icon="start" className="project-drawer-fact-icon" />
-                          <span>Start date</span>
+                          <ProjectMetadataIcon icon="boards" className="project-drawer-fact-icon" />
+                          <span>Boards</span>
                         </dt>
-                        <dd>{formatProjectCardDate(selectedProjectDetails.startDate)}</dd>
+                        <dd>{selectedProject.boardCount}</dd>
                       </div>
+                    ) : null}
+                    {typeof selectedProject.memberCount === 'number' ? (
                       <div>
                         <dt>
-                          <ProjectMetadataIcon icon="end" className="project-drawer-fact-icon" />
-                          <span>End date</span>
+                          <ProjectMetadataIcon icon="members" className="project-drawer-fact-icon" />
+                          <span>Members</span>
                         </dt>
-                        <dd>{formatProjectCardDate(selectedProjectDetails.endDate)}</dd>
+                        <dd>{selectedProject.memberCount}</dd>
                       </div>
-                      <div>
-                        <dt>
-                          <ProjectMetadataIcon icon="created" className="project-drawer-fact-icon" />
-                          <span>Created at</span>
-                        </dt>
-                        <dd>{formatProjectCardDate(selectedProjectDetails.createdAt)}</dd>
-                      </div>
-                      <div>
-                        <dt>
-                          <ProjectMetadataIcon icon="activity" className="project-drawer-fact-icon" />
-                          <span>Updated at</span>
-                        </dt>
-                        <dd>{formatProjectCardDate(selectedProjectDetails.updatedAt)}</dd>
-                      </div>
-                    </>
-                  ) : null}
-                </dl>
-              ) : null}
+                    ) : null}
+                    {selectedProjectDetails ? (
+                      <>
+                        <div>
+                          <dt>
+                            <ProjectMetadataIcon icon="start" className="project-drawer-fact-icon" />
+                            <span>Start date</span>
+                          </dt>
+                          <dd>{formatProjectCardDate(selectedProjectDetails.startDate)}</dd>
+                        </div>
+                        <div>
+                          <dt>
+                            <ProjectMetadataIcon icon="end" className="project-drawer-fact-icon" />
+                            <span>End date</span>
+                          </dt>
+                          <dd>{formatProjectCardDate(selectedProjectDetails.endDate)}</dd>
+                        </div>
+                        <div>
+                          <dt>
+                            <ProjectMetadataIcon icon="created" className="project-drawer-fact-icon" />
+                            <span>Created at</span>
+                          </dt>
+                          <dd>{formatProjectCardDate(selectedProjectDetails.createdAt)}</dd>
+                        </div>
+                        <div>
+                          <dt>
+                            <ProjectMetadataIcon icon="activity" className="project-drawer-fact-icon" />
+                            <span>Updated at</span>
+                          </dt>
+                          <dd>{formatProjectCardDate(selectedProjectDetails.updatedAt)}</dd>
+                        </div>
+                      </>
+                    ) : null}
+                  </dl>
+                ) : null}
 
-              {isLoadingSelectedProjectDetails ? (
-                <LoadingState
-                  title="Loading project details"
-                  message="Getting the project timeline."
-                />
-              ) : null}
+                {isLoadingSelectedProjectDetails ? (
+                  <LoadingState
+                    title="Loading project details"
+                    message="Getting the project timeline."
+                  />
+                ) : null}
 
-              {selectedProjectDetailsError ? (
-                <ErrorState
-                  title="Project details unavailable"
-                  message={selectedProjectDetailsError}
-                  onRetry={() => {
-                    if (selectedProjectId) {
-                      void loadProjectDetails(selectedProjectId)
-                    }
-                  }}
-                />
-              ) : null}
-
-              <Link
-                className="button-link project-details-link project-drawer-action"
-                to={`/projects/${selectedProject.id}`}
-              >
-                View Details
-              </Link>
+                {selectedProjectDetailsError ? (
+                  <ErrorState
+                    title="Project details unavailable"
+                    message={selectedProjectDetailsError}
+                    onRetry={() => {
+                      if (selectedProjectId) {
+                        void loadProjectDetails(selectedProjectId)
+                      }
+                    }}
+                  />
+                ) : null}
+              </div>
             </div>
           </aside>
         </div>

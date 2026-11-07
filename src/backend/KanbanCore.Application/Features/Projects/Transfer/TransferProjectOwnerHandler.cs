@@ -1,5 +1,6 @@
+using KanbanCore.Application.Common.Validations;
+using KanbanCore.Application.Features.Projects.Common;
 using KanbanCore.Application.Common.Abstractions;
-using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
 
@@ -12,14 +13,17 @@ namespace KanbanCore.Application.Features.Projects.Transfer
         private readonly IProjectMemberRepository _projectMemberRepository;
         private readonly IUserService _userService;
         private readonly ICurrentUser _currentUser;
+        private readonly IActivityRecorder _activityRecorder;
 
         public TransferProjectOwnerHandler(
             IProjectRepository repository,
             IProjectMemberRepository projectMemberRepository,
             IUserService userService,
             ICurrentUser currentUser,
-            ISecurityEventWriter securityEvents)
+            ISecurityEventWriter securityEvents,
+            IActivityRecorder activityRecorder)
         {
+            _activityRecorder = activityRecorder;
             _securityEvents = securityEvents;
             _repository = repository;
             _projectMemberRepository = projectMemberRepository;
@@ -31,24 +35,27 @@ namespace KanbanCore.Application.Features.Projects.Transfer
         {
             var userId = _currentUser.UserId;
 
-            if (projectId == Guid.Empty)
-                throw new ArgumentException("Project ID is required.", nameof(projectId));
+            ValidationHelper.EnsureIdProvided(projectId, nameof(projectId), "Project");
 
             var newOwnerId = request.NewOwnerId.Trim();
             if (string.IsNullOrWhiteSpace(newOwnerId))
                 throw new ArgumentException("New owner ID is required.", nameof(request));
 
             var project = await _repository.GetByIdForOwnedProjectWithMembersAsync(projectId, userId, ct);
-            if (project is null)
-                throw new NotFoundException("Project not found.");
+            ProjectAccessChecks.EnsureProjectExists(project);
 
             await ValidateTargetOwnerAsync(project, newOwnerId, ct);
 
+            var activityId = Guid.NewGuid();
             await _projectMemberRepository.TransferOwnershipWithDemotedOwnerLimitAsync(
                 project,
                 newOwnerId,
                 transferAsAdmin: false,
-                ct);
+                ct: ct,
+                recordActivity: (transferredProject, previousOwnerId) =>
+                    _activityRecorder.Record(ProjectActivity.OwnershipTransferred(
+                        transferredProject, previousOwnerId, userId, activityId)),
+                activityId: activityId);
 
             _securityEvents.Write(new SecurityEvent(
                 Action: SecurityAction.ProjectOwnershipTransferred,
@@ -61,8 +68,7 @@ namespace KanbanCore.Application.Features.Projects.Transfer
         private async Task ValidateTargetOwnerAsync(Project project, string newOwnerId, CancellationToken ct)
         {
             var targetUserStatus = await _userService.GetUserStatusAsync(newOwnerId, ct);
-            if (targetUserStatus is null)
-                throw new NotFoundException("User not found.");
+            UserAccessChecks.EnsureUserExists(targetUserStatus);
 
             if (!targetUserStatus.IsActive)
                 throw new InvalidOperationException("Target user is inactive.");

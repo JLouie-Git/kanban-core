@@ -1,5 +1,5 @@
+using KanbanCore.Application.Features.Projects.Common;
 using KanbanCore.Application.Common.Abstractions;
-using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Common.Validations;
 using KanbanCore.Application.Features.ProjectMembers.GetAvailableUsers;
@@ -32,15 +32,10 @@ namespace KanbanCore.Application.Features.Projects.Transfer
             var pagination = new PaginationRequest(request.Page, request.PageSize);
             PaginationValidator.Validate(pagination);
 
-            if (projectId == Guid.Empty)
-                throw new ArgumentException("Project ID is required.", nameof(projectId));
+            ValidationHelper.EnsureIdProvided(projectId, nameof(projectId), "Project");
 
-            if (!await _projectRepository.IsProjectOwnerAsync(projectId, userId, ct))
-                throw new NotFoundException("Project not found.");
-
-            var projectStatus = await _projectRepository.GetProjectStatusAsync(projectId, ct);
-            if (!projectStatus.Exists)
-                throw new NotFoundException("Project not found.");
+            var projectStatus = await _projectRepository.GetProjectAccessAsync(projectId, userId, ct);
+            ProjectAccessChecks.EnsureOwnedProject(projectStatus);
 
             var candidates = await _projectMemberRepository.GetOwnerTransferCandidatesAsync(
                 projectId,
@@ -54,7 +49,8 @@ namespace KanbanCore.Application.Features.Projects.Transfer
                 .Select(member => new AvailableUserDto(
                     member.UserId,
                     member.DisplayName,
-                    member.Email))
+                    member.Email,
+                    member.UserName))
                 .ToList();
 
             return new PagedResponse<AvailableUserDto>(

@@ -1,7 +1,10 @@
+using KanbanCore.Application.Common.Validations;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
+using KanbanCore.Application.Features.Boards.Common;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
+using KanbanCore.Domain.Enums;
 
 namespace KanbanCore.Application.Features.Boards.Create
 {
@@ -10,15 +13,21 @@ namespace KanbanCore.Application.Features.Boards.Create
         private readonly IBoardRepository _boardRepository;
         private readonly IProjectRepository _projectRepository;
         private readonly ICurrentUser _currentUser;
+        private readonly IActivityRecorder _activityRecorder;
+        private readonly IKanbanUnitOfWork _unitOfWork;
 
         public CreateBoardHandler(
             IBoardRepository boardRepository,
             IProjectRepository projectRepository,
-            ICurrentUser currentUser)
+            ICurrentUser currentUser,
+            IActivityRecorder activityRecorder,
+            IKanbanUnitOfWork unitOfWork)
         {
             _boardRepository = boardRepository;
             _projectRepository = projectRepository;
             _currentUser = currentUser;
+            _activityRecorder = activityRecorder;
+            _unitOfWork = unitOfWork;
         }
 
         public async Task<CreateBoardResponse> HandleAsync(
@@ -26,8 +35,7 @@ namespace KanbanCore.Application.Features.Boards.Create
             CreateBoardRequest request,
             CancellationToken ct)
         {
-            if (projectId == Guid.Empty)
-                throw new ArgumentException("Project ID is required.", nameof(projectId));
+            ValidationHelper.EnsureIdProvided(projectId, nameof(projectId), "Project");
 
             var ownerId = _currentUser.UserId;
             var name = request.Name?.Trim();
@@ -36,31 +44,55 @@ namespace KanbanCore.Application.Features.Boards.Create
             if (string.IsNullOrWhiteSpace(name))
                 throw new ArgumentException("Board name is required.", nameof(request.Name));
 
-            var project = await _projectRepository.GetByIdForOwnedProjectAsync(projectId, ownerId, ct);
-            if (project is null)
-                throw new NotFoundException("Project not found.");
+            request = request with {
+                StartDate = BoardActivityValues.NormalizeDate(request.StartDate),
+                EndDate = BoardActivityValues.NormalizeDate(request.EndDate)
+            };
 
-            if (!project.IsActive)
-                throw new ConflictException("Project is inactive.");
+            var activityId = Guid.NewGuid();
+            Board? board = null;
 
-            var nameExists = await _boardRepository.BoardNameExistsAsync(projectId, name, ct);
-            if (nameExists)
-                throw new ConflictException("Board name already exists.");
+            // Recheck ownership and reload historical context on every transaction attempt.
+            async Task<Board> CreateBoardWithActivityAsync(CancellationToken transactionCt)
+            {
+                var project = await _projectRepository.GetByIdForOwnedProjectAsync(projectId, ownerId, transactionCt);
+                BoardAccessChecks.EnsureActiveOwnedProject(project);
 
-            EnsureBoardStartDateIsWithinLeeway(request.StartDate);
+                var nameExists = await _boardRepository.BoardNameExistsAsync(projectId, name, transactionCt);
+                if (nameExists)
+                    throw new ConflictException("Board name already exists.");
 
-            var board = new Board(projectId, name, description, request.StartDate, request.EndDate);
+                EnsureBoardStartDateIsWithinLeeway(request.StartDate);
 
-            await _boardRepository.AddAsync(board, ct);
-            await _boardRepository.SaveChangesAsync(ct);
+                if (board is null) {
+                    board = new Board(projectId, name, description, request.StartDate, request.EndDate);
+                }
+
+                await _boardRepository.AddAsync(board, transactionCt);
+                _activityRecorder.Record(BoardActivity.Create(
+                    board, project, ActivityEventType.BoardCreated, ownerId, activityId));
+
+                // Preserve repository conflict translation while saving history in the same transaction.
+                await _boardRepository.SaveChangesAsync(transactionCt);
+                return board;
+            }
+
+            // The exact activity proves a commit even if access or board state changes afterward.
+            Task<bool> VerifyBoardOperationCommittedAsync(CancellationToken verificationCt)
+                => _activityRecorder.IsRecordedAsync(activityId, verificationCt);
+
+            var createdBoard = await _unitOfWork.ExecuteAsync(
+                operation: CreateBoardWithActivityAsync,
+                verifySucceeded: VerifyBoardOperationCommittedAsync,
+                ct: ct);
 
             return new CreateBoardResponse(
-                board.Id,
-                board.ProjectId,
-                board.Name,
-                board.Description,
-                board.StartDate,
-                board.EndDate);
+                createdBoard.Id,
+                createdBoard.ProjectId,
+                createdBoard.Name,
+                createdBoard.Description,
+                createdBoard.StartDate,
+                createdBoard.EndDate);
         }
 
         private static void EnsureBoardStartDateIsWithinLeeway(DateTime? startDate)

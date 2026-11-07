@@ -223,7 +223,7 @@ namespace KanbanCore.Tests.Infrastructure
         }
 
         [Fact]
-        public async Task DeleteAsync_ShouldRemoveStatus()
+        public async Task Remove_ShouldStageDeletionUntilCallerSaves()
         {
             var options = NewInMemoryOptions();
             await using var ctx = new KanbanDbContext(options);
@@ -239,7 +239,12 @@ namespace KanbanCore.Tests.Infrastructure
 
             var repo = new StatusRepository(ctx);
 
-            await repo.DeleteAsync(status, status.Version, CancellationToken.None);
+            repo.SetOriginalXmin(status, status.Version);
+            repo.Remove(status);
+
+            (await ctx.Statuses.AsNoTracking().AnyAsync(s => s.Id == status.Id)).Should().BeTrue();
+
+            await repo.SaveChangesAsync(CancellationToken.None);
 
             var exists = await ctx.Statuses.AsNoTracking().AnyAsync(s => s.Id == status.Id);
             exists.Should().BeFalse();

@@ -1,5 +1,6 @@
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
+using KanbanCore.Application.Features.Tasks.Common;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Entities;
 
@@ -8,21 +9,15 @@ namespace KanbanCore.Application.Features.Tasks.ActiveState
     public sealed class UpdateTaskActiveStateHandler
     {
         private readonly ITaskRepository _repository;
-        private readonly IColumnRepository _columnRepository;
-        private readonly IStatusRepository _statusRepository;
         private readonly ICurrentUser _currentUser;
         private readonly IBoardChangeNotifier _notifier;
 
         public UpdateTaskActiveStateHandler(
             ITaskRepository repository,
-            IColumnRepository columnRepository,
-            IStatusRepository statusRepository,
             ICurrentUser currentUser,
             IBoardChangeNotifier notifier)
         {
             _repository = repository;
-            _columnRepository = columnRepository;
-            _statusRepository = statusRepository;
             _currentUser = currentUser;
             _notifier = notifier;
         }
@@ -33,21 +28,17 @@ namespace KanbanCore.Application.Features.Tasks.ActiveState
             UpdateTaskActiveStateRequest request,
             CancellationToken ct)
         {
-            var task = await _repository.GetTaskForUpdateAsync(boardId, taskId, _currentUser.UserId, ct);
-            if (task is null)
-                throw new NotFoundException("Task not found.");
+            var context = await _repository.GetTaskActiveStateContextAsync(boardId, taskId, _currentUser.UserId, ct);
+            TaskAccessChecks.EnsureTaskExists(context);
 
-            if (!task.Board.Project.IsActive)
-                throw new ConflictException("Project is inactive.");
-
-            if (!task.Board.IsActive)
-                throw new ConflictException("Board is inactive.");
+            var task = context.Task;
+            TaskAccessChecks.EnsureTaskInActiveBoard(task);
 
             if (task.IsActive == request.IsActive)
                 throw new ConflictException($"Task is already {(request.IsActive ? "active" : "inactive")}.");
 
             if (request.IsActive)
-                await EnsureTaskCanBeReactivatedAsync(boardId, task, ct);
+                EnsureTaskCanBeReactivated(context);
 
             _repository.SetOriginalXmin(task, request.Version);
             task.SetActiveState(request.IsActive);
@@ -65,12 +56,12 @@ namespace KanbanCore.Application.Features.Tasks.ActiveState
             await _notifier.NotifyAsync(notification, CancellationToken.None);
         }
 
-        private async Task EnsureTaskCanBeReactivatedAsync(Guid boardId, TaskItem task, CancellationToken ct)
+        private static void EnsureTaskCanBeReactivated(TaskActiveStateContext context)
         {
-            if (await _columnRepository.ColumnIsInactiveForBoardAsync(boardId, task.ColumnId, ct))
+            if (context.IsColumnInactive)
                 throw new ConflictException("Task cannot be reactivated while its column is inactive.");
 
-            if (await _statusRepository.StatusIsInactiveForBoardAsync(boardId, task.StatusId, ct))
+            if (context.IsStatusInactive)
                 throw new ConflictException("Task cannot be reactivated while its status is inactive.");
         }
     }

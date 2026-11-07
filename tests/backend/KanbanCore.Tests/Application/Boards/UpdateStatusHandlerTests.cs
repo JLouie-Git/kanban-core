@@ -1,3 +1,4 @@
+using KanbanCore.Tests.Common;
 using FluentAssertions;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
@@ -23,7 +24,7 @@ namespace KanbanCore.Tests.Application.Boards
 
             _currentUser.Setup(x => x.UserId).Returns(OwnerId);
 
-            _handler = new UpdateStatusHandler(_statusRepository.Object, _currentUser.Object, Mock.Of<IBoardChangeNotifier>());
+            _handler = new UpdateStatusHandler(_statusRepository.Object, _currentUser.Object, Mock.Of<IBoardChangeNotifier>(), Mock.Of<ITaskRepository>(), Mock.Of<IActivityRecorder>(), new TestKanbanUnitOfWork());
         }
 
         [Fact]
@@ -33,10 +34,9 @@ namespace KanbanCore.Tests.Application.Boards
             const uint version = 9;
             var request = new UpdateStatusRequest("  Ready  ", version);
 
-            _statusRepository.Setup(x => x.GetOwnedStatusWithBoardAsync(status.Id, OwnerId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(status);
-            _statusRepository.Setup(x => x.StatusNameExistsAsync(board.Id, "Ready", status.Id, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(false);
+            _statusRepository.Setup(x => x.GetStatusUpdateContextAsync(status.Id, OwnerId, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new StatusUpdateContext(status, false));
+
             _statusRepository.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()))
                 .Returns(Task.CompletedTask);
 
@@ -69,10 +69,8 @@ namespace KanbanCore.Tests.Application.Boards
             var (_, board, status) = CreateOwnedStatus();
             var request = new UpdateStatusRequest(new string('A', StatusConstants.NameMaxLength + 1), 1);
 
-            _statusRepository.Setup(x => x.GetOwnedStatusWithBoardAsync(status.Id, OwnerId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(status);
-            _statusRepository.Setup(x => x.StatusNameExistsAsync(board.Id, request.Name, status.Id, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(false);
+            _statusRepository.Setup(x => x.GetStatusUpdateContextAsync(status.Id, OwnerId, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new StatusUpdateContext(status, false));
 
             var act = async () => await _handler.HandleAsync(board.Id, status.Id, request, CancellationToken.None);
 
@@ -88,8 +86,8 @@ namespace KanbanCore.Tests.Application.Boards
             var statusId = Guid.NewGuid();
             var request = new UpdateStatusRequest("Ready", 1);
 
-            _statusRepository.Setup(x => x.GetOwnedStatusWithBoardAsync(statusId, OwnerId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync((Status?)null);
+            _statusRepository.Setup(x => x.GetStatusUpdateContextAsync(statusId, OwnerId, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((StatusUpdateContext?)null);
 
             var act = async () => await _handler.HandleAsync(Guid.NewGuid(), statusId, request, CancellationToken.None);
 
@@ -104,8 +102,8 @@ namespace KanbanCore.Tests.Application.Boards
             var (_, board, status) = CreateOwnedStatus();
             var request = new UpdateStatusRequest("Ready", 1);
 
-            _statusRepository.Setup(x => x.GetOwnedStatusWithBoardAsync(status.Id, OwnerId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(status);
+            _statusRepository.Setup(x => x.GetStatusUpdateContextAsync(status.Id, OwnerId, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new StatusUpdateContext(status, false));
 
             var act = async () => await _handler.HandleAsync(Guid.NewGuid(), status.Id, request, CancellationToken.None);
 
@@ -122,8 +120,8 @@ namespace KanbanCore.Tests.Application.Boards
             project.Deactivate();
             var request = new UpdateStatusRequest("Ready", 1);
 
-            _statusRepository.Setup(x => x.GetOwnedStatusWithBoardAsync(status.Id, OwnerId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(status);
+            _statusRepository.Setup(x => x.GetStatusUpdateContextAsync(status.Id, OwnerId, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new StatusUpdateContext(status, false));
 
             var act = async () => await _handler.HandleAsync(status.BoardId, status.Id, request, CancellationToken.None);
 
@@ -139,8 +137,8 @@ namespace KanbanCore.Tests.Application.Boards
             board.Deactivate();
             var request = new UpdateStatusRequest("Ready", 1);
 
-            _statusRepository.Setup(x => x.GetOwnedStatusWithBoardAsync(status.Id, OwnerId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(status);
+            _statusRepository.Setup(x => x.GetStatusUpdateContextAsync(status.Id, OwnerId, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new StatusUpdateContext(status, false));
 
             var act = async () => await _handler.HandleAsync(board.Id, status.Id, request, CancellationToken.None);
 
@@ -155,8 +153,8 @@ namespace KanbanCore.Tests.Application.Boards
             var (_, _, status) = CreateOwnedStatus();
             var request = new UpdateStatusRequest("  Open  ", 1);
 
-            _statusRepository.Setup(x => x.GetOwnedStatusWithBoardAsync(status.Id, OwnerId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(status);
+            _statusRepository.Setup(x => x.GetStatusUpdateContextAsync(status.Id, OwnerId, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new StatusUpdateContext(status, false));
 
             var act = async () => await _handler.HandleAsync(status.BoardId, status.Id, request, CancellationToken.None);
 
@@ -172,10 +170,8 @@ namespace KanbanCore.Tests.Application.Boards
             var (_, board, status) = CreateOwnedStatus();
             var request = new UpdateStatusRequest("done", 1);
 
-            _statusRepository.Setup(x => x.GetOwnedStatusWithBoardAsync(status.Id, OwnerId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(status);
-            _statusRepository.Setup(x => x.StatusNameExistsAsync(board.Id, "done", status.Id, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(true);
+            _statusRepository.Setup(x => x.GetStatusUpdateContextAsync(status.Id, OwnerId, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new StatusUpdateContext(status, true));
 
             var act = async () => await _handler.HandleAsync(board.Id, status.Id, request, CancellationToken.None);
 

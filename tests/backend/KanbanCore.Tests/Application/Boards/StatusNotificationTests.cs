@@ -1,3 +1,4 @@
+using KanbanCore.Tests.Common;
 using FluentAssertions;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
@@ -80,6 +81,10 @@ public sealed class StatusNotificationTests
                 .ReturnsAsync((Board?)null);
             context.Statuses.Setup(r => r.GetOwnedStatusWithBoardAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((Status?)null);
+            context.Statuses.Setup(r => r.GetStatusDeletionContextAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((StatusDeletionContext?)null);
+            context.Statuses.Setup(r => r.GetStatusUpdateContextAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((StatusUpdateContext?)null);
         }
 
         await context.Mutate.Should().ThrowAsync<ExpectedApplicationException>();
@@ -102,7 +107,7 @@ public sealed class StatusNotificationTests
     {
         var context = new TestContext("reordered");
         var handler = new ReorderStatusHandler(context.Statuses.Object,
-            Mock.Of<ICurrentUser>(user => user.UserId == "owner"), context.Notifier.Object);
+            Mock.Of<ICurrentUser>(user => user.UserId == "owner"), context.Notifier.Object, Mock.Of<IActivityRecorder>(), new TestKanbanUnitOfWork());
         var act = () => handler.HandleAsync(context.Board.Id, context.Status.Id, new ReorderStatusRequest(0, 1), CancellationToken.None);
         await act.Should().ThrowAsync<ArgumentException>();
         context.Notifier.Verify(n => n.NotifyAsync(It.IsAny<BoardStatusesChanged>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -128,18 +133,20 @@ public sealed class StatusNotificationTests
             var user = Mock.Of<ICurrentUser>(u => u.UserId == "owner");
             Boards.Setup(r => r.GetOwnedBoardWithStatusesAsync(Board.Id, "owner", It.IsAny<CancellationToken>())).ReturnsAsync(Board);
             Statuses.Setup(r => r.GetOwnedStatusWithBoardAsync(Status.Id, "owner", It.IsAny<CancellationToken>())).ReturnsAsync(Status);
+            Statuses.Setup(r => r.GetStatusDeletionContextAsync(Status.Id, "owner", It.IsAny<CancellationToken>())).ReturnsAsync(new StatusDeletionContext(Status, false));
+            Statuses.Setup(r => r.GetStatusUpdateContextAsync(Status.Id, "owner", It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(new StatusUpdateContext(Status, false));
             Notifier.Setup(n => n.NotifyAsync(It.IsAny<BoardStatusesChanged>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
             Mutate = operation switch
             {
-                "created" => async () => { await new CreateStatusHandler(Boards.Object, Statuses.Object, user, Notifier.Object)
+                "created" => async () => { await new CreateStatusHandler(Boards.Object, Statuses.Object, user, Notifier.Object, Mock.Of<IActivityRecorder>(), new TestKanbanUnitOfWork())
                     .HandleAsync(Board.Id, new CreateStatusRequest(invalidInput ? "" : "Ready"), CancellationToken.None); },
-                "updated" => () => new UpdateStatusHandler(Statuses.Object, user, Notifier.Object)
+                "updated" => () => new UpdateStatusHandler(Statuses.Object, user, Notifier.Object, Mock.Of<ITaskRepository>(), Mock.Of<IActivityRecorder>(), new TestKanbanUnitOfWork())
                     .HandleAsync(Board.Id, Status.Id, new UpdateStatusRequest(invalidInput ? "" : "Ready", 1), CancellationToken.None),
-                "reordered" => () => new ReorderStatusHandler(Statuses.Object, user, Notifier.Object)
+                "reordered" => () => new ReorderStatusHandler(Statuses.Object, user, Notifier.Object, Mock.Of<IActivityRecorder>(), new TestKanbanUnitOfWork())
                     .HandleAsync(Board.Id, Status.Id, new ReorderStatusRequest(2, 1), CancellationToken.None),
-                "deactivated" or "reactivated" => () => new UpdateStatusActiveStateHandler(Statuses.Object, user, Notifier.Object)
+                "deactivated" or "reactivated" => () => new UpdateStatusActiveStateHandler(Statuses.Object, user, Notifier.Object, Mock.Of<IActivityRecorder>(), new TestKanbanUnitOfWork())
                     .HandleAsync(Board.Id, Status.Id, new UpdateStatusActiveStateRequest(operation == "reactivated", 1), CancellationToken.None),
-                "deleted" => () => new DeleteStatusHandler(Statuses.Object, user, Notifier.Object)
+                "deleted" => () => new DeleteStatusHandler(Statuses.Object, user, Notifier.Object, Mock.Of<IActivityRecorder>(), new TestKanbanUnitOfWork())
                     .HandleAsync(Board.Id, Status.Id, 1, CancellationToken.None),
                 _ => throw new ArgumentException("Unknown operation.")
             };
@@ -148,8 +155,7 @@ public sealed class StatusNotificationTests
         public void Persistence(Func<Task> save)
         {
             Statuses.Setup(r => r.SaveChangesAsync(It.IsAny<CancellationToken>())).Returns(save);
-            Statuses.Setup(r => r.DeleteAsync(Status, It.IsAny<uint>(), It.IsAny<CancellationToken>())).Returns(save);
-            Statuses.Setup(r => r.ReorderAsync(Status, It.IsAny<int>(), It.IsAny<uint>(), It.IsAny<CancellationToken>())).Returns(save);
+            Statuses.Setup(r => r.ReorderAsync(Status, It.IsAny<int>(), It.IsAny<uint>(), It.IsAny<CancellationToken>())).Returns(async () => { await save(); return new StatusReorderResult(1, 2, [], []); });
         }
     }
 }

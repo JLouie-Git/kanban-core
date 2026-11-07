@@ -25,7 +25,8 @@ namespace KanbanCore.Tests.Application.Projects
 
             _currentUser.Setup(x => x.UserId).Returns(_userId);
 
-            _handler = new DeactivateProjectHandler(_repository.Object, _currentUser.Object);
+            _handler = new DeactivateProjectHandler(_repository.Object, _currentUser.Object,
+                Mock.Of<IActivityRecorder>(), new KanbanCore.Tests.Common.TestKanbanUnitOfWork());
         }
 
         [Fact]

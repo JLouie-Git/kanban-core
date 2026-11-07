@@ -30,17 +30,18 @@ namespace KanbanCore.Tests.Application.AdminProjects
             _projectMemberRepository = new Mock<IProjectMemberRepository>();
 
             _currentUser.Setup(x => x.UserId).Returns(AdminUserId);
-            _userService.Setup(x => x.IsActiveUserAsync(AdminUserId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(true);
-            _userService.Setup(x => x.IsAdminAsync(AdminUserId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(true);
+            _userService.Setup(x => x.GetUserStatusAsync(AdminUserId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ExistingUserStatusDto(AdminUserId, true, true));
+
             _projectMemberRepository
                 .Setup(x => x.TransferOwnershipWithDemotedOwnerLimitAsync(
                     It.IsAny<Project>(),
                     It.IsAny<string>(),
                     It.IsAny<bool>(),
-                    It.IsAny<CancellationToken>()))
-                .Callback<Project, string, bool, CancellationToken>((project, newOwnerId, transferAsAdmin, _) =>
+                    It.IsAny<CancellationToken>(),
+                    It.IsAny<Action<Project, string>>(),
+                    It.IsAny<Guid?>()))
+                .Callback<Project, string, bool, CancellationToken, Action<Project, string>, Guid?>((project, newOwnerId, transferAsAdmin, _, recordActivity, activityId) =>
                 {
                     if (transferAsAdmin)
                         project.TransferOwnershipAsAdmin(newOwnerId);
@@ -53,7 +54,7 @@ namespace KanbanCore.Tests.Application.AdminProjects
                 _currentUser.Object,
                 _userService.Object,
                 _projectRepository.Object,
-                _projectMemberRepository.Object, Mock.Of<ISecurityEventWriter>());
+                _projectMemberRepository.Object, Mock.Of<ISecurityEventWriter>(), Mock.Of<IActivityRecorder>());
         }
 
         [Fact]
@@ -78,7 +79,9 @@ namespace KanbanCore.Tests.Application.AdminProjects
                 project,
                 TargetUserId,
                 true,
-                It.IsAny<CancellationToken>()), Times.Once);
+                It.IsAny<CancellationToken>(),
+                It.IsAny<Action<Project, string>>(),
+                It.IsAny<Guid?>()), Times.Once);
         }
 
         [Fact]
@@ -94,8 +97,10 @@ namespace KanbanCore.Tests.Application.AdminProjects
                     project,
                     TargetUserId,
                     true,
-                    It.IsAny<CancellationToken>()))
-                .Callback<Project, string, bool, CancellationToken>((transferProject, newOwnerId, _, _) =>
+                    It.IsAny<CancellationToken>(),
+                    It.IsAny<Action<Project, string>>(),
+                    It.IsAny<Guid?>()))
+                .Callback<Project, string, bool, CancellationToken, Action<Project, string>, Guid?>((transferProject, newOwnerId, _, _, recordActivity, activityId) =>
                     transferProject.TransferOwnershipAsAdmin(newOwnerId, deactivateDemotedOwners: true))
                 .Returns(Task.CompletedTask);
 
@@ -111,7 +116,9 @@ namespace KanbanCore.Tests.Application.AdminProjects
                 project,
                 TargetUserId,
                 true,
-                It.IsAny<CancellationToken>()), Times.Once);
+                It.IsAny<CancellationToken>(),
+                It.IsAny<Action<Project, string>>(),
+                It.IsAny<Guid?>()), Times.Once);
         }
 
         [Fact]
@@ -136,7 +143,9 @@ namespace KanbanCore.Tests.Application.AdminProjects
                 project,
                 TargetUserId,
                 true,
-                It.IsAny<CancellationToken>()), Times.Once);
+                It.IsAny<CancellationToken>(),
+                It.IsAny<Action<Project, string>>(),
+                It.IsAny<Guid?>()), Times.Once);
         }
 
         [Fact]
@@ -161,7 +170,9 @@ namespace KanbanCore.Tests.Application.AdminProjects
                 project,
                 TargetUserId,
                 true,
-                It.IsAny<CancellationToken>()), Times.Once);
+                It.IsAny<CancellationToken>(),
+                It.IsAny<Action<Project, string>>(),
+                It.IsAny<Guid?>()), Times.Once);
         }
 
         [Fact]
@@ -190,7 +201,9 @@ namespace KanbanCore.Tests.Application.AdminProjects
                 project,
                 TargetUserId,
                 true,
-                It.IsAny<CancellationToken>()), Times.Once);
+                It.IsAny<CancellationToken>(),
+                It.IsAny<Action<Project, string>>(),
+                It.IsAny<Guid?>()), Times.Once);
         }
 
         [Fact]
@@ -207,8 +220,10 @@ namespace KanbanCore.Tests.Application.AdminProjects
                     project,
                     TargetUserId,
                     true,
-                    It.IsAny<CancellationToken>()))
-                .Callback<Project, string, bool, CancellationToken>((transferProject, newOwnerId, _, _) =>
+                    It.IsAny<CancellationToken>(),
+                    It.IsAny<Action<Project, string>>(),
+                    It.IsAny<Guid?>()))
+                .Callback<Project, string, bool, CancellationToken, Action<Project, string>, Guid?>((transferProject, newOwnerId, _, _, recordActivity, activityId) =>
                     transferProject.TransferOwnershipAsAdmin(newOwnerId, deactivateDemotedOwners: true))
                 .Returns(Task.CompletedTask);
 
@@ -228,7 +243,9 @@ namespace KanbanCore.Tests.Application.AdminProjects
                 project,
                 TargetUserId,
                 true,
-                It.IsAny<CancellationToken>()), Times.Once);
+                It.IsAny<CancellationToken>(),
+                It.IsAny<Action<Project, string>>(),
+                It.IsAny<Guid?>()), Times.Once);
         }
 
         [Fact]
@@ -252,7 +269,9 @@ namespace KanbanCore.Tests.Application.AdminProjects
                 project,
                 TargetUserId,
                 true,
-                It.IsAny<CancellationToken>()), Times.Once);
+                It.IsAny<CancellationToken>(),
+                It.IsAny<Action<Project, string>>(),
+                It.IsAny<Guid?>()), Times.Once);
         }
 
         [Fact]
@@ -278,7 +297,9 @@ namespace KanbanCore.Tests.Application.AdminProjects
                 project,
                 TargetUserId,
                 true,
-                It.IsAny<CancellationToken>()), Times.Once);
+                It.IsAny<CancellationToken>(),
+                It.IsAny<Action<Project, string>>(),
+                It.IsAny<Guid?>()), Times.Once);
         }
 
         [Fact]
@@ -346,7 +367,9 @@ namespace KanbanCore.Tests.Application.AdminProjects
                 project,
                 TargetUserId,
                 true,
-                It.IsAny<CancellationToken>()), Times.Once);
+                It.IsAny<CancellationToken>(),
+                It.IsAny<Action<Project, string>>(),
+                It.IsAny<Guid?>()), Times.Once);
         }
 
         private static Project CreateProjectWithTargetMember()

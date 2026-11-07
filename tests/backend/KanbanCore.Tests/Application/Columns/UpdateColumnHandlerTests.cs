@@ -1,3 +1,4 @@
+using KanbanCore.Tests.Common;
 using FluentAssertions;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
@@ -23,7 +24,7 @@ namespace KanbanCore.Tests.Application.Columns
 
             _currentUser.Setup(x => x.UserId).Returns(OwnerId);
 
-            _handler = new UpdateColumnHandler(_columnRepository.Object, _currentUser.Object, Mock.Of<IBoardChangeNotifier>());
+            _handler = new UpdateColumnHandler(_columnRepository.Object, _currentUser.Object, Mock.Of<IBoardChangeNotifier>(), Mock.Of<IActivityRecorder>(), new TestKanbanUnitOfWork());
         }
 
         [Fact]
@@ -33,10 +34,9 @@ namespace KanbanCore.Tests.Application.Columns
             const uint version = 9;
             var request = new UpdateColumnRequest("  Ready  ", version);
 
-            _columnRepository.Setup(x => x.GetOwnedColumnWithBoardAsync(column.Id, OwnerId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(column);
-            _columnRepository.Setup(x => x.ColumnNameExistsAsync(board.Id, "Ready", column.Id, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(false);
+            _columnRepository.Setup(x => x.GetColumnUpdateContextAsync(column.Id, OwnerId, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ColumnUpdateContext(column, false));
+
             _columnRepository.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()))
                 .Returns(Task.CompletedTask);
 
@@ -69,10 +69,8 @@ namespace KanbanCore.Tests.Application.Columns
             var (_, board, column) = CreateOwnedColumn();
             var request = new UpdateColumnRequest(new string('A', ColumnConstants.NameMaxLength + 1), 1);
 
-            _columnRepository.Setup(x => x.GetOwnedColumnWithBoardAsync(column.Id, OwnerId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(column);
-            _columnRepository.Setup(x => x.ColumnNameExistsAsync(board.Id, request.Name, column.Id, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(false);
+            _columnRepository.Setup(x => x.GetColumnUpdateContextAsync(column.Id, OwnerId, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ColumnUpdateContext(column, false));
 
             var act = async () => await _handler.HandleAsync(board.Id, column.Id, request, CancellationToken.None);
 
@@ -88,8 +86,8 @@ namespace KanbanCore.Tests.Application.Columns
             var columnId = Guid.NewGuid();
             var request = new UpdateColumnRequest("Ready", 1);
 
-            _columnRepository.Setup(x => x.GetOwnedColumnWithBoardAsync(columnId, OwnerId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync((Column?)null);
+            _columnRepository.Setup(x => x.GetColumnUpdateContextAsync(columnId, OwnerId, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((ColumnUpdateContext?)null);
 
             var act = async () => await _handler.HandleAsync(Guid.NewGuid(), columnId, request, CancellationToken.None);
 
@@ -104,8 +102,8 @@ namespace KanbanCore.Tests.Application.Columns
             var (_, board, column) = CreateOwnedColumn();
             var request = new UpdateColumnRequest("Ready", 1);
 
-            _columnRepository.Setup(x => x.GetOwnedColumnWithBoardAsync(column.Id, OwnerId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(column);
+            _columnRepository.Setup(x => x.GetColumnUpdateContextAsync(column.Id, OwnerId, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ColumnUpdateContext(column, false));
 
             var act = async () => await _handler.HandleAsync(Guid.NewGuid(), column.Id, request, CancellationToken.None);
 
@@ -122,8 +120,8 @@ namespace KanbanCore.Tests.Application.Columns
             project.Deactivate();
             var request = new UpdateColumnRequest("Ready", 1);
 
-            _columnRepository.Setup(x => x.GetOwnedColumnWithBoardAsync(column.Id, OwnerId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(column);
+            _columnRepository.Setup(x => x.GetColumnUpdateContextAsync(column.Id, OwnerId, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ColumnUpdateContext(column, false));
 
             var act = async () => await _handler.HandleAsync(column.BoardId, column.Id, request, CancellationToken.None);
 
@@ -139,8 +137,8 @@ namespace KanbanCore.Tests.Application.Columns
             column.Board.Deactivate();
             var request = new UpdateColumnRequest("Ready", 1);
 
-            _columnRepository.Setup(x => x.GetOwnedColumnWithBoardAsync(column.Id, OwnerId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(column);
+            _columnRepository.Setup(x => x.GetColumnUpdateContextAsync(column.Id, OwnerId, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ColumnUpdateContext(column, false));
 
             var act = async () => await _handler.HandleAsync(column.BoardId, column.Id, request, CancellationToken.None);
 
@@ -155,8 +153,8 @@ namespace KanbanCore.Tests.Application.Columns
             var (_, _, column) = CreateOwnedColumn();
             var request = new UpdateColumnRequest("  Backlog  ", 1);
 
-            _columnRepository.Setup(x => x.GetOwnedColumnWithBoardAsync(column.Id, OwnerId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(column);
+            _columnRepository.Setup(x => x.GetColumnUpdateContextAsync(column.Id, OwnerId, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ColumnUpdateContext(column, false));
 
             var act = async () => await _handler.HandleAsync(column.BoardId, column.Id, request, CancellationToken.None);
 
@@ -172,10 +170,8 @@ namespace KanbanCore.Tests.Application.Columns
             var (_, board, column) = CreateOwnedColumn();
             var request = new UpdateColumnRequest("done", 1);
 
-            _columnRepository.Setup(x => x.GetOwnedColumnWithBoardAsync(column.Id, OwnerId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(column);
-            _columnRepository.Setup(x => x.ColumnNameExistsAsync(board.Id, "done", column.Id, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(true);
+            _columnRepository.Setup(x => x.GetColumnUpdateContextAsync(column.Id, OwnerId, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ColumnUpdateContext(column, true));
 
             var act = async () => await _handler.HandleAsync(board.Id, column.Id, request, CancellationToken.None);
 

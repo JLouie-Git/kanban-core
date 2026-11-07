@@ -1,8 +1,13 @@
+using KanbanCore.Application.Features.Statuses.Common;
+using KanbanCore.Application.Features.Columns.Common;
+using KanbanCore.Application.Common.Validations;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
+using KanbanCore.Application.Features.Tasks.Common;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Domain.Constants;
 using KanbanCore.Domain.Entities;
+using KanbanCore.Domain.Enums;
 using KanbanCore.Domain.Services;
 
 namespace KanbanCore.Application.Features.Tasks.Create
@@ -13,17 +18,23 @@ namespace KanbanCore.Application.Features.Tasks.Create
         private readonly IUserService _userService;
         private readonly ITaskRepository _taskRepository;
         private readonly IBoardChangeNotifier _notifier;
+        private readonly IActivityRecorder _activityRecorder;
+        private readonly IKanbanUnitOfWork _unitOfWork;
 
         public CreateTaskHandler(
             ICurrentUser currentUser,
             IUserService userService,
             ITaskRepository taskRepository,
-            IBoardChangeNotifier notifier)
+            IBoardChangeNotifier notifier,
+            IActivityRecorder activityRecorder,
+            IKanbanUnitOfWork unitOfWork)
         {
             _currentUser = currentUser;
             _notifier = notifier;
             _userService = userService;
             _taskRepository = taskRepository;
+            _activityRecorder = activityRecorder;
+            _unitOfWork = unitOfWork;
         }
 
         public async Task<CreateTaskResponse> HandleAsync(
@@ -31,68 +42,79 @@ namespace KanbanCore.Application.Features.Tasks.Create
             CreateTaskRequest request,
             CancellationToken ct)
         {
-            ValidateRoute(boardId);
+            ValidationHelper.EnsureIdProvided(boardId, nameof(boardId), "Board");
 
             var title = NormalizeTitle(request.Title);
             var description = NormalizeOptionalText(request.Description);
             var assigneeUserId = NormalizeOptionalText(request.AssigneeUserId);
             var dueDateUtc = NormalizeAndValidateRequest(request);
 
-            var board = await _taskRepository.GetBoardForTaskCreateAsync(
-                boardId,
-                request.ColumnId,
-                _currentUser.UserId,
-                ct);
+            var actorUserId = _currentUser.UserId;
+            TaskItem? task = null;
+            var activityId = Guid.NewGuid();
 
-            EnsureBoardCanAcceptTask(board, request.ColumnId, request.StatusId, title);
-            await EnsureAssigneeCanBeAssignedAsync(board, assigneeUserId, ct);
-            var assigneeIdentity = await GetAssigneeIdentityAsync(assigneeUserId, ct);
+            // Refresh access checks and historical context inside every transaction attempt.
+            async Task<(Status Status, Guid ProjectId, string? AssigneeDisplayName, string? AssigneeUserName)>
+                CreateTaskWithActivityAsync(CancellationToken transactionCt)
+            {
+                var board = await _taskRepository.GetBoardForTaskCreateAsync(
+                    boardId, request.ColumnId, actorUserId, transactionCt);
 
-            var task = new TaskItem(
-                board!.Id,
-                request.ColumnId,
-                request.StatusId,
-                title,
-                request.Order,
-                dueDateUtc,
-                description,
-                assigneeUserId);
+                EnsureBoardCanAcceptTask(board, request.ColumnId, request.StatusId, title);
+                var assignee = await GetEligibleAssigneeAsync(board!, assigneeUserId, transactionCt);
 
-            var assignedStatus = await _taskRepository.AddAtOrderAsync(task, ct);
+                // Keep the task ID stable while preserving validation before domain construction.
+                if (task is null) {
+                    task = new TaskItem(boardId, request.ColumnId, request.StatusId, title, request.Order,
+                        dueDateUtc, description, assigneeUserId);
+                }
 
+                task.SetOrder(request.Order);
+                var status = await _taskRepository.AddAtOrderAsync(task, transactionCt);
+                _activityRecorder.Record(TaskActivity.Create(
+                    task, board!, ActivityEventType.TaskCreated, actorUserId, activityId));
+
+                await _unitOfWork.SaveChangesAsync(transactionCt);
+                return (status, board!.ProjectId, assignee?.DisplayName, assignee?.UserName);
+            }
+
+            // This exact history record proves the workflow committed, even if the task is later deleted.
+            Task<bool> VerifyTaskCreationCommittedAsync(CancellationToken verificationCt)
+                => _activityRecorder.IsRecordedAsync(activityId, verificationCt);
+
+            var creation = await _unitOfWork.ExecuteAsync(
+                operation: CreateTaskWithActivityAsync,
+                verifySucceeded: VerifyTaskCreationCommittedAsync,
+                ct: ct);
+
+            var createdTask = task!;
             var changeReason = BoardTaskChangeReasons.Created;
             var notification = new BoardTasksChanged(
-                ProjectId: board!.ProjectId,
+                ProjectId: creation.ProjectId,
                 BoardId: boardId,
-                TaskId: task.Id,
+                TaskId: createdTask.Id,
                 Reason: changeReason);
 
             await _notifier.NotifyAsync(notification, CancellationToken.None);
 
             return new CreateTaskResponse(
-                task.Id,
-                task.BoardId,
-                task.ColumnId,
-                task.StatusId,
-                task.Title,
-                task.Description,
-                task.AssigneeUserId,
-                assigneeIdentity.DisplayName,
-                assigneeIdentity.UserName,
-                task.Order,
-                task.DueDate,
-                task.CreatedAt,
-                task.UpdatedAt,
-                task.Version,
-                task.IsActive,
-                assignedStatus.Outcome,
-                task.FinishedAt);
-        }
-
-        private static void ValidateRoute(Guid boardId)
-        {
-            if (boardId == Guid.Empty)
-                throw new ArgumentException("Board ID is required.", nameof(boardId));
+                createdTask.Id,
+                createdTask.BoardId,
+                createdTask.ColumnId,
+                createdTask.StatusId,
+                createdTask.Title,
+                createdTask.Description,
+                createdTask.AssigneeUserId,
+                creation.AssigneeDisplayName,
+                creation.AssigneeUserName,
+                createdTask.Order,
+                createdTask.DueDate,
+                createdTask.CreatedAt,
+                createdTask.UpdatedAt,
+                createdTask.Version,
+                createdTask.IsActive,
+                creation.Status.Outcome,
+                createdTask.FinishedAt);
         }
 
         private static string NormalizeTitle(string? title)
@@ -118,11 +140,9 @@ namespace KanbanCore.Application.Features.Tasks.Create
             if (request.Order < 1)
                 throw new ArgumentException("Task order must be greater than or equal to 1.", nameof(request.Order));
 
-            if (request.ColumnId == Guid.Empty)
-                throw new ArgumentException("Column ID is required.", nameof(request.ColumnId));
+            ValidationHelper.EnsureIdProvided(request.ColumnId, nameof(request.ColumnId), "Column");
 
-            if (request.StatusId == Guid.Empty)
-                throw new ArgumentException("Status ID is required.", nameof(request.StatusId));
+            ValidationHelper.EnsureIdProvided(request.StatusId, nameof(request.StatusId), "Status");
 
             if (request.DueDate is null)
                 throw new ArgumentException("DueDate is required.", nameof(request.DueDate));
@@ -139,22 +159,16 @@ namespace KanbanCore.Application.Features.Tasks.Create
 
         private static void EnsureBoardCanAcceptTask(Board? board, Guid columnId, Guid statusId, string title)
         {
-            if (board is null)
-                throw new NotFoundException("Column not found.");
+            ColumnAccessChecks.EnsureColumnExists(board);
 
-            if (!board.Project.IsActive)
-                throw new ConflictException("Project is inactive.");
-
-            if (!board.IsActive)
-                throw new ConflictException("Board is inactive.");
+            TaskAccessChecks.EnsureActiveBoard(board);
 
             var column = board.Columns.Single(column => column.Id == columnId);
             if (!column.IsActive)
                 throw new ConflictException("Column is inactive.");
 
             var status = board.Statuses.SingleOrDefault(status => status.Id == statusId);
-            if (status is null)
-                throw new NotFoundException("Status not found.");
+            StatusAccessChecks.EnsureStatusExists(status);
             if (!status.IsActive)
                 throw new ConflictException("Status is inactive.");
 
@@ -163,34 +177,23 @@ namespace KanbanCore.Application.Features.Tasks.Create
                 throw new ConflictException("Task title already exists.");
         }
 
-        private async Task EnsureAssigneeCanBeAssignedAsync(Board? board, string? assigneeUserId, CancellationToken ct)
+        private async Task<TaskAssigneeReadModel?> GetEligibleAssigneeAsync(Board board, string? assigneeUserId, CancellationToken ct)
         {
             if (assigneeUserId is null)
-                return;
+                return null;
 
-            var assigneeStatus = await _userService.GetUserStatusAsync(assigneeUserId, ct);
-            if (assigneeStatus is null)
-                throw new NotFoundException("Assignee not found.");
+            var assigneeStatus = await _userService.GetTaskAssigneeAsync(assigneeUserId, ct);
+            TaskAccessChecks.EnsureAssigneeExists(assigneeStatus);
 
             if (!assigneeStatus.IsActive)
                 throw new ConflictException("Assignee is inactive.");
 
-            var isActiveProjectMember = board!.Project.Members
+            var isActiveProjectMember = board.Project.Members
                 .Any(member => member.UserId == assigneeUserId && member.IsActive);
 
             if (!isActiveProjectMember)
                 throw new ConflictException("Assignee must be an active project member.");
-        }
-
-        private async Task<(string? DisplayName, string? UserName)> GetAssigneeIdentityAsync(
-            string? assigneeUserId,
-            CancellationToken ct)
-        {
-            if (assigneeUserId is null)
-                return (null, null);
-
-            var assignee = await _userService.GetUserDetailsAsync(assigneeUserId, ct);
-            return (assignee.DisplayName, assignee.UserName);
+            return assigneeStatus;
         }
     }
 }

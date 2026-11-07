@@ -1,3 +1,5 @@
+using KanbanCore.Tests.Common;
+using KanbanCore.Application.Features.Boards.Common;
 using FluentAssertions;
 using KanbanCore.Api.Controllers;
 using KanbanCore.Application.Common.Abstractions;
@@ -72,7 +74,7 @@ namespace KanbanCore.Tests.Api
             columnRepository.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()))
                 .Returns(Task.CompletedTask);
 
-            var handler = new CreateColumnHandler(boardRepository.Object, columnRepository.Object, currentUser.Object, Mock.Of<IBoardChangeNotifier>());
+            var handler = new CreateColumnHandler(boardRepository.Object, columnRepository.Object, currentUser.Object, Mock.Of<IBoardChangeNotifier>(), Mock.Of<IActivityRecorder>(), new TestKanbanUnitOfWork());
             var controller = new ColumnsController();
 
             var result = await controller.Create(board.Id, handler, new CreateColumnRequest("Backlog"), CancellationToken.None);
@@ -100,14 +102,13 @@ namespace KanbanCore.Tests.Api
             var currentUser = new Mock<ICurrentUser>();
 
             currentUser.Setup(x => x.UserId).Returns(OwnerId);
-            columnRepository.Setup(x => x.GetOwnedColumnWithBoardAsync(column.Id, OwnerId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(column);
-            columnRepository.Setup(x => x.ColumnNameExistsAsync(board.Id, "Ready", column.Id, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(false);
+            columnRepository.Setup(x => x.GetColumnUpdateContextAsync(column.Id, OwnerId, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ColumnUpdateContext(column, false));
+
             columnRepository.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()))
                 .Returns(Task.CompletedTask);
 
-            var handler = new UpdateColumnHandler(columnRepository.Object, currentUser.Object, Mock.Of<IBoardChangeNotifier>());
+            var handler = new UpdateColumnHandler(columnRepository.Object, currentUser.Object, Mock.Of<IBoardChangeNotifier>(), Mock.Of<IActivityRecorder>(), new TestKanbanUnitOfWork());
             var controller = new ColumnsController();
 
             var result = await controller.Update(board.Id, column.Id, handler, new UpdateColumnRequest("Ready", version), CancellationToken.None);
@@ -136,9 +137,9 @@ namespace KanbanCore.Tests.Api
             columnRepository.Setup(x => x.GetOwnedColumnWithBoardAsync(column.Id, OwnerId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(column);
             columnRepository.Setup(x => x.ReorderAsync(column, 2, version, It.IsAny<CancellationToken>()))
-                .Returns(Task.CompletedTask);
+                .ReturnsAsync((ColumnReorderResult?)null);
 
-            var handler = new ReorderColumnHandler(columnRepository.Object, currentUser.Object, Mock.Of<IBoardChangeNotifier>());
+            var handler = new ReorderColumnHandler(columnRepository.Object, currentUser.Object, Mock.Of<IBoardChangeNotifier>(), Mock.Of<IActivityRecorder>(), new TestKanbanUnitOfWork());
             var controller = new ColumnsController();
 
             var result = await controller.Reorder(board.Id, column.Id, handler, new ReorderColumnRequest(2, version), CancellationToken.None);

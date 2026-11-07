@@ -1,3 +1,4 @@
+using KanbanCore.Domain.Enums;
 using System.Buffers.Binary;
 using System.Globalization;
 using System.Security.Cryptography;
@@ -232,6 +233,10 @@ public sealed class RegistrationService(
 
             createdUserId = await auth.CreateUserWithDefaultRoleAsync(
                 new RegisterRequest(registration.Email, request.Username, request.Password));
+            
+            UserAccountActivity.Record(db, ActivityEventType.UserAccountCreated, createdUserId, createdUserId);
+            
+            await db.SaveChangesAsync(transactionCt);
             await db.PendingRegistrations.Where(x => x.NormalizedEmail == registration.NormalizedEmail)
                 .ExecuteDeleteAsync(transactionCt);
             return true;
@@ -339,11 +344,11 @@ public sealed class RegistrationService(
         }, ct);
     }
 
-    private async Task LockAsync(string key, CancellationToken ct)
+    private Task LockAsync(string key, CancellationToken ct)
     {
         var hash = SHA256.HashData(Encoding.UTF8.GetBytes("kanbancore-registration:" + key));
         var lockId = BinaryPrimitives.ReadInt64BigEndian(hash);
-        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({lockId})", ct);
+        return db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({lockId})", ct);
     }
 
     private async Task<bool> ReserveDeliveryAsync(string email, DateTimeOffset now, CancellationToken ct)

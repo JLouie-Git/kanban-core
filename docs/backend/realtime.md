@@ -33,7 +33,7 @@ SignalR provides best-effort change notifications. REST APIs and PostgreSQL rema
 - **Application:** `Common/Abstractions/IBoardChangeNotifier.cs` defines the publishing port; `Features/Boards/BoardResourceChanged.cs` defines the shared board notification record. Board permission rules remain in the existing `BoardReadAccessService`.
 - **API:** `Realtime/` owns the SignalR hub, transport filter, connection subscription state, and notification adapter. These classes delegate permission checks to Application and credential validation to the existing authentication integration.
 - **Background delivery:** `HostedServices/BoardNotificationHostedService.cs` hosts the notification workers; the coalescing queues remain in `Realtime/`.
-- **Composition:** `Api/Startup/RealtimeExtensions.cs` registers SignalR, its adapters, and separate column, status, and task instances of the generic notification queue and worker; `Program.cs` maps the endpoint.
+- **Composition:** `Api/Startup/RealtimeExtensions.cs` registers SignalR, its adapters, and separate column, status, task, and comment instances of the generic notification queue and worker; `Program.cs` maps the endpoint.
 - **Domain and Infrastructure:** retain their existing responsibilities and dependencies. Neither depends on API or SignalR contracts.
 
 The server emits `BoardResourceChanged` with these JSON fields:
@@ -48,7 +48,7 @@ The server emits `BoardResourceChanged` with these JSON fields:
 | `occurredAt` | UTC timestamp |
 
 - Payloads contain no entity collections, tokens, or user profile information.
-- Application workflows can inject `IBoardChangeNotifier` and call `NotifyAsync` after a successful commit. For column, status, and task changes, the API enqueues the hint without awaiting client delivery; a hosted worker delivers it using a fresh dependency-injection scope.
+- Application workflows can inject `IBoardChangeNotifier` and call `NotifyAsync` after a successful commit. For column, status, task, and comment changes, the API enqueues the hint without awaiting client delivery; a hosted worker delivers it using a fresh dependency-injection scope.
 - Delivery includes the originating connection. Clients invalidate/refetch REST queries and must not append entities from notification payloads.
 - Column mutations publish `BoardColumnsChanged` after successful persistence, including create, rename, deactivate, restore, permanent delete, and reorder. Status mutations also publish `BoardStatusesChanged`; task mutations publish `BoardTasksChanged`; board mutations do not currently publish notifications.
 - Publication failures are logged and do not turn a committed mutation into a failed REST response. Caller cancellation still propagates.
@@ -95,6 +95,15 @@ The server emits `BoardResourceChanged` with these JSON fields:
 - Accepted mutation-recovery summaries invalidate older workspace and column reads, so delayed responses cannot restore outdated board access or overwrite recovery errors.
 - Waiting local refreshes switch to the newest request as soon as they are superseded; a stalled older request cannot delay task-movement recovery once current REST data is available.
 - Workspace and local status refreshes coordinate status versions. A delayed column-triggered workspace reload preserves newer locally refreshed statuses; superseded local status responses and errors cannot overwrite the newer workspace outcome.
+
+### Task comment notifications
+
+- `TaskCommentsChanged`: `{ "projectId": "guid", "boardId": "guid", "taskId": "guid", "reason": "created" }`.
+- Reasons: `created`, `updated`, `deleted`, for both comments and replies. Payloads contain no comment content.
+- Successful persistence publishes to authorized board subscribers, including the originating connection. Failed operations publish nothing; notification failures do not invalidate committed changes.
+- The existing bounded queue and workers coalesce comment hints per board and task, retaining changes to separate tasks independently.
+- Only the viewed task reloads comment pages and expanded threads through REST; reconnection also refreshes comments. Pagination, thread choices, and drafts are preserved. Locally retained comments and replies are also revalidated after notifications and subsequent local mutations; root snapshots include reply counts so new threads can be discovered before older pages are loaded.
+- Editors check their comment's REST version and display conflict controls for remote edits/deletions. Reload explicitly replaces a draft. Comment hints do not invalidate task-detail reads or task edits.
 
 ## Frontend lifecycle
 

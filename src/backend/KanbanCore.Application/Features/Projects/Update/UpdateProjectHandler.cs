@@ -1,6 +1,12 @@
-﻿using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Common.Validations;
+using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
+using KanbanCore.Application.Features.Activities.Common;
+using KanbanCore.Application.Features.Projects.Common;
 using KanbanCore.Application.Persistence;
+using KanbanCore.Domain.Constants;
+using KanbanCore.Domain.Entities;
+using KanbanCore.Domain.Enums;
 
 namespace KanbanCore.Application.Features.Projects.Update
 {
@@ -8,10 +14,18 @@ namespace KanbanCore.Application.Features.Projects.Update
     {
         private readonly IProjectRepository _repository;
         private readonly ICurrentUser _currentUser;
+        private readonly IActivityRecorder _activityRecorder;
+        private readonly IKanbanUnitOfWork _unitOfWork;
 
-        public UpdateProjectHandler(IProjectRepository repository, ICurrentUser currentUser)
+        public UpdateProjectHandler(
+            IProjectRepository repository,
+            ICurrentUser currentUser,
+            IActivityRecorder activityRecorder,
+            IKanbanUnitOfWork unitOfWork)
         {
             _repository = repository;
+            _activityRecorder = activityRecorder;
+            _unitOfWork = unitOfWork;
             _currentUser = currentUser;
         }
 
@@ -19,8 +33,7 @@ namespace KanbanCore.Application.Features.Projects.Update
         {
             var userId = _currentUser.UserId;
 
-            if (projectId == Guid.Empty)
-                throw new ArgumentException("Project ID is required.", nameof(projectId));
+            ValidationHelper.EnsureIdProvided(projectId, nameof(projectId), "Project");
 
             var requestName = request.Name.Trim();
             var requestDescription = request.Description.Trim();
@@ -31,21 +44,71 @@ namespace KanbanCore.Application.Features.Projects.Update
             if (string.IsNullOrWhiteSpace(requestDescription))
                 throw new ArgumentException("Project description is required.", nameof(requestDescription));
 
-            var project = await _repository.GetByIdForOwnedProjectAsync(projectId, userId, ct);
-            if (project == null)
-                throw new NotFoundException("Project not found.");
+            var normalizedRequest = request with {
+                StartDate = ProjectActivity.NormalizeDate(request.StartDate),
+                EndDate = ProjectActivity.NormalizeDate(request.EndDate)
+            };
 
-            if (!project.IsActive)
-                throw new ConflictException("Project is inactive.");
+            var activityId = Guid.NewGuid();
 
-            if (HasNoChanges(project, requestName, requestDescription, request.StartDate, request.EndDate))
-                throw new InvalidInputException("No changes detected.");
+            // Reload authorization and historical values on each transaction attempt.
+            async Task<Project> UpdateProjectWithActivityAsync(CancellationToken transactionCt)
+            {
+                var project = await _repository.GetByIdForOwnedProjectAsync(projectId, userId, transactionCt);
+                ProjectAccessChecks.EnsureProjectExists(project);
 
-            _repository.SetOriginalXmin(project, request.Version);
+                if (!project.IsActive)
+                    throw new ConflictException("Project is inactive.");
 
-            project.UpdateInfo(requestName, requestDescription, request.StartDate, request.EndDate);
+                // Validate original input before comparing the values that PostgreSQL will store.
+                Project.ValidateDateRange(request.StartDate, request.EndDate);
 
-            await _repository.SaveChangesAsync(ct);
+                if (HasNoChanges(
+                    project,
+                    requestName,
+                    requestDescription,
+                    normalizedRequest.StartDate,
+                    normalizedRequest.EndDate))
+                    throw new InvalidInputException("No changes detected.");
+
+                _repository.SetOriginalXmin(project, request.Version);
+
+                var changes = new List<ActivityFieldChangeRequest>();
+                AddChange(changes, ActivityFieldNames.Project.Name, project.Name, requestName);
+                AddChange(changes, ActivityFieldNames.Project.Description, project.Description, requestDescription);
+                AddChange(changes, ActivityFieldNames.Project.StartDate,
+                    ProjectActivity.FormatDate(project.StartDate), ProjectActivity.FormatDate(normalizedRequest.StartDate));
+                AddChange(changes, ActivityFieldNames.Project.EndDate,
+                    ProjectActivity.FormatDate(project.EndDate), ProjectActivity.FormatDate(normalizedRequest.EndDate));
+
+                project.UpdateInfo(
+                    requestName,
+                    requestDescription,
+                    normalizedRequest.StartDate,
+                    normalizedRequest.EndDate);
+
+                _activityRecorder.Record(ProjectActivity.Create(
+                    project, ActivityEventType.ProjectUpdated, userId, activityId, changes));
+
+                await _repository.SaveChangesAsync(transactionCt);
+                return project;
+            }
+
+            // Verify the exact activity after a lost commit acknowledgement.
+            Task<bool> VerifyProjectOperationCommittedAsync(CancellationToken verificationCt)
+                => _activityRecorder.IsRecordedAsync(activityId, verificationCt);
+
+            await _unitOfWork.ExecuteAsync(
+                operation: UpdateProjectWithActivityAsync,
+                verifySucceeded: VerifyProjectOperationCommittedAsync,
+                ct: ct);
+        }
+
+        private static void AddChange(
+            List<ActivityFieldChangeRequest> changes, string fieldName, string? oldValue, string? newValue)
+        {
+            if (oldValue != newValue)
+                changes.Add(new(fieldName, oldValue, newValue));
         }
 
         private static bool HasNoChanges(

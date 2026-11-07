@@ -40,7 +40,7 @@ public sealed class EmailVerificationTests
             await users.UpdateAsync(user);
         }
         var sender = new Mock<IAuthenticationEmailSender>();
-        var service = new EmailVerificationService(users, sender.Object, NullLogger<EmailVerificationService>.Instance, Mock.Of<ISecurityEventWriter>());
+        var service = new EmailVerificationService(users, scope.ServiceProvider.GetRequiredService<AppDbContext>(), sender.Object, NullLogger<EmailVerificationService>.Instance, Mock.Of<ISecurityEventWriter>());
 
         (await service.ConfirmAsync(scenario == "wrong-user" ? "unknown" : user.Id, token)).Should().Be(expected);
         user.EmailConfirmed.Should().Be(expected);
@@ -59,7 +59,7 @@ public sealed class EmailVerificationTests
         var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
         var user = await CreateUser(users);
         var sender = new Mock<IAuthenticationEmailSender>();
-        var service = new EmailVerificationService(users, sender.Object, NullLogger<EmailVerificationService>.Instance, Mock.Of<ISecurityEventWriter>());
+        var service = new EmailVerificationService(users, scope.ServiceProvider.GetRequiredService<AppDbContext>(), sender.Object, NullLogger<EmailVerificationService>.Instance, Mock.Of<ISecurityEventWriter>());
         await service.RequestAsync("unknown");
         await service.RequestAsync(user.Id);
         await service.RequestAsync(user.Id);
@@ -91,7 +91,7 @@ public sealed class EmailVerificationTests
             });
         var logger = new Mock<Microsoft.Extensions.Logging.ILogger<EmailVerificationService>>();
         var events = new Mock<ISecurityEventWriter>();
-        var service = new EmailVerificationService(users, sender.Object, logger.Object, events.Object);
+        var service = new EmailVerificationService(users, scope.ServiceProvider.GetRequiredService<AppDbContext>(), sender.Object, logger.Object, events.Object);
         await service.RequestAsync(user.Id);
         user.EmailConfirmed.Should().BeFalse();
         var log = logger.Invocations.Should().ContainSingle().Subject;

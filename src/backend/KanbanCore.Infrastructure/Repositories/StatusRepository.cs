@@ -1,3 +1,6 @@
+using KanbanCore.Application.Features.Statuses.Update;
+using KanbanCore.Application.Features.Statuses.Delete;
+using KanbanCore.Application.Features.Statuses.Reorder;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Features.Statuses.GetList;
 using KanbanCore.Application.Persistence;
@@ -18,15 +21,41 @@ namespace KanbanCore.Infrastructure.Repositories
             _kanbanDbContext = kanbanDbContext;
         }
 
+        public Task<StatusDeletionContext?> GetStatusDeletionContextAsync(Guid statusId, string userId, CancellationToken ct)
+        {
+            return _kanbanDbContext.Statuses
+                .Include(status => status.Board).ThenInclude(board => board.Project)
+                .Where(status => status.Id == statusId && status.Board.Project.OwnerUserId == userId)
+                .Select(status => new StatusDeletionContext(status,
+                    _kanbanDbContext.TaskItems.Any(task => task.StatusId == status.Id)))
+                .SingleOrDefaultAsync(ct);
+        }
+
+        public Task<StatusUpdateContext?> GetStatusUpdateContextAsync(Guid statusId, string userId, string name, CancellationToken ct)
+        {
+            var normalizedName = NameNormalizer.Normalize(name);
+            return _kanbanDbContext.Statuses
+                .Include(status => status.Board).ThenInclude(board => board.Project)
+                .Where(status => status.Id == statusId && status.Board.Project.OwnerUserId == userId)
+                .Select(status => new StatusUpdateContext(status,
+                    _kanbanDbContext.Statuses.Any(other => other.BoardId == status.BoardId && other.Id != status.Id &&
+                        other.NormalizedName == normalizedName)))
+                .SingleOrDefaultAsync(ct);
+        }
+
         public Task AddAsync(Status status, CancellationToken ct)
             => _kanbanDbContext.Statuses.AddAsync(status, ct).AsTask();
 
-        public async Task<Status?> GetOwnedStatusWithBoardAsync(
+        public Task<bool> StatusVersionMatchesAsync(Guid statusId, uint version, CancellationToken ct)
+            => _kanbanDbContext.Statuses.AsNoTracking()
+                .AnyAsync(status => status.Id == statusId && status.Version == version, ct);
+
+        public Task<Status?> GetOwnedStatusWithBoardAsync(
             Guid statusId,
             string userId,
             CancellationToken ct)
         {
-            return await _kanbanDbContext.Statuses
+            return _kanbanDbContext.Statuses
                 .Include(s => s.Board)
                     .ThenInclude(b => b.Project)
                 .Where(s => s.Id == statusId && s.Board.Project.OwnerUserId == userId)
@@ -90,11 +119,9 @@ namespace KanbanCore.Infrastructure.Repositories
                 .AsNoTracking()
                 .AnyAsync(status => status.BoardId == boardId && status.Id == statusId && !status.IsActive, ct);
 
-        public async Task DeleteAsync(Status status, uint version, CancellationToken ct)
+        public void Remove(Status status)
         {
-            SetOriginalXmin(status, version);
             _kanbanDbContext.Statuses.Remove(status);
-            await SaveChangesAsync(ct);
         }
 
         public void SetOriginalXmin(Status status, uint version)
@@ -104,18 +131,20 @@ namespace KanbanCore.Infrastructure.Repositories
                 .OriginalValue = version;
         }
 
-        public async Task ReorderAsync(Status status, int order, uint version, CancellationToken ct)
+        public async Task<StatusReorderResult?> ReorderAsync(Status status, int order, uint version, CancellationToken ct)
         {
             var strategy = _kanbanDbContext.Database.CreateExecutionStrategy();
             var attempt = 0;
             List<Status> statuses = [];
             var committed = false;
+            StatusReorderResult? result = null;
             (uint Version, int Order)? writtenOrder = null;
 
             // Match task and outcome writes: lock statuses before the board, retaining locks through commit.
             async Task ReorderStatusesAsync(CancellationToken transactionCt)
             {
                 writtenOrder = null;
+                result = null;
                 if (attempt++ > 0)
                     _kanbanDbContext.ChangeTracker.Clear();
 
@@ -146,9 +175,16 @@ namespace KanbanCore.Infrastructure.Repositories
                 if (movingEntry.State == EntityState.Detached || moving.Version != version)
                     throw new ConcurrencyException("Status was modified by another user.");
 
+                var previousStatuses = statuses.Select(candidate =>
+                    new StatusOrderSnapshot(candidate.Id, candidate.Name, candidate.Outcome, candidate.Order)).ToArray();
+                var previousIndex = statuses.IndexOf(moving);
+                var previousOrder = moving.Order;
                 statuses.Remove(moving);
                 var targetIndex = Math.Min(order - 1, statuses.Count);
                 statuses.Insert(targetIndex, moving);
+                if (previousIndex == targetIndex && statuses.Select(candidate => candidate.Order)
+                    .SequenceEqual(Enumerable.Range(1, statuses.Count)))
+                    return;
 
                 // Free the moving status's position, as in task reordering. Zero is transaction-local.
                 movingEntry.Property(candidate => candidate.Order).CurrentValue = 0;
@@ -173,16 +209,21 @@ namespace KanbanCore.Infrastructure.Repositories
                 moving.SetOrder(targetIndex + 1);
                 await _kanbanDbContext.SaveChangesAsync(transactionCt);
                 writtenOrder = (moving.Version, moving.Order);
+                if (previousIndex != targetIndex) {
+                    var newStatuses = statuses.Select(candidate =>
+                        new StatusOrderSnapshot(candidate.Id, candidate.Name, candidate.Outcome, candidate.Order)).ToArray();
+                    result = new StatusReorderResult(previousOrder, moving.Order, previousStatuses, newStatuses);
+                }
             }
 
             // Confirm this transaction's moving-row version, not merely another writer's matching order.
-            async Task<bool> VerifyReorderCommittedAsync(CancellationToken verificationCt)
+            Task<bool> VerifyReorderCommittedAsync(CancellationToken verificationCt)
             {
                 if (writtenOrder is null)
-                    return false;
+                    return Task.FromResult(false);
 
                 var savedOrder = writtenOrder.Value;
-                return await _kanbanDbContext.Statuses
+                return _kanbanDbContext.Statuses
                     .AsNoTracking()
                     .AnyAsync(candidate =>
                         candidate.Id == status.Id &&
@@ -192,10 +233,16 @@ namespace KanbanCore.Infrastructure.Repositories
             }
 
             try {
-                await strategy.ExecuteInTransactionAsync(
-                    operation: ReorderStatusesAsync,
-                    verifySucceeded: VerifyReorderCommittedAsync,
-                    cancellationToken: ct);
+                if (_kanbanDbContext.Database.CurrentTransaction is not null) {
+                    if (!ReferenceEquals(_kanbanDbContext.Database.CurrentTransaction, _kanbanDbContext.UnitOfWorkTransaction))
+                        throw new InvalidOperationException("Status reordering requires the Kanban unit-of-work transaction.");
+                    await ReorderStatusesAsync(ct);
+                } else {
+                    await strategy.ExecuteInTransactionAsync(
+                        operation: ReorderStatusesAsync,
+                        verifySucceeded: VerifyReorderCommittedAsync,
+                        cancellationToken: ct);
+                }
                 committed = true;
             } catch (DbUpdateConcurrencyException) {
                 throw new ConcurrencyException("Status was modified by another user.");
@@ -220,10 +267,15 @@ namespace KanbanCore.Infrastructure.Repositories
                     _kanbanDbContext.Entry(status).State = EntityState.Detached;
                 }
             }
+            return result;
         }
 
         public async Task SaveChangesAsync(CancellationToken ct)
         {
+            var isStatusCreation = _kanbanDbContext.UnitOfWorkTransaction is not null &&
+                ReferenceEquals(_kanbanDbContext.Database.CurrentTransaction, _kanbanDbContext.UnitOfWorkTransaction) &&
+                _kanbanDbContext.ChangeTracker.Entries<Status>().Any(entry => entry.State == EntityState.Added);
+
             try {
                 if (!_kanbanDbContext.Database.IsRelational() ||
                     _kanbanDbContext.Database.CurrentTransaction is not null)
@@ -241,18 +293,25 @@ namespace KanbanCore.Infrastructure.Repositories
                 when (ex.SqlState is PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected)
             {
                 DetachChangedStatuses();
+                if (isStatusCreation)
+                    throw new StatusOrderAllocationException();
                 throw new ConcurrencyException("Status was modified by another user.");
             } catch (DbUpdateException ex)
                 when (ex.InnerException is PostgresException pgException &&
                     pgException.SqlState is PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected)
             {
                 DetachChangedStatuses();
+                if (isStatusCreation)
+                    throw new StatusOrderAllocationException();
                 throw new ConcurrencyException("Status was modified by another user.");
             } catch (DbUpdateException ex)
                 when (ex.InnerException is PostgresException pgEx &&
                     pgEx.SqlState is PostgresErrorCodes.UniqueViolation or PostgresErrorCodes.ForeignKeyViolation)
             {
                 DetachChangedStatuses();
+
+                if (isStatusCreation && pgEx.ConstraintName == "IX_Statuses_BoardId_Order")
+                    throw new StatusOrderAllocationException();
 
                 if (pgEx.SqlState == PostgresErrorCodes.ForeignKeyViolation) {
                     var foreignKeyMessage = pgEx.ConstraintName switch {

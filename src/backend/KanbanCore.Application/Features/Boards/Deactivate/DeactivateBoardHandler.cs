@@ -1,6 +1,11 @@
+using KanbanCore.Application.Common.Validations;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Exceptions;
+using KanbanCore.Application.Features.Boards.Common;
 using KanbanCore.Application.Persistence;
+using KanbanCore.Domain.Constants;
+using KanbanCore.Domain.Entities;
+using KanbanCore.Domain.Enums;
 
 namespace KanbanCore.Application.Features.Boards.Deactivate
 {
@@ -9,46 +14,66 @@ namespace KanbanCore.Application.Features.Boards.Deactivate
         private readonly IBoardRepository _boardRepository;
         private readonly IProjectRepository _projectRepository;
         private readonly ICurrentUser _currentUser;
+        private readonly IActivityRecorder _activityRecorder;
+        private readonly IKanbanUnitOfWork _unitOfWork;
 
         public DeactivateBoardHandler(
             IBoardRepository boardRepository,
             IProjectRepository projectRepository,
-            ICurrentUser currentUser)
+            ICurrentUser currentUser,
+            IActivityRecorder activityRecorder,
+            IKanbanUnitOfWork unitOfWork)
         {
             _boardRepository = boardRepository;
             _projectRepository = projectRepository;
             _currentUser = currentUser;
+            _activityRecorder = activityRecorder;
+            _unitOfWork = unitOfWork;
         }
 
         public async Task HandleAsync(Guid projectId, Guid boardId, uint version, CancellationToken ct)
         {
-            if (projectId == Guid.Empty)
-                throw new ArgumentException("Project ID is required.", nameof(projectId));
+            ValidationHelper.EnsureIdProvided(projectId, nameof(projectId), "Project");
 
-            if (boardId == Guid.Empty)
-                throw new ArgumentException("Board ID is required.", nameof(boardId));
+            ValidationHelper.EnsureIdProvided(boardId, nameof(boardId), "Board");
 
             var userId = _currentUser.UserId;
 
-            var project = await _projectRepository.GetByIdForOwnedProjectAsync(projectId, userId, ct);
-            if (project is null)
-                throw new NotFoundException("Project not found.");
+            var activityId = Guid.NewGuid();
 
-            if (!project.IsActive)
-                throw new ConflictException("Project is inactive.");
+            // Recheck ownership and reload historical context on every transaction attempt.
+            async Task<Board> DeactivateBoardWithActivityAsync(CancellationToken transactionCt)
+            {
+                var project = await _projectRepository.GetByIdForOwnedProjectAsync(projectId, userId, transactionCt);
+                BoardAccessChecks.EnsureActiveOwnedProject(project);
 
-            var board = await _boardRepository.GetByIdForProjectAsync(projectId, boardId, ct);
-            if (board is null)
-                throw new NotFoundException("Board not found.");
+                var board = await _boardRepository.GetByIdForProjectAsync(projectId, boardId, transactionCt);
+                BoardAccessChecks.EnsureBoardExists(board);
 
-            if (!board.IsActive)
-                throw new ConflictException("Board is inactive.");
+                if (!board.IsActive)
+                    throw new ConflictException("Board is inactive.");
 
-            _boardRepository.SetOriginalXmin(board, version);
+                _boardRepository.SetOriginalXmin(board, version);
 
-            board.Deactivate();
+                board.Deactivate();
 
-            await _boardRepository.SaveChangesAsync(ct);
+                _activityRecorder.Record(BoardActivity.Create(
+                    board, project, ActivityEventType.BoardDeactivated, userId, activityId,
+                    [new(ActivityFieldNames.Common.IsActive, bool.TrueString, bool.FalseString)]));
+
+                // Preserve repository conflict translation while saving history in the same transaction.
+                await _boardRepository.SaveChangesAsync(transactionCt);
+                return board;
+            }
+
+            // The exact activity proves a commit even if access or board state changes afterward.
+            Task<bool> VerifyBoardOperationCommittedAsync(CancellationToken verificationCt)
+                => _activityRecorder.IsRecordedAsync(activityId, verificationCt);
+
+            await _unitOfWork.ExecuteAsync(
+                operation: DeactivateBoardWithActivityAsync,
+                verifySucceeded: VerifyBoardOperationCommittedAsync,
+                ct: ct);
         }
     }
 }

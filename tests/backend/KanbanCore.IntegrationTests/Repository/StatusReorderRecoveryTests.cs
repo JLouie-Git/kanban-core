@@ -1,3 +1,4 @@
+using KanbanCore.Application.Features.Activities.Common;
 using System.Data.Common;
 using FluentAssertions;
 using KanbanCore.Application.Common.Abstractions;
@@ -29,7 +30,8 @@ public sealed class StatusReorderRecoveryTests(PostgresContainerFixture postgres
         });
         await using var db = CreateInterceptedContext(deletion);
         var notifier = new StatusNotifier();
-        var handler = new ReorderStatusHandler(new StatusRepository(db), new OwnerUser(), notifier);
+        var handler = new ReorderStatusHandler(new StatusRepository(db), new OwnerUser(), notifier,
+            new ActivityRecorder(new ActivityRepository(db), TimeProvider.System), new KanbanUnitOfWork(db));
 
         var reorder = () => handler.HandleAsync(boardId, movingId, new ReorderStatusRequest(2, version), CancellationToken.None);
 
@@ -58,7 +60,8 @@ public sealed class StatusReorderRecoveryTests(PostgresContainerFixture postgres
         });
         await using var db = CreateInterceptedContext(failure);
         var notifier = new StatusNotifier();
-        var handler = new ReorderStatusHandler(new StatusRepository(db), new OwnerUser(), notifier);
+        var handler = new ReorderStatusHandler(new StatusRepository(db), new OwnerUser(), notifier,
+            new ActivityRecorder(new ActivityRepository(db), TimeProvider.System), new KanbanUnitOfWork(db));
         var reorder = () => handler.HandleAsync(boardId, movingId, new ReorderStatusRequest(2, version), CancellationToken.None);
 
         if (ownCommitSucceeded) {
@@ -118,6 +121,8 @@ public sealed class StatusReorderRecoveryTests(PostgresContainerFixture postgres
         }
 
         public Task NotifyAsync(BoardResourceChanged notification, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task NotifyAsync(KanbanCore.Application.Features.TaskComments.TaskCommentsChanged notification, CancellationToken ct = default) => Task.CompletedTask;
+
         public Task NotifyAsync(BoardColumnsChanged notification, CancellationToken ct = default) => throw new NotSupportedException();
         public Task NotifyAsync(BoardTasksChanged notification, CancellationToken ct = default) => throw new NotSupportedException();
     }

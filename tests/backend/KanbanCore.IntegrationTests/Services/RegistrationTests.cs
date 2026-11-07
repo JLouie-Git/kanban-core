@@ -1,3 +1,5 @@
+using KanbanCore.Domain.Enums;
+using System.Text.Json;
 using System.Collections.Concurrent;
 using System.Data.Common;
 using System.Net;
@@ -67,6 +69,12 @@ public sealed class RegistrationTests(PostgresContainerFixture postgres) : ApiEn
         await using var final = CreateAppDbContext();
         (await final.Users.SingleAsync(x => x.Email == "owner@example.test")).EmailConfirmed.Should().BeTrue();
         (await final.PendingRegistrations.CountAsync()).Should().Be(0);
+        var activity = (await final.AccountActivities.ToListAsync()).Should().ContainSingle().Subject;
+        activity.EventType.Should().Be(ActivityEventType.UserAccountCreated);
+        activity.UserId.Should().Be((await final.Users.SingleAsync(x => x.Email == "owner@example.test")).Id);
+        activity.ActorUserId.Should().Be(activity.UserId);
+        activity.FieldChanges.Should().BeEmpty();
+        JsonSerializer.Serialize(activity).Should().NotContain(Password).And.NotContain(test.Sender.Code());
         (await LoginAsync(client, "owner", Password)).Token.Should().NotBeNullOrEmpty();
     }
 
@@ -86,6 +94,7 @@ public sealed class RegistrationTests(PostgresContainerFixture postgres) : ApiEn
         results.Should().ContainSingle(x => x);
         await using var db = CreateAppDbContext();
         (await db.Users.CountAsync(x => x.NormalizedEmail == "SAME@EXAMPLE.TEST")).Should().Be(1);
+        (await db.AccountActivities.CountAsync()).Should().Be(1);
         (await db.PendingRegistrations.CountAsync()).Should().Be(0);
 
         async Task<bool> Complete(RegistrationStartResult session, string name)
@@ -201,6 +210,7 @@ public sealed class RegistrationTests(PostgresContainerFixture postgres) : ApiEn
         await complete.Should().ThrowAsync<InvalidInputException>();
         await using var db = CreateAppDbContext();
         (await db.Users.AnyAsync(x => x.Email == "rollback@example.test")).Should().BeFalse();
+        (await db.AccountActivities.CountAsync()).Should().Be(0);
         (await db.PendingRegistrations.SingleAsync()).OtpHash.Should().BeNull();
     }
 
@@ -372,6 +382,7 @@ public sealed class RegistrationTests(PostgresContainerFixture postgres) : ApiEn
         test.Sender.Messages.Should().HaveCount(operation == "resend" ? 2 : 1);
         await using var db = CreateAppDbContext();
         (await db.Users.CountAsync(x => x.Email == "retry@example.test")).Should().Be(operation == "complete" ? 1 : 0);
+        (await db.AccountActivities.CountAsync()).Should().Be(operation == "complete" ? 1 : 0);
         if (operation == "start")
             (await db.PendingRegistrations.AnyAsync(x => x.Id == session.Status.RegistrationId)).Should().Be(committed);
         if (operation == "complete")

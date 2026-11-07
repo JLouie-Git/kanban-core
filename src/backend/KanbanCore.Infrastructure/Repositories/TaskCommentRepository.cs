@@ -1,0 +1,164 @@
+using KanbanCore.Application.Common.Exceptions;
+using KanbanCore.Application.Persistence;
+using KanbanCore.Application.Features.TaskComments.Common;
+using KanbanCore.Application.Features.TaskComments.GetList;
+using KanbanCore.Application.Features.TaskComments.Get;
+using KanbanCore.Domain.Entities;
+using KanbanCore.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+
+namespace KanbanCore.Infrastructure.Repositories;
+
+public sealed class TaskCommentRepository(KanbanDbContext db, AppDbContext identity) : ITaskCommentRepository
+{
+    public async Task<IReadOnlyList<TaskCommentRevisionResponse>> GetRevisionsAsync(Guid commentId, CancellationToken ct)
+    {
+        var revisions = await db.TaskCommentRevisions.AsNoTracking()
+            .Where(r => r.CommentId == commentId)
+            .OrderBy(r => r.RevisionNumber)
+            .Select(r => new TaskCommentRevisionResponse(
+                r.Id, r.CommentId, r.Content, r.EditorUserId, r.RevisionNumber, r.ReplacedAt, null, null))
+            .ToListAsync(ct);
+
+        var editorIds = revisions.Select(r => r.EditorUserId).Distinct().ToArray();
+        if (editorIds.Length == 0) 
+            return revisions;
+
+        var editors = await identity.Users.AsNoTracking()
+            .Where(u => editorIds.Contains(u.Id))
+            .Select(u => new { u.Id, u.DisplayName, u.UserName })
+            .ToDictionaryAsync(u => u.Id, ct);
+
+        return revisions.Select(revision => {
+            editors.TryGetValue(revision.EditorUserId, out var editor);
+            return revision with { EditorDisplayName = editor?.DisplayName, EditorUserName = editor?.UserName };
+        }).ToList();
+    }
+
+    public async Task<TaskCommentPageResponse> GetPageAsync(
+        Guid taskId, Guid? parentCommentId, int pageSize, TaskCommentCursor? cursor, CancellationToken ct)
+    {
+        var query = db.TaskComments.AsNoTracking()
+            .Where(c => c.TaskId == taskId && c.ParentCommentId == parentCommentId);
+
+        if (cursor is not null)
+            query = query.Where(
+                    c => c.CreatedAt > cursor.CreatedAt ||
+                    (c.CreatedAt == cursor.CreatedAt && c.Id.CompareTo(cursor.Id) > 0)
+                );
+
+        var items = await query.OrderBy(c => c.CreatedAt).ThenBy(c => c.Id)
+            .Select(c => new TaskCommentResponse(
+                c.Id,
+                c.TaskId,
+                c.ParentCommentId,
+                c.AuthorUserId,
+                c.Content,
+                c.CreatedAt,
+                c.UpdatedAt,
+                c.Version,
+                db.TaskComments.Count(r => r.TaskId == taskId && r.ParentCommentId == c.Id),
+                c.UpdatedAt > c.CreatedAt,
+                null,
+                null
+            )).Take(pageSize + 1).ToListAsync(ct);
+
+        string? nextCursor = null;
+        if (items.Count > pageSize) {
+            items.RemoveAt(pageSize);
+            var last = items[^1];
+            nextCursor = new TaskCommentCursor(taskId, parentCommentId, last.CreatedAt, last.Id).Encode();
+        }
+
+        var authorIds = items.Select(c => c.AuthorUserId).Distinct().ToArray();
+        if (authorIds.Length > 0) {
+            var authors = await identity.Users.AsNoTracking()
+                .Where(u => authorIds.Contains(u.Id))
+                .Select(u => new { u.Id, u.DisplayName, u.UserName })
+                .ToDictionaryAsync(u => u.Id, ct);
+
+            items = items.Select(comment => {
+                authors.TryGetValue(comment.AuthorUserId, out var author);
+                return comment with { AuthorDisplayName = author?.DisplayName, AuthorUserName = author?.UserName };
+            }).ToList();
+        }
+
+        return new TaskCommentPageResponse(items, nextCursor);
+    }
+
+    public Task<TaskCommentSnapshotResponse?> GetSnapshotAsync(Guid taskId, Guid commentId, CancellationToken ct)
+        => db.TaskComments.AsNoTracking()
+            .Where(comment => comment.TaskId == taskId && comment.Id == commentId)
+            .Select(comment => new TaskCommentSnapshotResponse(
+                comment.Id,
+                comment.Content,
+                comment.Version,
+                comment.UpdatedAt,
+                comment.UpdatedAt > comment.CreatedAt,
+                db.TaskComments.Count(reply => reply.TaskId == taskId && reply.ParentCommentId == comment.Id)))
+            .SingleOrDefaultAsync(ct);
+
+    public Task<TaskComment?> GetAsync(Guid taskId, Guid commentId, CancellationToken ct)
+        => db.TaskComments.SingleOrDefaultAsync(c => c.TaskId == taskId && c.Id == commentId, ct);
+
+    public Task<bool> HasRepliesAsync(Guid taskId, Guid commentId, CancellationToken ct)
+        => db.TaskComments.AnyAsync(c => c.TaskId == taskId && c.ParentCommentId == commentId, ct);
+
+    public void Add(TaskComment comment) 
+        => db.TaskComments.Add(comment);
+
+    public void AddRevision(TaskCommentRevision revision) 
+        => db.TaskCommentRevisions.Add(revision);
+
+    public void Remove(TaskComment comment) 
+        => db.TaskComments.Remove(comment);
+
+    public void SetOriginalVersion(TaskComment comment, uint version)
+        => db.Entry(comment).Property(c => c.Version).OriginalValue = version;
+
+    public async Task SaveChangesAsync(CancellationToken ct)
+    {
+        try {
+            await db.SaveChangesAsync(ct);
+        } catch (DbUpdateConcurrencyException ex) {
+            var comment = (TaskComment)ex.Entries.Single().Entity;
+            throw await GetConcurrencyExceptionAsync(comment.Id, ct);
+        } catch (DbUpdateException ex)
+            when (ex.InnerException is PostgresException {
+                SqlState: PostgresErrorCodes.UniqueViolation,
+                ConstraintName: "IX_TaskCommentRevisions_CommentId_RevisionNumber" }) {
+            // Concurrent edits may insert the same revision number before updating the comment.
+            var comment = db.ChangeTracker.Entries<TaskComment>()
+                .Single(e => e.State == EntityState.Modified).Entity;
+
+            throw await GetConcurrencyExceptionAsync(comment.Id, ct);
+        } catch (DbUpdateException ex)
+            when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.ForeignKeyViolation }) {
+            var modifiedComment = db.ChangeTracker.Entries<TaskComment>()
+                .SingleOrDefault(e => e.State == EntityState.Modified);
+
+            if (modifiedComment is not null) {
+                var commentExists = await db.TaskComments.AsNoTracking()
+                    .AnyAsync(c => c.Id == modifiedComment.Entity.Id, ct);
+
+                if (!commentExists)
+                    throw new NotFoundException("Comment was deleted or does not exist.");
+            }
+
+            // The task or parent may be deleted, or a reply added, after validation.
+            throw new ConflictException("Comment relationships changed. Refresh and try again.");
+        }
+    }
+
+    private async Task<Exception> GetConcurrencyExceptionAsync(Guid commentId, CancellationToken ct)
+    {
+        var commentExists = await db.TaskComments.AsNoTracking()
+            .AnyAsync(c => c.Id == commentId, ct);
+
+        if (!commentExists)
+            return new NotFoundException("Comment was deleted or does not exist.");
+
+        return new ConcurrencyException("Comment was modified by another session. Reload before trying again.");
+    }
+}
