@@ -110,6 +110,8 @@ public sealed class AdminUserRegistrationHistoryTests(PostgresContainerFixture p
     [Theory]
     [InlineData("Last7Days")]
     [InlineData("1")]
+    [InlineData("")]
+    [InlineData("   ")]
     public async Task GetHistory_ShouldRejectInvalidRange(string range)
     {
         await using var factory = new KanbanApiFactory(ConnectionString);
@@ -117,7 +119,7 @@ public sealed class AdminUserRegistrationHistoryTests(PostgresContainerFixture p
         var admin = await LoginAsync(client, "Administrator", "Admin:12345!");
         Authenticate(client, admin.Token);
 
-        using var response = await client.GetAsync($"{Endpoint}?range={range}");
+        using var response = await client.GetAsync($"{Endpoint}?range={Uri.EscapeDataString(range)}");
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 

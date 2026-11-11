@@ -57,6 +57,10 @@ namespace KanbanCore.Api.Controllers
             [FromServices] GetUserRegistrationHistoryHandler handler,
             CancellationToken ct)
         {
+            // MVC binds blank strings to null. Preserve explicit blanks for validation.
+            if (range is null && Request.Query.ContainsKey(nameof(range)))
+                range = string.Empty;
+
             var result = await handler.HandleAsync(range, ct);
             return Ok(result);
         }

@@ -36,7 +36,7 @@ public sealed class GetUserRegistrationHistoryHandler(
 
         var counts = await repository.CountByPeriodAsync(startUtc, countEndUtc, range, ct);
         var periods = new List<UserRegistrationPeriodDto>();
-        
+
         for (var periodStart = startUtc; periodStart < endUtc; periodStart = NextPeriod(periodStart, range)) {
             var date = DateOnly.FromDateTime(periodStart);
             periods.Add(new UserRegistrationPeriodDto(date, counts.GetValueOrDefault(date)));
