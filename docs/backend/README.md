@@ -915,6 +915,7 @@ Administrator routes require the application admin role.
 | Method | Route | Purpose |
 |---|---|---|
 | `GET` | `/api/admin/users` | Search, filter, and paginate users. |
+| `GET` | `/api/admin/users/statistics` | Get current platform-wide `totalUsers`, `activeUsers`, and `deactivatedUsers` counts, including administrator accounts. Requires an active administrator. Responses are not cached. |
 | `GET` | `/api/admin/users/lookup` | Get compact active-user selection results. |
 | `GET` | `/api/admin/users/{userId}` | Get user details. |
 | `DELETE` | `/api/admin/users/{userId}` | Deactivate a user and revoke active sessions. |

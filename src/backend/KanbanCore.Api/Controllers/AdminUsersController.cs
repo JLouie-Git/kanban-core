@@ -4,6 +4,7 @@ using KanbanCore.Application.Features.AccountActivities.GetList;
 using KanbanCore.Application.Features.Activities.Common;
 using KanbanCore.Application.Features.Admin.Users.GetAll;
 using KanbanCore.Application.Features.Admin.Users.GetDetails;
+using KanbanCore.Application.Features.Admin.Users.GetStatistics;
 using KanbanCore.Application.Features.Admin.Users.Lookup;
 using KanbanCore.Application.Features.Admin.Users.Reactivate;
 using Microsoft.AspNetCore.Authorization;
@@ -35,6 +36,16 @@ namespace KanbanCore.Api.Controllers
             CancellationToken ct)
         {
             var result = await handler.HandleAsync(request, ct);
+            return Ok(result);
+        }
+
+        [HttpGet("statistics")]
+        [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+        public async Task<ActionResult<UserAccountStatisticsDto>> GetStatistics(
+            [FromServices] GetUserAccountStatisticsHandler handler,
+            CancellationToken ct)
+        {
+            var result = await handler.HandleAsync(ct);
             return Ok(result);
         }
 

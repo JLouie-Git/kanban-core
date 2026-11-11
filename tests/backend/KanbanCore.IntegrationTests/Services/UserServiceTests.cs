@@ -2,6 +2,7 @@ using KanbanCore.Infrastructure.Options;
 using Microsoft.Extensions.Options;
 using FluentAssertions;
 using KanbanCore.Application.Common.Exceptions;
+using KanbanCore.Application.Features.Admin.Users.GetStatistics;
 using KanbanCore.Domain.Entities;
 using KanbanCore.Infrastructure.Identity;
 using KanbanCore.Infrastructure.Identity.Constants;
@@ -19,6 +20,18 @@ namespace KanbanCore.IntegrationTests.Services
     public sealed class UserServiceTests : IntegrationTestBase
     {
         public UserServiceTests(PostgresContainerFixture postgres) : base(postgres) { }
+
+        [Fact]
+        public async Task GetUserAccountStatisticsAsync_ShouldReturnZerosWhenThereAreNoAccounts()
+        {
+            await using var kanbanDb = CreateKanbanDbContext();
+            await using var appDb = CreateAppDbContext();
+            var service = new UserService(kanbanDb, appDb, Options.Create(new ProjectOptions()), new CurrentUser("admin"));
+
+            var statistics = await service.GetUserAccountStatisticsAsync(CancellationToken.None);
+
+            statistics.Should().Be(new UserAccountStatisticsDto(0, 0, 0));
+        }
 
         [Fact]
         public async Task GetExistingUsersStatusAsync_ShouldFlagInactiveAndAdminUsers()
