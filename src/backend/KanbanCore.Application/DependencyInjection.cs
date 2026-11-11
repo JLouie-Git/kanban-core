@@ -46,6 +46,7 @@ using KanbanCore.Application.Features.Statuses.Delete;
 using KanbanCore.Application.Features.Statuses.Reorder;
 using Microsoft.Extensions.DependencyInjection;
 using KanbanCore.Application.Features.Admin.Projects.GetAll;
+using KanbanCore.Application.Features.Admin.Projects.GetStatistics;
 using KanbanCore.Application.Features.Admin.Projects.GetDetails;
 using KanbanCore.Application.Features.Admin.Projects.Lookup;
 using KanbanCore.Application.Features.Admin.Users.GetAll;
@@ -175,6 +176,7 @@ namespace KanbanCore.Application
 
             // Admin-Projects
             services.AddScoped<GetAllProjectsHandler>();
+            services.AddScoped<GetProjectStatisticsHandler>();
             services.AddScoped<GetProjectLookupHandler>();
             services.AddScoped<GetProjectDetailsAsAdminHandler>();
             services.AddScoped<GetProjectMembersAsAdminHandler>();

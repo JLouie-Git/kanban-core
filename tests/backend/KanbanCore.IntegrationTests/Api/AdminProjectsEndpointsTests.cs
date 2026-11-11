@@ -1,9 +1,12 @@
 using System.IdentityModel.Tokens.Jwt;
+using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
+using System.Text.Json;
 using FluentAssertions;
 using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Admin.Projects.GetAll;
+using KanbanCore.Application.Features.Admin.Projects.GetStatistics;
 using KanbanCore.Application.Features.ProjectMembers.GetMembers;
 using KanbanCore.Application.Features.ProjectMembers.GetAvailableUsers;
 using KanbanCore.Application.Features.ProjectMembers.AddMember;
@@ -18,9 +21,89 @@ namespace KanbanCore.IntegrationTests.Api
     [Collection(IntegrationTestCollection.Name)]
     public sealed class AdminProjectsEndpointsTests : ApiEndpointTestBase
     {
+        private const string ProjectStatisticsEndpoint = "/api/admin/projects/statistics";
+
         public AdminProjectsEndpointsTests(PostgresContainerFixture postgres)
             : base(postgres)
         {
+        }
+
+        [Fact]
+        public async Task GetStatistics_ShouldReturnZeroCountsForAnEmptyPlatform()
+        {
+            await using var factory = new KanbanApiFactory(ConnectionString);
+            using var client = CreateClient(factory);
+            var admin = await LoginAsync(client, "Administrator", "Admin:12345!");
+            Authenticate(client, admin.Token);
+
+            using var response = await client.GetAsync(ProjectStatisticsEndpoint);
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            response.Headers.CacheControl.Should().NotBeNull();
+            response.Headers.CacheControl!.NoStore.Should().BeTrue();
+            var statistics = await response.Content.ReadFromJsonAsync<JsonElement>();
+            statistics.GetProperty("totalProjects").GetInt64().Should().Be(0);
+            statistics.GetProperty("activeProjects").GetInt64().Should().Be(0);
+            statistics.GetProperty("inactiveProjects").GetInt64().Should().Be(0);
+        }
+
+        [Fact]
+        public async Task GetStatistics_ShouldCountAllOwnersAndReflectDeactivationAndReactivation()
+        {
+            await using var factory = new KanbanApiFactory(ConnectionString);
+            using var ownerClient = CreateClient(factory);
+            using var adminClient = CreateClient(factory);
+
+            var firstOwner = await RegisterAsync(ownerClient);
+            Authenticate(ownerClient, firstOwner.Token);
+            var project = await PostJsonAsync<CreateProjectResponse>(
+                ownerClient, "/api/projects", new CreateProjectRequest("First owner's project", "Description"));
+            var details = await GetJsonAsync<GetProjectDetailsResponse>(ownerClient, $"/api/projects/{project.Id}");
+
+            var secondOwner = await RegisterAsync(ownerClient);
+            Authenticate(ownerClient, secondOwner.Token);
+            await PostJsonAsync<CreateProjectResponse>(
+                ownerClient, "/api/projects", new CreateProjectRequest("Second owner's project", "Description"));
+
+            var admin = await LoginAsync(adminClient, "Administrator", "Admin:12345!");
+            Authenticate(adminClient, admin.Token);
+            (await GetJsonAsync<ProjectStatisticsDto>(adminClient, ProjectStatisticsEndpoint))
+                .Should().Be(new ProjectStatisticsDto(2, 2, 0));
+
+            Authenticate(ownerClient, firstOwner.Token);
+            using var deactivate = await ownerClient.DeleteAsync($"/api/projects/{project.Id}?version={details.Version}");
+            deactivate.StatusCode.Should().Be(HttpStatusCode.NoContent);
+            (await GetJsonAsync<ProjectStatisticsDto>(adminClient, ProjectStatisticsEndpoint))
+                .Should().Be(new ProjectStatisticsDto(2, 1, 1));
+
+            using var reactivate = await adminClient.PatchAsync($"/api/admin/projects/{project.Id}/reactivate", null);
+            reactivate.StatusCode.Should().Be(HttpStatusCode.NoContent);
+            (await GetJsonAsync<ProjectStatisticsDto>(adminClient, ProjectStatisticsEndpoint))
+                .Should().Be(new ProjectStatisticsDto(2, 2, 0));
+        }
+
+        [Fact]
+        public async Task GetStatistics_ShouldRequireAnAuthenticatedActiveAdministrator()
+        {
+            await using var factory = new KanbanApiFactory(ConnectionString);
+            using var client = CreateClient(factory);
+
+            using var anonymous = await client.GetAsync(ProjectStatisticsEndpoint);
+            anonymous.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+            var user = await RegisterAsync(client);
+            Authenticate(client, user.Token);
+            using var nonAdmin = await client.GetAsync(ProjectStatisticsEndpoint);
+            nonAdmin.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+            var admin = await LoginAsync(client, "Administrator", "Admin:12345!");
+            Authenticate(client, admin.Token);
+
+            await using var db = CreateAppDbContext();
+            var account = await db.Users.SingleAsync(account => account.UserName == "Administrator");
+            account.Deactivate();
+            await db.SaveChangesAsync();
+
+            using var inactiveAdmin = await client.GetAsync(ProjectStatisticsEndpoint);
+            inactiveAdmin.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         }
 
         [Fact]

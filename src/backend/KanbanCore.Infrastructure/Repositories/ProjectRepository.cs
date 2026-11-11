@@ -1,6 +1,7 @@
 ﻿using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Admin.Projects.GetAll;
+using KanbanCore.Application.Features.Admin.Projects.GetStatistics;
 using KanbanCore.Application.Features.Admin.Projects.Lookup;
 using KanbanCore.Application.Features.Admin.Users.Deactivate;
 using KanbanCore.Application.Features.Projects.GetMine;
@@ -179,6 +180,20 @@ namespace KanbanCore.Infrastructure.Repositories
                 .Include(p => p.Members)
                 .Where(p => p.Id == projectId && p.OwnerUserId == userId)
                 .FirstOrDefaultAsync(ct);
+        }
+
+        public async Task<ProjectStatisticsDto> GetProjectStatisticsAsync(CancellationToken ct)
+        {
+            var statistics = await _kanbanDbContext.Projects
+                .AsNoTracking()
+                .GroupBy(_ => 1)
+                .Select(projects => new ProjectStatisticsDto(
+                    projects.LongCount(),
+                    projects.LongCount(project => project.IsActive),
+                    projects.LongCount(project => !project.IsActive)))
+                .SingleOrDefaultAsync(ct);
+
+            return statistics ?? new ProjectStatisticsDto(0, 0, 0);
         }
 
         public async Task<PagedResponse<ProjectDetailsDto>> GetAllProjectsAsync(
