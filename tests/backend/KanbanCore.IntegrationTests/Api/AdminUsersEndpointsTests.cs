@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using FluentAssertions;
 using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Admin.Users.GetAll;
+using KanbanCore.Application.Features.Admin.Users.GetStatistics;
 using KanbanCore.IntegrationTests.Fixtures;
 using KanbanCore.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
@@ -12,9 +13,64 @@ namespace KanbanCore.IntegrationTests.Api
     [Collection(IntegrationTestCollection.Name)]
     public sealed class AdminUsersEndpointsTests : ApiEndpointTestBase
     {
+        private const string UserStatisticsEndpoint = "/api/admin/users/statistics";
+
         public AdminUsersEndpointsTests(PostgresContainerFixture postgres)
             : base(postgres)
         {
+        }
+
+        [Fact]
+        public async Task GetStatistics_ShouldIncludeAdministratorAndReflectDeactivationAndReactivation()
+        {
+            await using var factory = new KanbanApiFactory(ConnectionString);
+            using var client = CreateClient(factory);
+            var user = await RegisterAsync(client);
+            var admin = await LoginAsync(client, "Administrator", "Admin:12345!");
+            Authenticate(client, admin.Token);
+
+            using var response = await client.GetAsync(UserStatisticsEndpoint);
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            response.Headers.CacheControl.Should().NotBeNull();
+            response.Headers.CacheControl!.NoStore.Should().BeTrue();
+            (await response.Content.ReadFromJsonAsync<UserAccountStatisticsDto>())
+                .Should().Be(new UserAccountStatisticsDto(2, 2, 0));
+
+            using var deactivate = await client.DeleteAsync($"/api/admin/users/{user.UserId}");
+            deactivate.StatusCode.Should().Be(HttpStatusCode.NoContent);
+            (await GetJsonAsync<UserAccountStatisticsDto>(client, UserStatisticsEndpoint))
+                .Should().Be(new UserAccountStatisticsDto(2, 1, 1));
+
+            using var reactivate = await client.PatchAsync($"/api/admin/users/{user.UserId}/reactivate", null);
+            reactivate.StatusCode.Should().Be(HttpStatusCode.NoContent);
+            (await GetJsonAsync<UserAccountStatisticsDto>(client, UserStatisticsEndpoint))
+                .Should().Be(new UserAccountStatisticsDto(2, 2, 0));
+        }
+
+        [Fact]
+        public async Task GetStatistics_ShouldRequireAnAuthenticatedActiveAdministrator()
+        {
+            await using var factory = new KanbanApiFactory(ConnectionString);
+            using var client = CreateClient(factory);
+
+            using var anonymous = await client.GetAsync(UserStatisticsEndpoint);
+            anonymous.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+            var user = await RegisterAsync(client);
+            Authenticate(client, user.Token);
+            using var nonAdmin = await client.GetAsync(UserStatisticsEndpoint);
+            nonAdmin.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+            var admin = await LoginAsync(client, "Administrator", "Admin:12345!");
+            Authenticate(client, admin.Token);
+
+            await using var db = CreateAppDbContext();
+            var account = await db.Users.SingleAsync(account => account.UserName == "Administrator");
+            account.Deactivate();
+            await db.SaveChangesAsync();
+
+            using var inactiveAdmin = await client.GetAsync(UserStatisticsEndpoint);
+            inactiveAdmin.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         }
 
         [Fact]
