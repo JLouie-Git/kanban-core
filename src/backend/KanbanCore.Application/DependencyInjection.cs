@@ -51,6 +51,7 @@ using KanbanCore.Application.Features.Admin.Projects.GetDetails;
 using KanbanCore.Application.Features.Admin.Projects.Lookup;
 using KanbanCore.Application.Features.Admin.Users.GetAll;
 using KanbanCore.Application.Features.Admin.Users.GetDetails;
+using KanbanCore.Application.Features.Admin.Users.GetRegistrationHistory;
 using KanbanCore.Application.Features.Admin.Users.GetStatistics;
 using KanbanCore.Application.Features.Admin.Users.Lookup;
 using KanbanCore.Application.Features.Admin.Users.Reactivate;
@@ -169,6 +170,7 @@ namespace KanbanCore.Application
             // Admin-Users
             services.AddScoped<GetAllUsersHandler>();
             services.AddScoped<GetUserAccountStatisticsHandler>();
+            services.AddScoped<GetUserRegistrationHistoryHandler>();
             services.AddScoped<GetUserLookupHandler>();
             services.AddScoped<GetUserDetailsHandler>();
             services.AddScoped<DeactivateUserHandler>();

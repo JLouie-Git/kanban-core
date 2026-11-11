@@ -916,6 +916,7 @@ Administrator routes require the application admin role.
 |---|---|---|
 | `GET` | `/api/admin/users` | Search, filter, and paginate users. |
 | `GET` | `/api/admin/users/statistics` | Get current platform-wide `totalUsers`, `activeUsers`, and `deactivatedUsers` counts, including administrator accounts. Requires an active administrator. Responses are not cached. |
+| `GET` | `/api/admin/users/registration-history` | Get UTC registration counts for all existing accounts, including administrators and deactivated accounts. Requires an active administrator and sends `Cache-Control: no-store`. |
 | `GET` | `/api/admin/users/lookup` | Get compact active-user selection results. |
 | `GET` | `/api/admin/users/{userId}` | Get user details. |
 | `DELETE` | `/api/admin/users/{userId}` | Deactivate a user and revoke active sessions. |
@@ -927,6 +928,16 @@ Administrator routes require the application admin role.
 | `GET` | `/api/admin/projects/{projectId}/members` | Get project members as an administrator. |
 | `PATCH` | `/api/admin/projects/{projectId}/{userId}/ownership` | Transfer project ownership. |
 | `PATCH` | `/api/admin/projects/{projectId}/reactivate` | Reactivate a project. |
+
+Registration history accepts the optional `range` query parameter.
+
+| Range | UTC periods returned |
+|---|---|
+| `Last30Days` | 30 daily periods ending today |
+| `CurrentYear` (default) | 12 monthly periods from January through December |
+| `Past5Years` | Five yearly periods ending in the current year |
+
+The response includes `range`, `calculatedAtUtc`, and chronological `periods` with a `periodStart` date and a `count`. Counts use each account's original creation date. Periods without registrations and future months return zero.
 
 ---
 
