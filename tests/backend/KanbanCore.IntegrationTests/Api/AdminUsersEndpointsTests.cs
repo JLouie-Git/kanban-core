@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using FluentAssertions;
 using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Admin.Users.GetAll;
@@ -33,8 +34,10 @@ namespace KanbanCore.IntegrationTests.Api
             response.StatusCode.Should().Be(HttpStatusCode.OK);
             response.Headers.CacheControl.Should().NotBeNull();
             response.Headers.CacheControl!.NoStore.Should().BeTrue();
-            (await response.Content.ReadFromJsonAsync<UserAccountStatisticsDto>())
-                .Should().Be(new UserAccountStatisticsDto(2, 2, 0));
+            var statistics = await response.Content.ReadFromJsonAsync<JsonElement>();
+            statistics.GetProperty("totalUsers").GetInt64().Should().Be(2);
+            statistics.GetProperty("activeUsers").GetInt64().Should().Be(2);
+            statistics.GetProperty("deactivatedUsers").GetInt64().Should().Be(0);
 
             using var deactivate = await client.DeleteAsync($"/api/admin/users/{user.UserId}");
             deactivate.StatusCode.Should().Be(HttpStatusCode.NoContent);
