@@ -921,6 +921,7 @@ Administrator routes require the application admin role.
 | `DELETE` | `/api/admin/users/{userId}` | Deactivate a user and revoke active sessions. |
 | `PATCH` | `/api/admin/users/{userId}/reactivate` | Reactivate a user. |
 | `GET` | `/api/admin/projects` | Search, filter, and paginate projects. |
+| `GET` | `/api/admin/projects/statistics` | Get current `totalProjects`, `activeProjects`, and `inactiveProjects` counts across all owners and memberships. Requires an active administrator and sends `Cache-Control: no-store`. |
 | `GET` | `/api/admin/projects/lookup` | Get compact active-project selection results. |
 | `GET` | `/api/admin/projects/{projectId}` | Get project details as an administrator. |
 | `GET` | `/api/admin/projects/{projectId}/members` | Get project members as an administrator. |
