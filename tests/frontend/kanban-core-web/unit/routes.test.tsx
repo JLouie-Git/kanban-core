@@ -1133,7 +1133,10 @@ describe('KanbanCore routing', () => {
     ))
   })
 
-  it('keeps dashboard sections and retry focus stable while loading user statistics', async () => {
+  it.each([
+    { moveFocus: false, expectedFocus: 'Total Users' },
+    { moveFocus: true, expectedFocus: 'Projects' },
+  ])('keeps dashboard sections stable and leaves focus on $expectedFocus after retry', async ({ moveFocus }) => {
     const initial = Promise.withResolvers<Response>()
     const retry = Promise.withResolvers<Response>()
     const fetcher = vi.fn<typeof fetch>()
@@ -1164,8 +1167,15 @@ describe('KanbanCore routing', () => {
     expect(retryButton).toHaveAttribute('aria-disabled', 'true')
     fireEvent.click(retryButton)
 
+    const projectsLink = within(screen.getByRole('navigation', { name: 'Admin navigation' }))
+      .getByRole('link', { name: 'Projects' })
+    if (moveFocus) {
+      projectsLink.focus()
+    }
+
     retry.resolve(jsonResponse({ totalUsers: 0, activeUsers: 0, deactivatedUsers: 0 }))
-    expect(await within(statistics).findByRole('link', { name: 'Total Users 0' })).toBeInTheDocument()
+    const totalUsersLink = await within(statistics).findByRole('link', { name: 'Total Users 0' })
+    expect(moveFocus ? projectsLink : totalUsersLink).toHaveFocus()
     expect(within(statistics).getByRole('link', { name: 'Active Users 0' })).toBeInTheDocument()
     expect(within(statistics).getByRole('link', { name: 'Deactivated Users 0' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Project Statistics' })).toBe(projectStatistics)

@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { getAdminUserStatistics, type AdminUserStatistics } from '../../admin/adminUsersApi'
 import { ErrorState } from '../../components/StateComponents'
@@ -13,6 +13,9 @@ const userStatisticsCards = [
 
 export function AdminUserStatisticsSection() {
   const [failure, setFailure] = useState('')
+  const retryButtonRef = useRef<HTMLButtonElement>(null)
+  const shouldRestoreRetryFocus = useRef(false)
+
   // Keep the error and its focused retry button visible while the request is pending.
   const handleError = useCallback((error: unknown) => {
     const accessDenied = error instanceof ApiError && (error.status === 401 || error.status === 403)
@@ -20,10 +23,25 @@ export function AdminUserStatisticsSection() {
       ? 'You do not have permission to view user statistics.'
       : 'Unable to load user statistics. Please try again.')
   }, [])
+  const handleSuccess = useCallback(() => {
+    // Check focus before the successful response replaces the retry button.
+    shouldRestoreRetryFocus.current = retryButtonRef.current === document.activeElement
+  }, [])
+  const focusTotalUsersAfterRetry = useCallback((link: HTMLAnchorElement | null) => {
+    if (!link || !shouldRestoreRetryFocus.current) {
+      return
+    }
+
+    shouldRestoreRetryFocus.current = false
+    if (document.activeElement === document.body) {
+      link.focus()
+    }
+  }, [])
   const { data, isLoading, reload } = useRequestQuery({
     clearDataOnLoad: true,
     load: getAdminUserStatistics,
     onError: handleError,
+    onSuccess: handleSuccess,
   })
 
   return (
@@ -36,6 +54,7 @@ export function AdminUserStatisticsSection() {
           action={(
             <>
               <button
+                ref={retryButtonRef}
                 type="button"
                 aria-disabled={isLoading}
                 onClick={() => {
@@ -56,7 +75,13 @@ export function AdminUserStatisticsSection() {
             const formattedCount = data[count].toLocaleString()
 
             return (
-              <Link key={count} className="admin-user-statistics-card" to={to} aria-label={`${label} ${formattedCount}`}>
+              <Link
+                key={count}
+                ref={count === 'totalUsers' ? focusTotalUsersAfterRetry : undefined}
+                className="admin-user-statistics-card"
+                to={to}
+                aria-label={`${label} ${formattedCount}`}
+              >
                 <span>{label}</span>
                 <strong>{formattedCount}</strong>
               </Link>

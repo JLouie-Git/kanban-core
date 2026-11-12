@@ -400,6 +400,11 @@
   align-items: center;
 }
 
+.admin-user-statistics .state-actions button {
+  min-height: 34px;
+  padding-inline: 11px;
+}
+
 .admin-user-statistics-cards {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
