@@ -1,6 +1,7 @@
 using KanbanCore.Application.Features.Projects.Common;
 ﻿using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Admin.Projects.GetAll;
+using KanbanCore.Application.Common.History;
 using KanbanCore.Application.Features.Admin.Projects.GetStatistics;
 using KanbanCore.Application.Features.Admin.Projects.Lookup;
 using KanbanCore.Application.Features.Admin.Users.Deactivate;
@@ -30,6 +31,8 @@ namespace KanbanCore.Application.Persistence
         Task<Project?> GetByIdForOwnedProjectWithMembersAsync(Guid projectId, string userId, CancellationToken ct);
         Task<Project?> GetByIdForOwnedProjectWithMembersNoTrackingAsync(Guid projectId, string userId, CancellationToken ct);
         Task<ProjectStatisticsDto> GetProjectStatisticsAsync(CancellationToken ct);
+        Task<Dictionary<DateOnly, long>> CountProjectCreationsByPeriodAsync(
+            DateTime startUtc, DateTime endUtc, HistoryDateRange range, CancellationToken ct);
         Task<PagedResponse<ProjectDetailsDto>> GetAllProjectsAsync(
             string? search,
             bool? isActive,

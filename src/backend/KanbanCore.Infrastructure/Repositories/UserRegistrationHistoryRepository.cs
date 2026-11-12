@@ -1,4 +1,4 @@
-using KanbanCore.Application.Features.Admin.Users.GetRegistrationHistory;
+using KanbanCore.Application.Common.History;
 using KanbanCore.Application.Persistence;
 using KanbanCore.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -8,10 +8,10 @@ namespace KanbanCore.Infrastructure.Repositories;
 public sealed class UserRegistrationHistoryRepository(AppDbContext db) : IUserRegistrationHistoryRepository
 {
     public Task<Dictionary<DateOnly, long>> CountByPeriodAsync(
-        DateTime startUtc, DateTime endUtc, UserRegistrationRange range, CancellationToken ct)
+        DateTime startUtc, DateTime endUtc, HistoryDateRange range, CancellationToken ct)
     {
-        var groupByMonth = range != UserRegistrationRange.Past5Years;
-        var groupByDay = range == UserRegistrationRange.Last30Days;
+        var groupByMonth = range != HistoryDateRange.Past5Years;
+        var groupByDay = range == HistoryDateRange.Last30Days;
 
         // Npgsql extracts date parts from timestamptz in UTC, independent of the session time zone.
         return db.Users.AsNoTracking()

@@ -923,13 +923,14 @@ Administrator routes require the application admin role.
 | `PATCH` | `/api/admin/users/{userId}/reactivate` | Reactivate a user. |
 | `GET` | `/api/admin/projects` | Search, filter, and paginate projects. |
 | `GET` | `/api/admin/projects/statistics` | Get current `totalProjects`, `activeProjects`, and `inactiveProjects` counts across all owners and memberships. Requires an active administrator and sends `Cache-Control: no-store`. |
+| `GET` | `/api/admin/projects/creation-history` | Get UTC creation counts for all existing projects across owners and activation states. Requires an active administrator and sends `Cache-Control: no-store`. |
 | `GET` | `/api/admin/projects/lookup` | Get compact active-project selection results. |
 | `GET` | `/api/admin/projects/{projectId}` | Get project details as an administrator. |
 | `GET` | `/api/admin/projects/{projectId}/members` | Get project members as an administrator. |
 | `PATCH` | `/api/admin/projects/{projectId}/{userId}/ownership` | Transfer project ownership. |
 | `PATCH` | `/api/admin/projects/{projectId}/reactivate` | Reactivate a project. |
 
-Registration history accepts the optional `range` query parameter.
+Registration history and project creation history accept the optional `range` query parameter.
 
 | Range | UTC periods returned |
 |---|---|
@@ -937,7 +938,7 @@ Registration history accepts the optional `range` query parameter.
 | `CurrentYear` (default) | 12 monthly periods from January through December |
 | `Past5Years` | Five yearly periods ending in the current year |
 
-The response includes `range`, `calculatedAtUtc`, and chronological `periods` with a `periodStart` date and a `count`. Counts use each account's original creation date. Periods without registrations and future months return zero.
+Both responses include `range`, `calculatedAtUtc`, and chronological `periods` with a `periodStart` date and a `count`. Each account or project is counted under its original creation date, including after reactivation. Empty periods and future months return zero.
 
 ---
 
