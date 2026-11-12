@@ -1031,7 +1031,7 @@ describe('KanbanCore routing', () => {
     )
   })
 
-  it('admin users can access the dedicated admin layout and navigation', async () => {
+  it('admin users can navigate from Users through Dashboard to Projects', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
         jsonResponse({
@@ -1041,32 +1041,61 @@ describe('KanbanCore routing', () => {
       )
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(adminUsersResponse())
+      .mockResolvedValueOnce(adminProjectsResponse())
     vi.stubGlobal('fetch', fetcher)
 
     const { container } = renderRoute('/administration/users')
 
     expect(
-      await screen.findByRole('heading', { name: /^users$/i }),
+      await screen.findByRole('heading', { name: /^users$/i }, { timeout: 3000 }),
     ).toBeInTheDocument()
     expect(container.querySelector('.admin-layout')).toBeInTheDocument()
     expect(
       screen.getByRole('navigation', { name: /admin navigation/i }),
     ).toBeInTheDocument()
     const primaryNav = screen.getByRole('navigation', { name: /primary navigation/i })
-    expect(screen.getByRole('link', { name: /^admin$/i })).toHaveAttribute(
-      'href',
-      '/administration/users',
-    )
+    const adminLink = within(primaryNav).getByRole('link', { name: 'Admin' })
+    expect(adminLink).toHaveClass('active')
+    expect(adminLink).toHaveAttribute('aria-current', 'location')
     const adminNav = screen.getByRole('navigation', { name: /admin navigation/i })
-    expect(within(adminNav).queryByRole('link', { name: /^overview$/i }))
-      .not.toBeInTheDocument()
+    const dashboardLink = within(adminNav).getByRole('link', { name: 'Dashboard' })
+    expect(dashboardLink).toHaveAttribute('href', '/administration/dashboard')
     expect(within(primaryNav).getByRole('link', { name: /^projects$/i })).toHaveAttribute(
       'href',
       '/projects',
     )
+
+    fireEvent.click(dashboardLink)
+    expect(await screen.findByRole('heading', { name: 'Admin Dashboard' })).toBeInTheDocument()
+    expect(dashboardLink).toHaveAttribute('aria-current', 'page')
+
+    fireEvent.click(within(adminNav).getByRole('link', { name: 'Projects' }))
+    expect(await screen.findByRole('heading', { name: 'Projects' })).toBeInTheDocument()
+    expect(adminLink).toHaveClass('active')
+    expect(adminLink).toHaveAttribute('aria-current', 'location')
   })
 
-  it('redirects the admin root away from the placeholder dashboard', async () => {
+  it('renders all four dashboard sections on direct admin access without requesting analytics', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({
+        token: jwtWithClaims({ role: 'Admin' }),
+        expiresAt: '2099-01-01T00:00:00.000Z',
+      }))
+      .mockResolvedValueOnce(profileResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRouteWithPathProbe('/administration/dashboard')
+
+    const dashboard = await screen.findByRole('region', { name: 'Admin Dashboard' })
+    for (const title of ['User Statistics', 'Project Statistics', 'User Registration History', 'Project Creation History']) {
+      expect(within(dashboard).getByRole('heading', { name: title, level: 2 })).toBeInTheDocument()
+    }
+    expect(screen.getByLabelText('Current path')).toHaveTextContent('/administration/dashboard')
+    expect(fetcher.mock.calls.map(([url]) => new URL(String(url)).pathname))
+      .toEqual(['/api/auth/refresh', '/api/me'])
+  })
+
+  it('redirects the admin root to Dashboard', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
         jsonResponse({
@@ -1075,16 +1104,14 @@ describe('KanbanCore routing', () => {
         }),
       )
       .mockResolvedValueOnce(profileResponse())
-      .mockResolvedValueOnce(adminUsersResponse())
     vi.stubGlobal('fetch', fetcher)
 
     renderRouteWithPathProbe('/administration')
 
-    expect(await screen.findByRole('heading', { name: /^users$/i }))
+    expect(await screen.findByRole('heading', { name: 'Admin Dashboard' }))
       .toBeInTheDocument()
     expect(screen.getByLabelText(/current path/i))
-      .toHaveTextContent('/administration/users')
-    expect(screen.queryByText(/mock dashboard data/i)).not.toBeInTheDocument()
+      .toHaveTextContent('/administration/dashboard')
   })
 
   it('/administration/users lists, searches, and filters users', async () => {
@@ -2313,7 +2340,7 @@ describe('KanbanCore routing', () => {
     expect(await within(ownershipModal).findByText(/alan turing/i)).toBeInTheDocument()
   })
 
-  it('non-admin users are redirected away from admin pages', async () => {
+  it.each(['/administration/projects', '/administration/dashboard'])('redirects non-admin users from %s to Projects', async path => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
         jsonResponse({
@@ -2325,7 +2352,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(projectsResponse())
     vi.stubGlobal('fetch', fetcher)
 
-    renderRouteWithPathProbe('/administration/projects')
+    renderRouteWithPathProbe(path)
 
     expect(await screen.findByRole('button', { name: /launch roadmap/i }))
       .toBeInTheDocument()
@@ -2333,17 +2360,18 @@ describe('KanbanCore routing', () => {
     expect(screen.queryByRole('navigation', { name: /admin navigation/i }))
       .not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /^admin$/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Admin Dashboard' })).not.toBeInTheDocument()
   })
 
-  it('unauthenticated users are redirected from admin pages to login', async () => {
-    renderRoute('/administration')
+  it.each(['/administration', '/administration/dashboard'])('redirects unauthenticated users from %s to login', async path => {
+    renderRoute(path)
 
     expect(
       await screen.findByRole('heading', { name: /sign in to kanbancore/i }),
     ).toBeInTheDocument()
   })
 
-  it('admin users can still access normal user pages', async () => {
+  it('opens Dashboard from the primary Admin link on Projects', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
         jsonResponse({
@@ -2359,10 +2387,14 @@ describe('KanbanCore routing', () => {
 
     expect(await screen.findByRole('button', { name: /launch roadmap/i }))
       .toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /^admin$/i })).toHaveAttribute(
-      'href',
-      '/administration/users',
-    )
+    const adminLink = within(screen.getByRole('navigation', { name: 'Primary navigation' }))
+      .getByRole('link', { name: 'Admin' })
+    expect(adminLink).not.toHaveClass('active')
+    expect(adminLink).not.toHaveAttribute('aria-current')
+    fireEvent.click(adminLink)
+    expect(await screen.findByRole('heading', { name: 'Admin Dashboard' })).toBeInTheDocument()
+    expect(adminLink).toHaveClass('active')
+    expect(adminLink).toHaveAttribute('aria-current', 'page')
   })
 
   it('/projects loads and displays authenticated project overviews', async () => {

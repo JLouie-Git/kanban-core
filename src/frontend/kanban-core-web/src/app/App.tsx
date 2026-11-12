@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { createBrowserRouter, Link, NavLink, RouterProvider, useNavigate } from 'react-router-dom'
+import { createBrowserRouter, Link, NavLink, RouterProvider, useMatch, useNavigate } from 'react-router-dom'
 import { AuthProvider } from '../auth/AuthContext'
 import { useAuth } from '../auth/useAuth'
 import { requestSignOut } from '../auth/authSessionEvents'
@@ -8,6 +8,7 @@ import './App.css'
 
 type Theme = 'dark' | 'light'
 
+const ADMIN_DASHBOARD_PATH = '/administration/dashboard'
 const router = createBrowserRouter([{ path: '*', element: <AppContent /> }])
 
 function App() {
@@ -54,10 +55,22 @@ type AppActionsProps = {
 
 export function AppActions({ nextTheme, onToggleTheme }: AppActionsProps) {
   const navigate = useNavigate()
+  const isAdministrationRoute = useMatch('/administration/*') !== null
+  const isAdminDashboard = useMatch(ADMIN_DASHBOARD_PATH) !== null
   const { isAdmin, logout, status, user } = useAuth()
   const [isMobileHeader, setIsMobileHeader] = useState(false)
   const isAuthenticated = status === 'authenticated'
   const displayName = user?.displayName || user?.userName || user?.email || 'Workspace'
+  const adminCurrent = isAdminDashboard ? 'page' : 'location'
+  const adminLink = isAdmin ? (
+    <Link
+      to={ADMIN_DASHBOARD_PATH}
+      className={isAdministrationRoute ? 'active' : undefined}
+      aria-current={isAdministrationRoute ? adminCurrent : undefined}
+    >
+      Admin
+    </Link>
+  ) : null
 
   async function handleLogout() {
     if (!requestSignOut()) return
@@ -121,7 +134,7 @@ export function AppActions({ nextTheme, onToggleTheme }: AppActionsProps) {
 
             <nav className="mobile-github-tabs" aria-label="Primary navigation">
               <NavLink to="/projects">Projects</NavLink>
-              {isAdmin ? <NavLink to="/administration/users">Admin</NavLink> : null}
+              {adminLink}
               <span aria-disabled="true">More</span>
             </nav>
           </>
@@ -135,7 +148,7 @@ export function AppActions({ nextTheme, onToggleTheme }: AppActionsProps) {
 
               <nav className="nav-links" aria-label="Primary navigation">
                 <NavLink to="/projects">Projects</NavLink>
-                {isAdmin ? <NavLink to="/administration/users">Admin</NavLink> : null}
+                {adminLink}
               </nav>
             </div>
 
