@@ -45,8 +45,12 @@ using Microsoft.AspNetCore.SignalR;
 namespace KanbanCore.IntegrationTests.Api;
 
 [Collection(IntegrationTestCollection.Name)]
-public sealed class RealtimeEndpointsTests(PostgresContainerFixture postgres) : ApiEndpointTestBase(postgres)
+public sealed class RealtimeEndpointsTests : ApiEndpointTestBase
 {
+    public RealtimeEndpointsTests(PostgresContainerFixture postgres) : base(postgres)
+    {
+    }
+
     [Theory]
     [InlineData("move")]
     [InlineData("reorder")]
@@ -364,15 +368,24 @@ public sealed class RealtimeEndpointsTests(PostgresContainerFixture postgres) : 
         public TaskCompletionSource Continue { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
-    private sealed class GatedBoardAccess(IBoardReadAccessService inner, ColumnDeliveryGate gate) : IBoardReadAccessService
+    private sealed class GatedBoardAccess : IBoardReadAccessService
     {
+        private readonly IBoardReadAccessService _inner;
+        private readonly ColumnDeliveryGate _gate;
+
+        public GatedBoardAccess(IBoardReadAccessService inner, ColumnDeliveryGate gate)
+        {
+            _inner = inner;
+            _gate = gate;
+        }
+
         public async Task EnsureCanReadBoardAsync(Guid boardId, string userId, string message, CancellationToken ct)
         {
-            if (gate.Enabled) {
-                gate.Started.TrySetResult();
-                await gate.Continue.Task.WaitAsync(ct);
+            if (_gate.Enabled) {
+                _gate.Started.TrySetResult();
+                await _gate.Continue.Task.WaitAsync(ct);
             }
-            await inner.EnsureCanReadBoardAsync(boardId, userId, message, ct);
+            await _inner.EnsureCanReadBoardAsync(boardId, userId, message, ct);
         }
     }
 
@@ -765,14 +778,21 @@ public sealed class RealtimeEndpointsTests(PostgresContainerFixture postgres) : 
         socket.Notifications.Should().ContainSingle();
     }
 
-    private sealed class DelayedDeniedBoardAccess(IBoardReadAccessService inner) : IBoardReadAccessService
+    private sealed class DelayedDeniedBoardAccess : IBoardReadAccessService
     {
+        private readonly IBoardReadAccessService _inner;
+
+        public DelayedDeniedBoardAccess(IBoardReadAccessService inner)
+        {
+            _inner = inner;
+        }
+
         public TaskCompletionSource DeniedCheck { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Continue { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public async Task EnsureCanReadBoardAsync(Guid boardId, string userId, string message, CancellationToken ct)
         {
-            try { await inner.EnsureCanReadBoardAsync(boardId, userId, message, ct); }
+            try { await _inner.EnsureCanReadBoardAsync(boardId, userId, message, ct); }
             catch (ExpectedApplicationException)
             {
                 DeniedCheck.TrySetResult();
@@ -793,11 +813,19 @@ public sealed class RealtimeEndpointsTests(PostgresContainerFixture postgres) : 
     }
 
     // Exercise the actual JSON hub protocol without a second client dependency.
-    private sealed class HubSocket(WebSocket socket) : IDisposable
+    private sealed class HubSocket : IDisposable
     {
         private readonly Queue<string> _messages = new();
         private string _buffer = "";
         private int _invocation;
+
+        private readonly WebSocket _socket;
+
+        public HubSocket(WebSocket socket)
+        {
+            _socket = socket;
+        }
+
         public List<JsonElement> Notifications { get; } = new();
         public List<JsonElement> ColumnNotifications { get; } = new();
         public List<JsonElement> CommentNotifications { get; } = new();
@@ -890,7 +918,7 @@ public sealed class RealtimeEndpointsTests(PostgresContainerFixture postgres) : 
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
             var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(message) + '\u001e');
-            await socket.SendAsync(bytes.AsMemory(), WebSocketMessageType.Text, true, timeout.Token);
+            await _socket.SendAsync(bytes.AsMemory(), WebSocketMessageType.Text, true, timeout.Token);
         }
 
         private async Task<JsonElement> Read()
@@ -899,7 +927,7 @@ public sealed class RealtimeEndpointsTests(PostgresContainerFixture postgres) : 
             while (_messages.Count == 0)
             {
                 var bytes = new byte[8192];
-                var result = await socket.ReceiveAsync(bytes.AsMemory(), timeout.Token);
+                var result = await _socket.ReceiveAsync(bytes.AsMemory(), timeout.Token);
                 if (result.MessageType == WebSocketMessageType.Close)
                     throw new InvalidOperationException("Hub connection closed.");
                 _buffer += Encoding.UTF8.GetString(bytes, 0, result.Count);
@@ -950,9 +978,9 @@ public sealed class RealtimeEndpointsTests(PostgresContainerFixture postgres) : 
         public async Task Close()
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-            await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, "", timeout.Token);
+            await _socket.CloseAsync(WebSocketCloseStatus.NormalClosure, "", timeout.Token);
         }
 
-        public void Dispose() => socket.Dispose();
+        public void Dispose() => _socket.Dispose();
     }
 }

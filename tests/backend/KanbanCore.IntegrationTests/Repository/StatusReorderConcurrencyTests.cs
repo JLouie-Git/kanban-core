@@ -12,8 +12,12 @@ using Npgsql;
 
 namespace KanbanCore.IntegrationTests.Repository;
 
-public sealed class StatusReorderConcurrencyTests(PostgresContainerFixture postgres) : IntegrationTestBase(postgres)
+public sealed class StatusReorderConcurrencyTests : IntegrationTestBase
 {
+    public StatusReorderConcurrencyTests(PostgresContainerFixture postgres) : base(postgres)
+    {
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -147,8 +151,15 @@ public sealed class StatusReorderConcurrencyTests(PostgresContainerFixture postg
         }
     }
 
-    private sealed class CreateBeforeBoardLock(Func<Task> createStatus) : DbCommandInterceptor
+    private sealed class CreateBeforeBoardLock : DbCommandInterceptor
     {
+        private readonly Func<Task> _createStatus;
+
+        public CreateBeforeBoardLock(Func<Task> createStatus)
+        {
+            _createStatus = createStatus;
+        }
+
         public bool Created { get; private set; }
 
         public override async ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
@@ -157,7 +168,7 @@ public sealed class StatusReorderConcurrencyTests(PostgresContainerFixture postg
         {
             if (!Created && command.CommandText.Contains("FROM \"Boards\"") && command.CommandText.Contains("FOR UPDATE")) {
                 Created = true;
-                await createStatus();
+                await _createStatus();
             }
             return result;
         }

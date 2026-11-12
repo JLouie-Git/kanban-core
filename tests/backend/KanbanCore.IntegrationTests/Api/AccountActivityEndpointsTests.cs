@@ -10,8 +10,12 @@ using Microsoft.EntityFrameworkCore;
 
 namespace KanbanCore.IntegrationTests.Api;
 
-public sealed class AccountActivityEndpointsTests(PostgresContainerFixture postgres) : ApiEndpointTestBase(postgres)
+public sealed class AccountActivityEndpointsTests : ApiEndpointTestBase
 {
+    public AccountActivityEndpointsTests(PostgresContainerFixture postgres) : base(postgres)
+    {
+    }
+
     [Fact]
     public async Task History_ReturnsOnlyApprovedValueChangesWithoutLabels()
     {

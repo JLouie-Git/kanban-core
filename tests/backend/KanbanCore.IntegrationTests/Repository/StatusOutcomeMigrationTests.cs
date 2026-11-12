@@ -10,8 +10,12 @@ using Npgsql;
 
 namespace KanbanCore.IntegrationTests.Repository;
 
-public sealed class StatusOutcomeMigrationTests(PostgresContainerFixture postgres) : IntegrationTestBase(postgres)
+public sealed class StatusOutcomeMigrationTests : IntegrationTestBase
 {
+    public StatusOutcomeMigrationTests(PostgresContainerFixture postgres) : base(postgres)
+    {
+    }
+
     [Theory]
     [InlineData(StatusOutcome.Cancelled)]
     [InlineData(StatusOutcome.Rejected)]

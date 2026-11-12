@@ -5,17 +5,24 @@ using Microsoft.EntityFrameworkCore.Storage;
 
 namespace KanbanCore.Infrastructure.Persistence;
 
-public sealed class KanbanUnitOfWork(KanbanDbContext db) : IKanbanUnitOfWork
+public sealed class KanbanUnitOfWork : IKanbanUnitOfWork
 {
+    private readonly KanbanDbContext _db;
+
+    public KanbanUnitOfWork(KanbanDbContext db)
+    {
+        _db = db;
+    }
+
     public async Task<T> ExecuteAsync<T>(
         Func<CancellationToken, Task<T>> operation,
         Func<CancellationToken, Task<bool>> verifySucceeded,
         CancellationToken ct = default)
     {
-        if (db.Database.CurrentTransaction is not null)
+        if (_db.Database.CurrentTransaction is not null)
             throw new InvalidOperationException("A Kanban unit of work cannot start inside an existing transaction.");
 
-        var strategy = db.Database.CreateExecutionStrategy();
+        var strategy = _db.Database.CreateExecutionStrategy();
         var attempt = 0;
 
         // Replay the whole workflow after rollback, without retaining writes from a failed attempt.
@@ -23,9 +30,9 @@ public sealed class KanbanUnitOfWork(KanbanDbContext db) : IKanbanUnitOfWork
             (Func<CancellationToken, Task<T>> Operation, Func<CancellationToken, Task<bool>> VerifySucceeded) state,
             CancellationToken transactionCt) {
             if (attempt++ > 0)
-                db.ChangeTracker.Clear();
+                _db.ChangeTracker.Clear();
 
-            db.UnitOfWorkTransaction = db.Database.CurrentTransaction
+            _db.UnitOfWorkTransaction = _db.Database.CurrentTransaction
                 ?? throw new InvalidOperationException("The Kanban unit of work requires an active transaction.");
             return state.Operation(transactionCt);
         }
@@ -34,7 +41,7 @@ public sealed class KanbanUnitOfWork(KanbanDbContext db) : IKanbanUnitOfWork
         Task<bool> VerifyOperationCommittedAsync(
             (Func<CancellationToken, Task<T>> Operation, Func<CancellationToken, Task<bool>> VerifySucceeded) state,
             CancellationToken verificationCt) {
-            db.ChangeTracker.Clear();
+            _db.ChangeTracker.Clear();
             return state.VerifySucceeded(verificationCt);
         }
 
@@ -49,19 +56,19 @@ public sealed class KanbanUnitOfWork(KanbanDbContext db) : IKanbanUnitOfWork
                 cancellationToken: ct);
         } catch {
             // Do not allow a later save in this scope to persist abandoned workflow changes.
-            db.ChangeTracker.Clear();
+            _db.ChangeTracker.Clear();
             throw;
         } finally {
-            db.UnitOfWorkTransaction = null;
+            _db.UnitOfWorkTransaction = null;
         }
     }
 
     public Task SaveChangesAsync(CancellationToken ct)
     {
-        if (db.UnitOfWorkTransaction is null ||
-            !ReferenceEquals(db.Database.CurrentTransaction, db.UnitOfWorkTransaction))
+        if (_db.UnitOfWorkTransaction is null ||
+            !ReferenceEquals(_db.Database.CurrentTransaction, _db.UnitOfWorkTransaction))
             throw new InvalidOperationException("Kanban unit-of-work saves require its owned transaction.");
 
-        return db.SaveChangesAsync(ct);
+        return _db.SaveChangesAsync(ct);
     }
 }

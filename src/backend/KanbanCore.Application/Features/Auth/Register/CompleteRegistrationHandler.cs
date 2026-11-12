@@ -4,8 +4,15 @@ using KanbanCore.Application.Common.Validations;
 
 namespace KanbanCore.Application.Features.Auth.Register;
 
-public sealed class CompleteRegistrationHandler(IRegistrationService registrationService)
+public sealed class CompleteRegistrationHandler
 {
+    private readonly IRegistrationService _registrationService;
+
+    public CompleteRegistrationHandler(IRegistrationService registrationService)
+    {
+        _registrationService = registrationService;
+    }
+
     public Task HandleAsync(
         Guid registrationId,
         string sessionSecret,
@@ -20,6 +27,6 @@ public sealed class CompleteRegistrationHandler(IRegistrationService registratio
             throw new InvalidInputException("Password is required.");
 
         var cleanedRequest = new CompleteRegistrationRequest(username, request.Password);
-        return registrationService.CompleteAsync(registrationId, sessionSecret, cleanedRequest, ct);
+        return _registrationService.CompleteAsync(registrationId, sessionSecret, cleanedRequest, ct);
     }
 }

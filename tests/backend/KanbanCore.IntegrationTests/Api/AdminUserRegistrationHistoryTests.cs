@@ -13,13 +13,17 @@ using Npgsql;
 
 namespace KanbanCore.IntegrationTests.Api;
 
-public sealed class AdminUserRegistrationHistoryTests(PostgresContainerFixture postgres) : ApiEndpointTestBase(postgres)
+public sealed class AdminUserRegistrationHistoryTests : ApiEndpointTestBase
 {
     private const string Endpoint = "/api/admin/users/registration-history";
     private static readonly DateTimeOffset Now = new(2026, 1, 15, 12, 0, 0, TimeSpan.Zero);
     private static readonly DateTime DailyStartUtc = new(2025, 12, 17, 0, 0, 0, DateTimeKind.Utc);
     private static readonly DateTime YearStartUtc = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
     private static readonly DateTime FiveYearStartUtc = YearStartUtc.AddYears(-4);
+
+    public AdminUserRegistrationHistoryTests(PostgresContainerFixture postgres) : base(postgres)
+    {
+    }
 
     [Theory]
     [InlineData(HistoryDateRange.Last30Days)]
@@ -139,6 +143,8 @@ public sealed class AdminUserRegistrationHistoryTests(PostgresContainerFixture p
 
         var admin = await LoginAsync(client, "Administrator", "Admin:12345!");
         Authenticate(client, admin.Token);
+        using var authorized = await client.GetAsync(Endpoint);
+        authorized.StatusCode.Should().Be(HttpStatusCode.OK);
         await using var db = CreateAppDbContext();
         var account = await db.Users.SingleAsync(user => user.UserName == "Administrator");
         account.Deactivate();
@@ -169,8 +175,15 @@ public sealed class AdminUserRegistrationHistoryTests(PostgresContainerFixture p
             DateOnly.FromDateTime(FiveYearStartUtc.AddYears(year)), count));
     }
 
-    private sealed class FixedClock(DateTimeOffset now) : TimeProvider
+    private sealed class FixedClock : TimeProvider
     {
-        public override DateTimeOffset GetUtcNow() => now;
+        private readonly DateTimeOffset _now;
+
+        public FixedClock(DateTimeOffset now)
+        {
+            _now = now;
+        }
+
+        public override DateTimeOffset GetUtcNow() => _now;
     }
 }

@@ -21,10 +21,14 @@ using Microsoft.Extensions.Options;
 
 namespace KanbanCore.IntegrationTests.Services;
 
-public sealed class UserAccountActivityTests(PostgresContainerFixture postgres) : IntegrationTestBase(postgres)
+public sealed class UserAccountActivityTests : IntegrationTestBase
 {
     private const string Password = "Password123!";
     private const string NewPassword = "ChangedPassword456!";
+
+    public UserAccountActivityTests(PostgresContainerFixture postgres) : base(postgres)
+    {
+    }
 
     [Fact]
     public async Task AccountAndProjectHistory_UseSeparateTables()

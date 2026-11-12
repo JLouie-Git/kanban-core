@@ -10,11 +10,20 @@ using Npgsql;
 
 namespace KanbanCore.Infrastructure.Repositories;
 
-public sealed class TaskCommentRepository(KanbanDbContext db, AppDbContext identity) : ITaskCommentRepository
+public sealed class TaskCommentRepository : ITaskCommentRepository
 {
+    private readonly KanbanDbContext _db;
+    private readonly AppDbContext _identity;
+
+    public TaskCommentRepository(KanbanDbContext db, AppDbContext identity)
+    {
+        _db = db;
+        _identity = identity;
+    }
+
     public async Task<IReadOnlyList<TaskCommentRevisionResponse>> GetRevisionsAsync(Guid commentId, CancellationToken ct)
     {
-        var revisions = await db.TaskCommentRevisions.AsNoTracking()
+        var revisions = await _db.TaskCommentRevisions.AsNoTracking()
             .Where(r => r.CommentId == commentId)
             .OrderBy(r => r.RevisionNumber)
             .Select(r => new TaskCommentRevisionResponse(
@@ -25,7 +34,7 @@ public sealed class TaskCommentRepository(KanbanDbContext db, AppDbContext ident
         if (editorIds.Length == 0) 
             return revisions;
 
-        var editors = await identity.Users.AsNoTracking()
+        var editors = await _identity.Users.AsNoTracking()
             .Where(u => editorIds.Contains(u.Id))
             .Select(u => new { u.Id, u.DisplayName, u.UserName })
             .ToDictionaryAsync(u => u.Id, ct);
@@ -39,7 +48,7 @@ public sealed class TaskCommentRepository(KanbanDbContext db, AppDbContext ident
     public async Task<TaskCommentPageResponse> GetPageAsync(
         Guid taskId, Guid? parentCommentId, int pageSize, TaskCommentCursor? cursor, CancellationToken ct)
     {
-        var query = db.TaskComments.AsNoTracking()
+        var query = _db.TaskComments.AsNoTracking()
             .Where(c => c.TaskId == taskId && c.ParentCommentId == parentCommentId);
 
         if (cursor is not null)
@@ -58,7 +67,7 @@ public sealed class TaskCommentRepository(KanbanDbContext db, AppDbContext ident
                 c.CreatedAt,
                 c.UpdatedAt,
                 c.Version,
-                db.TaskComments.Count(r => r.TaskId == taskId && r.ParentCommentId == c.Id),
+                _db.TaskComments.Count(r => r.TaskId == taskId && r.ParentCommentId == c.Id),
                 c.UpdatedAt > c.CreatedAt,
                 null,
                 null
@@ -73,7 +82,7 @@ public sealed class TaskCommentRepository(KanbanDbContext db, AppDbContext ident
 
         var authorIds = items.Select(c => c.AuthorUserId).Distinct().ToArray();
         if (authorIds.Length > 0) {
-            var authors = await identity.Users.AsNoTracking()
+            var authors = await _identity.Users.AsNoTracking()
                 .Where(u => authorIds.Contains(u.Id))
                 .Select(u => new { u.Id, u.DisplayName, u.UserName })
                 .ToDictionaryAsync(u => u.Id, ct);
@@ -88,7 +97,7 @@ public sealed class TaskCommentRepository(KanbanDbContext db, AppDbContext ident
     }
 
     public Task<TaskCommentSnapshotResponse?> GetSnapshotAsync(Guid taskId, Guid commentId, CancellationToken ct)
-        => db.TaskComments.AsNoTracking()
+        => _db.TaskComments.AsNoTracking()
             .Where(comment => comment.TaskId == taskId && comment.Id == commentId)
             .Select(comment => new TaskCommentSnapshotResponse(
                 comment.Id,
@@ -96,31 +105,31 @@ public sealed class TaskCommentRepository(KanbanDbContext db, AppDbContext ident
                 comment.Version,
                 comment.UpdatedAt,
                 comment.UpdatedAt > comment.CreatedAt,
-                db.TaskComments.Count(reply => reply.TaskId == taskId && reply.ParentCommentId == comment.Id)))
+                _db.TaskComments.Count(reply => reply.TaskId == taskId && reply.ParentCommentId == comment.Id)))
             .SingleOrDefaultAsync(ct);
 
     public Task<TaskComment?> GetAsync(Guid taskId, Guid commentId, CancellationToken ct)
-        => db.TaskComments.SingleOrDefaultAsync(c => c.TaskId == taskId && c.Id == commentId, ct);
+        => _db.TaskComments.SingleOrDefaultAsync(c => c.TaskId == taskId && c.Id == commentId, ct);
 
     public Task<bool> HasRepliesAsync(Guid taskId, Guid commentId, CancellationToken ct)
-        => db.TaskComments.AnyAsync(c => c.TaskId == taskId && c.ParentCommentId == commentId, ct);
+        => _db.TaskComments.AnyAsync(c => c.TaskId == taskId && c.ParentCommentId == commentId, ct);
 
     public void Add(TaskComment comment) 
-        => db.TaskComments.Add(comment);
+        => _db.TaskComments.Add(comment);
 
     public void AddRevision(TaskCommentRevision revision) 
-        => db.TaskCommentRevisions.Add(revision);
+        => _db.TaskCommentRevisions.Add(revision);
 
     public void Remove(TaskComment comment) 
-        => db.TaskComments.Remove(comment);
+        => _db.TaskComments.Remove(comment);
 
     public void SetOriginalVersion(TaskComment comment, uint version)
-        => db.Entry(comment).Property(c => c.Version).OriginalValue = version;
+        => _db.Entry(comment).Property(c => c.Version).OriginalValue = version;
 
     public async Task SaveChangesAsync(CancellationToken ct)
     {
         try {
-            await db.SaveChangesAsync(ct);
+            await _db.SaveChangesAsync(ct);
         } catch (DbUpdateConcurrencyException ex) {
             var comment = (TaskComment)ex.Entries.Single().Entity;
             throw await GetConcurrencyExceptionAsync(comment.Id, ct);
@@ -129,17 +138,17 @@ public sealed class TaskCommentRepository(KanbanDbContext db, AppDbContext ident
                 SqlState: PostgresErrorCodes.UniqueViolation,
                 ConstraintName: "IX_TaskCommentRevisions_CommentId_RevisionNumber" }) {
             // Concurrent edits may insert the same revision number before updating the comment.
-            var comment = db.ChangeTracker.Entries<TaskComment>()
+            var comment = _db.ChangeTracker.Entries<TaskComment>()
                 .Single(e => e.State == EntityState.Modified).Entity;
 
             throw await GetConcurrencyExceptionAsync(comment.Id, ct);
         } catch (DbUpdateException ex)
             when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.ForeignKeyViolation }) {
-            var modifiedComment = db.ChangeTracker.Entries<TaskComment>()
+            var modifiedComment = _db.ChangeTracker.Entries<TaskComment>()
                 .SingleOrDefault(e => e.State == EntityState.Modified);
 
             if (modifiedComment is not null) {
-                var commentExists = await db.TaskComments.AsNoTracking()
+                var commentExists = await _db.TaskComments.AsNoTracking()
                     .AnyAsync(c => c.Id == modifiedComment.Entity.Id, ct);
 
                 if (!commentExists)
@@ -153,7 +162,7 @@ public sealed class TaskCommentRepository(KanbanDbContext db, AppDbContext ident
 
     private async Task<Exception> GetConcurrencyExceptionAsync(Guid commentId, CancellationToken ct)
     {
-        var commentExists = await db.TaskComments.AsNoTracking()
+        var commentExists = await _db.TaskComments.AsNoTracking()
             .AnyAsync(c => c.Id == commentId, ct);
 
         if (!commentExists)

@@ -19,8 +19,12 @@ using KanbanCore.Infrastructure.Identity;
 
 namespace KanbanCore.IntegrationTests.Repository;
 
-public sealed class TaskDeletionEligibilityTests(PostgresContainerFixture postgres) : IntegrationTestBase(postgres)
+public sealed class TaskDeletionEligibilityTests : IntegrationTestBase
 {
+    public TaskDeletionEligibilityTests(PostgresContainerFixture postgres) : base(postgres)
+    {
+    }
+
     [Fact]
     public async Task Deletion_RemovesTaskHistoryAndPreservesMinimalEventInBothParents()
     {
@@ -391,28 +395,46 @@ public sealed class TaskDeletionEligibilityTests(PostgresContainerFixture postgr
             new(task.Board.ProjectId.ToString(), "Project"), new(task.BoardId.ToString(), "Board"), snapshot);
     }
 
-    private sealed class FailingCleanup(IActivityRepository repository) : IActivityRepository
+    private sealed class FailingCleanup : IActivityRepository
     {
-        public void Add(Activity activity) => repository.Add(activity);
-        public Task<bool> ExistsAsync(Guid activityId, CancellationToken ct) => repository.ExistsAsync(activityId, ct);
+        private readonly IActivityRepository _repository;
+
+        public FailingCleanup(IActivityRepository repository)
+        {
+            _repository = repository;
+        }
+
+        public void Add(Activity activity) => _repository.Add(activity);
+        public Task<bool> ExistsAsync(Guid activityId, CancellationToken ct) => _repository.ExistsAsync(activityId, ct);
 
         public async Task DeleteTaskHistoryAsync(Guid taskId, CancellationToken ct)
         {
-            await repository.DeleteTaskHistoryAsync(taskId, ct);
+            await _repository.DeleteTaskHistoryAsync(taskId, ct);
             throw new InvalidOperationException("Simulated cleanup failure.");
         }
     }
 
-    private sealed class FailingRecorder(IActivityRecorder recorder, bool throwOnRecord, Guid duplicateId) : IActivityRecorder
+    private sealed class FailingRecorder : IActivityRecorder
     {
-        public void Record(RecordActivityRequest request)
+        private readonly IActivityRecorder _recorder;
+        private readonly bool _throwOnRecord;
+        private readonly Guid _duplicateId;
+
+        public FailingRecorder(IActivityRecorder recorder, bool throwOnRecord, Guid duplicateId)
         {
-            if (throwOnRecord)
-                throw new InvalidOperationException("Simulated recording failure.");
-            recorder.Record(request with { ActivityId = duplicateId });
+            _recorder = recorder;
+            _throwOnRecord = throwOnRecord;
+            _duplicateId = duplicateId;
         }
 
-        public Task<bool> IsRecordedAsync(Guid activityId, CancellationToken ct) => recorder.IsRecordedAsync(activityId, ct);
+        public void Record(RecordActivityRequest request)
+        {
+            if (_throwOnRecord)
+                throw new InvalidOperationException("Simulated recording failure.");
+            _recorder.Record(request with { ActivityId = _duplicateId });
+        }
+
+        public Task<bool> IsRecordedAsync(Guid activityId, CancellationToken ct) => _recorder.IsRecordedAsync(activityId, ct);
     }
 
     private sealed class CurrentUser : ICurrentUser
@@ -467,18 +489,27 @@ public sealed class TaskDeletionEligibilityTests(PostgresContainerFixture postgr
         }
     }
 
-    private sealed class UncertainCommit(bool committed, Func<Task> afterRollback) : DbTransactionInterceptor
+    private sealed class UncertainCommit : DbTransactionInterceptor
     {
+        private readonly bool _committed;
+        private readonly Func<Task> _afterRollback;
+
+        public UncertainCommit(bool committed, Func<Task> afterRollback)
+        {
+            _committed = committed;
+            _afterRollback = afterRollback;
+        }
+
         public bool Injected { get; private set; }
 
         public override async ValueTask<InterceptionResult> TransactionCommittingAsync(DbTransaction transaction,
             TransactionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default)
         {
-            if (!committed && !Injected)
+            if (!_committed && !Injected)
             {
                 Injected = true;
                 await transaction.RollbackAsync(cancellationToken);
-                await afterRollback();
+                await _afterRollback();
                 throw new NpgsqlException("Simulated lost commit acknowledgement after rollback.", new IOException());
             }
             return result;
@@ -487,7 +518,7 @@ public sealed class TaskDeletionEligibilityTests(PostgresContainerFixture postgr
         public override Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData eventData,
             CancellationToken cancellationToken = default)
         {
-            if (committed && !Injected)
+            if (_committed && !Injected)
             {
                 Injected = true;
                 throw new NpgsqlException("Simulated lost commit acknowledgement.", new IOException());

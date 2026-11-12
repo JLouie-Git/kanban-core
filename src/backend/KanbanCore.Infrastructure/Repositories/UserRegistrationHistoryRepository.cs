@@ -5,8 +5,15 @@ using Microsoft.EntityFrameworkCore;
 
 namespace KanbanCore.Infrastructure.Repositories;
 
-public sealed class UserRegistrationHistoryRepository(AppDbContext db) : IUserRegistrationHistoryRepository
+public sealed class UserRegistrationHistoryRepository : IUserRegistrationHistoryRepository
 {
+    private readonly AppDbContext _db;
+
+    public UserRegistrationHistoryRepository(AppDbContext db)
+    {
+        _db = db;
+    }
+
     public Task<Dictionary<DateOnly, long>> CountByPeriodAsync(
         DateTime startUtc, DateTime endUtc, HistoryDateRange range, CancellationToken ct)
     {
@@ -14,7 +21,7 @@ public sealed class UserRegistrationHistoryRepository(AppDbContext db) : IUserRe
         var groupByDay = range == HistoryDateRange.Last30Days;
 
         // Npgsql extracts date parts from timestamptz in UTC, independent of the session time zone.
-        return db.Users.AsNoTracking()
+        return _db.Users.AsNoTracking()
             .Where(user => user.CreatedAt >= startUtc && user.CreatedAt < endUtc)
             .GroupBy(user => new
             {

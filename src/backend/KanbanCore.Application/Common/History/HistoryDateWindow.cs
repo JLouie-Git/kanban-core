@@ -56,7 +56,7 @@ internal sealed class HistoryDateWindow
             periods.Add(new HistoryPeriodDto(date, counts.GetValueOrDefault(date)));
         }
 
-        return periods;
+        return periods.AsReadOnly();
     }
 
     private DateTime NextPeriod(DateTime periodStart)

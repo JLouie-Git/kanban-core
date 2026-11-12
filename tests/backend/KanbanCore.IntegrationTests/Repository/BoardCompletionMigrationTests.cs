@@ -8,8 +8,12 @@ using Microsoft.EntityFrameworkCore.Migrations;
 
 namespace KanbanCore.IntegrationTests.Repository;
 
-public sealed class BoardCompletionMigrationTests(PostgresContainerFixture postgres) : IntegrationTestBase(postgres)
+public sealed class BoardCompletionMigrationTests : IntegrationTestBase
 {
+    public BoardCompletionMigrationTests(PostgresContainerFixture postgres) : base(postgres)
+    {
+    }
+
     [Fact]
     public async Task DatabaseUpdate_ShouldPreserveCompletionRecordedAfterTheMigration()
     {

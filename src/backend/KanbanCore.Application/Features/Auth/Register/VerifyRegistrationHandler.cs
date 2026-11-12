@@ -2,9 +2,16 @@ using KanbanCore.Application.Common.Abstractions;
 
 namespace KanbanCore.Application.Features.Auth.Register;
 
-public sealed class VerifyRegistrationHandler(IRegistrationService registrationService)
+public sealed class VerifyRegistrationHandler
 {
     private const int OtpLength = 6;
+
+    private readonly IRegistrationService _registrationService;
+
+    public VerifyRegistrationHandler(IRegistrationService registrationService)
+    {
+        _registrationService = registrationService;
+    }
 
     public Task<bool> HandleAsync(
         Guid registrationId,
@@ -17,6 +24,6 @@ public sealed class VerifyRegistrationHandler(IRegistrationService registrationS
             otp.Any(character => character is < '0' or > '9'))
             return Task.FromResult(false);
 
-        return registrationService.VerifyAsync(registrationId, sessionSecret, otp, ct);
+        return _registrationService.VerifyAsync(registrationId, sessionSecret, otp, ct);
     }
 }

@@ -9,8 +9,12 @@ using KanbanCore.IntegrationTests.Fixtures;
 
 namespace KanbanCore.IntegrationTests.Repository;
 
-public sealed class ActivityReadRepositoryTests(PostgresContainerFixture postgres) : IntegrationTestBase(postgres)
+public sealed class ActivityReadRepositoryTests : IntegrationTestBase
 {
+    public ActivityReadRepositoryTests(PostgresContainerFixture postgres) : base(postgres)
+    {
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("")]

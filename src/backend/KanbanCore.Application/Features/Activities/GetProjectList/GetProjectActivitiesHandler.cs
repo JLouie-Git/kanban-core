@@ -6,9 +6,22 @@ using KanbanCore.Application.Persistence;
 
 namespace KanbanCore.Application.Features.Activities.GetProjectList;
 
-public sealed class GetProjectActivitiesHandler(
-    IActivityReadRepository activities, IProjectRepository projects, ICurrentUser currentUser)
+public sealed class GetProjectActivitiesHandler
 {
+    private readonly IActivityReadRepository _activities;
+    private readonly IProjectRepository _projects;
+    private readonly ICurrentUser _currentUser;
+
+    public GetProjectActivitiesHandler(
+        IActivityReadRepository activities,
+        IProjectRepository projects,
+        ICurrentUser currentUser)
+    {
+        _activities = activities;
+        _projects = projects;
+        _currentUser = currentUser;
+    }
+
     public async Task<ActivityPageResponse> HandleAsync(
         Guid projectId, ActivityPageRequest pagination, CancellationToken ct, ActivityFilterRequest? filters = null)
     {
@@ -17,8 +30,8 @@ public sealed class GetProjectActivitiesHandler(
         ValidationHelper.EnsureIdProvided(projectId, nameof(projectId), "Project");
 
         await BoardAccessChecks.EnsureCanReadProjectAsync(
-            projects, projectId, currentUser.UserId, "Project not found.", ct);
+            _projects, projectId, _currentUser.UserId, "Project not found.", ct);
 
-        return await activities.GetProjectPageAsync(projectId, pagination.PageSize, pagination.Cursor, ct, filters);
+        return await _activities.GetProjectPageAsync(projectId, pagination.PageSize, pagination.Cursor, ct, filters);
     }
 }

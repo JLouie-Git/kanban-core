@@ -17,33 +17,55 @@ using Npgsql;
 
 namespace KanbanCore.Infrastructure.Services;
 
-public sealed class RegistrationService(
-    AppDbContext db,
-    UserManager<ApplicationUser> users,
-    IAuthService auth,
-    IAuthTransaction authTransaction,
-    RegistrationQueue queue,
-    IEmailSender emailSender,
-    IOptions<RegistrationOptions> options,
-    TimeProvider clock,
-    ILogger<RegistrationService> logger) : IRegistrationService
+public sealed class RegistrationService : IRegistrationService
 {
     private const string InvalidSessionMessage = "Invalid or expired registration. Please start again.";
-    private readonly RegistrationOptions _options = options.Value;
+    private readonly RegistrationOptions _options;
+
+    private readonly AppDbContext _db;
+    private readonly UserManager<ApplicationUser> _users;
+    private readonly IAuthService _auth;
+    private readonly IAuthTransaction _authTransaction;
+    private readonly RegistrationQueue _queue;
+    private readonly IEmailSender _emailSender;
+    private readonly TimeProvider _clock;
+    private readonly ILogger<RegistrationService> _logger;
+
+    public RegistrationService(
+        AppDbContext db,
+        UserManager<ApplicationUser> users,
+        IAuthService auth,
+        IAuthTransaction authTransaction,
+        RegistrationQueue queue,
+        IEmailSender emailSender,
+        IOptions<RegistrationOptions> options,
+        TimeProvider clock,
+        ILogger<RegistrationService> logger)
+    {
+        _db = db;
+        _users = users;
+        _auth = auth;
+        _authTransaction = authTransaction;
+        _queue = queue;
+        _emailSender = emailSender;
+        _clock = clock;
+        _logger = logger;
+        _options = options.Value;
+    }
 
     public Task<RegistrationStartResult> StartAsync(string email, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
-        var normalizedEmail = users.NormalizeEmail(email)!;
+        var normalizedEmail = _users.NormalizeEmail(email)!;
         var secret = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
         var registration = new PendingRegistration {
             Id = Guid.NewGuid(), Email = email, NormalizedEmail = normalizedEmail,
             SessionHash = HashSecret(secret)
         };
         var otp = NewOtp();
-        IssueOtp(registration, secret, otp, clock.GetUtcNow());
-        if (!queue.TryEnqueue(new RegistrationStartDeliveryRequest(registration, otp)))
-            logger.LogWarning("Registration queue is full; request was not queued.");
+        IssueOtp(registration, secret, otp, _clock.GetUtcNow());
+        if (!_queue.TryEnqueue(new RegistrationStartDeliveryRequest(registration, otp)))
+            _logger.LogWarning("Registration queue is full; request was not queued.");
 
         // Queue every address before account lookup so SMTP cannot reveal account eligibility.
         return Task.FromResult(new RegistrationStartResult(Status(registration), secret));
@@ -56,7 +78,7 @@ public sealed class RegistrationService(
                 await DeliverStartAsync(start, ct);
                 break;
             case RegistrationResendDeliveryRequest resend:
-                if (resend.RequestedAt.AddMinutes(_options.OtpLifetimeMinutes) <= clock.GetUtcNow())
+                if (resend.RequestedAt.AddMinutes(_options.OtpLifetimeMinutes) <= _clock.GetUtcNow())
                     return;
                 try {
                     await DeliverResendAsync(resend.RegistrationId, resend.SessionSecret, ct, resend.RequestedAt);
@@ -70,9 +92,9 @@ public sealed class RegistrationService(
     public Task<RegistrationStatus> ResendAsync(Guid registrationId, string secret, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
-        var now = clock.GetUtcNow();
-        if (!queue.TryEnqueue(new RegistrationResendDeliveryRequest(registrationId, secret, now)))
-            logger.LogWarning("Registration queue is full; request was not queued.");
+        var now = _clock.GetUtcNow();
+        if (!_queue.TryEnqueue(new RegistrationResendDeliveryRequest(registrationId, secret, now)))
+            _logger.LogWarning("Registration queue is full; request was not queued.");
 
         // These public retry deadlines never depend on account eligibility or pending database state.
         var otpExpiresAt = now.AddMinutes(_options.OtpLifetimeMinutes);
@@ -93,26 +115,26 @@ public sealed class RegistrationService(
                 await LockAsync(normalizedEmail, ct);
                 // Recover a committed send without resending after a lost commit acknowledgement.
                 if (deliveryAttempted) {
-                    if (await db.PendingRegistrations.AnyAsync(x => x.Id == registration.Id && x.SessionHash == registration.SessionHash, ct))
+                    if (await _db.PendingRegistrations.AnyAsync(x => x.Id == registration.Id && x.SessionHash == registration.SessionHash, ct))
                         return true;
                     throw new DeliveryException();
                 }
-                var now = clock.GetUtcNow();
+                var now = _clock.GetUtcNow();
                 if (registration.OtpExpiresAt <= now ||
-                    await db.Users.AnyAsync(x => x.NormalizedEmail == normalizedEmail, ct) ||
-                    await db.PendingRegistrations.CountAsync(x => x.NormalizedEmail == normalizedEmail && x.ExpiresAt > now, ct) >= _options.MaxPendingPerEmail ||
-                    await db.PendingRegistrations.CountAsync(x => x.ExpiresAt > now, ct) >= _options.MaxPendingRegistrations ||
+                    await _db.Users.AnyAsync(x => x.NormalizedEmail == normalizedEmail, ct) ||
+                    await _db.PendingRegistrations.CountAsync(x => x.NormalizedEmail == normalizedEmail && x.ExpiresAt > now, ct) >= _options.MaxPendingPerEmail ||
+                    await _db.PendingRegistrations.CountAsync(x => x.ExpiresAt > now, ct) >= _options.MaxPendingRegistrations ||
                     !await ReserveDeliveryAsync(normalizedEmail, now, ct))
                     return false;
 
-                db.PendingRegistrations.Add(registration);
-                await db.SaveChangesAsync(ct);
+                _db.PendingRegistrations.Add(registration);
+                await _db.SaveChangesAsync(ct);
                 deliveryAttempted = true;
                 await SendOtpAsync(registration.Email, request.Otp, ct);
                 return true;
             }, ct);
         } catch (DeliveryException) {
-            logger.LogWarning("Registration email delivery could not be completed.");
+            _logger.LogWarning("Registration email delivery could not be completed.");
         }
     }
 
@@ -129,7 +151,7 @@ public sealed class RegistrationService(
             mutationSaved = false;
             registrationDeleted = false;
             var registration = await ReadSessionAsync(registrationId, secret, transactionCt);
-            var now = clock.GetUtcNow();
+            var now = _clock.GetUtcNow();
             if (registration is null)
                 return false;
 
@@ -144,7 +166,7 @@ public sealed class RegistrationService(
             if (!verificationSucceeded) {
                 registration.FailedAttempts++;
                 if (registration.FailedAttempts >= _options.MaxOtpAttempts) {
-                    db.PendingRegistrations.Remove(registration);
+                    _db.PendingRegistrations.Remove(registration);
                     registrationDeleted = true;
                 }
             } else {
@@ -155,7 +177,7 @@ public sealed class RegistrationService(
             // Keep earlier request IDs when another verification changes the row; the attempt limit bounds this list.
             if (!registrationDeleted)
                 registration.VerificationRequestIds = [.. registration.VerificationRequestIds, verificationRequestId];
-            await db.SaveChangesAsync(transactionCt);
+            await _db.SaveChangesAsync(transactionCt);
             mutationSaved = true;
             return verificationSucceeded;
         }
@@ -166,14 +188,14 @@ public sealed class RegistrationService(
             if (!mutationSaved)
                 return false;
             if (registrationDeleted)
-                return !await db.PendingRegistrations.AnyAsync(registration => registration.Id == registrationId, verificationCt);
+                return !await _db.PendingRegistrations.AnyAsync(registration => registration.Id == registrationId, verificationCt);
 
-            return await db.PendingRegistrations.AnyAsync(registration =>
+            return await _db.PendingRegistrations.AnyAsync(registration =>
                 registration.Id == registrationId && registration.VerificationRequestIds.Contains(verificationRequestId),
                 verificationCt);
         }
 
-        return await authTransaction.ExecuteAsync(
+        return await _authTransaction.ExecuteAsync(
             operation: VerifyCodeAsync,
             verifySucceeded: VerifyResultCommittedAsync,
             ct: ct);
@@ -191,7 +213,7 @@ public sealed class RegistrationService(
                         return Status(registration);
                     throw new DeliveryException();
                 }
-                var now = clock.GetUtcNow();
+                var now = _clock.GetUtcNow();
                 if (requestedAt is not null && requestedAt.Value.AddMinutes(_options.OtpLifetimeMinutes) <= now)
                     return null;
                 if (registration.OtpHash is null)
@@ -208,14 +230,14 @@ public sealed class RegistrationService(
                 while (Matches(registration.OtpHash, HashOtp(secret, otp)))
                     otp = NewOtp();
                 IssueOtp(registration, secret, otp, requestedAt ?? now);
-                await db.SaveChangesAsync(ct);
+                await _db.SaveChangesAsync(ct);
                 deliveryAttempted = true;
                 issuedHash = registration.OtpHash;
                 await SendOtpAsync(registration.Email, otp, ct);
                 return Status(registration);
             }, null, ct);
         } catch (DeliveryException) {
-            logger.LogWarning("Registration email delivery could not be completed.");
+            _logger.LogWarning("Registration email delivery could not be completed.");
             throw new InvalidInputException("We couldn't send a new code. Please try again shortly.");
         }
     }
@@ -231,13 +253,13 @@ public sealed class RegistrationService(
             if (registration is null || registration.OtpHash is not null)
                 throw new InvalidInputException(InvalidSessionMessage);
 
-            createdUserId = await auth.CreateUserWithDefaultRoleAsync(
+            createdUserId = await _auth.CreateUserWithDefaultRoleAsync(
                 new RegisterRequest(registration.Email, request.Username, request.Password));
             
-            UserAccountActivity.Record(db, ActivityEventType.UserAccountCreated, createdUserId, createdUserId);
+            UserAccountActivity.Record(_db, ActivityEventType.UserAccountCreated, createdUserId, createdUserId);
             
-            await db.SaveChangesAsync(transactionCt);
-            await db.PendingRegistrations.Where(x => x.NormalizedEmail == registration.NormalizedEmail)
+            await _db.SaveChangesAsync(transactionCt);
+            await _db.PendingRegistrations.Where(x => x.NormalizedEmail == registration.NormalizedEmail)
                 .ExecuteDeleteAsync(transactionCt);
             return true;
         }
@@ -246,12 +268,12 @@ public sealed class RegistrationService(
         async Task<bool> VerifyAccountCommittedAsync(CancellationToken verificationCt)
         {
             return createdUserId is not null &&
-                await db.Users.AnyAsync(x => x.Id == createdUserId && x.EmailConfirmed, verificationCt) &&
-                !await db.PendingRegistrations.AnyAsync(x => x.Id == registrationId, verificationCt);
+                await _db.Users.AnyAsync(x => x.Id == createdUserId && x.EmailConfirmed, verificationCt) &&
+                !await _db.PendingRegistrations.AnyAsync(x => x.Id == registrationId, verificationCt);
         }
 
         try {
-            await authTransaction.ExecuteAsync(
+            await _authTransaction.ExecuteAsync(
                 operation: CreateAccountAsync,
                 verifySucceeded: VerifyAccountCommittedAsync,
                 ct: ct);
@@ -262,8 +284,8 @@ public sealed class RegistrationService(
 
     public async Task<int> CleanupAsync(CancellationToken ct = default)
     {
-        var now = clock.GetUtcNow();
-        var expiredEmails = await db.PendingRegistrations
+        var now = _clock.GetUtcNow();
+        var expiredEmails = await _db.PendingRegistrations
             .Where(registration => registration.ExpiresAt <= now || registration.FailedAttempts >= _options.MaxOtpAttempts)
             .Select(registration => registration.NormalizedEmail)
             .Distinct()
@@ -273,7 +295,7 @@ public sealed class RegistrationService(
             deleted += await InTransactionAsync(async () => {
                 // Let active verification or resend finish, then recheck its possibly extended deadline.
                 await LockAsync(normalizedEmail, ct);
-                return await db.PendingRegistrations
+                return await _db.PendingRegistrations
                     .Where(registration => registration.NormalizedEmail == normalizedEmail &&
                         (registration.ExpiresAt <= now || registration.FailedAttempts >= _options.MaxOtpAttempts))
                     .ExecuteDeleteAsync(ct);
@@ -284,7 +306,7 @@ public sealed class RegistrationService(
         if (cooldown > throttleRetention)
             throttleRetention = cooldown;
         var throttleCutoff = now - throttleRetention;
-        var staleEmails = await db.RegistrationEmailThrottles
+        var staleEmails = await _db.RegistrationEmailThrottles
             .Where(throttle => throttle.LastSentAt <= throttleCutoff)
             .Select(throttle => throttle.NormalizedEmail)
             .ToListAsync(ct);
@@ -293,7 +315,7 @@ public sealed class RegistrationService(
             await InTransactionAsync(async () => {
                 // Share the delivery lock and recheck freshness after waiting for an active registration.
                 await LockAsync(normalizedEmail, ct);
-                return await db.RegistrationEmailThrottles
+                return await _db.RegistrationEmailThrottles
                     .Where(throttle => throttle.NormalizedEmail == normalizedEmail && throttle.LastSentAt <= throttleCutoff)
                     .ExecuteDeleteAsync(ct);
             }, ct);
@@ -309,7 +331,7 @@ public sealed class RegistrationService(
             if (registration is null)
                 return invalid;
             var result = await operation(registration);
-            await db.SaveChangesAsync(ct);
+            await _db.SaveChangesAsync(ct);
             return result;
         }, ct);
     }
@@ -320,24 +342,24 @@ public sealed class RegistrationService(
             return null;
 
         // Discover only the lock key, then read fresh state after acquiring the email lock.
-        var email = await db.PendingRegistrations.Where(x => x.Id == id)
+        var email = await _db.PendingRegistrations.Where(x => x.Id == id)
             .Select(x => x.NormalizedEmail).SingleOrDefaultAsync(ct);
         if (email is null)
             return null;
         await LockAsync(email, ct);
-        var registration = await db.PendingRegistrations.SingleOrDefaultAsync(x => x.Id == id, ct);
+        var registration = await _db.PendingRegistrations.SingleOrDefaultAsync(x => x.Id == id, ct);
         if (registration is null || !Matches(registration.SessionHash, HashSecret(secret)))
             return null;
-        if (registration.ExpiresAt <= clock.GetUtcNow() || registration.FailedAttempts >= _options.MaxOtpAttempts)
+        if (registration.ExpiresAt <= _clock.GetUtcNow() || registration.FailedAttempts >= _options.MaxOtpAttempts)
             return null;
         return registration;
     }
 
     private async Task<T> InTransactionAsync<T>(Func<Task<T>> operation, CancellationToken ct)
     {
-        return await db.Database.CreateExecutionStrategy().ExecuteAsync(async transactionCt => {
-            db.ChangeTracker.Clear();
-            await using var transaction = await db.Database.BeginTransactionAsync(transactionCt);
+        return await _db.Database.CreateExecutionStrategy().ExecuteAsync(async transactionCt => {
+            _db.ChangeTracker.Clear();
+            await using var transaction = await _db.Database.BeginTransactionAsync(transactionCt);
             var result = await operation();
             await transaction.CommitAsync(transactionCt);
             return result;
@@ -348,16 +370,16 @@ public sealed class RegistrationService(
     {
         var hash = SHA256.HashData(Encoding.UTF8.GetBytes("kanbancore-registration:" + key));
         var lockId = BinaryPrimitives.ReadInt64BigEndian(hash);
-        return db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({lockId})", ct);
+        return _db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({lockId})", ct);
     }
 
     private async Task<bool> ReserveDeliveryAsync(string email, DateTimeOffset now, CancellationToken ct)
     {
         // Delivery and cleanup hold the same email lock until their transactions finish.
-        var throttle = await db.RegistrationEmailThrottles
+        var throttle = await _db.RegistrationEmailThrottles
             .SingleOrDefaultAsync(throttle => throttle.NormalizedEmail == email, ct);
         if (throttle is null) {
-            db.RegistrationEmailThrottles.Add(new RegistrationEmailThrottle {
+            _db.RegistrationEmailThrottles.Add(new RegistrationEmailThrottle {
                 NormalizedEmail = email,
                 WindowStartedAt = now,
                 LastSentAt = now,
@@ -393,7 +415,7 @@ public sealed class RegistrationService(
     private async Task SendOtpAsync(string email, string otp, CancellationToken ct)
     {
         try {
-            await emailSender.SendAsync(new EmailMessage(email, "Your KanbanCore registration code",
+            await _emailSender.SendAsync(new EmailMessage(email, "Your KanbanCore registration code",
                 $"Your verification code is {otp}. It expires in {_options.OtpLifetimeMinutes} minutes.\n\nIf you did not request this, ignore this email."), ct);
         } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
             throw;

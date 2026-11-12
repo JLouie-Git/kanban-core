@@ -2,23 +2,30 @@ using Microsoft.AspNetCore.Identity;
 
 namespace KanbanCore.Infrastructure.Identity;
 
-public sealed class PasswordResetTokenProvider(DataProtectorTokenProvider<ApplicationUser> tokens)
+public sealed class PasswordResetTokenProvider
     : IUserTwoFactorTokenProvider<ApplicationUser>
 {
     public const string ProviderName = "PasswordReset";
+
+    private readonly DataProtectorTokenProvider<ApplicationUser> _tokens;
+
+    public PasswordResetTokenProvider(DataProtectorTokenProvider<ApplicationUser> tokens)
+    {
+        _tokens = tokens;
+    }
 
     public Task<string> GenerateAsync(
         string purpose,
         UserManager<ApplicationUser> manager,
         ApplicationUser user) =>
-        tokens.GenerateAsync(EmailPurpose(purpose, manager, user), manager, user);
+        _tokens.GenerateAsync(EmailPurpose(purpose, manager, user), manager, user);
 
     public Task<bool> ValidateAsync(
         string purpose,
         string token,
         UserManager<ApplicationUser> manager,
         ApplicationUser user) =>
-        tokens.ValidateAsync(EmailPurpose(purpose, manager, user), token, manager, user);
+        _tokens.ValidateAsync(EmailPurpose(purpose, manager, user), token, manager, user);
 
     public Task<bool> CanGenerateTwoFactorTokenAsync(UserManager<ApplicationUser> manager, ApplicationUser user) =>
         Task.FromResult(false);

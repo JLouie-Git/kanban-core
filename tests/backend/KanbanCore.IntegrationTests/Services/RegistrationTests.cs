@@ -28,8 +28,12 @@ using Npgsql;
 
 namespace KanbanCore.IntegrationTests.Services;
 
-public sealed class RegistrationTests(PostgresContainerFixture postgres) : ApiEndpointTestBase(postgres)
+public sealed class RegistrationTests : ApiEndpointTestBase
 {
+    public RegistrationTests(PostgresContainerFixture postgres) : base(postgres)
+    {
+    }
+
     [Fact]
     public async Task HttpFlow_RequiresOwnCookieAndOtp_ThenCreatesConfirmedAccountWithoutLogin()
     {
@@ -771,8 +775,15 @@ public sealed class RegistrationTests(PostgresContainerFixture postgres) : ApiEn
         }
     }
 
-    private sealed class CommitFailure(bool committed) : DbTransactionInterceptor
+    private sealed class CommitFailure : DbTransactionInterceptor
     {
+        private readonly bool _committed;
+
+        public CommitFailure(bool committed)
+        {
+            _committed = committed;
+        }
+
         public bool Armed { get; set; }
         public bool Injected { get; private set; }
         public Func<Task>? CompetingWrite { get; set; }
@@ -780,7 +791,7 @@ public sealed class RegistrationTests(PostgresContainerFixture postgres) : ApiEn
         public override async ValueTask<InterceptionResult> TransactionCommittingAsync(DbTransaction transaction,
             TransactionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default)
         {
-            if (Armed && !Injected && !committed) {
+            if (Armed && !Injected && !_committed) {
                 Injected = true;
                 await transaction.RollbackAsync(cancellationToken);
                 if (CompetingWrite is not null)
@@ -793,7 +804,7 @@ public sealed class RegistrationTests(PostgresContainerFixture postgres) : ApiEn
         public override async Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData eventData,
             CancellationToken cancellationToken = default)
         {
-            if (Armed && !Injected && committed) {
+            if (Armed && !Injected && _committed) {
                 Injected = true;
                 if (CompetingWrite is not null)
                     await CompetingWrite();
@@ -802,17 +813,24 @@ public sealed class RegistrationTests(PostgresContainerFixture postgres) : ApiEn
         }
     }
 
-    private sealed class FailingCreationService(IAuthService real) : IAuthService
+    private sealed class FailingCreationService : IAuthService
     {
+        private readonly IAuthService _real;
+
+        public FailingCreationService(IAuthService real)
+        {
+            _real = real;
+        }
+
         public async Task<string> CreateUserWithDefaultRoleAsync(RegisterRequest request)
         {
-            await real.CreateUserWithDefaultRoleAsync(request);
+            await _real.CreateUserWithDefaultRoleAsync(request);
             throw new InvalidInputException("Simulated failure after account creation.");
         }
-        public Task<LoginUserInfo> VerifyLoginCredentialsAsync(LoginRequest request) => real.VerifyLoginCredentialsAsync(request);
-        public Task<bool> UsernameExistAsync(string username) => real.UsernameExistAsync(username);
-        public Task<bool> EmailExistAsync(string email) => real.EmailExistAsync(email);
-        public Task<bool> RegisteredUserMatchesAsync(string id, string email, string username) => real.RegisteredUserMatchesAsync(id, email, username);
+        public Task<LoginUserInfo> VerifyLoginCredentialsAsync(LoginRequest request) => _real.VerifyLoginCredentialsAsync(request);
+        public Task<bool> UsernameExistAsync(string username) => _real.UsernameExistAsync(username);
+        public Task<bool> EmailExistAsync(string email) => _real.EmailExistAsync(email);
+        public Task<bool> RegisteredUserMatchesAsync(string id, string email, string username) => _real.RegisteredUserMatchesAsync(id, email, username);
     }
     private sealed class Harness : IAsyncDisposable
     {

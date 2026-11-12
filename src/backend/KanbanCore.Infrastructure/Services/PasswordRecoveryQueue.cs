@@ -4,16 +4,21 @@ using Microsoft.Extensions.Options;
 
 namespace KanbanCore.Infrastructure.Services;
 
-public sealed class PasswordRecoveryQueue(IOptions<PasswordRecoveryOptions> options)
+public sealed class PasswordRecoveryQueue
 {
-    private readonly Channel<string> _requests = Channel.CreateBounded<string>(
-        new BoundedChannelOptions(options.Value.QueueCapacity)
-        {
-            SingleReader = true,
-            SingleWriter = false,
-            FullMode = BoundedChannelFullMode.Wait,
-            AllowSynchronousContinuations = false
-        });
+    private readonly Channel<string> _requests;
+
+    public PasswordRecoveryQueue(IOptions<PasswordRecoveryOptions> options)
+    {
+        _requests = Channel.CreateBounded<string>(
+            new BoundedChannelOptions(options.Value.QueueCapacity)
+            {
+                SingleReader = true,
+                SingleWriter = false,
+                FullMode = BoundedChannelFullMode.Wait,
+                AllowSynchronousContinuations = false
+            });
+    }
 
     // Never wait for delivery capacity on the public request path.
     public bool TryEnqueue(string email) => _requests.Writer.TryWrite(email);

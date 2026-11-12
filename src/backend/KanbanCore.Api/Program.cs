@@ -25,6 +25,7 @@ public partial class Program
         builder.Services.AddApiAuthenticationServices();
 
         builder.Services.AddInfrastructure(builder.Configuration);
+        builder.Services.AddMemoryCache();
         builder.Services.AddApplication();
 
         var app = builder.Build();

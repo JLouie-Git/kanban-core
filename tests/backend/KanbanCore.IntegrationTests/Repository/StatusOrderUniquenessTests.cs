@@ -9,8 +9,12 @@ using Npgsql;
 
 namespace KanbanCore.IntegrationTests.Repository;
 
-public sealed class StatusOrderUniquenessTests(PostgresContainerFixture postgres) : IntegrationTestBase(postgres)
+public sealed class StatusOrderUniquenessTests : IntegrationTestBase
 {
+    public StatusOrderUniquenessTests(PostgresContainerFixture postgres) : base(postgres)
+    {
+    }
+
     [Fact]
     public async Task Database_RejectsDuplicatePositionsWithinABoard_ButAllowsDifferentBoards()
     {

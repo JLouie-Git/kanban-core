@@ -6,9 +6,25 @@ using KanbanCore.Application.Persistence;
 
 namespace KanbanCore.Application.Features.Activities.GetBoardList;
 
-public sealed class GetBoardActivitiesHandler(
-    IActivityReadRepository activities, IBoardRepository boards, IProjectRepository projects, ICurrentUser currentUser)
+public sealed class GetBoardActivitiesHandler
 {
+    private readonly IActivityReadRepository _activities;
+    private readonly IBoardRepository _boards;
+    private readonly IProjectRepository _projects;
+    private readonly ICurrentUser _currentUser;
+
+    public GetBoardActivitiesHandler(
+        IActivityReadRepository activities,
+        IBoardRepository boards,
+        IProjectRepository projects,
+        ICurrentUser currentUser)
+    {
+        _activities = activities;
+        _boards = boards;
+        _projects = projects;
+        _currentUser = currentUser;
+    }
+
     public async Task<ActivityPageResponse> HandleAsync(
         Guid projectId, Guid boardId, ActivityPageRequest pagination, CancellationToken ct, ActivityFilterRequest? filters = null)
     {
@@ -19,10 +35,10 @@ public sealed class GetBoardActivitiesHandler(
         ValidationHelper.EnsureIdProvided(boardId, nameof(boardId), "Board");
 
         await BoardAccessChecks.EnsureCanReadProjectAsync(
-            projects, projectId, currentUser.UserId, "Board not found.", ct);
-        var board = await boards.GetBoardDetailsForUserAsync(projectId, boardId, currentUser.UserId, ct);
+            _projects, projectId, _currentUser.UserId, "Board not found.", ct);
+        var board = await _boards.GetBoardDetailsForUserAsync(projectId, boardId, _currentUser.UserId, ct);
         BoardAccessChecks.EnsureBoardExists(board);
 
-        return await activities.GetBoardPageAsync(projectId, boardId, pagination.PageSize, pagination.Cursor, ct, filters);
+        return await _activities.GetBoardPageAsync(projectId, boardId, pagination.PageSize, pagination.Cursor, ct, filters);
     }
 }

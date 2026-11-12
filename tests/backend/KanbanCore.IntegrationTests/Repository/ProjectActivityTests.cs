@@ -21,9 +21,13 @@ using Npgsql;
 
 namespace KanbanCore.IntegrationTests.Repository;
 
-public sealed class ProjectActivityTests(PostgresContainerFixture postgres) : IntegrationTestBase(postgres)
+public sealed class ProjectActivityTests : IntegrationTestBase
 {
     private AppDbContext? _identity;
+
+    public ProjectActivityTests(PostgresContainerFixture postgres) : base(postgres)
+    {
+    }
 
     public override async Task DisposeAsync()
     {
@@ -516,26 +520,51 @@ public sealed class ProjectActivityTests(PostgresContainerFixture postgres) : In
         return project;
     }
 
-    private sealed class CurrentUser(string userId) : ICurrentUser
+    private sealed class CurrentUser : ICurrentUser
     {
-        public string UserId => userId;
+        private readonly string _userId;
+
+        public CurrentUser(string userId)
+        {
+            _userId = userId;
+        }
+
+        public string UserId => _userId;
     }
 
-    private sealed class DuplicateRecorder(IActivityRecorder recorder, Guid id) : IActivityRecorder
+    private sealed class DuplicateRecorder : IActivityRecorder
     {
-        public void Record(RecordActivityRequest request) => recorder.Record(request with { ActivityId = id });
-        public Task<bool> IsRecordedAsync(Guid activityId, CancellationToken ct) => recorder.IsRecordedAsync(activityId, ct);
+        private readonly IActivityRecorder _recorder;
+        private readonly Guid _id;
+
+        public DuplicateRecorder(IActivityRecorder recorder, Guid id)
+        {
+            _recorder = recorder;
+            _id = id;
+        }
+
+        public void Record(RecordActivityRequest request) => _recorder.Record(request with { ActivityId = _id });
+        public Task<bool> IsRecordedAsync(Guid activityId, CancellationToken ct) => _recorder.IsRecordedAsync(activityId, ct);
     }
 
-    private sealed class UncertainCommit(bool committed, Func<Task>? afterCommit = null) : DbTransactionInterceptor
+    private sealed class UncertainCommit : DbTransactionInterceptor
     {
+        private readonly bool _committed;
+        private readonly Func<Task>? _afterCommit;
+
+        public UncertainCommit(bool committed, Func<Task>? afterCommit = null)
+        {
+            _committed = committed;
+            _afterCommit = afterCommit;
+        }
+
         public bool Enabled { get; set; }
         public bool FaultInjected { get; private set; }
 
         public override async ValueTask<InterceptionResult> TransactionCommittingAsync(DbTransaction transaction,
             TransactionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default)
         {
-            if (Enabled && !FaultInjected && !committed) {
+            if (Enabled && !FaultInjected && !_committed) {
                 FaultInjected = true;
                 await transaction.RollbackAsync(cancellationToken);
                 throw new NpgsqlException("Simulated failed commit.", new IOException());
@@ -546,10 +575,10 @@ public sealed class ProjectActivityTests(PostgresContainerFixture postgres) : In
         public override async Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData eventData,
             CancellationToken cancellationToken = default)
         {
-            if (Enabled && !FaultInjected && committed) {
+            if (Enabled && !FaultInjected && _committed) {
                 FaultInjected = true;
-                if (afterCommit is not null)
-                    await afterCommit();
+                if (_afterCommit is not null)
+                    await _afterCommit();
                 throw new NpgsqlException("Simulated lost commit acknowledgement.", new IOException());
             }
         }

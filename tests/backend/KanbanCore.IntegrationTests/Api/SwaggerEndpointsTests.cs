@@ -6,8 +6,12 @@ using KanbanCore.IntegrationTests.Fixtures;
 namespace KanbanCore.IntegrationTests.Api;
 
 [Collection(IntegrationTestCollection.Name)]
-public sealed class SwaggerEndpointsTests(PostgresContainerFixture postgres) : ApiEndpointTestBase(postgres)
+public sealed class SwaggerEndpointsTests : ApiEndpointTestBase
 {
+    public SwaggerEndpointsTests(PostgresContainerFixture postgres) : base(postgres)
+    {
+    }
+
     [Fact]
     public async Task SwaggerDocument_ShouldDescribeLoginRequest_AndBearerAuthentication()
     {

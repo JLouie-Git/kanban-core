@@ -7,8 +7,12 @@ using Microsoft.EntityFrameworkCore.Migrations;
 
 namespace KanbanCore.IntegrationTests.Repository;
 
-public sealed class StatusOrderingMigrationTests(PostgresContainerFixture postgres) : IntegrationTestBase(postgres)
+public sealed class StatusOrderingMigrationTests : IntegrationTestBase
 {
+    public StatusOrderingMigrationTests(PostgresContainerFixture postgres) : base(postgres)
+    {
+    }
+
     [Fact]
     public async Task UniqueOrderUpgrade_RepairsDuplicatesBeforeEnforcingUniqueness()
     {

@@ -24,8 +24,12 @@ using Npgsql;
 
 namespace KanbanCore.IntegrationTests.Repository;
 
-public sealed class MembershipActivityTests(PostgresContainerFixture postgres) : IntegrationTestBase(postgres)
+public sealed class MembershipActivityTests : IntegrationTestBase
 {
+    public MembershipActivityTests(PostgresContainerFixture postgres) : base(postgres)
+    {
+    }
+
     [Fact]
     public async Task AddRemoveRejoin_PreserveHistoryRolesContextAndCurrentUserReferences()
     {
@@ -271,24 +275,50 @@ public sealed class MembershipActivityTests(PostgresContainerFixture postgres) :
         return project;
     }
 
-    private sealed class CurrentUser(string id) : ICurrentUser { public string UserId => id; }
-
-    private sealed class FailingRecorder(IActivityRecorder recorder) : IActivityRecorder
+    private sealed class CurrentUser : ICurrentUser
     {
-        public void Record(RecordActivityRequest request) {
-            recorder.Record(request);
-            throw new InvalidOperationException("Recording failed.");
+        private readonly string _id;
+
+        public CurrentUser(string id)
+        {
+            _id = id;
         }
-        public Task<bool> IsRecordedAsync(Guid id, CancellationToken ct) => recorder.IsRecordedAsync(id, ct);
+
+        public string UserId => _id;
     }
 
-    private sealed class UncertainCommit(bool committed, Func<Task>? afterCommit = null) : DbTransactionInterceptor
+    private sealed class FailingRecorder : IActivityRecorder
     {
+        private readonly IActivityRecorder _recorder;
+
+        public FailingRecorder(IActivityRecorder recorder)
+        {
+            _recorder = recorder;
+        }
+
+        public void Record(RecordActivityRequest request) {
+            _recorder.Record(request);
+            throw new InvalidOperationException("Recording failed.");
+        }
+        public Task<bool> IsRecordedAsync(Guid id, CancellationToken ct) => _recorder.IsRecordedAsync(id, ct);
+    }
+
+    private sealed class UncertainCommit : DbTransactionInterceptor
+    {
+        private readonly bool _committed;
+        private readonly Func<Task>? _afterCommit;
+
+        public UncertainCommit(bool committed, Func<Task>? afterCommit = null)
+        {
+            _committed = committed;
+            _afterCommit = afterCommit;
+        }
+
         public bool Injected { get; private set; }
         public override async ValueTask<InterceptionResult> TransactionCommittingAsync(DbTransaction transaction,
             TransactionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default)
         {
-            if (!Injected && !committed) {
+            if (!Injected && !_committed) {
                 Injected = true;
                 await transaction.RollbackAsync(cancellationToken);
                 throw new NpgsqlException("Simulated failed commit.", new IOException());
@@ -298,9 +328,9 @@ public sealed class MembershipActivityTests(PostgresContainerFixture postgres) :
         public override async Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData eventData,
             CancellationToken cancellationToken = default)
         {
-            if (!Injected && committed) {
+            if (!Injected && _committed) {
                 Injected = true;
-                if (afterCommit is not null) await afterCommit();
+                if (_afterCommit is not null) await _afterCommit();
                 throw new NpgsqlException("Simulated lost acknowledgement.", new IOException());
             }
         }
