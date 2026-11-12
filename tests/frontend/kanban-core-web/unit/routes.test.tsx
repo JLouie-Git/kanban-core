@@ -1056,6 +1056,7 @@ describe('KanbanCore routing', () => {
     const primaryNav = screen.getByRole('navigation', { name: /primary navigation/i })
     const adminLink = within(primaryNav).getByRole('link', { name: 'Admin' })
     expect(adminLink).toHaveClass('active')
+    expect(adminLink).toHaveAttribute('aria-current', 'location')
     const adminNav = screen.getByRole('navigation', { name: /admin navigation/i })
     const dashboardLink = within(adminNav).getByRole('link', { name: 'Dashboard' })
     expect(dashboardLink).toHaveAttribute('href', '/administration/dashboard')
@@ -1071,6 +1072,7 @@ describe('KanbanCore routing', () => {
     fireEvent.click(within(adminNav).getByRole('link', { name: 'Projects' }))
     expect(await screen.findByRole('heading', { name: 'Projects' })).toBeInTheDocument()
     expect(adminLink).toHaveClass('active')
+    expect(adminLink).toHaveAttribute('aria-current', 'location')
   })
 
   it('renders all four dashboard sections on direct admin access without requesting analytics', async () => {
@@ -2388,6 +2390,7 @@ describe('KanbanCore routing', () => {
     const adminLink = within(screen.getByRole('navigation', { name: 'Primary navigation' }))
       .getByRole('link', { name: 'Admin' })
     expect(adminLink).not.toHaveClass('active')
+    expect(adminLink).not.toHaveAttribute('aria-current')
     fireEvent.click(adminLink)
     expect(await screen.findByRole('heading', { name: 'Admin Dashboard' })).toBeInTheDocument()
     expect(adminLink).toHaveClass('active')

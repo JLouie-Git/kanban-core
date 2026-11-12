@@ -8,6 +8,7 @@ import './App.css'
 
 type Theme = 'dark' | 'light'
 
+const ADMIN_DASHBOARD_PATH = '/administration/dashboard'
 const router = createBrowserRouter([{ path: '*', element: <AppContent /> }])
 
 function App() {
@@ -55,14 +56,20 @@ type AppActionsProps = {
 export function AppActions({ nextTheme, onToggleTheme }: AppActionsProps) {
   const navigate = useNavigate()
   const isAdministrationRoute = useMatch('/administration/*') !== null
+  const isAdminDashboard = useMatch(ADMIN_DASHBOARD_PATH) !== null
   const { isAdmin, logout, status, user } = useAuth()
   const [isMobileHeader, setIsMobileHeader] = useState(false)
   const isAuthenticated = status === 'authenticated'
   const displayName = user?.displayName || user?.userName || user?.email || 'Workspace'
+  const adminCurrent = isAdminDashboard ? 'page' : 'location'
   const adminLink = isAdmin ? (
-    <NavLink to="/administration/dashboard" className={() => isAdministrationRoute ? 'active' : undefined}>
+    <Link
+      to={ADMIN_DASHBOARD_PATH}
+      className={isAdministrationRoute ? 'active' : undefined}
+      aria-current={isAdministrationRoute ? adminCurrent : undefined}
+    >
       Admin
-    </NavLink>
+    </Link>
   ) : null
 
   async function handleLogout() {
