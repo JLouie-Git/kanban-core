@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using FluentAssertions;
+using KanbanCore.Application.Common.History;
 using KanbanCore.Application.Features.Admin.Users.GetRegistrationHistory;
 using KanbanCore.Infrastructure.Identity;
 using KanbanCore.IntegrationTests.Fixtures;
@@ -21,12 +22,12 @@ public sealed class AdminUserRegistrationHistoryTests(PostgresContainerFixture p
     private static readonly DateTime FiveYearStartUtc = YearStartUtc.AddYears(-4);
 
     [Theory]
-    [InlineData(UserRegistrationRange.Last30Days)]
-    [InlineData(UserRegistrationRange.CurrentYear)]
-    [InlineData(UserRegistrationRange.Past5Years)]
-    public async Task GetHistory_ShouldGroupAndZeroFillUtcPeriods(UserRegistrationRange range)
+    [InlineData(HistoryDateRange.Last30Days)]
+    [InlineData(HistoryDateRange.CurrentYear)]
+    [InlineData(HistoryDateRange.Past5Years)]
+    public async Task GetHistory_ShouldGroupAndZeroFillUtcPeriods(HistoryDateRange range)
     {
-        var calculatedAt = range == UserRegistrationRange.CurrentYear ? Now.AddMonths(1) : Now;
+        var calculatedAt = range == HistoryDateRange.CurrentYear ? Now.AddMonths(1) : Now;
         var connection = new NpgsqlConnectionStringBuilder(ConnectionString) { Timezone = "America/Los_Angeles" };
         await using var baseFactory = new KanbanApiFactory(connection.ConnectionString);
         await using var factory = baseFactory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
@@ -81,11 +82,11 @@ public sealed class AdminUserRegistrationHistoryTests(PostgresContainerFixture p
     }
 
     [Theory]
-    [InlineData(null, UserRegistrationRange.CurrentYear, 12)]
-    [InlineData("Last30Days", UserRegistrationRange.Last30Days, 30)]
-    [InlineData("Past5Years", UserRegistrationRange.Past5Years, 5)]
+    [InlineData(null, HistoryDateRange.CurrentYear, 12)]
+    [InlineData("Last30Days", HistoryDateRange.Last30Days, 30)]
+    [InlineData("Past5Years", HistoryDateRange.Past5Years, 5)]
     public async Task GetHistory_ShouldReturnZeroCountsWhenNoAccountsRegisteredInRange(
-        string? rangeSelection, UserRegistrationRange expectedRange, int periodCount)
+        string? rangeSelection, HistoryDateRange expectedRange, int periodCount)
     {
         await using var baseFactory = new KanbanApiFactory(ConnectionString);
         await using var factory = baseFactory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
@@ -147,24 +148,24 @@ public sealed class AdminUserRegistrationHistoryTests(PostgresContainerFixture p
         inactiveAdmin.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }
 
-    private static IEnumerable<UserRegistrationPeriodDto> ExpectedPeriods(UserRegistrationRange range)
+    private static IEnumerable<HistoryPeriodDto> ExpectedPeriods(HistoryDateRange range)
     {
-        if (range == UserRegistrationRange.Last30Days)
+        if (range == HistoryDateRange.Last30Days)
         {
-            return Enumerable.Range(0, 30).Select(day => new UserRegistrationPeriodDto(
+            return Enumerable.Range(0, 30).Select(day => new HistoryPeriodDto(
                 DateOnly.FromDateTime(DailyStartUtc.AddDays(day)),
                 day switch { 0 or 14 or 15 => 1, 29 => 2, _ => 0 }));
         }
 
-        if (range == UserRegistrationRange.CurrentYear)
+        if (range == HistoryDateRange.CurrentYear)
         {
-            return Enumerable.Range(0, 12).Select(month => new UserRegistrationPeriodDto(
+            return Enumerable.Range(0, 12).Select(month => new HistoryPeriodDto(
                 DateOnly.FromDateTime(YearStartUtc.AddMonths(month)),
                 month switch { 0 => 4, 1 => 1, _ => 0 }));
         }
 
         long[] yearlyCounts = [1, 0, 0, 3, 6];
-        return yearlyCounts.Select((count, year) => new UserRegistrationPeriodDto(
+        return yearlyCounts.Select((count, year) => new HistoryPeriodDto(
             DateOnly.FromDateTime(FiveYearStartUtc.AddYears(year)), count));
     }
 

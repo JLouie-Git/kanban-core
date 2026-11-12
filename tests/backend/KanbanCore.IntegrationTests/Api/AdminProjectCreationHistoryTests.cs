@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using FluentAssertions;
+using KanbanCore.Application.Common.History;
 using KanbanCore.Application.Features.Admin.Projects.GetCreationHistory;
 using KanbanCore.Domain.Entities;
 using KanbanCore.IntegrationTests.Fixtures;
@@ -22,12 +23,12 @@ public sealed class AdminProjectCreationHistoryTests(PostgresContainerFixture po
     private static readonly DateTime FiveYearStartUtc = YearStartUtc.AddYears(-4);
 
     [Theory]
-    [InlineData(ProjectCreationRange.Last30Days)]
-    [InlineData(ProjectCreationRange.CurrentYear)]
-    [InlineData(ProjectCreationRange.Past5Years)]
-    public async Task GetHistory_ShouldGroupAndZeroFillUtcPeriodsAcrossOwnersAndActivationStates(ProjectCreationRange range)
+    [InlineData(HistoryDateRange.Last30Days)]
+    [InlineData(HistoryDateRange.CurrentYear)]
+    [InlineData(HistoryDateRange.Past5Years)]
+    public async Task GetHistory_ShouldGroupAndZeroFillUtcPeriodsAcrossOwnersAndActivationStates(HistoryDateRange range)
     {
-        var calculatedAt = range == ProjectCreationRange.CurrentYear ? Now.AddMonths(1) : Now;
+        var calculatedAt = range == HistoryDateRange.CurrentYear ? Now.AddMonths(1) : Now;
         var connection = new NpgsqlConnectionStringBuilder(ConnectionString) { Timezone = "America/Los_Angeles" };
         await using var baseFactory = new KanbanApiFactory(connection.ConnectionString);
         await using var factory = baseFactory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
@@ -81,11 +82,11 @@ public sealed class AdminProjectCreationHistoryTests(PostgresContainerFixture po
     }
 
     [Theory]
-    [InlineData(null, ProjectCreationRange.CurrentYear, 12)]
-    [InlineData("Last30Days", ProjectCreationRange.Last30Days, 30)]
-    [InlineData("Past5Years", ProjectCreationRange.Past5Years, 5)]
+    [InlineData(null, HistoryDateRange.CurrentYear, 12)]
+    [InlineData("Last30Days", HistoryDateRange.Last30Days, 30)]
+    [InlineData("Past5Years", HistoryDateRange.Past5Years, 5)]
     public async Task GetHistory_ShouldReturnAllPeriodsForAnEmptyPlatform(
-        string? range, ProjectCreationRange expectedRange, int periodCount)
+        string? range, HistoryDateRange expectedRange, int periodCount)
     {
         await using var factory = new KanbanApiFactory(ConnectionString);
         using var client = CreateClient(factory);
@@ -141,24 +142,24 @@ public sealed class AdminProjectCreationHistoryTests(PostgresContainerFixture po
         inactiveAdmin.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }
 
-    private static IEnumerable<ProjectCreationPeriodDto> ExpectedPeriods(ProjectCreationRange range)
+    private static IEnumerable<HistoryPeriodDto> ExpectedPeriods(HistoryDateRange range)
     {
-        if (range == ProjectCreationRange.Last30Days)
+        if (range == HistoryDateRange.Last30Days)
         {
-            return Enumerable.Range(0, 30).Select(day => new ProjectCreationPeriodDto(
+            return Enumerable.Range(0, 30).Select(day => new HistoryPeriodDto(
                 DateOnly.FromDateTime(DailyStartUtc.AddDays(day)),
                 day switch { 0 or 14 or 15 => 1, 29 => 2, _ => 0 }));
         }
 
-        if (range == ProjectCreationRange.CurrentYear)
+        if (range == HistoryDateRange.CurrentYear)
         {
-            return Enumerable.Range(0, 12).Select(month => new ProjectCreationPeriodDto(
+            return Enumerable.Range(0, 12).Select(month => new HistoryPeriodDto(
                 DateOnly.FromDateTime(YearStartUtc.AddMonths(month)),
                 month switch { 0 => 4, 1 => 1, _ => 0 }));
         }
 
         long[] yearlyCounts = [1, 0, 0, 3, 6];
-        return yearlyCounts.Select((count, year) => new ProjectCreationPeriodDto(
+        return yearlyCounts.Select((count, year) => new HistoryPeriodDto(
             DateOnly.FromDateTime(FiveYearStartUtc.AddYears(year)), count));
     }
 
