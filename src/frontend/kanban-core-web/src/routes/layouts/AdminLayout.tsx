@@ -54,6 +54,7 @@ export function AdminLayout() {
         )}
 
         <nav id="admin-navigation" className="admin-nav" aria-label="Admin navigation">
+          <NavLink to="/administration/dashboard" end>Dashboard</NavLink>
           <NavLink to="/administration/users">Users</NavLink>
           <NavLink to="/administration/projects" end>Projects</NavLink>
         </nav>

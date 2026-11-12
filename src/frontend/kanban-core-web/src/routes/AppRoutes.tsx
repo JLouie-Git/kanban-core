@@ -5,6 +5,7 @@ import { PageLoadBoundary } from './PageLoadBoundary'
 import { AdminLayout } from './layouts/AdminLayout'
 import { AuthenticatedLayout } from './layouts/AuthenticatedLayout'
 import { PublicLayout } from './layouts/PublicLayout'
+import { AdminDashboardPage } from './pages/AdminDashboardPage'
 import { NotFoundPage } from './pages/NotFoundPage'
 // Keep token-bearing flows eager so they remove credentials from the URL immediately.
 import { PasswordRecoveryPage } from './pages/PasswordRecoveryPage'
@@ -46,7 +47,8 @@ export function AppRoutes() {
             <Route path="/projects/:projectId/boards/:boardId" element={<BoardPage />} />
             <Route path="/projects/:projectId" element={<ProjectDetailsPage />} />
             <Route path="/administration" element={<AdminLayout />}>
-              <Route index element={<Navigate to="users" replace />} />
+              <Route index element={<Navigate to="dashboard" replace />} />
+              <Route path="dashboard" element={<AdminDashboardPage />} />
               <Route path="users" element={<AdminUsersPage />} />
               <Route path="projects" element={<AdminProjectsPage />} />
               <Route path="projects/:projectId" element={<AdminProjectDetailsPage />} />

@@ -144,13 +144,14 @@ npm run build
 | `/projects/:projectId/edit` | Project owner | Edit, deactivate, reactivate, or transfer the project. |
 | `/projects/:projectId/members` | Project owner/member | View members; active owners can add, remove, or reactivate them. |
 | `/projects/:projectId/boards/:boardId` | Active project owner/member | Use the Kanban board workspace. |
+| `/administration/dashboard` | Administrator | Open the desktop Dashboard tab with sections for user statistics, project statistics, user registration history, and project creation history. Statistics and history are currently unavailable on this page. |
 | `/administration/users` | Administrator | Search, filter, inspect, deactivate, and reactivate users. |
 | `/administration/projects` | Administrator | Search and filter projects. |
 | `/administration/projects/:projectId` | Administrator | Inspect a project, its members, and transfer ownership. |
 
 - The forgot-password page offers administrator assistance when self-service recovery is unavailable. This guidance is shown to everyone without revealing account or email verification status.
 - The root route redirects authenticated users to `/profile`.
-- `/administration` redirects to its users page.
+- The **Admin** link opens the dashboard. `/administration` redirects to the dashboard as well.
 - Unmatched routes show the not-found page.
 - Protected routes require authentication; administrator pages also require the admin role.
 

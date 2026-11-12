@@ -121,7 +121,7 @@ export function AppActions({ nextTheme, onToggleTheme }: AppActionsProps) {
 
             <nav className="mobile-github-tabs" aria-label="Primary navigation">
               <NavLink to="/projects">Projects</NavLink>
-              {isAdmin ? <NavLink to="/administration/users">Admin</NavLink> : null}
+              {isAdmin ? <NavLink to="/administration/dashboard">Admin</NavLink> : null}
               <span aria-disabled="true">More</span>
             </nav>
           </>
@@ -135,7 +135,7 @@ export function AppActions({ nextTheme, onToggleTheme }: AppActionsProps) {
 
               <nav className="nav-links" aria-label="Primary navigation">
                 <NavLink to="/projects">Projects</NavLink>
-                {isAdmin ? <NavLink to="/administration/users">Admin</NavLink> : null}
+                {isAdmin ? <NavLink to="/administration/dashboard">Admin</NavLink> : null}
               </nav>
             </div>
 
