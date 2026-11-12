@@ -139,6 +139,8 @@ public sealed class AdminUserRegistrationHistoryTests(PostgresContainerFixture p
 
         var admin = await LoginAsync(client, "Administrator", "Admin:12345!");
         Authenticate(client, admin.Token);
+        using var authorized = await client.GetAsync(Endpoint);
+        authorized.StatusCode.Should().Be(HttpStatusCode.OK);
         await using var db = CreateAppDbContext();
         var account = await db.Users.SingleAsync(user => user.UserName == "Administrator");
         account.Deactivate();

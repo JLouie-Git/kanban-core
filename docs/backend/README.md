@@ -940,6 +940,8 @@ Registration history and project creation history accept the optional `range` qu
 
 Both responses include `range`, `calculatedAtUtc`, and chronological `periods` with a `periodStart` date and a `count`. Each account or project is counted under its original creation date, including after reactivation. Empty periods and future months return zero.
 
+Admin Dashboard server-side caching applies only to `GET /api/admin/users/registration-history` and `GET /api/admin/projects/creation-history`. Each API instance caches successful results for one hour by endpoint, selected range, and effective UTC query window. Cache hits retain the original `calculatedAtUtc`, and every request requires an active administrator. Both statistics endpoints calculate current counts on every request.
+
 ---
 
 ## Responses, Pagination, And Errors
