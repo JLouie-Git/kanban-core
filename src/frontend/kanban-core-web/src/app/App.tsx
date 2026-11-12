@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { createBrowserRouter, Link, NavLink, RouterProvider, useNavigate } from 'react-router-dom'
+import { createBrowserRouter, Link, NavLink, RouterProvider, useMatch, useNavigate } from 'react-router-dom'
 import { AuthProvider } from '../auth/AuthContext'
 import { useAuth } from '../auth/useAuth'
 import { requestSignOut } from '../auth/authSessionEvents'
@@ -54,10 +54,16 @@ type AppActionsProps = {
 
 export function AppActions({ nextTheme, onToggleTheme }: AppActionsProps) {
   const navigate = useNavigate()
+  const isAdministrationRoute = useMatch('/administration/*') !== null
   const { isAdmin, logout, status, user } = useAuth()
   const [isMobileHeader, setIsMobileHeader] = useState(false)
   const isAuthenticated = status === 'authenticated'
   const displayName = user?.displayName || user?.userName || user?.email || 'Workspace'
+  const adminLink = isAdmin ? (
+    <NavLink to="/administration/dashboard" className={() => isAdministrationRoute ? 'active' : undefined}>
+      Admin
+    </NavLink>
+  ) : null
 
   async function handleLogout() {
     if (!requestSignOut()) return
@@ -121,7 +127,7 @@ export function AppActions({ nextTheme, onToggleTheme }: AppActionsProps) {
 
             <nav className="mobile-github-tabs" aria-label="Primary navigation">
               <NavLink to="/projects">Projects</NavLink>
-              {isAdmin ? <NavLink to="/administration/dashboard">Admin</NavLink> : null}
+              {adminLink}
               <span aria-disabled="true">More</span>
             </nav>
           </>
@@ -135,7 +141,7 @@ export function AppActions({ nextTheme, onToggleTheme }: AppActionsProps) {
 
               <nav className="nav-links" aria-label="Primary navigation">
                 <NavLink to="/projects">Projects</NavLink>
-                {isAdmin ? <NavLink to="/administration/dashboard">Admin</NavLink> : null}
+                {adminLink}
               </nav>
             </div>
 
