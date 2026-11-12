@@ -14,8 +14,12 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace KanbanCore.IntegrationTests.Api;
 
-public sealed class RegistrationMailpitTests(PostgresContainerFixture postgres) : ApiEndpointTestBase(postgres)
+public sealed class RegistrationMailpitTests : ApiEndpointTestBase
 {
+    public RegistrationMailpitTests(PostgresContainerFixture postgres) : base(postgres)
+    {
+    }
+
     [Fact]
     public async Task Registration_CanResendAfterAWrongCode_AndVerifyTheNewCodeDeliveredThroughRealSmtp()
     {

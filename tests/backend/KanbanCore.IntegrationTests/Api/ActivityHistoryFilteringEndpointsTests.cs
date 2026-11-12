@@ -9,8 +9,12 @@ using Microsoft.EntityFrameworkCore;
 
 namespace KanbanCore.IntegrationTests.Api;
 
-public sealed class ActivityHistoryFilteringEndpointsTests(PostgresContainerFixture postgres) : ApiEndpointTestBase(postgres)
+public sealed class ActivityHistoryFilteringEndpointsTests : ApiEndpointTestBase
 {
+    public ActivityHistoryFilteringEndpointsTests(PostgresContainerFixture postgres) : base(postgres)
+    {
+    }
+
     [Theory]
     [InlineData("project")]
     [InlineData("board")]

@@ -21,8 +21,12 @@ using Npgsql;
 
 namespace KanbanCore.IntegrationTests.Repository;
 
-public sealed class ColumnActivityTests(PostgresContainerFixture postgres) : IntegrationTestBase(postgres)
+public sealed class ColumnActivityTests : IntegrationTestBase
 {
+    public ColumnActivityTests(PostgresContainerFixture postgres) : base(postgres)
+    {
+    }
+
     [Fact]
     public async Task Creation_RecordsOriginalContext_IndependentlyOfLaterRenamesAndDeletion()
     {
@@ -438,9 +442,16 @@ public sealed class ColumnActivityTests(PostgresContainerFixture postgres) : Int
         return first;
     }
 
-    private sealed class CurrentUser(string userId) : ICurrentUser
+    private sealed class CurrentUser : ICurrentUser
     {
-        public string UserId => userId;
+        private readonly string _userId;
+
+        public CurrentUser(string userId)
+        {
+            _userId = userId;
+        }
+
+        public string UserId => _userId;
     }
 
     private sealed class Notifier : IBoardChangeNotifier
@@ -457,25 +468,43 @@ public sealed class ColumnActivityTests(PostgresContainerFixture postgres) : Int
         }
     }
 
-    private sealed class DuplicateRecorder(IActivityRecorder recorder, Guid id) : IActivityRecorder
+    private sealed class DuplicateRecorder : IActivityRecorder
     {
-        public void Record(RecordActivityRequest request) => recorder.Record(request with { ActivityId = id });
-        public Task<bool> IsRecordedAsync(Guid activityId, CancellationToken ct) => recorder.IsRecordedAsync(activityId, ct);
+        private readonly IActivityRecorder _recorder;
+        private readonly Guid _id;
+
+        public DuplicateRecorder(IActivityRecorder recorder, Guid id)
+        {
+            _recorder = recorder;
+            _id = id;
+        }
+
+        public void Record(RecordActivityRequest request) => _recorder.Record(request with { ActivityId = _id });
+        public Task<bool> IsRecordedAsync(Guid activityId, CancellationToken ct) => _recorder.IsRecordedAsync(activityId, ct);
     }
 
-    private sealed class UncertainCommit(bool committed, Func<Task>? afterFailure = null) : DbTransactionInterceptor
+    private sealed class UncertainCommit : DbTransactionInterceptor
     {
+        private readonly bool _committed;
+        private readonly Func<Task>? _afterFailure;
+
+        public UncertainCommit(bool committed, Func<Task>? afterFailure = null)
+        {
+            _committed = committed;
+            _afterFailure = afterFailure;
+        }
+
         public bool Enabled { get; set; }
         public bool FaultInjected { get; private set; }
 
         public override async ValueTask<InterceptionResult> TransactionCommittingAsync(DbTransaction transaction,
             TransactionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default)
         {
-            if (Enabled && !FaultInjected && !committed) {
+            if (Enabled && !FaultInjected && !_committed) {
                 FaultInjected = true;
                 await transaction.RollbackAsync(cancellationToken);
-                if (afterFailure is not null)
-                    await afterFailure();
+                if (_afterFailure is not null)
+                    await _afterFailure();
                 throw new NpgsqlException("Simulated failed commit.", new IOException());
             }
             return result;
@@ -484,10 +513,10 @@ public sealed class ColumnActivityTests(PostgresContainerFixture postgres) : Int
         public override async Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData eventData,
             CancellationToken cancellationToken = default)
         {
-            if (Enabled && !FaultInjected && committed) {
+            if (Enabled && !FaultInjected && _committed) {
                 FaultInjected = true;
-                if (afterFailure is not null)
-                    await afterFailure();
+                if (_afterFailure is not null)
+                    await _afterFailure();
                 throw new NpgsqlException("Simulated lost commit acknowledgement.", new IOException());
             }
         }

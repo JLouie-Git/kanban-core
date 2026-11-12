@@ -3,14 +3,23 @@ using KanbanCore.Application.Persistence;
 
 namespace KanbanCore.Application.Features.TaskComments.Get;
 
-public sealed class GetTaskCommentHandler(TaskCommentAccessService access, ITaskCommentRepository comments)
+public sealed class GetTaskCommentHandler
 {
+    private readonly TaskCommentAccessService _access;
+    private readonly ITaskCommentRepository _comments;
+
+    public GetTaskCommentHandler(TaskCommentAccessService access, ITaskCommentRepository comments)
+    {
+        _access = access;
+        _comments = comments;
+    }
+
     public async Task<TaskCommentSnapshotResponse> HandleAsync(
         Guid boardId, Guid taskId, Guid commentId, CancellationToken ct)
     {
-        await access.EnsureCanReadTaskAsync(boardId, taskId, ct);
-        var comment = await comments.GetSnapshotAsync(taskId, commentId, ct);
-        access.EnsureCommentExists(comment);
+        await _access.EnsureCanReadTaskAsync(boardId, taskId, ct);
+        var comment = await _comments.GetSnapshotAsync(taskId, commentId, ct);
+        _access.EnsureCommentExists(comment);
 
         return comment;
     }

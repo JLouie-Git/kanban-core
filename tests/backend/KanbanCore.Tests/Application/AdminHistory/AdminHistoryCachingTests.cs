@@ -156,9 +156,14 @@ public sealed class AdminHistoryCachingTests : IDisposable
             It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<HistoryDateRange>(), Ct), times);
     }
 
-    private sealed class TestClock(DateTimeOffset now) : TimeProvider, ISystemClock
+    private sealed class TestClock : TimeProvider, ISystemClock
     {
-        public DateTimeOffset UtcNow { get; set; } = now;
+        public TestClock(DateTimeOffset now)
+        {
+            UtcNow = now;
+        }
+
+        public DateTimeOffset UtcNow { get; set; }
         public override DateTimeOffset GetUtcNow() => UtcNow;
     }
 }

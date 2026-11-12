@@ -8,8 +8,17 @@ using KanbanCore.Domain.ValueObjects;
 
 namespace KanbanCore.Application.Features.Activities.Common;
 
-public sealed class ActivityRecorder(IActivityRepository repository, TimeProvider clock) : IActivityRecorder
+public sealed class ActivityRecorder : IActivityRecorder
 {
+    private readonly IActivityRepository _repository;
+    private readonly TimeProvider _clock;
+
+    public ActivityRecorder(IActivityRepository repository, TimeProvider clock)
+    {
+        _repository = repository;
+        _clock = clock;
+    }
+
     public void Record(RecordActivityRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -45,7 +54,7 @@ public sealed class ActivityRecorder(IActivityRepository repository, TimeProvide
             request.EventType, 
             entity, 
             request.ActorUserId, 
-            clock.GetUtcNow().UtcDateTime,
+            _clock.GetUtcNow().UtcDateTime,
             request.Project, 
             request.Board, 
             request.Task, 
@@ -53,11 +62,11 @@ public sealed class ActivityRecorder(IActivityRepository repository, TimeProvide
             id: request.ActivityId,
             parentCommentId: request.ParentCommentId);
 
-        repository.Add(activity);
+        _repository.Add(activity);
     }
 
     public Task<bool> IsRecordedAsync(Guid activityId, CancellationToken ct)
-        => repository.ExistsAsync(activityId, ct);
+        => _repository.ExistsAsync(activityId, ct);
 
     private static bool IsRelevantField(ActivityEventType eventType, ActivityEventClassification classification, string fieldName)
     {

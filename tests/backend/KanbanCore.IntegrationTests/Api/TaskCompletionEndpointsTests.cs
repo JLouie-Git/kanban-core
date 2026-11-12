@@ -24,8 +24,12 @@ using KanbanCore.IntegrationTests.Fixtures;
 namespace KanbanCore.IntegrationTests.Api;
 
 [Collection(IntegrationTestCollection.Name)]
-public sealed class TaskCompletionEndpointsTests(PostgresContainerFixture postgres) : ApiEndpointTestBase(postgres)
+public sealed class TaskCompletionEndpointsTests : ApiEndpointTestBase
 {
+    public TaskCompletionEndpointsTests(PostgresContainerFixture postgres) : base(postgres)
+    {
+    }
+
     [Fact]
     public async Task TaskCompletion_ShouldFollowAssignedStatusAndReevaluateBoard()
     {

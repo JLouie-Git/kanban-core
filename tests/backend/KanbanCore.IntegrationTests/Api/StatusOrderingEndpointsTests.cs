@@ -12,8 +12,12 @@ using KanbanCore.IntegrationTests.Fixtures;
 namespace KanbanCore.IntegrationTests.Api;
 
 [Collection(IntegrationTestCollection.Name)]
-public sealed class StatusOrderingEndpointsTests(PostgresContainerFixture postgres) : ApiEndpointTestBase(postgres)
+public sealed class StatusOrderingEndpointsTests : ApiEndpointTestBase
 {
+    public StatusOrderingEndpointsTests(PostgresContainerFixture postgres) : base(postgres)
+    {
+    }
+
     [Fact]
     public async Task Ordering_PersistsMoves_AppendsCreates_AndRejectsStaleOrUnauthorizedRequests()
     {

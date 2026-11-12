@@ -12,9 +12,28 @@ using KanbanCore.Domain.Enums;
 
 namespace KanbanCore.Application.Features.Statuses.Reorder;
 
-public sealed class ReorderStatusHandler(IStatusRepository repository, ICurrentUser currentUser,
-    IBoardChangeNotifier notifier, IActivityRecorder activityRecorder, IKanbanUnitOfWork unitOfWork)
+public sealed class ReorderStatusHandler
 {
+    private readonly IStatusRepository _repository;
+    private readonly ICurrentUser _currentUser;
+    private readonly IBoardChangeNotifier _notifier;
+    private readonly IActivityRecorder _activityRecorder;
+    private readonly IKanbanUnitOfWork _unitOfWork;
+
+    public ReorderStatusHandler(
+        IStatusRepository repository,
+        ICurrentUser currentUser,
+        IBoardChangeNotifier notifier,
+        IActivityRecorder activityRecorder,
+        IKanbanUnitOfWork unitOfWork)
+    {
+        _repository = repository;
+        _currentUser = currentUser;
+        _notifier = notifier;
+        _activityRecorder = activityRecorder;
+        _unitOfWork = unitOfWork;
+    }
+
     public async Task HandleAsync(Guid boardId, Guid statusId, ReorderStatusRequest request, CancellationToken ct)
     {
         ValidationHelper.EnsureIdProvided(boardId, nameof(boardId), "Board");
@@ -22,7 +41,7 @@ public sealed class ReorderStatusHandler(IStatusRepository repository, ICurrentU
         if (request.Order < 1)
             throw new ArgumentException("Order must be greater than or equal to 1.", nameof(request.Order));
 
-        var userId = currentUser.UserId;
+        var userId = _currentUser.UserId;
         var activityId = Guid.NewGuid();
         var recorded = false;
         uint writtenVersion = 0;
@@ -31,9 +50,9 @@ public sealed class ReorderStatusHandler(IStatusRepository repository, ICurrentU
         async Task<Status> ReorderStatusWithActivityAsync(CancellationToken transactionCt)
         {
             recorded = false;
-            var status = await repository.GetOwnedStatusWithBoardAsync(statusId, userId, transactionCt);
+            var status = await _repository.GetOwnedStatusWithBoardAsync(statusId, userId, transactionCt);
             StatusAccessChecks.EnsureStatusInActiveBoard(status, boardId);
-            var result = await repository.ReorderAsync(status, request.Order, request.Version, transactionCt);
+            var result = await _repository.ReorderAsync(status, request.Order, request.Version, transactionCt);
             if (result is not null) {
                 var changes = new ActivityFieldChangeRequest[] {
                     new(ActivityFieldNames.Status.Order,
@@ -43,9 +62,9 @@ public sealed class ReorderStatusHandler(IStatusRepository repository, ICurrentU
                         JsonSerializer.Serialize(result.PreviousStatuses),
                         JsonSerializer.Serialize(result.NewStatuses))
                 };
-                activityRecorder.Record(StatusActivity.Create(status, status.Board,
+                _activityRecorder.Record(StatusActivity.Create(status, status.Board,
                     ActivityEventType.StatusReordered, userId, activityId, changes));
-                await unitOfWork.SaveChangesAsync(transactionCt);
+                await _unitOfWork.SaveChangesAsync(transactionCt);
                 recorded = true;
             }
             writtenVersion = status.Version;
@@ -55,14 +74,14 @@ public sealed class ReorderStatusHandler(IStatusRepository repository, ICurrentU
         // Verify the logical action even if later configuration or access changes.
         Task<bool> VerifyStatusReorderedAsync(CancellationToken verificationCt)
             => recorded
-                ? activityRecorder.IsRecordedAsync(activityId, verificationCt)
-                : repository.StatusVersionMatchesAsync(statusId, writtenVersion, verificationCt);
+                ? _activityRecorder.IsRecordedAsync(activityId, verificationCt)
+                : _repository.StatusVersionMatchesAsync(statusId, writtenVersion, verificationCt);
 
-        var status = await unitOfWork.ExecuteAsync(
+        var status = await _unitOfWork.ExecuteAsync(
             operation: ReorderStatusWithActivityAsync,
             verifySucceeded: VerifyStatusReorderedAsync,
             ct: ct);
-        await notifier.NotifyAsync(new BoardStatusesChanged(
+        await _notifier.NotifyAsync(new BoardStatusesChanged(
             status.Board.ProjectId, boardId, BoardStatusChangeReasons.Reordered), CancellationToken.None);
     }
 }

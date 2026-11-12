@@ -10,8 +10,12 @@ using Microsoft.EntityFrameworkCore.Migrations;
 
 namespace KanbanCore.IntegrationTests.Repository;
 
-public sealed class ActivityPersistenceTests(PostgresContainerFixture postgres) : IntegrationTestBase(postgres)
+public sealed class ActivityPersistenceTests : IntegrationTestBase
 {
+    public ActivityPersistenceTests(PostgresContainerFixture postgres) : base(postgres)
+    {
+    }
+
     [Fact]
     public async Task RoundTrip_PreservesEveryScopeAndImmutableHistoricalValues()
     {

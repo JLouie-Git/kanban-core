@@ -23,8 +23,12 @@ using Npgsql;
 
 namespace KanbanCore.IntegrationTests.Repository;
 
-public sealed class TaskUpdateActivityTests(PostgresContainerFixture postgres) : IntegrationTestBase(postgres)
+public sealed class TaskUpdateActivityTests : IntegrationTestBase
 {
+    public TaskUpdateActivityTests(PostgresContainerFixture postgres) : base(postgres)
+    {
+    }
+
     [Theory]
     [InlineData("Title")]
     [InlineData("Description")]
@@ -725,23 +729,40 @@ public sealed class TaskUpdateActivityTests(PostgresContainerFixture postgres) :
         return task;
     }
 
-    private sealed class CurrentUser(string actor) : ICurrentUser
+    private sealed class CurrentUser : ICurrentUser
     {
-        public string UserId => actor;
+        private readonly string _actor;
+
+        public CurrentUser(string actor)
+        {
+            _actor = actor;
+        }
+
+        public string UserId => _actor;
     }
 
-    private sealed class DuplicateRecorder(IActivityRecorder recorder, Guid duplicateId) : IActivityRecorder
+    private sealed class DuplicateRecorder : IActivityRecorder
     {
         private bool injected;
+
+        private readonly IActivityRecorder _recorder;
+        private readonly Guid _duplicateId;
+
+        public DuplicateRecorder(IActivityRecorder recorder, Guid duplicateId)
+        {
+            _recorder = recorder;
+            _duplicateId = duplicateId;
+        }
+
         public void Record(RecordActivityRequest request)
         {
             if (!injected) {
                 injected = true;
-                request = request with { ActivityId = duplicateId };
+                request = request with { ActivityId = _duplicateId };
             }
-            recorder.Record(request);
+            _recorder.Record(request);
         }
-        public Task<bool> IsRecordedAsync(Guid activityId, CancellationToken ct) => recorder.IsRecordedAsync(activityId, ct);
+        public Task<bool> IsRecordedAsync(Guid activityId, CancellationToken ct) => _recorder.IsRecordedAsync(activityId, ct);
     }
 
     private sealed class TaskNotifier : IBoardChangeNotifier
@@ -775,21 +796,32 @@ public sealed class TaskUpdateActivityTests(PostgresContainerFixture postgres) :
         }
     }
 
-    private sealed class UncertainCommit(bool committed, Func<Task>? afterCommit = null, Func<Task>? afterRollback = null)
+    private sealed class UncertainCommit
         : DbTransactionInterceptor
     {
+        private readonly bool _committed;
+        private readonly Func<Task>? _afterCommit;
+        private readonly Func<Task>? _afterRollback;
+
+        public UncertainCommit(bool committed, Func<Task>? afterCommit = null, Func<Task>? afterRollback = null)
+        {
+            _committed = committed;
+            _afterCommit = afterCommit;
+            _afterRollback = afterRollback;
+        }
+
         public bool Enabled { get; set; }
         public bool FaultInjected { get; private set; }
 
         public override async ValueTask<InterceptionResult> TransactionCommittingAsync(DbTransaction transaction,
             TransactionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default)
         {
-            if (Enabled && !FaultInjected && !committed)
+            if (Enabled && !FaultInjected && !_committed)
             {
                 FaultInjected = true;
                 await transaction.RollbackAsync(cancellationToken);
-                if (afterRollback is not null)
-                    await afterRollback();
+                if (_afterRollback is not null)
+                    await _afterRollback();
                 throw new NpgsqlException("Simulated failed commit.", new IOException());
             }
             return result;
@@ -798,11 +830,11 @@ public sealed class TaskUpdateActivityTests(PostgresContainerFixture postgres) :
         public override async Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData eventData,
             CancellationToken cancellationToken = default)
         {
-            if (Enabled && !FaultInjected && committed)
+            if (Enabled && !FaultInjected && _committed)
             {
                 FaultInjected = true;
-                if (afterCommit is not null)
-                    await afterCommit();
+                if (_afterCommit is not null)
+                    await _afterCommit();
                 throw new NpgsqlException("Simulated lost commit acknowledgement.", new IOException());
             }
         }

@@ -3,15 +3,24 @@ using KanbanCore.Application.Persistence;
 
 namespace KanbanCore.Application.Features.TaskComments.GetRevisions;
 
-public sealed class GetTaskCommentRevisionsHandler(TaskCommentAccessService access, ITaskCommentRepository comments)
+public sealed class GetTaskCommentRevisionsHandler
 {
+    private readonly TaskCommentAccessService _access;
+    private readonly ITaskCommentRepository _comments;
+
+    public GetTaskCommentRevisionsHandler(TaskCommentAccessService access, ITaskCommentRepository comments)
+    {
+        _access = access;
+        _comments = comments;
+    }
+
     public async Task<IReadOnlyList<TaskCommentRevisionResponse>> HandleAsync(
         Guid boardId, Guid taskId, Guid commentId, CancellationToken ct)
     {
-        await access.EnsureCanReadTaskAsync(boardId, taskId, ct);
-        var comment = await comments.GetAsync(taskId, commentId, ct);
-        access.EnsureCommentExists(comment, "Comment not found.");
+        await _access.EnsureCanReadTaskAsync(boardId, taskId, ct);
+        var comment = await _comments.GetAsync(taskId, commentId, ct);
+        _access.EnsureCommentExists(comment, "Comment not found.");
 
-        return await comments.GetRevisionsAsync(commentId, ct);
+        return await _comments.GetRevisionsAsync(commentId, ct);
     }
 }

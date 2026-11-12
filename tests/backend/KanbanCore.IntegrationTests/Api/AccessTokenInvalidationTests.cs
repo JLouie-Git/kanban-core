@@ -17,8 +17,12 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 namespace KanbanCore.IntegrationTests.Api;
 
 [Collection(IntegrationTestCollection.Name)]
-public sealed class AccessTokenInvalidationTests(PostgresContainerFixture postgres) : ApiEndpointTestBase(postgres)
+public sealed class AccessTokenInvalidationTests : ApiEndpointTestBase
 {
+    public AccessTokenInvalidationTests(PostgresContainerFixture postgres) : base(postgres)
+    {
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
@@ -83,19 +87,28 @@ public sealed class AccessTokenInvalidationTests(PostgresContainerFixture postgr
         public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
-    private sealed class DelayedTokenIssuer(IJwtTokenService tokens, IssuanceGate gate) : IJwtTokenService
+    private sealed class DelayedTokenIssuer : IJwtTokenService
     {
+        private readonly IJwtTokenService _tokens;
+        private readonly IssuanceGate _gate;
+
+        public DelayedTokenIssuer(IJwtTokenService tokens, IssuanceGate gate)
+        {
+            _tokens = tokens;
+            _gate = gate;
+        }
+
         public Task<AuthResponse> CreateTokenAsync(string userId, string email, string userName, IEnumerable<string> roles) =>
-            tokens.CreateTokenAsync(userId, email, userName, roles);
+            _tokens.CreateTokenAsync(userId, email, userName, roles);
 
         public async Task<AuthResponse> CreateTokenAsync(string userId, string email, string userName,
             IEnumerable<string> roles, string securityStamp)
         {
-            if (userId == gate.UserId && !gate.Release.Task.IsCompleted) {
-                gate.Started.TrySetResult();
-                await gate.Release.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            if (userId == _gate.UserId && !_gate.Release.Task.IsCompleted) {
+                _gate.Started.TrySetResult();
+                await _gate.Release.Task.WaitAsync(TimeSpan.FromSeconds(10));
             }
-            return await tokens.CreateTokenAsync(userId, email, userName, roles, securityStamp);
+            return await _tokens.CreateTokenAsync(userId, email, userName, roles, securityStamp);
         }
     }
 }

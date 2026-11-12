@@ -3,9 +3,16 @@ using Microsoft.Extensions.Logging;
 
 namespace KanbanCore.Infrastructure.Services;
 
-public sealed class SecurityEventLogger(ILoggerFactory loggerFactory) : ISecurityEventWriter
+public sealed class SecurityEventLogger : ISecurityEventWriter
 {
     public const string CategoryName = "KanbanCore.Security";
+
+    private readonly ILoggerFactory _loggerFactory;
+
+    public SecurityEventLogger(ILoggerFactory loggerFactory)
+    {
+        _loggerFactory = loggerFactory;
+    }
 
     public void Write(SecurityEvent securityEvent)
     {
@@ -14,7 +21,7 @@ public sealed class SecurityEventLogger(ILoggerFactory loggerFactory) : ISecurit
             ? LogLevel.Warning : LogLevel.Information;
 
         try {
-            var logger = loggerFactory.CreateLogger(CategoryName);
+            var logger = _loggerFactory.CreateLogger(CategoryName);
             var eventId = new EventId((int)securityEvent.Action, securityEvent.Action.ToString());
             if (securityEvent.Action == SecurityAction.AccountLockedOut) {
                 logger.Log(level, eventId,

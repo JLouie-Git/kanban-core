@@ -10,14 +10,21 @@ using Microsoft.EntityFrameworkCore;
 
 namespace KanbanCore.Infrastructure.Repositories;
 
-public sealed class AccountActivityReadRepository(AppDbContext identity) : IAccountActivityReadRepository
+public sealed class AccountActivityReadRepository : IAccountActivityReadRepository
 {
+    private readonly AppDbContext _identity;
+
+    public AccountActivityReadRepository(AppDbContext identity)
+    {
+        _identity = identity;
+    }
+
     public async Task<AccountActivityPageResponse> GetPageAsync(
         string userId, int pageSize, string? cursor, CancellationToken ct, ActivityFilterRequest? filters = null)
     {
         // Identity IDs are strings; the account binding supplements the project cursor's GUID resource key.
         var position = ActivityCursor.Decode(cursor, ActivityCursor.AccountScope, null, Guid.Empty, filters, userId);
-        var query = identity.AccountActivities.AsNoTracking().Where(activity => activity.UserId == userId);
+        var query = _identity.AccountActivities.AsNoTracking().Where(activity => activity.UserId == userId);
         query = ApplyFilters(query, filters);
 
         if (position is not null) {
@@ -77,7 +84,7 @@ public sealed class AccountActivityReadRepository(AppDbContext identity) : IAcco
         if (actorIds.Length == 0)
             return actors;
 
-        var profiles = await identity.Users
+        var profiles = await _identity.Users
             .AsNoTracking()
             .Where(user => actorIds.Contains(user.Id))
             .Select(user => new { user.Id, user.DisplayName, user.UserName, user.Email })

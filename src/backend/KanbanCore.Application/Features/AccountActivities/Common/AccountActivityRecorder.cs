@@ -5,8 +5,17 @@ using KanbanCore.Domain.Constants;
 
 namespace KanbanCore.Application.Features.AccountActivities.Common;
 
-public sealed class AccountActivityRecorder(IAccountActivityRepository repository, TimeProvider clock)
+public sealed class AccountActivityRecorder
 {
+    private readonly IAccountActivityRepository _repository;
+    private readonly TimeProvider _clock;
+
+    public AccountActivityRecorder(IAccountActivityRepository repository, TimeProvider clock)
+    {
+        _repository = repository;
+        _clock = clock;
+    }
+
     public void Record(RecordAccountActivityRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -24,7 +33,7 @@ public sealed class AccountActivityRecorder(IAccountActivityRepository repositor
             changes.Add(new(change.FieldName, change.OldValue, change.NewValue));
         }
 
-        repository.Add(new AccountActivity(request.EventType, request.UserId, request.ActorUserId,
-            clock.GetUtcNow().UtcDateTime, changes, request.ActivityId));
+        _repository.Add(new AccountActivity(request.EventType, request.UserId, request.ActorUserId,
+            _clock.GetUtcNow().UtcDateTime, changes, request.ActivityId));
     }
 }

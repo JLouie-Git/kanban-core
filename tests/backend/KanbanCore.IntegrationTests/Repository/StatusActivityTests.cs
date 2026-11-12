@@ -21,8 +21,12 @@ using Npgsql;
 
 namespace KanbanCore.IntegrationTests.Repository;
 
-public sealed class StatusActivityTests(PostgresContainerFixture postgres) : IntegrationTestBase(postgres)
+public sealed class StatusActivityTests : IntegrationTestBase
 {
+    public StatusActivityTests(PostgresContainerFixture postgres) : base(postgres)
+    {
+    }
+
     [Theory]
     [InlineData("distinct name")]
     [InlineData("duplicate name")]
@@ -608,9 +612,16 @@ public sealed class StatusActivityTests(PostgresContainerFixture postgres) : Int
         return first;
     }
 
-    private sealed class CurrentUser(string userId) : ICurrentUser
+    private sealed class CurrentUser : ICurrentUser
     {
-        public string UserId => userId;
+        private readonly string _userId;
+
+        public CurrentUser(string userId)
+        {
+            _userId = userId;
+        }
+
+        public string UserId => _userId;
     }
 
     private sealed class Notifier : IBoardChangeNotifier
@@ -628,42 +639,69 @@ public sealed class StatusActivityTests(PostgresContainerFixture postgres) : Int
         }
     }
 
-    private sealed class DuplicateRecorder(IActivityRecorder recorder, Guid id) : IActivityRecorder
+    private sealed class DuplicateRecorder : IActivityRecorder
     {
-        public void Record(RecordActivityRequest request) => recorder.Record(request with { ActivityId = id });
-        public Task<bool> IsRecordedAsync(Guid activityId, CancellationToken ct) => recorder.IsRecordedAsync(activityId, ct);
+        private readonly IActivityRecorder _recorder;
+        private readonly Guid _id;
+
+        public DuplicateRecorder(IActivityRecorder recorder, Guid id)
+        {
+            _recorder = recorder;
+            _id = id;
+        }
+
+        public void Record(RecordActivityRequest request) => _recorder.Record(request with { ActivityId = _id });
+        public Task<bool> IsRecordedAsync(Guid activityId, CancellationToken ct) => _recorder.IsRecordedAsync(activityId, ct);
     }
 
-    private sealed class BeforeStatusAllocation(Func<Task> compete, bool repeat = false) : DbCommandInterceptor
+    private sealed class BeforeStatusAllocation : DbCommandInterceptor
     {
+        private readonly Func<Task> _compete;
+        private readonly bool _repeat;
+
+        public BeforeStatusAllocation(Func<Task> compete, bool repeat = false)
+        {
+            _compete = compete;
+            _repeat = repeat;
+        }
+
         public int Attempts { get; private set; }
 
         public override async ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(DbCommand command,
             CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
         {
             // Commit a competing insert after the snapshot read and before the allocation lock.
-            if ((Attempts == 0 || repeat) && command.CommandText.Contains("FROM \"Boards\"") &&
+            if ((Attempts == 0 || _repeat) && command.CommandText.Contains("FROM \"Boards\"") &&
                 command.CommandText.Contains("FOR UPDATE")) {
                 Attempts++;
-                await compete();
+                await _compete();
             }
             return result;
         }
     }
 
-    private sealed class UncertainCommit(bool committed, Func<Task>? afterFailure = null) : DbTransactionInterceptor
+    private sealed class UncertainCommit : DbTransactionInterceptor
     {
+        private readonly bool _committed;
+        private readonly Func<Task>? _afterFailure;
+
+        public UncertainCommit(bool committed, Func<Task>? afterFailure = null)
+        {
+            _committed = committed;
+            _afterFailure = afterFailure;
+        }
+
         public bool Enabled { get; set; }
         public bool FaultInjected { get; private set; }
 
         public override async ValueTask<InterceptionResult> TransactionCommittingAsync(DbTransaction transaction,
             TransactionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default)
         {
-            if (Enabled && !FaultInjected && !committed) {
+            if (Enabled && !FaultInjected && !_committed) {
                 FaultInjected = true;
                 await transaction.RollbackAsync(cancellationToken);
-                if (afterFailure is not null)
-                    await afterFailure();
+                if (_afterFailure is not null)
+                    await _afterFailure();
                 throw new NpgsqlException("Simulated failed commit.", new IOException());
             }
             return result;
@@ -672,10 +710,10 @@ public sealed class StatusActivityTests(PostgresContainerFixture postgres) : Int
         public override async Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData eventData,
             CancellationToken cancellationToken = default)
         {
-            if (Enabled && !FaultInjected && committed) {
+            if (Enabled && !FaultInjected && _committed) {
                 FaultInjected = true;
-                if (afterFailure is not null)
-                    await afterFailure();
+                if (_afterFailure is not null)
+                    await _afterFailure();
                 throw new NpgsqlException("Simulated lost commit acknowledgement.", new IOException());
             }
         }

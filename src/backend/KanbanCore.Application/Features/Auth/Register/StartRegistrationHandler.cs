@@ -4,9 +4,16 @@ using KanbanCore.Application.Common.Validations;
 
 namespace KanbanCore.Application.Features.Auth.Register;
 
-public sealed class StartRegistrationHandler(IRegistrationService registrationService)
+public sealed class StartRegistrationHandler
 {
     private const int MaximumEmailLength = 254;
+
+    private readonly IRegistrationService _registrationService;
+
+    public StartRegistrationHandler(IRegistrationService registrationService)
+    {
+        _registrationService = registrationService;
+    }
 
     public Task<RegistrationStartResult> HandleAsync(StartRegistrationRequest request, CancellationToken ct = default)
     {
@@ -14,6 +21,6 @@ public sealed class StartRegistrationHandler(IRegistrationService registrationSe
         if (email.Length > MaximumEmailLength || !ValidationHelper.IsValidEmail(email))
             throw new InvalidInputException("Invalid email address.");
 
-        return registrationService.StartAsync(email, ct);
+        return _registrationService.StartAsync(email, ct);
     }
 }

@@ -4,7 +4,14 @@ using KanbanCore.Infrastructure.Persistence;
 
 namespace KanbanCore.Infrastructure.Repositories;
 
-internal sealed class AccountActivityRepository(AppDbContext db) : IAccountActivityRepository
+internal sealed class AccountActivityRepository : IAccountActivityRepository
 {
-    public void Add(AccountActivity activity) => db.AccountActivities.Add(activity);
+    private readonly AppDbContext _db;
+
+    public AccountActivityRepository(AppDbContext db)
+    {
+        _db = db;
+    }
+
+    public void Add(AccountActivity activity) => _db.AccountActivities.Add(activity);
 }

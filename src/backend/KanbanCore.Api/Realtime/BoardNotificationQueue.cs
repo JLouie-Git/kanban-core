@@ -5,7 +5,7 @@ using KanbanCore.Application.Common.Abstractions;
 
 namespace KanbanCore.Api.Realtime;
 
-public sealed class BoardNotificationQueue<TNotification>(ILogger<BoardNotificationQueue<TNotification>> logger)
+public sealed class BoardNotificationQueue<TNotification>
     where TNotification : class, IBoardChangeNotification
 {
     public const int Capacity = 256;
@@ -19,6 +19,13 @@ public sealed class BoardNotificationQueue<TNotification>(ILogger<BoardNotificat
             FullMode = BoundedChannelFullMode.Wait,
             AllowSynchronousContinuations = false
         });
+
+    private readonly ILogger<BoardNotificationQueue<TNotification>> _logger;
+
+    public BoardNotificationQueue(ILogger<BoardNotificationQueue<TNotification>> logger)
+    {
+        _logger = logger;
+    }
 
     public void Enqueue(TNotification notification, CancellationToken ct)
     {
@@ -42,7 +49,7 @@ public sealed class BoardNotificationQueue<TNotification>(ILogger<BoardNotificat
         }
         // Refresh hints are best-effort; never wait for delivery capacity after a commit.
         if (!accepted)
-            logger.LogWarning("Kanban notification queue full {NotificationType} {BoardId}",
+            _logger.LogWarning("Kanban notification queue full {NotificationType} {BoardId}",
                 typeof(TNotification).Name, notification.BoardId);
     }
 

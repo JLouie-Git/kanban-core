@@ -19,9 +19,13 @@ using Npgsql;
 
 namespace KanbanCore.IntegrationTests.Repository;
 
-public sealed class BoardActivityTests(PostgresContainerFixture postgres) : IntegrationTestBase(postgres)
+public sealed class BoardActivityTests : IntegrationTestBase
 {
     private AppDbContext? _identity;
+
+    public BoardActivityTests(PostgresContainerFixture postgres) : base(postgres)
+    {
+    }
 
     public override async Task DisposeAsync()
     {
@@ -427,31 +431,57 @@ public sealed class BoardActivityTests(PostgresContainerFixture postgres) : Inte
         return board;
     }
 
-    private sealed class CurrentUser(string userId) : ICurrentUser
+    private sealed class CurrentUser : ICurrentUser
     {
-        public string UserId => userId;
+        private readonly string _userId;
+
+        public CurrentUser(string userId)
+        {
+            _userId = userId;
+        }
+
+        public string UserId => _userId;
     }
 
-    private sealed class DuplicateRecorder(IActivityRecorder recorder, Guid id) : IActivityRecorder
+    private sealed class DuplicateRecorder : IActivityRecorder
     {
-        public void Record(RecordActivityRequest request) => recorder.Record(request with { ActivityId = id });
-        public Task<bool> IsRecordedAsync(Guid activityId, CancellationToken ct) => recorder.IsRecordedAsync(activityId, ct);
+        private readonly IActivityRecorder _recorder;
+        private readonly Guid _id;
+
+        public DuplicateRecorder(IActivityRecorder recorder, Guid id)
+        {
+            _recorder = recorder;
+            _id = id;
+        }
+
+        public void Record(RecordActivityRequest request) => _recorder.Record(request with { ActivityId = _id });
+        public Task<bool> IsRecordedAsync(Guid activityId, CancellationToken ct) => _recorder.IsRecordedAsync(activityId, ct);
     }
 
-    private sealed class UncertainCommit(bool committed, Func<Task>? afterRollback = null,
-        Func<Task>? afterCommit = null) : DbTransactionInterceptor
+    private sealed class UncertainCommit : DbTransactionInterceptor
     {
+        private readonly bool _committed;
+        private readonly Func<Task>? _afterRollback;
+        private readonly Func<Task>? _afterCommit;
+
+        public UncertainCommit(bool committed, Func<Task>? afterRollback = null, Func<Task>? afterCommit = null)
+        {
+            _committed = committed;
+            _afterRollback = afterRollback;
+            _afterCommit = afterCommit;
+        }
+
         public bool Enabled { get; set; }
         public bool FaultInjected { get; private set; }
 
         public override async ValueTask<InterceptionResult> TransactionCommittingAsync(DbTransaction transaction,
             TransactionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default)
         {
-            if (Enabled && !FaultInjected && !committed) {
+            if (Enabled && !FaultInjected && !_committed) {
                 FaultInjected = true;
                 await transaction.RollbackAsync(cancellationToken);
-                if (afterRollback is not null)
-                    await afterRollback();
+                if (_afterRollback is not null)
+                    await _afterRollback();
                 throw new NpgsqlException("Simulated failed commit.", new IOException());
             }
             return result;
@@ -460,10 +490,10 @@ public sealed class BoardActivityTests(PostgresContainerFixture postgres) : Inte
         public override async Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData eventData,
             CancellationToken cancellationToken = default)
         {
-            if (Enabled && !FaultInjected && committed) {
+            if (Enabled && !FaultInjected && _committed) {
                 FaultInjected = true;
-                if (afterCommit is not null)
-                    await afterCommit();
+                if (_afterCommit is not null)
+                    await _afterCommit();
                 throw new NpgsqlException("Simulated lost commit acknowledgement.", new IOException());
             }
         }

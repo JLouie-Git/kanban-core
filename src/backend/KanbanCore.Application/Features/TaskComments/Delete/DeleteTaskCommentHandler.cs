@@ -6,12 +6,25 @@ using KanbanCore.Domain.Enums;
 
 namespace KanbanCore.Application.Features.TaskComments.Delete
 {
-    public sealed class DeleteTaskCommentHandler(
-        TaskCommentAccessService access,
-        ITaskCommentRepository comments,
-        IBoardChangeNotifier notifier,
-        IActivityRecorder activityRecorder)
+    public sealed class DeleteTaskCommentHandler
     {
+        private readonly TaskCommentAccessService _access;
+        private readonly ITaskCommentRepository _comments;
+        private readonly IBoardChangeNotifier _notifier;
+        private readonly IActivityRecorder _activityRecorder;
+
+        public DeleteTaskCommentHandler(
+            TaskCommentAccessService access,
+            ITaskCommentRepository comments,
+            IBoardChangeNotifier notifier,
+            IActivityRecorder activityRecorder)
+        {
+            _access = access;
+            _comments = comments;
+            _notifier = notifier;
+            _activityRecorder = activityRecorder;
+        }
+
         public async Task HandleAsync(
             Guid boardId,
             Guid taskId,
@@ -19,29 +32,29 @@ namespace KanbanCore.Application.Features.TaskComments.Delete
             uint version,
             CancellationToken ct)
         {
-            var task = await access.GetAccessibleTaskAsync(boardId, taskId, ct);
-            access.EnsureCanWriteTask(task);
+            var task = await _access.GetAccessibleTaskAsync(boardId, taskId, ct);
+            _access.EnsureCanWriteTask(task);
 
-            var comment = await access.GetAuthoredCommentAsync(taskId, commentId, ct);
+            var comment = await _access.GetAuthoredCommentAsync(taskId, commentId, ct);
 
             if (version == 0)
                 throw new ArgumentException("Version is required.", nameof(version));
             if (comment.Version != version)
                 throw new ConcurrencyException("Comment was modified by another session. Reload before trying again.");
 
-            var hasReplies = await comments.HasRepliesAsync(taskId, commentId, ct);
+            var hasReplies = await _comments.HasRepliesAsync(taskId, commentId, ct);
             if (hasReplies)
                 throw new ConflictException("A comment with replies cannot be deleted.");
 
-            activityRecorder.Record(TaskCommentActivity.Create(
+            _activityRecorder.Record(TaskCommentActivity.Create(
                 task, comment, ActivityEventType.TaskCommentDeleted, ActivityEventType.TaskReplyDeleted));
-            comments.SetOriginalVersion(comment, version);
-            comments.Remove(comment);
+            _comments.SetOriginalVersion(comment, version);
+            _comments.Remove(comment);
 
-            await comments.SaveChangesAsync(ct);
+            await _comments.SaveChangesAsync(ct);
 
             try {
-                await notifier.NotifyAsync(new TaskCommentsChanged(task.Board.ProjectId, boardId, taskId,
+                await _notifier.NotifyAsync(new TaskCommentsChanged(task.Board.ProjectId, boardId, taskId,
                     TaskCommentChangeReasons.Deleted), CancellationToken.None);
             } catch (Exception) {
                 // A best-effort refresh hint must never invalidate a committed comment mutation.
