@@ -1,5 +1,6 @@
 using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Admin.Projects.GetAll;
+using KanbanCore.Application.Features.Admin.Projects.GetCreationHistory;
 using KanbanCore.Application.Features.Admin.Projects.GetDetails;
 using KanbanCore.Application.Features.Admin.Projects.GetStatistics;
 using KanbanCore.Application.Features.Admin.Projects.Lookup;
@@ -34,6 +35,21 @@ namespace KanbanCore.Api.Controllers
             CancellationToken ct)
         {
             var result = await handler.HandleAsync(ct);
+            return Ok(result);
+        }
+
+        [HttpGet("creation-history")]
+        [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+        public async Task<ActionResult<ProjectCreationHistoryDto>> GetCreationHistory(
+            [FromQuery] string? range,
+            [FromServices] GetProjectCreationHistoryHandler handler,
+            CancellationToken ct)
+        {
+            // MVC binds blank strings to null. Preserve explicit blanks for validation.
+            if (range is null && Request.Query.ContainsKey(nameof(range)))
+                range = string.Empty;
+
+            var result = await handler.HandleAsync(range, ct);
             return Ok(result);
         }
 

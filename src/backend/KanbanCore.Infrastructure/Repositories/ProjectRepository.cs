@@ -1,6 +1,7 @@
 ﻿using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Admin.Projects.GetAll;
+using KanbanCore.Application.Features.Admin.Projects.GetCreationHistory;
 using KanbanCore.Application.Features.Admin.Projects.GetStatistics;
 using KanbanCore.Application.Features.Admin.Projects.Lookup;
 using KanbanCore.Application.Features.Admin.Users.Deactivate;
@@ -194,6 +195,28 @@ namespace KanbanCore.Infrastructure.Repositories
                 .SingleOrDefaultAsync(ct);
 
             return statistics ?? new ProjectStatisticsDto(0, 0, 0);
+        }
+
+        public Task<Dictionary<DateOnly, long>> CountProjectCreationsByPeriodAsync(
+            DateTime startUtc, DateTime endUtc, ProjectCreationRange range, CancellationToken ct)
+        {
+            var groupByMonth = range != ProjectCreationRange.Past5Years;
+            var groupByDay = range == ProjectCreationRange.Last30Days;
+
+            // Npgsql extracts date parts from timestamptz in UTC, independent of the session time zone.
+            return _kanbanDbContext.Projects.AsNoTracking()
+                .Where(project => project.CreatedAt >= startUtc && project.CreatedAt < endUtc)
+                .GroupBy(project => new
+                {
+                    project.CreatedAt.Year,
+                    Month = groupByMonth ? project.CreatedAt.Month : 1,
+                    Day = groupByDay ? project.CreatedAt.Day : 1
+                })
+                .Select(group => new { group.Key.Year, group.Key.Month, group.Key.Day, Count = group.LongCount() })
+                .ToDictionaryAsync(
+                    period => new DateOnly(period.Year, period.Month, period.Day),
+                    period => period.Count,
+                    ct);
         }
 
         public async Task<PagedResponse<ProjectDetailsDto>> GetAllProjectsAsync(
