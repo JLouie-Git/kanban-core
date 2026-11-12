@@ -6,6 +6,12 @@ import { toPageResult, type PageResult, type PagedApiResponse } from '../lib/pag
 
 export type AdminUserStatusFilter = 'all' | 'active' | 'inactive'
 
+export type AdminUserStatistics = {
+  totalUsers: number
+  activeUsers: number
+  deactivatedUsers: number
+}
+
 export type AdminUser = {
   userId: string
   email: string | null
@@ -38,6 +44,10 @@ const adminApiClient = createApiClient({
   tokenProvider: () => loadAuthSession()?.token,
   onUnauthorized: handleUnauthorized,
 })
+
+export function getAdminUserStatistics() {
+  return adminApiClient.get<AdminUserStatistics>('/admin/users/statistics')
+}
 
 export async function getAdminUsers({
   page,

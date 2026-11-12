@@ -190,6 +190,7 @@
 .app-account-menu button:focus-visible,
 .nav-links a:focus-visible,
 .admin-nav a:focus-visible,
+.admin-user-statistics-card:focus-visible,
 .admin-control-toggle:focus-visible,
 .admin-search-field input:focus-visible,
 .admin-filter-field select:focus-visible,
@@ -388,6 +389,62 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   grid-template-rows: minmax(112px, auto) minmax(224px, auto);
   gap: 14px;
+}
+
+.admin-user-statistics {
+  align-content: start;
+  min-width: 0;
+}
+
+.admin-user-statistics .state-actions {
+  align-items: center;
+}
+
+.admin-user-statistics-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
+  gap: 8px;
+}
+
+.admin-user-statistics-card {
+  display: grid;
+  align-content: space-between;
+  justify-items: start;
+  min-width: 0;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-muted);
+  background: var(--panel-bg);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+  text-decoration: none;
+}
+
+a.admin-user-statistics-card:hover {
+  border-color: var(--accent);
+  color: var(--heading);
+}
+
+.admin-user-statistics-card strong {
+  color: var(--heading);
+  font-size: 1.5rem;
+  line-height: 1.25;
+}
+
+.admin-user-statistics-placeholder {
+  display: flex;
+  align-items: center;
+  min-height: 1.875rem;
+}
+
+.admin-user-statistics-placeholder::before {
+  width: 3ch;
+  height: 1rem;
+  border-radius: 4px;
+  background: var(--border-strong);
+  content: '';
 }
 
 .admin-page-header h1,
