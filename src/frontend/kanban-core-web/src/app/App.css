@@ -452,6 +452,135 @@ a.admin-statistics-card:hover {
   content: '';
 }
 
+.admin-registration-history {
+  min-width: 0;
+  align-content: start;
+  container-type: inline-size;
+}
+
+.admin-registration-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+
+.admin-registration-history .admin-filter-field {
+  grid-template-columns: auto minmax(0, auto);
+  align-items: center;
+  gap: 8px;
+  margin-inline-start: auto;
+}
+
+.admin-registration-history .admin-filter-field select {
+  min-height: 30px;
+  padding-inline: 7px;
+  font-size: 0.8rem;
+}
+
+.admin-registration-caption {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  column-gap: 12px;
+  font-size: 0.875rem;
+}
+
+.admin-registration-caption [aria-hidden='true'] {
+  visibility: hidden;
+}
+
+.admin-registration-body {
+  position: relative;
+  min-width: 0;
+  min-height: calc(100cqw * 176 / 436 + 3.5rem);
+}
+
+.admin-registration-plot,
+.admin-registration-skeleton {
+  display: block;
+  width: 100%;
+  aspect-ratio: 436 / 176;
+}
+
+.admin-registration-skeleton {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: repeating-linear-gradient(
+    to bottom,
+    var(--panel-bg) 0 24%,
+    var(--border) 24% 25%
+  );
+}
+
+.admin-registration-plot line {
+  stroke: var(--border-strong);
+}
+
+.admin-registration-plot text {
+  fill: var(--text-muted);
+  font-size: 10.5px;
+}
+
+.admin-registration-plot polyline {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.admin-registration-point circle {
+  fill: var(--accent);
+}
+
+.admin-registration-point:hover circle {
+  r: 4.5px;
+}
+
+.admin-registration-data {
+  margin-top: 12px;
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+
+.admin-registration-data summary {
+  width: fit-content;
+  padding-block: 6px;
+  cursor: pointer;
+}
+
+.admin-registration-data table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 0.875rem;
+}
+
+.admin-registration-data th,
+.admin-registration-data td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.admin-registration-data :is(th, td):last-child {
+  text-align: right;
+}
+
+.admin-registration-body .state-panel-error {
+  margin-top: 8px;
+}
+
+.admin-registration-body .state-actions {
+  align-items: center;
+}
+
+.admin-registration-retry-status {
+  min-width: 8ch;
+}
+
 .admin-page-header h1,
 .admin-page-header .intro {
   min-width: 0;
