@@ -102,19 +102,6 @@ function HistoryChart({ range, periods, labels, drawerRef }: AdminHistory & {
           )
         })}
       </svg>
-      <div className="admin-history-data-action">
-        <button
-          className="secondary-button"
-          type="button"
-          aria-haspopup="dialog"
-          onClick={event => {
-            event.currentTarget.focus()
-            drawerRef.current?.showModal()
-          }}
-        >
-          View {labels.data}
-        </button>
-      </div>
       <dialog
         ref={drawerRef}
         className="project-details-drawer board-details-drawer admin-history-drawer"
@@ -202,6 +189,7 @@ export function AdminHistorySection({ labels, loadHistory }: {
     onSuccess: handleSuccess,
   })
   const history = failure?.hideHistory ? null : data
+  const hasChartData = Boolean(history?.periods.length)
   const loading = !failure && (isLoading || history?.range !== range)
 
   function changeRange(nextRange: AdminHistoryRange) {
@@ -224,7 +212,7 @@ export function AdminHistorySection({ labels, loadHistory }: {
 
       <div className="admin-history-toolbar">
         <div className="admin-history-caption">
-          {history ? <span>Showing {rangeLabels[history.range]} (UTC)</span> : null}
+          <span aria-hidden={!history}>Showing {rangeLabels[history?.range ?? range]} (UTC)</span>
           <span
             role="status"
             aria-hidden={!loading}
@@ -245,11 +233,29 @@ export function AdminHistorySection({ labels, loadHistory }: {
         </label>
       </div>
 
-      <div className="admin-history-body">
-        {history && (history.periods.length > 0
-          ? <HistoryChart {...history} labels={labels} drawerRef={drawerRef} />
-          : <p>No {labels.history.toLowerCase()} is available for this range.</p>)}
-        {!history && loading ? <div className="admin-history-skeleton" aria-hidden="true" /> : null}
+      <div className={history ? 'admin-history-body' : 'admin-history-body admin-history-body-no-data'}>
+        <div className="admin-history-frame">
+          <div className="admin-history-chart-area">
+            {history && (hasChartData
+              ? <HistoryChart {...history} labels={labels} drawerRef={drawerRef} />
+              : <p>No {labels.history.toLowerCase()} is available for this range.</p>)}
+            {!history && loading ? <div className="admin-history-skeleton" aria-hidden="true" /> : null}
+          </div>
+          <div className="admin-history-data-action" aria-hidden={!hasChartData}>
+            <button
+              className="secondary-button"
+              type="button"
+              aria-haspopup="dialog"
+              disabled={!hasChartData}
+              onClick={event => {
+                event.currentTarget.focus()
+                drawerRef.current?.showModal()
+              }}
+            >
+              View {labels.data}
+            </button>
+          </div>
+        </div>
         {failure ? (
           <ErrorState
             title={`${labels.history} unavailable`}
@@ -268,7 +274,9 @@ export function AdminHistorySection({ labels, loadHistory }: {
                 >
                   Try again
                 </button>
-                <span className="admin-history-retry-status" role="status">{isLoading ? 'Retrying…' : ''}</span>
+                <span className="admin-history-retry-status" role="status">
+                  <span aria-hidden={!isLoading}>Retrying…</span>
+                </span>
               </>
             )}
           />

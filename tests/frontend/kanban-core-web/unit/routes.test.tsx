@@ -1418,7 +1418,7 @@ describe('KanbanCore routing', () => {
       expect(await screen.findByRole('heading', { name: /sign in to kanbancore/i })).toBeInTheDocument()
     } else {
       expect(await within(history).findByRole('alert')).toHaveTextContent('You do not have permission to view user registration history.')
-      expect(within(history).queryByText('View registration data')).not.toBeInTheDocument()
+      expect(within(history).queryByRole('button', { name: 'View registration data' })).not.toBeInTheDocument()
       expect(screen.getByRole('link', { name: 'Total Users 12' })).toBeInTheDocument()
     }
   })

@@ -489,14 +489,28 @@ a.admin-statistics-card:hover {
   font-size: 0.875rem;
 }
 
-.admin-history-caption [aria-hidden='true'] {
+.admin-history-caption [aria-hidden='true'],
+.admin-history-retry-status [aria-hidden='true'],
+.admin-history-data-action[aria-hidden='true'] {
   visibility: hidden;
 }
 
 .admin-history-body {
   position: relative;
   min-width: 0;
-  min-height: calc(100cqw * 176 / 436 + 3.5rem);
+}
+
+.admin-history-chart-area {
+  min-height: calc(100cqw * 176 / 436);
+}
+
+.admin-history-body-no-data {
+  display: grid;
+  align-items: start;
+}
+
+.admin-history-body-no-data > * {
+  grid-area: 1 / 1;
 }
 
 .admin-history-plot,
