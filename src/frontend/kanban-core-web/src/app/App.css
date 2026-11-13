@@ -452,13 +452,13 @@ a.admin-statistics-card:hover {
   content: '';
 }
 
-.admin-registration-history {
+.admin-history-section {
   min-width: 0;
   align-content: start;
   container-type: inline-size;
 }
 
-.admin-registration-toolbar {
+.admin-history-toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -468,20 +468,20 @@ a.admin-statistics-card:hover {
   padding-top: 8px;
 }
 
-.admin-registration-history .admin-filter-field {
+.admin-history-section .admin-filter-field {
   grid-template-columns: auto minmax(0, auto);
   align-items: center;
   gap: 8px;
   margin-inline-start: auto;
 }
 
-.admin-registration-history .admin-filter-field select {
+.admin-history-section .admin-filter-field select {
   min-height: 30px;
   padding-inline: 7px;
   font-size: 0.8rem;
 }
 
-.admin-registration-caption {
+.admin-history-caption {
   display: flex;
   flex: 1;
   flex-wrap: wrap;
@@ -489,24 +489,24 @@ a.admin-statistics-card:hover {
   font-size: 0.875rem;
 }
 
-.admin-registration-caption [aria-hidden='true'] {
+.admin-history-caption [aria-hidden='true'] {
   visibility: hidden;
 }
 
-.admin-registration-body {
+.admin-history-body {
   position: relative;
   min-width: 0;
   min-height: calc(100cqw * 176 / 436 + 3.5rem);
 }
 
-.admin-registration-plot,
-.admin-registration-skeleton {
+.admin-history-plot,
+.admin-history-skeleton {
   display: block;
   width: 100%;
   aspect-ratio: 436 / 176;
 }
 
-.admin-registration-skeleton {
+.admin-history-skeleton {
   border: 1px solid var(--border);
   border-radius: 6px;
   background: repeating-linear-gradient(
@@ -516,68 +516,68 @@ a.admin-statistics-card:hover {
   );
 }
 
-.admin-registration-plot line {
+.admin-history-plot line {
   stroke: var(--border-strong);
 }
 
-.admin-registration-plot text {
+.admin-history-plot text {
   fill: var(--text-muted);
   font-size: 10.5px;
 }
 
-.admin-registration-plot polyline {
+.admin-history-plot polyline {
   fill: none;
   stroke: var(--accent);
   stroke-width: 2;
   stroke-linejoin: round;
 }
 
-.admin-registration-point circle {
+.admin-history-point circle {
   fill: var(--accent);
 }
 
-.admin-registration-point:hover circle {
+.admin-history-point:hover circle {
   r: 4.5px;
 }
 
-.admin-registration-data {
+.admin-history-data {
   margin-top: 12px;
   border-top: 1px solid var(--border);
   padding-top: 8px;
 }
 
-.admin-registration-data summary {
+.admin-history-data summary {
   width: fit-content;
   padding-block: 6px;
   cursor: pointer;
 }
 
-.admin-registration-data table {
+.admin-history-data table {
   width: 100%;
   border-collapse: collapse;
   text-align: left;
   font-size: 0.875rem;
 }
 
-.admin-registration-data th,
-.admin-registration-data td {
+.admin-history-data th,
+.admin-history-data td {
   padding: 6px 8px;
   border-bottom: 1px solid var(--border);
 }
 
-.admin-registration-data :is(th, td):last-child {
+.admin-history-data :is(th, td):last-child {
   text-align: right;
 }
 
-.admin-registration-body .state-panel-error {
+.admin-history-body .state-panel-error {
   margin-top: 8px;
 }
 
-.admin-registration-body .state-actions {
+.admin-history-body .state-actions {
   align-items: center;
 }
 
-.admin-registration-retry-status {
+.admin-history-retry-status {
   min-width: 8ch;
 }
 

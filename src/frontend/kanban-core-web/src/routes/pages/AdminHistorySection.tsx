@@ -1,12 +1,17 @@
-import { useCallback, useRef, useState } from 'react'
-import {
-  getAdminUserRegistrationHistory,
-  type AdminHistoryRange,
-  type AdminUserRegistrationHistory,
-} from '../../admin/adminUsersApi'
+import { useCallback, useId, useRef, useState } from 'react'
+import type { AdminHistory, AdminHistoryRange } from '../../admin/adminHistory'
 import { ErrorState } from '../../components/StateComponents'
 import { ApiError } from '../../lib/api'
 import { useRequestQuery } from '../../lib/requestState'
+
+type HistoryLabels = {
+  title: string
+  history: string
+  data: string
+  table: string
+  singularCount: string
+  countColumn: string
+}
 
 const rangeLabels = {
   Last30Days: 'Last 30 Days',
@@ -26,7 +31,7 @@ const axisFormats: Record<AdminHistoryRange, Intl.DateTimeFormatOptions> = {
   Past5Years: { year: 'numeric' },
 }
 
-function RegistrationHistoryChart({ range, periods }: AdminUserRegistrationHistory) {
+function HistoryChart({ range, periods, labels }: AdminHistory & { labels: HistoryLabels }) {
   const formatPeriod = new Intl.DateTimeFormat(undefined, { ...periodFormats[range], timeZone: 'UTC' })
   const formatAxis = new Intl.DateTimeFormat(undefined, { ...axisFormats[range], timeZone: 'UTC' })
   const formatCount = new Intl.NumberFormat()
@@ -48,7 +53,7 @@ function RegistrationHistoryChart({ range, periods }: AdminUserRegistrationHisto
       label: formatPeriod.format(date),
       axisLabel: formatAxis.format(date),
       count: formattedCount,
-      tooltip: `${formattedCount} ${count === 1 ? 'registration' : 'registrations'}`,
+      tooltip: `${formattedCount} ${count === 1 ? labels.singularCount : labels.countColumn.toLowerCase()}`,
       x: plot.left + index * xStep,
       y: plot.bottom - (count / maxTick) * (plot.bottom - plot.top),
     }
@@ -56,7 +61,7 @@ function RegistrationHistoryChart({ range, periods }: AdminUserRegistrationHisto
 
   return (
     <>
-      <svg className="admin-registration-plot" viewBox="0 0 436 176" aria-hidden="true">
+      <svg className="admin-history-plot" viewBox="0 0 436 176" aria-hidden="true">
         {Array.from({ length: tickCount + 1 }, (_, index) => {
           const y = plot.bottom - (index / tickCount) * (plot.bottom - plot.top)
           return (
@@ -74,7 +79,7 @@ function RegistrationHistoryChart({ range, periods }: AdminUserRegistrationHisto
           const hitEnd = Math.min(plot.right + 6, x + xStep / 2)
 
           return (
-            <g key={periodStart} className="admin-registration-point">
+            <g key={periodStart} className="admin-history-point">
               <circle cx={x} cy={y} r={2.5} />
               {index % axisLabelInterval === 0 ? (
                 <text x={x} y={plot.bottom + 20} textAnchor="middle">{axisLabel}</text>
@@ -92,14 +97,14 @@ function RegistrationHistoryChart({ range, periods }: AdminUserRegistrationHisto
           )
         })}
       </svg>
-      <details className="admin-registration-data">
-        <summary>View registration data</summary>
+      <details className="admin-history-data">
+        <summary>View {labels.data}</summary>
         <table>
-          <caption className="sr-only">{rangeLabels[range]} user registrations (UTC)</caption>
+          <caption className="sr-only">{rangeLabels[range]} {labels.table} (UTC)</caption>
           <thead>
             <tr>
               <th scope="col">Period</th>
-              <th scope="col">Registrations</th>
+              <th scope="col">{labels.countColumn}</th>
             </tr>
           </thead>
           <tbody>
@@ -116,22 +121,26 @@ function RegistrationHistoryChart({ range, periods }: AdminUserRegistrationHisto
   )
 }
 
-export function AdminUserRegistrationHistorySection() {
+export function AdminHistorySection({ labels, loadHistory }: {
+  labels: HistoryLabels
+  loadHistory: (range: AdminHistoryRange) => Promise<AdminHistory>
+}) {
+  const titleId = useId()
   const [range, setRange] = useState<AdminHistoryRange>('CurrentYear')
   const [failure, setFailure] = useState<{ message: string; hideHistory: boolean } | null>(null)
   const rangeSelectRef = useRef<HTMLSelectElement>(null)
   const retryButtonRef = useRef<HTMLButtonElement>(null)
 
-  const load = useCallback(() => getAdminUserRegistrationHistory(range), [range])
+  const load = useCallback(() => loadHistory(range), [loadHistory, range])
   const handleError = useCallback((error: unknown) => {
     const accessDenied = error instanceof ApiError && (error.status === 401 || error.status === 403)
     setFailure(previous => ({
       message: accessDenied
-        ? 'You do not have permission to view user registration history.'
-        : `Unable to load registration history for ${rangeLabels[range]}. Please try again.`,
+        ? `You do not have permission to view ${labels.title.toLowerCase()}.`
+        : `Unable to load ${labels.history.toLowerCase()} for ${rangeLabels[range]}. Please try again.`,
       hideHistory: accessDenied || previous?.hideHistory === true,
     }))
-  }, [range])
+  }, [labels.history, labels.title, range])
   const handleSuccess = useCallback(() => {
     if (retryButtonRef.current === document.activeElement) {
       rangeSelectRef.current?.focus()
@@ -162,16 +171,16 @@ export function AdminUserRegistrationHistorySection() {
   }
 
   return (
-    <section className="state-panel admin-registration-history" aria-labelledby="admin-registration-title">
-      <h2 id="admin-registration-title">User Registration History</h2>
+    <section className="state-panel admin-history-section" aria-labelledby={titleId}>
+      <h2 id={titleId}>{labels.title}</h2>
 
-      <div className="admin-registration-toolbar">
-        <div className="admin-registration-caption">
+      <div className="admin-history-toolbar">
+        <div className="admin-history-caption">
           {history ? <span>Showing {rangeLabels[history.range]} (UTC)</span> : null}
           <span
             role="status"
             aria-hidden={!loading}
-            aria-label={loading ? `Loading ${rangeLabels[range].toLowerCase()} registration history` : undefined}
+            aria-label={loading ? `Loading ${rangeLabels[range].toLowerCase()} ${labels.history.toLowerCase()}` : undefined}
           >
             Loading…
           </span>
@@ -188,14 +197,14 @@ export function AdminUserRegistrationHistorySection() {
         </label>
       </div>
 
-      <div className="admin-registration-body">
+      <div className="admin-history-body">
         {history && (history.periods.length > 0
-          ? <RegistrationHistoryChart {...history} />
-          : <p>No registration history is available for this range.</p>)}
-        {!history && loading ? <div className="admin-registration-skeleton" aria-hidden="true" /> : null}
+          ? <HistoryChart {...history} labels={labels} />
+          : <p>No {labels.history.toLowerCase()} is available for this range.</p>)}
+        {!history && loading ? <div className="admin-history-skeleton" aria-hidden="true" /> : null}
         {failure ? (
           <ErrorState
-            title="Registration history unavailable"
+            title={`${labels.history} unavailable`}
             message={failure.message}
             action={(
               <>
@@ -211,7 +220,7 @@ export function AdminUserRegistrationHistorySection() {
                 >
                   Try again
                 </button>
-                <span className="admin-registration-retry-status" role="status">{isLoading ? 'Retrying…' : ''}</span>
+                <span className="admin-history-retry-status" role="status">{isLoading ? 'Retrying…' : ''}</span>
               </>
             )}
           />
