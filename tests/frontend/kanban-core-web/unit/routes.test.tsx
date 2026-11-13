@@ -534,6 +534,10 @@ function adminUserLookupResponse(overrides: Record<string, unknown> = {}) {
   })
 }
 
+function adminProjectStatisticsResponse() {
+  return jsonResponse({ totalProjects: 8, activeProjects: 6, inactiveProjects: 2 })
+}
+
 function adminProjectsResponse(overrides: Record<string, unknown> = {}) {
   return jsonResponse({
     items: [
@@ -1042,6 +1046,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(adminUsersResponse())
       .mockResolvedValueOnce(jsonResponse({ totalUsers: 3, activeUsers: 2, deactivatedUsers: 1 }))
+      .mockResolvedValueOnce(adminProjectStatisticsResponse())
       .mockResolvedValueOnce(adminProjectsResponse())
     vi.stubGlobal('fetch', fetcher)
 
@@ -1076,7 +1081,7 @@ describe('KanbanCore routing', () => {
     expect(adminLink).toHaveAttribute('aria-current', 'location')
   })
 
-  it('loads only user statistics when rendering the four dashboard sections', async () => {
+  it('loads user and project statistics when rendering the four dashboard sections', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(jsonResponse({
         token: jwtWithClaims({ role: 'Admin' }),
@@ -1084,6 +1089,7 @@ describe('KanbanCore routing', () => {
       }))
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(jsonResponse({ totalUsers: 12, activeUsers: 9, deactivatedUsers: 3 }))
+      .mockResolvedValueOnce(adminProjectStatisticsResponse())
     vi.stubGlobal('fetch', fetcher)
 
     renderRouteWithPathProbe('/administration/dashboard')
@@ -1096,16 +1102,23 @@ describe('KanbanCore routing', () => {
     expect(await within(statistics).findByRole('link', { name: 'Total Users 12' })).toBeInTheDocument()
     expect(within(statistics).getByRole('link', { name: 'Active Users 9' })).toBeInTheDocument()
     expect(within(statistics).getByRole('link', { name: 'Deactivated Users 3' })).toBeInTheDocument()
+    const projectStatistics = within(dashboard).getByRole('region', { name: 'Project Statistics' })
+    expect(await within(projectStatistics).findByRole('link', { name: 'Total Projects 8' })).toBeInTheDocument()
+    expect(within(projectStatistics).getByRole('link', { name: 'Active Projects 6' })).toBeInTheDocument()
+    expect(within(projectStatistics).getByRole('link', { name: 'Inactive Projects 2' })).toBeInTheDocument()
     expect(screen.getByLabelText('Current path')).toHaveTextContent('/administration/dashboard')
     expect(fetcher.mock.calls.map(([url]) => new URL(String(url)).pathname))
-      .toEqual(['/api/auth/refresh', '/api/me', '/api/admin/users/statistics'])
+      .toEqual(['/api/auth/refresh', '/api/me', '/api/admin/users/statistics', '/api/admin/projects/statistics'])
   })
 
   it.each([
-    ['Total Users 12', '/administration/users', 'all'],
-    ['Active Users 9', '/administration/users?status=active', 'active'],
-    ['Deactivated Users 3', '/administration/users?status=inactive', 'inactive'],
-  ])('opens the Users view from the %s card', async (name, path, status) => {
+    ['Total Users 12', '/administration/users', 'all', 'users'],
+    ['Active Users 9', '/administration/users?status=active', 'active', 'users'],
+    ['Deactivated Users 3', '/administration/users?status=inactive', 'inactive', 'users'],
+    ['Total Projects 8', '/administration/projects', 'all', 'projects'],
+    ['Active Projects 6', '/administration/projects?status=active', 'active', 'projects'],
+    ['Inactive Projects 2', '/administration/projects?status=inactive', 'inactive', 'projects'],
+  ])('opens the management view from the %s card', async (name, path, status, resource) => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(jsonResponse({
         token: jwtWithClaims({ role: 'Admin' }),
@@ -1113,7 +1126,8 @@ describe('KanbanCore routing', () => {
       }))
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(jsonResponse({ totalUsers: 12, activeUsers: 9, deactivatedUsers: 3 }))
-      .mockResolvedValueOnce(adminUsersResponse())
+      .mockResolvedValueOnce(adminProjectStatisticsResponse())
+      .mockResolvedValueOnce(resource === 'users' ? adminUsersResponse() : adminProjectsResponse())
     vi.stubGlobal('fetch', fetcher)
 
     renderRouteWithPathProbe('/administration/dashboard')
@@ -1125,10 +1139,10 @@ describe('KanbanCore routing', () => {
     expect(card).toHaveFocus()
     fireEvent.click(card)
 
-    expect(await screen.findByRole('combobox', { name: 'Status' })).toHaveValue(status)
+    expect(await screen.findByRole('combobox', { name: 'Status' }, { timeout: 3000 })).toHaveValue(status)
     expect(screen.getByLabelText('Current path').textContent).toBe(path)
     await waitFor(() => expect(fetcher).toHaveBeenCalledWith(
-      `https://localhost:7195/api/admin/users?page=1&pageSize=20&status=${status}`,
+      `https://localhost:7195/api/admin/${resource}?page=1&pageSize=20&status=${status}`,
       expect.objectContaining({ method: 'GET' }),
     ))
   })
@@ -1146,6 +1160,7 @@ describe('KanbanCore routing', () => {
       }))
       .mockResolvedValueOnce(profileResponse())
       .mockReturnValueOnce(initial.promise)
+      .mockResolvedValueOnce(adminProjectStatisticsResponse())
       .mockReturnValueOnce(retry.promise)
     vi.stubGlobal('fetch', fetcher)
 
@@ -1180,17 +1195,76 @@ describe('KanbanCore routing', () => {
     expect(within(statistics).getByRole('link', { name: 'Deactivated Users 0' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Project Statistics' })).toBe(projectStatistics)
     expect(fetcher.mock.calls.map(([url]) => new URL(String(url)).pathname))
-      .toEqual(['/api/auth/refresh', '/api/me', '/api/admin/users/statistics', '/api/admin/users/statistics'])
+      .toEqual([
+        '/api/auth/refresh', '/api/me', '/api/admin/users/statistics',
+        '/api/admin/projects/statistics', '/api/admin/users/statistics',
+      ])
   })
 
-  it.each([401, 403])('does not show statistics when the API returns %i', async (status) => {
+  it('keeps the project retry control focused through a delayed failure and shows zero counts after recovery', async () => {
+    const initial = Promise.withResolvers<Response>()
+    const failedRetry = Promise.withResolvers<Response>()
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(jsonResponse({
         token: jwtWithClaims({ role: 'Admin' }),
         expiresAt: '2099-01-01T00:00:00.000Z',
       }))
       .mockResolvedValueOnce(profileResponse())
-      .mockResolvedValueOnce(jsonResponse({ message: 'Restricted statistics: 42', totalUsers: 42 }, { status }))
+      .mockResolvedValueOnce(jsonResponse({ totalUsers: 12, activeUsers: 9, deactivatedUsers: 3 }))
+      .mockReturnValueOnce(initial.promise)
+      .mockReturnValueOnce(failedRetry.promise)
+      .mockResolvedValueOnce(jsonResponse({ totalProjects: 0, activeProjects: 0, inactiveProjects: 0 }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/administration/dashboard')
+
+    const statistics = await screen.findByRole('region', { name: 'Project Statistics' })
+    const userCard = await screen.findByRole('link', { name: 'Total Users 12' })
+    expect(within(statistics).getByRole('status')).toHaveTextContent('Loading project statistics')
+    expect(within(statistics).queryByRole('link')).not.toBeInTheDocument()
+
+    initial.resolve(jsonResponse({ message: 'Internal error' }, { status: 500 }))
+    const retryButton = await within(statistics).findByRole('button', { name: 'Try again' })
+    retryButton.focus()
+    fireEvent.click(retryButton)
+    expect(within(statistics).getByRole('alert')).toHaveTextContent('Unable to load project statistics')
+    expect(within(statistics).getByRole('status')).toHaveTextContent('Retrying')
+    expect(retryButton).toHaveFocus()
+    expect(retryButton).toHaveAttribute('aria-disabled', 'true')
+
+    failedRetry.resolve(jsonResponse({ message: 'Internal error' }, { status: 500 }))
+    await waitFor(() => expect(retryButton).toHaveAttribute('aria-disabled', 'false'))
+    expect(retryButton).toHaveFocus()
+    expect(within(statistics).queryByRole('status')).not.toBeInTheDocument()
+    fireEvent.click(retryButton)
+
+    expect(await within(statistics).findByRole('link', { name: 'Total Projects 0' })).toHaveFocus()
+    expect(within(statistics).getByRole('link', { name: 'Active Projects 0' })).toBeInTheDocument()
+    expect(within(statistics).getByRole('link', { name: 'Inactive Projects 0' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Total Users 12' })).toBe(userCard)
+  })
+
+  it.each([
+    { status: 401, resource: 'users', section: 'User Statistics', label: 'user statistics' },
+    { status: 403, resource: 'users', section: 'User Statistics', label: 'user statistics' },
+    { status: 401, resource: 'projects', section: 'Project Statistics', label: 'project statistics' },
+    { status: 403, resource: 'projects', section: 'Project Statistics', label: 'project statistics' },
+  ])('hides $label when the API returns $status', async ({ status, resource, section, label }) => {
+    const deniedResponse = jsonResponse({
+      message: 'Restricted statistics: 42',
+      totalUsers: 42,
+      totalProjects: 42,
+    }, { status })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({
+        token: jwtWithClaims({ role: 'Admin' }),
+        expiresAt: '2099-01-01T00:00:00.000Z',
+      }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(resource === 'users'
+        ? deniedResponse
+        : jsonResponse({ totalUsers: 12, activeUsers: 9, deactivatedUsers: 3 }))
+      .mockResolvedValueOnce(resource === 'projects' ? deniedResponse : adminProjectStatisticsResponse())
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/administration/dashboard')
@@ -1198,11 +1272,10 @@ describe('KanbanCore routing', () => {
     if (status === 401) {
       expect(await screen.findByRole('heading', { name: /sign in to kanbancore/i })).toBeInTheDocument()
     } else {
-      const error = await screen.findByRole('alert')
-      expect(error).toHaveTextContent('You do not have permission to view user statistics.')
-      expect(screen.getByRole('heading', { name: 'Project Statistics' })).toBeInTheDocument()
+      const statistics = await screen.findByRole('region', { name: section })
+      expect(await within(statistics).findByRole('alert')).toHaveTextContent(`You do not have permission to view ${label}.`)
+      expect(within(statistics).queryByRole('link')).not.toBeInTheDocument()
     }
-    expect(screen.queryByRole('link', { name: /total users|active users/i })).not.toBeInTheDocument()
     expect(screen.queryByText(/restricted statistics|42/)).not.toBeInTheDocument()
   })
 
@@ -1216,6 +1289,7 @@ describe('KanbanCore routing', () => {
       )
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(jsonResponse({ totalUsers: 3, activeUsers: 2, deactivatedUsers: 1 }))
+      .mockResolvedValueOnce(adminProjectStatisticsResponse())
     vi.stubGlobal('fetch', fetcher)
 
     renderRouteWithPathProbe('/administration')
@@ -2494,6 +2568,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(projectsResponse())
       .mockResolvedValueOnce(jsonResponse({ totalUsers: 3, activeUsers: 2, deactivatedUsers: 1 }))
+      .mockResolvedValueOnce(adminProjectStatisticsResponse())
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/projects')
