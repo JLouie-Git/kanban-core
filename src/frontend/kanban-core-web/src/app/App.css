@@ -489,6 +489,10 @@ a.admin-statistics-card:hover {
   font-size: 0.875rem;
 }
 
+.admin-registration-caption [aria-hidden='true'] {
+  visibility: hidden;
+}
+
 .admin-registration-body {
   position: relative;
   min-width: 0;

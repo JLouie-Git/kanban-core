@@ -168,7 +168,13 @@ export function AdminUserRegistrationHistorySection() {
       <div className="admin-registration-toolbar">
         <div className="admin-registration-caption">
           {history ? <span>Showing {rangeLabels[history.range]} (UTC)</span> : null}
-          {loading ? <span role="status" aria-label={`Loading ${rangeLabels[range].toLowerCase()} registration history`}>Loading…</span> : null}
+          <span
+            role="status"
+            aria-hidden={!loading}
+            aria-label={loading ? `Loading ${rangeLabels[range].toLowerCase()} registration history` : undefined}
+          >
+            Loading…
+          </span>
         </div>
         <label className="admin-filter-field">
           <span>Date range</span>
