@@ -26,6 +26,12 @@ export type AdminProject = {
 }
 
 export type AdminProjectStatusFilter = 'all' | 'active' | 'inactive'
+export type AdminProjectStatistics = {
+  totalProjects: number
+  activeProjects: number
+  inactiveProjects: number
+}
+
 export type AdminProjectsPageResult = PageResult<AdminProject>
 export type AdminProjectMembersPageResult = PageResult<ProjectMember>
 
@@ -41,6 +47,10 @@ const adminApiClient = createApiClient({
   tokenProvider: () => loadAuthSession()?.token,
   onUnauthorized: handleUnauthorized,
 })
+
+export function getAdminProjectStatistics() {
+  return adminApiClient.get<AdminProjectStatistics>('/admin/projects/statistics')
+}
 
 export async function getAdminProjects({
   page,

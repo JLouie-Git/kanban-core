@@ -1,4 +1,5 @@
 import { EmptyState } from '../../components/StateComponents'
+import { AdminProjectStatisticsSection } from './AdminProjectStatisticsSection'
 import { AdminUserStatisticsSection } from './AdminUserStatisticsSection'
 
 export function AdminDashboardPage() {
@@ -10,7 +11,7 @@ export function AdminDashboardPage() {
 
       <div className="admin-dashboard-sections">
         <AdminUserStatisticsSection />
-        <EmptyState title="Project Statistics" />
+        <AdminProjectStatisticsSection />
         <EmptyState title="User Registration History" />
         <EmptyState title="Project Creation History" />
       </div>

@@ -144,7 +144,7 @@ npm run build
 | `/projects/:projectId/edit` | Project owner | Edit, deactivate, reactivate, or transfer the project. |
 | `/projects/:projectId/members` | Project owner/member | View members; active owners can add, remove, or reactivate them. |
 | `/projects/:projectId/boards/:boardId` | Active project owner/member | Use the Kanban board workspace. |
-| `/administration/dashboard` | Administrator | View current total, active, and deactivated user counts, including administrator accounts. Each card opens Users with the matching status filter. |
+| `/administration/dashboard` | Administrator | View current counts for all users (including administrators) and all projects. User cards show total, active, and deactivated accounts. Project cards show total, active, and inactive projects based on `IsActive`. Each card opens the matching management view. |
 | `/administration/users` | Administrator | Search, filter, inspect, deactivate, and reactivate users. |
 | `/administration/projects` | Administrator | Search and filter projects. |
 | `/administration/projects/:projectId` | Administrator | Inspect a project, its members, and transfer ownership. |
