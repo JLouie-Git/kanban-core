@@ -12,6 +12,14 @@ export type AdminUserStatistics = {
   deactivatedUsers: number
 }
 
+export type AdminHistoryRange = 'Last30Days' | 'CurrentYear' | 'Past5Years'
+
+export type AdminUserRegistrationHistory = {
+  range: AdminHistoryRange
+  calculatedAtUtc: string
+  periods: { periodStart: string; count: number }[]
+}
+
 export type AdminUser = {
   userId: string
   email: string | null
@@ -47,6 +55,11 @@ const adminApiClient = createApiClient({
 
 export function getAdminUserStatistics() {
   return adminApiClient.get<AdminUserStatistics>('/admin/users/statistics')
+}
+
+export function getAdminUserRegistrationHistory(range: AdminHistoryRange) {
+  const query = new URLSearchParams({ range })
+  return adminApiClient.get<AdminUserRegistrationHistory>(`/admin/users/registration-history?${query}`)
 }
 
 export async function getAdminUsers({
