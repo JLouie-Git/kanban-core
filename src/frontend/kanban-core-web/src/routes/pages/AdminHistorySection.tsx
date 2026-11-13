@@ -1,5 +1,6 @@
-import { useCallback, useId, useRef, useState } from 'react'
+import { useCallback, useId, useRef, useState, type RefObject } from 'react'
 import type { AdminHistory, AdminHistoryRange } from '../../admin/adminHistory'
+import { DrawerReturnAction } from '../../components/DrawerActions'
 import { ErrorState } from '../../components/StateComponents'
 import { ApiError } from '../../lib/api'
 import { useRequestQuery } from '../../lib/requestState'
@@ -31,7 +32,11 @@ const axisFormats: Record<AdminHistoryRange, Intl.DateTimeFormatOptions> = {
   Past5Years: { year: 'numeric' },
 }
 
-function HistoryChart({ range, periods, labels }: AdminHistory & { labels: HistoryLabels }) {
+function HistoryChart({ range, periods, labels, drawerRef }: AdminHistory & {
+  labels: HistoryLabels
+  drawerRef: RefObject<HTMLDialogElement | null>
+}) {
+  const drawerTitleId = useId()
   const formatPeriod = new Intl.DateTimeFormat(undefined, { ...periodFormats[range], timeZone: 'UTC' })
   const formatAxis = new Intl.DateTimeFormat(undefined, { ...axisFormats[range], timeZone: 'UTC' })
   const formatCount = new Intl.NumberFormat()
@@ -97,26 +102,55 @@ function HistoryChart({ range, periods, labels }: AdminHistory & { labels: Histo
           )
         })}
       </svg>
-      <details className="admin-history-data">
-        <summary>View {labels.data}</summary>
-        <table>
-          <caption className="sr-only">{rangeLabels[range]} {labels.table} (UTC)</caption>
-          <thead>
-            <tr>
-              <th scope="col">Period</th>
-              <th scope="col">{labels.countColumn}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {points.map(({ periodStart, label, count }) => (
-              <tr key={periodStart}>
-                <th scope="row">{label}</th>
-                <td>{count}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </details>
+      <div className="admin-history-data-action">
+        <button
+          className="secondary-button"
+          type="button"
+          aria-haspopup="dialog"
+          onClick={event => {
+            event.currentTarget.focus()
+            drawerRef.current?.showModal()
+          }}
+        >
+          View {labels.data}
+        </button>
+      </div>
+      <dialog
+        ref={drawerRef}
+        className="project-details-drawer board-details-drawer admin-history-drawer"
+        aria-labelledby={drawerTitleId}
+      >
+        <header className="project-drawer-header">
+          <div className="project-drawer-title-row">
+            <h2 id={drawerTitleId}>{labels.title} data</h2>
+          </div>
+          <p>{rangeLabels[range]} (UTC)</p>
+        </header>
+        <div className="board-drawer-body">
+          <nav className="board-drawer-action-rail" aria-label="Chart data actions">
+            <DrawerReturnAction label="Close chart data" onReturn={() => drawerRef.current?.close()} />
+          </nav>
+          <div className="project-drawer-content" tabIndex={0} role="region" aria-label="Chart data table">
+            <table>
+              <caption className="sr-only">{rangeLabels[range]} {labels.table} (UTC)</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Period</th>
+                  <th scope="col">{labels.countColumn}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {points.map(({ periodStart, label, count }) => (
+                  <tr key={periodStart}>
+                    <th scope="row">{label}</th>
+                    <td>{count}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </dialog>
     </>
   )
 }
@@ -130,23 +164,37 @@ export function AdminHistorySection({ labels, loadHistory }: {
   const [failure, setFailure] = useState<{ message: string; hideHistory: boolean } | null>(null)
   const rangeSelectRef = useRef<HTMLSelectElement>(null)
   const retryButtonRef = useRef<HTMLButtonElement>(null)
+  const drawerRef = useRef<HTMLDialogElement>(null)
+
+  const dismissUnavailableData = useCallback(() => {
+    if (drawerRef.current?.open) {
+      drawerRef.current.close()
+      rangeSelectRef.current?.focus()
+    }
+  }, [])
 
   const load = useCallback(() => loadHistory(range), [loadHistory, range])
   const handleError = useCallback((error: unknown) => {
     const accessDenied = error instanceof ApiError && (error.status === 401 || error.status === 403)
+    if (accessDenied) {
+      dismissUnavailableData()
+    }
     setFailure(previous => ({
       message: accessDenied
         ? `You do not have permission to view ${labels.title.toLowerCase()}.`
         : `Unable to load ${labels.history.toLowerCase()} for ${rangeLabels[range]}. Please try again.`,
       hideHistory: accessDenied || previous?.hideHistory === true,
     }))
-  }, [labels.history, labels.title, range])
-  const handleSuccess = useCallback(() => {
+  }, [dismissUnavailableData, labels.history, labels.title, range])
+  const handleSuccess = useCallback((nextHistory: AdminHistory) => {
+    if (nextHistory.periods.length === 0) {
+      dismissUnavailableData()
+    }
     if (retryButtonRef.current === document.activeElement) {
       rangeSelectRef.current?.focus()
     }
     setFailure(null)
-  }, [])
+  }, [dismissUnavailableData])
 
   const { data, isLoading, reload, reset, invalidatePendingRequest } = useRequestQuery({
     load,
@@ -199,7 +247,7 @@ export function AdminHistorySection({ labels, loadHistory }: {
 
       <div className="admin-history-body">
         {history && (history.periods.length > 0
-          ? <HistoryChart {...history} labels={labels} />
+          ? <HistoryChart {...history} labels={labels} drawerRef={drawerRef} />
           : <p>No {labels.history.toLowerCase()} is available for this range.</p>)}
         {!history && loading ? <div className="admin-history-skeleton" aria-hidden="true" /> : null}
         {failure ? (

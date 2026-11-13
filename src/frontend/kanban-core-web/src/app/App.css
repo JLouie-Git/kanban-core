@@ -540,32 +540,80 @@ a.admin-statistics-card:hover {
   r: 4.5px;
 }
 
-.admin-history-data {
+.admin-history-data-action {
   margin-top: 12px;
   border-top: 1px solid var(--border);
   padding-top: 8px;
 }
 
-.admin-history-data summary {
-  width: fit-content;
-  padding-block: 6px;
-  cursor: pointer;
+.project-details-drawer.admin-history-drawer {
+  position: fixed;
+  inset: 0 0 0 auto;
+  width: min(100%, 480px);
+  min-height: 0;
+  height: 100%;
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  grid-template-rows: auto minmax(0, 1fr);
+  overflow: visible;
+  border: 0;
+  border-inline-start: 1px solid var(--border);
+  color: var(--text);
+  font-weight: 400;
 }
 
-.admin-history-data table {
+.admin-history-drawer:not([open]) {
+  display: none;
+}
+
+.admin-history-drawer::backdrop {
+  background: rgb(0 0 0 / 0.22);
+}
+
+.admin-history-drawer .project-drawer-header {
+  gap: 6px;
+}
+
+.admin-history-drawer .project-drawer-title-row {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.admin-history-drawer .project-drawer-header p {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+
+.admin-history-drawer .project-drawer-content {
+  overscroll-behavior: contain;
+}
+
+.admin-history-drawer table {
   width: 100%;
   border-collapse: collapse;
   text-align: left;
   font-size: 0.875rem;
 }
 
-.admin-history-data th,
-.admin-history-data td {
+.admin-history-drawer th,
+.admin-history-drawer td {
   padding: 6px 8px;
   border-bottom: 1px solid var(--border);
 }
 
-.admin-history-data :is(th, td):last-child {
+.admin-history-drawer thead th {
+  color: var(--text-muted);
+  font-size: 0.9375rem;
+  font-weight: 700;
+}
+
+.admin-history-drawer tbody th {
+  font-weight: inherit;
+}
+
+.admin-history-drawer :is(th, td):last-child {
   text-align: right;
 }
 
@@ -2768,7 +2816,8 @@ h1 {
   font-size: 1rem;
 }
 
-.project-drawer-title-row h2 {
+.project-drawer-title-row h2,
+.admin-history-drawer .project-drawer-title-row h2 {
   min-width: 0;
   margin: 0;
   color: var(--heading);

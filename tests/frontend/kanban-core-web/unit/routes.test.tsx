@@ -549,6 +549,21 @@ function adminProjectHistoryResponse() {
   return adminHistoryResponse('CurrentYear', [{ periodStart: '2026-01-01', count: 3 }, { periodStart: '2026-02-01', count: 0 }])
 }
 
+function openChartDataDrawer(chart: HTMLElement, trigger: HTMLElement) {
+  const dialog = chart.querySelector('dialog')!
+  // JSDOM does not implement the native dialog methods.
+  Object.assign(dialog, {
+    showModal() {
+      dialog.setAttribute('open', '')
+    },
+    close() {
+      dialog.removeAttribute('open')
+    },
+  })
+  fireEvent.click(trigger)
+  return within(chart).getByRole('dialog')
+}
+
 function adminProjectsResponse(overrides: Record<string, unknown> = {}) {
   return jsonResponse({
     items: [
@@ -1168,34 +1183,38 @@ describe('KanbanCore routing', () => {
     await act(() => initial.resolve(adminHistoryResponse()))
     expect(loadingStatus).toBeInTheDocument()
     expect(loadingStatus).toHaveAttribute('aria-hidden', 'true')
-    const dataToggle = within(history).getByText('View registration data')
-    fireEvent.click(dataToggle)
-    const monthlyTable = within(history).getByRole('table', { name: 'Current Year user registrations (UTC)' })
+    const dataButton = within(history).getByRole('button', { name: 'View registration data' })
+    const drawer = openChartDataDrawer(history, dataButton)
+    const monthlyTable = within(drawer).getByRole('table', { name: 'Current Year user registrations (UTC)' })
     expect(within(monthlyTable).getByRole('row', { name: `${january} ${(5).toLocaleString()}` })).toBeInTheDocument()
     expect(within(monthlyTable).getByRole('row', { name: `${february} ${(0).toLocaleString()}` })).toBeInTheDocument()
     expect(history.querySelector('svg polyline')).toBeInTheDocument()
     expect(history.querySelector('svg rect title')?.textContent).toBe(`${january} · ${(5).toLocaleString()} registrations`)
     expect(history.querySelectorAll('svg rect title')[1]?.textContent).toBe(`${february} · ${(0).toLocaleString()} registrations`)
 
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Close chart data' }))
     select.focus()
     fireEvent.change(select, { target: { value: 'Last30Days' } })
     await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(7))
     expect(within(history).getByRole('status', { name: 'Loading last 30 days registration history' })).toBe(loadingStatus)
     expect(select).toHaveFocus()
     expect(within(history).getByText('Showing Current Year (UTC)')).toBeInTheDocument()
-    expect(within(history).getByRole('table')).toBe(monthlyTable)
+    expect(dataButton).toBeEnabled()
     fireEvent.change(select, { target: { value: 'Past5Years' } })
     await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(8))
 
     await act(() => yearly.resolve(adminHistoryResponse('Past5Years', [{ periodStart: '2025-01-01', count: 7 }])))
-    expect(within(history).getByRole('row', { name: `${year} ${(7).toLocaleString()}` })).toBeInTheDocument()
+    fireEvent.click(dataButton)
+    expect(within(drawer).getByRole('row', { name: `${year} ${(7).toLocaleString()}` })).toBeInTheDocument()
     expect(history.querySelector('svg rect title')?.textContent).toBe(`${year} · ${(7).toLocaleString()} registrations`)
     await act(() => daily.resolve(adminHistoryResponse('Last30Days', [{ periodStart: '2026-01-30', count: 99 }])))
-    expect(within(history).getByRole('table', { name: 'Past 5 Years user registrations (UTC)' })).toBe(monthlyTable)
-    expect(within(history).queryByText((99).toLocaleString())).not.toBeInTheDocument()
+    expect(within(drawer).getByRole('table', { name: 'Past 5 Years user registrations (UTC)' })).toBe(monthlyTable)
+    expect(within(drawer).queryByText((99).toLocaleString())).not.toBeInTheDocument()
 
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Close chart data' }))
     fireEvent.change(select, { target: { value: 'Last30Days' } })
-    expect(await within(history).findByRole('row', { name: `${day} ${(1).toLocaleString()}` })).toBeInTheDocument()
+    fireEvent.click(dataButton)
+    expect(await within(drawer).findByRole('row', { name: `${day} ${(1).toLocaleString()}` })).toBeInTheDocument()
     expect(history.querySelector('svg rect title')?.textContent).toBe(`${day} · ${(1).toLocaleString()} registration`)
     expect(screen.getByRole('link', { name: 'Total Users 12' })).toBe(userCard)
     expect(screen.getByRole('link', { name: 'Total Projects 8' })).toBe(projectCard)
@@ -1234,9 +1253,9 @@ describe('KanbanCore routing', () => {
     const registrationCaption = await registration.findByText('Showing Current Year (UTC)')
 
     await act(() => initial.resolve(adminProjectHistoryResponse()))
-    const summary = history.getByText('View project creation data')
-    fireEvent.click(summary)
-    const table = history.getByRole('table', { name: 'Current Year projects created (UTC)' })
+    const dataButton = history.getByRole('button', { name: 'View project creation data' })
+    const drawer = openChartDataDrawer(chart, dataButton)
+    const table = within(drawer).getByRole('table', { name: 'Current Year projects created (UTC)' })
     const month = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' })
     const january = month.format(new Date('2026-01-01T00:00:00Z'))
     const february = month.format(new Date('2026-02-01T00:00:00Z'))
@@ -1249,26 +1268,36 @@ describe('KanbanCore routing', () => {
     ])
     expect(chart.querySelectorAll('svg circle')[1]).toHaveAttribute('cy', chart.querySelector('svg line')!.getAttribute('y1'))
 
+    expectDrawerReturnAction(drawer, 'Close chart data')
+    const close = within(drawer).getByRole('button', { name: 'Close chart data' })
+    fireEvent.click(close)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
     select.focus()
     fireEvent.change(select, { target: { value: 'Last30Days' } })
+    expect(select).toHaveFocus()
     await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(7))
     expect(history.getByText('Showing Current Year (UTC)')).toBeInTheDocument()
-    expect(history.getByRole('table')).toBe(table)
-    expect(select).toHaveFocus()
+    fireEvent.click(dataButton)
+    expect(within(drawer).getByRole('table', { name: 'Current Year projects created (UTC)' })).toBe(table)
+    fireEvent.click(close)
 
     fireEvent.change(select, { target: { value: 'Past5Years' } })
     const year = new Intl.DateTimeFormat(undefined, { year: 'numeric', timeZone: 'UTC' })
       .format(new Date('2025-01-01T00:00:00Z'))
-    expect(await history.findByRole('row', { name: `${year} 7` })).toBeInTheDocument()
+    fireEvent.click(dataButton)
+    expect(await within(drawer).findByRole('row', { name: `${year} 7` })).toBeInTheDocument()
     expect(chart.querySelector('svg rect title')).toHaveTextContent(`${year} · 7 projects created`)
     await act(() => staleDaily.resolve(adminHistoryResponse('Last30Days', [{ periodStart: '2026-01-30', count: 99 }])))
-    expect(history.getByRole('table', { name: 'Past 5 Years projects created (UTC)' })).toBe(table)
-    expect(history.queryByText('99')).not.toBeInTheDocument()
+    expect(within(drawer).getByRole('table', { name: 'Past 5 Years projects created (UTC)' })).toBe(table)
+    expect(within(drawer).queryByText('99')).not.toBeInTheDocument()
 
+    fireEvent.click(close)
     fireEvent.change(select, { target: { value: 'Last30Days' } })
     const day = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
       .format(new Date('2026-01-30T00:00:00Z'))
-    expect(await history.findByRole('row', { name: `${day} 1` })).toBeInTheDocument()
+    fireEvent.click(dataButton)
+    expect(await within(drawer).findByRole('row', { name: `${day} 1` })).toBeInTheDocument()
     expect(chart.querySelector('svg rect title')).toHaveTextContent(`${day} · 1 project created`)
     expect(registration.getByRole('combobox', { name: 'Date range' })).toHaveValue('CurrentYear')
     expect(registration.getByText('Showing Current Year (UTC)')).toBe(registrationCaption)
