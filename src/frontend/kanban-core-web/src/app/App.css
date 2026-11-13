@@ -458,27 +458,41 @@ a.admin-statistics-card:hover {
   container-type: inline-size;
 }
 
-.admin-registration-history > header {
+.admin-registration-toolbar {
   display: flex;
   flex-wrap: wrap;
-  align-items: end;
+  align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px 12px;
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+
+.admin-registration-history .admin-filter-field {
+  grid-template-columns: auto minmax(0, auto);
+  align-items: center;
+  gap: 8px;
+  margin-inline-start: auto;
+}
+
+.admin-registration-history .admin-filter-field select {
+  min-height: 30px;
+  padding-inline: 7px;
+  font-size: 0.8rem;
 }
 
 .admin-registration-caption {
   display: flex;
+  flex: 1;
   flex-wrap: wrap;
-  justify-content: space-between;
   column-gap: 12px;
-  min-height: 1.5rem;
   font-size: 0.875rem;
 }
 
 .admin-registration-body {
   position: relative;
   min-width: 0;
-  min-height: calc(100cqw * 176 / 436 + 2rem);
+  min-height: calc(100cqw * 176 / 436 + 3.5rem);
 }
 
 .admin-registration-plot,
@@ -504,7 +518,7 @@ a.admin-statistics-card:hover {
 
 .admin-registration-plot text {
   fill: var(--text-muted);
-  font-size: 12px;
+  font-size: 10.5px;
 }
 
 .admin-registration-plot polyline {
@@ -522,9 +536,15 @@ a.admin-statistics-card:hover {
   r: 4.5px;
 }
 
+.admin-registration-data {
+  margin-top: 12px;
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+
 .admin-registration-data summary {
   width: fit-content;
-  margin-block: 4px;
+  padding-block: 6px;
   cursor: pointer;
 }
 

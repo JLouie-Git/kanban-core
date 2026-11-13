@@ -163,8 +163,13 @@ export function AdminUserRegistrationHistorySection() {
 
   return (
     <section className="state-panel admin-registration-history" aria-labelledby="admin-registration-title">
-      <header>
-        <h2 id="admin-registration-title">User Registration History</h2>
+      <h2 id="admin-registration-title">User Registration History</h2>
+
+      <div className="admin-registration-toolbar">
+        <div className="admin-registration-caption">
+          {history ? <span>Showing {rangeLabels[history.range]} (UTC)</span> : null}
+          {loading ? <span role="status" aria-label={`Loading ${rangeLabels[range].toLowerCase()} registration history`}>Loading…</span> : null}
+        </div>
         <label className="admin-filter-field">
           <span>Date range</span>
           <select
@@ -175,11 +180,6 @@ export function AdminUserRegistrationHistorySection() {
             {Object.entries(rangeLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
         </label>
-      </header>
-
-      <div className="admin-registration-caption">
-        {history ? <span>Showing {rangeLabels[history.range]} (UTC)</span> : null}
-        {loading ? <span role="status" aria-label={`Loading ${rangeLabels[range].toLowerCase()} registration history`}>Loading…</span> : null}
       </div>
 
       <div className="admin-registration-body">
