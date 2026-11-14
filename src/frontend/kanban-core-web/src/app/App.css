@@ -384,6 +384,11 @@
   max-width: 760px;
 }
 
+.admin-dashboard-header,
+.admin-dashboard-header .intro {
+  max-width: none;
+}
+
 .admin-dashboard-sections {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

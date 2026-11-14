@@ -1100,7 +1100,7 @@ describe('KanbanCore routing', () => {
     )
 
     fireEvent.click(dashboardLink)
-    expect(await screen.findByRole('heading', { name: 'Admin Dashboard' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Dashboard', level: 1 })).toBeInTheDocument()
     expect(dashboardLink).toHaveAttribute('aria-current', 'page')
 
     fireEvent.click(within(adminNav).getByRole('link', { name: 'Projects' }))
@@ -1124,7 +1124,9 @@ describe('KanbanCore routing', () => {
 
     renderRouteWithPathProbe('/administration/dashboard')
 
-    const dashboard = await screen.findByRole('region', { name: 'Admin Dashboard' })
+    const dashboard = await screen.findByRole('region', { name: 'Dashboard' })
+    expect(within(dashboard).getByText('Administrator')).toBeInTheDocument()
+    expect(within(dashboard).getByText('Review user and project counts, registration trends, and project creation over time.')).toBeInTheDocument()
     for (const title of ['User Statistics', 'Project Statistics', 'User Registration History', 'Project Creation History']) {
       expect(within(dashboard).getByRole('heading', { name: title, level: 2 })).toBeInTheDocument()
     }
@@ -1691,7 +1693,7 @@ describe('KanbanCore routing', () => {
 
     renderRouteWithPathProbe('/administration')
 
-    expect(await screen.findByRole('heading', { name: 'Admin Dashboard' }))
+    expect(await screen.findByRole('heading', { name: 'Dashboard', level: 1 }))
       .toBeInTheDocument()
     expect(screen.getByLabelText(/current path/i))
       .toHaveTextContent('/administration/dashboard')
@@ -2943,7 +2945,7 @@ describe('KanbanCore routing', () => {
     expect(screen.queryByRole('navigation', { name: /admin navigation/i }))
       .not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /^admin$/i })).not.toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: 'Admin Dashboard' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Dashboard', level: 1 })).not.toBeInTheDocument()
   })
 
   it.each(['/administration', '/administration/dashboard'])('redirects unauthenticated users from %s to login', async path => {
@@ -2979,7 +2981,7 @@ describe('KanbanCore routing', () => {
     expect(adminLink).not.toHaveClass('active')
     expect(adminLink).not.toHaveAttribute('aria-current')
     fireEvent.click(adminLink)
-    expect(await screen.findByRole('heading', { name: 'Admin Dashboard' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Dashboard', level: 1 })).toBeInTheDocument()
     expect(adminLink).toHaveClass('active')
     expect(adminLink).toHaveAttribute('aria-current', 'page')
   })
