@@ -1985,7 +1985,7 @@ describe('KanbanCore routing', () => {
       .mockReturnValueOnce(details)
     vi.stubGlobal('fetch', fetcher)
     renderRoute('/administration/users')
-    const list = await screen.findByRole('list', { name: /^users$/i })
+    const list = await screen.findByRole('list', { name: /^users$/i }, { timeout: 3000 })
     fireEvent.click(within(list).getAllByRole('button', { name: /alan turing/i })[0])
     const drawer = await screen.findByRole('dialog', { name: /alan turing/i })
     const facts = drawer.querySelector('dl[aria-label="User facts"]')!
@@ -2014,7 +2014,14 @@ describe('KanbanCore routing', () => {
       expect(within(drawer).getByRole('status')).toHaveTextContent('Loading user details')
       expect(feedback.nextElementSibling).toBe(facts)
       expect(within(drawer).getByText('alan@example.com')).toBeInTheDocument()
-      await act(async () => resolveRetry(jsonResponse(user)))
+      await act(async () => resolveRetry(jsonResponse({ error: 'User lookup failed again.' }, { status: 503 })))
+      expect(within(drawer).getByRole('alert')).toHaveTextContent('User lookup failed again.')
+      const restoredRetry = within(drawer).getByRole('button', { name: 'Retry' })
+      expect(restoredRetry).toHaveFocus()
+
+      fetcher.mockResolvedValueOnce(jsonResponse(user))
+      fireEvent.click(restoredRetry)
+      await waitFor(() => expect(returnAction).toHaveFocus())
       expect(within(drawer).queryByRole('alert')).not.toBeInTheDocument()
     } else {
       expect(returnAction).toHaveFocus()

@@ -1,7 +1,7 @@
 import { ActivityHistoryAction } from '../../activities/ActivityHistory'
 import { DrawerDetailsLink, DrawerReturnAction } from '../../components/DrawerActions'
 import { MarkdownRenderer } from '../../components/MarkdownRenderer'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   getAdminProject,
@@ -396,6 +396,9 @@ export function AdminUsersPage() {
   } = userFilters
   const [selectedUserPreview, setSelectedUserPreview] = useState<AdminUser | null>(null)
   const [selectedUserFailure, setSelectedUserFailure] = useState<{ userId: string | null; message: string } | null>(null)
+  const userDetailsFeedbackRef = useRef<HTMLDivElement>(null)
+  const retryUserDetailsRef = useRef<HTMLButtonElement>(null)
+  const closeUserDetailsRef = useRef<HTMLButtonElement>(null)
   const [pendingAction, setPendingAction] = useState<{
     action: UserStatusAction
     user: AdminUser
@@ -631,6 +634,15 @@ export function AdminUsersPage() {
   const showInitialUsersLoading = isLoading && !usersPage
   const showUsersError = Boolean(loadError && !usersPage)
   const deactivateConflict = getDeactivateActiveProjectsConflict(actionError)
+
+  useLayoutEffect(() => {
+    if (isLoadingSelectedUser || document.activeElement !== userDetailsFeedbackRef.current) {
+      return
+    }
+
+    const focusTarget = selectedUserError ? retryUserDetailsRef.current : closeUserDetailsRef.current
+    focusTarget?.focus()
+  }, [isLoadingSelectedUser, selectedUserError])
 
   return (
     <section className="page-panel admin-page-panel">
@@ -923,19 +935,24 @@ export function AdminUsersPage() {
                     <ActivityHistoryAction key={selectedUser.userId} resource={{ type: 'account', userId: selectedUser.userId }} />
                   </>
                 ) : null}
-                <DrawerReturnAction label="Close user details" onReturn={closeUserDrawer} />
+                <DrawerReturnAction ref={closeUserDetailsRef} label="Close user details" onReturn={closeUserDrawer} />
               </nav>
               <div className="project-drawer-content" aria-busy={isLoadingSelectedUser}>
-                <div className="admin-user-drawer-feedback" tabIndex={-1}>
+                <div ref={userDetailsFeedbackRef} className="admin-user-drawer-feedback" tabIndex={-1}>
                   <div>
                     <p role="status">{isLoadingSelectedUser ? 'Loading user details…' : ''}</p>
                     {!isLoadingSelectedUser && selectedUserError && <p role="alert">{selectedUserError}</p>}
                   </div>
                   {!isLoadingSelectedUser && selectedUserError && (
-                    <button type="button" className="secondary-button" onClick={event => {
-                      event.currentTarget.parentElement?.focus()
-                      void reloadSelectedUser()
-                    }}>
+                    <button
+                      ref={retryUserDetailsRef}
+                      type="button"
+                      className="secondary-button"
+                      onClick={() => {
+                        userDetailsFeedbackRef.current?.focus()
+                        void reloadSelectedUser()
+                      }}
+                    >
                       Retry
                     </button>
                   )}
