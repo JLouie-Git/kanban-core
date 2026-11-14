@@ -1,8 +1,8 @@
 import { useCallback, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ErrorState } from '../../components/StateComponents'
 import { ApiError } from '../../lib/api'
 import { useRequestQuery } from '../../lib/requestState'
+import { AdminDashboardError } from './AdminDashboardError'
 
 export type AdminStatisticsCard<TCount extends string> = {
   count: TCount
@@ -37,6 +37,7 @@ export function AdminStatisticsSection<TCount extends string>({
   const handleSuccess = useCallback(() => {
     // Check focus before the successful response replaces the retry button.
     shouldRestoreRetryFocus.current = retryButtonRef.current === document.activeElement
+    setFailure('')
   }, [])
   const focusFirstCardAfterRetry = useCallback((link: HTMLAnchorElement | null) => {
     if (!link || !shouldRestoreRetryFocus.current) {
@@ -59,26 +60,12 @@ export function AdminStatisticsSection<TCount extends string>({
     <section className="state-panel admin-statistics" aria-labelledby={titleId}>
       <h2 id={titleId}>{subject} Statistics</h2>
       {!data && failure ? (
-        <ErrorState
+        <AdminDashboardError
           title={`${subject} statistics unavailable`}
           message={failure}
-          action={(
-            <>
-              <button
-                ref={retryButtonRef}
-                type="button"
-                aria-disabled={isLoading}
-                onClick={() => {
-                  if (!isLoading) {
-                    void reload()
-                  }
-                }}
-              >
-                Try again
-              </button>
-              {isLoading ? <span role="status">Retrying…</span> : null}
-            </>
-          )}
+          retryButtonRef={retryButtonRef}
+          isRetrying={isLoading}
+          onRetry={reload}
         />
       ) : (
         <div className="admin-statistics-cards">

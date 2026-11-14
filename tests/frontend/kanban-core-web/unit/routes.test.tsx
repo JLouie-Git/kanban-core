@@ -1184,6 +1184,7 @@ describe('KanbanCore routing', () => {
     expect(loadingStatus).toBeInTheDocument()
     expect(loadingStatus).toHaveAttribute('aria-hidden', 'true')
     const dataButton = within(history).getByRole('button', { name: 'View registration data' })
+    const plot = history.querySelector('svg')
     const drawer = openChartDataDrawer(history, dataButton)
     const monthlyTable = within(drawer).getByRole('table', { name: 'Current Year user registrations (UTC)' })
     expect(within(monthlyTable).getByRole('row', { name: `${january} ${(5).toLocaleString()}` })).toBeInTheDocument()
@@ -1199,6 +1200,8 @@ describe('KanbanCore routing', () => {
     expect(within(history).getByRole('status', { name: 'Loading last 30 days registration history' })).toBe(loadingStatus)
     expect(select).toHaveFocus()
     expect(within(history).getByText('Showing Current Year (UTC)')).toBeInTheDocument()
+    expect(history.querySelector('.admin-history-skeleton-refresh')).toBeVisible()
+    expect(history.querySelector('svg')).toBe(plot)
     expect(dataButton).toBeEnabled()
     fireEvent.change(select, { target: { value: 'Past5Years' } })
     await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(8))
@@ -1383,6 +1386,7 @@ describe('KanbanCore routing', () => {
     expect(retryButton).toHaveFocus()
     expect(retryButton).toHaveAttribute('aria-disabled', 'true')
     expect(within(history).getByRole('status')).toHaveTextContent('Retrying')
+    expect(history.querySelector('.admin-history-skeleton-refresh')).toBeVisible()
     expect(history.querySelector('svg')).toBe(plot)
     expect(screen.getByRole('link', { name: 'Total Projects 8' })).toBeInTheDocument()
 
@@ -1392,6 +1396,63 @@ describe('KanbanCore routing', () => {
     expect(select).toHaveFocus()
     expect(fetcher).toHaveBeenCalledTimes(8)
     expect(fetcher.mock.calls[7]?.[0]).toBe(fetcher.mock.calls[6]?.[0])
+  })
+
+  it('reuses a pending range request and ignores a failure from a superseded range', async () => {
+    const initial = Promise.withResolvers<Response>()
+    const daily = Promise.withResolvers<Response>()
+    const retry = Promise.withResolvers<Response>()
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({
+        token: jwtWithClaims({ role: 'Admin' }),
+        expiresAt: '2099-01-01T00:00:00.000Z',
+      }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(jsonResponse({ totalUsers: 12, activeUsers: 9, deactivatedUsers: 3 }))
+      .mockResolvedValueOnce(adminProjectStatisticsResponse())
+      .mockReturnValueOnce(initial.promise)
+      .mockResolvedValueOnce(adminProjectHistoryResponse())
+      .mockReturnValueOnce(daily.promise)
+      .mockReturnValueOnce(retry.promise)
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/administration/dashboard')
+
+    const chart = await screen.findByRole('region', { name: 'User Registration History' })
+    const history = within(chart)
+    const select = history.getByRole('combobox', { name: 'Date range' })
+    const projectChart = within(screen.getByRole('region', { name: 'Project Creation History' }))
+    const projectViewData = await projectChart.findByRole('button', { name: 'View project creation data' })
+
+    fireEvent.change(select, { target: { value: 'Last30Days' } })
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(7))
+    fireEvent.change(select, { target: { value: 'CurrentYear' } })
+    await act(() => daily.resolve(jsonResponse({ message: 'Superseded failure' }, { status: 500 })))
+    expect(history.queryByRole('alert')).not.toBeInTheDocument()
+    expect(history.getByRole('status', { name: 'Loading current year registration history' })).toBeInTheDocument()
+    expect(chart.querySelector('.admin-history-skeleton')).toBeVisible()
+    expect(fetcher).toHaveBeenCalledTimes(7)
+
+    await act(() => initial.resolve(jsonResponse({ message: 'Internal error' }, { status: 500 })))
+    expect(history.getByRole('alert')).toHaveTextContent('Unable to load registration history for Current Year')
+    const retryButton = history.getByRole('button', { name: 'Try again' })
+    retryButton.focus()
+    fireEvent.click(retryButton)
+    fireEvent.click(retryButton)
+    expect(retryButton).toHaveFocus()
+    expect(chart.querySelector('.admin-history-skeleton-refresh')).toBeVisible()
+    expect(history.getByRole('status')).toHaveTextContent('Retrying')
+
+    await act(() => retry.resolve(adminHistoryResponse('CurrentYear', [{ periodStart: '2026-01-01', count: 0 }])))
+    expect(history.getByText('Showing Current Year (UTC)')).toBeVisible()
+    expect(chart.querySelector('svg rect title')).toHaveTextContent('0 registrations')
+    expect(chart.querySelector('.admin-history-skeleton')).not.toBeInTheDocument()
+    expect(history.queryByRole('alert')).not.toBeInTheDocument()
+    expect(select).toHaveFocus()
+    expect(projectChart.getByRole('button', { name: 'View project creation data' })).toBe(projectViewData)
+    expect(fetcher.mock.calls.slice(6).map(([url]) => String(url))).toEqual(
+      ['Last30Days', 'CurrentYear'].map(range => `https://localhost:7195/api/admin/users/registration-history?range=${range}`),
+    )
   })
 
   it.each([401, 403])('applies the existing authorization behavior when registration history returns %s', async status => {
@@ -1497,6 +1558,7 @@ describe('KanbanCore routing', () => {
     const statistics = await screen.findByRole('region', { name: 'User Statistics' })
     const projectStatistics = screen.getByRole('heading', { name: 'Project Statistics' })
     expect(within(statistics).getByRole('status')).toHaveTextContent('Loading user statistics')
+    expect(statistics.querySelectorAll('.admin-statistics-placeholder')).toHaveLength(3)
     expect(within(statistics).queryByRole('link')).not.toBeInTheDocument()
 
     initial.resolve(jsonResponse({ message: 'Internal error' }, { status: 500 }))
@@ -1551,6 +1613,7 @@ describe('KanbanCore routing', () => {
     const statistics = await screen.findByRole('region', { name: 'Project Statistics' })
     const userCard = await screen.findByRole('link', { name: 'Total Users 12' })
     expect(within(statistics).getByRole('status')).toHaveTextContent('Loading project statistics')
+    expect(statistics.querySelectorAll('.admin-statistics-placeholder')).toHaveLength(3)
     expect(within(statistics).queryByRole('link')).not.toBeInTheDocument()
 
     initial.resolve(jsonResponse({ message: 'Internal error' }, { status: 500 }))

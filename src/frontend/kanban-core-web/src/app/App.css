@@ -490,17 +490,26 @@ a.admin-statistics-card:hover {
 }
 
 .admin-history-caption [aria-hidden='true'],
-.admin-history-retry-status [aria-hidden='true'],
+.admin-dashboard-retry-status[aria-hidden='true'],
 .admin-history-data-action[aria-hidden='true'] {
   visibility: hidden;
 }
 
 .admin-history-body {
-  position: relative;
   min-width: 0;
 }
 
+.admin-history-body-no-data {
+  display: grid;
+}
+
+.admin-history-body-no-data > .admin-history-frame,
+.admin-history-body-no-data > .state-panel-error {
+  grid-area: 1 / 1;
+}
+
 .admin-history-chart-area {
+  position: relative;
   min-height: calc(100cqw * 176 / 436);
 }
 
@@ -519,6 +528,15 @@ a.admin-statistics-card:hover {
     var(--panel-bg) 0 24%,
     var(--border) 24% 25%
   );
+}
+
+.admin-history-skeleton-refresh {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 4px;
+  border: 0;
+  background: repeating-linear-gradient(to right, var(--border-strong) 0 22%, var(--panel-bg) 22% 25%);
+  pointer-events: none;
 }
 
 .admin-history-plot line {
@@ -627,13 +645,10 @@ a.admin-statistics-card:hover {
 }
 
 .admin-history-body-no-data > .state-panel-error {
-  position: absolute;
-  inset: 0;
+  position: relative;
   align-content: start;
   gap: 8px;
-  margin-top: 0;
   padding: 10px;
-  overflow: auto;
   overflow-wrap: anywhere;
 }
 
@@ -650,7 +665,7 @@ a.admin-statistics-card:hover {
   align-items: center;
 }
 
-.admin-history-retry-status {
+.admin-dashboard-retry-status {
   min-width: 8ch;
 }
 

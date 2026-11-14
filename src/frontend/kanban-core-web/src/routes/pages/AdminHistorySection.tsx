@@ -1,9 +1,9 @@
 import { useCallback, useId, useRef, useState, type RefObject } from 'react'
 import type { AdminHistory, AdminHistoryRange } from '../../admin/adminHistory'
 import { DrawerReturnAction } from '../../components/DrawerActions'
-import { ErrorState } from '../../components/StateComponents'
 import { ApiError } from '../../lib/api'
 import { useRequestQuery } from '../../lib/requestState'
+import { AdminDashboardError } from './AdminDashboardError'
 
 type HistoryLabels = {
   title: string
@@ -148,11 +148,13 @@ export function AdminHistorySection({ labels, loadHistory }: {
 }) {
   const titleId = useId()
   const [range, setRange] = useState<AdminHistoryRange>('CurrentYear')
+  const [isRangePending, setIsRangePending] = useState(false)
   const [failure, setFailure] = useState<{ message: string; hideHistory: boolean } | null>(null)
   const rangeSelectRef = useRef<HTMLSelectElement>(null)
   const retryButtonRef = useRef<HTMLButtonElement>(null)
   const viewDataButtonRef = useRef<HTMLButtonElement>(null)
   const drawerRef = useRef<HTMLDialogElement>(null)
+  const pendingByRange = useRef(new Map<AdminHistoryRange, Promise<AdminHistory>>())
 
   const dismissUnavailableData = useCallback(() => {
     const drawer = drawerRef.current
@@ -165,12 +167,30 @@ export function AdminHistorySection({ labels, loadHistory }: {
     }
   }, [])
 
-  const load = useCallback(() => loadHistory(range), [loadHistory, range])
+  const load = useCallback(() => {
+    const requests = pendingByRange.current
+    const pending = requests.get(range)
+    if (pending) {
+      return pending
+    }
+
+    // Reuse an unfinished request when the same range is reselected. The query hook still gates updates.
+    const request = loadHistory(range).finally(() => {
+      if (requests.get(range) === request) {
+        requests.delete(range)
+      }
+    })
+    requests.set(range, request)
+    return request
+  }, [loadHistory, range])
   const handleError = useCallback((error: unknown) => {
     const accessDenied = error instanceof ApiError && (error.status === 401 || error.status === 403)
     if (accessDenied) {
+      // A request started before access was denied must not restore the chart.
+      pendingByRange.current.clear()
       dismissUnavailableData()
     }
+    setIsRangePending(false)
     setFailure(previous => ({
       message: accessDenied
         ? `You do not have permission to view ${labels.title.toLowerCase()}.`
@@ -185,6 +205,7 @@ export function AdminHistorySection({ labels, loadHistory }: {
     if (retryButtonRef.current === document.activeElement) {
       rangeSelectRef.current?.focus()
     }
+    setIsRangePending(false)
     setFailure(null)
   }, [dismissUnavailableData])
 
@@ -195,7 +216,8 @@ export function AdminHistorySection({ labels, loadHistory }: {
   })
   const history = failure?.hideHistory ? null : data
   const hasChartData = Boolean(history?.periods.length)
-  const loading = !failure && (isLoading || history?.range !== range)
+  const isPending = isLoading || isRangePending
+  const loading = !failure && isPending
 
   function changeRange(nextRange: AdminHistoryRange) {
     if (nextRange === range) {
@@ -208,6 +230,7 @@ export function AdminHistorySection({ labels, loadHistory }: {
       invalidatePendingRequest()
     }
     setFailure(null)
+    setIsRangePending(true)
     setRange(nextRange)
   }
 
@@ -244,7 +267,14 @@ export function AdminHistorySection({ labels, loadHistory }: {
             {history && (hasChartData
               ? <HistoryChart {...history} labels={labels} drawerRef={drawerRef} />
               : <p>No {labels.history.toLowerCase()} is available for this range.</p>)}
-            {!history && loading ? <div className="admin-history-skeleton" aria-hidden="true" /> : null}
+            {isPending ? (
+              <div
+                className={history || failure
+                  ? 'admin-history-skeleton admin-history-skeleton-refresh'
+                  : 'admin-history-skeleton'}
+                aria-hidden="true"
+              />
+            ) : null}
           </div>
           <div className="admin-history-data-action" aria-hidden={!hasChartData}>
             <button
@@ -263,28 +293,12 @@ export function AdminHistorySection({ labels, loadHistory }: {
           </div>
         </div>
         {failure ? (
-          <ErrorState
+          <AdminDashboardError
             title={`${labels.history} unavailable`}
             message={failure.message}
-            action={(
-              <>
-                <button
-                  ref={retryButtonRef}
-                  type="button"
-                  aria-disabled={isLoading}
-                  onClick={() => {
-                    if (!isLoading) {
-                      void reload()
-                    }
-                  }}
-                >
-                  Try again
-                </button>
-                <span className="admin-history-retry-status" role="status">
-                  <span aria-hidden={!isLoading}>Retrying…</span>
-                </span>
-              </>
-            )}
+            retryButtonRef={retryButtonRef}
+            isRetrying={isLoading}
+            onRetry={reload}
           />
         ) : null}
       </div>
