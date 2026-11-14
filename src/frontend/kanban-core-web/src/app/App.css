@@ -411,7 +411,15 @@
 }
 
 .admin-statistics-content {
-  min-block-size: 10rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* Keep the error panel's height while the placeholders are visible during a retry. */
+.admin-statistics-content > .state-panel-error,
+.admin-statistics-content > .admin-statistics-cards {
+  grid-area: 1 / 1;
+  align-self: start;
 }
 
 .admin-statistics-cards {
@@ -685,14 +693,14 @@ a.admin-statistics-card:hover {
   visibility: hidden;
 }
 
-.admin-history-body .admin-dashboard-error-retrying {
+.admin-dashboard-error-retrying.state-panel-error {
   border-color: transparent;
   background: transparent;
   pointer-events: none;
 }
 
-.admin-list-heading:focus,
-.admin-dashboard-section-heading:focus {
+.admin-list-heading:focus-visible,
+.admin-dashboard-section-heading:focus-visible {
   outline: 3px solid var(--accent);
   outline-offset: 3px;
 }
@@ -3212,7 +3220,6 @@ h1 {
   justify-content: flex-end;
 }
 
-.admin-statistics .admin-dashboard-error-retrying.state-panel,
 .sr-only {
   position: absolute;
   width: 1px;
@@ -3221,11 +3228,6 @@ h1 {
   clip: rect(0 0 0 0);
   clip-path: inset(50%);
   white-space: nowrap;
-}
-
-.admin-statistics .admin-dashboard-error-retrying.state-panel {
-  padding: 0;
-  border: 0;
 }
 
 .board-workspace-page {
