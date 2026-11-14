@@ -2019,7 +2019,10 @@ describe('KanbanCore routing', () => {
       expect(within(drawer).queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
       expect(feedback).toHaveFocus()
       expect(within(drawer).queryByRole('alert')).not.toBeInTheDocument()
-      expect(within(drawer).getByRole('status')).toHaveTextContent('Loading user details')
+      const loadingStatus = within(drawer).getByRole('status')
+      expect(loadingStatus).toHaveTextContent('Loading user details')
+      expect(loadingStatus.closest('[aria-busy="true"]')).toBeNull()
+      expect(facts).toHaveAttribute('aria-busy', 'true')
       expect(feedback.nextElementSibling).toBe(facts)
       expect(within(drawer).getByText('alan@example.com')).toBeInTheDocument()
       await act(async () => resolveRetry(jsonResponse({ error: 'User lookup failed again.' }, { status: 503 })))
@@ -2040,6 +2043,7 @@ describe('KanbanCore routing', () => {
     expect(within(drawer).getByRole('button', { name: 'Close user details' })).toBe(returnAction)
     expect(within(drawer).getByRole('button', { name: 'Reactivate user' })).toBe(reactivateAction)
     expect(within(drawer).getByRole('status')).toBeEmptyDOMElement()
+    expect(facts).toHaveAttribute('aria-busy', 'false')
   })
 
   it('/administration/users opens inactive account history and reactivates after confirmation', async () => {

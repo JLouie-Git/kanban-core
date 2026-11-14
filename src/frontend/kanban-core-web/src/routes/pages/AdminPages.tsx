@@ -965,7 +965,7 @@ export function AdminUsersPage() {
                 ) : null}
                 <DrawerReturnAction ref={closeUserDetailsRef} label="Close user details" onReturn={closeUserDrawer} />
               </nav>
-              <div className="project-drawer-content" aria-busy={isLoadingSelectedUser}>
+              <div className="project-drawer-content">
                 <div ref={userDetailsFeedbackRef} className="admin-user-drawer-feedback" tabIndex={-1}>
                   <div>
                     <p role="status">{isLoadingSelectedUser ? 'Loading user details…' : ''}</p>
@@ -998,6 +998,7 @@ export function AdminUsersPage() {
                       selectedUser.isActive ? 'admin-user-drawer-facts-active' : '',
                     ].filter(Boolean).join(' ')}
                     aria-label="User facts"
+                    aria-busy={isLoadingSelectedUser}
                   >
                     <div>
                       <dt>Email</dt>
