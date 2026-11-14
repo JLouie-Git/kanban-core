@@ -323,10 +323,13 @@ describe('Task comment history', () => {
     for (const content of ['First saved edit', 'Second saved edit']) {
       fireEvent.click(await screen.findByRole('button', { name: 'Edit comment' }))
       fireEvent.change(screen.getByLabelText('Comment content'), { target: { value: content } })
+      expect(onPendingWorkChange).toHaveBeenLastCalledWith(true)
       fireEvent.click(screen.getByRole('button', { name: 'Save', exact: true }))
-      await waitFor(() => expect(screen.queryByLabelText('Comment content')).not.toBeInTheDocument())
+      await waitFor(() => {
+        expect(screen.queryByLabelText('Comment content')).not.toBeInTheDocument()
+        expect(onPendingWorkChange).toHaveBeenLastCalledWith(false)
+      })
       expect(screen.getByText(content)).toBeInTheDocument()
-      expect(onPendingWorkChange).toHaveBeenLastCalledWith(false)
       expect(screen.queryByText(/This comment changed/)).not.toBeInTheDocument()
     }
     expect(getTaskComment).not.toHaveBeenCalled()
