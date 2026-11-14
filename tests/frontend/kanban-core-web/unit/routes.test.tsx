@@ -1343,6 +1343,7 @@ describe('KanbanCore routing', () => {
     fireEvent.click(retryButton)
     fireEvent.click(retryButton)
     expect(history.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
+    expect(history.getByRole('heading', { name: 'Project Creation History' })).toHaveFocus()
     expect(history.getByRole('status')).toHaveTextContent('Retrying')
     expect(history.getByText('Showing Current Year (UTC)')).toBe(caption)
     expect(chart.querySelector('svg')).toBe(plot)
@@ -1568,6 +1569,7 @@ describe('KanbanCore routing', () => {
     fireEvent.click(retryButton)
 
     expect(within(statistics).getByRole('status')).toHaveTextContent('Retrying')
+    expect(within(statistics).getByRole('heading', { name: 'User Statistics' })).toHaveFocus()
     expect(statistics.querySelectorAll('.admin-statistics-placeholder')).toHaveLength(3)
     expect(within(statistics).queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
     fireEvent.click(retryButton)

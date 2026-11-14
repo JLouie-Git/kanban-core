@@ -24,7 +24,7 @@ export function AdminStatisticsSection<TCount extends string>({
   const statisticsLabel = `${subject.toLowerCase()} statistics`
   const titleId = `admin-${subject.toLowerCase()}-statistics-title`
   const [failure, setFailure] = useState('')
-  const retryFocusRef = useRef<HTMLDivElement>(null)
+  const headingRef = useRef<HTMLHeadingElement>(null)
   const shouldRestoreRetryFocus = useRef(false)
 
   const handleError = useCallback((error: unknown) => {
@@ -34,7 +34,7 @@ export function AdminStatisticsSection<TCount extends string>({
       : `Unable to load ${statisticsLabel}. Please try again.`)
   }, [statisticsLabel])
   const handleSuccess = useCallback(() => {
-    shouldRestoreRetryFocus.current = retryFocusRef.current?.contains(document.activeElement) ?? false
+    shouldRestoreRetryFocus.current = headingRef.current === document.activeElement
     setFailure('')
   }, [])
   const focusFirstCardAfterRetry = useCallback((link: HTMLAnchorElement | null) => {
@@ -43,7 +43,7 @@ export function AdminStatisticsSection<TCount extends string>({
     }
 
     shouldRestoreRetryFocus.current = false
-    if (document.activeElement === document.body) {
+    if (document.activeElement === headingRef.current) {
       link.focus()
     }
   }, [])
@@ -56,12 +56,12 @@ export function AdminStatisticsSection<TCount extends string>({
 
   return (
     <section className="state-panel admin-statistics" aria-labelledby={titleId}>
-      <h2 id={titleId}>{subject} Statistics</h2>
+      <h2 id={titleId} ref={headingRef} className="admin-dashboard-section-heading" tabIndex={-1}>{subject} Statistics</h2>
       {!data && failure ? (
         <AdminDashboardError
           title={`${subject} statistics unavailable`}
           message={failure}
-          retryFocusRef={retryFocusRef}
+          headingRef={headingRef}
           isRetrying={isLoading}
           onRetry={reload}
         />

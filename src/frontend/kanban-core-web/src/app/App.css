@@ -681,8 +681,9 @@ a.admin-statistics-card:hover {
   visibility: hidden;
 }
 
-.admin-dashboard-error-retrying .state-actions > div:focus {
-  outline: none;
+.admin-dashboard-section-heading:focus {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
 }
 
 .admin-page-header h1,

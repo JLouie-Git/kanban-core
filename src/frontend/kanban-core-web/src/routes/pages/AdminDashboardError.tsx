@@ -5,18 +5,22 @@ type AdminDashboardErrorProps = {
   title: string
   message: string
   isRetrying: boolean
-  retryFocusRef: RefObject<HTMLDivElement | null>
+  headingRef: RefObject<HTMLHeadingElement | null>
   onRetry: () => void
 }
 
-export function AdminDashboardError({ title, message, isRetrying, retryFocusRef, onRetry }: AdminDashboardErrorProps) {
+export function AdminDashboardError({ title, message, isRetrying, headingRef, onRetry }: AdminDashboardErrorProps) {
   const buttonRef = useRef<HTMLButtonElement>(null)
+  const movedFocusToHeading = useRef(false)
 
   useLayoutEffect(() => {
-    if (!isRetrying && document.activeElement === retryFocusRef.current) {
-      buttonRef.current?.focus()
+    if (!isRetrying && movedFocusToHeading.current) {
+      movedFocusToHeading.current = false
+      if (document.activeElement === headingRef.current) {
+        buttonRef.current?.focus()
+      }
     }
-  }, [isRetrying, retryFocusRef])
+  }, [headingRef, isRetrying])
 
   return (
     <ErrorState
@@ -29,25 +33,24 @@ export function AdminDashboardError({ title, message, isRetrying, retryFocusRef,
         </span>
       )}
       action={(
-        <div ref={retryFocusRef} tabIndex={-1} aria-label="Retry request">
-          <button
-            ref={buttonRef}
-            type="button"
-            aria-hidden={isRetrying}
-            tabIndex={isRetrying ? -1 : undefined}
-            onClick={() => {
-              if (isRetrying) {
-                return
-              }
-              if (document.activeElement === buttonRef.current) {
-                retryFocusRef.current?.focus()
-              }
-              onRetry()
-            }}
-          >
-            Try again
-          </button>
-        </div>
+        <button
+          ref={buttonRef}
+          type="button"
+          aria-hidden={isRetrying}
+          tabIndex={isRetrying ? -1 : undefined}
+          onClick={() => {
+            if (isRetrying) {
+              return
+            }
+            if (document.activeElement === buttonRef.current) {
+              movedFocusToHeading.current = true
+              headingRef.current?.focus()
+            }
+            onRetry()
+          }}
+        >
+          Try again
+        </button>
       )}
     />
   )
