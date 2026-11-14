@@ -151,11 +151,16 @@ export function AdminHistorySection({ labels, loadHistory }: {
   const [failure, setFailure] = useState<{ message: string; hideHistory: boolean } | null>(null)
   const rangeSelectRef = useRef<HTMLSelectElement>(null)
   const retryButtonRef = useRef<HTMLButtonElement>(null)
+  const viewDataButtonRef = useRef<HTMLButtonElement>(null)
   const drawerRef = useRef<HTMLDialogElement>(null)
 
   const dismissUnavailableData = useCallback(() => {
-    if (drawerRef.current?.open) {
-      drawerRef.current.close()
+    const drawer = drawerRef.current
+    const shouldRestoreFocus = drawer?.open || document.activeElement === viewDataButtonRef.current
+    if (drawer?.open) {
+      drawer.close()
+    }
+    if (shouldRestoreFocus) {
       rangeSelectRef.current?.focus()
     }
   }, [])
@@ -243,6 +248,7 @@ export function AdminHistorySection({ labels, loadHistory }: {
           </div>
           <div className="admin-history-data-action" aria-hidden={!hasChartData}>
             <button
+              ref={viewDataButtonRef}
               className="secondary-button"
               type="button"
               aria-haspopup="dialog"

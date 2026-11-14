@@ -1395,6 +1395,7 @@ describe('KanbanCore routing', () => {
   })
 
   it.each([401, 403])('applies the existing authorization behavior when registration history returns %s', async status => {
+    const rangeResponse = Promise.withResolvers<Response>()
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(jsonResponse({
         token: jwtWithClaims({ role: 'Admin' }),
@@ -1405,20 +1406,31 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(adminProjectStatisticsResponse())
       .mockResolvedValueOnce(adminHistoryResponse())
       .mockResolvedValueOnce(adminProjectHistoryResponse())
-      .mockResolvedValueOnce(jsonResponse({ message: 'Restricted history' }, { status }))
+      .mockReturnValueOnce(rangeResponse.promise)
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/administration/dashboard')
 
     const history = await screen.findByRole('region', { name: 'User Registration History' })
-    await within(history).findByText('Showing Current Year (UTC)')
-    fireEvent.change(within(history).getByRole('combobox', { name: 'Date range' }), { target: { value: 'Past5Years' } })
+    const viewDataButton = await within(history).findByRole('button', { name: 'View registration data' })
+    const rangeSelect = within(history).getByRole('combobox', { name: 'Date range' })
+    fireEvent.change(rangeSelect, { target: { value: 'Past5Years' } })
+
+    if (status === 403) {
+      const drawer = openChartDataDrawer(history, viewDataButton)
+      fireEvent.click(within(drawer).getByRole('button', { name: 'Close chart data' }))
+      // Closing a native dialog returns focus to its trigger.
+      viewDataButton.focus()
+    }
+
+    await act(() => rangeResponse.resolve(jsonResponse({ message: 'Restricted history' }, { status })))
 
     if (status === 401) {
       expect(await screen.findByRole('heading', { name: /sign in to kanbancore/i })).toBeInTheDocument()
     } else {
       expect(await within(history).findByRole('alert')).toHaveTextContent('You do not have permission to view user registration history.')
       expect(within(history).queryByRole('button', { name: 'View registration data' })).not.toBeInTheDocument()
+      expect(rangeSelect).toHaveFocus()
       expect(screen.getByRole('link', { name: 'Total Users 12' })).toBeInTheDocument()
     }
   })
