@@ -410,6 +410,10 @@
   padding-inline: 11px;
 }
 
+.admin-statistics-content {
+  min-block-size: 10rem;
+}
+
 .admin-statistics-cards {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));

@@ -57,45 +57,47 @@ export function AdminStatisticsSection<TCount extends string>({
   return (
     <section className="state-panel admin-statistics" aria-labelledby={titleId}>
       <h2 id={titleId} ref={headingRef} className="admin-dashboard-section-heading" tabIndex={-1}>{subject} Statistics</h2>
-      {!data && failure ? (
-        <AdminDashboardError
-          title={`${subject} statistics unavailable`}
-          message={failure}
-          headingRef={headingRef}
-          isRetrying={isLoading}
-          onRetry={reload}
-        />
-      ) : null}
-      {data || !failure || isLoading ? (
-        <div className="admin-statistics-cards">
-          {data ? cards.map(({ count, label, to }, index) => {
-            const formattedCount = data[count].toLocaleString()
+      <div className="admin-statistics-content">
+        {!data && failure ? (
+          <AdminDashboardError
+            title={`${subject} statistics unavailable`}
+            message={failure}
+            headingRef={headingRef}
+            isRetrying={isLoading}
+            onRetry={reload}
+          />
+        ) : null}
+        {data || !failure || isLoading ? (
+          <div className="admin-statistics-cards">
+            {data ? cards.map(({ count, label, to }, index) => {
+              const formattedCount = data[count].toLocaleString()
 
-            return (
-              <Link
-                key={count}
-                ref={index === 0 ? focusFirstCardAfterRetry : undefined}
-                className="admin-statistics-card"
-                to={to}
-                aria-label={`${label} ${formattedCount}`}
-              >
-                <span>{label}</span>
-                <strong>{formattedCount}</strong>
-              </Link>
-            )
-          }) : (
-            <>
-              {!failure ? <span className="sr-only" role="status">Loading {statisticsLabel}</span> : null}
-              {cards.map(({ count, label }) => (
-                <div key={count} className="admin-statistics-card" aria-hidden="true">
+              return (
+                <Link
+                  key={count}
+                  ref={index === 0 ? focusFirstCardAfterRetry : undefined}
+                  className="admin-statistics-card"
+                  to={to}
+                  aria-label={`${label} ${formattedCount}`}
+                >
                   <span>{label}</span>
-                  <span className="admin-statistics-placeholder" />
-                </div>
-              ))}
-            </>
-          )}
-        </div>
-      ) : null}
+                  <strong>{formattedCount}</strong>
+                </Link>
+              )
+            }) : (
+              <>
+                {!failure ? <span className="sr-only" role="status">Loading {statisticsLabel}</span> : null}
+                {cards.map(({ count, label }) => (
+                  <div key={count} className="admin-statistics-card" aria-hidden="true">
+                    <span>{label}</span>
+                    <span className="admin-statistics-placeholder" />
+                  </div>
+                ))}
+              </>
+            )}
+          </div>
+        ) : null}
+      </div>
     </section>
   )
 }
