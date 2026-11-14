@@ -151,7 +151,7 @@ export function AdminHistorySection({ labels, loadHistory }: {
   const [isRangePending, setIsRangePending] = useState(false)
   const [failure, setFailure] = useState<{ message: string; hideHistory: boolean } | null>(null)
   const rangeSelectRef = useRef<HTMLSelectElement>(null)
-  const retryButtonRef = useRef<HTMLButtonElement>(null)
+  const retryFocusRef = useRef<HTMLDivElement>(null)
   const viewDataButtonRef = useRef<HTMLButtonElement>(null)
   const drawerRef = useRef<HTMLDialogElement>(null)
   const pendingByRange = useRef(new Map<AdminHistoryRange, Promise<AdminHistory>>())
@@ -202,7 +202,7 @@ export function AdminHistorySection({ labels, loadHistory }: {
     if (nextHistory.periods.length === 0) {
       dismissUnavailableData()
     }
-    if (retryButtonRef.current === document.activeElement) {
+    if (retryFocusRef.current?.contains(document.activeElement)) {
       rangeSelectRef.current?.focus()
     }
     setIsRangePending(false)
@@ -269,7 +269,7 @@ export function AdminHistorySection({ labels, loadHistory }: {
               : <p>No {labels.history.toLowerCase()} is available for this range.</p>)}
             {isPending ? (
               <div
-                className={history || failure
+                className={history
                   ? 'admin-history-skeleton admin-history-skeleton-refresh'
                   : 'admin-history-skeleton'}
                 aria-hidden="true"
@@ -296,7 +296,7 @@ export function AdminHistorySection({ labels, loadHistory }: {
           <AdminDashboardError
             title={`${labels.history} unavailable`}
             message={failure.message}
-            retryButtonRef={retryButtonRef}
+            retryFocusRef={retryFocusRef}
             isRetrying={isLoading}
             onRetry={reload}
           />

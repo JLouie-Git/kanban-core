@@ -15,7 +15,8 @@ type EmptyStateProps = StateComponentProps & {
   action?: ReactNode
 }
 
-type ErrorStateProps = StateComponentProps & {
+type ErrorStateProps = Omit<StateComponentProps, 'message'> & {
+  message?: ReactNode
   retryLabel?: string
   onRetry?: () => void
   action?: ReactNode

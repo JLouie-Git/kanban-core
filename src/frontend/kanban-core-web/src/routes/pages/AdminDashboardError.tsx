@@ -1,37 +1,53 @@
-import type { RefObject } from 'react'
+import { useLayoutEffect, useRef, type RefObject } from 'react'
 import { ErrorState } from '../../components/StateComponents'
 
 type AdminDashboardErrorProps = {
   title: string
   message: string
   isRetrying: boolean
-  retryButtonRef: RefObject<HTMLButtonElement | null>
+  retryFocusRef: RefObject<HTMLDivElement | null>
   onRetry: () => void
 }
 
-export function AdminDashboardError({ title, message, isRetrying, retryButtonRef, onRetry }: AdminDashboardErrorProps) {
+export function AdminDashboardError({ title, message, isRetrying, retryFocusRef, onRetry }: AdminDashboardErrorProps) {
+  const buttonRef = useRef<HTMLButtonElement>(null)
+
+  useLayoutEffect(() => {
+    if (!isRetrying && document.activeElement === retryFocusRef.current) {
+      buttonRef.current?.focus()
+    }
+  }, [isRetrying, retryFocusRef])
+
   return (
     <ErrorState
       title={title}
-      message={message}
+      className={isRetrying ? 'admin-dashboard-error-retrying admin-retry-loading-feedback' : undefined}
+      message={(
+        <span className="admin-dashboard-error-message">
+          <span className="admin-dashboard-error-detail" aria-hidden={isRetrying}>{message}</span>
+          <span role="status">{isRetrying ? 'Retrying…' : null}</span>
+        </span>
+      )}
       action={(
-        <>
+        <div ref={retryFocusRef} tabIndex={-1} aria-label="Retry request">
           <button
-            ref={retryButtonRef}
+            ref={buttonRef}
             type="button"
-            aria-disabled={isRetrying}
+            aria-hidden={isRetrying}
+            tabIndex={isRetrying ? -1 : undefined}
             onClick={() => {
-              if (!isRetrying) {
-                onRetry()
+              if (isRetrying) {
+                return
               }
+              if (document.activeElement === buttonRef.current) {
+                retryFocusRef.current?.focus()
+              }
+              onRetry()
             }}
           >
             Try again
           </button>
-          <span className="admin-dashboard-retry-status" role="status">
-            {isRetrying ? 'Retrying…' : null}
-          </span>
-        </>
+        </div>
       )}
     />
   )

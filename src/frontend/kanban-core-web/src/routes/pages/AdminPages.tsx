@@ -475,7 +475,7 @@ export function AdminUsersPage() {
     return getAdminUser(selectedUserId)
   }, [selectedUserId])
 
-  // Keep failure feedback mounted during retries, scoped to the currently opened user.
+  // Scope detail failures to the currently opened user.
   const handleSelectedUserError = useCallback((error: unknown) => {
     setSelectedUserFailure({ userId: selectedUserId, message: toReadableAdminUsersError(error) })
   }, [selectedUserId])
@@ -926,12 +926,16 @@ export function AdminUsersPage() {
                 <DrawerReturnAction label="Close user details" onReturn={closeUserDrawer} />
               </nav>
               <div className="project-drawer-content" aria-busy={isLoadingSelectedUser}>
-                <div className="admin-user-drawer-feedback">
-                  <p role={selectedUserError ? 'alert' : 'status'}>
-                    {selectedUserError || (isLoadingSelectedUser ? 'Loading user details…' : '')}
-                  </p>
-                  {selectedUserError && (
-                    <button type="button" className="secondary-button" disabled={isLoadingSelectedUser} onClick={() => void reloadSelectedUser()}>
+                <div className="admin-user-drawer-feedback" tabIndex={-1}>
+                  <div>
+                    <p role="status">{isLoadingSelectedUser ? 'Loading user details…' : ''}</p>
+                    {!isLoadingSelectedUser && selectedUserError && <p role="alert">{selectedUserError}</p>}
+                  </div>
+                  {!isLoadingSelectedUser && selectedUserError && (
+                    <button type="button" className="secondary-button" onClick={event => {
+                      event.currentTarget.parentElement?.focus()
+                      void reloadSelectedUser()
+                    }}>
                       Retry
                     </button>
                   )}

@@ -669,9 +669,20 @@ a.admin-statistics-card:hover {
   align-items: center;
 }
 
-.admin-dashboard-retry-status {
-  min-width: 9ch;
-  min-height: 1lh;
+.admin-dashboard-error-message {
+  display: grid;
+}
+
+.admin-dashboard-error-message > span {
+  grid-area: 1 / 1;
+}
+
+.admin-dashboard-error-retrying :is(h2, .admin-dashboard-error-detail, button) {
+  visibility: hidden;
+}
+
+.admin-dashboard-error-retrying .state-actions > div:focus {
+  outline: none;
 }
 
 .admin-page-header h1,
@@ -3189,6 +3200,7 @@ h1 {
   justify-content: flex-end;
 }
 
+.admin-retry-loading-feedback.state-panel,
 .sr-only {
   position: absolute;
   width: 1px;
@@ -3197,6 +3209,11 @@ h1 {
   clip: rect(0 0 0 0);
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+.admin-retry-loading-feedback.state-panel {
+  padding: 0;
+  border: 0;
 }
 
 .board-workspace-page {

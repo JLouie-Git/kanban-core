@@ -24,10 +24,9 @@ export function AdminStatisticsSection<TCount extends string>({
   const statisticsLabel = `${subject.toLowerCase()} statistics`
   const titleId = `admin-${subject.toLowerCase()}-statistics-title`
   const [failure, setFailure] = useState('')
-  const retryButtonRef = useRef<HTMLButtonElement>(null)
+  const retryFocusRef = useRef<HTMLDivElement>(null)
   const shouldRestoreRetryFocus = useRef(false)
 
-  // Keep the error and its focused retry button visible while the request is pending.
   const handleError = useCallback((error: unknown) => {
     const accessDenied = error instanceof ApiError && (error.status === 401 || error.status === 403)
     setFailure(accessDenied
@@ -35,8 +34,7 @@ export function AdminStatisticsSection<TCount extends string>({
       : `Unable to load ${statisticsLabel}. Please try again.`)
   }, [statisticsLabel])
   const handleSuccess = useCallback(() => {
-    // Check focus before the successful response replaces the retry button.
-    shouldRestoreRetryFocus.current = retryButtonRef.current === document.activeElement
+    shouldRestoreRetryFocus.current = retryFocusRef.current?.contains(document.activeElement) ?? false
     setFailure('')
   }, [])
   const focusFirstCardAfterRetry = useCallback((link: HTMLAnchorElement | null) => {
@@ -63,11 +61,12 @@ export function AdminStatisticsSection<TCount extends string>({
         <AdminDashboardError
           title={`${subject} statistics unavailable`}
           message={failure}
-          retryButtonRef={retryButtonRef}
+          retryFocusRef={retryFocusRef}
           isRetrying={isLoading}
           onRetry={reload}
         />
-      ) : (
+      ) : null}
+      {data || !failure || isLoading ? (
         <div className="admin-statistics-cards">
           {data ? cards.map(({ count, label, to }, index) => {
             const formattedCount = data[count].toLocaleString()
@@ -86,7 +85,7 @@ export function AdminStatisticsSection<TCount extends string>({
             )
           }) : (
             <>
-              <span className="sr-only" role="status">Loading {statisticsLabel}</span>
+              {!failure ? <span className="sr-only" role="status">Loading {statisticsLabel}</span> : null}
               {cards.map(({ count, label }) => (
                 <div key={count} className="admin-statistics-card" aria-hidden="true">
                   <span>{label}</span>
@@ -96,7 +95,7 @@ export function AdminStatisticsSection<TCount extends string>({
             </>
           )}
         </div>
-      )}
+      ) : null}
     </section>
   )
 }
