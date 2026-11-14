@@ -25,11 +25,11 @@ export function AdminDashboardError({ title, message, isRetrying, headingRef, on
   return (
     <ErrorState
       title={title}
-      className={isRetrying ? 'admin-dashboard-error-retrying admin-retry-loading-feedback' : undefined}
+      className={isRetrying ? 'admin-dashboard-error-retrying' : undefined}
       message={(
         <span className="admin-dashboard-error-message">
           <span className="admin-dashboard-error-detail" aria-hidden={isRetrying}>{message}</span>
-          <span role="status">{isRetrying ? 'Retrying…' : null}</span>
+          <span className="sr-only" role="status">{isRetrying ? 'Retrying…' : null}</span>
         </span>
       )}
       action={(
