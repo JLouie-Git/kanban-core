@@ -504,15 +504,6 @@ a.admin-statistics-card:hover {
   min-height: calc(100cqw * 176 / 436);
 }
 
-.admin-history-body-no-data {
-  display: grid;
-  align-items: start;
-}
-
-.admin-history-body-no-data > * {
-  grid-area: 1 / 1;
-}
-
 .admin-history-plot,
 .admin-history-skeleton {
   display: block;
@@ -633,6 +624,26 @@ a.admin-statistics-card:hover {
 
 .admin-history-body .state-panel-error {
   margin-top: 8px;
+}
+
+.admin-history-body-no-data > .state-panel-error {
+  position: absolute;
+  inset: 0;
+  align-content: start;
+  gap: 8px;
+  margin-top: 0;
+  padding: 10px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
+.admin-history-body-no-data > .state-panel-error h2 {
+  font-size: 1rem;
+}
+
+.admin-history-body-no-data > .state-panel-error p {
+  margin-top: 4px;
+  font-size: 0.875rem;
 }
 
 .admin-history-body .state-actions {
