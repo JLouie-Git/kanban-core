@@ -1959,18 +1959,26 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(jsonResponse({ message: 'Temporary list failure' }, { status: 503 }))
       .mockReturnValueOnce(retry.promise)
+      .mockResolvedValueOnce(response())
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute(`/administration/${resource}`)
 
     const retryButton = await screen.findByRole('button', { name: 'Try again' }, { timeout: 3000 })
+    const heading = screen.getByRole('heading', { name: new RegExp(`^${resource}$`, 'i'), level: 1 })
+    retryButton.focus()
     fireEvent.click(retryButton)
+    expect(heading).toHaveFocus()
     expect(screen.getByRole('heading', { name: `Loading ${resource}` })).toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
 
-    await act(() => retry.resolve(response()))
-    expect(screen.getByRole('list', { name: new RegExp(`^${resource}$`, 'i') })).toBeInTheDocument()
+    await act(() => retry.resolve(jsonResponse({ message: 'List retry failed' }, { status: 503 })))
+    const restoredRetry = screen.getByRole('button', { name: 'Try again' })
+    expect(restoredRetry).toHaveFocus()
+    fireEvent.click(restoredRetry)
+    expect(await screen.findByRole('list', { name: new RegExp(`^${resource}$`, 'i') })).toBeInTheDocument()
+    expect(heading).toHaveFocus()
     expect(fetcher.mock.calls[3]?.[0]).toBe(fetcher.mock.calls[2]?.[0])
   })
 

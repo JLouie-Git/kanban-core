@@ -375,6 +375,33 @@ function UserStatusPill({ isActive }: { isActive: boolean }) {
   )
 }
 
+function useAdminListRetryFocus(isLoading: boolean, reload: () => Promise<unknown>) {
+  const headingRef = useRef<HTMLHeadingElement>(null)
+  const retryButtonRef = useRef<HTMLButtonElement>(null)
+  const movedFocusToHeading = useRef(false)
+
+  useLayoutEffect(() => {
+    if (isLoading || !movedFocusToHeading.current) {
+      return
+    }
+
+    movedFocusToHeading.current = false
+    if (document.activeElement === headingRef.current) {
+      retryButtonRef.current?.focus()
+    }
+  }, [isLoading])
+
+  function retry() {
+    if (document.activeElement === retryButtonRef.current) {
+      movedFocusToHeading.current = true
+      headingRef.current?.focus()
+    }
+    void reload()
+  }
+
+  return { headingRef, retryButtonRef, retry }
+}
+
 
 export function AdminUsersPage() {
   const { session } = useAuth()
@@ -634,6 +661,7 @@ export function AdminUsersPage() {
   const showInitialUsersLoading = isLoading && !usersPage
   const showUsersError = Boolean(loadError && !usersPage)
   const deactivateConflict = getDeactivateActiveProjectsConflict(actionError)
+  const { headingRef, retryButtonRef, retry } = useAdminListRetryFocus(isLoading, reloadUsers)
 
   useLayoutEffect(() => {
     if (isLoadingSelectedUser || document.activeElement !== userDetailsFeedbackRef.current) {
@@ -648,7 +676,7 @@ export function AdminUsersPage() {
     <section className="page-panel admin-page-panel">
       <div className="admin-page-header">
         <p className="eyebrow">Administrator</p>
-        <h1>Users</h1>
+        <h1 ref={headingRef} className="admin-list-heading" tabIndex={-1}>Users</h1>
         <p className="intro">
           Manage account access and review user status.
         </p>
@@ -702,7 +730,7 @@ export function AdminUsersPage() {
         <ErrorState
           title="Users unavailable"
           message={loadError}
-          onRetry={() => void reloadUsers()}
+          action={<button ref={retryButtonRef} type="button" onClick={retry}>Try again</button>}
         />
       ) : null}
 
@@ -1172,6 +1200,7 @@ export function AdminProjectsPage() {
   const isEmptyPage = Boolean(projectsPage && projectsPage.totalCount > 0 && projectsPage.items.length === 0)
   const showInitialProjectsLoading = isLoading && !projectsPage
   const showProjectsError = Boolean(loadError && !projectsPage)
+  const { headingRef, retryButtonRef, retry } = useAdminListRetryFocus(isLoading, reloadProjects)
 
   function closeProjectDrawer() {
     setSelectedProject(null)
@@ -1207,7 +1236,7 @@ export function AdminProjectsPage() {
     <section className="page-panel admin-page-panel">
       <div className="admin-page-header">
         <p className="eyebrow">Administrator</p>
-        <h1>Projects</h1>
+        <h1 ref={headingRef} className="admin-list-heading" tabIndex={-1}>Projects</h1>
         <p className="intro">
           Review project ownership, membership, and lifecycle state across the workspace.
         </p>
@@ -1270,7 +1299,7 @@ export function AdminProjectsPage() {
         <ErrorState
           title="Projects unavailable"
           message={loadError}
-          onRetry={() => void reloadProjects()}
+          action={<button ref={retryButtonRef} type="button" onClick={retry}>Try again</button>}
         />
       ) : null}
 

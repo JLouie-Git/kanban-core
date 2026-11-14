@@ -681,6 +681,7 @@ a.admin-statistics-card:hover {
   visibility: hidden;
 }
 
+.admin-list-heading:focus,
 .admin-dashboard-section-heading:focus {
   outline: 3px solid var(--accent);
   outline-offset: 3px;
