@@ -1,12 +1,18 @@
-import { useCallback, useRef, useState } from 'react'
-import {
-  getAdminUserRegistrationHistory,
-  type AdminHistoryRange,
-  type AdminUserRegistrationHistory,
-} from '../../admin/adminUsersApi'
+import { useCallback, useId, useRef, useState, type RefObject } from 'react'
+import type { AdminHistory, AdminHistoryRange } from '../../admin/adminHistory'
+import { DrawerReturnAction } from '../../components/DrawerActions'
 import { ErrorState } from '../../components/StateComponents'
 import { ApiError } from '../../lib/api'
 import { useRequestQuery } from '../../lib/requestState'
+
+type HistoryLabels = {
+  title: string
+  history: string
+  data: string
+  table: string
+  singularCount: string
+  countColumn: string
+}
 
 const rangeLabels = {
   Last30Days: 'Last 30 Days',
@@ -26,7 +32,11 @@ const axisFormats: Record<AdminHistoryRange, Intl.DateTimeFormatOptions> = {
   Past5Years: { year: 'numeric' },
 }
 
-function RegistrationHistoryChart({ range, periods }: AdminUserRegistrationHistory) {
+function HistoryChart({ range, periods, labels, drawerRef }: AdminHistory & {
+  labels: HistoryLabels
+  drawerRef: RefObject<HTMLDialogElement | null>
+}) {
+  const drawerTitleId = useId()
   const formatPeriod = new Intl.DateTimeFormat(undefined, { ...periodFormats[range], timeZone: 'UTC' })
   const formatAxis = new Intl.DateTimeFormat(undefined, { ...axisFormats[range], timeZone: 'UTC' })
   const formatCount = new Intl.NumberFormat()
@@ -48,7 +58,7 @@ function RegistrationHistoryChart({ range, periods }: AdminUserRegistrationHisto
       label: formatPeriod.format(date),
       axisLabel: formatAxis.format(date),
       count: formattedCount,
-      tooltip: `${formattedCount} ${count === 1 ? 'registration' : 'registrations'}`,
+      tooltip: `${formattedCount} ${count === 1 ? labels.singularCount : labels.countColumn.toLowerCase()}`,
       x: plot.left + index * xStep,
       y: plot.bottom - (count / maxTick) * (plot.bottom - plot.top),
     }
@@ -56,7 +66,7 @@ function RegistrationHistoryChart({ range, periods }: AdminUserRegistrationHisto
 
   return (
     <>
-      <svg className="admin-registration-plot" viewBox="0 0 436 176" aria-hidden="true">
+      <svg className="admin-history-plot" viewBox="0 0 436 176" aria-hidden="true">
         {Array.from({ length: tickCount + 1 }, (_, index) => {
           const y = plot.bottom - (index / tickCount) * (plot.bottom - plot.top)
           return (
@@ -74,7 +84,7 @@ function RegistrationHistoryChart({ range, periods }: AdminUserRegistrationHisto
           const hitEnd = Math.min(plot.right + 6, x + xStep / 2)
 
           return (
-            <g key={periodStart} className="admin-registration-point">
+            <g key={periodStart} className="admin-history-point">
               <circle cx={x} cy={y} r={2.5} />
               {index % axisLabelInterval === 0 ? (
                 <text x={x} y={plot.bottom + 20} textAnchor="middle">{axisLabel}</text>
@@ -92,52 +102,91 @@ function RegistrationHistoryChart({ range, periods }: AdminUserRegistrationHisto
           )
         })}
       </svg>
-      <details className="admin-registration-data">
-        <summary>View registration data</summary>
-        <table>
-          <caption className="sr-only">{rangeLabels[range]} user registrations (UTC)</caption>
-          <thead>
-            <tr>
-              <th scope="col">Period</th>
-              <th scope="col">Registrations</th>
-            </tr>
-          </thead>
-          <tbody>
-            {points.map(({ periodStart, label, count }) => (
-              <tr key={periodStart}>
-                <th scope="row">{label}</th>
-                <td>{count}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </details>
+      <dialog
+        ref={drawerRef}
+        className="project-details-drawer board-details-drawer admin-history-drawer"
+        aria-labelledby={drawerTitleId}
+      >
+        <header className="project-drawer-header">
+          <div className="project-drawer-title-row">
+            <h2 id={drawerTitleId}>{labels.title} data</h2>
+          </div>
+          <p>{rangeLabels[range]} (UTC)</p>
+        </header>
+        <div className="board-drawer-body">
+          <nav className="board-drawer-action-rail" aria-label="Chart data actions">
+            <DrawerReturnAction label="Close chart data" onReturn={() => drawerRef.current?.close()} />
+          </nav>
+          <div className="project-drawer-content" tabIndex={0} role="region" aria-label="Chart data table">
+            <table>
+              <caption className="sr-only">{rangeLabels[range]} {labels.table} (UTC)</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Period</th>
+                  <th scope="col">{labels.countColumn}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {points.map(({ periodStart, label, count }) => (
+                  <tr key={periodStart}>
+                    <th scope="row">{label}</th>
+                    <td>{count}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </dialog>
     </>
   )
 }
 
-export function AdminUserRegistrationHistorySection() {
+export function AdminHistorySection({ labels, loadHistory }: {
+  labels: HistoryLabels
+  loadHistory: (range: AdminHistoryRange) => Promise<AdminHistory>
+}) {
+  const titleId = useId()
   const [range, setRange] = useState<AdminHistoryRange>('CurrentYear')
   const [failure, setFailure] = useState<{ message: string; hideHistory: boolean } | null>(null)
   const rangeSelectRef = useRef<HTMLSelectElement>(null)
   const retryButtonRef = useRef<HTMLButtonElement>(null)
+  const viewDataButtonRef = useRef<HTMLButtonElement>(null)
+  const drawerRef = useRef<HTMLDialogElement>(null)
 
-  const load = useCallback(() => getAdminUserRegistrationHistory(range), [range])
+  const dismissUnavailableData = useCallback(() => {
+    const drawer = drawerRef.current
+    const shouldRestoreFocus = drawer?.open || document.activeElement === viewDataButtonRef.current
+    if (drawer?.open) {
+      drawer.close()
+    }
+    if (shouldRestoreFocus) {
+      rangeSelectRef.current?.focus()
+    }
+  }, [])
+
+  const load = useCallback(() => loadHistory(range), [loadHistory, range])
   const handleError = useCallback((error: unknown) => {
     const accessDenied = error instanceof ApiError && (error.status === 401 || error.status === 403)
+    if (accessDenied) {
+      dismissUnavailableData()
+    }
     setFailure(previous => ({
       message: accessDenied
-        ? 'You do not have permission to view user registration history.'
-        : `Unable to load registration history for ${rangeLabels[range]}. Please try again.`,
+        ? `You do not have permission to view ${labels.title.toLowerCase()}.`
+        : `Unable to load ${labels.history.toLowerCase()} for ${rangeLabels[range]}. Please try again.`,
       hideHistory: accessDenied || previous?.hideHistory === true,
     }))
-  }, [range])
-  const handleSuccess = useCallback(() => {
+  }, [dismissUnavailableData, labels.history, labels.title, range])
+  const handleSuccess = useCallback((nextHistory: AdminHistory) => {
+    if (nextHistory.periods.length === 0) {
+      dismissUnavailableData()
+    }
     if (retryButtonRef.current === document.activeElement) {
       rangeSelectRef.current?.focus()
     }
     setFailure(null)
-  }, [])
+  }, [dismissUnavailableData])
 
   const { data, isLoading, reload, reset, invalidatePendingRequest } = useRequestQuery({
     load,
@@ -145,6 +194,7 @@ export function AdminUserRegistrationHistorySection() {
     onSuccess: handleSuccess,
   })
   const history = failure?.hideHistory ? null : data
+  const hasChartData = Boolean(history?.periods.length)
   const loading = !failure && (isLoading || history?.range !== range)
 
   function changeRange(nextRange: AdminHistoryRange) {
@@ -162,16 +212,16 @@ export function AdminUserRegistrationHistorySection() {
   }
 
   return (
-    <section className="state-panel admin-registration-history" aria-labelledby="admin-registration-title">
-      <h2 id="admin-registration-title">User Registration History</h2>
+    <section className="state-panel admin-history-section" aria-labelledby={titleId}>
+      <h2 id={titleId}>{labels.title}</h2>
 
-      <div className="admin-registration-toolbar">
-        <div className="admin-registration-caption">
-          {history ? <span>Showing {rangeLabels[history.range]} (UTC)</span> : null}
+      <div className="admin-history-toolbar">
+        <div className="admin-history-caption">
+          <span aria-hidden={!history}>Showing {rangeLabels[history?.range ?? range]} (UTC)</span>
           <span
             role="status"
             aria-hidden={!loading}
-            aria-label={loading ? `Loading ${rangeLabels[range].toLowerCase()} registration history` : undefined}
+            aria-label={loading ? `Loading ${rangeLabels[range].toLowerCase()} ${labels.history.toLowerCase()}` : undefined}
           >
             Loading…
           </span>
@@ -188,14 +238,33 @@ export function AdminUserRegistrationHistorySection() {
         </label>
       </div>
 
-      <div className="admin-registration-body">
-        {history && (history.periods.length > 0
-          ? <RegistrationHistoryChart {...history} />
-          : <p>No registration history is available for this range.</p>)}
-        {!history && loading ? <div className="admin-registration-skeleton" aria-hidden="true" /> : null}
+      <div className={history ? 'admin-history-body' : 'admin-history-body admin-history-body-no-data'}>
+        <div className="admin-history-frame">
+          <div className="admin-history-chart-area">
+            {history && (hasChartData
+              ? <HistoryChart {...history} labels={labels} drawerRef={drawerRef} />
+              : <p>No {labels.history.toLowerCase()} is available for this range.</p>)}
+            {!history && loading ? <div className="admin-history-skeleton" aria-hidden="true" /> : null}
+          </div>
+          <div className="admin-history-data-action" aria-hidden={!hasChartData}>
+            <button
+              ref={viewDataButtonRef}
+              className="secondary-button"
+              type="button"
+              aria-haspopup="dialog"
+              disabled={!hasChartData}
+              onClick={event => {
+                event.currentTarget.focus()
+                drawerRef.current?.showModal()
+              }}
+            >
+              View {labels.data}
+            </button>
+          </div>
+        </div>
         {failure ? (
           <ErrorState
-            title="Registration history unavailable"
+            title={`${labels.history} unavailable`}
             message={failure.message}
             action={(
               <>
@@ -211,7 +280,9 @@ export function AdminUserRegistrationHistorySection() {
                 >
                   Try again
                 </button>
-                <span className="admin-registration-retry-status" role="status">{isLoading ? 'Retrying…' : ''}</span>
+                <span className="admin-history-retry-status" role="status">
+                  <span aria-hidden={!isLoading}>Retrying…</span>
+                </span>
               </>
             )}
           />

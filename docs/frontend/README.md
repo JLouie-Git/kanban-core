@@ -152,7 +152,8 @@ npm run build
 - The forgot-password page offers administrator assistance when self-service recovery is unavailable. This guidance is shown to everyone without revealing account or email verification status.
 - The root route redirects authenticated users to `/profile`.
 - The **Admin** link opens the dashboard. `/administration` redirects to the dashboard as well.
-- **User Registration History** charts UTC registration counts for all accounts, including deactivated accounts. It defaults to monthly counts for the current year. Administrators can also select daily counts for the last 30 days or yearly counts for the past five years. **View registration data** opens a table with the same periods and counts, including zero-count periods.
+- **User Registration History** charts UTC registration counts for all accounts, including deactivated accounts. It defaults to monthly counts for the current year. Administrators can also select daily counts for the last 30 days or yearly counts for the past five years. **View registration data** opens a drawer with the displayed range and a table that includes zero-count periods.
+- **Project Creation History** charts UTC creation counts for existing projects across all owners and activation states. It offers the same date ranges, defaults to the current year, and updates independently of the other dashboard sections. **View project creation data** opens a drawer with the displayed range and a table that includes zero-count periods.
 - Unmatched routes show the not-found page.
 - Protected routes require authentication; administrator pages also require the admin role.
 

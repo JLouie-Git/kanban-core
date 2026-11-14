@@ -538,11 +538,30 @@ function adminProjectStatisticsResponse() {
   return jsonResponse({ totalProjects: 8, activeProjects: 6, inactiveProjects: 2 })
 }
 
-function adminRegistrationHistoryResponse(
+function adminHistoryResponse(
   range = 'CurrentYear',
   periods = [{ periodStart: '2026-01-01', count: 5 }, { periodStart: '2026-02-01', count: 0 }],
 ) {
   return jsonResponse({ range, calculatedAtUtc: '2026-01-30T12:00:00Z', periods })
+}
+
+function adminProjectHistoryResponse() {
+  return adminHistoryResponse('CurrentYear', [{ periodStart: '2026-01-01', count: 3 }, { periodStart: '2026-02-01', count: 0 }])
+}
+
+function openChartDataDrawer(chart: HTMLElement, trigger: HTMLElement) {
+  const dialog = chart.querySelector('dialog')!
+  // JSDOM does not implement the native dialog methods.
+  Object.assign(dialog, {
+    showModal() {
+      dialog.setAttribute('open', '')
+    },
+    close() {
+      dialog.removeAttribute('open')
+    },
+  })
+  fireEvent.click(trigger)
+  return within(chart).getByRole('dialog')
 }
 
 function adminProjectsResponse(overrides: Record<string, unknown> = {}) {
@@ -1054,7 +1073,8 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(adminUsersResponse())
       .mockResolvedValueOnce(jsonResponse({ totalUsers: 3, activeUsers: 2, deactivatedUsers: 1 }))
       .mockResolvedValueOnce(adminProjectStatisticsResponse())
-      .mockResolvedValueOnce(adminRegistrationHistoryResponse())
+      .mockResolvedValueOnce(adminHistoryResponse())
+      .mockResolvedValueOnce(adminProjectHistoryResponse())
       .mockResolvedValueOnce(adminProjectsResponse())
     vi.stubGlobal('fetch', fetcher)
 
@@ -1098,7 +1118,8 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(jsonResponse({ totalUsers: 12, activeUsers: 9, deactivatedUsers: 3 }))
       .mockResolvedValueOnce(adminProjectStatisticsResponse())
-      .mockResolvedValueOnce(adminRegistrationHistoryResponse())
+      .mockResolvedValueOnce(adminHistoryResponse())
+      .mockResolvedValueOnce(adminProjectHistoryResponse())
     vi.stubGlobal('fetch', fetcher)
 
     renderRouteWithPathProbe('/administration/dashboard')
@@ -1119,7 +1140,7 @@ describe('KanbanCore routing', () => {
     expect(fetcher.mock.calls.map(([url]) => new URL(String(url)).pathname))
       .toEqual([
         '/api/auth/refresh', '/api/me', '/api/admin/users/statistics',
-        '/api/admin/projects/statistics', '/api/admin/users/registration-history',
+        '/api/admin/projects/statistics', '/api/admin/users/registration-history', '/api/admin/projects/creation-history',
       ])
   })
 
@@ -1143,9 +1164,10 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(jsonResponse({ totalUsers: 12, activeUsers: 9, deactivatedUsers: 3 }))
       .mockResolvedValueOnce(adminProjectStatisticsResponse())
       .mockReturnValueOnce(initial.promise)
+      .mockResolvedValueOnce(adminProjectHistoryResponse())
       .mockReturnValueOnce(daily.promise)
       .mockReturnValueOnce(yearly.promise)
-      .mockResolvedValueOnce(adminRegistrationHistoryResponse('Last30Days', [{ periodStart: '2026-01-30', count: 1 }]))
+      .mockResolvedValueOnce(adminHistoryResponse('Last30Days', [{ periodStart: '2026-01-30', count: 1 }]))
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/administration/dashboard')
@@ -1156,45 +1178,177 @@ describe('KanbanCore routing', () => {
     const projectCard = screen.getByRole('link', { name: 'Total Projects 8' })
     expect(select).toHaveValue('CurrentYear')
     const loadingStatus = within(history).getByRole('status', { name: 'Loading current year registration history' })
-    expect(history.querySelector('.admin-registration-skeleton')).toBeInTheDocument()
+    expect(history.querySelector('.admin-history-skeleton')).toBeInTheDocument()
 
-    await act(() => initial.resolve(adminRegistrationHistoryResponse()))
+    await act(() => initial.resolve(adminHistoryResponse()))
     expect(loadingStatus).toBeInTheDocument()
     expect(loadingStatus).toHaveAttribute('aria-hidden', 'true')
-    const dataToggle = within(history).getByText('View registration data')
-    fireEvent.click(dataToggle)
-    const monthlyTable = within(history).getByRole('table', { name: 'Current Year user registrations (UTC)' })
+    const dataButton = within(history).getByRole('button', { name: 'View registration data' })
+    const drawer = openChartDataDrawer(history, dataButton)
+    const monthlyTable = within(drawer).getByRole('table', { name: 'Current Year user registrations (UTC)' })
     expect(within(monthlyTable).getByRole('row', { name: `${january} ${(5).toLocaleString()}` })).toBeInTheDocument()
     expect(within(monthlyTable).getByRole('row', { name: `${february} ${(0).toLocaleString()}` })).toBeInTheDocument()
     expect(history.querySelector('svg polyline')).toBeInTheDocument()
     expect(history.querySelector('svg rect title')?.textContent).toBe(`${january} · ${(5).toLocaleString()} registrations`)
     expect(history.querySelectorAll('svg rect title')[1]?.textContent).toBe(`${february} · ${(0).toLocaleString()} registrations`)
 
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Close chart data' }))
     select.focus()
     fireEvent.change(select, { target: { value: 'Last30Days' } })
-    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(6))
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(7))
     expect(within(history).getByRole('status', { name: 'Loading last 30 days registration history' })).toBe(loadingStatus)
     expect(select).toHaveFocus()
     expect(within(history).getByText('Showing Current Year (UTC)')).toBeInTheDocument()
-    expect(within(history).getByRole('table')).toBe(monthlyTable)
+    expect(dataButton).toBeEnabled()
     fireEvent.change(select, { target: { value: 'Past5Years' } })
-    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(7))
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(8))
 
-    await act(() => yearly.resolve(adminRegistrationHistoryResponse('Past5Years', [{ periodStart: '2025-01-01', count: 7 }])))
-    expect(within(history).getByRole('row', { name: `${year} ${(7).toLocaleString()}` })).toBeInTheDocument()
+    await act(() => yearly.resolve(adminHistoryResponse('Past5Years', [{ periodStart: '2025-01-01', count: 7 }])))
+    fireEvent.click(dataButton)
+    expect(within(drawer).getByRole('row', { name: `${year} ${(7).toLocaleString()}` })).toBeInTheDocument()
     expect(history.querySelector('svg rect title')?.textContent).toBe(`${year} · ${(7).toLocaleString()} registrations`)
-    await act(() => daily.resolve(adminRegistrationHistoryResponse('Last30Days', [{ periodStart: '2026-01-30', count: 99 }])))
-    expect(within(history).getByRole('table', { name: 'Past 5 Years user registrations (UTC)' })).toBe(monthlyTable)
-    expect(within(history).queryByText((99).toLocaleString())).not.toBeInTheDocument()
+    await act(() => daily.resolve(adminHistoryResponse('Last30Days', [{ periodStart: '2026-01-30', count: 99 }])))
+    expect(within(drawer).getByRole('table', { name: 'Past 5 Years user registrations (UTC)' })).toBe(monthlyTable)
+    expect(within(drawer).queryByText((99).toLocaleString())).not.toBeInTheDocument()
 
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Close chart data' }))
     fireEvent.change(select, { target: { value: 'Last30Days' } })
-    expect(await within(history).findByRole('row', { name: `${day} ${(1).toLocaleString()}` })).toBeInTheDocument()
+    fireEvent.click(dataButton)
+    expect(await within(drawer).findByRole('row', { name: `${day} ${(1).toLocaleString()}` })).toBeInTheDocument()
     expect(history.querySelector('svg rect title')?.textContent).toBe(`${day} · ${(1).toLocaleString()} registration`)
     expect(screen.getByRole('link', { name: 'Total Users 12' })).toBe(userCard)
     expect(screen.getByRole('link', { name: 'Total Projects 8' })).toBe(projectCard)
-    expect(fetcher.mock.calls.slice(4).map(([url]) => new URL(String(url)).pathname + new URL(String(url)).search))
-      .toEqual(['CurrentYear', 'Last30Days', 'Past5Years', 'Last30Days']
+    expect(fetcher.mock.calls.slice(6).map(([url]) => new URL(String(url)).pathname + new URL(String(url)).search))
+      .toEqual(['Last30Days', 'Past5Years', 'Last30Days']
         .map(range => `/api/admin/users/registration-history?range=${range}`))
+  })
+
+  it('charts project creation counts independently and ignores an older range response', async () => {
+    const initial = Promise.withResolvers<Response>()
+    const staleDaily = Promise.withResolvers<Response>()
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({
+        token: jwtWithClaims({ role: 'Admin' }),
+        expiresAt: '2099-01-01T00:00:00.000Z',
+      }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(jsonResponse({ totalUsers: 12, activeUsers: 9, deactivatedUsers: 3 }))
+      .mockResolvedValueOnce(adminProjectStatisticsResponse())
+      .mockResolvedValueOnce(adminHistoryResponse())
+      .mockReturnValueOnce(initial.promise)
+      .mockReturnValueOnce(staleDaily.promise)
+      .mockResolvedValueOnce(adminHistoryResponse('Past5Years', [{ periodStart: '2025-01-01', count: 7 }]))
+      .mockResolvedValueOnce(adminHistoryResponse('Last30Days', [{ periodStart: '2026-01-30', count: 1 }]))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/administration/dashboard')
+
+    const chart = await screen.findByRole('region', { name: 'Project Creation History' })
+    const history = within(chart)
+    const registration = within(screen.getByRole('region', { name: 'User Registration History' }))
+    const select = history.getByRole('combobox', { name: 'Date range' })
+    expect(select).toHaveValue('CurrentYear')
+    expect(history.getByRole('status', { name: 'Loading current year project creation history' })).toBeInTheDocument()
+    expect(chart.querySelector('.admin-history-skeleton')).toBeInTheDocument()
+    const registrationCaption = await registration.findByText('Showing Current Year (UTC)')
+
+    await act(() => initial.resolve(adminProjectHistoryResponse()))
+    const dataButton = history.getByRole('button', { name: 'View project creation data' })
+    const drawer = openChartDataDrawer(chart, dataButton)
+    const table = within(drawer).getByRole('table', { name: 'Current Year projects created (UTC)' })
+    const month = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' })
+    const january = month.format(new Date('2026-01-01T00:00:00Z'))
+    const february = month.format(new Date('2026-02-01T00:00:00Z'))
+    expect(within(table).getByRole('row', { name: `${january} 3` })).toBeInTheDocument()
+    expect(within(table).getByRole('row', { name: `${february} 0` })).toBeInTheDocument()
+    expect(chart.querySelector('svg polyline')).toBeInTheDocument()
+    expect(Array.from(chart.querySelectorAll('svg rect title'), tooltip => tooltip.textContent)).toEqual([
+      `${january} · 3 projects created`,
+      `${february} · 0 projects created`,
+    ])
+    expect(chart.querySelectorAll('svg circle')[1]).toHaveAttribute('cy', chart.querySelector('svg line')!.getAttribute('y1'))
+
+    expectDrawerReturnAction(drawer, 'Close chart data')
+    const close = within(drawer).getByRole('button', { name: 'Close chart data' })
+    fireEvent.click(close)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    select.focus()
+    fireEvent.change(select, { target: { value: 'Last30Days' } })
+    expect(select).toHaveFocus()
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(7))
+    expect(history.getByText('Showing Current Year (UTC)')).toBeInTheDocument()
+    fireEvent.click(dataButton)
+    expect(within(drawer).getByRole('table', { name: 'Current Year projects created (UTC)' })).toBe(table)
+    fireEvent.click(close)
+
+    fireEvent.change(select, { target: { value: 'Past5Years' } })
+    const year = new Intl.DateTimeFormat(undefined, { year: 'numeric', timeZone: 'UTC' })
+      .format(new Date('2025-01-01T00:00:00Z'))
+    fireEvent.click(dataButton)
+    expect(await within(drawer).findByRole('row', { name: `${year} 7` })).toBeInTheDocument()
+    expect(chart.querySelector('svg rect title')).toHaveTextContent(`${year} · 7 projects created`)
+    await act(() => staleDaily.resolve(adminHistoryResponse('Last30Days', [{ periodStart: '2026-01-30', count: 99 }])))
+    expect(within(drawer).getByRole('table', { name: 'Past 5 Years projects created (UTC)' })).toBe(table)
+    expect(within(drawer).queryByText('99')).not.toBeInTheDocument()
+
+    fireEvent.click(close)
+    fireEvent.change(select, { target: { value: 'Last30Days' } })
+    const day = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
+      .format(new Date('2026-01-30T00:00:00Z'))
+    fireEvent.click(dataButton)
+    expect(await within(drawer).findByRole('row', { name: `${day} 1` })).toBeInTheDocument()
+    expect(chart.querySelector('svg rect title')).toHaveTextContent(`${day} · 1 project created`)
+    expect(registration.getByRole('combobox', { name: 'Date range' })).toHaveValue('CurrentYear')
+    expect(registration.getByText('Showing Current Year (UTC)')).toBe(registrationCaption)
+    expect(fetcher.mock.calls.slice(5).map(([url]) => String(url))).toEqual(
+      ['CurrentYear', 'Last30Days', 'Past5Years', 'Last30Days']
+        .map(range => `https://localhost:7195/api/admin/projects/creation-history?range=${range}`),
+    )
+  })
+
+  it('keeps project history visible through a failed range change and retries only that range', async () => {
+    const retry = Promise.withResolvers<Response>()
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({
+        token: jwtWithClaims({ role: 'Admin' }),
+        expiresAt: '2099-01-01T00:00:00.000Z',
+      }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(jsonResponse({ totalUsers: 12, activeUsers: 9, deactivatedUsers: 3 }))
+      .mockResolvedValueOnce(adminProjectStatisticsResponse())
+      .mockResolvedValueOnce(adminHistoryResponse())
+      .mockResolvedValueOnce(adminProjectHistoryResponse())
+      .mockResolvedValueOnce(jsonResponse({ message: 'Internal error' }, { status: 500 }))
+      .mockReturnValueOnce(retry.promise)
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/administration/dashboard')
+
+    const chart = await screen.findByRole('region', { name: 'Project Creation History' })
+    const history = within(chart)
+    const select = history.getByRole('combobox', { name: 'Date range' })
+    const caption = await history.findByText('Showing Current Year (UTC)')
+    const plot = chart.querySelector('svg')
+    fireEvent.change(select, { target: { value: 'Past5Years' } })
+    const retryButton = await history.findByRole('button', { name: 'Try again' })
+    expect(history.getByRole('alert')).toHaveTextContent('Unable to load project creation history for Past 5 Years')
+    retryButton.focus()
+    fireEvent.click(retryButton)
+    fireEvent.click(retryButton)
+    expect(retryButton).toHaveFocus()
+    expect(retryButton).toHaveAttribute('aria-disabled', 'true')
+    expect(history.getByRole('status')).toHaveTextContent('Retrying')
+    expect(history.getByText('Showing Current Year (UTC)')).toBe(caption)
+    expect(chart.querySelector('svg')).toBe(plot)
+
+    await act(() => retry.resolve(adminHistoryResponse('Past5Years', [])))
+    expect(history.getByText('No project creation history is available for this range.')).toBeInTheDocument()
+    expect(history.queryByRole('alert')).not.toBeInTheDocument()
+    expect(select).toHaveFocus()
+    expect(fetcher.mock.calls.slice(6).map(([url]) => String(url))).toEqual(
+      Array(2).fill('https://localhost:7195/api/admin/projects/creation-history?range=Past5Years'),
+    )
   })
 
   it('keeps the chart and retry control stable through a failed range change and a delayed retry', async () => {
@@ -1207,7 +1361,8 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(jsonResponse({ totalUsers: 12, activeUsers: 9, deactivatedUsers: 3 }))
       .mockResolvedValueOnce(adminProjectStatisticsResponse())
-      .mockResolvedValueOnce(adminRegistrationHistoryResponse())
+      .mockResolvedValueOnce(adminHistoryResponse())
+      .mockResolvedValueOnce(adminProjectHistoryResponse())
       .mockResolvedValueOnce(jsonResponse({ message: 'Internal error' }, { status: 500 }))
       .mockReturnValueOnce(retry.promise)
     vi.stubGlobal('fetch', fetcher)
@@ -1231,15 +1386,16 @@ describe('KanbanCore routing', () => {
     expect(history.querySelector('svg')).toBe(plot)
     expect(screen.getByRole('link', { name: 'Total Projects 8' })).toBeInTheDocument()
 
-    await act(() => retry.resolve(adminRegistrationHistoryResponse('Past5Years', [])))
+    await act(() => retry.resolve(adminHistoryResponse('Past5Years', [])))
     expect(within(history).getByText('No registration history is available for this range.')).toBeInTheDocument()
     expect(within(history).queryByRole('alert')).not.toBeInTheDocument()
     expect(select).toHaveFocus()
-    expect(fetcher).toHaveBeenCalledTimes(7)
-    expect(fetcher.mock.calls[6]?.[0]).toBe(fetcher.mock.calls[5]?.[0])
+    expect(fetcher).toHaveBeenCalledTimes(8)
+    expect(fetcher.mock.calls[7]?.[0]).toBe(fetcher.mock.calls[6]?.[0])
   })
 
   it.each([401, 403])('applies the existing authorization behavior when registration history returns %s', async status => {
+    const rangeResponse = Promise.withResolvers<Response>()
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(jsonResponse({
         token: jwtWithClaims({ role: 'Admin' }),
@@ -1248,21 +1404,33 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(jsonResponse({ totalUsers: 12, activeUsers: 9, deactivatedUsers: 3 }))
       .mockResolvedValueOnce(adminProjectStatisticsResponse())
-      .mockResolvedValueOnce(adminRegistrationHistoryResponse())
-      .mockResolvedValueOnce(jsonResponse({ message: 'Restricted history' }, { status }))
+      .mockResolvedValueOnce(adminHistoryResponse())
+      .mockResolvedValueOnce(adminProjectHistoryResponse())
+      .mockReturnValueOnce(rangeResponse.promise)
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/administration/dashboard')
 
     const history = await screen.findByRole('region', { name: 'User Registration History' })
-    await within(history).findByText('Showing Current Year (UTC)')
-    fireEvent.change(within(history).getByRole('combobox', { name: 'Date range' }), { target: { value: 'Past5Years' } })
+    const viewDataButton = await within(history).findByRole('button', { name: 'View registration data' })
+    const rangeSelect = within(history).getByRole('combobox', { name: 'Date range' })
+    fireEvent.change(rangeSelect, { target: { value: 'Past5Years' } })
+
+    if (status === 403) {
+      const drawer = openChartDataDrawer(history, viewDataButton)
+      fireEvent.click(within(drawer).getByRole('button', { name: 'Close chart data' }))
+      // Closing a native dialog returns focus to its trigger.
+      viewDataButton.focus()
+    }
+
+    await act(() => rangeResponse.resolve(jsonResponse({ message: 'Restricted history' }, { status })))
 
     if (status === 401) {
       expect(await screen.findByRole('heading', { name: /sign in to kanbancore/i })).toBeInTheDocument()
     } else {
       expect(await within(history).findByRole('alert')).toHaveTextContent('You do not have permission to view user registration history.')
-      expect(within(history).queryByText('View registration data')).not.toBeInTheDocument()
+      expect(within(history).queryByRole('button', { name: 'View registration data' })).not.toBeInTheDocument()
+      expect(rangeSelect).toHaveFocus()
       expect(screen.getByRole('link', { name: 'Total Users 12' })).toBeInTheDocument()
     }
   })
@@ -1283,7 +1451,8 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(jsonResponse({ totalUsers: 12, activeUsers: 9, deactivatedUsers: 3 }))
       .mockResolvedValueOnce(adminProjectStatisticsResponse())
-      .mockResolvedValueOnce(adminRegistrationHistoryResponse())
+      .mockResolvedValueOnce(adminHistoryResponse())
+      .mockResolvedValueOnce(adminProjectHistoryResponse())
       .mockResolvedValueOnce(resource === 'users' ? adminUsersResponse() : adminProjectsResponse())
     vi.stubGlobal('fetch', fetcher)
 
@@ -1318,7 +1487,8 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(profileResponse())
       .mockReturnValueOnce(initial.promise)
       .mockResolvedValueOnce(adminProjectStatisticsResponse())
-      .mockResolvedValueOnce(adminRegistrationHistoryResponse())
+      .mockResolvedValueOnce(adminHistoryResponse())
+      .mockResolvedValueOnce(adminProjectHistoryResponse())
       .mockReturnValueOnce(retry.promise)
     vi.stubGlobal('fetch', fetcher)
 
@@ -1355,7 +1525,7 @@ describe('KanbanCore routing', () => {
     expect(fetcher.mock.calls.map(([url]) => new URL(String(url)).pathname))
       .toEqual([
         '/api/auth/refresh', '/api/me', '/api/admin/users/statistics',
-        '/api/admin/projects/statistics', '/api/admin/users/registration-history', '/api/admin/users/statistics',
+        '/api/admin/projects/statistics', '/api/admin/users/registration-history', '/api/admin/projects/creation-history', '/api/admin/users/statistics',
       ])
   })
 
@@ -1370,7 +1540,8 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(jsonResponse({ totalUsers: 12, activeUsers: 9, deactivatedUsers: 3 }))
       .mockReturnValueOnce(initial.promise)
-      .mockResolvedValueOnce(adminRegistrationHistoryResponse())
+      .mockResolvedValueOnce(adminHistoryResponse())
+      .mockResolvedValueOnce(adminProjectHistoryResponse())
       .mockReturnValueOnce(failedRetry.promise)
       .mockResolvedValueOnce(jsonResponse({ totalProjects: 0, activeProjects: 0, inactiveProjects: 0 }))
     vi.stubGlobal('fetch', fetcher)
@@ -1424,7 +1595,8 @@ describe('KanbanCore routing', () => {
         ? deniedResponse
         : jsonResponse({ totalUsers: 12, activeUsers: 9, deactivatedUsers: 3 }))
       .mockResolvedValueOnce(resource === 'projects' ? deniedResponse : adminProjectStatisticsResponse())
-      .mockResolvedValueOnce(adminRegistrationHistoryResponse())
+      .mockResolvedValueOnce(adminHistoryResponse())
+      .mockResolvedValueOnce(adminProjectHistoryResponse())
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/administration/dashboard')
@@ -1450,7 +1622,8 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(jsonResponse({ totalUsers: 3, activeUsers: 2, deactivatedUsers: 1 }))
       .mockResolvedValueOnce(adminProjectStatisticsResponse())
-      .mockResolvedValueOnce(adminRegistrationHistoryResponse())
+      .mockResolvedValueOnce(adminHistoryResponse())
+      .mockResolvedValueOnce(adminProjectHistoryResponse())
     vi.stubGlobal('fetch', fetcher)
 
     renderRouteWithPathProbe('/administration')
@@ -2730,7 +2903,8 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(projectsResponse())
       .mockResolvedValueOnce(jsonResponse({ totalUsers: 3, activeUsers: 2, deactivatedUsers: 1 }))
       .mockResolvedValueOnce(adminProjectStatisticsResponse())
-      .mockResolvedValueOnce(adminRegistrationHistoryResponse())
+      .mockResolvedValueOnce(adminHistoryResponse())
+      .mockResolvedValueOnce(adminProjectHistoryResponse())
     vi.stubGlobal('fetch', fetcher)
 
     renderRoute('/projects')

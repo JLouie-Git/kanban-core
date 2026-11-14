@@ -452,13 +452,13 @@ a.admin-statistics-card:hover {
   content: '';
 }
 
-.admin-registration-history {
+.admin-history-section {
   min-width: 0;
   align-content: start;
   container-type: inline-size;
 }
 
-.admin-registration-toolbar {
+.admin-history-toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -468,20 +468,20 @@ a.admin-statistics-card:hover {
   padding-top: 8px;
 }
 
-.admin-registration-history .admin-filter-field {
+.admin-history-section .admin-filter-field {
   grid-template-columns: auto minmax(0, auto);
   align-items: center;
   gap: 8px;
   margin-inline-start: auto;
 }
 
-.admin-registration-history .admin-filter-field select {
+.admin-history-section .admin-filter-field select {
   min-height: 30px;
   padding-inline: 7px;
   font-size: 0.8rem;
 }
 
-.admin-registration-caption {
+.admin-history-caption {
   display: flex;
   flex: 1;
   flex-wrap: wrap;
@@ -489,24 +489,29 @@ a.admin-statistics-card:hover {
   font-size: 0.875rem;
 }
 
-.admin-registration-caption [aria-hidden='true'] {
+.admin-history-caption [aria-hidden='true'],
+.admin-history-retry-status [aria-hidden='true'],
+.admin-history-data-action[aria-hidden='true'] {
   visibility: hidden;
 }
 
-.admin-registration-body {
+.admin-history-body {
   position: relative;
   min-width: 0;
-  min-height: calc(100cqw * 176 / 436 + 3.5rem);
 }
 
-.admin-registration-plot,
-.admin-registration-skeleton {
+.admin-history-chart-area {
+  min-height: calc(100cqw * 176 / 436);
+}
+
+.admin-history-plot,
+.admin-history-skeleton {
   display: block;
   width: 100%;
   aspect-ratio: 436 / 176;
 }
 
-.admin-registration-skeleton {
+.admin-history-skeleton {
   border: 1px solid var(--border);
   border-radius: 6px;
   background: repeating-linear-gradient(
@@ -516,68 +521,136 @@ a.admin-statistics-card:hover {
   );
 }
 
-.admin-registration-plot line {
+.admin-history-plot line {
   stroke: var(--border-strong);
 }
 
-.admin-registration-plot text {
+.admin-history-plot text {
   fill: var(--text-muted);
   font-size: 10.5px;
 }
 
-.admin-registration-plot polyline {
+.admin-history-plot polyline {
   fill: none;
   stroke: var(--accent);
   stroke-width: 2;
   stroke-linejoin: round;
 }
 
-.admin-registration-point circle {
+.admin-history-point circle {
   fill: var(--accent);
 }
 
-.admin-registration-point:hover circle {
+.admin-history-point:hover circle {
   r: 4.5px;
 }
 
-.admin-registration-data {
+.admin-history-data-action {
   margin-top: 12px;
   border-top: 1px solid var(--border);
   padding-top: 8px;
 }
 
-.admin-registration-data summary {
-  width: fit-content;
-  padding-block: 6px;
-  cursor: pointer;
+.project-details-drawer.admin-history-drawer {
+  position: fixed;
+  inset: 0 0 0 auto;
+  width: min(100%, 480px);
+  min-height: 0;
+  height: 100%;
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  grid-template-rows: auto minmax(0, 1fr);
+  overflow: visible;
+  border: 0;
+  border-inline-start: 1px solid var(--border);
+  color: var(--text);
+  font-weight: 400;
 }
 
-.admin-registration-data table {
+.admin-history-drawer:not([open]) {
+  display: none;
+}
+
+.admin-history-drawer::backdrop {
+  background: rgb(0 0 0 / 0.22);
+}
+
+.admin-history-drawer .project-drawer-header {
+  gap: 6px;
+}
+
+.admin-history-drawer .project-drawer-title-row {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.admin-history-drawer .project-drawer-header p {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+
+.admin-history-drawer .project-drawer-content {
+  overscroll-behavior: contain;
+}
+
+.admin-history-drawer table {
   width: 100%;
   border-collapse: collapse;
   text-align: left;
   font-size: 0.875rem;
 }
 
-.admin-registration-data th,
-.admin-registration-data td {
+.admin-history-drawer th,
+.admin-history-drawer td {
   padding: 6px 8px;
   border-bottom: 1px solid var(--border);
 }
 
-.admin-registration-data :is(th, td):last-child {
+.admin-history-drawer thead th {
+  color: var(--text-muted);
+  font-size: 0.9375rem;
+  font-weight: 700;
+}
+
+.admin-history-drawer tbody th {
+  font-weight: inherit;
+}
+
+.admin-history-drawer :is(th, td):last-child {
   text-align: right;
 }
 
-.admin-registration-body .state-panel-error {
+.admin-history-body .state-panel-error {
   margin-top: 8px;
 }
 
-.admin-registration-body .state-actions {
+.admin-history-body-no-data > .state-panel-error {
+  position: absolute;
+  inset: 0;
+  align-content: start;
+  gap: 8px;
+  margin-top: 0;
+  padding: 10px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
+.admin-history-body-no-data > .state-panel-error h2 {
+  font-size: 1rem;
+}
+
+.admin-history-body-no-data > .state-panel-error p {
+  margin-top: 4px;
+  font-size: 0.875rem;
+}
+
+.admin-history-body .state-actions {
   align-items: center;
 }
 
-.admin-registration-retry-status {
+.admin-history-retry-status {
   min-width: 8ch;
 }
 
@@ -2768,7 +2841,8 @@ h1 {
   font-size: 1rem;
 }
 
-.project-drawer-title-row h2 {
+.project-drawer-title-row h2,
+.admin-history-drawer .project-drawer-title-row h2 {
   min-width: 0;
   margin: 0;
   color: var(--heading);

@@ -1,7 +1,26 @@
-import { EmptyState } from '../../components/StateComponents'
+import { getAdminProjectCreationHistory } from '../../admin/adminProjectsApi'
+import { getAdminUserRegistrationHistory } from '../../admin/adminUsersApi'
+import { AdminHistorySection } from './AdminHistorySection'
 import { AdminProjectStatisticsSection } from './AdminProjectStatisticsSection'
-import { AdminUserRegistrationHistorySection } from './AdminUserRegistrationHistorySection'
 import { AdminUserStatisticsSection } from './AdminUserStatisticsSection'
+
+const registrationHistoryLabels = {
+  title: 'User Registration History',
+  history: 'Registration history',
+  data: 'registration data',
+  table: 'user registrations',
+  singularCount: 'registration',
+  countColumn: 'Registrations',
+}
+
+const projectHistoryLabels = {
+  title: 'Project Creation History',
+  history: 'Project creation history',
+  data: 'project creation data',
+  table: 'projects created',
+  singularCount: 'project created',
+  countColumn: 'Projects created',
+}
 
 export function AdminDashboardPage() {
   return (
@@ -13,8 +32,8 @@ export function AdminDashboardPage() {
       <div className="admin-dashboard-sections">
         <AdminUserStatisticsSection />
         <AdminProjectStatisticsSection />
-        <AdminUserRegistrationHistorySection />
-        <EmptyState title="Project Creation History" />
+        <AdminHistorySection labels={registrationHistoryLabels} loadHistory={getAdminUserRegistrationHistory} />
+        <AdminHistorySection labels={projectHistoryLabels} loadHistory={getAdminProjectCreationHistory} />
       </div>
     </section>
   )
