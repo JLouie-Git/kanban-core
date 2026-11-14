@@ -495,7 +495,6 @@ a.admin-statistics-card:hover {
 }
 
 .admin-history-caption [aria-hidden='true'],
-.admin-dashboard-retry-status[aria-hidden='true'],
 .admin-history-data-action[aria-hidden='true'] {
   visibility: hidden;
 }
@@ -671,7 +670,8 @@ a.admin-statistics-card:hover {
 }
 
 .admin-dashboard-retry-status {
-  min-width: 8ch;
+  min-width: 9ch;
+  min-height: 1lh;
 }
 
 .admin-page-header h1,

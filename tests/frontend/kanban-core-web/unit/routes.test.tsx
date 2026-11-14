@@ -1620,17 +1620,21 @@ describe('KanbanCore routing', () => {
 
     initial.resolve(jsonResponse({ message: 'Internal error' }, { status: 500 }))
     const retryButton = await within(statistics).findByRole('button', { name: 'Try again' })
+    const retryStatus = within(statistics).getByRole('status')
+    expect(retryStatus).toBeEmptyDOMElement()
     retryButton.focus()
     fireEvent.click(retryButton)
     expect(within(statistics).getByRole('alert')).toHaveTextContent('Unable to load project statistics')
-    expect(within(statistics).getByRole('status')).toHaveTextContent('Retrying')
+    expect(within(statistics).getByRole('status')).toBe(retryStatus)
+    expect(retryStatus).toHaveTextContent('Retrying')
     expect(retryButton).toHaveFocus()
     expect(retryButton).toHaveAttribute('aria-disabled', 'true')
 
     failedRetry.resolve(jsonResponse({ message: 'Internal error' }, { status: 500 }))
     await waitFor(() => expect(retryButton).toHaveAttribute('aria-disabled', 'false'))
     expect(retryButton).toHaveFocus()
-    expect(within(statistics).queryByRole('status')).not.toBeInTheDocument()
+    expect(within(statistics).getByRole('status')).toBe(retryStatus)
+    expect(retryStatus).toBeEmptyDOMElement()
     fireEvent.click(retryButton)
 
     expect(await within(statistics).findByRole('link', { name: 'Total Projects 0' })).toHaveFocus()

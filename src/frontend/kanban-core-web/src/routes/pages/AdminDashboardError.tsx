@@ -28,8 +28,8 @@ export function AdminDashboardError({ title, message, isRetrying, retryButtonRef
           >
             Try again
           </button>
-          <span className="admin-dashboard-retry-status" role="status" aria-hidden={!isRetrying}>
-            Retrying…
+          <span className="admin-dashboard-retry-status" role="status">
+            {isRetrying ? 'Retrying…' : null}
           </span>
         </>
       )}
