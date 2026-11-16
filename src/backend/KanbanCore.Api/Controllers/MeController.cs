@@ -3,6 +3,7 @@ using KanbanCore.Api.Auth;
 using KanbanCore.Application.Features.AccountActivities.GetList;
 using KanbanCore.Application.Features.Activities.Common;
 using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Features.Me.GetDashboardProjects;
 using KanbanCore.Application.Features.Me.GetDashboardStatistics;
 using KanbanCore.Application.Features.Me.GetMyProfile;
 using KanbanCore.Application.Features.Me.Update;
@@ -25,6 +26,16 @@ namespace KanbanCore.Api.Controllers
         {
             var result = await handler.HandleAsync(ct);
             return Ok(result);
+        }
+
+        [HttpGet("dashboard/projects")]
+        [ResponseCache(NoStore = true)]
+        public async Task<ActionResult<IReadOnlyList<DashboardProjectDto>>> GetDashboardProjects(
+            [FromServices] GetDashboardProjectsHandler handler,
+            CancellationToken ct)
+        {
+            var projects = await handler.HandleAsync(ct);
+            return Ok(projects);
         }
 
         [HttpGet("activities")]

@@ -26,6 +26,7 @@ using KanbanCore.Application.Features.Columns.Update;
 using KanbanCore.Application.Features.Auth.EmailVerification;
 using KanbanCore.Application.Features.Me.ChangePassword;
 using KanbanCore.Application.Features.Me.GetMyProfile;
+using KanbanCore.Application.Features.Me.GetDashboardProjects;
 using KanbanCore.Application.Features.Me.GetDashboardStatistics;
 using KanbanCore.Application.Features.Me.Update;
 using KanbanCore.Application.Features.Me.ChangeEmail;
@@ -150,6 +151,7 @@ namespace KanbanCore.Application
             // User
             services.AddScoped<GetMyProfileHandler>();
             services.AddScoped<GetDashboardStatisticsHandler>();
+            services.AddScoped<GetDashboardProjectsHandler>();
             services.AddScoped<UpdateMyProfileHandler>();
             services.AddScoped<ChangeMyPasswordHandler>();
             services.AddScoped<ChangeMyEmailHandler>();
