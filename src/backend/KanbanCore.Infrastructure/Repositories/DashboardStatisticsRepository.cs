@@ -20,20 +20,19 @@ namespace KanbanCore.Infrastructure.Repositories
             var memberProjects = _dbContext.Projects
                 .Where(project => project.Members.Any(member => member.UserId == userId && member.IsActive));
 
-            var projectCounts = await memberProjects
+            var projectCounts = memberProjects
                 .GroupBy(_ => 1)
                 .Select(projects => new
                 {
                     Total = projects.LongCount(),
                     Owned = projects.LongCount(project => project.OwnerUserId == userId)
-                })
-                .SingleOrDefaultAsync(ct);
+                });
 
             var activeMemberProjectIds = memberProjects
                 .Where(project => project.IsActive)
                 .Select(project => project.Id);
 
-            var taskCounts = await _dbContext.TaskItems
+            var taskCounts = _dbContext.TaskItems
                 .Where(task => task.AssigneeUserId == userId &&
                     task.IsActive &&
                     task.Board.IsActive &&
@@ -41,16 +40,18 @@ namespace KanbanCore.Infrastructure.Repositories
                 .GroupBy(_ => 1)
                 .Select(tasks => new
                 {
-                    Assigned = tasks.LongCount(),
-                    Completed = tasks.LongCount(task => task.Status.Outcome == StatusOutcome.Completed)
-                })
+                    Assigned = (long?)tasks.LongCount(),
+                    Completed = (long?)tasks.LongCount(task => task.Status.Outcome == StatusOutcome.Completed)
+                });
+
+            var statistics = await (
+                from projects in projectCounts
+                from tasks in taskCounts.DefaultIfEmpty()
+                select new DashboardStatisticsDto(
+                    projects.Total, projects.Owned, tasks.Assigned ?? 0, tasks.Completed ?? 0))
                 .SingleOrDefaultAsync(ct);
 
-            return new DashboardStatisticsDto(
-                projectCounts?.Total ?? 0,
-                projectCounts?.Owned ?? 0,
-                taskCounts?.Assigned ?? 0,
-                taskCounts?.Completed ?? 0);
+            return statistics ?? new DashboardStatisticsDto(0, 0, 0, 0);
         }
     }
 }

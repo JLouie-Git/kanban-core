@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -8,7 +9,11 @@ using KanbanCore.Application.Features.Tasks.GetDetails;
 using KanbanCore.Application.Features.Tasks.Update;
 using KanbanCore.Domain.Entities;
 using KanbanCore.Domain.Enums;
+using KanbanCore.Infrastructure.Persistence;
+using KanbanCore.Infrastructure.Repositories;
 using KanbanCore.IntegrationTests.Fixtures;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace KanbanCore.IntegrationTests.Api;
 
@@ -153,6 +158,38 @@ public sealed class DashboardStatisticsEndpointsTests : ApiEndpointTestBase
         }
     }
 
+    [Fact]
+    public async Task GetStatistics_ShouldKeepCountsConsistentWhenMembershipChangesDuringRead()
+    {
+        const string memberId = "dashboard-member";
+        var project = new Project("Shared", "Project with a former member", "dashboard-owner");
+        project.AddMember(memberId);
+        AddTask(AddBoard(project, "Work"), StatusOutcome.Completed, memberId);
+        project.RemoveMember(memberId);
+
+        await using var writer = CreateKanbanDbContext();
+        writer.Projects.Add(project);
+        await writer.SaveChangesAsync();
+
+        // Commit the membership change after PostgreSQL executes the first dashboard read.
+        var interceptor = new AfterFirstRead(async ct =>
+        {
+            project.RejoinMember(memberId);
+            await writer.SaveChangesAsync(ct);
+        });
+        var options = new DbContextOptionsBuilder<KanbanDbContext>()
+            .UseNpgsql(ConnectionString)
+            .AddInterceptors(interceptor)
+            .Options;
+        await using var reader = new KanbanDbContext(options);
+        var repository = new DashboardStatisticsRepository(reader);
+
+        (await repository.GetForUserAsync(memberId, CancellationToken.None))
+            .Should().Be(new DashboardStatisticsDto(0, 0, 0, 0));
+        (await repository.GetForUserAsync(memberId, CancellationToken.None))
+            .Should().Be(new DashboardStatisticsDto(1, 0, 1, 1));
+    }
+
     private static async Task AssertStatisticsAsync(HttpClient client, DashboardStatisticsDto expected)
     {
         (await GetJsonAsync<DashboardStatisticsDto>(client, StatisticsEndpoint)).Should().Be(expected);
@@ -176,5 +213,25 @@ public sealed class DashboardStatisticsEndpointsTests : ApiEndpointTestBase
         task.ApplyStatusOutcome(status, StatusOutcome.None);
         board.TaskItems.Add(task);
         return task;
+    }
+
+    private sealed class AfterFirstRead(Func<CancellationToken, Task> onRead) : DbCommandInterceptor
+    {
+        private bool _hasRun;
+
+        public override async ValueTask<DbDataReader> ReaderExecutedAsync(
+            DbCommand command,
+            CommandExecutedEventData eventData,
+            DbDataReader result,
+            CancellationToken cancellationToken = default)
+        {
+            if (!_hasRun)
+            {
+                _hasRun = true;
+                await onRead(cancellationToken);
+            }
+
+            return result;
+        }
     }
 }
