@@ -187,17 +187,18 @@ public sealed class DashboardTasksEndpointsTests : ApiEndpointTestBase
     }
 
     [Theory]
-    [InlineData("unknown")]
-    [InlineData("1")]
-    [InlineData("")]
-    public async Task GetTasks_ShouldRejectInvalidOutcomeFilters(string outcome)
+    [InlineData("?outcome=unknown")]
+    [InlineData("?outcome=1")]
+    [InlineData("?outcome=")]
+    [InlineData("?outcome=&request.source=dashboard")]
+    public async Task GetTasks_ShouldRejectInvalidOutcomeFilters(string query)
     {
         await using var factory = new KanbanApiFactory(ConnectionString);
         using var client = CreateClient(factory);
         var user = await RegisterAsync(client);
         Authenticate(client, user.Token);
 
-        using var response = await client.GetAsync($"{TasksEndpoint}?outcome={outcome}");
+        using var response = await client.GetAsync($"{TasksEndpoint}{query}");
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         var error = await response.Content.ReadFromJsonAsync<JsonElement>();
         error.GetProperty("error").GetString().Should().Contain("Outcome must be");

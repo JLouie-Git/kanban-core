@@ -86,19 +86,19 @@ public sealed class AdminProjectCreationHistoryTests : ApiEndpointTestBase
     }
 
     [Theory]
-    [InlineData(null, HistoryDateRange.CurrentYear, 12)]
-    [InlineData("Last30Days", HistoryDateRange.Last30Days, 30)]
-    [InlineData("Past5Years", HistoryDateRange.Past5Years, 5)]
+    [InlineData("", HistoryDateRange.CurrentYear, 12)]
+    [InlineData("?range=Last30Days", HistoryDateRange.Last30Days, 30)]
+    [InlineData("?range=Past5Years", HistoryDateRange.Past5Years, 5)]
+    [InlineData("?range=Last30Days&request.source=dashboard", HistoryDateRange.Last30Days, 30)]
     public async Task GetHistory_ShouldReturnAllPeriodsForAnEmptyPlatform(
-        string? range, HistoryDateRange expectedRange, int periodCount)
+        string query, HistoryDateRange expectedRange, int periodCount)
     {
         await using var factory = new KanbanApiFactory(ConnectionString);
         using var client = CreateClient(factory);
         var admin = await LoginAsync(client, "Administrator", "Admin:12345!");
         Authenticate(client, admin.Token);
 
-        var url = range is null ? Endpoint : $"{Endpoint}?range={range}";
-        using var response = await client.GetAsync(url);
+        using var response = await client.GetAsync($"{Endpoint}{query}");
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         response.Headers.CacheControl!.NoStore.Should().BeTrue();
         var history = await response.Content.ReadFromJsonAsync<ProjectCreationHistoryDto>(JsonOptions);

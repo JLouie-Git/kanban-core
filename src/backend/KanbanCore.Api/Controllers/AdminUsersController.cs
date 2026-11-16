@@ -54,7 +54,7 @@ namespace KanbanCore.Api.Controllers
         [HttpGet("registration-history")]
         [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
         public async Task<ActionResult<UserRegistrationHistoryDto>> GetRegistrationHistory(
-            [FromQuery] AdminHistoryRangeRequest request,
+            [FromQuery(Name = "")] AdminHistoryRangeRequest request,
             [FromServices] GetUserRegistrationHistoryHandler handler,
             CancellationToken ct)
         {

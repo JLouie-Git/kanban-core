@@ -42,7 +42,7 @@ namespace KanbanCore.Api.Controllers
         [HttpGet("dashboard/tasks")]
         [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
         public async Task<ActionResult<IReadOnlyList<DashboardTaskDto>>> GetDashboardTasks(
-            [FromQuery] GetDashboardTasksRequest request,
+            [FromQuery(Name = "")] GetDashboardTasksRequest request,
             [FromServices] GetDashboardTasksHandler handler,
             CancellationToken ct)
         {

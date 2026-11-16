@@ -42,7 +42,7 @@ namespace KanbanCore.Api.Controllers
         [HttpGet("creation-history")]
         [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
         public async Task<ActionResult<ProjectCreationHistoryDto>> GetCreationHistory(
-            [FromQuery] AdminHistoryRangeRequest request,
+            [FromQuery(Name = "")] AdminHistoryRangeRequest request,
             [FromServices] GetProjectCreationHistoryHandler handler,
             CancellationToken ct)
         {
