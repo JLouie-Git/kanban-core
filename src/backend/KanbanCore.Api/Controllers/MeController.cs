@@ -5,6 +5,7 @@ using KanbanCore.Application.Features.Activities.Common;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Features.Me.GetDashboardProjects;
 using KanbanCore.Application.Features.Me.GetDashboardStatistics;
+using KanbanCore.Application.Features.Me.GetDashboardTasks;
 using KanbanCore.Application.Features.Me.GetMyProfile;
 using KanbanCore.Application.Features.Me.Update;
 using KanbanCore.Application.Features.Me.ChangeEmail;
@@ -36,6 +37,17 @@ namespace KanbanCore.Api.Controllers
         {
             var projects = await handler.HandleAsync(ct);
             return Ok(projects);
+        }
+
+        [HttpGet("dashboard/tasks")]
+        [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+        public async Task<ActionResult<IReadOnlyList<DashboardTaskDto>>> GetDashboardTasks(
+            [FromQuery(Name = "")] GetDashboardTasksRequest request,
+            [FromServices] GetDashboardTasksHandler handler,
+            CancellationToken ct)
+        {
+            var tasks = await handler.HandleAsync(request, ct);
+            return Ok(tasks);
         }
 
         [HttpGet("activities")]

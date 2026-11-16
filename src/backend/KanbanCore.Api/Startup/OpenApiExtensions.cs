@@ -1,3 +1,4 @@
+using KanbanCore.Api.Filters;
 using Microsoft.OpenApi;
 
 namespace KanbanCore.Api.Startup;
@@ -9,6 +10,8 @@ public static class OpenApiExtensions
         services.AddEndpointsApiExplorer();
         services.AddSwaggerGen(options =>
         {
+            options.ParameterFilter<DashboardQueryParameterNamingFilter>();
+
             options.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
             {
                 Name = "Authorization",

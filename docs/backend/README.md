@@ -439,6 +439,10 @@ Configure these settings under `Registration` in `appsettings.json` or environme
 - `GET /api/me/dashboard/projects` returns up to five projects where the authenticated account has an active membership, including inactive projects. It sorts by `updatedAt` descending, then by `projectId` ascending, and returns `[]` when none qualify.
 - Each preview includes the project's ID, name, description, active status, current owner, `createdAt`, and `updatedAt`. Active projects also include `activeBoardCount` and `activeMemberCount`. Inactive projects omit both count fields.
 - Changes to boards, columns, statuses, and tasks leave the project's `updatedAt` unchanged.
+- `GET /api/me/dashboard/tasks` returns up to 10 tasks currently assigned to the authenticated account. Tasks, boards, projects, and the account's project membership must all be active.
+- The optional `outcome` query parameter accepts `Unfinished` (default, matching `None`), `Completed`, `Cancelled`, `Rejected`, or `All`, case-insensitively. Filters use the current task status. Invalid values return HTTP 400.
+- Tasks sort by required UTC `dueDate` ascending, then by `updatedAt` descending, then by `taskId` ascending.
+- Each result includes the task ID and title, the IDs and names of its project, board, and status, the current outcome, due date, and update time. The endpoint returns `[]` when none qualify.
 
 Login accepts an `Identifier`, which may be username or email depending on the service lookup.
 
@@ -841,6 +845,7 @@ The database backs important invariants with unique indexes:
 | `GET` | `/api/me` | Get the current user's profile. |
 | `GET` | `/api/me/dashboard/statistics` | Get the current user's project and task counts. |
 | `GET` | `/api/me/dashboard/projects` | Preview up to five recently updated projects with an active membership. |
+| `GET` | `/api/me/dashboard/tasks` | Preview up to 10 assigned tasks by deadline and outcome. |
 | `PUT` | `/api/me` | Update username, display name, and phone number; email is excluded. |
 | `POST` | `/api/auth/forgot-password` | Request recovery for an active account with verified email; generic response. |
 | `POST` | `/api/auth/reset-password` | Reset using an Identity token; invalidate existing refresh sessions. |

@@ -86,11 +86,12 @@ public sealed class AdminUserRegistrationHistoryTests : ApiEndpointTestBase
     }
 
     [Theory]
-    [InlineData(null, HistoryDateRange.CurrentYear, 12)]
-    [InlineData("Last30Days", HistoryDateRange.Last30Days, 30)]
-    [InlineData("Past5Years", HistoryDateRange.Past5Years, 5)]
+    [InlineData("", HistoryDateRange.CurrentYear, 12)]
+    [InlineData("?range=Last30Days", HistoryDateRange.Last30Days, 30)]
+    [InlineData("?range=Past5Years", HistoryDateRange.Past5Years, 5)]
+    [InlineData("?range=Last30Days&request.source=dashboard", HistoryDateRange.Last30Days, 30)]
     public async Task GetHistory_ShouldReturnZeroCountsWhenNoAccountsRegisteredInRange(
-        string? rangeSelection, HistoryDateRange expectedRange, int periodCount)
+        string query, HistoryDateRange expectedRange, int periodCount)
     {
         await using var baseFactory = new KanbanApiFactory(ConnectionString);
         await using var factory = baseFactory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
@@ -103,8 +104,7 @@ public sealed class AdminUserRegistrationHistoryTests : ApiEndpointTestBase
         db.Entry(account).Property(user => user.CreatedAt).CurrentValue = FiveYearStartUtc.AddSeconds(-1);
         await db.SaveChangesAsync();
 
-        var url = rangeSelection is null ? Endpoint : $"{Endpoint}?range={rangeSelection}";
-        using var response = await client.GetAsync(url);
+        using var response = await client.GetAsync($"{Endpoint}{query}");
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         response.Headers.CacheControl!.NoStore.Should().BeTrue();
         var history = await response.Content.ReadFromJsonAsync<UserRegistrationHistoryDto>(JsonOptions);

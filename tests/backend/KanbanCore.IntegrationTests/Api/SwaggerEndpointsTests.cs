@@ -32,4 +32,20 @@ public sealed class SwaggerEndpointsTests : ApiEndpointTestBase
         root.GetProperty("components").GetProperty("securitySchemes")
             .GetProperty("Bearer").GetProperty("scheme").GetString().Should().Be("bearer");
     }
+
+    [Theory]
+    [InlineData("/api/admin/projects/creation-history", "range")]
+    [InlineData("/api/admin/users/registration-history", "range")]
+    [InlineData("/api/me/dashboard/tasks", "outcome")]
+    public async Task SwaggerDocument_ShouldUseDocumentedDashboardQueryParameterNames(string path, string parameterName)
+    {
+        await using var factory = new KanbanApiFactory(ConnectionString);
+        using var client = CreateClient(factory);
+
+        var swagger = await GetJsonAsync<JsonElement>(client, "/swagger/v1/swagger.json");
+        var parameters = swagger.GetProperty("paths").GetProperty(path).GetProperty("get").GetProperty("parameters");
+        var parameter = parameters.EnumerateArray().Should().ContainSingle().Which;
+        parameter.GetProperty("name").GetString().Should().Be(parameterName);
+        parameter.GetProperty("in").GetString().Should().Be("query");
+    }
 }

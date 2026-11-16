@@ -2,6 +2,7 @@ using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Admin.Users.Deactivate;
 using KanbanCore.Application.Features.AccountActivities.GetList;
 using KanbanCore.Application.Features.Activities.Common;
+using KanbanCore.Application.Features.Admin.Common;
 using KanbanCore.Application.Features.Admin.Users.GetAll;
 using KanbanCore.Application.Features.Admin.Users.GetDetails;
 using KanbanCore.Application.Features.Admin.Users.GetRegistrationHistory;
@@ -53,15 +54,11 @@ namespace KanbanCore.Api.Controllers
         [HttpGet("registration-history")]
         [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
         public async Task<ActionResult<UserRegistrationHistoryDto>> GetRegistrationHistory(
-            [FromQuery] string? range,
+            [FromQuery(Name = "")] AdminHistoryRangeRequest request,
             [FromServices] GetUserRegistrationHistoryHandler handler,
             CancellationToken ct)
         {
-            // MVC binds blank strings to null. Preserve explicit blanks for validation.
-            if (range is null && Request.Query.ContainsKey(nameof(range)))
-                range = string.Empty;
-
-            var result = await handler.HandleAsync(range, ct);
+            var result = await handler.HandleAsync(request.Range, ct);
             return Ok(result);
         }
 
