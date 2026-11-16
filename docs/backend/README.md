@@ -429,13 +429,16 @@ Configure these settings under `Registration` in `appsettings.json` or environme
 - Concurrent password/profile changes reject the email write with HTTP 409. Reload the profile before retrying.
 - Email changes share the per-user password-change rate limit (`RateLimiting:Auth:ChangePassword`).
 
-### Personal dashboard statistics
+### Personal dashboard
 
 - `GET /api/me/dashboard/statistics` uses the authenticated account.
 - `totalProjects` counts active memberships across active and inactive projects. `ownedProjects` counts the subset currently owned by the account.
 - `assignedTasks` counts current assignments to active tasks on active boards in active projects where the account has an active membership. It includes every status outcome.
 - `completedTasks` counts eligible assigned tasks whose current status outcome is `Completed`.
 - Counts are zero when there are no matching projects or tasks.
+- `GET /api/me/dashboard/projects` returns up to five projects where the authenticated account has an active membership, including inactive projects. It sorts by `updatedAt` descending, then by `projectId` ascending, and returns `[]` when none qualify.
+- Each preview includes the project's ID, name, description, active status, current owner, `createdAt`, and `updatedAt`. Active projects also include `activeBoardCount` and `activeMemberCount`. Inactive projects omit both count fields.
+- Changes to boards, columns, statuses, and tasks leave the project's `updatedAt` unchanged.
 
 Login accepts an `Identifier`, which may be username or email depending on the service lookup.
 
@@ -837,6 +840,7 @@ The database backs important invariants with unique indexes:
 | `POST` | `/api/auth/confirm-email` | Confirm a valid email token for the signed-in account. |
 | `GET` | `/api/me` | Get the current user's profile. |
 | `GET` | `/api/me/dashboard/statistics` | Get the current user's project and task counts. |
+| `GET` | `/api/me/dashboard/projects` | Preview up to five recently updated projects with an active membership. |
 | `PUT` | `/api/me` | Update username, display name, and phone number; email is excluded. |
 | `POST` | `/api/auth/forgot-password` | Request recovery for an active account with verified email; generic response. |
 | `POST` | `/api/auth/reset-password` | Reset using an Identity token; invalidate existing refresh sessions. |

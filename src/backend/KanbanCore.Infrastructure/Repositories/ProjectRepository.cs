@@ -5,6 +5,8 @@ using KanbanCore.Application.Common.History;
 using KanbanCore.Application.Features.Admin.Projects.GetStatistics;
 using KanbanCore.Application.Features.Admin.Projects.Lookup;
 using KanbanCore.Application.Features.Admin.Users.Deactivate;
+using KanbanCore.Application.Features.Me.GetDashboardProjects;
+using KanbanCore.Application.Features.Projects.GetDetails;
 using KanbanCore.Application.Features.Projects.GetMine;
 using KanbanCore.Application.Features.Projects.Common;
 using KanbanCore.Application.Persistence;
@@ -96,6 +98,51 @@ namespace KanbanCore.Infrastructure.Repositories
                 pageSize,
                 totalCount,
                 totalPages);
+        }
+
+        public async Task<IReadOnlyList<DashboardProjectDto>> GetRecentProjectsForActiveMemberAsync(
+            string userId, int limit, CancellationToken ct)
+        {
+            var projects = await _kanbanDbContext.Projects
+                .AsNoTracking()
+                .Where(project => project.Members.Any(member => member.UserId == userId && member.IsActive))
+                .OrderByDescending(project => project.UpdatedAt)
+                .ThenBy(project => project.Id)
+                .Take(limit)
+                .Select(project => new
+                {
+                    project.Id,
+                    project.Name,
+                    project.Description,
+                    project.IsActive,
+                    project.OwnerUserId,
+                    project.CreatedAt,
+                    project.UpdatedAt,
+                    ActiveBoardCount = project.IsActive ? project.Boards.Count(board => board.IsActive) : (int?)null,
+                    ActiveMemberCount = project.IsActive ? project.Members.Count(member => member.IsActive) : (int?)null
+                })
+                .ToListAsync(ct);
+
+            if (projects.Count == 0)
+                return [];
+
+            var ownerIds = projects.Select(project => project.OwnerUserId).Distinct().ToArray();
+            var owners = await _appDbContext.Users
+                .AsNoTracking()
+                .Where(user => ownerIds.Contains(user.Id))
+                .Select(user => new ProjectOwnerResponse(user.Id, user.DisplayName, user.UserName, user.Email))
+                .ToDictionaryAsync(owner => owner.UserId, ct);
+
+            return projects.Select(project => new DashboardProjectDto(
+                project.Id,
+                project.Name,
+                project.Description,
+                project.IsActive,
+                owners.GetValueOrDefault(project.OwnerUserId) ?? new ProjectOwnerResponse(project.OwnerUserId, null, null, null),
+                project.CreatedAt,
+                project.UpdatedAt,
+                project.ActiveBoardCount,
+                project.ActiveMemberCount)).ToList();
         }
 
         public Task<Project?> GetProjectOverviewForUserAsync(Guid projectId, string userId, CancellationToken ct)
