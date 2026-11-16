@@ -1,5 +1,6 @@
 using KanbanCore.Domain.Enums;
 using KanbanCore.Application.Common.Exceptions;
+using KanbanCore.Application.Features.Me.GetDashboardTasks;
 using KanbanCore.Application.Features.Tasks.GetDetails;
 using KanbanCore.Application.Features.Tasks.GetList;
 using KanbanCore.Application.Persistence;
@@ -28,6 +29,44 @@ namespace KanbanCore.Infrastructure.Repositories
         {
             _kanbanDbContext = kanbanDbContext;
             _appDbContext = appDbContext;
+        }
+
+        public async Task<IReadOnlyList<DashboardTaskDto>> GetAssignedTaskPreviewAsync(
+            string userId,
+            StatusOutcome? outcome,
+            int limit,
+            CancellationToken ct)
+        {
+            var tasks = _kanbanDbContext.TaskItems
+                .AsNoTracking()
+                .Where(task =>
+                    task.AssigneeUserId == userId &&
+                    task.IsActive &&
+                    task.Board.IsActive &&
+                    task.Board.Project.IsActive &&
+                    task.Board.Project.Members.Any(member => member.UserId == userId && member.IsActive));
+
+            if (outcome.HasValue)
+                tasks = tasks.Where(task => task.Status.Outcome == outcome.Value);
+
+            return await tasks
+                .OrderBy(task => task.DueDate)
+                .ThenByDescending(task => task.UpdatedAt)
+                .ThenBy(task => task.Id)
+                .Take(limit)
+                .Select(task => new DashboardTaskDto(
+                    task.Id,
+                    task.Board.ProjectId,
+                    task.BoardId,
+                    task.StatusId,
+                    task.Title,
+                    task.Board.Project.Name,
+                    task.Board.Name,
+                    task.Status.Name,
+                    task.Status.Outcome,
+                    task.DueDate,
+                    task.UpdatedAt))
+                .ToListAsync(ct);
         }
 
         public Task<Board?> GetBoardForTaskCreateAsync(
