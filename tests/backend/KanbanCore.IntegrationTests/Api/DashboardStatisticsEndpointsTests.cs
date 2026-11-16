@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using FluentAssertions;
+using KanbanCore.Application.Features.Me.GetDashboardProjectOutcomes;
 using KanbanCore.Application.Features.Me.GetDashboardStatistics;
 using KanbanCore.Application.Features.Projects.Transfer;
 using KanbanCore.Application.Features.Tasks.GetDetails;
@@ -188,6 +189,163 @@ public sealed class DashboardStatisticsEndpointsTests : ApiEndpointTestBase
             .Should().Be(new DashboardStatisticsDto(0, 0, 0, 0));
         (await repository.GetForUserAsync(memberId, CancellationToken.None))
             .Should().Be(new DashboardStatisticsDto(1, 0, 1, 1));
+    }
+
+    [Fact]
+    public async Task GetProjectOutcomes_ShouldCountEligibleTasksAcrossActiveBoardsRegardlessOfAssignee()
+    {
+        await using var factory = new KanbanApiFactory(ConnectionString);
+        using var client = CreateClient(factory);
+        var member = await RegisterAsync(client);
+        var owner = await RegisterAsync(client);
+        Authenticate(client, member.Token);
+
+        var selected = new Project("Selected", "Shared project", owner.UserId);
+        selected.AddMember(member.UserId);
+        var board = AddBoard(selected, "Work");
+        AddTask(board, StatusOutcome.None, null);
+        AddTask(board, StatusOutcome.Completed, member.UserId);
+        AddTask(board, StatusOutcome.Completed, owner.UserId);
+        AddTask(board, StatusOutcome.Completed, null);
+        AddTask(board, StatusOutcome.Completed, member.UserId).SetActiveState(false);
+
+        var secondBoard = AddBoard(selected, "More work");
+        AddTask(secondBoard, StatusOutcome.Cancelled, null);
+        AddTask(secondBoard, StatusOutcome.Cancelled, null);
+        AddTask(secondBoard, StatusOutcome.Rejected, null);
+        AddTask(secondBoard, StatusOutcome.Rejected, null);
+        AddTask(secondBoard, StatusOutcome.Rejected, null);
+        AddTask(secondBoard, StatusOutcome.Rejected, null);
+
+        var inactiveBoard = AddBoard(selected, "Inactive board");
+        AddTask(inactiveBoard, StatusOutcome.Completed, null);
+        inactiveBoard.Deactivate();
+
+        var other = new Project("Other", "Another accessible project", member.UserId);
+        AddTask(AddBoard(other, "Other work"), StatusOutcome.Completed, null);
+        var empty = new Project("Empty", "Project without eligible work", member.UserId);
+        AddTask(AddBoard(empty, "Inactive task only"), StatusOutcome.Completed, null).SetActiveState(false);
+
+        await using (var db = CreateKanbanDbContext())
+        {
+            db.Projects.AddRange(selected, other, empty);
+            await db.SaveChangesAsync();
+        }
+
+        var outcomes = await GetJsonAsync<JsonElement>(client, ProjectOutcomesEndpoint(selected.Id));
+        outcomes.GetProperty("unfinished").GetInt64().Should().Be(1);
+        outcomes.GetProperty("completed").GetInt64().Should().Be(3);
+        outcomes.GetProperty("cancelled").GetInt64().Should().Be(2);
+        outcomes.GetProperty("rejected").GetInt64().Should().Be(4);
+        outcomes.GetProperty("totalTasks").GetInt64().Should().Be(10);
+
+        var emptyOutcomes = await GetJsonAsync<JsonElement>(client, ProjectOutcomesEndpoint(empty.Id));
+        foreach (var field in new[] { "unfinished", "completed", "cancelled", "rejected", "totalTasks" })
+            emptyOutcomes.GetProperty(field).GetInt64().Should().Be(0);
+    }
+
+    [Fact]
+    public async Task GetProjectOutcomes_ShouldRequireActiveMembershipAndHideInaccessibleProjects()
+    {
+        await using var factory = new KanbanApiFactory(ConnectionString);
+        using var client = CreateClient(factory);
+        var member = await RegisterAsync(client);
+        var owner = await RegisterAsync(client);
+
+        var inactive = new Project("Inactive", "Shared inactive project", owner.UserId);
+        inactive.AddMember(member.UserId);
+        AddTask(AddBoard(inactive, "Work"), StatusOutcome.Completed, null);
+        inactive.Deactivate();
+
+        var unrelated = new Project("Unrelated", "Private active project", owner.UserId);
+        AddTask(AddBoard(unrelated, "Work"), StatusOutcome.Completed, null);
+
+        var former = new Project("Former", "Project with a removed member", owner.UserId);
+        former.AddMember(member.UserId);
+        AddTask(AddBoard(former, "Work"), StatusOutcome.Completed, null);
+        former.RemoveMember(member.UserId);
+
+        await using (var db = CreateKanbanDbContext())
+        {
+            db.Projects.AddRange(inactive, unrelated, former);
+            await db.SaveChangesAsync();
+        }
+
+        using var anonymous = await client.GetAsync(ProjectOutcomesEndpoint(inactive.Id));
+        anonymous.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        Authenticate(client, member.Token);
+        using var malformed = await client.GetAsync("/api/me/dashboard/projects/invalid/outcomes");
+        malformed.StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        using var emptyId = await client.GetAsync(ProjectOutcomesEndpoint(Guid.Empty));
+        emptyId.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        foreach (var id in new[] { unrelated.Id, former.Id, Guid.NewGuid() })
+            await AssertProjectOutcomesErrorAsync(id, HttpStatusCode.NotFound, "Project not found.");
+
+        await AssertProjectOutcomesErrorAsync(inactive.Id, HttpStatusCode.NotFound, "Project not found.");
+
+        // Deactivation ends non-owner memberships. The owner remains an active member.
+        Authenticate(client, owner.Token);
+        await AssertProjectOutcomesErrorAsync(inactive.Id, HttpStatusCode.Conflict, "Project is inactive.");
+
+        async Task AssertProjectOutcomesErrorAsync(Guid id, HttpStatusCode statusCode, string message)
+        {
+            using var response = await client.GetAsync(ProjectOutcomesEndpoint(id));
+            response.StatusCode.Should().Be(statusCode);
+            var error = await response.Content.ReadFromJsonAsync<JsonElement>();
+            error.EnumerateObject().Select(property => property.Name).Should().Equal("error");
+            error.GetProperty("error").GetString().Should().Be(message);
+        }
+    }
+
+    [Fact]
+    public async Task GetProjectOutcomes_ShouldReflectCurrentOutcomeAndIgnoreReassignment()
+    {
+        await using var factory = new KanbanApiFactory(ConnectionString);
+        using var client = CreateClient(factory);
+        var owner = await RegisterAsync(client);
+        var member = await RegisterAsync(client);
+        Authenticate(client, owner.Token);
+
+        var project = new Project("Shared", "Project with a completed task", owner.UserId);
+        project.AddMember(member.UserId);
+        var board = AddBoard(project, "Work");
+        var task = AddTask(board, StatusOutcome.Completed, owner.UserId);
+        var open = board.AddStatus("Open");
+        await using (var db = CreateKanbanDbContext())
+        {
+            db.Projects.Add(project);
+            await db.SaveChangesAsync();
+        }
+
+        var taskEndpoint = $"/api/boards/{board.Id}/tasks/{task.Id}";
+        var outcomesEndpoint = ProjectOutcomesEndpoint(project.Id);
+        (await GetJsonAsync<DashboardProjectOutcomesDto>(client, outcomesEndpoint))
+            .Should().Be(new DashboardProjectOutcomesDto(0, 1, 0, 0));
+
+        await UpdateTaskAsync(member.UserId, task.StatusId);
+        (await GetJsonAsync<DashboardProjectOutcomesDto>(client, outcomesEndpoint))
+            .Should().Be(new DashboardProjectOutcomesDto(0, 1, 0, 0));
+
+        await UpdateTaskAsync(member.UserId, open.Id);
+        (await GetJsonAsync<DashboardProjectOutcomesDto>(client, outcomesEndpoint))
+            .Should().Be(new DashboardProjectOutcomesDto(1, 0, 0, 0));
+
+        async Task UpdateTaskAsync(string assigneeId, Guid statusId)
+        {
+            var current = await GetJsonAsync<GetTaskDetailsResponse>(client, taskEndpoint);
+            var update = new UpdateTaskRequest(
+                current.Title, current.Description, assigneeId, statusId, current.DueDate, current.Version);
+            using var response = await client.PutAsJsonAsync(taskEndpoint, update);
+            response.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        }
+    }
+
+    private static string ProjectOutcomesEndpoint(Guid projectId)
+    {
+        return $"/api/me/dashboard/projects/{projectId}/outcomes";
     }
 
     private static async Task AssertStatisticsAsync(HttpClient client, DashboardStatisticsDto expected)
