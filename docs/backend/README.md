@@ -429,6 +429,14 @@ Configure these settings under `Registration` in `appsettings.json` or environme
 - Concurrent password/profile changes reject the email write with HTTP 409. Reload the profile before retrying.
 - Email changes share the per-user password-change rate limit (`RateLimiting:Auth:ChangePassword`).
 
+### Personal dashboard statistics
+
+- `GET /api/me/dashboard/statistics` uses the authenticated account.
+- `totalProjects` counts active memberships across active and inactive projects. `ownedProjects` counts the subset currently owned by the account.
+- `assignedTasks` counts current assignments to active tasks on active boards in active projects where the account has an active membership. It includes every status outcome.
+- `completedTasks` counts eligible assigned tasks whose current status outcome is `Completed`.
+- Counts are zero when there are no matching projects or tasks.
+
 Login accepts an `Identifier`, which may be username or email depending on the service lookup.
 
 Authenticated requests use:
@@ -828,6 +836,7 @@ The database backs important invariants with unique indexes:
 | `POST` | `/api/auth/logout` | Revoke the presented refresh token and clear its cookie. |
 | `POST` | `/api/auth/confirm-email` | Confirm a valid email token for the signed-in account. |
 | `GET` | `/api/me` | Get the current user's profile. |
+| `GET` | `/api/me/dashboard/statistics` | Get the current user's project and task counts. |
 | `PUT` | `/api/me` | Update username, display name, and phone number; email is excluded. |
 | `POST` | `/api/auth/forgot-password` | Request recovery for an active account with verified email; generic response. |
 | `POST` | `/api/auth/reset-password` | Reset using an Identity token; invalidate existing refresh sessions. |

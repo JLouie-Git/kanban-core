@@ -3,6 +3,7 @@ using KanbanCore.Api.Auth;
 using KanbanCore.Application.Features.AccountActivities.GetList;
 using KanbanCore.Application.Features.Activities.Common;
 using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Features.Me.GetDashboardStatistics;
 using KanbanCore.Application.Features.Me.GetMyProfile;
 using KanbanCore.Application.Features.Me.Update;
 using KanbanCore.Application.Features.Me.ChangeEmail;
@@ -17,6 +18,15 @@ namespace KanbanCore.Api.Controllers
     [Authorize]
     public sealed class MeController : ControllerBase
     {
+        [HttpGet("dashboard/statistics")]
+        public async Task<ActionResult<DashboardStatisticsDto>> GetDashboardStatistics(
+            [FromServices] GetDashboardStatisticsHandler handler,
+            CancellationToken ct)
+        {
+            var result = await handler.HandleAsync(ct);
+            return Ok(result);
+        }
+
         [HttpGet("activities")]
         public async Task<ActionResult<AccountActivityPageResponse>> GetActivities(
             [FromQuery] ActivityPageRequest pagination,
