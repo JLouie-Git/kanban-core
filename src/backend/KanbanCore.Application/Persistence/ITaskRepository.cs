@@ -1,3 +1,4 @@
+using KanbanCore.Application.Common.History;
 using KanbanCore.Application.Features.Me.GetDashboardTasks;
 using KanbanCore.Application.Features.Tasks.GetDetails;
 using KanbanCore.Application.Features.Tasks.GetList;
@@ -18,6 +19,9 @@ namespace KanbanCore.Application.Persistence
             StatusOutcome? outcome,
             int limit,
             CancellationToken ct);
+
+        Task<Dictionary<DateOnly, long>> CountAssignedTaskCompletionsByPeriodAsync(
+            string userId, DateTime startUtc, DateTime endUtc, HistoryDateRange range, CancellationToken ct);
 
         Task<Board?> GetBoardForTaskCreateAsync(
             Guid boardId,

@@ -446,6 +446,9 @@ Configure these settings under `Registration` in `appsettings.json` or environme
 - The optional `outcome` query parameter accepts `Unfinished` (default, matching `None`), `Completed`, `Cancelled`, `Rejected`, or `All`, case-insensitively. Filters use the current task status. Invalid values return HTTP 400.
 - Tasks sort by required UTC `dueDate` ascending, then by `updatedAt` descending, then by `taskId` ascending.
 - Each result includes the task ID and title, the IDs and names of its project, board, and status, the current outcome, due date, and update time. The endpoint returns `[]` when none qualify.
+- `GET /api/me/dashboard/tasks/completion-history` counts active tasks currently assigned to the authenticated account with a `Completed` outcome and a terminal timestamp (`FinishedAt`). Tasks must be on active boards in active projects where the account is an active member.
+- The optional `range` uses the Admin Dashboard's UTC periods. `Last30Days` returns 30 days including today, `CurrentYear` (default) returns all 12 months of the current year, and `Past5Years` returns five calendar years including the current year. Invalid values return HTTP 400.
+- The response includes `range` and chronological `periods` with `periodStart` and `count`. Empty periods and future months in `CurrentYear` return zero. Reassignment changes whose timeline counts the task, reopening or changing to another outcome removes it, and re-completing a task uses its new timestamp.
 
 Login accepts an `Identifier`, which may be username or email depending on the service lookup.
 
@@ -850,6 +853,7 @@ The database backs important invariants with unique indexes:
 | `GET` | `/api/me/dashboard/projects` | Preview up to five recently updated projects with an active membership. |
 | `GET` | `/api/me/dashboard/projects/{projectId}/outcomes` | Count current task outcomes in one active project with an active membership. |
 | `GET` | `/api/me/dashboard/tasks` | Preview up to 10 assigned tasks by deadline and outcome. |
+| `GET` | `/api/me/dashboard/tasks/completion-history` | Get UTC completion counts for the current user's eligible assignments. |
 | `PUT` | `/api/me` | Update username, display name, and phone number; email is excluded. |
 | `POST` | `/api/auth/forgot-password` | Request recovery for an active account with verified email; generic response. |
 | `POST` | `/api/auth/reset-password` | Reset using an Identity token; invalidate existing refresh sessions. |

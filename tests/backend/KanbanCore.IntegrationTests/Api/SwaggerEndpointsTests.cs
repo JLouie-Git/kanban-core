@@ -37,6 +37,7 @@ public sealed class SwaggerEndpointsTests : ApiEndpointTestBase
     [InlineData("/api/admin/projects/creation-history", "range")]
     [InlineData("/api/admin/users/registration-history", "range")]
     [InlineData("/api/me/dashboard/tasks", "outcome")]
+    [InlineData("/api/me/dashboard/tasks/completion-history", "range")]
     public async Task SwaggerDocument_ShouldUseDocumentedDashboardQueryParameterNames(string path, string parameterName)
     {
         await using var factory = new KanbanApiFactory(ConnectionString);

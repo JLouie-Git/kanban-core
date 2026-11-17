@@ -1,5 +1,5 @@
 using System.Text.Json;
-using KanbanCore.Application.Features.Admin.Common;
+using KanbanCore.Application.Common.History;
 using KanbanCore.Application.Features.Me.GetDashboardTasks;
 using Microsoft.OpenApi;
 using Swashbuckle.AspNetCore.SwaggerGen;
@@ -18,7 +18,7 @@ internal sealed class DashboardQueryParameterNamingFilter : IParameterFilter
 
         var requestType = context.ApiParameterDescription.ModelMetadata?.ContainerType;
         var isDashboardRequest = 
-            requestType == typeof(AdminHistoryRangeRequest) ||
+            requestType == typeof(HistoryRangeRequest) ||
             requestType == typeof(GetDashboardTasksRequest);
 
         if (isDashboardRequest)

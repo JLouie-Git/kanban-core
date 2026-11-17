@@ -1,5 +1,6 @@
 using KanbanCore.Domain.Enums;
 using KanbanCore.Application.Common.Exceptions;
+using KanbanCore.Application.Common.History;
 using KanbanCore.Application.Features.Me.GetDashboardTasks;
 using KanbanCore.Application.Features.Tasks.GetDetails;
 using KanbanCore.Application.Features.Tasks.GetList;
@@ -37,14 +38,7 @@ namespace KanbanCore.Infrastructure.Repositories
             int limit,
             CancellationToken ct)
         {
-            var tasks = _kanbanDbContext.TaskItems
-                .AsNoTracking()
-                .Where(task =>
-                    task.AssigneeUserId == userId &&
-                    task.IsActive &&
-                    task.Board.IsActive &&
-                    task.Board.Project.IsActive &&
-                    task.Board.Project.Members.Any(member => member.UserId == userId && member.IsActive));
+            var tasks = GetActiveAssignedTasksForMember(userId);
 
             if (outcome.HasValue)
                 tasks = tasks.Where(task => task.Status.Outcome == outcome.Value);
@@ -67,6 +61,33 @@ namespace KanbanCore.Infrastructure.Repositories
                     task.DueDate,
                     task.UpdatedAt))
                 .ToListAsync(ct);
+        }
+
+        public Task<Dictionary<DateOnly, long>> CountAssignedTaskCompletionsByPeriodAsync(
+            string userId, DateTime startUtc, DateTime endUtc, HistoryDateRange range, CancellationToken ct)
+        {
+            var groupByMonth = range != HistoryDateRange.Past5Years;
+            var groupByDay = range == HistoryDateRange.Last30Days;
+
+            var completionDates = GetActiveAssignedTasksForMember(userId)
+                .Where(task => task.Status.Outcome == StatusOutcome.Completed &&
+                    task.FinishedAt >= startUtc && task.FinishedAt < endUtc)
+                .Select(task => task.FinishedAt!.Value);
+
+            // Npgsql extracts date parts from timestamptz in UTC, independent of the session time zone.
+            var periodCounts = completionDates
+                .GroupBy(finishedAt => new
+                {
+                    finishedAt.Year,
+                    Month = groupByMonth ? finishedAt.Month : 1,
+                    Day = groupByDay ? finishedAt.Day : 1
+                })
+                .Select(group => new { group.Key.Year, group.Key.Month, group.Key.Day, Count = group.LongCount() });
+
+            return periodCounts.ToDictionaryAsync(
+                period => new DateOnly(period.Year, period.Month, period.Day),
+                period => period.Count,
+                ct);
         }
 
         public Task<Board?> GetBoardForTaskCreateAsync(
@@ -525,6 +546,18 @@ namespace KanbanCore.Infrastructure.Repositories
         public Task SaveChangesAsync(CancellationToken ct)
         {
             return SaveChangesWithOutcomeAsync(assignedStatusId: null, ct);
+        }
+
+        private IQueryable<TaskItem> GetActiveAssignedTasksForMember(string userId)
+        {
+            return _kanbanDbContext.TaskItems
+                .AsNoTracking()
+                .Where(task =>
+                    task.AssigneeUserId == userId &&
+                    task.IsActive &&
+                    task.Board.IsActive &&
+                    task.Board.Project.IsActive &&
+                    task.Board.Project.Members.Any(member => member.UserId == userId && member.IsActive));
         }
 
         private static IQueryable<TaskWorkflowState> WorkflowStates(IQueryable<TaskItem> tasks)
