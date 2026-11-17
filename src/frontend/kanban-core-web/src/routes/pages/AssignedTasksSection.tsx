@@ -27,20 +27,23 @@ function getAssignedTasksError(error: unknown) {
 }
 
 export function AssignedTasksSection({ headingRef, outcome, onOutcomeChange }: AssignedTasksSectionProps) {
-  const [retryError, setRetryError] = useState('')
   const loadTasks = useCallback(async () => ({
     outcome,
     tasks: await getAssignedTaskPreview(outcome),
   }), [outcome])
-  const [failureOutcome, setFailureOutcome] = useState<AssignedTaskFilter | null>(null)
-  const onError = useCallback(() => setFailureOutcome(outcome), [outcome])
-  const { data, error, isLoading, reload } = useRequestQuery({
+  // Keep the error panel mounted during retry for the selection that failed.
+  const [failedRequest, setFailedRequest] = useState<{ load: typeof loadTasks; message: string } | null>(null)
+  const onError = useCallback((error: unknown) => {
+    setFailedRequest({ load: loadTasks, message: getAssignedTasksError(error) })
+  }, [loadTasks])
+  const onSuccess = useCallback(() => setFailedRequest(null), [])
+  const { data, isLoading, reload } = useRequestQuery({
     load: loadTasks,
-    getErrorMessage: getAssignedTasksError,
     onError,
+    onSuccess,
   })
   const tasks = data?.outcome === outcome ? data.tasks : null
-  const failure = failureOutcome === outcome ? error || (isLoading ? retryError : '') : ''
+  const failure = failedRequest?.load === loadTasks ? failedRequest.message : ''
   const showLoading = isLoading || (!tasks && !failure)
 
   return (
@@ -48,8 +51,8 @@ export function AssignedTasksSection({ headingRef, outcome, onOutcomeChange }: A
       <h2 id="my-assigned-tasks" className="dashboard-section-heading" ref={headingRef} tabIndex={-1}>
         My Assigned Tasks
       </h2>
-      <label className="pagination-page-size">
-        Task outcome
+      <label className="dashboard-filter-field">
+        <span>Task outcome</span>
         <select
           value={outcome}
           onChange={event => onOutcomeChange(event.target.value as AssignedTaskFilter)}
@@ -66,10 +69,7 @@ export function AssignedTasksSection({ headingRef, outcome, onOutcomeChange }: A
             message={failure}
             isRetrying={isLoading}
             headingRef={headingRef}
-            onRetry={() => {
-              setRetryError(error)
-              void reload()
-            }}
+            onRetry={reload}
           />
         ) : null}
         {showLoading || (!failure && tasks && tasks.length > 0) ? (

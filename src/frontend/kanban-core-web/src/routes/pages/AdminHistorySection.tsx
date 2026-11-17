@@ -249,7 +249,7 @@ export function AdminHistorySection({ labels, loadHistory }: {
             Loading…
           </span>
         </div>
-        <label className="admin-filter-field">
+        <label className="dashboard-filter-field">
           <span>Date range</span>
           <select
             ref={rangeSelectRef}

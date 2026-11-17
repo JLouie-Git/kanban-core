@@ -15,6 +15,7 @@ import {
   type ProjectOverview,
   type ProjectPage,
 } from '../../projects/projectsApi'
+import { DashboardSectionError } from './DashboardSectionError'
 
 const PROJECTS_PAGE_SIZE_OPTIONS = [10, 20, 50, 100] as const
 
@@ -216,6 +217,7 @@ export function ProjectsPage() {
   const [projectDetailsErrors, setProjectDetailsErrors] = useState<Record<string, string>>({})
   const [loadingProjectDetailsId, setLoadingProjectDetailsId] = useState<string | null>(null)
   const [isCreateProjectOpen, setIsCreateProjectOpen] = useState(false)
+  const headingRef = useRef<HTMLHeadingElement>(null)
   const drawerRef = useRef<HTMLElement | null>(null)
   const previouslyFocusedElementRef = useRef<HTMLElement | null>(null)
 
@@ -231,23 +233,44 @@ export function ProjectsPage() {
     }
 
     const page = await getMyProjects(pageNumber, pageSize, ownedByMe)
-    return { ownedByMe, page }
+    return { ownedByMe, pageNumber, pageSize, page }
   }, [ownedByMe, pageNumber, pageSize, session])
 
+  const [failedRequest, setFailedRequest] = useState<{ load: typeof loadProjects; message: string } | null>(null)
+  const handleLoadError = useCallback((error: unknown) => {
+    setFailedRequest({ load: loadProjects, message: toReadableProjectsError(error) })
+  }, [loadProjects])
+  const clearLoadError = useCallback(() => setFailedRequest(null), [])
   const {
     data: result,
-    error: loadError,
     isLoading: isRequestLoading,
     reload: reloadProjects,
   } = useRequestQuery({
-    clearDataOnLoad: true,
     enabled: Boolean(session),
-    getErrorMessage: toReadableProjectsError,
     load: loadProjects,
+    onError: handleLoadError,
+    onSuccess: clearLoadError,
   })
+  const projectsPage = result?.page
+  const loadError = failedRequest?.load === loadProjects ? failedRequest.message : ''
   const isChangingOwnership = result !== null && result.ownedByMe !== ownedByMe
-  const projectsPage = isChangingOwnership ? null : result?.page
-  const isLoading = isRequestLoading || isChangingOwnership
+  const isChangingPage = result !== null && (result.pageNumber !== pageNumber || result.pageSize !== pageSize)
+  const isLoading = isRequestLoading || (!loadError && (isChangingOwnership || isChangingPage))
+  const canGoToPreviousPage = Boolean(projectsPage && projectsPage.pageNumber > 1 && !isLoading && !loadError)
+  const canGoToNextPage = Boolean(
+    projectsPage && projectsPage.pageNumber < projectsPage.totalPages && !isLoading && !loadError,
+  )
+
+  let resultsStatus = ''
+  if (isChangingOwnership) {
+    resultsStatus = result.ownedByMe ? 'Showing owned projects.' : 'Showing all projects.'
+  } else if (projectsPage && loadError) {
+    resultsStatus = 'Showing the last loaded projects.'
+  }
+  if (projectsPage && isLoading) {
+    const loadingMessage = ownedByMe ? 'Loading owned projects…' : 'Loading all projects…'
+    resultsStatus = resultsStatus ? `${resultsStatus} ${loadingMessage}` : loadingMessage
+  }
 
   function handleOwnershipChange(nextOwnedByMe: boolean) {
     const nextParams = new URLSearchParams(searchParams)
@@ -407,54 +430,50 @@ export function ProjectsPage() {
       <div className="projects-header">
         <div>
           <p className="eyebrow">Workspace projects</p>
-          <h1 id="projects-title">Projects</h1>
+          <h1 id="projects-title" className="dashboard-section-heading" ref={headingRef} tabIndex={-1}>Projects</h1>
           <p className="intro">
             Track the project spaces connected to your account.
           </p>
         </div>
       </div>
 
-      <label className="pagination-page-size">
-        Project ownership
-        <select value={ownedByMe ? OWNED_PROJECTS_FILTER : 'all'}
-          onChange={event => handleOwnershipChange(event.target.value === OWNED_PROJECTS_FILTER)}
-        >
-          <option value="all">All projects</option>
-          <option value={OWNED_PROJECTS_FILTER}>Owned projects</option>
-        </select>
-      </label>
+      <div className="project-ownership-toolbar">
+        <label className="pagination-page-size">
+          Project ownership
+          <select
+            value={ownedByMe ? OWNED_PROJECTS_FILTER : 'all'}
+            onChange={event => handleOwnershipChange(event.target.value === OWNED_PROJECTS_FILTER)}
+          >
+            <option value="all">All projects</option>
+            <option value={OWNED_PROJECTS_FILTER}>Owned projects</option>
+          </select>
+        </label>
+        <span id="project-results-status" className="project-results-status" role="status">{resultsStatus}</span>
+      </div>
 
-      {isLoading ? (
+      {!projectsPage && isLoading ? (
         <LoadingState
           title="Loading projects"
           message="Getting the projects you can access."
         />
       ) : null}
 
-      {!isLoading && loadError ? (
-        <ErrorState
-          title="Projects unavailable"
-          message={loadError}
-          onRetry={() => void reloadProjects()}
-        />
-      ) : null}
-
-      {!isLoading && !loadError && isEmptyWorkspace ? (
+      {isEmptyWorkspace ? (
         <EmptyState
-          title={ownedByMe ? 'No owned projects' : 'No projects yet'}
-          message={ownedByMe ? 'Projects you own will appear here.' : 'Projects you own or belong to will appear here.'}
+          title={result?.ownedByMe ? 'No owned projects' : 'No projects yet'}
+          message={result?.ownedByMe ? 'Projects you own will appear here.' : 'Projects you own or belong to will appear here.'}
         />
       ) : null}
 
-      {!isLoading && !loadError && isEmptyPage ? (
+      {isEmptyPage ? (
         <EmptyState
           title="No projects on this page"
           message="This page is empty. Use pagination to return to a page with projects."
         />
       ) : null}
 
-      {!isLoading && !loadError && projectsPage && hasProjectsOnCurrentPage ? (
-        <div className="project-list" role="list" aria-label="Your projects">
+      {projectsPage && hasProjectsOnCurrentPage ? (
+        <div className="project-list" role="list" aria-label="Your projects" aria-describedby="project-results-status">
           {projectsPage.items.map(project => {
             const isSelected = selectedProjectId === project.id
             const metadata = getProjectMetadata(project)
@@ -503,13 +522,12 @@ export function ProjectsPage() {
         </div>
       ) : null}
 
-      {!isLoading && !loadError && projectsPage && hasProjects ? (
+      {projectsPage && hasProjects ? (
         <nav className="pagination-controls project-pagination-controls" aria-label="Project pagination">
           <label className="pagination-page-size">
             Items per page
             <select
               value={pageSize}
-              disabled={isLoading}
               onChange={(event) => handlePageSizeChange(Number(event.target.value))}
             >
               {PROJECTS_PAGE_SIZE_OPTIONS.map(option => (
@@ -522,21 +540,35 @@ export function ProjectsPage() {
           <div className="pagination-page-controls">
             <button
               type="button"
-              disabled={projectsPage.pageNumber <= 1 || isLoading}
-              onClick={() => setPageNumber(currentPage => Math.max(1, currentPage - 1))}
+              aria-disabled={!canGoToPreviousPage}
+              onClick={() => {
+                if (canGoToPreviousPage) setPageNumber(projectsPage.pageNumber - 1)
+              }}
             >
               Previous
             </button>
             <span aria-live="polite">{getPaginationLabel(projectsPage)}</span>
             <button
               type="button"
-              disabled={projectsPage.pageNumber >= projectsPage.totalPages || isLoading}
-              onClick={() => setPageNumber(currentPage => currentPage + 1)}
+              aria-disabled={!canGoToNextPage}
+              onClick={() => {
+                if (canGoToNextPage) setPageNumber(projectsPage.pageNumber + 1)
+              }}
             >
               Next
             </button>
           </div>
         </nav>
+      ) : null}
+
+      {loadError ? (
+        <DashboardSectionError
+          title="Projects unavailable"
+          message={loadError}
+          headingRef={headingRef}
+          isRetrying={isLoading}
+          onRetry={reloadProjects}
+        />
       ) : null}
 
       {selectedProject ? (

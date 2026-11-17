@@ -195,6 +195,7 @@
 .admin-control-toggle:focus-visible,
 .admin-search-field input:focus-visible,
 .admin-filter-field select:focus-visible,
+.dashboard-filter-field select:focus-visible,
 .admin-row-actions button:focus-visible,
 .admin-user-overview + .form-actions button:focus-visible,
 .admin-user-summary-link:focus-visible,
@@ -580,17 +581,8 @@ button.dashboard-statistics-card {
   padding-top: 8px;
 }
 
-.admin-history-section .admin-filter-field {
-  grid-template-columns: auto minmax(0, auto);
-  align-items: center;
-  gap: 8px;
+.admin-history-toolbar .dashboard-filter-field {
   margin-inline-start: auto;
-}
-
-.admin-history-section .admin-filter-field select {
-  min-height: 30px;
-  padding-inline: 7px;
-  font-size: 0.8rem;
 }
 
 .admin-history-caption {
@@ -846,7 +838,8 @@ button.dashboard-statistics-card {
 }
 
 .admin-search-field,
-.admin-filter-field {
+.admin-filter-field,
+.dashboard-filter-field {
   display: grid;
   min-width: 0;
   gap: 7px;
@@ -855,8 +848,16 @@ button.dashboard-statistics-card {
   font-weight: 800;
 }
 
+.dashboard-filter-field {
+  grid-template-columns: auto minmax(0, auto);
+  align-items: center;
+  justify-self: start;
+  gap: 8px;
+}
+
 .admin-search-field input,
-.admin-filter-field select {
+.admin-filter-field select,
+.dashboard-filter-field select {
   min-height: 42px;
   width: 100%;
   min-width: 0;
@@ -865,6 +866,12 @@ button.dashboard-statistics-card {
   padding: 0 12px;
   color: var(--text);
   background: var(--panel-bg);
+}
+
+.dashboard-filter-field select {
+  min-height: 30px;
+  padding-inline: 7px;
+  font-size: 0.8rem;
 }
 
 .admin-users-table {
@@ -1038,6 +1045,21 @@ button.dashboard-statistics-card {
 .projects-panel {
   align-content: start;
   min-height: auto;
+}
+
+.project-ownership-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.project-results-status {
+  flex: 1 1 20rem;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  line-height: 1.4;
+  min-block-size: 2lh;
 }
 
 .action-rail-shell,
@@ -5140,7 +5162,8 @@ h1 {
   font-weight: 800;
 }
 
-.pagination-controls button:disabled {
+.pagination-controls button:disabled,
+.project-pagination-controls button[aria-disabled='true'] {
   cursor: not-allowed;
   opacity: 0.58;
 }

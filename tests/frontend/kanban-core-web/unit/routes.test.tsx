@@ -1159,6 +1159,67 @@ describe('KanbanCore routing', () => {
     expect(screen.getByRole('dialog', { name: 'Launch Roadmap' })).toBeInTheDocument()
   })
 
+  it('keeps the previous project results and controls visible while changing ownership and retrying', async () => {
+    const ownedProjects = Promise.withResolvers<Response>()
+    const ownedProjectsRetry = Promise.withResolvers<Response>()
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({
+        token: jwtWithClaims({ role: 'Member' }),
+        expiresAt: '2099-01-01T00:00:00Z',
+      }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectsResponse({ totalCount: 41, totalPages: 3 }))
+      .mockResolvedValueOnce(projectsResponse({ page: 2, totalCount: 41, totalPages: 3 }))
+      .mockReturnValueOnce(ownedProjects.promise)
+      .mockReturnValueOnce(ownedProjectsRetry.promise)
+    vi.stubGlobal('fetch', fetcher)
+    renderRouteWithPathProbe('/projects')
+
+    const project = await screen.findByRole('button', { name: /launch roadmap/i }, { timeout: 3000 })
+    const pagination = screen.getByRole('navigation', { name: 'Project pagination' })
+    const next = within(pagination).getByRole('button', { name: 'Next' })
+    next.focus()
+    fireEvent.click(next)
+    expect(next).toHaveFocus()
+    expect(await within(pagination).findByText('Page 2 of 3 - 41 projects')).toBeVisible()
+
+    const ownership = screen.getByRole('combobox', { name: 'Project ownership' })
+    ownership.focus()
+    fireEvent.change(ownership, { target: { value: 'owned' } })
+    expect(ownership).toHaveFocus()
+    expect(screen.getByLabelText('Current path')).toHaveTextContent('/projects?ownership=owned')
+    expect(screen.getByText('Showing all projects. Loading owned projects…')).toBeVisible()
+    expect(project).toBeVisible()
+    expect(pagination).toBeVisible()
+    expect(next).toHaveAttribute('aria-disabled', 'true')
+    fireEvent.click(next)
+    await waitFor(() => expect(fetcher).toHaveBeenLastCalledWith(
+      'https://localhost:7195/api/projects?page=1&pageSize=20&ownedByMe=true',
+      expect.objectContaining({ method: 'GET' }),
+    ))
+
+    await act(async () => ownedProjects.resolve(jsonResponse({}, { status: 500 })))
+    expect(project).toBeVisible()
+    expect(screen.getByText('Showing all projects.')).toBeVisible()
+    const retry = within(screen.getByRole('alert')).getByRole('button', { name: 'Try again' })
+    retry.focus()
+    fireEvent.click(retry)
+    expect(screen.getByRole('heading', { name: 'Projects', level: 1 })).toHaveFocus()
+    expect(project).toBeVisible()
+    expect(pagination).toBeVisible()
+    expect(screen.getByText('Showing all projects. Loading owned projects…')).toBeVisible()
+
+    await act(async () => ownedProjectsRetry.resolve(projectsResponse({
+      items: [{ id: 'owned-roadmap', name: 'Owned Roadmap', description: '', isActive: true }],
+      totalCount: 1,
+    })))
+    expect(screen.getByRole('button', { name: /owned roadmap/i })).toBeVisible()
+    expect(project).not.toBeInTheDocument()
+    expect(pagination).toBeVisible()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(fetcher).toHaveBeenCalledTimes(6)
+  })
+
   it('loads the selected task preview from either card without leaving the dashboard', async () => {
     const completedTasks = Promise.withResolvers<Response>()
     const requests: string[] = []
@@ -1228,6 +1289,7 @@ describe('KanbanCore routing', () => {
   it('retries each dashboard section independently while preserving the selected task filter', async () => {
     const statisticsRetry = Promise.withResolvers<Response>()
     const tasksRetry = Promise.withResolvers<Response>()
+    const reselectedTasks = Promise.withResolvers<Response>()
     let statisticsRequests = 0
     const taskFilters: string[] = []
     const fetcher = vi.fn<typeof fetch>(async input => {
@@ -1245,8 +1307,9 @@ describe('KanbanCore routing', () => {
       if (url.pathname === '/api/me/dashboard/tasks') {
         const outcome = url.searchParams.get('outcome')!
         taskFilters.push(outcome)
-        if (outcome === 'unfinished') return jsonResponse([])
-        return taskFilters.length === 2 ? jsonResponse({}, { status: 500 }) : tasksRetry.promise
+        if (outcome === 'unfinished' || outcome === 'all') return jsonResponse([])
+        if (taskFilters.length === 2) return jsonResponse({}, { status: 500 })
+        return taskFilters.length === 3 ? tasksRetry.promise : reselectedTasks.promise
       }
       throw new Error(`Unexpected request: ${url}`)
     })
@@ -1280,6 +1343,14 @@ describe('KanbanCore routing', () => {
     expect(within(tasks).getByText('No assigned tasks match this filter.')).toBeVisible()
     expect(statisticsRequests).toBe(2)
     expect(taskFilters).toEqual(['unfinished', 'rejected', 'rejected'])
+
+    fireEvent.change(filter, { target: { value: 'all' } })
+    await within(tasks).findByText('No assigned tasks match this filter.')
+    fireEvent.change(filter, { target: { value: 'rejected' } })
+    await waitFor(() => expect(taskFilters).toEqual(['unfinished', 'rejected', 'rejected', 'all', 'rejected']))
+    expect(within(tasks).getByRole('status')).toHaveTextContent('Loading assigned tasks')
+    expect(within(tasks).queryByRole('alert')).not.toBeInTheDocument()
+    await act(async () => reselectedTasks.resolve(jsonResponse([])))
   })
 
   it('lets administrators switch dashboards using the primary Dashboard and Admin links', async () => {
