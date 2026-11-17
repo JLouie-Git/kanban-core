@@ -141,6 +141,13 @@ namespace KanbanCore.IntegrationTests.Api
             secondPage.Page.Should().Be(2);
             secondPage.TotalCount.Should().Be(2);
             secondPage.TotalPages.Should().Be(2);
+
+            var beyondLastPage = await GetJsonAsync<PagedResponse<GetMyProjectResponse>>(
+                client, "/api/projects?ownedByMe=true&page=3&pageSize=1");
+            beyondLastPage.Items.Should().BeEmpty();
+            beyondLastPage.Page.Should().Be(3);
+            beyondLastPage.TotalCount.Should().Be(2);
+            beyondLastPage.TotalPages.Should().Be(2);
         }
 
         [Theory]
