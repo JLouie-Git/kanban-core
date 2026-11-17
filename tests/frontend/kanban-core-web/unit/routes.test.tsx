@@ -649,6 +649,27 @@ function mockUnauthenticatedRefresh() {
   )
 }
 
+function mockAdminDashboardNavigationRequests() {
+  const fetcher = vi.fn<typeof fetch>(async input => {
+    const path = new URL(String(input)).pathname
+    if (path === '/api/auth/refresh') {
+      return jsonResponse({ token: jwtWithClaims({ role: 'Admin' }), expiresAt: '2099-01-01T00:00:00Z' })
+    }
+    if (path === '/api/me') return profileResponse()
+    if (path === '/api/projects') return projectsResponse()
+    if (path === '/api/admin/users') return adminUsersResponse()
+    if (path === '/api/admin/projects') return adminProjectsResponse()
+    if (path === '/api/admin/users/statistics') {
+      return jsonResponse({ totalUsers: 3, activeUsers: 2, deactivatedUsers: 1 })
+    }
+    if (path === '/api/admin/projects/statistics') return adminProjectStatisticsResponse()
+    if (path === '/api/admin/users/registration-history') return adminHistoryResponse()
+    if (path === '/api/admin/projects/creation-history') return adminProjectHistoryResponse()
+    throw new Error(`Unexpected request: ${path}`)
+  })
+  vi.stubGlobal('fetch', fetcher)
+}
+
 describe('KanbanCore routing', () => {
   it.each([
     ['Task is inactive.', 'columns'],
@@ -1091,60 +1112,39 @@ describe('KanbanCore routing', () => {
     expect(fetcher).toHaveBeenCalledTimes(3)
   })
 
-  it('opens the Admin Dashboard by default for administrators and lets them switch in both directions', async () => {
-    const fetcher = vi.fn<typeof fetch>(async input => {
-      const path = new URL(String(input)).pathname
-      if (path === '/api/auth/refresh') {
-        return jsonResponse({ token: jwtWithClaims({ role: 'Admin' }), expiresAt: '2099-01-01T00:00:00Z' })
-      }
-      if (path === '/api/me') return profileResponse()
-      if (path === '/api/projects') return projectsResponse()
-      if (path === '/api/admin/users/statistics') {
-        return jsonResponse({ totalUsers: 3, activeUsers: 2, deactivatedUsers: 1 })
-      }
-      if (path === '/api/admin/projects/statistics') return adminProjectStatisticsResponse()
-      if (path === '/api/admin/users/registration-history') return adminHistoryResponse()
-      if (path === '/api/admin/projects/creation-history') return adminProjectHistoryResponse()
-      throw new Error(`Unexpected request: ${path}`)
-    })
-    vi.stubGlobal('fetch', fetcher)
+  it('lets administrators switch dashboards using the primary Dashboard and Admin links', async () => {
+    mockAdminDashboardNavigationRequests()
 
     renderRouteWithPathProbe('/projects')
 
     const primaryNav = await screen.findByRole('navigation', { name: 'Primary navigation' })
     const dashboardLink = within(primaryNav).getByRole('link', { name: 'Dashboard' })
-    expect(dashboardLink).toHaveAttribute('href', '/administration/dashboard')
+    const adminLink = within(primaryNav).getByRole('link', { name: 'Admin' })
+    expect(dashboardLink).toHaveAttribute('href', '/dashboard')
+    expect(adminLink).toHaveAttribute('href', '/administration/dashboard')
     expect(await screen.findByRole('button', { name: /launch roadmap/i }, { timeout: 3000 })).toBeInTheDocument()
     fireEvent.click(dashboardLink)
 
-    const adminDashboard = await screen.findByRole('region', { name: 'Dashboard' })
-    expect(await within(adminDashboard).findByRole('link', { name: 'Total Users 3' })).toBeInTheDocument()
-    fireEvent.click(within(adminDashboard).getByRole('link', { name: 'User Dashboard' }))
-
     const userDashboard = await screen.findByRole('region', { name: 'User Dashboard' })
     expect(screen.getByLabelText('Current path')).toHaveTextContent(/^\/dashboard$/)
-    fireEvent.click(within(userDashboard).getByRole('link', { name: 'Admin Dashboard' }))
+    expect(dashboardLink).toHaveAttribute('aria-current', 'page')
+    expect(within(userDashboard).queryByRole('link', { name: 'Admin Dashboard' })).not.toBeInTheDocument()
+    fireEvent.click(adminLink)
 
-    expect(await screen.findByRole('link', { name: 'Total Users 3' })).toBeInTheDocument()
+    const adminDashboard = await screen.findByRole('region', { name: 'Dashboard' })
+    expect(await within(adminDashboard).findByRole('link', { name: 'Total Users 3' })).toBeInTheDocument()
     expect(screen.getByLabelText('Current path')).toHaveTextContent('/administration/dashboard')
+    expect(dashboardLink).not.toHaveAttribute('aria-current')
+    expect(adminLink).toHaveAttribute('aria-current', 'page')
+    expect(within(adminDashboard).queryByRole('link', { name: 'User Dashboard' })).not.toBeInTheDocument()
+    fireEvent.click(dashboardLink)
+
+    expect(await screen.findByRole('region', { name: 'User Dashboard' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Current path')).toHaveTextContent(/^\/dashboard$/)
   })
 
   it('admin users can navigate from Users through Dashboard to Projects', async () => {
-    const fetcher = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(
-        jsonResponse({
-          token: jwtWithClaims({ role: 'Admin' }),
-          expiresAt: '2099-01-01T00:00:00.000Z',
-        }),
-      )
-      .mockResolvedValueOnce(profileResponse())
-      .mockResolvedValueOnce(adminUsersResponse())
-      .mockResolvedValueOnce(jsonResponse({ totalUsers: 3, activeUsers: 2, deactivatedUsers: 1 }))
-      .mockResolvedValueOnce(adminProjectStatisticsResponse())
-      .mockResolvedValueOnce(adminHistoryResponse())
-      .mockResolvedValueOnce(adminProjectHistoryResponse())
-      .mockResolvedValueOnce(adminProjectsResponse())
-    vi.stubGlobal('fetch', fetcher)
+    mockAdminDashboardNavigationRequests()
 
     const { container } = renderRoute('/administration/users')
 
@@ -3077,20 +3077,7 @@ describe('KanbanCore routing', () => {
   })
 
   it('opens Dashboard from the primary Admin link on Projects', async () => {
-    const fetcher = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(
-        jsonResponse({
-          token: jwtWithClaims({ role: 'Admin' }),
-          expiresAt: '2099-01-01T00:00:00.000Z',
-        }),
-      )
-      .mockResolvedValueOnce(profileResponse())
-      .mockResolvedValueOnce(projectsResponse())
-      .mockResolvedValueOnce(jsonResponse({ totalUsers: 3, activeUsers: 2, deactivatedUsers: 1 }))
-      .mockResolvedValueOnce(adminProjectStatisticsResponse())
-      .mockResolvedValueOnce(adminHistoryResponse())
-      .mockResolvedValueOnce(adminProjectHistoryResponse())
-    vi.stubGlobal('fetch', fetcher)
+    mockAdminDashboardNavigationRequests()
 
     renderRoute('/projects')
 

@@ -389,14 +389,6 @@
   max-width: none;
 }
 
-.dashboard-heading-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
 .user-dashboard {
   align-content: start;
 }

@@ -1,7 +1,3 @@
-import { Link } from 'react-router-dom'
-import { useAuth } from '../../auth/useAuth'
-import { ADMIN_DASHBOARD_PATH } from '../dashboardPaths'
-
 const dashboardSections = [
   { id: 'personal-statistics', title: 'Personal Statistics', description: 'Your project and task totals.' },
   { id: 'my-projects', title: 'My Projects', description: 'Projects you own or have joined.' },
@@ -11,13 +7,10 @@ const dashboardSections = [
 ]
 
 export function UserDashboardPage() {
-  const { isAdmin } = useAuth()
-
   return (
     <section className="page-panel user-dashboard" aria-labelledby="user-dashboard-title">
-      <header className="dashboard-heading-row">
+      <header>
         <h1 id="user-dashboard-title">User Dashboard</h1>
-        {isAdmin ? <Link className="button-link" to={ADMIN_DASHBOARD_PATH}>Admin Dashboard</Link> : null}
       </header>
 
       <div className="user-dashboard-sections">

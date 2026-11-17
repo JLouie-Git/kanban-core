@@ -61,11 +61,7 @@ export function AppActions({ nextTheme, onToggleTheme }: AppActionsProps) {
   const [isMobileHeader, setIsMobileHeader] = useState(false)
   const isAuthenticated = status === 'authenticated'
   const displayName = user?.displayName || user?.userName || user?.email || 'Workspace'
-  const dashboardLink = isAdmin ? (
-    <Link to={ADMIN_DASHBOARD_PATH}>Dashboard</Link>
-  ) : (
-    <NavLink to={USER_DASHBOARD_PATH} end>Dashboard</NavLink>
-  )
+  const dashboardLink = <NavLink to={USER_DASHBOARD_PATH} end>Dashboard</NavLink>
   const adminCurrent = isAdminDashboard ? 'page' : 'location'
   const adminLink = isAdmin ? (
     <Link
