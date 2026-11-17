@@ -108,11 +108,15 @@ export type UpdateProjectRequest = {
 type PagedProjectResponse = PagedApiResponse<ProjectOverview>
 type PagedProjectBoardsResponse = PagedApiResponse<ProjectBoard>
 
-export async function getMyProjects(page = 1, pageSize = 20) {
+export async function getMyProjects(page = 1, pageSize = 20, ownedByMe = false) {
   const searchParams = new URLSearchParams({
     page: String(page),
     pageSize: String(pageSize),
   })
+  if (ownedByMe) {
+    searchParams.set('ownedByMe', 'true')
+  }
+
   const response = await apiClient.get<PagedProjectResponse>(`/projects?${searchParams}`)
 
   return toPageResult(response)

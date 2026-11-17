@@ -656,6 +656,10 @@ function mockAdminDashboardNavigationRequests() {
       return jsonResponse({ token: jwtWithClaims({ role: 'Admin' }), expiresAt: '2099-01-01T00:00:00Z' })
     }
     if (path === '/api/me') return profileResponse()
+    if (path === '/api/me/dashboard/statistics') {
+      return jsonResponse({ totalProjects: 1, ownedProjects: 1, assignedTasks: 0, completedTasks: 0 })
+    }
+    if (path === '/api/me/dashboard/tasks') return jsonResponse([])
     if (path === '/api/projects') return projectsResponse()
     if (path === '/api/admin/users') return adminUsersResponse()
     if (path === '/api/admin/projects') return adminProjectsResponse()
@@ -1090,6 +1094,8 @@ describe('KanbanCore routing', () => {
       }))
       .mockResolvedValueOnce(profileResponse())
       .mockResolvedValueOnce(projectsResponse())
+      .mockResolvedValueOnce(jsonResponse({ totalProjects: 1, ownedProjects: 1, assignedTasks: 0, completedTasks: 0 }))
+      .mockResolvedValueOnce(jsonResponse([]))
     vi.stubGlobal('fetch', fetcher)
 
     renderRouteWithPathProbe('/projects')
@@ -1109,7 +1115,171 @@ describe('KanbanCore routing', () => {
       const section = within(dashboard).getByRole('region', { name: title })
       expect(within(section).getByRole('heading', { name: title, level: 2 })).toBeInTheDocument()
     }
-    expect(fetcher).toHaveBeenCalledTimes(3)
+    expect(await within(dashboard).findByRole('link', { name: 'Total Projects 1' })).toBeInTheDocument()
+    expect(await within(dashboard).findByText('No assigned tasks match this filter.')).toBeInTheDocument()
+    expect(fetcher).toHaveBeenCalledTimes(5)
+  })
+
+  it.each([
+    ['Total Projects 5', '/projects', 'all', ''],
+    ['Owned Projects 0', '/projects?ownership=owned', 'owned', '&ownedByMe=true'],
+  ])('opens Projects with the correct ownership filter from %s', async (name, path, ownership, apiFilter) => {
+    const fetcher = vi.fn<typeof fetch>(async input => {
+      const url = new URL(String(input))
+      if (url.pathname === '/api/auth/refresh') {
+        return jsonResponse({ token: jwtWithClaims({ role: 'Member' }), expiresAt: '2099-01-01T00:00:00Z' })
+      }
+      if (url.pathname === '/api/me') return profileResponse()
+      if (url.pathname === '/api/me/dashboard/statistics') {
+        return jsonResponse({ totalProjects: 5, ownedProjects: 0, assignedTasks: 18, completedTasks: 7 })
+      }
+      if (url.pathname === '/api/me/dashboard/tasks') return jsonResponse([])
+      if (url.pathname === '/api/projects') return projectsResponse()
+      if (url.pathname === '/api/projects/11111111-1111-1111-1111-111111111111') return projectDetailsResponse()
+      throw new Error(`Unexpected request: ${url}`)
+    })
+    vi.stubGlobal('fetch', fetcher)
+    renderRouteWithPathProbe('/dashboard')
+
+    const card = await screen.findByRole('link', { name })
+    expect(card).toHaveAttribute('href', path)
+    card.focus()
+    expect(card).toHaveFocus()
+    fireEvent.click(card)
+
+    const ownershipFilter = await screen.findByRole('combobox', { name: 'Project ownership' })
+    expect(ownershipFilter).toHaveValue(ownership)
+    expect(screen.getByLabelText('Current path')).toHaveTextContent(path)
+    const project = await screen.findByRole('button', { name: /launch roadmap/i }, { timeout: 3000 })
+    expect(fetcher).toHaveBeenCalledWith(
+      `https://localhost:7195/api/projects?page=1&pageSize=20${apiFilter}`,
+      expect.objectContaining({ method: 'GET' }),
+    )
+    await act(async () => fireEvent.click(project))
+    expect(screen.getByRole('dialog', { name: 'Launch Roadmap' })).toBeInTheDocument()
+  })
+
+  it('loads the selected task preview from either card without leaving the dashboard', async () => {
+    const completedTasks = Promise.withResolvers<Response>()
+    const requests: string[] = []
+    const fetcher = vi.fn<typeof fetch>(async input => {
+      const url = new URL(String(input))
+      requests.push(url.pathname + url.search)
+      if (url.pathname === '/api/auth/refresh') {
+        return jsonResponse({ token: jwtWithClaims({ role: 'Member' }), expiresAt: '2099-01-01T00:00:00Z' })
+      }
+      if (url.pathname === '/api/me') return profileResponse()
+      if (url.pathname === '/api/me/dashboard/statistics') {
+        return jsonResponse({ totalProjects: 0, ownedProjects: 0, assignedTasks: 15, completedTasks: 4 })
+      }
+      if (url.pathname === '/api/me/dashboard/tasks') {
+        const outcome = url.searchParams.get('outcome')
+        if (outcome === 'completed') return completedTasks.promise
+        const size = outcome === 'all' ? 10 : 1
+        return jsonResponse(Array.from({ length: size }, (_, index) => ({
+          taskId: `task-${index}`,
+          title: `${outcome} task ${index + 1}`,
+          projectName: 'Launch Roadmap',
+          boardName: 'Planning',
+          statusName: 'In Progress',
+          dueDate: '2026-12-15T00:00:00Z',
+        })))
+      }
+      throw new Error(`Unexpected request: ${url}`)
+    })
+    vi.stubGlobal('fetch', fetcher)
+    renderRouteWithPathProbe('/dashboard')
+
+    const tasks = await screen.findByRole('region', { name: 'My Assigned Tasks' })
+    const heading = within(tasks).getByRole('heading', { name: 'My Assigned Tasks' })
+    const scrollIntoView = vi.fn()
+    Object.defineProperty(heading, 'scrollIntoView', { value: scrollIntoView })
+    const filter = within(tasks).getByRole('combobox', { name: 'Task outcome' })
+    expect(filter).toHaveValue('unfinished')
+    expect(await within(tasks).findByText('unfinished task 1')).toBeVisible()
+
+    const completed = await screen.findByRole('button', { name: /^Completed Tasks 4/ })
+    completed.focus()
+    expect(completed).toHaveFocus()
+    fireEvent.click(completed)
+    expect(filter).toHaveValue('completed')
+    expect(heading).toHaveFocus()
+    expect(scrollIntoView).toHaveBeenCalledTimes(1)
+    expect(within(tasks).queryByText('unfinished task 1')).not.toBeInTheDocument()
+    expect(within(tasks).getByRole('status')).toHaveTextContent('Loading assigned tasks')
+    await waitFor(() => expect(requests).toContain('/api/me/dashboard/tasks?outcome=completed'))
+
+    fireEvent.click(screen.getByRole('button', { name: /^Assigned Tasks 15/ }))
+    expect(filter).toHaveValue('all')
+    expect(scrollIntoView).toHaveBeenCalledTimes(2)
+    const table = await within(tasks).findByRole('table', { name: 'Assigned task preview' })
+    expect(within(table).getAllByRole('row')).toHaveLength(11)
+    await act(async () => completedTasks.resolve(jsonResponse([])))
+    expect(within(table).getByText('all task 10')).toBeVisible()
+    expect(screen.getByLabelText('Current path')).toHaveTextContent(/^\/dashboard$/)
+    expect(requests.filter(request => request.startsWith('/api/me/dashboard/'))).toEqual([
+      '/api/me/dashboard/statistics',
+      '/api/me/dashboard/tasks?outcome=unfinished',
+      '/api/me/dashboard/tasks?outcome=completed',
+      '/api/me/dashboard/tasks?outcome=all',
+    ])
+  })
+
+  it('retries each dashboard section independently while preserving the selected task filter', async () => {
+    const statisticsRetry = Promise.withResolvers<Response>()
+    const tasksRetry = Promise.withResolvers<Response>()
+    let statisticsRequests = 0
+    const taskFilters: string[] = []
+    const fetcher = vi.fn<typeof fetch>(async input => {
+      const url = new URL(String(input))
+      if (url.pathname === '/api/auth/refresh') {
+        return jsonResponse({ token: jwtWithClaims({ role: 'Member' }), expiresAt: '2099-01-01T00:00:00Z' })
+      }
+      if (url.pathname === '/api/me') return profileResponse()
+      if (url.pathname === '/api/me/dashboard/statistics') {
+        statisticsRequests += 1
+        return statisticsRequests === 1
+          ? jsonResponse({ message: 'Internal service details' }, { status: 500 })
+          : statisticsRetry.promise
+      }
+      if (url.pathname === '/api/me/dashboard/tasks') {
+        const outcome = url.searchParams.get('outcome')!
+        taskFilters.push(outcome)
+        if (outcome === 'unfinished') return jsonResponse([])
+        return taskFilters.length === 2 ? jsonResponse({}, { status: 500 }) : tasksRetry.promise
+      }
+      throw new Error(`Unexpected request: ${url}`)
+    })
+    vi.stubGlobal('fetch', fetcher)
+    renderRoute('/dashboard')
+
+    const statistics = await screen.findByRole('region', { name: 'Personal Statistics' })
+    const tasks = screen.getByRole('region', { name: 'My Assigned Tasks' })
+    const filter = within(tasks).getByRole('combobox', { name: 'Task outcome' })
+    expect(await within(tasks).findByText('No assigned tasks match this filter.')).toBeVisible()
+    const retryStatistics = await within(statistics).findByRole('button', { name: 'Try again' })
+    expect(within(statistics).getByRole('alert')).not.toHaveTextContent('Internal service details')
+    retryStatistics.focus()
+    fireEvent.click(retryStatistics)
+    expect(within(statistics).getByRole('heading', { name: 'Personal Statistics' })).toHaveFocus()
+    expect(within(statistics).getByRole('status')).toHaveTextContent('Retrying')
+    expect(taskFilters).toEqual(['unfinished'])
+
+    fireEvent.change(filter, { target: { value: 'rejected' } })
+    const retryTasks = await within(tasks).findByRole('button', { name: 'Try again' })
+    await act(async () => statisticsRetry.resolve(jsonResponse({
+      totalProjects: 0, ownedProjects: 0, assignedTasks: 0, completedTasks: 0,
+    })))
+    const card = within(statistics).getByRole('link', { name: 'Total Projects 0' })
+    fireEvent.click(retryTasks)
+    expect(within(tasks).getByRole('status')).toHaveTextContent('Retrying')
+    expect(within(tasks).getByRole('combobox', { name: 'Task outcome' })).toBe(filter)
+    expect(filter).toHaveValue('rejected')
+    expect(card).toBeVisible()
+    await act(async () => tasksRetry.resolve(jsonResponse([])))
+    expect(within(tasks).getByText('No assigned tasks match this filter.')).toBeVisible()
+    expect(statisticsRequests).toBe(2)
+    expect(taskFilters).toEqual(['unfinished', 'rejected', 'rejected'])
   })
 
   it('lets administrators switch dashboards using the primary Dashboard and Admin links', async () => {

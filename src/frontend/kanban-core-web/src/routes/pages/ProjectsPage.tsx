@@ -1,11 +1,13 @@
 import { DrawerDetailsLink, DrawerReturnAction } from '../../components/DrawerActions'
 import { MarkdownRenderer } from '../../components/MarkdownRenderer'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useAuth } from '../../auth/useAuth'
 import { CreateProjectModal } from '../../components/CreateProjectModal'
 import { EmptyState, ErrorState, LoadingState } from '../../components/StateComponents'
 import { ApiError } from '../../lib/api'
 import { useRequestQuery } from '../../lib/requestState'
+import { OWNED_PROJECTS_FILTER, PROJECT_OWNERSHIP_PARAM } from '../../projects/projectPaths'
 import {
   getProjectDetails,
   getMyProjects,
@@ -204,6 +206,9 @@ function CreateProjectIcon() {
 
 export function ProjectsPage() {
   const { session } = useAuth()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const ownedByMe = searchParams.get(PROJECT_OWNERSHIP_PARAM) === OWNED_PROJECTS_FILTER
+  const [previousOwnedByMe, setPreviousOwnedByMe] = useState(ownedByMe)
   const [pageNumber, setPageNumber] = useState(1)
   const [pageSize, setPageSize] = useState(20)
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null)
@@ -214,25 +219,45 @@ export function ProjectsPage() {
   const drawerRef = useRef<HTMLElement | null>(null)
   const previouslyFocusedElementRef = useRef<HTMLElement | null>(null)
 
+  if (ownedByMe !== previousOwnedByMe) {
+    setPreviousOwnedByMe(ownedByMe)
+    setPageNumber(1)
+    setSelectedProjectId(null)
+  }
+
   const loadProjects = useCallback(async () => {
     if (!session) {
       throw new Error('Session is missing.')
     }
 
-    return getMyProjects(pageNumber, pageSize)
-  }, [pageNumber, pageSize, session])
+    const page = await getMyProjects(pageNumber, pageSize, ownedByMe)
+    return { ownedByMe, page }
+  }, [ownedByMe, pageNumber, pageSize, session])
 
   const {
-    data: projectsPage,
+    data: result,
     error: loadError,
-    isLoading,
+    isLoading: isRequestLoading,
     reload: reloadProjects,
-  } = useRequestQuery<ProjectPage>({
+  } = useRequestQuery({
     clearDataOnLoad: true,
     enabled: Boolean(session),
     getErrorMessage: toReadableProjectsError,
     load: loadProjects,
   })
+  const isChangingOwnership = result !== null && result.ownedByMe !== ownedByMe
+  const projectsPage = isChangingOwnership ? null : result?.page
+  const isLoading = isRequestLoading || isChangingOwnership
+
+  function handleOwnershipChange(nextOwnedByMe: boolean) {
+    const nextParams = new URLSearchParams(searchParams)
+    if (nextOwnedByMe) {
+      nextParams.set(PROJECT_OWNERSHIP_PARAM, OWNED_PROJECTS_FILTER)
+    } else {
+      nextParams.delete(PROJECT_OWNERSHIP_PARAM)
+    }
+    setSearchParams(nextParams)
+  }
 
   function handlePageSizeChange(nextPageSize: number) {
     setPageSize(nextPageSize)
@@ -389,6 +414,16 @@ export function ProjectsPage() {
         </div>
       </div>
 
+      <label className="pagination-page-size">
+        Project ownership
+        <select value={ownedByMe ? OWNED_PROJECTS_FILTER : 'all'}
+          onChange={event => handleOwnershipChange(event.target.value === OWNED_PROJECTS_FILTER)}
+        >
+          <option value="all">All projects</option>
+          <option value={OWNED_PROJECTS_FILTER}>Owned projects</option>
+        </select>
+      </label>
+
       {isLoading ? (
         <LoadingState
           title="Loading projects"
@@ -406,8 +441,8 @@ export function ProjectsPage() {
 
       {!isLoading && !loadError && isEmptyWorkspace ? (
         <EmptyState
-          title="No projects yet"
-          message="Projects you own or belong to will appear here."
+          title={ownedByMe ? 'No owned projects' : 'No projects yet'}
+          message={ownedByMe ? 'Projects you own will appear here.' : 'Projects you own or belong to will appear here.'}
         />
       ) : null}
 

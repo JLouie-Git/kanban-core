@@ -2,7 +2,7 @@ import { useCallback, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ApiError } from '../../lib/api'
 import { useRequestQuery } from '../../lib/requestState'
-import { AdminDashboardError } from './AdminDashboardError'
+import { DashboardSectionError } from './DashboardSectionError'
 
 export type AdminStatisticsCard<TCount extends string> = {
   count: TCount
@@ -59,7 +59,7 @@ export function AdminStatisticsSection<TCount extends string>({
       <h2 id={titleId} ref={headingRef} className="admin-dashboard-section-heading" tabIndex={-1}>{subject} Statistics</h2>
       <div className="admin-statistics-content">
         {!data && failure ? (
-          <AdminDashboardError
+          <DashboardSectionError
             title={`${subject} statistics unavailable`}
             message={failure}
             headingRef={headingRef}

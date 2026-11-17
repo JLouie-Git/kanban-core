@@ -3,7 +3,7 @@ import type { AdminHistory, AdminHistoryRange } from '../../admin/adminHistory'
 import { DrawerReturnAction } from '../../components/DrawerActions'
 import { ApiError } from '../../lib/api'
 import { useRequestQuery } from '../../lib/requestState'
-import { AdminDashboardError } from './AdminDashboardError'
+import { DashboardSectionError } from './DashboardSectionError'
 
 type HistoryLabels = {
   title: string
@@ -293,7 +293,7 @@ export function AdminHistorySection({ labels, loadHistory }: {
           </div>
         </div>
         {failure ? (
-          <AdminDashboardError
+          <DashboardSectionError
             title={`${labels.history} unavailable`}
             message={failure.message}
             headingRef={headingRef}
