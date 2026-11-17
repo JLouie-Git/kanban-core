@@ -1159,7 +1159,7 @@ describe('KanbanCore routing', () => {
     expect(screen.getByRole('dialog', { name: 'Launch Roadmap' })).toBeInTheDocument()
   })
 
-  it('keeps the previous project results and controls visible while changing ownership and retrying', async () => {
+  it('masks previous project results and keeps controls in place while changing ownership and retrying', async () => {
     const ownedProjects = Promise.withResolvers<Response>()
     const ownedProjectsRetry = Promise.withResolvers<Response>()
     const fetcher = vi.fn<typeof fetch>()
@@ -1188,8 +1188,10 @@ describe('KanbanCore routing', () => {
     fireEvent.change(ownership, { target: { value: 'owned' } })
     expect(ownership).toHaveFocus()
     expect(screen.getByLabelText('Current path')).toHaveTextContent('/projects?ownership=owned')
-    expect(screen.getByText('Showing all projects. Loading owned projects…')).toBeVisible()
-    expect(project).toBeVisible()
+    expect(screen.getByText('Loading owned projects…')).toBeVisible()
+    expect(project.closest('[data-placeholder]')).toHaveAttribute('inert')
+    expect(screen.queryByRole('button', { name: /launch roadmap/i })).not.toBeInTheDocument()
+    expect(within(pagination).getByText('Page 2 of 3 - 41 projects')).toHaveAttribute('aria-hidden', 'true')
     expect(pagination).toBeVisible()
     expect(next).toHaveAttribute('aria-disabled', 'true')
     fireEvent.click(next)
@@ -1199,15 +1201,14 @@ describe('KanbanCore routing', () => {
     ))
 
     await act(async () => ownedProjects.resolve(jsonResponse({}, { status: 500 })))
-    expect(project).toBeVisible()
-    expect(screen.getByText('Showing all projects.')).toBeVisible()
+    expect(project).not.toBeInTheDocument()
     const retry = within(screen.getByRole('alert')).getByRole('button', { name: 'Try again' })
     retry.focus()
     fireEvent.click(retry)
     expect(screen.getByRole('heading', { name: 'Projects', level: 1 })).toHaveFocus()
-    expect(project).toBeVisible()
+    expect(project).not.toBeInTheDocument()
     expect(pagination).toBeVisible()
-    expect(screen.getByText('Showing all projects. Loading owned projects…')).toBeVisible()
+    expect(screen.getByText('Loading owned projects…')).toBeVisible()
 
     await act(async () => ownedProjectsRetry.resolve(projectsResponse({
       items: [{ id: 'owned-roadmap', name: 'Owned Roadmap', description: '', isActive: true }],
@@ -1220,7 +1221,7 @@ describe('KanbanCore routing', () => {
     expect(fetcher).toHaveBeenCalledTimes(6)
   })
 
-  it('blocks retained project cards during pagination and opens drawers on the loaded page', async () => {
+  it('masks retained project cards during pagination and opens drawers on the loaded page', async () => {
     const nextPage = Promise.withResolvers<Response>()
     const projectDetailsUrl = 'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111'
     const fetcher = vi.fn<typeof fetch>()
@@ -1239,8 +1240,8 @@ describe('KanbanCore routing', () => {
     const card = await screen.findByRole('button', { name: /launch roadmap/i }, { timeout: 3000 })
     fireEvent.click(screen.getByRole('button', { name: 'Next' }))
     expect(await screen.findByText('Loading all projects…')).toBeVisible()
-    expect(card).toBeVisible()
-    expect(card).toHaveAttribute('aria-disabled', 'true')
+    expect(card.closest('[data-placeholder]')).toHaveAttribute('inert')
+    expect(screen.queryByRole('button', { name: /launch roadmap/i })).not.toBeInTheDocument()
     fireEvent.click(card)
     expect(screen.queryByRole('dialog', { name: 'Launch Roadmap' })).not.toBeInTheDocument()
     expect(fetcher).not.toHaveBeenCalledWith(projectDetailsUrl, expect.anything())
@@ -1254,7 +1255,7 @@ describe('KanbanCore routing', () => {
     expect(screen.getByRole('button', { name: /page two roadmap/i })).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: 'Previous' }))
     const returnedCard = await screen.findByRole('button', { name: /launch roadmap/i })
-    expect(returnedCard).not.toHaveAttribute('aria-disabled')
+    expect(returnedCard).toBeVisible()
     expect(screen.queryByRole('dialog', { name: 'Launch Roadmap' })).not.toBeInTheDocument()
 
     fireEvent.click(returnedCard)

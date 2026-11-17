@@ -2795,6 +2795,25 @@ h1 {
   cursor: not-allowed;
 }
 
+.project-results[data-placeholder] :is(.project-list-item, .state-panel) {
+  position: relative;
+}
+
+/* The hidden cards still size the placeholders, including wrapped text. */
+.project-results[data-placeholder] :is(.project-summary-button, .state-panel > *),
+.project-pagination-label[data-pending] {
+  visibility: hidden;
+}
+
+.project-results[data-placeholder] :is(.project-list-item, .state-panel)::after {
+  position: absolute;
+  inset: 18px;
+  background:
+    linear-gradient(var(--border-strong), var(--border-strong)) left top / 42% 14px no-repeat,
+    linear-gradient(var(--border), var(--border)) left 26px / 65% 10px no-repeat;
+  content: '';
+}
+
 .project-summary-button-selected {
   box-shadow: inset 4px 0 0 var(--accent);
   background: rgba(143, 199, 255, 0.09);
