@@ -4,11 +4,11 @@ import { AuthProvider } from '../auth/AuthContext'
 import { useAuth } from '../auth/useAuth'
 import { requestSignOut } from '../auth/authSessionEvents'
 import { AppRoutes } from '../routes/AppRoutes'
+import { ADMIN_DASHBOARD_PATH, USER_DASHBOARD_PATH } from '../routes/dashboardPaths'
 import './App.css'
 
 type Theme = 'dark' | 'light'
 
-const ADMIN_DASHBOARD_PATH = '/administration/dashboard'
 const router = createBrowserRouter([{ path: '*', element: <AppContent /> }])
 
 function App() {
@@ -61,6 +61,7 @@ export function AppActions({ nextTheme, onToggleTheme }: AppActionsProps) {
   const [isMobileHeader, setIsMobileHeader] = useState(false)
   const isAuthenticated = status === 'authenticated'
   const displayName = user?.displayName || user?.userName || user?.email || 'Workspace'
+  const dashboardLink = <NavLink to={USER_DASHBOARD_PATH} end>Dashboard</NavLink>
   const adminCurrent = isAdminDashboard ? 'page' : 'location'
   const adminLink = isAdmin ? (
     <Link
@@ -133,6 +134,7 @@ export function AppActions({ nextTheme, onToggleTheme }: AppActionsProps) {
             </div>
 
             <nav className="mobile-github-tabs" aria-label="Primary navigation">
+              {dashboardLink}
               <NavLink to="/projects">Projects</NavLink>
               {adminLink}
               <span aria-disabled="true">More</span>
@@ -147,6 +149,7 @@ export function AppActions({ nextTheme, onToggleTheme }: AppActionsProps) {
               </div>
 
               <nav className="nav-links" aria-label="Primary navigation">
+                {dashboardLink}
                 <NavLink to="/projects">Projects</NavLink>
                 {adminLink}
               </nav>

@@ -1,12 +1,14 @@
 import { lazy, Suspense } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { LoadingState } from '../components/StateComponents'
+import { ADMIN_DASHBOARD_PATH, USER_DASHBOARD_PATH } from './dashboardPaths'
 import { PageLoadBoundary } from './PageLoadBoundary'
 import { AdminLayout } from './layouts/AdminLayout'
 import { AuthenticatedLayout } from './layouts/AuthenticatedLayout'
 import { PublicLayout } from './layouts/PublicLayout'
 import { AdminDashboardPage } from './pages/AdminDashboardPage'
 import { NotFoundPage } from './pages/NotFoundPage'
+import { UserDashboardPage } from './pages/UserDashboardPage'
 // Keep token-bearing flows eager so they remove credentials from the URL immediately.
 import { PasswordRecoveryPage } from './pages/PasswordRecoveryPage'
 import { VerifyEmailPage } from './pages/VerifyEmailPage'
@@ -39,6 +41,7 @@ export function AppRoutes() {
 
           <Route element={<AuthenticatedLayout />}>
             <Route index element={<Navigate to="/profile" replace />} />
+            <Route path={USER_DASHBOARD_PATH} element={<UserDashboardPage />} />
             <Route path="/profile" element={<ProfilePage />} />
             <Route path="/verify-email" element={<VerifyEmailPage />} />
             <Route path="/projects" element={<ProjectsPage />} />
@@ -48,7 +51,7 @@ export function AppRoutes() {
             <Route path="/projects/:projectId" element={<ProjectDetailsPage />} />
             <Route path="/administration" element={<AdminLayout />}>
               <Route index element={<Navigate to="dashboard" replace />} />
-              <Route path="dashboard" element={<AdminDashboardPage />} />
+              <Route path={ADMIN_DASHBOARD_PATH} element={<AdminDashboardPage />} />
               <Route path="users" element={<AdminUsersPage />} />
               <Route path="projects" element={<AdminProjectsPage />} />
               <Route path="projects/:projectId" element={<AdminProjectDetailsPage />} />
