@@ -118,6 +118,19 @@ public sealed class DashboardProjectLookupEndpointsTests : ApiEndpointTestBase
         pastLastPage.Should().BeEquivalentTo(new PagedResponse<DashboardProjectLookupDto>([], int.MaxValue, 20, 2, 1));
     }
 
+    [Fact]
+    public async Task Lookup_ShouldRejectSearchContainingANullCharacter()
+    {
+        await using var factory = new KanbanApiFactory(ConnectionString);
+        using var client = CreateClient(factory);
+        var requester = await RegisterAsync(client);
+        Authenticate(client, requester.Token);
+
+        using var response = await client.GetAsync($"{Endpoint}?search=owned%00project");
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
     [Theory]
     [InlineData("page=0")]
     [InlineData("pageSize=0")]
