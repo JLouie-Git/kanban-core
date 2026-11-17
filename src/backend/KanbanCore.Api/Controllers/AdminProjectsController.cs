@@ -1,5 +1,5 @@
 using KanbanCore.Application.Common.Pagination;
-using KanbanCore.Application.Features.Admin.Common;
+using KanbanCore.Application.Common.History;
 using KanbanCore.Application.Features.Admin.Projects.GetAll;
 using KanbanCore.Application.Features.Admin.Projects.GetCreationHistory;
 using KanbanCore.Application.Features.Admin.Projects.GetDetails;
@@ -42,7 +42,7 @@ namespace KanbanCore.Api.Controllers
         [HttpGet("creation-history")]
         [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
         public async Task<ActionResult<ProjectCreationHistoryDto>> GetCreationHistory(
-            [FromQuery(Name = "")] AdminHistoryRangeRequest request,
+            [FromQuery(Name = "")] HistoryRangeRequest request,
             [FromServices] GetProjectCreationHistoryHandler handler,
             CancellationToken ct)
         {

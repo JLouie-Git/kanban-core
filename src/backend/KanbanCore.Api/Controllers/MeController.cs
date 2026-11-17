@@ -3,6 +3,8 @@ using KanbanCore.Api.Auth;
 using KanbanCore.Application.Features.AccountActivities.GetList;
 using KanbanCore.Application.Features.Activities.Common;
 using KanbanCore.Application.Common.Abstractions;
+using KanbanCore.Application.Common.History;
+using KanbanCore.Application.Features.Me.GetDashboardTaskCompletionHistory;
 using KanbanCore.Application.Features.Me.GetDashboardProjectOutcomes;
 using KanbanCore.Application.Features.Me.GetDashboardProjects;
 using KanbanCore.Application.Features.Me.GetDashboardStatistics;
@@ -60,6 +62,17 @@ namespace KanbanCore.Api.Controllers
         {
             var tasks = await handler.HandleAsync(request, ct);
             return Ok(tasks);
+        }
+
+        [HttpGet("dashboard/tasks/completion-history")]
+        [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+        public async Task<ActionResult<DashboardTaskCompletionHistoryDto>> GetDashboardTaskCompletionHistory(
+            [FromQuery(Name = "")] HistoryRangeRequest request,
+            [FromServices] GetDashboardTaskCompletionHistoryHandler handler,
+            CancellationToken ct)
+        {
+            var history = await handler.HandleAsync(request.Range, ct);
+            return Ok(history);
         }
 
         [HttpGet("activities")]

@@ -29,6 +29,7 @@ using KanbanCore.Application.Features.Me.GetMyProfile;
 using KanbanCore.Application.Features.Me.GetDashboardProjectOutcomes;
 using KanbanCore.Application.Features.Me.GetDashboardProjects;
 using KanbanCore.Application.Features.Me.GetDashboardStatistics;
+using KanbanCore.Application.Features.Me.GetDashboardTaskCompletionHistory;
 using KanbanCore.Application.Features.Me.GetDashboardTasks;
 using KanbanCore.Application.Features.Me.Update;
 using KanbanCore.Application.Features.Me.ChangeEmail;
@@ -153,6 +154,7 @@ namespace KanbanCore.Application
             // User
             services.AddScoped<GetMyProfileHandler>();
             services.AddScoped<GetDashboardStatisticsHandler>();
+            services.AddScoped<GetDashboardTaskCompletionHistoryHandler>();
             services.AddScoped<GetDashboardProjectsHandler>();
             services.AddScoped<GetDashboardProjectOutcomesHandler>();
             services.AddScoped<GetDashboardTasksHandler>();
