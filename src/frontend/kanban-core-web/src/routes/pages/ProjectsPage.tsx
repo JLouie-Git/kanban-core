@@ -320,6 +320,10 @@ export function ProjectsPage() {
   }
 
   async function selectProject(projectId: string, triggerElement?: HTMLElement) {
+    if (isLoading) {
+      return
+    }
+
     previouslyFocusedElementRef.current =
       triggerElement ??
       (document.activeElement instanceof HTMLElement ? document.activeElement : null)
@@ -487,6 +491,7 @@ export function ProjectsPage() {
                     isSelected ? 'project-summary-button-selected' : '',
                   ].filter(Boolean).join(' ')}
                   aria-pressed={isSelected}
+                  aria-disabled={isLoading || undefined}
                   onClick={(event) => void selectProject(project.id, event.currentTarget)}
                 >
                   <span className="project-card-main">

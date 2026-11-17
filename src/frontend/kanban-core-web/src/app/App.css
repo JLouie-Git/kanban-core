@@ -2787,8 +2787,12 @@ h1 {
   cursor: pointer;
 }
 
-.project-summary-button:hover {
+.project-summary-button:not([aria-disabled='true']):hover {
   background: rgba(143, 199, 255, 0.06);
+}
+
+.project-summary-button[aria-disabled='true'] {
+  cursor: not-allowed;
 }
 
 .project-summary-button-selected {
@@ -2796,7 +2800,7 @@ h1 {
   background: rgba(143, 199, 255, 0.09);
 }
 
-.project-summary-button-selected:hover {
+.project-summary-button-selected:not([aria-disabled='true']):hover {
   background: rgba(143, 199, 255, 0.12);
 }
 

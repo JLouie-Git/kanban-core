@@ -1220,6 +1220,48 @@ describe('KanbanCore routing', () => {
     expect(fetcher).toHaveBeenCalledTimes(6)
   })
 
+  it('blocks retained project cards during pagination and opens drawers on the loaded page', async () => {
+    const nextPage = Promise.withResolvers<Response>()
+    const projectDetailsUrl = 'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111'
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({
+        token: jwtWithClaims({ role: 'Member' }),
+        expiresAt: '2099-01-01T00:00:00Z',
+      }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectsResponse({ totalCount: 21, totalPages: 2 }))
+      .mockReturnValueOnce(nextPage.promise)
+      .mockResolvedValueOnce(projectsResponse({ totalCount: 21, totalPages: 2 }))
+      .mockResolvedValueOnce(projectDetailsResponse())
+    vi.stubGlobal('fetch', fetcher)
+    renderRoute('/projects')
+
+    const card = await screen.findByRole('button', { name: /launch roadmap/i }, { timeout: 3000 })
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    expect(await screen.findByText('Loading all projects…')).toBeVisible()
+    expect(card).toBeVisible()
+    expect(card).toHaveAttribute('aria-disabled', 'true')
+    fireEvent.click(card)
+    expect(screen.queryByRole('dialog', { name: 'Launch Roadmap' })).not.toBeInTheDocument()
+    expect(fetcher).not.toHaveBeenCalledWith(projectDetailsUrl, expect.anything())
+
+    await act(async () => nextPage.resolve(projectsResponse({
+      page: 2,
+      totalCount: 21,
+      totalPages: 2,
+      items: [{ id: 'page-two-project', name: 'Page Two Roadmap', description: '', isActive: true }],
+    })))
+    expect(screen.getByRole('button', { name: /page two roadmap/i })).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Previous' }))
+    const returnedCard = await screen.findByRole('button', { name: /launch roadmap/i })
+    expect(returnedCard).not.toHaveAttribute('aria-disabled')
+    expect(screen.queryByRole('dialog', { name: 'Launch Roadmap' })).not.toBeInTheDocument()
+
+    fireEvent.click(returnedCard)
+    expect(await screen.findByRole('dialog', { name: 'Launch Roadmap' })).toBeVisible()
+    expect(fetcher).toHaveBeenLastCalledWith(projectDetailsUrl, expect.objectContaining({ method: 'GET' }))
+  })
+
   it('loads the selected task preview from either card without leaving the dashboard', async () => {
     const completedTasks = Promise.withResolvers<Response>()
     const requests: string[] = []
