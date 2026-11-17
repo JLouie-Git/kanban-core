@@ -20,6 +20,7 @@ namespace KanbanCore.Application.Persistence
             string userId,
             int page,
             int pageSize,
+            bool ownedByMe,
             CancellationToken ct);
         Task<IReadOnlyList<DashboardProjectDto>> GetRecentProjectsForActiveMemberAsync(
             string userId, int limit, CancellationToken ct);

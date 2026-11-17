@@ -124,7 +124,7 @@ namespace KanbanCore.IntegrationTests.Repository
             {
                 var repository = CreateRepository(verifyDb);
 
-                var projectList = await repository.GetMyProjectOverviewsAsync(_userId, 1, 20, CancellationToken.None);
+                var projectList = await repository.GetMyProjectOverviewsAsync(_userId, 1, 20, false, CancellationToken.None);
 
                 projectList.Should().NotBeNull();
                 projectList.Items.Should().HaveCount(2);
@@ -154,7 +154,7 @@ namespace KanbanCore.IntegrationTests.Repository
             {
                 var repository = CreateRepository(verifyDb);
 
-                var projectList = await repository.GetMyProjectOverviewsAsync("Former-User", 1, 20, CancellationToken.None);
+                var projectList = await repository.GetMyProjectOverviewsAsync("Former-User", 1, 20, false, CancellationToken.None);
 
                 projectList.Items.Should().ContainSingle(x => x.Id == projectId);
                 projectList.TotalCount.Should().Be(1);

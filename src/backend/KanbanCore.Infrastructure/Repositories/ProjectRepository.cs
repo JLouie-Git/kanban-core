@@ -68,11 +68,17 @@ namespace KanbanCore.Infrastructure.Repositories
             string userId,
             int page,
             int pageSize,
+            bool ownedByMe,
             CancellationToken ct)
         {
-            var baseQuery = _kanbanDbContext.Projects
-                .AsNoTracking()
-                .Where(p => p.OwnerUserId == userId || p.Members.Any(m => m.UserId == userId));
+            var baseQuery = _kanbanDbContext.Projects.AsNoTracking();
+            if (ownedByMe) {
+                baseQuery = baseQuery.Where(p => p.OwnerUserId == userId &&
+                    p.Members.Any(m => m.UserId == userId && m.IsActive));
+            } else {
+                baseQuery = baseQuery.Where(p => p.OwnerUserId == userId ||
+                    p.Members.Any(m => m.UserId == userId));
+            }
 
             var totalCount = await baseQuery.CountAsync(ct);
             var totalPages = (int)Math.Ceiling((double)totalCount / pageSize);

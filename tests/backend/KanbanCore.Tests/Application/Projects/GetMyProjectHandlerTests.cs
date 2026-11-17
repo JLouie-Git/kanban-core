@@ -32,7 +32,7 @@ namespace KanbanCore.Tests.Application.Projects
             var projectA = new Project("Project A", "Description A", _userId);
             var projectB = new Project("Project B", "Description B", _userId);
 
-            _repository.Setup(x => x.GetMyProjectOverviewsAsync(_userId, 1, 20, It.IsAny<CancellationToken>()))
+            _repository.Setup(x => x.GetMyProjectOverviewsAsync(_userId, 1, 20, false, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new PagedResponse<ProjectListItemReadModel>(
                     new[]
                     {
@@ -44,7 +44,7 @@ namespace KanbanCore.Tests.Application.Projects
                     2,
                     1));
 
-            var result = await _handler.HandleAsync(new PaginationRequest(), CancellationToken.None);
+            var result = await _handler.HandleAsync(new PaginationRequest(), false, CancellationToken.None);
 
             result.Items.Should().HaveCount(2);
             result.Page.Should().Be(1);
@@ -71,13 +71,13 @@ namespace KanbanCore.Tests.Application.Projects
                 1
             ));
 
-            _repository.Verify(x => x.GetMyProjectOverviewsAsync(_userId, 1, 20, It.IsAny<CancellationToken>()), Times.Once);
+            _repository.Verify(x => x.GetMyProjectOverviewsAsync(_userId, 1, 20, false, It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Fact]
         public async Task HandleAsync_ShouldUseRequestedPagination()
         {
-            _repository.Setup(x => x.GetMyProjectOverviewsAsync(_userId, 2, 5, It.IsAny<CancellationToken>()))
+            _repository.Setup(x => x.GetMyProjectOverviewsAsync(_userId, 2, 5, false, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new PagedResponse<ProjectListItemReadModel>(
                     Array.Empty<ProjectListItemReadModel>(),
                     2,
@@ -85,14 +85,14 @@ namespace KanbanCore.Tests.Application.Projects
                     12,
                     3));
 
-            var result = await _handler.HandleAsync(new PaginationRequest(2, 5), CancellationToken.None);
+            var result = await _handler.HandleAsync(new PaginationRequest(2, 5), false, CancellationToken.None);
 
             result.Page.Should().Be(2);
             result.PageSize.Should().Be(5);
             result.TotalCount.Should().Be(12);
             result.TotalPages.Should().Be(3);
 
-            _repository.Verify(x => x.GetMyProjectOverviewsAsync(_userId, 2, 5, It.IsAny<CancellationToken>()), Times.Once);
+            _repository.Verify(x => x.GetMyProjectOverviewsAsync(_userId, 2, 5, false, It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Fact]
@@ -106,7 +106,7 @@ namespace KanbanCore.Tests.Application.Projects
             formerMemberProject.RemoveMember(formerMemberId);
 
             _currentUser.Setup(x => x.UserId).Returns(formerMemberId);
-            _repository.Setup(x => x.GetMyProjectOverviewsAsync(formerMemberId, 1, 20, It.IsAny<CancellationToken>()))
+            _repository.Setup(x => x.GetMyProjectOverviewsAsync(formerMemberId, 1, 20, false, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new PagedResponse<ProjectListItemReadModel>(
                     new[]
                     {
@@ -118,7 +118,7 @@ namespace KanbanCore.Tests.Application.Projects
                     2,
                     1));
 
-            var result = await _handler.HandleAsync(new PaginationRequest(), CancellationToken.None);
+            var result = await _handler.HandleAsync(new PaginationRequest(), false, CancellationToken.None);
 
             result.Items.Should().BeEquivalentTo(new[]
             {
@@ -140,13 +140,13 @@ namespace KanbanCore.Tests.Application.Projects
                     1)
             });
 
-            _repository.Verify(x => x.GetMyProjectOverviewsAsync(formerMemberId, 1, 20, It.IsAny<CancellationToken>()), Times.Once);
+            _repository.Verify(x => x.GetMyProjectOverviewsAsync(formerMemberId, 1, 20, false, It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Fact]
         public async Task HandleAsync_ShouldGetNoProjects()
         {
-            _repository.Setup(x => x.GetMyProjectOverviewsAsync(_userId, 1, 20, It.IsAny<CancellationToken>()))
+            _repository.Setup(x => x.GetMyProjectOverviewsAsync(_userId, 1, 20, false, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new PagedResponse<ProjectListItemReadModel>(
                     Array.Empty<ProjectListItemReadModel>(),
                     1,
@@ -154,18 +154,18 @@ namespace KanbanCore.Tests.Application.Projects
                     0,
                     0));
 
-            var result = await _handler.HandleAsync(new PaginationRequest(), CancellationToken.None);
+            var result = await _handler.HandleAsync(new PaginationRequest(), false, CancellationToken.None);
 
             result.Items.Should().BeEmpty();
             result.TotalCount.Should().Be(0);
 
-            _repository.Verify(x => x.GetMyProjectOverviewsAsync(_userId, 1, 20, It.IsAny<CancellationToken>()), Times.Once);
+            _repository.Verify(x => x.GetMyProjectOverviewsAsync(_userId, 1, 20, false, It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Fact]
         public async Task HandleAsync_ShouldThrow_WhenPaginationIsInvalid()
         {
-            var act = async () => await _handler.HandleAsync(new PaginationRequest(0, 20), CancellationToken.None);
+            var act = async () => await _handler.HandleAsync(new PaginationRequest(0, 20), false, CancellationToken.None);
 
             await act.Should().ThrowAsync<ArgumentOutOfRangeException>()
                 .WithMessage("*Page must be greater than or equal to 1*");
