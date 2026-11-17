@@ -45,9 +45,10 @@ namespace KanbanCore.Api.Controllers
         public async Task<ActionResult<PagedResponse<GetMyProjectResponse>>> GetMine(
             [FromServices] GetMyProjectHandler handler,
             [FromQuery] PaginationRequest pagination,
-            CancellationToken ct)
+            CancellationToken ct,
+            [FromQuery] bool ownedByMe = false)
         {
-            var result = await handler.HandleAsync(pagination, ct);
+            var result = await handler.HandleAsync(pagination, ownedByMe, ct);
             return Ok(result);
         }
 

@@ -8,7 +8,9 @@ using KanbanCore.Application.Features.Projects.GetMine;
 using KanbanCore.Application.Features.Projects.Transfer;
 using KanbanCore.Application.Features.Projects.Update;
 using KanbanCore.Application.Features.ProjectMembers.AddMember;
+using KanbanCore.Domain.Entities;
 using KanbanCore.IntegrationTests.Fixtures;
+using Microsoft.AspNetCore.Mvc;
 
 namespace KanbanCore.IntegrationTests.Api
 {
@@ -88,6 +90,86 @@ namespace KanbanCore.IntegrationTests.Api
         }
 
         [Fact]
+        public async Task GetProjects_ShouldFilterCurrentOwnershipAndActiveMembershipBeforePagination()
+        {
+            await using var factory = new KanbanApiFactory(ConnectionString);
+            using var client = CreateClient(factory);
+            var owner = await RegisterAsync(client);
+            var other = await RegisterAsync(client);
+            Authenticate(client, owner.Token);
+
+            var active = new Project("Active", "Owned with active membership", owner.UserId);
+            var inactive = new Project("Inactive", "Owned with active membership", owner.UserId);
+            inactive.Deactivate();
+
+            // Seed an inactive owner membership directly because the project workflow prevents owners from leaving.
+            var inactiveMembership = new Project("Inactive membership", "Owned without active membership", owner.UserId);
+            inactiveMembership.Members.Single().Leave();
+
+            var shared = new Project("Shared", "Active membership without ownership", other.UserId);
+            shared.AddMember(owner.UserId);
+            var former = new Project("Former", "Former membership without ownership", other.UserId);
+            former.AddMember(owner.UserId);
+            former.RemoveMember(owner.UserId);
+
+            await using (var db = CreateKanbanDbContext())
+            {
+                db.Projects.AddRange(active, inactive, inactiveMembership, shared, former);
+                await db.SaveChangesAsync();
+            }
+
+            var unfiltered = await GetJsonAsync<PagedResponse<GetMyProjectResponse>>(client, "/api/projects");
+            unfiltered.Items.Select(project => project.Id).Should()
+                .BeEquivalentTo(new[] { active.Id, inactive.Id, inactiveMembership.Id, shared.Id, former.Id });
+            unfiltered.TotalCount.Should().Be(5);
+
+            var explicitlyUnfiltered = await GetJsonAsync<PagedResponse<GetMyProjectResponse>>(
+                client, "/api/projects?ownedByMe=false");
+            explicitlyUnfiltered.Should().BeEquivalentTo(unfiltered, options => options.WithStrictOrdering());
+
+            var firstPage = await GetJsonAsync<PagedResponse<GetMyProjectResponse>>(
+                client, $"/api/projects?ownedByMe=true&ownerId={other.UserId}&page=1&pageSize=1");
+            firstPage.Items.Should().ContainSingle(project => project.Id == active.Id && project.IsActive);
+            firstPage.Page.Should().Be(1);
+            firstPage.PageSize.Should().Be(1);
+            firstPage.TotalCount.Should().Be(2);
+            firstPage.TotalPages.Should().Be(2);
+
+            var secondPage = await GetJsonAsync<PagedResponse<GetMyProjectResponse>>(
+                client, "/api/projects?ownedByMe=true&page=2&pageSize=1");
+            secondPage.Items.Should().ContainSingle(project => project.Id == inactive.Id && !project.IsActive);
+            secondPage.Page.Should().Be(2);
+            secondPage.TotalCount.Should().Be(2);
+            secondPage.TotalPages.Should().Be(2);
+
+            var beyondLastPage = await GetJsonAsync<PagedResponse<GetMyProjectResponse>>(
+                client, "/api/projects?ownedByMe=true&page=3&pageSize=1");
+            beyondLastPage.Items.Should().BeEmpty();
+            beyondLastPage.Page.Should().Be(3);
+            beyondLastPage.TotalCount.Should().Be(2);
+            beyondLastPage.TotalPages.Should().Be(2);
+        }
+
+        [Theory]
+        [InlineData("")]
+        [InlineData("1")]
+        [InlineData("00000000-0000-0000-0000-000000000001")]
+        public async Task GetProjects_ShouldReturnValidationProblemForInvalidOwnerFilter(string value)
+        {
+            await using var factory = new KanbanApiFactory(ConnectionString);
+            using var client = CreateClient(factory);
+            var user = await RegisterAsync(client);
+            Authenticate(client, user.Token);
+
+            using var response = await client.GetAsync($"/api/projects?ownedByMe={value}");
+
+            response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            response.Content.Headers.ContentType!.MediaType.Should().Be("application/problem+json");
+            var problem = await response.Content.ReadFromJsonAsync<ValidationProblemDetails>(JsonOptions);
+            problem!.Errors.Should().ContainKey("ownedByMe");
+        }
+
+        [Fact]
         public async Task TransferOwnerEndpoint_ShouldAllowOwnerAndUpdateOwnerPermissions()
         {
             await using var factory = new KanbanApiFactory(ConnectionString);
@@ -115,6 +197,10 @@ namespace KanbanCore.IntegrationTests.Api
             forbiddenTransfer.StatusCode.Should().Be(HttpStatusCode.NotFound);
 
             Authenticate(client, owner.Token);
+            const string ownedProjectsEndpoint = "/api/projects?ownedByMe=true";
+            var ownedBeforeTransfer = await GetJsonAsync<PagedResponse<GetMyProjectResponse>>(client, ownedProjectsEndpoint);
+            ownedBeforeTransfer.Items.Should().ContainSingle(item => item.Id == project.Id);
+
             var transfer = await client.PostAsJsonAsync(
                 $"/api/projects/{project.Id}/transfer-owner",
                 new TransferProjectOwnerRequest(newOwner.UserId));
@@ -124,6 +210,14 @@ namespace KanbanCore.IntegrationTests.Api
             previousOwnerDetails.Should().NotBeNull();
             previousOwnerDetails!.IsOwner.Should().BeFalse();
             previousOwnerDetails.Owner.UserId.Should().Be(newOwner.UserId);
+
+            var ownedAfterTransfer = await GetJsonAsync<PagedResponse<GetMyProjectResponse>>(client, ownedProjectsEndpoint);
+            ownedAfterTransfer.Items.Should().BeEmpty();
+            ownedAfterTransfer.TotalCount.Should().Be(0);
+            ownedAfterTransfer.TotalPages.Should().Be(0);
+
+            var unfilteredAfterTransfer = await GetJsonAsync<PagedResponse<GetMyProjectResponse>>(client, "/api/projects");
+            unfilteredAfterTransfer.Items.Should().ContainSingle(item => item.Id == project.Id);
 
             var previousOwnerUpdate = await client.PutAsJsonAsync(
                 $"/api/projects/{project.Id}",
@@ -140,6 +234,8 @@ namespace KanbanCore.IntegrationTests.Api
             newOwnerDetails.Should().NotBeNull();
             newOwnerDetails!.IsOwner.Should().BeTrue();
             newOwnerDetails.Owner.UserId.Should().Be(newOwner.UserId);
+            var newOwnerProjects = await GetJsonAsync<PagedResponse<GetMyProjectResponse>>(client, ownedProjectsEndpoint);
+            newOwnerProjects.Items.Should().ContainSingle(item => item.Id == project.Id);
         }
 
         [Fact]

@@ -15,8 +15,10 @@ namespace KanbanCore.Tests.Api
 {
     public class ProjectsControllerTests
     {
-        [Fact]
-        public async Task GetMine_ShouldReturnOk_WhenHandlerReturnsPagedProjects()
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task GetMine_ShouldPassOwnershipFilterAndReturnPagedProjects(bool ownedByMe)
         {
             const string userId = "User-123";
             var project = new Project("Project", "Description", userId);
@@ -24,7 +26,7 @@ namespace KanbanCore.Tests.Api
             var currentUser = new Mock<ICurrentUser>();
 
             currentUser.Setup(x => x.UserId).Returns(userId);
-            repository.Setup(x => x.GetMyProjectOverviewsAsync(userId, 2, 5, It.IsAny<CancellationToken>()))
+            repository.Setup(x => x.GetMyProjectOverviewsAsync(userId, 2, 5, ownedByMe, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new PagedResponse<ProjectListItemReadModel>(
                     new[]
                     {
@@ -38,7 +40,7 @@ namespace KanbanCore.Tests.Api
             var handler = new GetMyProjectHandler(repository.Object, currentUser.Object);
             var controller = new ProjectsController();
 
-            var result = await controller.GetMine(handler, new PaginationRequest(2, 5), CancellationToken.None);
+            var result = await controller.GetMine(handler, new PaginationRequest(2, 5), CancellationToken.None, ownedByMe);
 
             var okResult = result.Result.Should().BeOfType<OkObjectResult>().Subject;
             var response = okResult.Value.Should().BeOfType<PagedResponse<GetMyProjectResponse>>().Subject;

@@ -18,6 +18,7 @@ namespace KanbanCore.Application.Features.Projects.GetMine
 
         public async Task<PagedResponse<GetMyProjectResponse>> HandleAsync(
             PaginationRequest pagination,
+            bool ownedByMe,
             CancellationToken ct)
         {
             PaginationValidator.Validate(pagination);
@@ -26,6 +27,7 @@ namespace KanbanCore.Application.Features.Projects.GetMine
                 _currentUser.UserId,
                 pagination.Page,
                 pagination.PageSize,
+                ownedByMe,
                 ct);
 
             var items = projects.Items

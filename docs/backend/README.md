@@ -869,7 +869,7 @@ The database backs important invariants with unique indexes:
 | Method | Route | Purpose |
 |---|---|---|
 | `POST` | `/api/projects` | Create a project owned by the current user. |
-| `GET` | `/api/projects` | Get the current user's paginated projects. |
+| `GET` | `/api/projects` | Get the current user's paginated projects. Set `ownedByMe=true` to include only currently owned projects with an active membership, including inactive projects. |
 | `GET` | `/api/projects/{projectId}` | Get accessible project details. |
 | `PUT` | `/api/projects/{projectId}` | Update an owned project. |
 | `DELETE` | `/api/projects/{projectId}?version={version}` | Deactivate an owned project. |

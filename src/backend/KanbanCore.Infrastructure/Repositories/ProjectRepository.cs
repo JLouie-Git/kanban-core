@@ -68,30 +68,48 @@ namespace KanbanCore.Infrastructure.Repositories
             string userId,
             int page,
             int pageSize,
+            bool ownedByMe,
             CancellationToken ct)
         {
-            var baseQuery = _kanbanDbContext.Projects
-                .AsNoTracking()
-                .Where(p => p.OwnerUserId == userId || p.Members.Any(m => m.UserId == userId));
+            var baseQuery = _kanbanDbContext.Projects.AsNoTracking();
+            if (ownedByMe) {
+                baseQuery = baseQuery.Where(p => p.OwnerUserId == userId &&
+                    p.Members.Any(m => m.UserId == userId && m.IsActive));
+            } else {
+                baseQuery = baseQuery.Where(p => p.OwnerUserId == userId ||
+                    p.Members.Any(m => m.UserId == userId));
+            }
 
-            var totalCount = await baseQuery.CountAsync(ct);
-            var totalPages = (int)Math.Ceiling((double)totalCount / pageSize);
+            var projectCount = baseQuery.GroupBy(_ => 1).Select(group => group.Count());
 
-            var items = await baseQuery
+            var projectPage = baseQuery
                 .OrderByDescending(p => p.IsActive)
                 .ThenByDescending(p => p.UpdatedAt)
                 .ThenBy(p => p.Id)
                 .Skip((page - 1) * pageSize)
-                .Take(pageSize)
-                .Select(p => new ProjectListItemReadModel(
-                    p.Id,
-                    p.Name,
-                    p.Description,
-                    p.IsActive,
-                    p.UpdatedAt,
-                    p.Boards.Count,
-                    p.Members.Count(m => m.IsActive)))
+                .Take(pageSize);
+
+            var rows = await (
+                from count in projectCount
+                from project in projectPage.DefaultIfEmpty()
+                orderby project.IsActive descending, project.UpdatedAt descending, project.Id
+                select new
+                {
+                    TotalCount = count,
+                    Item = project == null ? null : new ProjectListItemReadModel(
+                        project.Id,
+                        project.Name,
+                        project.Description,
+                        project.IsActive,
+                        project.UpdatedAt,
+                        project.Boards.Count,
+                        project.Members.Count(member => member.IsActive))
+                })
                 .ToListAsync(ct);
+
+            var totalCount = rows.FirstOrDefault()?.TotalCount ?? 0;
+            var totalPages = (int)Math.Ceiling((double)totalCount / pageSize);
+            var items = rows.Select(row => row.Item).OfType<ProjectListItemReadModel>().ToList();
 
             return new PagedResponse<ProjectListItemReadModel>(
                 items,
