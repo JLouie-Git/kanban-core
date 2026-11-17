@@ -1061,6 +1061,74 @@ describe('KanbanCore routing', () => {
     )
   })
 
+  it('opens the User Dashboard from primary navigation for regular users', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({
+        token: jwtWithClaims({ role: 'Member' }),
+        expiresAt: '2099-01-01T00:00:00.000Z',
+      }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectsResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRouteWithPathProbe('/projects')
+
+    const primaryNav = await screen.findByRole('navigation', { name: 'Primary navigation' })
+    const dashboardLink = within(primaryNav).getByRole('link', { name: 'Dashboard' })
+    expect(dashboardLink).toHaveAttribute('href', '/dashboard')
+    expect(await screen.findByRole('button', { name: /launch roadmap/i }, { timeout: 3000 })).toBeInTheDocument()
+    fireEvent.click(dashboardLink)
+
+    const dashboard = await screen.findByRole('region', { name: 'User Dashboard' })
+    expect(screen.getByLabelText('Current path')).toHaveTextContent('/dashboard')
+    expect(dashboardLink).toHaveAttribute('aria-current', 'page')
+    expect(within(dashboard).queryByRole('link', { name: 'Admin Dashboard' })).not.toBeInTheDocument()
+    const sectionTitles = ['Personal Statistics', 'My Projects', 'My Assigned Tasks', 'Project Progress', 'Task Completion Timeline']
+    for (const title of sectionTitles) {
+      const section = within(dashboard).getByRole('region', { name: title })
+      expect(within(section).getByRole('heading', { name: title, level: 2 })).toBeInTheDocument()
+    }
+    expect(fetcher).toHaveBeenCalledTimes(3)
+  })
+
+  it('opens the Admin Dashboard by default for administrators and lets them switch in both directions', async () => {
+    const fetcher = vi.fn<typeof fetch>(async input => {
+      const path = new URL(String(input)).pathname
+      if (path === '/api/auth/refresh') {
+        return jsonResponse({ token: jwtWithClaims({ role: 'Admin' }), expiresAt: '2099-01-01T00:00:00Z' })
+      }
+      if (path === '/api/me') return profileResponse()
+      if (path === '/api/projects') return projectsResponse()
+      if (path === '/api/admin/users/statistics') {
+        return jsonResponse({ totalUsers: 3, activeUsers: 2, deactivatedUsers: 1 })
+      }
+      if (path === '/api/admin/projects/statistics') return adminProjectStatisticsResponse()
+      if (path === '/api/admin/users/registration-history') return adminHistoryResponse()
+      if (path === '/api/admin/projects/creation-history') return adminProjectHistoryResponse()
+      throw new Error(`Unexpected request: ${path}`)
+    })
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRouteWithPathProbe('/projects')
+
+    const primaryNav = await screen.findByRole('navigation', { name: 'Primary navigation' })
+    const dashboardLink = within(primaryNav).getByRole('link', { name: 'Dashboard' })
+    expect(dashboardLink).toHaveAttribute('href', '/administration/dashboard')
+    expect(await screen.findByRole('button', { name: /launch roadmap/i }, { timeout: 3000 })).toBeInTheDocument()
+    fireEvent.click(dashboardLink)
+
+    const adminDashboard = await screen.findByRole('region', { name: 'Dashboard' })
+    expect(await within(adminDashboard).findByRole('link', { name: 'Total Users 3' })).toBeInTheDocument()
+    fireEvent.click(within(adminDashboard).getByRole('link', { name: 'User Dashboard' }))
+
+    const userDashboard = await screen.findByRole('region', { name: 'User Dashboard' })
+    expect(screen.getByLabelText('Current path')).toHaveTextContent(/^\/dashboard$/)
+    fireEvent.click(within(userDashboard).getByRole('link', { name: 'Admin Dashboard' }))
+
+    expect(await screen.findByRole('link', { name: 'Total Users 3' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Current path')).toHaveTextContent('/administration/dashboard')
+  })
+
   it('admin users can navigate from Users through Dashboard to Projects', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
@@ -3000,7 +3068,7 @@ describe('KanbanCore routing', () => {
     expect(screen.queryByRole('heading', { name: 'Dashboard', level: 1 })).not.toBeInTheDocument()
   })
 
-  it.each(['/administration', '/administration/dashboard'])('redirects unauthenticated users from %s to login', async path => {
+  it.each(['/dashboard', '/administration', '/administration/dashboard'])('redirects unauthenticated users from %s to login', async path => {
     renderRoute(path)
 
     expect(
