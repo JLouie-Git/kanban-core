@@ -439,6 +439,8 @@ Configure these settings under `Registration` in `appsettings.json` or environme
 - `GET /api/me/dashboard/projects` returns up to five projects where the authenticated account has an active membership, including inactive projects. It sorts by `updatedAt` descending, then by `projectId` ascending, and returns `[]` when none qualify.
 - Each preview includes the project's ID, name, description, active status, current owner, `createdAt`, and `updatedAt`. Active projects also include `activeBoardCount` and `activeMemberCount`. Inactive projects omit both count fields.
 - Changes to boards, columns, statuses, and tasks leave the project's `updatedAt` unchanged.
+- `GET /api/me/dashboard/projects/lookup` searches active projects that the authenticated account owns or has an active membership in. The optional `search` parameter matches part of the project name case-insensitively. Omit it or pass a blank value to list all eligible projects.
+- Lookup items contain only `projectId` and `name`, sorted by name and then project ID. The response uses `items`, `page`, `pageSize`, `totalCount`, and `totalPages`. Pagination defaults to page 1 with 20 items and supports page sizes from 1 to 100. No matches return an empty page with zero totals.
 - `GET /api/me/dashboard/projects/{projectId}/outcomes` returns current task counts for one active project where the authenticated account has an active membership. It includes all active tasks on active boards regardless of assignee.
 - The response contains `unfinished` (status outcome `None`), `completed`, `cancelled`, `rejected`, and `totalTasks` (the sum of the four counts). All counts are zero when there are no eligible tasks.
 - Missing and inaccessible projects return HTTP 404. An inactive project returns HTTP 409 for an active member.
@@ -851,6 +853,7 @@ The database backs important invariants with unique indexes:
 | `GET` | `/api/me` | Get the current user's profile. |
 | `GET` | `/api/me/dashboard/statistics` | Get the current user's project and task counts. |
 | `GET` | `/api/me/dashboard/projects` | Preview up to five recently updated projects with an active membership. |
+| `GET` | `/api/me/dashboard/projects/lookup` | Search and page through accessible active projects by name. |
 | `GET` | `/api/me/dashboard/projects/{projectId}/outcomes` | Count current task outcomes in one active project with an active membership. |
 | `GET` | `/api/me/dashboard/tasks` | Preview up to 10 assigned tasks by deadline and outcome. |
 | `GET` | `/api/me/dashboard/tasks/completion-history` | Get UTC completion counts for the current user's eligible assignments. |

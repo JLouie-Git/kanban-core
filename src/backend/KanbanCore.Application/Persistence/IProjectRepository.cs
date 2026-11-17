@@ -5,6 +5,7 @@ using KanbanCore.Application.Common.History;
 using KanbanCore.Application.Features.Admin.Projects.GetStatistics;
 using KanbanCore.Application.Features.Admin.Projects.Lookup;
 using KanbanCore.Application.Features.Admin.Users.Deactivate;
+using KanbanCore.Application.Features.Me.GetDashboardProjectLookup;
 using KanbanCore.Application.Features.Me.GetDashboardProjects;
 using KanbanCore.Application.Features.Projects.GetMine;
 using KanbanCore.Domain.Entities;
@@ -22,6 +23,8 @@ namespace KanbanCore.Application.Persistence
             CancellationToken ct);
         Task<IReadOnlyList<DashboardProjectDto>> GetRecentProjectsForActiveMemberAsync(
             string userId, int limit, CancellationToken ct);
+        Task<PagedResponse<DashboardProjectLookupDto>> GetDashboardProjectLookupAsync(
+            string userId, string? search, int page, int pageSize, CancellationToken ct);
         Task<Project?> GetByIdForOwnedProjectAsync(Guid projectId, string userId, CancellationToken ct);
         Task<Project?> GetProjectOverviewForUserAsync(Guid projectId, string userId, CancellationToken ct);
         Task SaveChangesAsync(CancellationToken ct);

@@ -5,6 +5,7 @@ using KanbanCore.Application.Common.History;
 using KanbanCore.Application.Features.Admin.Projects.GetStatistics;
 using KanbanCore.Application.Features.Admin.Projects.Lookup;
 using KanbanCore.Application.Features.Admin.Users.Deactivate;
+using KanbanCore.Application.Features.Me.GetDashboardProjectLookup;
 using KanbanCore.Application.Features.Me.GetDashboardProjects;
 using KanbanCore.Application.Features.Projects.GetDetails;
 using KanbanCore.Application.Features.Projects.GetMine;
@@ -143,6 +144,39 @@ namespace KanbanCore.Infrastructure.Repositories
                 project.UpdatedAt,
                 project.ActiveBoardCount,
                 project.ActiveMemberCount)).ToList();
+        }
+
+        public async Task<PagedResponse<DashboardProjectLookupDto>> GetDashboardProjectLookupAsync(
+            string userId, string? search, int page, int pageSize, CancellationToken ct)
+        {
+            var projectsQuery = _kanbanDbContext.Projects
+                .AsNoTracking()
+                .Where(project => project.IsActive &&
+                    (project.OwnerUserId == userId ||
+                        project.Members.Any(member => member.UserId == userId && member.IsActive)));
+
+            var trimmedSearch = search?.Trim();
+            if (!string.IsNullOrEmpty(trimmedSearch))
+            {
+                var escapedSearch = trimmedSearch.Replace(@"\", @"\\").Replace("%", @"\%").Replace("_", @"\_");
+                var pattern = $"%{escapedSearch}%";
+                projectsQuery = projectsQuery.Where(project => EF.Functions.ILike(project.Name, pattern, @"\"));
+            }
+
+            var totalCount = await projectsQuery.CountAsync(ct);
+            var totalPages = (int)Math.Ceiling((double)totalCount / pageSize);
+            if (page > totalPages)
+                return new PagedResponse<DashboardProjectLookupDto>([], page, pageSize, totalCount, totalPages);
+
+            var items = await projectsQuery
+                .OrderBy(project => project.Name)
+                .ThenBy(project => project.Id)
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
+                .Select(project => new DashboardProjectLookupDto(project.Id, project.Name))
+                .ToListAsync(ct);
+
+            return new PagedResponse<DashboardProjectLookupDto>(items, page, pageSize, totalCount, totalPages);
         }
 
         public Task<Project?> GetProjectOverviewForUserAsync(Guid projectId, string userId, CancellationToken ct)

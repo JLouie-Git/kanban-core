@@ -4,6 +4,8 @@ using KanbanCore.Application.Features.AccountActivities.GetList;
 using KanbanCore.Application.Features.Activities.Common;
 using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.History;
+using KanbanCore.Application.Common.Pagination;
+using KanbanCore.Application.Features.Me.GetDashboardProjectLookup;
 using KanbanCore.Application.Features.Me.GetDashboardTaskCompletionHistory;
 using KanbanCore.Application.Features.Me.GetDashboardProjectOutcomes;
 using KanbanCore.Application.Features.Me.GetDashboardProjects;
@@ -51,6 +53,18 @@ namespace KanbanCore.Api.Controllers
         {
             var outcomes = await handler.HandleAsync(projectId, ct);
             return Ok(outcomes);
+        }
+
+        [HttpGet("dashboard/projects/lookup")]
+        [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+        public async Task<ActionResult<PagedResponse<DashboardProjectLookupDto>>> GetDashboardProjectLookup(
+            [FromQuery] PaginationRequest pagination,
+            [FromQuery] string? search,
+            [FromServices] GetDashboardProjectLookupHandler handler,
+            CancellationToken ct)
+        {
+            var projects = await handler.HandleAsync(search, pagination, ct);
+            return Ok(projects);
         }
 
         [HttpGet("dashboard/tasks")]
