@@ -191,9 +191,11 @@
 .nav-links a:focus-visible,
 .admin-nav a:focus-visible,
 .admin-statistics-card:focus-visible,
+.dashboard-statistics-card:focus-visible,
 .admin-control-toggle:focus-visible,
 .admin-search-field input:focus-visible,
 .admin-filter-field select:focus-visible,
+.dashboard-filter-field select:focus-visible,
 .admin-row-actions button:focus-visible,
 .admin-user-overview + .form-actions button:focus-visible,
 .admin-user-summary-link:focus-visible,
@@ -410,6 +412,64 @@
   min-height: 112px;
 }
 
+.personal-statistics-content,
+.assigned-tasks-results {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.personal-statistics-content > *,
+.assigned-tasks-results > * {
+  grid-area: 1 / 1;
+  align-self: start;
+}
+
+.personal-statistics-cards {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.assigned-tasks-section .dashboard-section-heading {
+  scroll-margin-top: 96px;
+}
+
+.assigned-tasks-table table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.assigned-tasks-table :is(th, td) {
+  padding: 8px 6px;
+  border-bottom: 1px solid var(--border);
+}
+
+.assigned-tasks-table th {
+  color: var(--heading);
+}
+
+.assigned-tasks-placeholder {
+  display: block;
+  width: 75%;
+  height: 1em;
+  border-radius: 4px;
+  background: var(--border-strong);
+}
+
+@media (max-width: 820px) {
+  .user-dashboard-sections {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .personal-statistics-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 .admin-dashboard-sections {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -449,7 +509,8 @@
   gap: 8px;
 }
 
-.admin-statistics-card {
+.admin-statistics-card,
+.dashboard-statistics-card {
   display: grid;
   align-content: space-between;
   justify-items: start;
@@ -465,24 +526,38 @@
   text-decoration: none;
 }
 
-a.admin-statistics-card:hover {
+a.admin-statistics-card:hover,
+:is(a, button).dashboard-statistics-card:hover {
   border-color: var(--accent);
   color: var(--heading);
 }
 
-.admin-statistics-card strong {
+.dashboard-statistics-card {
+  font: inherit;
+  font-size: 0.875rem;
+  text-align: left;
+}
+
+button.dashboard-statistics-card {
+  cursor: pointer;
+}
+
+.admin-statistics-card strong,
+.dashboard-statistics-card strong {
   color: var(--heading);
   font-size: 1.5rem;
   line-height: 1.25;
 }
 
-.admin-statistics-placeholder {
+.admin-statistics-placeholder,
+.dashboard-statistics-placeholder {
   display: flex;
   align-items: center;
   min-height: 1.875rem;
 }
 
-.admin-statistics-placeholder::before {
+.admin-statistics-placeholder::before,
+.dashboard-statistics-placeholder::before {
   width: 3ch;
   height: 1rem;
   border-radius: 4px;
@@ -506,17 +581,8 @@ a.admin-statistics-card:hover {
   padding-top: 8px;
 }
 
-.admin-history-section .admin-filter-field {
-  grid-template-columns: auto minmax(0, auto);
-  align-items: center;
-  gap: 8px;
+.admin-history-toolbar .dashboard-filter-field {
   margin-inline-start: auto;
-}
-
-.admin-history-section .admin-filter-field select {
-  min-height: 30px;
-  padding-inline: 7px;
-  font-size: 0.8rem;
 }
 
 .admin-history-caption {
@@ -702,26 +768,27 @@ a.admin-statistics-card:hover {
   align-items: center;
 }
 
-.admin-dashboard-error-message {
+.dashboard-section-error-message {
   display: grid;
 }
 
-.admin-dashboard-error-message > span {
+.dashboard-section-error-message > span {
   grid-area: 1 / 1;
 }
 
-.admin-dashboard-error-retrying :is(h2, .admin-dashboard-error-detail, button) {
+.dashboard-section-error-retrying :is(h2, .dashboard-section-error-detail, button) {
   visibility: hidden;
 }
 
-.admin-dashboard-error-retrying.state-panel-error {
+.dashboard-section-error-retrying.state-panel-error {
   border-color: transparent;
   background: transparent;
   pointer-events: none;
 }
 
 .admin-list-heading:focus-visible,
-.admin-dashboard-section-heading:focus-visible {
+.admin-dashboard-section-heading:focus-visible,
+.dashboard-section-heading:focus-visible {
   outline: 3px solid var(--accent);
   outline-offset: 3px;
 }
@@ -771,7 +838,8 @@ a.admin-statistics-card:hover {
 }
 
 .admin-search-field,
-.admin-filter-field {
+.admin-filter-field,
+.dashboard-filter-field {
   display: grid;
   min-width: 0;
   gap: 7px;
@@ -780,8 +848,16 @@ a.admin-statistics-card:hover {
   font-weight: 800;
 }
 
+.dashboard-filter-field {
+  grid-template-columns: auto minmax(0, auto);
+  align-items: center;
+  justify-self: start;
+  gap: 8px;
+}
+
 .admin-search-field input,
-.admin-filter-field select {
+.admin-filter-field select,
+.dashboard-filter-field select {
   min-height: 42px;
   width: 100%;
   min-width: 0;
@@ -790,6 +866,12 @@ a.admin-statistics-card:hover {
   padding: 0 12px;
   color: var(--text);
   background: var(--panel-bg);
+}
+
+.dashboard-filter-field select {
+  min-height: 30px;
+  padding-inline: 7px;
+  font-size: 0.8rem;
 }
 
 .admin-users-table {
@@ -963,6 +1045,21 @@ a.admin-statistics-card:hover {
 .projects-panel {
   align-content: start;
   min-height: auto;
+}
+
+.project-ownership-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.project-results-status {
+  flex: 1 1 20rem;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  line-height: 1.4;
+  min-block-size: 2lh;
 }
 
 .action-rail-shell,
@@ -2690,8 +2787,31 @@ h1 {
   cursor: pointer;
 }
 
-.project-summary-button:hover {
+.project-summary-button:not([aria-disabled='true']):hover {
   background: rgba(143, 199, 255, 0.06);
+}
+
+.project-summary-button[aria-disabled='true'] {
+  cursor: not-allowed;
+}
+
+.project-results[data-placeholder] :is(.project-list-item, .state-panel) {
+  position: relative;
+}
+
+/* The hidden cards still size the placeholders, including wrapped text. */
+.project-results[data-placeholder] :is(.project-summary-button, .state-panel > *),
+.project-pagination-label[data-pending] {
+  visibility: hidden;
+}
+
+.project-results[data-placeholder] :is(.project-list-item, .state-panel)::after {
+  position: absolute;
+  inset: 18px;
+  background:
+    linear-gradient(var(--border-strong), var(--border-strong)) left top / 42% 14px no-repeat,
+    linear-gradient(var(--border), var(--border)) left 26px / 65% 10px no-repeat;
+  content: '';
 }
 
 .project-summary-button-selected {
@@ -2699,7 +2819,7 @@ h1 {
   background: rgba(143, 199, 255, 0.09);
 }
 
-.project-summary-button-selected:hover {
+.project-summary-button-selected:not([aria-disabled='true']):hover {
   background: rgba(143, 199, 255, 0.12);
 }
 
@@ -5065,7 +5185,8 @@ h1 {
   font-weight: 800;
 }
 
-.pagination-controls button:disabled {
+.pagination-controls button:disabled,
+.project-pagination-controls button[aria-disabled='true'] {
   cursor: not-allowed;
   opacity: 0.58;
 }

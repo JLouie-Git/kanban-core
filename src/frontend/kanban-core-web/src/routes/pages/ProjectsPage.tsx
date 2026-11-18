@@ -1,11 +1,13 @@
 import { DrawerDetailsLink, DrawerReturnAction } from '../../components/DrawerActions'
 import { MarkdownRenderer } from '../../components/MarkdownRenderer'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useAuth } from '../../auth/useAuth'
 import { CreateProjectModal } from '../../components/CreateProjectModal'
 import { EmptyState, ErrorState, LoadingState } from '../../components/StateComponents'
 import { ApiError } from '../../lib/api'
 import { useRequestQuery } from '../../lib/requestState'
+import { OWNED_PROJECTS_FILTER, PROJECT_OWNERSHIP_PARAM } from '../../projects/projectPaths'
 import {
   getProjectDetails,
   getMyProjects,
@@ -13,6 +15,7 @@ import {
   type ProjectOverview,
   type ProjectPage,
 } from '../../projects/projectsApi'
+import { DashboardSectionError } from './DashboardSectionError'
 
 const PROJECTS_PAGE_SIZE_OPTIONS = [10, 20, 50, 100] as const
 
@@ -204,6 +207,9 @@ function CreateProjectIcon() {
 
 export function ProjectsPage() {
   const { session } = useAuth()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const ownedByMe = searchParams.get(PROJECT_OWNERSHIP_PARAM) === OWNED_PROJECTS_FILTER
+  const [previousOwnedByMe, setPreviousOwnedByMe] = useState(ownedByMe)
   const [pageNumber, setPageNumber] = useState(1)
   const [pageSize, setPageSize] = useState(20)
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null)
@@ -211,28 +217,65 @@ export function ProjectsPage() {
   const [projectDetailsErrors, setProjectDetailsErrors] = useState<Record<string, string>>({})
   const [loadingProjectDetailsId, setLoadingProjectDetailsId] = useState<string | null>(null)
   const [isCreateProjectOpen, setIsCreateProjectOpen] = useState(false)
+  const headingRef = useRef<HTMLHeadingElement>(null)
   const drawerRef = useRef<HTMLElement | null>(null)
   const previouslyFocusedElementRef = useRef<HTMLElement | null>(null)
+
+  if (ownedByMe !== previousOwnedByMe) {
+    setPreviousOwnedByMe(ownedByMe)
+    setPageNumber(1)
+    setSelectedProjectId(null)
+  }
 
   const loadProjects = useCallback(async () => {
     if (!session) {
       throw new Error('Session is missing.')
     }
 
-    return getMyProjects(pageNumber, pageSize)
-  }, [pageNumber, pageSize, session])
+    const page = await getMyProjects(pageNumber, pageSize, ownedByMe)
+    return { ownedByMe, pageNumber, pageSize, page }
+  }, [ownedByMe, pageNumber, pageSize, session])
 
+  const [failedRequest, setFailedRequest] = useState<{ load: typeof loadProjects; message: string } | null>(null)
+  const handleLoadError = useCallback((error: unknown) => {
+    setFailedRequest({ load: loadProjects, message: toReadableProjectsError(error) })
+  }, [loadProjects])
+  const clearLoadError = useCallback(() => setFailedRequest(null), [])
   const {
-    data: projectsPage,
-    error: loadError,
-    isLoading,
+    data: result,
+    isLoading: isRequestLoading,
     reload: reloadProjects,
-  } = useRequestQuery<ProjectPage>({
-    clearDataOnLoad: true,
+  } = useRequestQuery({
     enabled: Boolean(session),
-    getErrorMessage: toReadableProjectsError,
     load: loadProjects,
+    onError: handleLoadError,
+    onSuccess: clearLoadError,
   })
+  const projectsPage = result?.page
+  const loadError = failedRequest?.load === loadProjects ? failedRequest.message : ''
+  const isReplacingResults = result !== null && (
+    result.ownedByMe !== ownedByMe || result.pageNumber !== pageNumber || result.pageSize !== pageSize
+  )
+  const isLoading = isRequestLoading || (!loadError && isReplacingResults)
+  const showProjectPlaceholders = isReplacingResults && !loadError
+  const showProjectResults = !isReplacingResults || showProjectPlaceholders
+  const canGoToPreviousPage = Boolean(projectsPage && projectsPage.pageNumber > 1 && !isLoading && !loadError)
+  const canGoToNextPage = Boolean(
+    projectsPage && projectsPage.pageNumber < projectsPage.totalPages && !isLoading && !loadError,
+  )
+
+  const loadingMessage = ownedByMe ? 'Loading owned projects…' : 'Loading all projects…'
+  const showLoadingMessage = isLoading && Boolean(projectsPage || loadError)
+
+  function handleOwnershipChange(nextOwnedByMe: boolean) {
+    const nextParams = new URLSearchParams(searchParams)
+    if (nextOwnedByMe) {
+      nextParams.set(PROJECT_OWNERSHIP_PARAM, OWNED_PROJECTS_FILTER)
+    } else {
+      nextParams.delete(PROJECT_OWNERSHIP_PARAM)
+    }
+    setSearchParams(nextParams)
+  }
 
   function handlePageSizeChange(nextPageSize: number) {
     setPageSize(nextPageSize)
@@ -272,6 +315,10 @@ export function ProjectsPage() {
   }
 
   async function selectProject(projectId: string, triggerElement?: HTMLElement) {
+    if (isLoading) {
+      return
+    }
+
     previouslyFocusedElementRef.current =
       triggerElement ??
       (document.activeElement instanceof HTMLElement ? document.activeElement : null)
@@ -382,99 +429,116 @@ export function ProjectsPage() {
       <div className="projects-header">
         <div>
           <p className="eyebrow">Workspace projects</p>
-          <h1 id="projects-title">Projects</h1>
+          <h1 id="projects-title" className="dashboard-section-heading" ref={headingRef} tabIndex={-1}>Projects</h1>
           <p className="intro">
             Track the project spaces connected to your account.
           </p>
         </div>
       </div>
 
-      {isLoading ? (
+      <div className="project-ownership-toolbar">
+        <label className="pagination-page-size">
+          Project ownership
+          <select
+            value={ownedByMe ? OWNED_PROJECTS_FILTER : 'all'}
+            onChange={event => handleOwnershipChange(event.target.value === OWNED_PROJECTS_FILTER)}
+          >
+            <option value="all">All projects</option>
+            <option value={OWNED_PROJECTS_FILTER}>Owned projects</option>
+          </select>
+        </label>
+        <span id="project-results-status" className="project-results-status" role="status">
+          {showLoadingMessage ? loadingMessage : null}
+        </span>
+      </div>
+
+      {!projectsPage && isLoading && !loadError ? (
         <LoadingState
           title="Loading projects"
           message="Getting the projects you can access."
         />
       ) : null}
 
-      {!isLoading && loadError ? (
-        <ErrorState
-          title="Projects unavailable"
-          message={loadError}
-          onRetry={() => void reloadProjects()}
-        />
-      ) : null}
+      {projectsPage && showProjectResults ? (
+        <div
+          className="project-results"
+          data-placeholder={showProjectPlaceholders || undefined}
+          aria-hidden={showProjectPlaceholders || undefined}
+          inert={showProjectPlaceholders}
+        >
+          {isEmptyWorkspace ? (
+            <EmptyState
+              title={result?.ownedByMe ? 'No owned projects' : 'No projects yet'}
+              message={result?.ownedByMe ? 'Projects you own will appear here.' : 'Projects you own or belong to will appear here.'}
+            />
+          ) : null}
 
-      {!isLoading && !loadError && isEmptyWorkspace ? (
-        <EmptyState
-          title="No projects yet"
-          message="Projects you own or belong to will appear here."
-        />
-      ) : null}
+          {isEmptyPage ? (
+            <EmptyState
+              title="No projects on this page"
+              message="This page is empty. Use pagination to return to a page with projects."
+            />
+          ) : null}
 
-      {!isLoading && !loadError && isEmptyPage ? (
-        <EmptyState
-          title="No projects on this page"
-          message="This page is empty. Use pagination to return to a page with projects."
-        />
-      ) : null}
+          {hasProjectsOnCurrentPage ? (
+            <div className="project-list" role="list" aria-label="Your projects" aria-describedby="project-results-status">
+              {projectsPage.items.map(project => {
+                const isSelected = selectedProjectId === project.id
+                const metadata = getProjectMetadata(project)
 
-      {!isLoading && !loadError && projectsPage && hasProjectsOnCurrentPage ? (
-        <div className="project-list" role="list" aria-label="Your projects">
-          {projectsPage.items.map(project => {
-            const isSelected = selectedProjectId === project.id
-            const metadata = getProjectMetadata(project)
-
-            return (
-              <div key={project.id} className="project-list-item" role="listitem">
-                <button
-                  type="button"
-                  className={[
-                    'project-summary-button',
-                    isSelected ? 'project-summary-button-selected' : '',
-                  ].filter(Boolean).join(' ')}
-                  aria-pressed={isSelected}
-                  onClick={(event) => void selectProject(project.id, event.currentTarget)}
-                >
-                  <span className="project-card-main">
-                    <span className="project-icon-placeholder" aria-hidden="true">
-                      {getProjectIconText(project.name)}
-                    </span>
-                    <span className="project-card-title-shell">
-                      <span className="project-card-title">{project.name}</span>
-                    </span>
-                    <span className={project.isActive ? 'status-pill active' : 'status-pill'}>
-                      {project.isActive ? 'Active' : 'Inactive'}
-                    </span>
-                  </span>
-                  <span className="project-card-description-preview">
-                    {getProjectDescription(project)}
-                  </span>
-                  {metadata.length > 0 ? (
-                    <span className="project-card-meta">
-                      {metadata.map((item) => (
-                        <span key={item.icon} className="project-card-meta-item-shell">
-                          <span className="project-card-meta-item">
-                            <ProjectMetadataIcon icon={item.icon} />
-                            <span>{item.label}</span>
-                          </span>
+                return (
+                  <div key={project.id} className="project-list-item" role="listitem">
+                    <button
+                      type="button"
+                      className={[
+                        'project-summary-button',
+                        isSelected ? 'project-summary-button-selected' : '',
+                      ].filter(Boolean).join(' ')}
+                      aria-pressed={isSelected}
+                      aria-disabled={isLoading || undefined}
+                      onClick={(event) => void selectProject(project.id, event.currentTarget)}
+                    >
+                      <span className="project-card-main">
+                        <span className="project-icon-placeholder" aria-hidden="true">
+                          {getProjectIconText(project.name)}
                         </span>
-                      ))}
-                    </span>
-                  ) : null}
-                </button>
-              </div>
-            )
-          })}
+                        <span className="project-card-title-shell">
+                          <span className="project-card-title">{project.name}</span>
+                        </span>
+                        <span className={project.isActive ? 'status-pill active' : 'status-pill'}>
+                          {project.isActive ? 'Active' : 'Inactive'}
+                        </span>
+                      </span>
+                      <span className="project-card-description-preview">
+                        {getProjectDescription(project)}
+                      </span>
+                      {metadata.length > 0 ? (
+                        <span className="project-card-meta">
+                          {metadata.map((item) => (
+                            <span key={item.icon} className="project-card-meta-item-shell">
+                              <span className="project-card-meta-item">
+                                <ProjectMetadataIcon icon={item.icon} />
+                                <span>{item.label}</span>
+                              </span>
+                            </span>
+                          ))}
+                        </span>
+                      ) : null}
+                    </button>
+                  </div>
+                )
+              })}
+            </div>
+          ) : null}
         </div>
       ) : null}
 
-      {!isLoading && !loadError && projectsPage && hasProjects ? (
+      {projectsPage && hasProjects ? (
         <nav className="pagination-controls project-pagination-controls" aria-label="Project pagination">
           <label className="pagination-page-size">
             Items per page
             <select
               value={pageSize}
-              disabled={isLoading}
               onChange={(event) => handlePageSizeChange(Number(event.target.value))}
             >
               {PROJECTS_PAGE_SIZE_OPTIONS.map(option => (
@@ -487,21 +551,42 @@ export function ProjectsPage() {
           <div className="pagination-page-controls">
             <button
               type="button"
-              disabled={projectsPage.pageNumber <= 1 || isLoading}
-              onClick={() => setPageNumber(currentPage => Math.max(1, currentPage - 1))}
+              aria-disabled={!canGoToPreviousPage}
+              onClick={() => {
+                if (canGoToPreviousPage) setPageNumber(projectsPage.pageNumber - 1)
+              }}
             >
               Previous
             </button>
-            <span aria-live="polite">{getPaginationLabel(projectsPage)}</span>
+            <span
+              className="project-pagination-label"
+              data-pending={isReplacingResults || undefined}
+              aria-hidden={isReplacingResults || undefined}
+              aria-live="polite"
+            >
+              {getPaginationLabel(projectsPage)}
+            </span>
             <button
               type="button"
-              disabled={projectsPage.pageNumber >= projectsPage.totalPages || isLoading}
-              onClick={() => setPageNumber(currentPage => currentPage + 1)}
+              aria-disabled={!canGoToNextPage}
+              onClick={() => {
+                if (canGoToNextPage) setPageNumber(projectsPage.pageNumber + 1)
+              }}
             >
               Next
             </button>
           </div>
         </nav>
+      ) : null}
+
+      {loadError ? (
+        <DashboardSectionError
+          title="Projects unavailable"
+          message={loadError}
+          headingRef={headingRef}
+          isRetrying={isLoading}
+          onRetry={reloadProjects}
+        />
       ) : null}
 
       {selectedProject ? (

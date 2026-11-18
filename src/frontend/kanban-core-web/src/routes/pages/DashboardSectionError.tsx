@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react'
 import { ErrorState } from '../../components/StateComponents'
 
-type AdminDashboardErrorProps = {
+type DashboardSectionErrorProps = {
   title: string
   message: string
   isRetrying: boolean
@@ -9,7 +9,7 @@ type AdminDashboardErrorProps = {
   onRetry: () => void
 }
 
-export function AdminDashboardError({ title, message, isRetrying, headingRef, onRetry }: AdminDashboardErrorProps) {
+export function DashboardSectionError({ title, message, isRetrying, headingRef, onRetry }: DashboardSectionErrorProps) {
   const buttonRef = useRef<HTMLButtonElement>(null)
   const movedFocusToHeading = useRef(false)
 
@@ -25,10 +25,10 @@ export function AdminDashboardError({ title, message, isRetrying, headingRef, on
   return (
     <ErrorState
       title={title}
-      className={isRetrying ? 'admin-dashboard-error-retrying' : undefined}
+      className={isRetrying ? 'dashboard-section-error-retrying' : undefined}
       message={(
-        <span className="admin-dashboard-error-message">
-          <span className="admin-dashboard-error-detail" aria-hidden={isRetrying}>{message}</span>
+        <span className="dashboard-section-error-message">
+          <span className="dashboard-section-error-detail" aria-hidden={isRetrying}>{message}</span>
           <span className="sr-only" role="status">{isRetrying ? 'Retrying…' : null}</span>
         </span>
       )}

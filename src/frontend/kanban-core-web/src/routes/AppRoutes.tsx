@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { LoadingState } from '../components/StateComponents'
+import { PROJECTS_PATH } from '../projects/projectPaths'
 import { ADMIN_DASHBOARD_PATH, USER_DASHBOARD_PATH } from './dashboardPaths'
 import { PageLoadBoundary } from './PageLoadBoundary'
 import { AdminLayout } from './layouts/AdminLayout'
@@ -44,7 +45,7 @@ export function AppRoutes() {
             <Route path={USER_DASHBOARD_PATH} element={<UserDashboardPage />} />
             <Route path="/profile" element={<ProfilePage />} />
             <Route path="/verify-email" element={<VerifyEmailPage />} />
-            <Route path="/projects" element={<ProjectsPage />} />
+            <Route path={PROJECTS_PATH} element={<ProjectsPage />} />
             <Route path="/projects/:projectId/edit" element={<ProjectEditPage />} />
             <Route path="/projects/:projectId/members" element={<ProjectMembersPage />} />
             <Route path="/projects/:projectId/boards/:boardId" element={<BoardPage />} />
