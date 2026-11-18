@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { AssignedTasksSection } from './AssignedTasksSection'
 import { PersonalStatisticsSection } from './PersonalStatisticsSection'
+import { MyProjectsSection } from './MyProjectsSection'
 import type { AssignedTaskFilter } from './userDashboardApi'
 
 const upcomingSections = [
@@ -26,10 +27,7 @@ export function UserDashboardPage() {
 
       <div className="user-dashboard-sections">
         <PersonalStatisticsSection onShowTasks={showAssignedTasks} />
-        <section className="state-panel user-dashboard-section" aria-labelledby="my-projects">
-          <h2 id="my-projects">My Projects</h2>
-          <p>Projects you own or have joined.</p>
-        </section>
+        <MyProjectsSection />
         <AssignedTasksSection
           headingRef={assignedTasksHeadingRef}
           outcome={taskOutcome}

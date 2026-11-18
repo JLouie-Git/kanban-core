@@ -1,4 +1,21 @@
 import { apiClient } from '../../lib/api'
+import type { ProjectDetails } from '../../projects/projectsApi'
+
+export type DashboardProject = {
+  projectId: string
+  name: string
+  description: string
+  isActive: boolean
+  owner: ProjectDetails['owner']
+  createdAt: string
+  updatedAt: string
+  activeBoardCount?: number | null
+  activeMemberCount?: number | null
+}
+
+export function getDashboardProjects() {
+  return apiClient.get<DashboardProject[]>('/me/dashboard/projects')
+}
 
 export type PersonalStatistics = {
   totalProjects: number

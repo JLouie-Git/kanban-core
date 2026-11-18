@@ -660,6 +660,7 @@ function mockAdminDashboardNavigationRequests() {
       return jsonResponse({ totalProjects: 1, ownedProjects: 1, assignedTasks: 0, completedTasks: 0 })
     }
     if (path === '/api/me/dashboard/tasks') return jsonResponse([])
+    if (path === '/api/me/dashboard/projects') return jsonResponse([])
     if (path === '/api/projects') return projectsResponse()
     if (path === '/api/admin/users') return adminUsersResponse()
     if (path === '/api/admin/projects') return adminProjectsResponse()
@@ -1096,6 +1097,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(projectsResponse())
       .mockResolvedValueOnce(jsonResponse({ totalProjects: 1, ownedProjects: 1, assignedTasks: 0, completedTasks: 0 }))
       .mockResolvedValueOnce(jsonResponse([]))
+      .mockResolvedValueOnce(jsonResponse([]))
     vi.stubGlobal('fetch', fetcher)
 
     renderRouteWithPathProbe('/projects')
@@ -1117,7 +1119,7 @@ describe('KanbanCore routing', () => {
     }
     expect(await within(dashboard).findByRole('link', { name: 'Total Projects 1' })).toBeInTheDocument()
     expect(await within(dashboard).findByText('No assigned tasks match this filter.')).toBeInTheDocument()
-    expect(fetcher).toHaveBeenCalledTimes(5)
+    expect(fetcher).toHaveBeenCalledTimes(6)
   })
 
   it.each([
@@ -1134,6 +1136,7 @@ describe('KanbanCore routing', () => {
         return jsonResponse({ totalProjects: 5, ownedProjects: 0, assignedTasks: 18, completedTasks: 7 })
       }
       if (url.pathname === '/api/me/dashboard/tasks') return jsonResponse([])
+      if (url.pathname === '/api/me/dashboard/projects') return jsonResponse([])
       if (url.pathname === '/api/projects') return projectsResponse()
       if (url.pathname === '/api/projects/11111111-1111-1111-1111-111111111111') return projectDetailsResponse()
       throw new Error(`Unexpected request: ${url}`)
@@ -1263,12 +1266,75 @@ describe('KanbanCore routing', () => {
     expect(fetcher).toHaveBeenLastCalledWith(projectDetailsUrl, expect.objectContaining({ method: 'GET' }))
   })
 
+  it.each([true, false])('opens the existing overview from an isActive=%s dashboard project', async isActive => {
+    const requests: string[] = []
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async input => {
+      const path = new URL(String(input)).pathname
+      requests.push(path)
+      if (path === '/api/auth/refresh') return jsonResponse({ token: jwtWithClaims({ role: 'Member' }), expiresAt: '2099-01-01T00:00:00Z' })
+      if (path === '/api/me') return profileResponse()
+      if (path === '/api/me/dashboard/statistics') return jsonResponse({ totalProjects: 1, ownedProjects: 0, assignedTasks: 0, completedTasks: 0 })
+      if (path === '/api/me/dashboard/tasks') return jsonResponse([])
+      if (path === '/api/me/dashboard/projects') return jsonResponse([{
+        projectId: 'preview-project', name: 'Launch Roadmap', description: 'Coordinate launch milestones.', isActive,
+        owner: { userId: 'owner-user', displayName: 'Ada Owner', userName: 'ada', email: 'ada@example.com' },
+        createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-11-18T00:00:00Z',
+      }])
+      if (path === '/api/projects/preview-project') return projectDetailsResponse({ isActive })
+      if (path === '/api/projects/preview-project/boards/project-list') return projectBoardsResponse()
+      if (path === '/api/projects/preview-project/members') return projectMembersResponse()
+      throw new Error(`Unexpected request: ${path}`)
+    }))
+    renderRouteWithPathProbe('/dashboard')
+    const section = await screen.findByRole('region', { name: 'My Projects' })
+    const card = await within(section).findByRole('link', { name: `Open project Launch Roadmap, ${isActive ? 'Active' : 'Inactive'}` })
+    expect(requests.some(path => path.startsWith('/api/projects/'))).toBe(false)
+    fireEvent.click(card)
+    expect(await screen.findByRole('heading', { name: 'Launch Roadmap', level: 1 })).toBeVisible()
+    expect(screen.getByLabelText('Current path')).toHaveTextContent(/^\/projects\/preview-project$/)
+    if (isActive) {
+      expect(await screen.findByRole('button', { name: /Delivery Board/ })).toBeVisible()
+    } else {
+      expect(screen.queryByText('Delivery Board')).not.toBeInTheDocument()
+      expect(requests).not.toContain('/api/projects/preview-project/boards/project-list')
+      expect(requests).not.toContain('/api/projects/preview-project/members')
+    }
+  })
+
+  it('creates a project from the dashboard empty state using the existing workflow', async () => {
+    const fetcher = vi.fn<typeof fetch>(async (input, init) => {
+      const path = new URL(String(input)).pathname
+      if (path === '/api/auth/refresh') return jsonResponse({ token: jwtWithClaims({ role: 'Member' }), expiresAt: '2099-01-01T00:00:00Z' })
+      if (path === '/api/me') return profileResponse()
+      if (path === '/api/me/dashboard/statistics') return jsonResponse({ totalProjects: 0, ownedProjects: 0, assignedTasks: 0, completedTasks: 0 })
+      if (path === '/api/me/dashboard/tasks' || path === '/api/me/dashboard/projects') return jsonResponse([])
+      if (path === '/api/projects' && init?.method === 'POST') return jsonResponse({ id: 'created-project', name: 'New Project', description: 'New description' }, { status: 201 })
+      if (path === '/api/projects/created-project') return projectDetailsResponse({ name: 'New Project', isOwner: true })
+      if (path === '/api/projects/created-project/boards/project-list') return projectBoardsResponse({ items: [], totalCount: 0 })
+      if (path === '/api/projects/created-project/members') return projectMembersResponse()
+      throw new Error(`Unexpected request: ${path}`)
+    })
+    vi.stubGlobal('fetch', fetcher)
+    renderRouteWithPathProbe('/dashboard')
+    fireEvent.click(await screen.findByRole('button', { name: 'Create Project' }))
+    const modal = screen.getByRole('dialog', { name: 'Create project' })
+    fireEvent.change(within(modal).getByLabelText('Project name'), { target: { value: 'New Project' } })
+    fireEvent.change(within(modal).getByLabelText('Project description'), { target: { value: 'New description' } })
+    fireEvent.click(within(modal).getByRole('button', { name: 'Create project' }))
+    expect(await screen.findByRole('heading', { name: 'New Project', level: 1 })).toBeVisible()
+    expect(screen.getByLabelText('Current path')).toHaveTextContent(/^\/projects\/created-project$/)
+    expect(fetcher).toHaveBeenCalledWith('https://localhost:7195/api/projects', expect.objectContaining({
+      method: 'POST', body: JSON.stringify({ name: 'New Project', description: 'New description', startDate: null, endDate: null }),
+    }))
+  })
+
   it('loads the selected task preview from either card without leaving the dashboard', async () => {
     const completedTasks = Promise.withResolvers<Response>()
     const requests: string[] = []
     const fetcher = vi.fn<typeof fetch>(async input => {
       const url = new URL(String(input))
       requests.push(url.pathname + url.search)
+      if (url.pathname === '/api/me/dashboard/projects') return jsonResponse([])
       if (url.pathname === '/api/auth/refresh') {
         return jsonResponse({ token: jwtWithClaims({ role: 'Member' }), expiresAt: '2099-01-01T00:00:00Z' })
       }
@@ -1323,6 +1389,7 @@ describe('KanbanCore routing', () => {
     expect(screen.getByLabelText('Current path')).toHaveTextContent(/^\/dashboard$/)
     expect(requests.filter(request => request.startsWith('/api/me/dashboard/'))).toEqual([
       '/api/me/dashboard/statistics',
+      '/api/me/dashboard/projects',
       '/api/me/dashboard/tasks?outcome=unfinished',
       '/api/me/dashboard/tasks?outcome=completed',
       '/api/me/dashboard/tasks?outcome=all',
@@ -1337,6 +1404,7 @@ describe('KanbanCore routing', () => {
     const taskFilters: string[] = []
     const fetcher = vi.fn<typeof fetch>(async input => {
       const url = new URL(String(input))
+      if (url.pathname === '/api/me/dashboard/projects') return jsonResponse([])
       if (url.pathname === '/api/auth/refresh') {
         return jsonResponse({ token: jwtWithClaims({ role: 'Member' }), expiresAt: '2099-01-01T00:00:00Z' })
       }

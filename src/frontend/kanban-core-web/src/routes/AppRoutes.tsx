@@ -31,7 +31,7 @@ export function AppRoutes() {
 
   return (
     <PageLoadBoundary pathname={pathname}>
-      <Suspense fallback={<main className="page-panel"><LoadingState title="Loading page" message="Getting the page ready." /></main>}>
+      <Suspense fallback={<main className="page-panel page-loading-panel"><LoadingState title="Loading page" message="Getting the page ready." /></main>}>
         <Routes>
           <Route element={<PublicLayout />}>
             <Route path="/login" element={<LoginPage />} />

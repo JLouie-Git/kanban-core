@@ -139,7 +139,7 @@ npm run build
 | `/forgot-password` | Public | Request a password reset email for a verified account. |
 | `/reset-password` | Public | Choose a new password using the recovery link. |
 | `/profile` | Authenticated | View and edit the current profile or change password. |
-| `/dashboard` | Authenticated | View personal statistics and preview up to 10 assigned tasks by outcome. |
+| `/dashboard` | Authenticated | View personal statistics, up to five recently updated projects, and up to 10 assigned tasks by outcome. |
 | `/projects` | Authenticated | List owned and joined projects and create a project. Add `?ownership=owned` to show owned projects only. |
 | `/projects/:projectId` | Authenticated | View an accessible project and its boards. |
 | `/projects/:projectId/edit` | Project owner | Edit, deactivate, reactivate, or transfer the project. |
@@ -154,7 +154,8 @@ npm run build
 - The root route redirects authenticated users to `/profile`.
 - The primary **Dashboard** link opens the User Dashboard for all authenticated users.
 - **Total Projects** and **Owned Projects** open the corresponding Projects list. **Assigned Tasks** and **Completed Tasks** jump to **My Assigned Tasks** and select **All** or **Completed**. The preview starts on **Unfinished**.
-- Personal Statistics and My Assigned Tasks load independently. **Try again** reloads only the failed section.
+- **My Projects** shows up to five active and inactive projects in a compact table, preserving the preview API's most recently updated order. Project names open the existing project overview; inactive rows show project metadata without board or member counts. Active counts appear only when supplied by the API. **View All Projects** opens `/projects`; an empty preview offers authenticated users the existing **Create Project** workflow.
+- Personal Statistics, My Projects, and My Assigned Tasks load independently. **Try again** reloads only the failed section.
 - The **Admin** link opens the Admin Dashboard. `/administration` redirects to the Admin Dashboard as well.
 - **User Registration History** charts UTC registration counts for all accounts, including deactivated accounts. It defaults to monthly counts for the current year. Administrators can also select daily counts for the last 30 days or yearly counts for the past five years. **View registration data** opens a drawer with the displayed range and a table that includes zero-count periods.
 - **Project Creation History** charts UTC creation counts for existing projects across all owners and activation states. It offers the same date ranges, defaults to the current year, and updates independently of the other dashboard sections. **View project creation data** opens a drawer with the displayed range and a table that includes zero-count periods.
