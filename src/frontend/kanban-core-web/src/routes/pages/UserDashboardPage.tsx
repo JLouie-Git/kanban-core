@@ -2,10 +2,10 @@ import { useRef, useState } from 'react'
 import { AssignedTasksSection } from './AssignedTasksSection'
 import { PersonalStatisticsSection } from './PersonalStatisticsSection'
 import { MyProjectsSection } from './MyProjectsSection'
+import { ProjectProgressSection } from './ProjectProgressSection'
 import type { AssignedTaskFilter } from './userDashboardApi'
 
 const upcomingSections = [
-  { id: 'project-progress', title: 'Project Progress', description: 'Task outcomes for a selected project.' },
   { id: 'task-completion-timeline', title: 'Task Completion Timeline', description: 'Your completed tasks over time.' },
 ]
 
@@ -33,6 +33,7 @@ export function UserDashboardPage() {
           outcome={taskOutcome}
           onOutcomeChange={setTaskOutcome}
         />
+        <ProjectProgressSection />
         {upcomingSections.map(({ id, title, description }) => (
           <section key={id} className="state-panel user-dashboard-section" aria-labelledby={id}>
             <h2 id={id}>{title}</h2>

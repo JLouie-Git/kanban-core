@@ -1098,6 +1098,8 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(jsonResponse({ totalProjects: 1, ownedProjects: 1, assignedTasks: 0, completedTasks: 0 }))
       .mockResolvedValueOnce(jsonResponse([]))
       .mockResolvedValueOnce(jsonResponse([]))
+      .mockResolvedValueOnce(jsonResponse({ items: [], page: 1, totalPages: 0, totalCount: 0 }))
+      .mockResolvedValueOnce(jsonResponse({ items: [], page: 1, totalPages: 0, totalCount: 0 }))
     vi.stubGlobal('fetch', fetcher)
 
     renderRouteWithPathProbe('/projects')
@@ -1119,7 +1121,7 @@ describe('KanbanCore routing', () => {
     }
     expect(await within(dashboard).findByRole('link', { name: 'Total Projects 1' })).toBeInTheDocument()
     expect(await within(dashboard).findByText('No assigned tasks match this filter.')).toBeInTheDocument()
-    expect(fetcher).toHaveBeenCalledTimes(6)
+    expect(fetcher).toHaveBeenCalledTimes(8)
   })
 
   it.each([
@@ -1333,6 +1335,7 @@ describe('KanbanCore routing', () => {
     const fetcher = vi.fn<typeof fetch>(async input => {
       const url = new URL(String(input))
       requests.push(url.pathname + url.search)
+      if (url.pathname === '/api/projects' || url.pathname === '/api/me/dashboard/projects/lookup') return jsonResponse({ items: [], page: 1, totalPages: 0, totalCount: 0 })
       if (url.pathname === '/api/me/dashboard/projects') return jsonResponse([])
       if (url.pathname === '/api/auth/refresh') {
         return jsonResponse({ token: jwtWithClaims({ role: 'Member' }), expiresAt: '2099-01-01T00:00:00Z' })
@@ -1395,6 +1398,7 @@ describe('KanbanCore routing', () => {
       '/api/me/dashboard/statistics',
       '/api/me/dashboard/projects',
       '/api/me/dashboard/tasks?outcome=unfinished',
+      '/api/me/dashboard/projects/lookup?page=1&pageSize=20',
       '/api/me/dashboard/tasks?outcome=completed',
       '/api/me/dashboard/tasks?outcome=all',
     ])
