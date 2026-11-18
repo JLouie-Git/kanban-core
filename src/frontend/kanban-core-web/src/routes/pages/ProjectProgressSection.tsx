@@ -81,6 +81,9 @@ export function ProjectProgressSection() {
         result: { ...next.result, items: [...previous.result.items, ...next.result.items.filter(project => !existingIds.has(project.projectId))] },
       }
     })
+    if (document.activeElement === optionsHeadingRef.current) {
+      inputRef.current?.focus({ preventScroll: true })
+    }
   }, [])
   const lookup = useRequestQuery({ load: loadProjects, onError: lookupError, onSuccess: lookupSuccess })
   const loadOutcomes = useCallback(async () => ({ project: selected!, statistics: await getProjectOutcomes(selected!.projectId) }), [selected])
@@ -116,6 +119,7 @@ export function ProjectProgressSection() {
   }
 
   function choose(project: ProgressProject) {
+    initial.invalidatePendingRequest()
     setSelected(project)
     setDefaultFailure('')
     inputRef.current?.focus()
@@ -142,7 +146,11 @@ export function ProjectProgressSection() {
         aria-controls={open ? 'progress-project-options' : undefined} aria-autocomplete="list"
         aria-activedescendant={open && canChooseOption && options[activeIndex] ? `progress-option-${activeIndex}` : undefined}
         value={open ? search : selected?.name ?? ''} placeholder="Search active projects"
-        onFocus={() => { setOpen(true); setSearch(''); setPage(1); setActiveIndex(-1) }}
+        onFocus={event => {
+          // Returning from retry preserves the current search, pages, and active option.
+          if (optionsHeadingRef.current && event.relatedTarget === optionsHeadingRef.current) return
+          setOpen(true); setSearch(''); setPage(1); setActiveIndex(-1)
+        }}
         onClick={() => setOpen(true)}
         onChange={event => { setSearch(event.target.value); setPage(1); setActiveIndex(-1); setOpen(true) }}
         onKeyDown={event => {
