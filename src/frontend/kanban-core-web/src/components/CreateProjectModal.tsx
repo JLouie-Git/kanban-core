@@ -1,5 +1,5 @@
 import { MarkdownEditor } from './MarkdownEditor'
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { getDateInputFormatError, toUtcIsoDate } from '../boards/boardForms'
 import { ApiError } from '../lib/api'
@@ -70,6 +70,7 @@ function toReadableCreateProjectError(error: unknown) {
 
 export function CreateProjectModal({ onClose }: CreateProjectModalProps) {
   const navigate = useNavigate()
+  const modalRef = useRef<HTMLDivElement>(null)
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [startDate, setStartDate] = useState('')
@@ -82,6 +83,35 @@ export function CreateProjectModal({ onClose }: CreateProjectModalProps) {
   })
   const isSubmitting = createProjectMutation.isPending
   const hasDraftInput = Boolean(name.trim() || description.trim() || startDate || endDate)
+
+  useEffect(() => {
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const dialog = modalRef.current?.querySelector<HTMLElement>(isDiscardPromptOpen ? '[role="alertdialog"]' : '[role="dialog"]')
+    const getControls = () => Array.from(dialog?.querySelectorAll<HTMLElement>(
+      'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex="0"]',
+    ) ?? [])
+    getControls()[0]?.focus()
+
+    function keepFocusInDialog(event: KeyboardEvent) {
+      if (event.key !== 'Tab') return
+      const controls = getControls()
+      const first = controls[0]
+      const last = controls[controls.length - 1]
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault()
+        last?.focus()
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault()
+        first?.focus()
+      }
+    }
+
+    document.addEventListener('keydown', keepFocusInDialog)
+    return () => {
+      document.removeEventListener('keydown', keepFocusInDialog)
+      if (previousFocus && document.contains(previousFocus)) previousFocus.focus()
+    }
+  }, [isDiscardPromptOpen])
 
   function handleCloseRequested() {
     if (isSubmitting) {
@@ -123,7 +153,7 @@ export function CreateProjectModal({ onClose }: CreateProjectModalProps) {
   }
 
   return (
-    <div className="modal-backdrop" role="presentation">
+    <div ref={modalRef} className="modal-backdrop" role="presentation">
       <section
         className="create-project-modal"
         role="dialog"

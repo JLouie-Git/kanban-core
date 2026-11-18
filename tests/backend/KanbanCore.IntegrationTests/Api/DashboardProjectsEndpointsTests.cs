@@ -111,15 +111,17 @@ public sealed class DashboardProjectsEndpointsTests : ApiEndpointTestBase
             new[] { inactive.Id, shared.Id }.Concat(tied.Select(project => project.Id).Order().Take(3)));
 
         json[0].EnumerateObject().Select(property => property.Name).Should().BeEquivalentTo(
-            "projectId", "name", "description", "isActive", "owner", "createdAt", "updatedAt");
+            "projectId", "name", "isActive", "owner");
+        json[1].EnumerateObject().Select(property => property.Name).Should().BeEquivalentTo(
+            "projectId", "name", "isActive", "owner", "activeBoardCount", "activeMemberCount");
         projects[0].Should().Be(new DashboardProjectDto(
-            inactive.Id, inactive.Name, inactive.Description, false,
+            inactive.Id, inactive.Name, false,
             new ProjectOwnerResponse(requester.UserId, null, requester.Username, requester.Email),
-            createdAt, updatedAt.AddDays(2), null, null));
+            null, null));
         projects[1].Should().Be(new DashboardProjectDto(
-            shared.Id, shared.Name, shared.Description, true,
+            shared.Id, shared.Name, true,
             new ProjectOwnerResponse(other.UserId, null, other.Username, other.Email),
-            createdAt, updatedAt.AddDays(1), 1, 2));
+            1, 2));
         projects[2].ActiveBoardCount.Should().Be(0);
     }
 
@@ -136,10 +138,10 @@ public sealed class DashboardProjectsEndpointsTests : ApiEndpointTestBase
 
         var project = new Project("Shared", "Original description", owner.UserId);
         project.AddMember(member.UserId);
+        var originalTimestamp = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         await using (var db = CreateKanbanDbContext())
         {
             db.Projects.Add(project);
-            var originalTimestamp = project.CreatedAt.AddDays(-1);
             db.Entry(project).Property(item => item.CreatedAt).CurrentValue = originalTimestamp;
             db.Entry(project).Property(item => item.UpdatedAt).CurrentValue = originalTimestamp;
             await db.SaveChangesAsync();
@@ -169,11 +171,14 @@ public sealed class DashboardProjectsEndpointsTests : ApiEndpointTestBase
         (await GetJsonAsync<DashboardProjectDto[]>(ownerClient, ProjectsEndpoint)).Should().BeEmpty();
         var current = (await GetJsonAsync<DashboardProjectDto[]>(memberClient, ProjectsEndpoint)).Single();
         current.Name.Should().Be("Renamed project");
-        current.Description.Should().Be("Updated description");
         current.Owner.Should().Be(new ProjectOwnerResponse(member.UserId, "Current owner name", member.Username, member.Email));
-        current.CreatedAt.Should().Be(before.CreatedAt);
-        current.UpdatedAt.Should().BeAfter(before.UpdatedAt);
         current.ActiveMemberCount.Should().Be(1);
+
+        await using var currentDb = CreateKanbanDbContext();
+        var persisted = await currentDb.Projects.SingleAsync(item => item.Id == project.Id);
+        persisted.Description.Should().Be("Updated description");
+        persisted.CreatedAt.Should().Be(originalTimestamp);
+        persisted.UpdatedAt.Should().BeAfter(originalTimestamp);
     }
 
     [Fact]
@@ -198,6 +203,12 @@ public sealed class DashboardProjectsEndpointsTests : ApiEndpointTestBase
         }
 
         var initial = (await GetJsonAsync<DashboardProjectDto[]>(client, ProjectsEndpoint)).Single();
+        DateTime initialUpdatedAt;
+        await using (var db = CreateKanbanDbContext())
+        {
+            initialUpdatedAt = await db.Projects.Where(item => item.Id == project.Id)
+                .Select(item => item.UpdatedAt).SingleAsync();
+        }
         using var boardUpdate = await client.PatchAsJsonAsync($"/api/projects/{project.Id}/boards/{board.Id}",
             new UpdateBoardRequest("Updated board", null, null, null, board.Version));
         boardUpdate.StatusCode.Should().Be(HttpStatusCode.NoContent);
@@ -212,6 +223,10 @@ public sealed class DashboardProjectsEndpointsTests : ApiEndpointTestBase
         taskUpdate.StatusCode.Should().Be(HttpStatusCode.NoContent);
 
         var current = (await GetJsonAsync<DashboardProjectDto[]>(client, ProjectsEndpoint)).Single();
-        current.UpdatedAt.Should().Be(initial.UpdatedAt);
+        current.ProjectId.Should().Be(initial.ProjectId);
+        await using var currentDb = CreateKanbanDbContext();
+        var currentUpdatedAt = await currentDb.Projects.Where(item => item.Id == project.Id)
+            .Select(item => item.UpdatedAt).SingleAsync();
+        currentUpdatedAt.Should().Be(initialUpdatedAt);
     }
 }

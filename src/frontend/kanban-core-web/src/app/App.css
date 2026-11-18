@@ -418,6 +418,63 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
+.my-projects-heading,
+.assigned-tasks-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.my-projects-heading .my-projects-view-all {
+  min-height: 34px;
+  padding-inline: 11px;
+  font-size: 0.875rem;
+}
+
+.my-projects-link {
+  display: block;
+  overflow: hidden;
+  color: var(--heading);
+  font-weight: 800;
+  text-overflow: ellipsis;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.my-projects-link:hover {
+  text-decoration: underline;
+}
+
+.my-projects-link:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.my-projects-table {
+  overflow-x: auto;
+}
+
+.my-projects-table :is(th, td):not(:first-child) {
+  width: 1%;
+  padding-inline: 16px;
+  white-space: nowrap;
+}
+
+.my-projects-table td:first-child {
+  max-width: 0;
+}
+
+.my-projects-table td:nth-child(2) {
+  max-width: 9rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.my-projects-table :is(th, td) {
+  vertical-align: top;
+}
+
 .personal-statistics-content > *,
 .assigned-tasks-results > * {
   grid-area: 1 / 1;
@@ -434,7 +491,8 @@
   scroll-margin-top: 96px;
 }
 
-.assigned-tasks-table table {
+.assigned-tasks-table table,
+.my-projects-table table {
   width: 100%;
   table-layout: fixed;
   border-collapse: collapse;
@@ -443,13 +501,26 @@
   overflow-wrap: anywhere;
 }
 
-.assigned-tasks-table :is(th, td) {
+.assigned-tasks-table :is(th, td),
+.my-projects-table :is(th, td) {
   padding: 8px 6px;
   border-bottom: 1px solid var(--border);
 }
 
-.assigned-tasks-table th {
+.assigned-tasks-table th,
+.my-projects-table th {
   color: var(--heading);
+  white-space: nowrap;
+}
+
+.my-projects-table table {
+  table-layout: auto;
+}
+
+.assigned-tasks-table td:nth-child(2) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .assigned-tasks-placeholder {
@@ -1019,6 +1090,11 @@ button.dashboard-statistics-card {
   border-radius: 8px;
   background: var(--panel-bg);
   box-shadow: 0 20px 50px var(--shadow);
+}
+
+.page-loading-panel {
+  min-height: auto;
+  align-content: start;
 }
 
 .auth-card {
