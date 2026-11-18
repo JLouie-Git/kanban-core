@@ -2662,13 +2662,14 @@ export function BoardPage() {
         : nextWorkspace.statuses,
     }
   }, [boardId, projectId, replaceColumnRefresh, workspaceRouteKey])
-  const closeBoardEditors = useCallback((preserveCommentWork: boolean) => {
-    const preserveTaskDrawer = taskDraftDirty.current || (preserveCommentWork && commentWorkPending.current)
+  const closeBoardEditors = useCallback((isTransientFailure: boolean) => {
+    const preserveTaskDrawer = taskDraftDirty.current || (isTransientFailure && commentWorkPending.current)
     setIsTaskDrawerPreserved(preserveTaskDrawer)
     if (!preserveTaskDrawer) {
       // Workspace access loss must close the drawer without a navigation prompt.
       commentWorkPending.current = false
-      setSelectedTaskId(null)
+      // Keep the requested task in the URL so a successful retry can restore it.
+      if (!isTransientFailure) setSelectedTaskId(null)
     }
     setColumnFormMode(null)
     setEditingColumn(null)

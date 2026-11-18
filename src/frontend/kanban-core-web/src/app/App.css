@@ -423,6 +423,24 @@
   gap: 10px;
 }
 
+.assigned-tasks-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.assigned-tasks-loading-slot {
+  display: inline-flex;
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+}
+
+.assigned-tasks-loading-slot .state-spinner {
+  width: 16px;
+  height: 16px;
+}
+
 .assigned-task-row,
 .my-project-row {
   cursor: pointer;

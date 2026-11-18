@@ -40,6 +40,7 @@ function setup(options: {
   tasks?: AssignedTaskPreview[]
   loadPreview?: (outcome: string) => Promise<Response>
   detailStatus?: number
+  workspaceStatus?: () => number
 } = {}) {
   const fetcher = vi.fn<typeof fetch>(async input => {
     const url = new URL(String(input))
@@ -47,6 +48,11 @@ function setup(options: {
     if (url.pathname.endsWith('/dashboard/projects')) return json([])
     if (url.pathname.endsWith('/dashboard/tasks')) return options.loadPreview
       ? options.loadPreview(url.searchParams.get('outcome')!) : json(options.tasks ?? [preview()])
+    if (url.pathname.endsWith('/workspace-summary') && options.workspaceStatus) {
+      const status = options.workspaceStatus()
+      if (status === 0) throw new Error('Network unavailable')
+      if (status !== 200) return json({}, status)
+    }
     if (url.pathname.endsWith('/workspace-summary')) return json({
       id: 'board-1', projectId: 'project-1', name: 'Release board', isActive: true,
       isOwner: true, isActiveMember: true, isProjectActive: true, status: 'Overdue',
@@ -141,23 +147,41 @@ it('keeps rows, actions, and focus through delayed filtering, failure, and retry
   renderPage()
   const row = await screen.findByRole('row', { name: 'View task Review release' })
   const filter = screen.getByRole('combobox', { name: 'Task outcome' })
+  expect(screen.queryByTitle('Loading assigned tasks')).not.toBeInTheDocument()
   filter.focus()
   fireEvent.change(filter, { target: { value: 'completed' } })
   expect(row).toBeVisible()
   expect(filter).toHaveFocus()
+  expect(screen.getByTitle('Loading assigned tasks')).toBeVisible()
   expect(screen.queryByText(/^Showing .* tasks/)).not.toBeInTheDocument()
   expect(within(screen.getByRole('region', { name: 'My Assigned Tasks' })).getByRole('status')).toHaveTextContent('Loading assigned tasks')
   await act(async () => pending.resolve(json({}, 500)))
   expect(await screen.findByRole('alert')).toHaveTextContent('Unable to load assigned tasks')
+  expect(screen.queryByTitle('Loading assigned tasks')).not.toBeInTheDocument()
   expect(screen.getByRole('row', { name: 'View task Review release' })).toBe(row)
   const retryButton = screen.getByRole('button', { name: 'Try again' })
   retryButton.focus()
   fireEvent.click(retryButton)
   expect(screen.getByRole('heading', { name: 'My Assigned Tasks' })).toHaveFocus()
   expect(row).toBeVisible()
+  expect(screen.getByTitle('Loading assigned tasks')).toBeVisible()
   await act(async () => retry.resolve(json([preview({ taskId: 'task-2', title: 'Completed review', outcome: 'Completed' })])))
   expect(await screen.findByRole('row', { name: 'View task Completed review' })).toBeVisible()
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  expect(screen.queryByTitle('Loading assigned tasks')).not.toBeInTheDocument()
+})
+
+it('shows visible loading feedback while retaining an empty result during a filter request', async () => {
+  const pending = Promise.withResolvers<Response>()
+  setup({ loadPreview: async outcome => outcome === 'unfinished' ? json([]) : pending.promise })
+  renderPage()
+  const empty = await screen.findByText('No assigned tasks match this filter.')
+  fireEvent.change(screen.getByRole('combobox', { name: 'Task outcome' }), { target: { value: 'completed' } })
+  expect(empty).toBeVisible()
+  expect(screen.getByTitle('Loading assigned tasks')).toBeVisible()
+  await act(async () => pending.resolve(json([])))
+  expect(screen.queryByTitle('Loading assigned tasks')).not.toBeInTheDocument()
+  expect(empty).toBeVisible()
 })
 
 it('marks only unfinished tasks due before today UTC as overdue, including a text indication', async () => {
@@ -242,4 +266,26 @@ it('encodes query-supplied task IDs as one task-details path segment', async () 
   renderPage('/projects/project-1/boards/board-1?taskId=other%2Ftask%3Fsecret%3Dvalue')
   await screen.findByRole('dialog', { name: 'Task unavailable' })
   expect(fetcher.mock.calls.some(([input]) => String(input).endsWith('/tasks/other%2Ftask%3Fsecret%3Dvalue'))).toBe(true)
+})
+
+it.each([503, 408, 429, 0])('restores the requested task after retrying an initial workspace failure (%s)', async status => {
+  let workspaceFails = true
+  setup({ workspaceStatus: () => workspaceFails ? status : 200 })
+  renderPage('/projects/project-1/boards/board-1?taskId=task-1')
+  await screen.findByRole('heading', { name: 'Board unavailable' })
+  expect(screen.getByLabelText('Current path')).toHaveTextContent('taskId=task-1')
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  workspaceFails = false
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+  expect(await screen.findByRole('dialog', { name: 'Review release' })).toBeVisible()
+  expect(await screen.findByRole('article', { name: 'Review release' })).toBeVisible()
+  expect(screen.getByLabelText('Current path')).toHaveTextContent('taskId=task-1')
+})
+
+it.each([403, 404])('clears the requested task when workspace access is denied (%s)', async status => {
+  setup({ workspaceStatus: () => status })
+  renderPage('/projects/project-1/boards/board-1?taskId=task-1')
+  await screen.findByRole('heading', { name: 'Board unavailable' })
+  await waitFor(() => expect(screen.getByLabelText('Current path')).not.toHaveTextContent('taskId='))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 })

@@ -54,9 +54,15 @@ export function AssignedTasksSection({ headingRef, outcome, onOutcomeChange }: A
   return (
     <section className="state-panel user-dashboard-section assigned-tasks-section" aria-labelledby="my-assigned-tasks">
       <div className="assigned-tasks-heading">
-        <h2 id="my-assigned-tasks" className="dashboard-section-heading" ref={headingRef} tabIndex={-1}>
-          My Assigned Tasks
-        </h2>
+        <div className="assigned-tasks-title">
+          <h2 id="my-assigned-tasks" className="dashboard-section-heading" ref={headingRef} tabIndex={-1}>
+            My Assigned Tasks
+          </h2>
+          <span className="assigned-tasks-loading-slot" title={showLoading ? 'Loading assigned tasks' : undefined}>
+            {showLoading ? <span className="state-spinner" aria-hidden="true" /> : null}
+            {showLoading && !failure ? <span className="sr-only" role="status">Loading assigned tasks</span> : null}
+          </span>
+        </div>
         <label className="dashboard-filter-field">
           <span>Task outcome</span>
           <select
@@ -70,7 +76,6 @@ export function AssignedTasksSection({ headingRef, outcome, onOutcomeChange }: A
         </label>
       </div>
       <div className="assigned-tasks-results">
-        {showLoading && !failure ? <span className="sr-only" role="status">Loading assigned tasks</span> : null}
         {failure ? (
           <DashboardSectionError
             title="Assigned tasks unavailable"
