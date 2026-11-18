@@ -423,14 +423,20 @@
   gap: 10px;
 }
 
-.assigned-task-link {
-  color: var(--heading);
-  white-space: nowrap;
+.assigned-task-row,
+.my-project-row {
+  cursor: pointer;
 }
 
-.assigned-task-link:focus-visible {
+.assigned-task-row:hover,
+.my-project-row:hover {
+  background: var(--panel-bg);
+}
+
+.assigned-task-row:focus-visible,
+.my-project-row:focus-visible {
   outline: 3px solid var(--accent);
-  outline-offset: 3px;
+  outline-offset: -3px;
 }
 
 .assigned-task-overdue {
@@ -441,13 +447,6 @@
 .assigned-tasks-table {
   width: 100%;
   overflow-x: auto;
-}
-
-.assigned-tasks-displayed-filter {
-  min-height: 3em;
-  margin: 0;
-  color: var(--text-muted);
-  font-size: 0.875rem;
 }
 
 .assigned-tasks-table table {
@@ -468,23 +467,13 @@
   font-size: 0.875rem;
 }
 
-.my-projects-link {
+.my-projects-name {
   display: block;
   overflow: hidden;
   color: var(--heading);
   font-weight: 800;
   text-overflow: ellipsis;
-  text-decoration: none;
   white-space: nowrap;
-}
-
-.my-projects-link:hover {
-  text-decoration: underline;
-}
-
-.my-projects-link:focus-visible {
-  outline: 3px solid var(--accent);
-  outline-offset: 3px;
 }
 
 .my-projects-table {

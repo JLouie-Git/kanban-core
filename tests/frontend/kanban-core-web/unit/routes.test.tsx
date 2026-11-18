@@ -1286,7 +1286,7 @@ describe('KanbanCore routing', () => {
     }))
     renderRouteWithPathProbe('/dashboard')
     const section = await screen.findByRole('region', { name: 'My Projects' })
-    const card = await within(section).findByRole('link', { name: `Open project Launch Roadmap, ${isActive ? 'Active' : 'Inactive'}` })
+    const card = await within(section).findByRole('row', { name: `Open project Launch Roadmap, ${isActive ? 'Active' : 'Inactive'}` })
     expect(requests.some(path => path.startsWith('/api/projects/'))).toBe(false)
     fireEvent.click(card)
     expect(await screen.findByRole('heading', { name: 'Launch Roadmap', level: 1 })).toBeVisible()

@@ -44,9 +44,10 @@ describe('My Projects dashboard preview', () => {
     renderSection()
 
     const list = await screen.findByRole('table', { name: 'Recently updated projects' })
-    const cards = within(list).getAllByRole('link')
+    const cards = within(list).getAllByRole('row').slice(1)
     expect(cards).toHaveLength(5)
-    expect(cards.map(card => card.getAttribute('href'))).toEqual(projects.slice(0, 5).map(item => `/projects/${item.projectId}`))
+    expect(cards.map(card => card.getAttribute('aria-label'))).toEqual(projects.slice(0, 5).map(item => `Open project ${item.name}, Active`))
+    expect(within(list).queryByRole('link')).not.toBeInTheDocument()
     expect(screen.queryByText('Project 0')).not.toBeInTheDocument()
     expect(within(list).getAllByRole('columnheader').map(cell => cell.textContent)).toEqual([
       'Project', 'Owner', 'Status', 'Active boards', 'Active members',
@@ -74,10 +75,10 @@ describe('My Projects dashboard preview', () => {
     expect(within(list).getAllByText('Ada Owner')).toHaveLength(2)
   })
 
-  it.each([true, false])('supports focus and router navigation for an isActive=%s project link', async isActive => {
+  it.each([true, false])('supports focus and router navigation for an isActive=%s project row', async isActive => {
     vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(jsonResponse([project({ isActive })])))
     renderSection()
-    const card = await screen.findByRole('link', { name: `Open project Launch Roadmap, ${isActive ? 'Active' : 'Inactive'}` })
+    const card = await screen.findByRole('row', { name: `Open project Launch Roadmap, ${isActive ? 'Active' : 'Inactive'}` })
     card.focus()
     expect(card).toHaveFocus()
     expect(card.tabIndex).toBe(0)
@@ -85,11 +86,21 @@ describe('My Projects dashboard preview', () => {
     expect(screen.getByLabelText('Current path')).toHaveTextContent(/^\/projects\/project-1$/)
   })
 
-  it('keeps View All Projects available during loading and navigates with the router', async () => {
+  it.each(['Enter', ' '])('opens the project from a focused row with %s', async key => {
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(jsonResponse([project()])))
+    renderSection()
+    const row = await screen.findByRole('row', { name: 'Open project Launch Roadmap, Active' })
+    row.focus()
+    expect(row).toHaveFocus()
+    fireEvent.keyDown(row, { key })
+    expect(screen.getByLabelText('Current path')).toHaveTextContent(/^\/projects\/project-1$/)
+  })
+
+  it('keeps View all available during loading and navigates with the router', async () => {
     const response = Promise.withResolvers<Response>()
     vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockReturnValue(response.promise))
     renderSection()
-    const link = screen.getByRole('link', { name: 'View All Projects' })
+    const link = screen.getByRole('link', { name: 'View all' })
     expect(within(screen.getByRole('region', { name: 'My Projects' })).getByRole('status')).toHaveTextContent('Loading your projects')
     expect(screen.queryByText('No projects yet')).not.toBeInTheDocument()
     link.focus()
@@ -144,7 +155,7 @@ describe('My Projects dashboard preview', () => {
     renderSection()
     const retry = await screen.findByRole('button', { name: 'Try again' })
     const error = screen.getByRole('alert')
-    const link = screen.getByRole('link', { name: 'View All Projects' })
+    const link = screen.getByRole('link', { name: 'View all' })
     const placeholders = document.querySelector('.my-projects-table')
     expect(error).not.toHaveTextContent('Internal details')
     retry.focus()
@@ -153,7 +164,7 @@ describe('My Projects dashboard preview', () => {
     expect(screen.getByRole('alert')).toBe(error)
     expect(within(screen.getByRole('region', { name: 'My Projects' })).getByRole('status')).toHaveTextContent('Retrying')
     expect(document.querySelector('.my-projects-table')).toBe(placeholders)
-    expect(screen.getByRole('link', { name: 'View All Projects' })).toBe(link)
+    expect(screen.getByRole('link', { name: 'View all' })).toBe(link)
     await act(async () => failedRetry.resolve(jsonResponse({}, 500)))
     expect(screen.getByRole('button', { name: 'Try again' })).toBe(retry)
     expect(retry).toHaveFocus()
@@ -161,7 +172,7 @@ describe('My Projects dashboard preview', () => {
     await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(3))
     await act(async () => successfulRetry.resolve(jsonResponse([project()])))
     expect(screen.getByRole('heading', { name: 'My Projects' })).toHaveFocus()
-    expect(screen.getByRole('link', { name: /Open project Launch Roadmap/ })).toBeVisible()
+    expect(screen.getByRole('row', { name: /Open project Launch Roadmap/ })).toBeVisible()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 

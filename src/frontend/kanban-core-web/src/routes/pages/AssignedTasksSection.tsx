@@ -1,5 +1,5 @@
 import { useCallback, useState, type RefObject } from 'react'
-import { Link } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import { isTerminalOutcome } from '../../boards/statusOutcomes'
 import { formatScheduleDate, getDueDateState } from '../../boards/taskDates'
 import { ApiError } from '../../lib/api'
@@ -16,7 +16,7 @@ const outcomeOptions = {
 } satisfies Record<AssignedTaskFilter, string>
 
 const TASK_PREVIEW_LIMIT = 10
-const taskColumns = ['Task', 'Project', 'Board', 'Status', 'Due date', 'Action']
+const taskColumns = ['Task', 'Project', 'Board', 'Status', 'Due date']
 
 type AssignedTasksSectionProps = {
   headingRef: RefObject<HTMLHeadingElement | null>
@@ -31,6 +31,7 @@ function getAssignedTasksError(error: unknown) {
 }
 
 export function AssignedTasksSection({ headingRef, outcome, onOutcomeChange }: AssignedTasksSectionProps) {
+  const navigate = useNavigate()
   const loadTasks = useCallback(async () => ({
     outcome,
     tasks: await getAssignedTaskPreview(outcome),
@@ -70,10 +71,6 @@ export function AssignedTasksSection({ headingRef, outcome, onOutcomeChange }: A
       </div>
       <div className="assigned-tasks-results">
         {showLoading && !failure ? <span className="sr-only" role="status">Loading assigned tasks</span> : null}
-        <p className="assigned-tasks-displayed-filter">
-          {data ? `Showing ${outcomeOptions[data.outcome].toLowerCase()} tasks` : 'Assigned task preview'}
-          {data && data.outcome !== outcome ? ` until ${outcomeOptions[outcome].toLowerCase()} tasks load.` : '.'}
-        </p>
         {failure ? (
           <DashboardSectionError
             title="Assigned tasks unavailable"
@@ -98,8 +95,21 @@ export function AssignedTasksSection({ headingRef, outcome, onOutcomeChange }: A
                   </tr>
                 )) : tasks?.map(task => {
                   const isOverdue = !isTerminalOutcome(task.outcome) && getDueDateState(task.dueDate) === 'Overdue'
+                  const openTask = () => navigate(`/projects/${task.projectId}/boards/${task.boardId}?${new URLSearchParams({ taskId: task.taskId })}`)
                   return (
-                    <tr key={task.taskId}>
+                    <tr
+                      key={task.taskId}
+                      className="assigned-task-row"
+                      tabIndex={0}
+                      aria-label={`View task ${task.title}`}
+                      onClick={() => void openTask()}
+                      onKeyDown={event => {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                          event.preventDefault()
+                          void openTask()
+                        }
+                      }}
+                    >
                       <td>{task.title}</td>
                       <td title={task.projectName}>{task.projectName}</td>
                       <td>{task.boardName}</td>
@@ -109,13 +119,6 @@ export function AssignedTasksSection({ headingRef, outcome, onOutcomeChange }: A
                           {formatScheduleDate(task.dueDate)}
                           {isOverdue ? <span> (Overdue)</span> : null}
                         </span>
-                      </td>
-                      <td>
-                        <Link
-                          className="assigned-task-link"
-                          to={`/projects/${task.projectId}/boards/${task.boardId}?${new URLSearchParams({ taskId: task.taskId })}`}
-                          aria-label={`View task ${task.title}`}
-                        >View task</Link>
                       </td>
                     </tr>
                   )

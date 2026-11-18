@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../auth/useAuth'
 import { CreateProjectModal } from '../../components/CreateProjectModal'
 import { EmptyState } from '../../components/StateComponents'
@@ -19,6 +19,7 @@ function getProjectsError(error: unknown) {
 }
 
 export function MyProjectsSection() {
+  const navigate = useNavigate()
   const { session, status } = useAuth()
   const headingRef = useRef<HTMLHeadingElement>(null)
   const createButtonRef = useRef<HTMLButtonElement>(null)
@@ -38,7 +39,7 @@ export function MyProjectsSection() {
     <section className="state-panel user-dashboard-section my-projects-section" aria-labelledby="my-projects">
       <div className="my-projects-heading">
         <h2 id="my-projects" className="dashboard-section-heading" ref={headingRef} tabIndex={-1}>My Projects</h2>
-        <Link className="button-link my-projects-view-all" to={PROJECTS_PATH}>View All Projects</Link>
+        <Link className="button-link my-projects-view-all" to={PROJECTS_PATH}>View all</Link>
       </div>
       {failure ? (
         <DashboardSectionError
@@ -69,18 +70,24 @@ export function MyProjectsSection() {
                   || project.owner.userName?.trim()
                   || project.owner.email?.trim()
                   || project.owner.userId
+                const openProject = () => navigate(`${PROJECTS_PATH}/${project.projectId}`)
 
                 return (
-                  <tr key={project.projectId}>
+                  <tr
+                    key={project.projectId}
+                    className="my-project-row"
+                    tabIndex={0}
+                    aria-label={`Open project ${project.name}, ${project.isActive ? 'Active' : 'Inactive'}`}
+                    onClick={() => void openProject()}
+                    onKeyDown={event => {
+                      if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault()
+                        void openProject()
+                      }
+                    }}
+                  >
                     <td>
-                      <Link
-                        className="my-projects-link"
-                        title={project.name}
-                        to={`${PROJECTS_PATH}/${project.projectId}`}
-                        aria-label={`Open project ${project.name}, ${project.isActive ? 'Active' : 'Inactive'}`}
-                      >
-                        {project.name}
-                      </Link>
+                      <span className="my-projects-name" title={project.name}>{project.name}</span>
                     </td>
                     <td title={owner}>{owner}</td>
                     <td>
