@@ -1347,11 +1347,16 @@ describe('KanbanCore routing', () => {
         const size = outcome === 'all' ? 10 : 1
         return jsonResponse(Array.from({ length: size }, (_, index) => ({
           taskId: `task-${index}`,
+          projectId: 'project-roadmap',
+          boardId: 'board-planning',
+          statusId: 'status-in-progress',
           title: `${outcome} task ${index + 1}`,
           projectName: 'Launch Roadmap',
           boardName: 'Planning',
           statusName: 'In Progress',
+          outcome: 'None',
           dueDate: '2026-12-15T00:00:00Z',
+          updatedAt: '2026-11-18T00:00:00Z',
         })))
       }
       throw new Error(`Unexpected request: ${url}`)
@@ -1374,7 +1379,7 @@ describe('KanbanCore routing', () => {
     expect(filter).toHaveValue('completed')
     expect(heading).toHaveFocus()
     expect(scrollIntoView).toHaveBeenCalledTimes(1)
-    expect(within(tasks).queryByText('unfinished task 1')).not.toBeInTheDocument()
+    expect(within(tasks).getByText('unfinished task 1')).toBeVisible()
     expect(within(tasks).getByRole('status')).toHaveTextContent('Loading assigned tasks')
     await waitFor(() => expect(requests).toContain('/api/me/dashboard/tasks?outcome=completed'))
 
@@ -1382,7 +1387,7 @@ describe('KanbanCore routing', () => {
     expect(filter).toHaveValue('all')
     expect(scrollIntoView).toHaveBeenCalledTimes(2)
     const table = await within(tasks).findByRole('table', { name: 'Assigned task preview' })
-    expect(within(table).getAllByRole('row')).toHaveLength(11)
+    await waitFor(() => expect(within(table).getAllByRole('row')).toHaveLength(11))
     await act(async () => completedTasks.resolve(jsonResponse([])))
     expect(within(table).getByText('all task 10')).toBeVisible()
     expect(screen.getByLabelText('Current path')).toHaveTextContent(/^\/dashboard$/)

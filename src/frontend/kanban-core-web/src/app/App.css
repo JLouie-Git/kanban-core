@@ -412,10 +412,46 @@
   min-height: 112px;
 }
 
-.personal-statistics-content,
-.assigned-tasks-results {
+.personal-statistics-content {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+}
+
+.assigned-tasks-results {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.assigned-task-link {
+  color: var(--heading);
+  white-space: nowrap;
+}
+
+.assigned-task-link:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.assigned-task-overdue {
+  color: var(--danger);
+  font-weight: 700;
+}
+
+.assigned-tasks-table {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.assigned-tasks-displayed-filter {
+  min-height: 3em;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+}
+
+.assigned-tasks-table table {
+  min-width: 600px;
 }
 
 .my-projects-heading,
@@ -475,8 +511,7 @@
   vertical-align: top;
 }
 
-.personal-statistics-content > *,
-.assigned-tasks-results > * {
+.personal-statistics-content > * {
   grid-area: 1 / 1;
   align-self: start;
 }
