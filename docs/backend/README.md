@@ -437,7 +437,7 @@ Configure these settings under `Registration` in `appsettings.json` or environme
 - `completedTasks` counts eligible assigned tasks whose current status outcome is `Completed`.
 - Counts are zero when there are no matching projects or tasks.
 - `GET /api/me/dashboard/projects` returns up to five projects where the authenticated account has an active membership, including inactive projects. It sorts by `updatedAt` descending, then by `projectId` ascending, and returns `[]` when none qualify.
-- Each preview includes the project's ID, name, description, active status, current owner, `createdAt`, and `updatedAt`. Active projects also include `activeBoardCount` and `activeMemberCount`. Inactive projects omit both count fields.
+- Each preview includes only the project's ID, name, active status, and current owner. Active projects also include `activeBoardCount` and `activeMemberCount`. Inactive projects omit both count fields. Descriptions and timestamps are not included; ordering by the project's update time is applied on the server.
 - Changes to boards, columns, statuses, and tasks leave the project's `updatedAt` unchanged.
 - `GET /api/me/dashboard/projects/lookup` searches active projects that the authenticated account owns or has an active membership in. The optional `search` parameter matches part of the project name case-insensitively. Omit it or pass a blank value to list all eligible projects.
 - Lookup items contain only `projectId` and `name`, sorted by name and then project ID. The response uses `items`, `page`, `pageSize`, `totalCount`, and `totalPages`. Pagination defaults to page 1 with 20 items and supports page sizes from 1 to 100. No matches return an empty page with zero totals.

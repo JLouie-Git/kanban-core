@@ -14,9 +14,8 @@ function jsonResponse(data: unknown, status = 200) {
 
 function project(overrides: Partial<DashboardProject> = {}): DashboardProject {
   return {
-    projectId: 'project-1', name: 'Launch Roadmap', description: 'Coordinate launch milestones.',
+    projectId: 'project-1', name: 'Launch Roadmap',
     isActive: true, owner: { userId: 'owner-1', displayName: 'Ada Owner', userName: 'ada', email: 'ada@example.com' },
-    createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-11-18T00:00:00Z',
     activeBoardCount: 0, activeMemberCount: 12, ...overrides,
   }
 }
@@ -38,9 +37,7 @@ describe('My Projects dashboard preview', () => {
 
   it('uses only the preview API and displays at most five project rows in server order', async () => {
     const projects = Array.from({ length: 6 }, (_, index) => project({
-      projectId: `project-${index}`, name: `Project ${index}`,
-      // Deliberately differ from client-side date ordering to prove server order is preserved.
-      updatedAt: `2026-11-${10 + index}T00:00:00Z`,
+      projectId: `project-${5 - index}`, name: `Project ${5 - index}`,
     }))
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(projects))
     vi.stubGlobal('fetch', fetcher)
@@ -50,12 +47,11 @@ describe('My Projects dashboard preview', () => {
     const cards = within(list).getAllByRole('link')
     expect(cards).toHaveLength(5)
     expect(cards.map(card => card.getAttribute('href'))).toEqual(projects.slice(0, 5).map(item => `/projects/${item.projectId}`))
-    expect(screen.queryByText('Project 5')).not.toBeInTheDocument()
+    expect(screen.queryByText('Project 0')).not.toBeInTheDocument()
     expect(within(list).getAllByRole('columnheader').map(cell => cell.textContent)).toEqual([
       'Project', 'Owner', 'Status', 'Active boards', 'Active members',
     ])
     const row = within(list).getAllByRole('row')[1]
-    expect(within(row).queryByText('Coordinate launch milestones.')).not.toBeInTheDocument()
     expect(within(row).getByText('Ada Owner')).toBeVisible()
     expect(within(row).getByText('Active')).toBeVisible()
     expect(within(row).getAllByRole('cell').map(cell => cell.textContent).slice(3)).toEqual(['0', '12'])

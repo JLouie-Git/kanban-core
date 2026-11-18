@@ -132,11 +132,8 @@ namespace KanbanCore.Infrastructure.Repositories
                 {
                     project.Id,
                     project.Name,
-                    project.Description,
                     project.IsActive,
                     project.OwnerUserId,
-                    project.CreatedAt,
-                    project.UpdatedAt,
                     ActiveBoardCount = project.IsActive ? project.Boards.Count(board => board.IsActive) : (int?)null,
                     ActiveMemberCount = project.IsActive ? project.Members.Count(member => member.IsActive) : (int?)null
                 })
@@ -155,11 +152,8 @@ namespace KanbanCore.Infrastructure.Repositories
             return projects.Select(project => new DashboardProjectDto(
                 project.Id,
                 project.Name,
-                project.Description,
                 project.IsActive,
                 owners.GetValueOrDefault(project.OwnerUserId) ?? new ProjectOwnerResponse(project.OwnerUserId, null, null, null),
-                project.CreatedAt,
-                project.UpdatedAt,
                 project.ActiveBoardCount,
                 project.ActiveMemberCount)).ToList();
         }

@@ -1276,9 +1276,8 @@ describe('KanbanCore routing', () => {
       if (path === '/api/me/dashboard/statistics') return jsonResponse({ totalProjects: 1, ownedProjects: 0, assignedTasks: 0, completedTasks: 0 })
       if (path === '/api/me/dashboard/tasks') return jsonResponse([])
       if (path === '/api/me/dashboard/projects') return jsonResponse([{
-        projectId: 'preview-project', name: 'Launch Roadmap', description: 'Coordinate launch milestones.', isActive,
+        projectId: 'preview-project', name: 'Launch Roadmap', isActive,
         owner: { userId: 'owner-user', displayName: 'Ada Owner', userName: 'ada', email: 'ada@example.com' },
-        createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-11-18T00:00:00Z',
       }])
       if (path === '/api/projects/preview-project') return projectDetailsResponse({ isActive })
       if (path === '/api/projects/preview-project/boards/project-list') return projectBoardsResponse()

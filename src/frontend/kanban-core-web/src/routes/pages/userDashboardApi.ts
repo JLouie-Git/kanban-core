@@ -4,11 +4,8 @@ import type { ProjectDetails } from '../../projects/projectsApi'
 export type DashboardProject = {
   projectId: string
   name: string
-  description: string
   isActive: boolean
   owner: ProjectDetails['owner']
-  createdAt: string
-  updatedAt: string
   activeBoardCount?: number | null
   activeMemberCount?: number | null
 }
