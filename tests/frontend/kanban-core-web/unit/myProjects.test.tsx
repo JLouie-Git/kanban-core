@@ -55,7 +55,7 @@ describe('My Projects dashboard preview', () => {
       'Project', 'Owner', 'Status', 'Active boards', 'Active members',
     ])
     const row = within(list).getAllByRole('row')[1]
-    expect(within(row).getByText('Coordinate launch milestones.')).toBeVisible()
+    expect(within(row).queryByText('Coordinate launch milestones.')).not.toBeInTheDocument()
     expect(within(row).getByText('Ada Owner')).toBeVisible()
     expect(within(row).getByText('Active')).toBeVisible()
     expect(within(row).getAllByRole('cell').map(cell => cell.textContent).slice(3)).toEqual(['0', '12'])

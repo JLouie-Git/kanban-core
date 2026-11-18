@@ -48,20 +48,22 @@ export function AssignedTasksSection({ headingRef, outcome, onOutcomeChange }: A
 
   return (
     <section className="state-panel user-dashboard-section assigned-tasks-section" aria-labelledby="my-assigned-tasks">
-      <h2 id="my-assigned-tasks" className="dashboard-section-heading" ref={headingRef} tabIndex={-1}>
-        My Assigned Tasks
-      </h2>
-      <label className="dashboard-filter-field">
-        <span>Task outcome</span>
-        <select
-          value={outcome}
-          onChange={event => onOutcomeChange(event.target.value as AssignedTaskFilter)}
-        >
-          {Object.entries(outcomeOptions).map(([value, label]) => (
-            <option value={value} key={value}>{label}</option>
-          ))}
-        </select>
-      </label>
+      <div className="assigned-tasks-heading">
+        <h2 id="my-assigned-tasks" className="dashboard-section-heading" ref={headingRef} tabIndex={-1}>
+          My Assigned Tasks
+        </h2>
+        <label className="dashboard-filter-field">
+          <span>Task outcome</span>
+          <select
+            value={outcome}
+            onChange={event => onOutcomeChange(event.target.value as AssignedTaskFilter)}
+          >
+            {Object.entries(outcomeOptions).map(([value, label]) => (
+              <option value={value} key={value}>{label}</option>
+            ))}
+          </select>
+        </label>
+      </div>
       <div className="assigned-tasks-results">
         {failure ? (
           <DashboardSectionError
@@ -89,7 +91,7 @@ export function AssignedTasksSection({ headingRef, outcome, onOutcomeChange }: A
                 )) : tasks?.map(task => (
                   <tr key={task.taskId}>
                     <td>{task.title}</td>
-                    <td>{task.projectName}</td>
+                    <td title={task.projectName}>{task.projectName}</td>
                     <td>{task.boardName}</td>
                     <td>{task.statusName}</td>
                     <td>{new Date(task.dueDate).toLocaleDateString(undefined, { timeZone: 'UTC' })}</td>

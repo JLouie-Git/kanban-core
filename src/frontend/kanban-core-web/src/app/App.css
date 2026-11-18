@@ -418,7 +418,8 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
-.my-projects-heading {
+.my-projects-heading,
+.assigned-tasks-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -432,9 +433,13 @@
 }
 
 .my-projects-link {
+  display: block;
+  overflow: hidden;
   color: var(--heading);
   font-weight: 800;
+  text-overflow: ellipsis;
   text-decoration: none;
+  white-space: nowrap;
 }
 
 .my-projects-link:hover {
@@ -446,15 +451,24 @@
   outline-offset: 3px;
 }
 
-.my-projects-description {
-  display: block;
-  margin-top: 4px;
-  color: var(--text-muted);
-  font-weight: 600;
+.my-projects-table {
+  overflow-x: auto;
 }
 
-.my-projects-table th:first-child {
-  width: 35%;
+.my-projects-table :is(th, td):not(:first-child) {
+  width: 1%;
+  padding-inline: 16px;
+  white-space: nowrap;
+}
+
+.my-projects-table td:first-child {
+  max-width: 0;
+}
+
+.my-projects-table td:nth-child(2) {
+  max-width: 9rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .my-projects-table :is(th, td) {
@@ -496,6 +510,17 @@
 .assigned-tasks-table th,
 .my-projects-table th {
   color: var(--heading);
+  white-space: nowrap;
+}
+
+.my-projects-table table {
+  table-layout: auto;
+}
+
+.assigned-tasks-table td:nth-child(2) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .assigned-tasks-placeholder {

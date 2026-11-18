@@ -75,14 +75,14 @@ export function MyProjectsSection() {
                     <td>
                       <Link
                         className="my-projects-link"
+                        title={project.name}
                         to={`${PROJECTS_PATH}/${project.projectId}`}
                         aria-label={`Open project ${project.name}, ${project.isActive ? 'Active' : 'Inactive'}`}
                       >
                         {project.name}
                       </Link>
-                      <span className="my-projects-description">{project.description?.trim() || 'No description provided.'}</span>
                     </td>
-                    <td>{owner}</td>
+                    <td title={owner}>{owner}</td>
                     <td>
                       <span className={project.isActive ? 'status-pill active' : 'status-pill'}>
                         {project.isActive ? 'Active' : 'Inactive'}
