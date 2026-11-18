@@ -1,4 +1,7 @@
 import { useCallback, useState, type RefObject } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { isTerminalOutcome } from '../../boards/statusOutcomes'
+import { formatScheduleDate, getDueDateState } from '../../boards/taskDates'
 import { ApiError } from '../../lib/api'
 import { useRequestQuery } from '../../lib/requestState'
 import { DashboardSectionError } from './DashboardSectionError'
@@ -12,6 +15,7 @@ const outcomeOptions = {
   all: 'All',
 } satisfies Record<AssignedTaskFilter, string>
 
+const TASK_PREVIEW_LIMIT = 10
 const taskColumns = ['Task', 'Project', 'Board', 'Status', 'Due date']
 
 type AssignedTasksSectionProps = {
@@ -27,6 +31,7 @@ function getAssignedTasksError(error: unknown) {
 }
 
 export function AssignedTasksSection({ headingRef, outcome, onOutcomeChange }: AssignedTasksSectionProps) {
+  const navigate = useNavigate()
   const loadTasks = useCallback(async () => ({
     outcome,
     tasks: await getAssignedTaskPreview(outcome),
@@ -42,16 +47,22 @@ export function AssignedTasksSection({ headingRef, outcome, onOutcomeChange }: A
     onError,
     onSuccess,
   })
-  const tasks = data?.outcome === outcome ? data.tasks : null
+  const tasks = data?.tasks.slice(0, TASK_PREVIEW_LIMIT)
   const failure = failedRequest?.load === loadTasks ? failedRequest.message : ''
-  const showLoading = isLoading || (!tasks && !failure)
+  const showLoading = isLoading || (data?.outcome !== outcome && !failure)
 
   return (
     <section className="state-panel user-dashboard-section assigned-tasks-section" aria-labelledby="my-assigned-tasks">
       <div className="assigned-tasks-heading">
-        <h2 id="my-assigned-tasks" className="dashboard-section-heading" ref={headingRef} tabIndex={-1}>
-          My Assigned Tasks
-        </h2>
+        <div className="assigned-tasks-title">
+          <h2 id="my-assigned-tasks" className="dashboard-section-heading" ref={headingRef} tabIndex={-1}>
+            My Assigned Tasks
+          </h2>
+          <span className="assigned-tasks-loading-slot" title={showLoading ? 'Loading assigned tasks' : undefined}>
+            {showLoading ? <span className="state-spinner" aria-hidden="true" /> : null}
+            {showLoading && !failure ? <span className="sr-only" role="status">Loading assigned tasks</span> : null}
+          </span>
+        </div>
         <label className="dashboard-filter-field">
           <span>Task outcome</span>
           <select
@@ -74,34 +85,54 @@ export function AssignedTasksSection({ headingRef, outcome, onOutcomeChange }: A
             onRetry={reload}
           />
         ) : null}
-        {showLoading || (!failure && tasks && tasks.length > 0) ? (
+        {!data || (tasks && tasks.length > 0) ? (
           <div className="assigned-tasks-table">
-            {showLoading && !failure ? <span className="sr-only" role="status">Loading assigned tasks</span> : null}
-            <table aria-label="Assigned task preview" aria-hidden={showLoading || undefined}>
+            <table aria-label="Assigned task preview" aria-hidden={!data || undefined}>
               <thead>
                 <tr>{taskColumns.map(column => <th key={column} scope="col">{column}</th>)}</tr>
               </thead>
               <tbody>
-                {showLoading ? Array.from({ length: data?.tasks.length || 3 }, (_, index) => (
+                {!data ? Array.from({ length: 3 }, (_, index) => (
                   <tr key={index}>
                     {taskColumns.map(column => (
                       <td key={column}><span className="assigned-tasks-placeholder" /></td>
                     ))}
                   </tr>
-                )) : tasks?.map(task => (
-                  <tr key={task.taskId}>
-                    <td>{task.title}</td>
-                    <td title={task.projectName}>{task.projectName}</td>
-                    <td>{task.boardName}</td>
-                    <td>{task.statusName}</td>
-                    <td>{new Date(task.dueDate).toLocaleDateString(undefined, { timeZone: 'UTC' })}</td>
-                  </tr>
-                ))}
+                )) : tasks?.map(task => {
+                  const isOverdue = !isTerminalOutcome(task.outcome) && getDueDateState(task.dueDate) === 'Overdue'
+                  const openTask = () => navigate(`/projects/${task.projectId}/boards/${task.boardId}?${new URLSearchParams({ taskId: task.taskId })}`)
+                  return (
+                    <tr
+                      key={task.taskId}
+                      className="assigned-task-row"
+                      tabIndex={0}
+                      aria-label={`View task ${task.title}`}
+                      onClick={() => void openTask()}
+                      onKeyDown={event => {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                          event.preventDefault()
+                          void openTask()
+                        }
+                      }}
+                    >
+                      <td>{task.title}</td>
+                      <td title={task.projectName}>{task.projectName}</td>
+                      <td>{task.boardName}</td>
+                      <td>{task.statusName}</td>
+                      <td>
+                        <span className={isOverdue ? 'assigned-task-overdue' : undefined}>
+                          {formatScheduleDate(task.dueDate)}
+                          {isOverdue ? <span> (Overdue)</span> : null}
+                        </span>
+                      </td>
+                    </tr>
+                  )
+                })}
               </tbody>
             </table>
           </div>
         ) : null}
-        {!showLoading && !failure && tasks?.length === 0 ? <p role="status">No assigned tasks match this filter.</p> : null}
+        {tasks?.length === 0 ? <p role={!showLoading && !failure ? 'status' : undefined}>No assigned tasks match this filter.</p> : null}
       </div>
     </section>
   )

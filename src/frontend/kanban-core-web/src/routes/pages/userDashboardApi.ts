@@ -1,5 +1,6 @@
 import { apiClient } from '../../lib/api'
 import type { ProjectDetails } from '../../projects/projectsApi'
+import type { StatusOutcome } from '../../boards/statusOutcomes'
 
 export type DashboardProject = {
   projectId: string
@@ -21,13 +22,18 @@ export type PersonalStatistics = {
   completedTasks: number
 }
 
-type AssignedTaskPreview = {
+export type AssignedTaskPreview = {
   taskId: string
+  projectId: string
+  boardId: string
+  statusId: string
   title: string
   projectName: string
   boardName: string
   statusName: string
-  dueDate: string
+  outcome: StatusOutcome
+  dueDate: string | null
+  updatedAt: string
 }
 
 export type AssignedTaskFilter = 'unfinished' | 'completed' | 'cancelled' | 'rejected' | 'all'

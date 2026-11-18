@@ -412,10 +412,63 @@
   min-height: 112px;
 }
 
-.personal-statistics-content,
-.assigned-tasks-results {
+.personal-statistics-content {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+}
+
+.assigned-tasks-results {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.assigned-tasks-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.assigned-tasks-loading-slot {
+  display: inline-flex;
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+}
+
+.assigned-tasks-loading-slot .state-spinner {
+  width: 16px;
+  height: 16px;
+}
+
+.assigned-task-row,
+.my-project-row {
+  cursor: pointer;
+}
+
+.assigned-task-row:hover,
+.my-project-row:hover {
+  background: var(--panel-bg);
+}
+
+.assigned-task-row:focus-visible,
+.my-project-row:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: -3px;
+}
+
+.assigned-task-overdue {
+  color: var(--danger);
+  font-weight: 700;
+}
+
+.assigned-tasks-table {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.assigned-tasks-table table {
+  min-width: 600px;
 }
 
 .my-projects-heading,
@@ -432,23 +485,13 @@
   font-size: 0.875rem;
 }
 
-.my-projects-link {
+.my-projects-name {
   display: block;
   overflow: hidden;
   color: var(--heading);
   font-weight: 800;
   text-overflow: ellipsis;
-  text-decoration: none;
   white-space: nowrap;
-}
-
-.my-projects-link:hover {
-  text-decoration: underline;
-}
-
-.my-projects-link:focus-visible {
-  outline: 3px solid var(--accent);
-  outline-offset: 3px;
 }
 
 .my-projects-table {
@@ -475,8 +518,7 @@
   vertical-align: top;
 }
 
-.personal-statistics-content > *,
-.assigned-tasks-results > * {
+.personal-statistics-content > * {
   grid-area: 1 / 1;
   align-self: start;
 }

@@ -194,7 +194,7 @@ export async function getBoardTasks(boardId: string, columnId: string) {
 }
 
 export async function getBoardTask(boardId: string, taskId: string) {
-  return apiClient.get<BoardTaskDetails>(`/boards/${boardId}/tasks/${taskId}`)
+  return apiClient.get<BoardTaskDetails>(`/boards/${boardId}/tasks/${encodeURIComponent(taskId)}`)
 }
 
 export async function createBoardTask(boardId: string, request: CreateTaskRequest) {
