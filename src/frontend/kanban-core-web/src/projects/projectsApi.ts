@@ -32,6 +32,7 @@ export type ProjectDetails = {
 }
 
 export type ProjectPage = PageResult<ProjectOverview>
+export type ProjectStatusFilter = 'all' | 'active' | 'inactive'
 
 export type ProjectBoard = {
   id: string
@@ -108,13 +109,20 @@ export type UpdateProjectRequest = {
 type PagedProjectResponse = PagedApiResponse<ProjectOverview>
 type PagedProjectBoardsResponse = PagedApiResponse<ProjectBoard>
 
-export async function getMyProjects(page = 1, pageSize = 20, ownedByMe = false) {
+export async function getMyProjects(page = 1, pageSize = 20, ownedByMe = false, status: ProjectStatusFilter = 'all', search = '') {
   const searchParams = new URLSearchParams({
     page: String(page),
     pageSize: String(pageSize),
   })
   if (ownedByMe) {
     searchParams.set('ownedByMe', 'true')
+  }
+  if (status !== 'all') {
+    searchParams.set('isActive', String(status === 'active'))
+  }
+
+  if (search.trim()) {
+    searchParams.set('search', search.trim())
   }
 
   const response = await apiClient.get<PagedProjectResponse>(`/projects?${searchParams}`)

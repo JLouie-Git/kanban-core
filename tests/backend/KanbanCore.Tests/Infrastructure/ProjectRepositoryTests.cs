@@ -133,7 +133,7 @@ namespace KanbanCore.Tests.Infrastructure
             await ctx.SaveChangesAsync();
 
             var repo = new ProjectRepository(ctx, _appDbContext);
-            var result = await repo.GetMyProjectOverviewsAsync(_ownerId, 1, 20, false, CancellationToken.None);
+            var result = await repo.GetMyProjectOverviewsAsync(_ownerId, 1, 20, false, null, null, CancellationToken.None);
 
             result.Items.Should().HaveCount(2);
             result.Page.Should().Be(1);
@@ -157,7 +157,7 @@ namespace KanbanCore.Tests.Infrastructure
             await ctx.SaveChangesAsync();
 
             var repo = new ProjectRepository(ctx, _appDbContext);
-            var result = await repo.GetMyProjectOverviewsAsync(_otherId, 1, 20, false, CancellationToken.None);
+            var result = await repo.GetMyProjectOverviewsAsync(_otherId, 1, 20, false, null, null, CancellationToken.None);
 
             result.Items.Should().HaveCount(2);
             result.TotalCount.Should().Be(2);
@@ -177,7 +177,7 @@ namespace KanbanCore.Tests.Infrastructure
             await ctx.SaveChangesAsync();
 
             var repo = new ProjectRepository(ctx, _appDbContext);
-            var result = await repo.GetMyProjectOverviewsAsync(_ownerId, 2, 1, false, CancellationToken.None);
+            var result = await repo.GetMyProjectOverviewsAsync(_ownerId, 2, 1, false, null, null, CancellationToken.None);
 
             result.Items.Should().HaveCount(1);
             result.Page.Should().Be(2);
@@ -215,7 +215,7 @@ namespace KanbanCore.Tests.Infrastructure
             await ctx.SaveChangesAsync();
 
             var repo = new ProjectRepository(ctx, _appDbContext);
-            var result = await repo.GetMyProjectOverviewsAsync(_ownerId, 1, 20, false, CancellationToken.None);
+            var result = await repo.GetMyProjectOverviewsAsync(_ownerId, 1, 20, false, null, null, CancellationToken.None);
 
             result.Items.Select(project => project.Id).Should().Equal(
                 newestActiveProject.Id,

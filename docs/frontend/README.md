@@ -172,6 +172,7 @@ npm run build
 ### Projects And Membership
 
 - Users can create projects and see projects they own or have joined.
+- The Projects toolbar combines server-side name, owner, or description search with separate **Status** (All projects, Active, Inactive) and **Project ownership** (All projects, Owned projects) filters. Filters combine, reset pagination to page one, and remain in the URL. Controls and result placeholders stay in place while requests are pending; retries use the current search and filters.
 - Project pages expose details, boards, and membership navigation.
 - Owners can edit project metadata, deactivate or reactivate a project, transfer ownership, and manage members.
 - Member selection uses paginated lookup results and supports bulk-add outcomes from the API.

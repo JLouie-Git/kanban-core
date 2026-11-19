@@ -592,6 +592,8 @@ This prevents lost updates without locking rows for the whole user workflow.
 
 Projects are owned by one user. The owner is automatically added as a project member with the `Owner` project role.
 
+- `GET /api/projects` accepts optional `isActive=true|false`, `ownedByMe=true|false`, and `search` filters. Omitting `isActive` includes both activation states. Search matches project names, descriptions, and owners using the existing project-search conventions. Visibility, ownership, status, and search filters apply before pagination and its total count. The ownership filter requires current ownership and active membership; other visibility rules remain the same.
+
 ### Roles
 
 - Owner: full control of the project, boards, columns, statuses, members, and tasks.

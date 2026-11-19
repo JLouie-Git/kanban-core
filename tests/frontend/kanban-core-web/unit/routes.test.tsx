@@ -3480,10 +3480,10 @@ describe('KanbanCore routing', () => {
     expect(screen.getByText(/coordinate the launch milestones/i)).toBeInTheDocument()
     expect(screen.getByText(/5 boards/i)).toBeInTheDocument()
     expect(screen.getByText(/12 members/i)).toBeInTheDocument()
-    expect(screen.getByText(/^active$/i)).toBeInTheDocument()
+    expect(within(screen.getByRole('button', { name: /launch roadmap/i })).getByText(/^active$/i)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /archived migration/i })).toBeInTheDocument()
     expect(screen.getByText(/no description provided/i)).toBeInTheDocument()
-    expect(screen.getByText(/^inactive$/i)).toBeInTheDocument()
+    expect(within(screen.getByRole('button', { name: /archived migration/i })).getByText(/^inactive$/i)).toBeInTheDocument()
     expect(screen.getByRole('navigation', { name: /project pagination/i }))
       .toHaveTextContent(/page 1 of 1/i)
     expect(fetcher).toHaveBeenCalledWith(

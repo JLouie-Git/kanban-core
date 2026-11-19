@@ -26,7 +26,7 @@ namespace KanbanCore.Tests.Api
             var currentUser = new Mock<ICurrentUser>();
 
             currentUser.Setup(x => x.UserId).Returns(userId);
-            repository.Setup(x => x.GetMyProjectOverviewsAsync(userId, 2, 5, ownedByMe, It.IsAny<CancellationToken>()))
+            repository.Setup(x => x.GetMyProjectOverviewsAsync(userId, 2, 5, ownedByMe, null, null, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new PagedResponse<ProjectListItemReadModel>(
                     new[]
                     {

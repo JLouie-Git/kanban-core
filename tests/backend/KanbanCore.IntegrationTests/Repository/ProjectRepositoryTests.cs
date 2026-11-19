@@ -127,7 +127,7 @@ namespace KanbanCore.IntegrationTests.Repository
             {
                 var repository = CreateRepository(verifyDb);
 
-                var projectList = await repository.GetMyProjectOverviewsAsync(_userId, 1, 20, false, CancellationToken.None);
+                var projectList = await repository.GetMyProjectOverviewsAsync(_userId, 1, 20, false, null, null, CancellationToken.None);
 
                 projectList.Should().NotBeNull();
                 projectList.Items.Should().HaveCount(2);
@@ -157,7 +157,7 @@ namespace KanbanCore.IntegrationTests.Repository
             {
                 var repository = CreateRepository(verifyDb);
 
-                var projectList = await repository.GetMyProjectOverviewsAsync("Former-User", 1, 20, false, CancellationToken.None);
+                var projectList = await repository.GetMyProjectOverviewsAsync("Former-User", 1, 20, false, null, null, CancellationToken.None);
 
                 projectList.Items.Should().ContainSingle(x => x.Id == projectId);
                 projectList.TotalCount.Should().Be(1);
@@ -188,13 +188,13 @@ namespace KanbanCore.IntegrationTests.Repository
             var repository = CreateRepository(reader);
 
             var beforeTransfer = await repository.GetMyProjectOverviewsAsync(
-                _userId, 1, 1, ownedByMe: true, CancellationToken.None);
+                _userId, 1, 1, ownedByMe: true, null, null, CancellationToken.None);
             beforeTransfer.TotalCount.Should().Be(1);
             beforeTransfer.TotalPages.Should().Be(1);
             beforeTransfer.Items.Should().ContainSingle(item => item.Id == project.Id);
 
             var afterTransfer = await repository.GetMyProjectOverviewsAsync(
-                _userId, 1, 1, ownedByMe: true, CancellationToken.None);
+                _userId, 1, 1, ownedByMe: true, null, null, CancellationToken.None);
             afterTransfer.TotalCount.Should().Be(0);
             afterTransfer.TotalPages.Should().Be(0);
             afterTransfer.Items.Should().BeEmpty();

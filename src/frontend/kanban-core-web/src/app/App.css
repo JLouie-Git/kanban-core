@@ -1196,11 +1196,9 @@ button.dashboard-statistics-card {
   min-height: auto;
 }
 
-.project-ownership-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 16px;
+.projects-filter-toolbar {
+  position: static;
+  grid-template-columns: minmax(220px, 1fr) repeat(2, minmax(160px, 200px));
 }
 
 .project-results-status {
