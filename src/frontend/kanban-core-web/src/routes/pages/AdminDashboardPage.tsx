@@ -7,7 +7,6 @@ import { AdminUserStatisticsSection } from './AdminUserStatisticsSection'
 const registrationHistoryLabels = {
   title: 'User Registration History',
   history: 'Registration history',
-  data: 'registration data',
   table: 'user registrations',
   singularCount: 'registration',
   countColumn: 'Registrations',
@@ -16,7 +15,6 @@ const registrationHistoryLabels = {
 const projectHistoryLabels = {
   title: 'Project Creation History',
   history: 'Project creation history',
-  data: 'project creation data',
   table: 'projects created',
   singularCount: 'project created',
   countColumn: 'Projects created',

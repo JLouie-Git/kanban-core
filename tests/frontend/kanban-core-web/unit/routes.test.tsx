@@ -1621,7 +1621,7 @@ describe('KanbanCore routing', () => {
     await act(() => initial.resolve(adminHistoryResponse()))
     expect(loadingStatus).toBeInTheDocument()
     expect(loadingStatus).toHaveAttribute('aria-hidden', 'true')
-    const dataButton = within(history).getByRole('button', { name: 'View registration data' })
+    const dataButton = within(history).getByRole('button', { name: 'View Data' })
     const plot = history.querySelector('svg')
     const drawer = openChartDataDrawer(history, dataButton)
     const monthlyTable = within(drawer).getByRole('table', { name: 'Current Year user registrations (UTC)' })
@@ -1694,7 +1694,7 @@ describe('KanbanCore routing', () => {
     const registrationCaption = await registration.findByText('Showing Current Year (UTC)')
 
     await act(() => initial.resolve(adminProjectHistoryResponse()))
-    const dataButton = history.getByRole('button', { name: 'View project creation data' })
+    const dataButton = history.getByRole('button', { name: 'View Data' })
     const drawer = openChartDataDrawer(chart, dataButton)
     const table = within(drawer).getByRole('table', { name: 'Current Year projects created (UTC)' })
     const month = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' })
@@ -1769,7 +1769,7 @@ describe('KanbanCore routing', () => {
     const chart = await screen.findByRole('region', { name: 'Project Creation History' })
     const history = within(chart)
     const select = history.getByRole('combobox', { name: 'Date range' })
-    await history.findByRole('button', { name: 'View project creation data' })
+    await history.findByRole('button', { name: 'View Data' })
     const caption = history.getByText('Showing Current Year (UTC)')
     const plot = chart.querySelector('svg')
     fireEvent.change(select, { target: { value: 'Past5Years' } })
@@ -1813,7 +1813,7 @@ describe('KanbanCore routing', () => {
 
     const history = await screen.findByRole('region', { name: 'User Registration History' })
     const select = within(history).getByRole('combobox', { name: 'Date range' })
-    await within(history).findByRole('button', { name: 'View registration data' })
+    await within(history).findByRole('button', { name: 'View Data' })
     const plot = history.querySelector('svg')
     fireEvent.change(select, { target: { value: 'Past5Years' } })
     const retryButton = await within(history).findByRole('button', { name: 'Try again' })
@@ -1860,7 +1860,7 @@ describe('KanbanCore routing', () => {
     const history = within(chart)
     const select = history.getByRole('combobox', { name: 'Date range' })
     const projectChart = within(screen.getByRole('region', { name: 'Project Creation History' }))
-    const projectViewData = await projectChart.findByRole('button', { name: 'View project creation data' })
+    const projectViewData = await projectChart.findByRole('button', { name: 'View Data' })
 
     fireEvent.change(select, { target: { value: 'Last30Days' } })
     await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(7))
@@ -1887,7 +1887,7 @@ describe('KanbanCore routing', () => {
     expect(chart.querySelector('.admin-history-skeleton')).not.toBeInTheDocument()
     expect(history.queryByRole('alert')).not.toBeInTheDocument()
     expect(select).toHaveFocus()
-    expect(projectChart.getByRole('button', { name: 'View project creation data' })).toBe(projectViewData)
+    expect(projectChart.getByRole('button', { name: 'View Data' })).toBe(projectViewData)
     expect(fetcher.mock.calls.slice(6).map(([url]) => String(url))).toEqual(
       ['Last30Days', 'CurrentYear'].map(range => `https://localhost:7195/api/admin/users/registration-history?range=${range}`),
     )
@@ -1911,7 +1911,7 @@ describe('KanbanCore routing', () => {
     renderRoute('/administration/dashboard')
 
     const history = await screen.findByRole('region', { name: 'User Registration History' })
-    const viewDataButton = await within(history).findByRole('button', { name: 'View registration data' })
+    const viewDataButton = await within(history).findByRole('button', { name: 'View Data' })
     const rangeSelect = within(history).getByRole('combobox', { name: 'Date range' })
     fireEvent.change(rangeSelect, { target: { value: 'Past5Years' } })
 
@@ -1928,7 +1928,7 @@ describe('KanbanCore routing', () => {
       expect(await screen.findByRole('heading', { name: /sign in to kanbancore/i })).toBeInTheDocument()
     } else {
       expect(await within(history).findByRole('alert')).toHaveTextContent('You do not have permission to view user registration history.')
-      expect(within(history).queryByRole('button', { name: 'View registration data' })).not.toBeInTheDocument()
+      expect(within(history).queryByRole('button', { name: 'View Data' })).not.toBeInTheDocument()
       expect(rangeSelect).toHaveFocus()
       expect(screen.getByRole('link', { name: 'Total Users 12' })).toBeInTheDocument()
     }

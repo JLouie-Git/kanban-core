@@ -8,7 +8,6 @@ import { DashboardSectionError } from './DashboardSectionError'
 type HistoryLabels = {
   title: string
   history: string
-  data: string
   table: string
   singularCount: string
   countColumn: string
@@ -142,8 +141,7 @@ function HistoryChart({ range, periods, labels, drawerRef }: TimelineData & {
   )
 }
 
-export function TimelineSection({ labels, loadHistory, description }: {
-  description?: string
+export function TimelineSection({ labels, loadHistory }: {
   labels: HistoryLabels
   loadHistory: (range: TimelineRange) => Promise<TimelineData>
 }) {
@@ -237,9 +235,24 @@ export function TimelineSection({ labels, loadHistory, description }: {
 
   return (
     <section className="state-panel admin-history-section" aria-labelledby={titleId}>
-      <h2 id={titleId} ref={headingRef} className="admin-dashboard-section-heading" tabIndex={-1}>{labels.title}</h2>
-
-      {description ? <p>{description}</p> : null}
+      <div className="admin-history-heading">
+        <h2 id={titleId} ref={headingRef} className="admin-dashboard-section-heading" tabIndex={-1}>{labels.title}</h2>
+        <div className="admin-history-data-action" aria-hidden={!hasChartData}>
+          <button
+            ref={viewDataButtonRef}
+            className="secondary-button admin-history-view-data"
+            type="button"
+            aria-haspopup="dialog"
+            disabled={!hasChartData}
+            onClick={event => {
+              event.currentTarget.focus()
+              drawerRef.current?.showModal()
+            }}
+          >
+            View Data
+          </button>
+        </div>
+      </div>
 
       <div className="admin-history-toolbar">
         <div className="admin-history-caption">
@@ -278,21 +291,6 @@ export function TimelineSection({ labels, loadHistory, description }: {
                 aria-hidden="true"
               />
             ) : null}
-          </div>
-          <div className="admin-history-data-action" aria-hidden={!hasChartData}>
-            <button
-              ref={viewDataButtonRef}
-              className="secondary-button"
-              type="button"
-              aria-haspopup="dialog"
-              disabled={!hasChartData}
-              onClick={event => {
-                event.currentTarget.focus()
-                drawerRef.current?.showModal()
-              }}
-            >
-              View {labels.data}
-            </button>
           </div>
         </div>
         {failure ? (

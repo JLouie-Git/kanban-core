@@ -693,6 +693,30 @@ button.dashboard-statistics-card {
   container-type: inline-size;
 }
 
+.admin-history-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.admin-history-heading .admin-history-view-data {
+  width: auto;
+  min-height: 28px;
+  padding: 4px 9px;
+  border-color: var(--border-strong);
+  color: var(--text-muted);
+  background: transparent;
+  font-size: 0.8rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.admin-history-heading .admin-history-view-data:hover {
+  color: var(--heading);
+  background: var(--panel-bg);
+}
+
 .admin-history-toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -789,9 +813,7 @@ button.dashboard-statistics-card {
 }
 
 .admin-history-data-action {
-  margin-top: 12px;
-  border-top: 1px solid var(--border);
-  padding-top: 8px;
+  flex-shrink: 0;
 }
 
 .project-details-drawer.admin-history-drawer {
