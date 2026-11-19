@@ -3,11 +3,8 @@ import { AssignedTasksSection } from './AssignedTasksSection'
 import { PersonalStatisticsSection } from './PersonalStatisticsSection'
 import { MyProjectsSection } from './MyProjectsSection'
 import { ProjectProgressSection } from './ProjectProgressSection'
+import { TaskCompletionTimelineSection } from './TaskCompletionTimelineSection'
 import type { AssignedTaskFilter } from './userDashboardApi'
-
-const upcomingSections = [
-  { id: 'task-completion-timeline', title: 'Task Completion Timeline', description: 'Your completed tasks over time.' },
-]
 
 export function UserDashboardPage() {
   const [taskOutcome, setTaskOutcome] = useState<AssignedTaskFilter>('unfinished')
@@ -34,12 +31,7 @@ export function UserDashboardPage() {
           onOutcomeChange={setTaskOutcome}
         />
         <ProjectProgressSection />
-        {upcomingSections.map(({ id, title, description }) => (
-          <section key={id} className="state-panel user-dashboard-section" aria-labelledby={id}>
-            <h2 id={id}>{title}</h2>
-            <p>{description}</p>
-          </section>
-        ))}
+        <TaskCompletionTimelineSection />
       </div>
     </section>
   )

@@ -1,7 +1,7 @@
-export type AdminHistoryRange = 'Last30Days' | 'CurrentYear' | 'Past5Years'
+import type { TimelineData, TimelineRange } from '../lib/timeline'
 
-export type AdminHistory = {
-  range: AdminHistoryRange
+export type AdminHistoryRange = TimelineRange
+
+export type AdminHistory = TimelineData & {
   calculatedAtUtc: string
-  periods: { periodStart: string; count: number }[]
 }

@@ -1100,6 +1100,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(jsonResponse([]))
       .mockResolvedValueOnce(jsonResponse({ items: [], page: 1, totalPages: 0, totalCount: 0 }))
       .mockResolvedValueOnce(jsonResponse({ items: [], page: 1, totalPages: 0, totalCount: 0 }))
+      .mockResolvedValueOnce(jsonResponse({ range: 'CurrentYear', periods: [{ periodStart: '2026-01-01', count: 0 }] }))
     vi.stubGlobal('fetch', fetcher)
 
     renderRouteWithPathProbe('/projects')
@@ -1121,7 +1122,13 @@ describe('KanbanCore routing', () => {
     }
     expect(await within(dashboard).findByRole('link', { name: 'Total Projects 1' })).toBeInTheDocument()
     expect(await within(dashboard).findByText('No assigned tasks match this filter.')).toBeInTheDocument()
-    expect(fetcher).toHaveBeenCalledTimes(8)
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(9))
+    const timeline = within(dashboard).getByRole('region', { name: 'Task Completion Timeline' })
+    fetcher.mockResolvedValueOnce(jsonResponse({ range: 'Past5Years', periods: [{ periodStart: '2026-01-01', count: 0 }] }))
+    fireEvent.change(within(timeline).getByRole('combobox', { name: 'Date range' }), { target: { value: 'Past5Years' } })
+    expect(await within(timeline).findByText('Showing Past 5 Years (UTC)')).toBeVisible()
+    expect(fetcher).toHaveBeenCalledTimes(10)
+    expect(fetcher.mock.calls[9][0]).toBe('https://localhost:7195/api/me/dashboard/tasks/completion-history?range=Past5Years')
   })
 
   it.each([
@@ -1399,6 +1406,7 @@ describe('KanbanCore routing', () => {
       '/api/me/dashboard/projects',
       '/api/me/dashboard/tasks?outcome=unfinished',
       '/api/me/dashboard/projects/lookup?page=1&pageSize=20',
+      '/api/me/dashboard/tasks/completion-history?range=CurrentYear',
       '/api/me/dashboard/tasks?outcome=completed',
       '/api/me/dashboard/tasks?outcome=all',
     ])
