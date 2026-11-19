@@ -28,8 +28,9 @@ function getStateClassName(kind: string, className?: string) {
     .join(' ')
 }
 
-export function LoadingIndicator({ active = true, label, id }: {
+export function LoadingIndicator({ active = true, announce = true, label, id }: {
   active?: boolean
+  announce?: boolean
   label: string
   id?: string
 }) {
@@ -37,13 +38,13 @@ export function LoadingIndicator({ active = true, label, id }: {
     <span
       id={id}
       className="loading-indicator"
-      role="status"
-      aria-label={active ? label : undefined}
+      role={announce ? 'status' : undefined}
+      aria-label={active && announce ? label : undefined}
       aria-hidden={!active}
       title={active ? label : undefined}
     >
       <span className="state-spinner" aria-hidden="true" />
-      <span className="sr-only">{active ? label : null}</span>
+      <span className="sr-only">{active && announce ? label : null}</span>
     </span>
   )
 }

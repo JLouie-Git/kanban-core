@@ -1616,6 +1616,9 @@ describe('KanbanCore routing', () => {
     const projectCard = screen.getByRole('link', { name: 'Total Projects 8' })
     expect(select).toHaveValue('CurrentYear')
     const loadingStatus = within(history).getByRole('status', { name: 'Loading current year registration history' })
+    expect(within(history).getByRole('heading', { name: 'User Registration History' }).parentElement).toContainElement(loadingStatus)
+    expect(loadingStatus).toBeVisible()
+    expect(history.querySelector('.admin-history-caption .loading-indicator')).not.toBeInTheDocument()
     expect(history.querySelector('.admin-history-skeleton')).toBeInTheDocument()
 
     await act(() => initial.resolve(adminHistoryResponse()))
@@ -1690,6 +1693,10 @@ describe('KanbanCore routing', () => {
     const select = history.getByRole('combobox', { name: 'Date range' })
     expect(select).toHaveValue('CurrentYear')
     expect(history.getByRole('status', { name: 'Loading current year project creation history' })).toBeInTheDocument()
+    const projectHistoryIndicator = history.getByRole('status', { name: 'Loading current year project creation history' })
+    expect(history.getByRole('heading', { name: 'Project Creation History' }).parentElement).toContainElement(projectHistoryIndicator)
+    expect(projectHistoryIndicator).toBeVisible()
+    expect(chart.querySelector('.admin-history-caption .loading-indicator')).not.toBeInTheDocument()
     expect(chart.querySelector('.admin-history-skeleton')).toBeInTheDocument()
     const registrationCaption = await registration.findByText('Showing Current Year (UTC)')
 
@@ -1996,6 +2003,8 @@ describe('KanbanCore routing', () => {
     const statistics = await screen.findByRole('region', { name: 'User Statistics' })
     const projectStatistics = screen.getByRole('heading', { name: 'Project Statistics' })
     expect(within(statistics).getByRole('status')).toHaveTextContent('Loading user statistics')
+    const indicator = within(statistics).getByRole('heading', { name: 'User Statistics' }).parentElement!.querySelector('.loading-indicator')!
+    expect(indicator).toBeVisible()
     expect(statistics.querySelectorAll('.admin-statistics-placeholder')).toHaveLength(3)
     expect(within(statistics).queryByRole('link')).not.toBeInTheDocument()
 
@@ -2005,6 +2014,7 @@ describe('KanbanCore routing', () => {
     fireEvent.click(retryButton)
 
     expect(within(statistics).getByRole('status')).toHaveTextContent('Retrying')
+    expect(indicator).toBeVisible()
     expect(within(statistics).getByRole('heading', { name: 'User Statistics' })).toHaveFocus()
     expect(statistics.querySelectorAll('.admin-statistics-placeholder')).toHaveLength(3)
     expect(within(statistics).queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
@@ -2018,6 +2028,7 @@ describe('KanbanCore routing', () => {
 
     retry.resolve(jsonResponse({ totalUsers: 0, activeUsers: 0, deactivatedUsers: 0 }))
     const totalUsersLink = await within(statistics).findByRole('link', { name: 'Total Users 0' })
+    expect(indicator).not.toBeVisible()
     expect(moveFocus ? projectsLink : totalUsersLink).toHaveFocus()
     expect(within(statistics).getByRole('link', { name: 'Active Users 0' })).toBeInTheDocument()
     expect(within(statistics).getByRole('link', { name: 'Deactivated Users 0' })).toBeInTheDocument()
@@ -2051,6 +2062,8 @@ describe('KanbanCore routing', () => {
     const statistics = await screen.findByRole('region', { name: 'Project Statistics' })
     const userCard = await screen.findByRole('link', { name: 'Total Users 12' })
     expect(within(statistics).getByRole('status')).toHaveTextContent('Loading project statistics')
+    const indicator = within(statistics).getByRole('heading', { name: 'Project Statistics' }).parentElement!.querySelector('.loading-indicator')!
+    expect(indicator).toBeVisible()
     expect(statistics.querySelectorAll('.admin-statistics-placeholder')).toHaveLength(3)
     expect(within(statistics).queryByRole('link')).not.toBeInTheDocument()
 
@@ -2064,6 +2077,7 @@ describe('KanbanCore routing', () => {
     expect(errorMessage).toHaveAttribute('aria-hidden', 'true')
     expect(within(statistics).getByRole('status')).toBe(retryStatus)
     expect(retryStatus).toHaveTextContent('Retrying')
+    expect(indicator).toBeVisible()
     expect(statistics.querySelectorAll('.admin-statistics-placeholder')).toHaveLength(3)
     expect(within(statistics).queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
 
@@ -2074,6 +2088,7 @@ describe('KanbanCore routing', () => {
     expect(within(statistics).getByRole('status')).toBe(retryStatus)
     expect(retryStatus).toBeEmptyDOMElement()
     expect(errorMessage).toHaveAttribute('aria-hidden', 'false')
+    expect(indicator).not.toBeVisible()
     fireEvent.click(retryButton)
 
     expect(await within(statistics).findByRole('link', { name: 'Total Projects 0' })).toHaveFocus()

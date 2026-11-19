@@ -72,6 +72,16 @@ it('shows independent skeletons and allows successful sections to work while the
   const tasks = screen.getByRole('region', { name: 'My Assigned Tasks' })
   const progress = screen.getByRole('region', { name: 'Project Progress' })
   const timeline = screen.getByRole('region', { name: 'Task Completion Timeline' })
+  const indicators = sections.map(([name]) => {
+    const section = screen.getByRole('region', { name })
+    const heading = within(section).getByRole('heading', { name })
+    const indicator = heading.parentElement!.querySelector('.loading-indicator')!
+    expect(indicator).toBeVisible()
+    expect(indicator).toHaveAttribute('aria-hidden', 'false')
+    expect(indicator.querySelector('.state-spinner')).toBeVisible()
+    return indicator
+  })
+  expect(timeline.querySelector('.admin-history-caption .loading-indicator')).not.toBeInTheDocument()
   expect(stats.querySelectorAll('.dashboard-statistics-placeholder')).toHaveLength(4)
   expect(projects.querySelector('.assigned-tasks-placeholder')).toBeVisible()
   expect(tasks.querySelector('.assigned-tasks-placeholder')).toBeVisible()
@@ -91,6 +101,12 @@ it('shows independent skeletons and allows successful sections to work while the
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   // Strict Mode and section completion must not issue duplicate requests.
   expect(fetcher).toHaveBeenCalledTimes(8)
+  sections.forEach(([name], index) => {
+    const heading = within(screen.getByRole('region', { name })).getByRole('heading', { name })
+    expect(heading.parentElement!.querySelector('.loading-indicator')).toBe(indicators[index])
+    expect(indicators[index]).toHaveAttribute('aria-hidden', 'true')
+    expect(indicators[index]).not.toBeVisible()
+  })
 })
 
 it.each(sections)('retries only %s while preserving other controls and selections', async (name, failedPath) => {
@@ -104,6 +120,9 @@ it.each(sections)('retries only %s while preserving other controls and selection
   })
   const section = screen.getByRole('region', { name })
   const alert = await within(section).findByRole('alert')
+  const heading = within(section).getByRole('heading', { name })
+  const indicator = heading.parentElement!.querySelector('.loading-indicator')!
+  expect(indicator).not.toBeVisible()
   await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(8))
   expect(alert).not.toHaveTextContent('Private server details')
   const filter = screen.getByRole('combobox', { name: 'Task outcome' })
@@ -132,8 +151,12 @@ it.each(sections)('retries only %s while preserving other controls and selection
   expect(selection).toHaveValue('Alpha')
   expect(range).toHaveValue(expectedRange)
   expect(alert).toBeInTheDocument()
+  expect(indicator).toBeVisible()
+  expect(indicator).toHaveAttribute('aria-hidden', 'false')
+  expect(within(section).getByRole('status')).toHaveTextContent('Retrying')
   await act(async () => retry.resolve(success(new URL(`https://localhost${failedPath}?range=CurrentYear`))))
   await waitFor(() => expect(within(section).queryByRole('alert')).not.toBeInTheDocument())
+  expect(indicator).not.toBeVisible()
   expect(fetcher).toHaveBeenCalledTimes(beforeRetry + 1)
   expect(filter).toHaveValue(expectedOutcome)
   expect(selection).toHaveValue('Alpha')

@@ -1,5 +1,6 @@
 import { useCallback, useState, type RefObject } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { LoadingIndicator } from '../../components/StateComponents'
 import { isTerminalOutcome } from '../../boards/statusOutcomes'
 import { formatScheduleDate, getDueDateState } from '../../boards/taskDates'
 import { ApiError } from '../../lib/api'
@@ -61,10 +62,7 @@ export function AssignedTasksSection({ headingRef, outcome, onOutcomeChange }: A
           <h2 id="my-assigned-tasks" className="dashboard-section-heading" ref={headingRef} tabIndex={-1}>
             My Assigned Tasks
           </h2>
-          <span className="assigned-tasks-loading-slot" title={showLoading ? 'Loading assigned tasks' : undefined}>
-            {showLoading ? <span className="state-spinner" aria-hidden="true" /> : null}
-            {showLoading && !failure ? <span className="sr-only" role="status">Loading assigned tasks</span> : null}
-          </span>
+          <LoadingIndicator active={showLoading} announce={!failure} label="Loading assigned tasks" />
         </div>
         <label className="dashboard-filter-field">
           <span>Task outcome</span>

@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { LoadingIndicator } from '../../components/StateComponents'
 import { ApiError } from '../../lib/api'
 import { useRequestQuery } from '../../lib/requestState'
 import { OWNED_PROJECTS_PATH, PROJECTS_PATH } from '../../projects/projectPaths'
@@ -35,9 +36,12 @@ export function PersonalStatisticsSection({ onShowTasks }: {
 
   return (
     <section className="state-panel user-dashboard-section" aria-labelledby="personal-statistics">
-      <h2 id="personal-statistics" className="dashboard-section-heading" ref={headingRef} tabIndex={-1}>
-        Personal Statistics
-      </h2>
+      <div className="loading-title-row">
+        <h2 id="personal-statistics" className="dashboard-section-heading" ref={headingRef} tabIndex={-1}>
+          Personal Statistics
+        </h2>
+        <LoadingIndicator active={isLoading} announce={!failure} label="Loading personal statistics" />
+      </div>
       <div className="personal-statistics-content">
         {failure ? (
           <DashboardSectionError
@@ -82,7 +86,6 @@ export function PersonalStatisticsSection({ onShowTasks }: {
               </>
             ) : (
               <>
-                {!failure ? <span className="sr-only" role="status">Loading personal statistics</span> : null}
                 {[...projectCards, ...taskCards].map(({ count, label }) => (
                   <div key={count} className="dashboard-statistics-card" aria-hidden="true">
                     <span>{label}</span>

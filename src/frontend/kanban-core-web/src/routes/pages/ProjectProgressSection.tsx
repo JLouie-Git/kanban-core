@@ -134,6 +134,7 @@ export function ProjectProgressSection() {
     <div className="assigned-tasks-title">
       <h2 id="project-progress" className="dashboard-section-heading" tabIndex={-1} ref={headingRef}>Project Progress</h2>
       <LoadingIndicator active={initial.isLoading || progressBusy}
+        announce={!defaultFailure && !progressMessage}
         label={selected ? `Loading progress for ${selected.name}…` : 'Selecting your most recently updated active project…'} />
     </div>
     {selected ? <button type="button" className="secondary-button project-progress-refresh" disabled={progressBusy} onClick={() => void progress.reload()}>Refresh</button> : null}
