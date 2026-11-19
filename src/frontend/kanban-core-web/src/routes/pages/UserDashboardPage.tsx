@@ -20,6 +20,7 @@ export function UserDashboardPage() {
     <section className="page-panel user-dashboard" aria-labelledby="user-dashboard-title">
       <header>
         <h1 id="user-dashboard-title">User Dashboard</h1>
+        <p className="intro">Review your projects, assigned tasks, and completion progress in one place.</p>
       </header>
 
       <div className="user-dashboard-sections">
