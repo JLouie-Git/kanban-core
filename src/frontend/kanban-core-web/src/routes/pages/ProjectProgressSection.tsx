@@ -14,7 +14,7 @@ const outcomes = [
   { key: 'rejected', label: 'Rejected', color: '#c94451' },
 ] as const
 
-function OutcomeChart({ project, statistics, showProjectName }: { project: ProgressProject; statistics: ProjectOutcomes; showProjectName: boolean }) {
+function OutcomeChart({ project, statistics }: { project: ProgressProject; statistics: ProjectOutcomes }) {
   const percentage = (count: number) => statistics.totalTasks > 0 ? count / statistics.totalTasks * 100 : 0
   const segments = []
   let offset = 0
@@ -36,7 +36,6 @@ function OutcomeChart({ project, statistics, showProjectName }: { project: Progr
       <span><strong>{statistics.totalTasks}</strong><span>Tasks</span></span>
     </div>
     <div className="project-progress-text">
-      {showProjectName ? <p className="project-progress-name">Showing results for {project.name}</p> : null}
       <p>Total eligible tasks: <strong>{statistics.totalTasks}</strong></p>
       <table aria-label={`Task outcomes for ${project.name}`}>
         <thead><tr><th scope="col">Outcome</th><th scope="col">Count</th><th scope="col">Percentage</th></tr></thead>
@@ -103,16 +102,18 @@ export function ProjectProgressSection() {
     setNotice('')
   }, [])
   const progress = useRequestQuery({ enabled: Boolean(selected), load: loadOutcomes, onError: progressError, onSuccess: progressSuccess })
-  const options = loadedProjects?.result.items ?? []
-  const lookupMessage = lookupFailure?.load === loadProjects ? lookupFailure.message : ''
+  const lookupMessage = search === debouncedSearch && lookupFailure?.load === loadProjects ? lookupFailure.message : ''
   const optionsCurrent = loadedProjects?.search === search && search === debouncedSearch
+  const options = optionsCurrent ? loadedProjects?.result.items ?? [] : []
   const lookupBusy = lookup.isLoading || search !== debouncedSearch || (!lookupMessage && (!optionsCurrent || loadedProjects?.result.pageNumber !== page))
   const canChooseOption = optionsCurrent
   const hasMoreProjects = Boolean(loadedProjects && loadedProjects.result.pageNumber < loadedProjects.result.totalPages)
   const progressMessage = progressFailure?.load === loadOutcomes ? progressFailure.message : ''
   const progressBusy = Boolean(selected) && (progress.isLoading || (!progressMessage && progress.data?.project.projectId !== selected?.projectId))
-  // Do not redisplay revoked project data while a replacement selection loads.
-  const displayedProgress = selected && !notice ? progress.data : null
+  // Never present another project's counts under the current selection.
+  const displayedProgress = selected && !notice && progress.data?.project.projectId === selected.projectId
+    ? progress.data
+    : null
 
   function loadMoreProjects() {
     if (lookupBusy || lookupMessage || !optionsCurrent || !hasMoreProjects) return
@@ -121,7 +122,7 @@ export function ProjectProgressSection() {
 
   function choose(project: ProgressProject) {
     initial.invalidatePendingRequest()
-    setSelected(project)
+    setSelected(current => current?.projectId === project.projectId ? current : project)
     setDefaultFailure('')
     inputRef.current?.focus()
     setOpen(false)
@@ -207,8 +208,16 @@ export function ProjectProgressSection() {
     {notice && !selected ? <p role="status">{notice}</p> : null}
     {progressMessage ? <DashboardSectionError title="Project progress unavailable" message={progressMessage} isRetrying={progress.isLoading} headingRef={headingRef} onRetry={progress.reload} /> : null}
     <div className="project-progress-content">
-      {displayedProgress ? <OutcomeChart project={displayedProgress.project} statistics={displayedProgress.statistics}
-        showProjectName={displayedProgress.project.projectId !== selected?.projectId} /> : null}
+      {(initial.isLoading || progressBusy) && !displayedProgress ? (
+        <div className="project-progress-skeleton" aria-hidden="true">
+          <div className="project-progress-skeleton-ring" />
+          <div className="project-progress-skeleton-counts">
+            {outcomes.map(({ key }) => <span key={key} className="assigned-tasks-placeholder" />)}
+          </div>
+        </div>
+      ) : null}
+      {progressBusy && displayedProgress ? <div className="admin-history-skeleton admin-history-skeleton-refresh" aria-hidden="true" /> : null}
+      {displayedProgress ? <OutcomeChart project={displayedProgress.project} statistics={displayedProgress.statistics} /> : null}
       {!selected && !initial.isLoading && !defaultFailure && !notice ? <p>No eligible active projects. Join or create an active project to view progress.</p> : null}
     </div>
   </section>

@@ -1389,7 +1389,7 @@ describe('KanbanCore routing', () => {
     expect(filter).toHaveValue('completed')
     expect(heading).toHaveFocus()
     expect(scrollIntoView).toHaveBeenCalledTimes(1)
-    expect(within(tasks).getByText('unfinished task 1')).toBeVisible()
+    expect(within(tasks).queryByText('unfinished task 1')).not.toBeInTheDocument()
     expect(within(tasks).getByRole('status')).toHaveTextContent('Loading assigned tasks')
     await waitFor(() => expect(requests).toContain('/api/me/dashboard/tasks?outcome=completed'))
 

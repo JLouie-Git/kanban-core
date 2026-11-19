@@ -47,7 +47,10 @@ export function AssignedTasksSection({ headingRef, outcome, onOutcomeChange }: A
     onError,
     onSuccess,
   })
-  const tasks = data?.tasks.slice(0, TASK_PREVIEW_LIMIT)
+  // Results are only valid for the outcome that produced them.
+  const currentData = data?.outcome === outcome ? data : null
+  const tasks = currentData?.tasks.slice(0, TASK_PREVIEW_LIMIT)
+  const placeholderRowCount = Math.max(3, Math.min(data?.tasks.length ?? 0, TASK_PREVIEW_LIMIT))
   const failure = failedRequest?.load === loadTasks ? failedRequest.message : ''
   const showLoading = isLoading || (data?.outcome !== outcome && !failure)
 
@@ -85,14 +88,14 @@ export function AssignedTasksSection({ headingRef, outcome, onOutcomeChange }: A
             onRetry={reload}
           />
         ) : null}
-        {!data || (tasks && tasks.length > 0) ? (
+        {!currentData || (tasks && tasks.length > 0) ? (
           <div className="assigned-tasks-table">
-            <table aria-label="Assigned task preview" aria-hidden={!data || undefined}>
+            <table aria-label="Assigned task preview" aria-hidden={!currentData || undefined}>
               <thead>
                 <tr>{taskColumns.map(column => <th key={column} scope="col">{column}</th>)}</tr>
               </thead>
               <tbody>
-                {!data ? Array.from({ length: 3 }, (_, index) => (
+                {!currentData ? Array.from({ length: placeholderRowCount }, (_, index) => (
                   <tr key={index}>
                     {taskColumns.map(column => (
                       <td key={column}><span className="assigned-tasks-placeholder" /></td>

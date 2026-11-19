@@ -5,18 +5,20 @@
 .project-progress-section .project-progress-picker .task-select-trigger { box-sizing: border-box; height: 32px; min-height: 32px; padding: 5px 30px 5px 10px; font-size: 0.8rem; line-height: 1.2; text-overflow: ellipsis; }
 .project-progress-trigger .task-select-chevron { position: absolute; right: 12px; top: 50%; transform: translateY(-70%) rotate(45deg); pointer-events: none; }
 .project-progress-popup { max-height: none; overflow: visible; }
-.project-progress-popup [role="listbox"] { max-height: 220px; overflow-y: auto; }
+.project-progress-popup [role="listbox"] { min-height: 40px; max-height: 220px; overflow-y: auto; }
 .project-progress-popup .task-select-option { overflow-wrap: anywhere; }
 .project-progress-options-status { display: flex; align-items: center; gap: 8px; min-height: 24px; padding: 6px 12px; font-size: 0.8rem; }
 .project-progress-more-hint { margin: 0; padding: 6px 12px; font-size: 0.8rem; color: var(--text-muted); }
-.project-progress-content { min-height: 260px; }
+.project-progress-content { position: relative; min-height: 260px; }
+.project-progress-skeleton { display: flex; align-items: center; gap: 20px; min-height: 212px; padding-block: 16px; }
+.project-progress-skeleton-ring { box-sizing: border-box; flex: 0 0 180px; height: 180px; border: 18px solid var(--border); border-radius: 50%; }
+.project-progress-skeleton-counts { display: grid; flex: 1; gap: 22px; }
 .project-progress-data { display: flex; align-items: center; flex-wrap: wrap; gap: 20px; padding-block: 16px; }
 .project-progress-doughnut { position: relative; flex: 0 0 180px; width: 180px; height: 180px; }
 .project-progress-doughnut svg { width: 100%; height: 100%; }
 .project-progress-doughnut > span { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
 .project-progress-doughnut strong { font-size: 1.75rem; }
 .project-progress-text { flex: 1 1 220px; min-width: 0; }
-.project-progress-name { font-weight: 700; overflow-wrap: anywhere; }
 .project-progress-text table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
 .project-progress-text th { text-align: left; }
 .project-progress-text td { text-align: right; }

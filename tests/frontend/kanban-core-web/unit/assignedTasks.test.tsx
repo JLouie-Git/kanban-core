@@ -140,7 +140,7 @@ it('requests all five filters independently and shows empty results', async () =
   expect(urls.filter(url => url.pathname.endsWith('/dashboard/projects'))).toHaveLength(1)
 })
 
-it('keeps rows, actions, and focus through delayed filtering, failure, and retry', async () => {
+it('keeps controls and focus while hiding previous-filter rows through loading, failure, and retry', async () => {
   const pending = Promise.withResolvers<Response>()
   const retry = Promise.withResolvers<Response>()
   let completedRequests = 0
@@ -152,7 +152,8 @@ it('keeps rows, actions, and focus through delayed filtering, failure, and retry
   expect(screen.queryByTitle('Loading assigned tasks')).not.toBeInTheDocument()
   filter.focus()
   fireEvent.change(filter, { target: { value: 'completed' } })
-  expect(row).toBeVisible()
+  expect(row).not.toBeInTheDocument()
+  expect(document.querySelector('.assigned-tasks-placeholder')).toBeInTheDocument()
   expect(filter).toHaveFocus()
   expect(screen.getByTitle('Loading assigned tasks')).toBeVisible()
   expect(screen.queryByText(/^Showing .* tasks/)).not.toBeInTheDocument()
@@ -160,12 +161,12 @@ it('keeps rows, actions, and focus through delayed filtering, failure, and retry
   await act(async () => pending.resolve(json({}, 500)))
   expect(await screen.findByRole('alert')).toHaveTextContent('Unable to load assigned tasks')
   expect(screen.queryByTitle('Loading assigned tasks')).not.toBeInTheDocument()
-  expect(screen.getByRole('row', { name: 'View task Review release' })).toBe(row)
+  expect(screen.queryByRole('row', { name: 'View task Review release' })).not.toBeInTheDocument()
   const retryButton = screen.getByRole('button', { name: 'Try again' })
   retryButton.focus()
   fireEvent.click(retryButton)
   expect(screen.getByRole('heading', { name: 'My Assigned Tasks' })).toHaveFocus()
-  expect(row).toBeVisible()
+  expect(row).not.toBeInTheDocument()
   expect(screen.getByTitle('Loading assigned tasks')).toBeVisible()
   await act(async () => retry.resolve(json([preview({ taskId: 'task-2', title: 'Completed review', outcome: 'Completed' })])))
   expect(await screen.findByRole('row', { name: 'View task Completed review' })).toBeVisible()
@@ -173,17 +174,41 @@ it('keeps rows, actions, and focus through delayed filtering, failure, and retry
   expect(screen.queryByTitle('Loading assigned tasks')).not.toBeInTheDocument()
 })
 
-it('shows visible loading feedback while retaining an empty result during a filter request', async () => {
+it('does not show an old empty result as the result of a pending filter', async () => {
   const pending = Promise.withResolvers<Response>()
   setup({ loadPreview: async outcome => outcome === 'unfinished' ? json([]) : pending.promise })
   renderPage()
   const empty = await screen.findByText('No assigned tasks match this filter.')
   fireEvent.change(screen.getByRole('combobox', { name: 'Task outcome' }), { target: { value: 'completed' } })
-  expect(empty).toBeVisible()
+  expect(empty).not.toBeInTheDocument()
   expect(screen.getByTitle('Loading assigned tasks')).toBeVisible()
   await act(async () => pending.resolve(json([])))
   expect(screen.queryByTitle('Loading assigned tasks')).not.toBeInTheDocument()
-  expect(empty).toBeVisible()
+  expect(screen.getByText('No assigned tasks match this filter.')).toBeVisible()
+})
+
+it.each([false, true])('ignores superseded task responses and errors after rapid filters (failure: %s)', async staleFailure => {
+  const stale = Promise.withResolvers<Response>()
+  const latest = Promise.withResolvers<Response>()
+  const fetcher = setup({ loadPreview: async outcome => {
+    if (outcome === 'completed') return stale.promise
+    if (outcome === 'cancelled') return latest.promise
+    return json([preview()])
+  } })
+  renderPage()
+  await screen.findByRole('row', { name: 'View task Review release' })
+  const filter = screen.getByRole('combobox', { name: 'Task outcome' })
+  fireEvent.change(filter, { target: { value: 'completed' } })
+  await waitFor(() => expect(fetcher.mock.calls.some(([url]) => String(url).endsWith('outcome=completed'))).toBe(true))
+  fireEvent.change(filter, { target: { value: 'cancelled' } })
+  await waitFor(() => expect(fetcher.mock.calls.some(([url]) => String(url).endsWith('outcome=cancelled'))).toBe(true))
+  await act(async () => latest.resolve(json([preview({ title: 'Cancelled review', outcome: 'Cancelled' })])))
+  await act(async () => stale.resolve(staleFailure ? json({ message: 'Private server details' }, 500) : json([preview({ title: 'Stale review' })])))
+  expect(screen.getByRole('row', { name: 'View task Cancelled review' })).toBeVisible()
+  expect(screen.queryByText('Stale review')).not.toBeInTheDocument()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  expect(filter).toHaveValue('cancelled')
+  expect(fetcher.mock.calls.filter(([url]) => String(url).includes('/dashboard/tasks?'))).toHaveLength(3)
 })
 
 it('marks only unfinished tasks due before today UTC as overdue, including a text indication', async () => {
