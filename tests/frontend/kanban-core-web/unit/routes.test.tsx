@@ -2478,7 +2478,8 @@ describe('KanbanCore routing', () => {
     expect(feedback.nextElementSibling).toBe(facts)
     expect(within(drawer).getByRole('button', { name: 'Close user details' })).toBe(returnAction)
     expect(within(drawer).getByRole('button', { name: 'Reactivate user' })).toBe(reactivateAction)
-    expect(within(drawer).getByRole('status')).toBeEmptyDOMElement()
+    expect(within(drawer).queryByRole('status')).not.toBeInTheDocument()
+    expect(drawer.querySelector('.loading-indicator')).toHaveAttribute('aria-hidden', 'true')
     expect(facts).toHaveAttribute('aria-busy', 'false')
   })
 

@@ -54,7 +54,7 @@ import {
 import { compareTaskDraft, mergeTaskDraft, taskServerFields, toTaskDraft, type TaskDraft } from '../../boards/taskDraft'
 import { getTaskMutationRecovery } from '../../boards/boardTaskRecovery'
 import { TaskComments } from '../../boards/TaskComments'
-import { EmptyState, ErrorState, LoadingState } from '../../components/StateComponents'
+import { EmptyState, ErrorState, LoadingIndicator, LoadingState } from '../../components/StateComponents'
 import { ApiError } from '../../lib/api'
 import { getApiValidationMessages, useRequestQuery } from '../../lib/requestState'
 import { useDebouncedValue } from '../../lib/useDebouncedValue'
@@ -1483,7 +1483,7 @@ function TaskFormModal({
             />
             {isAssigneeListOpen ? (
               <div id="task-assignee-options" className="task-assignee-options" role="listbox" aria-label="Active project members">
-                {isLoadingAssignees ? <p className="task-assignee-option-note">Loading members...</p>
+                {isLoadingAssignees ? <p className="task-assignee-option-note"><LoadingIndicator label="Loading members..." /></p>
                   : assigneeLoadError ? <p id="task-assignee-error" className="task-assignee-option-note task-assignee-option-error">{assigneeLoadError}</p>
                     : assigneeOptions.length > 0 ? assigneeOptions.map(member => (
                       <button key={member.userId} type="button" className="task-assignee-option" role="option" onMouseDown={(event) => event.preventDefault()} onClick={() => selectAssignee(member)}>

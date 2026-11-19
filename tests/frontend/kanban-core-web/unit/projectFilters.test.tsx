@@ -97,6 +97,10 @@ it('keeps the controls stable through delayed filtering, failure, and a retry of
   await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2))
   expect(status).toHaveFocus()
   expect(card.closest('[data-placeholder]')).toHaveAttribute('inert')
+  const loading = screen.getByRole('status', { name: 'Loading owned projects…' })
+  expect(loading.closest('.projects-header')).not.toBeNull()
+  expect(loading.closest('.projects-filter-toolbar')).toBeNull()
+  expect(screen.getByText('Loading owned projects…')).toHaveClass('sr-only')
   await act(() => pending.resolve(json({}, 500)))
   await screen.findByRole('alert')
   const retryButton = screen.getByRole('button', { name: 'Try again' })
@@ -109,6 +113,7 @@ it('keeps the controls stable through delayed filtering, failure, and a retry of
   await act(() => retry.resolve(json(page('Archived'))))
   expect(await screen.findByRole('button', { name: /Archived/i })).toBeVisible()
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  expect(loading).toHaveAttribute('aria-hidden', 'true')
 })
 
 it('ignores a superseded status response and clears filters without changing ownership', async () => {

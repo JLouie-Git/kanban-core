@@ -27,7 +27,7 @@ import {
 } from '../../admin/adminUsersApi'
 import { getSessionUserId } from '../../auth/roles'
 import { useAuth } from '../../auth/useAuth'
-import { EmptyState, ErrorState, LoadingState } from '../../components/StateComponents'
+import { EmptyState, ErrorState, LoadingIndicator, LoadingState } from '../../components/StateComponents'
 import { ApiError } from '../../lib/api'
 import { useDebouncedValue } from '../../lib/useDebouncedValue'
 import { useRequestQuery } from '../../lib/requestState'
@@ -676,7 +676,10 @@ export function AdminUsersPage() {
     <section className="page-panel admin-page-panel">
       <div className="admin-page-header">
         <p className="eyebrow">Administrator</p>
-        <h1 ref={headingRef} className="admin-list-heading" tabIndex={-1}>Users</h1>
+        <div className="loading-title-row">
+          <h1 ref={headingRef} className="admin-list-heading" tabIndex={-1}>Users</h1>
+          <LoadingIndicator active={isLoading && Boolean(usersPage)} label="Loading users…" />
+        </div>
         <p className="intro">
           Manage account access and review user status.
         </p>
@@ -968,7 +971,7 @@ export function AdminUsersPage() {
               <div className="project-drawer-content">
                 <div ref={userDetailsFeedbackRef} className="admin-user-drawer-feedback" tabIndex={-1}>
                   <div>
-                    <p role="status">{isLoadingSelectedUser ? 'Loading user details…' : ''}</p>
+                    <p><LoadingIndicator active={isLoadingSelectedUser} label="Loading user details…" /></p>
                     {!isLoadingSelectedUser && selectedUserError && <p role="alert">{selectedUserError}</p>}
                   </div>
                   {!isLoadingSelectedUser && selectedUserError && (
@@ -1237,7 +1240,10 @@ export function AdminProjectsPage() {
     <section className="page-panel admin-page-panel">
       <div className="admin-page-header">
         <p className="eyebrow">Administrator</p>
-        <h1 ref={headingRef} className="admin-list-heading" tabIndex={-1}>Projects</h1>
+        <div className="loading-title-row">
+          <h1 ref={headingRef} className="admin-list-heading" tabIndex={-1}>Projects</h1>
+          <LoadingIndicator active={isLoading && Boolean(projectsPage)} label="Loading projects…" />
+        </div>
         <p className="intro">
           Review project ownership, membership, and lifecycle state across the workspace.
         </p>

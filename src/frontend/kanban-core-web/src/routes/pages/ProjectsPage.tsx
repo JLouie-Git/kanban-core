@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useAuth } from '../../auth/useAuth'
 import { CreateProjectModal } from '../../components/CreateProjectModal'
-import { EmptyState, ErrorState, LoadingState } from '../../components/StateComponents'
+import { EmptyState, ErrorState, LoadingIndicator, LoadingState } from '../../components/StateComponents'
 import { ApiError } from '../../lib/api'
 import { useRequestQuery } from '../../lib/requestState'
 import { useDebouncedValue } from '../../lib/useDebouncedValue'
@@ -460,7 +460,10 @@ export function ProjectsPage() {
       <div className="projects-header">
         <div>
           <p className="eyebrow">Workspace projects</p>
-          <h1 id="projects-title" className="dashboard-section-heading" ref={headingRef} tabIndex={-1}>Projects</h1>
+          <div className="loading-title-row">
+            <h1 id="projects-title" className="dashboard-section-heading" ref={headingRef} tabIndex={-1}>Projects</h1>
+            <LoadingIndicator id="project-results-status" active={showLoadingMessage} label={loadingMessage} />
+          </div>
           <p className="intro">
             Track the project spaces connected to your account.
           </p>
@@ -468,9 +471,9 @@ export function ProjectsPage() {
       </div>
 
       <div className="admin-users-toolbar projects-filter-toolbar" aria-label="Project search and filters">
-        <label className="admin-search-field">
+        <label className="admin-search-field" htmlFor="projects-search">
           <span>Search projects</span>
-          <input type="search" value={search} placeholder="Name, owner, or description"
+          <input id="projects-search" type="search" value={search} placeholder="Name, owner, or description"
             onChange={event => handleSearchChange(event.target.value)} />
         </label>
         <label className="admin-filter-field">
@@ -492,9 +495,6 @@ export function ProjectsPage() {
           </select>
         </label>
       </div>
-      <span id="project-results-status" className="project-results-status" role="status">
-        {showLoadingMessage ? loadingMessage : null}
-      </span>
 
       {!projectsPage && isLoading && !loadError ? (
         <LoadingState

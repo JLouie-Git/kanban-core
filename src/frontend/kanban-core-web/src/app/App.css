@@ -423,6 +423,7 @@
   gap: 10px;
 }
 
+.loading-title-row,
 .assigned-tasks-title {
   display: flex;
   align-items: center;
@@ -739,7 +740,7 @@ button.dashboard-statistics-card {
   font-size: 0.875rem;
 }
 
-.admin-history-caption [aria-hidden='true'],
+.admin-history-caption > [aria-hidden='true'],
 .admin-history-data-action[aria-hidden='true'] {
   visibility: hidden;
 }
@@ -1199,14 +1200,6 @@ button.dashboard-statistics-card {
 .projects-filter-toolbar {
   position: static;
   grid-template-columns: minmax(220px, 1fr) repeat(2, minmax(160px, 200px));
-}
-
-.project-results-status {
-  flex: 1 1 20rem;
-  color: var(--text-muted);
-  font-size: 0.875rem;
-  line-height: 1.4;
-  min-block-size: 2lh;
 }
 
 .action-rail-shell,
@@ -5746,6 +5739,31 @@ h1 {
   border-top-color: var(--accent);
   border-radius: 50%;
   animation: state-spinner-rotate 900ms linear infinite;
+}
+
+.loading-indicator {
+  display: inline-flex;
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  vertical-align: middle;
+}
+
+.loading-indicator[aria-hidden='true'] {
+  visibility: hidden;
+}
+
+.loading-indicator .state-spinner {
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  border-width: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .state-spinner {
+    animation: none;
+  }
 }
 
 .state-panel-error {

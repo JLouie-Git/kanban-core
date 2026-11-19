@@ -12,7 +12,7 @@ import {
   type FormEvent,
 } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
-import { EmptyState, ErrorState, LoadingState } from '../../components/StateComponents'
+import { EmptyState, ErrorState, LoadingIndicator, LoadingState } from '../../components/StateComponents'
 import { ApiError } from '../../lib/api'
 import {
   createBoard,
@@ -1372,7 +1372,10 @@ const ProjectBoardsSection = forwardRef<ProjectBoardsSectionHandle, {
     <section className="project-boards-section" id="project-boards-section" aria-labelledby="project-boards-title">
       <div className="projects-header">
         <div>
-          <h2 id="project-boards-title">Boards</h2>
+          <div className="loading-title-row">
+            <h2 id="project-boards-title">Boards</h2>
+            <LoadingIndicator active={isLoading && Boolean(boardsPage)} label="Loading boards…" />
+          </div>
         </div>
       </div>
 

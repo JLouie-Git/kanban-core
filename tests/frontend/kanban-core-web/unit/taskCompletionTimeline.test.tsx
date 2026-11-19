@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { TaskCompletionTimelineSection } from '@app/routes/pages/TaskCompletionTimelineSection'
 import { getTaskCompletionTimeline } from '@app/routes/pages/userDashboardApi'
 import type { TimelineData, TimelineRange } from '@app/lib/timeline'
+import '@app/app/App.css'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -31,6 +32,31 @@ function periodLabel(range: TimelineRange, date: string) {
   } satisfies Record<TimelineRange, Intl.DateTimeFormatOptions>
   return new Intl.DateTimeFormat(undefined, { ...options[range], timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`))
 }
+
+it('keeps the chart spinner visible during requests and hides it after success or failure', async () => {
+  const initial = Promise.withResolvers<Response>()
+  const daily = Promise.withResolvers<Response>()
+  const fetcher = vi.fn().mockReturnValueOnce(initial.promise).mockReturnValueOnce(daily.promise)
+  vi.stubGlobal('fetch', fetcher)
+  const { container } = render(<TaskCompletionTimelineSection />)
+  const spinner = container.querySelector('.admin-history-caption .state-spinner')!
+  expect(getComputedStyle(spinner).visibility).toBe('visible')
+  expect(spinner).toBeVisible()
+  expect(screen.getByText('Showing Current Year (UTC)')).not.toBeVisible()
+
+  await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1))
+  await act(() => initial.resolve(json(monthly)))
+  expect(getComputedStyle(spinner).visibility).toBe('hidden')
+
+  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'Last30Days' } })
+  await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2))
+  expect(container.querySelector('.admin-history-caption .state-spinner')).toBe(spinner)
+  expect(getComputedStyle(spinner).visibility).toBe('visible')
+  expect(screen.getByText('Showing Current Year (UTC)')).toBeVisible()
+  await act(() => daily.resolve(json({}, 500)))
+  expect(getComputedStyle(spinner).visibility).toBe('hidden')
+  expect(screen.getByRole('alert')).toBeVisible()
+})
 
 it.each(['Last30Days', 'CurrentYear', 'Past5Years'] as const)('reads the existing endpoint unchanged for %s', async range => {
   const data = { ...monthly, range }

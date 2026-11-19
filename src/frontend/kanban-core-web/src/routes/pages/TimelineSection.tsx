@@ -4,6 +4,7 @@ import { DrawerReturnAction } from '../../components/DrawerActions'
 import { ApiError } from '../../lib/api'
 import { useRequestQuery } from '../../lib/requestState'
 import { DashboardSectionError } from './DashboardSectionError'
+import { LoadingIndicator } from '../../components/StateComponents'
 
 type HistoryLabels = {
   title: string
@@ -257,13 +258,7 @@ export function TimelineSection({ labels, loadHistory }: {
       <div className="admin-history-toolbar">
         <div className="admin-history-caption">
           <span aria-hidden={!history}>Showing {rangeLabels[history?.range ?? range]} (UTC)</span>
-          <span
-            role="status"
-            aria-hidden={!loading}
-            aria-label={loading ? `Loading ${rangeLabels[range].toLowerCase()} ${labels.history.toLowerCase()}` : undefined}
-          >
-            Loading…
-          </span>
+          <LoadingIndicator active={loading} label={`Loading ${rangeLabels[range].toLowerCase()} ${labels.history.toLowerCase()}`} />
         </div>
         <label className="dashboard-filter-field">
           <span>Date range</span>
