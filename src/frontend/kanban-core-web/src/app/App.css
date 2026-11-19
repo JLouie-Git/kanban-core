@@ -480,9 +480,14 @@
 }
 
 .my-projects-heading .my-projects-view-all {
-  min-height: 34px;
-  padding-inline: 11px;
-  font-size: 0.875rem;
+  width: auto;
+  min-height: 28px;
+  padding: 4px 9px;
+  border-color: var(--border-strong);
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--text-muted);
+  background: transparent;
 }
 
 .my-projects-name {
@@ -502,6 +507,10 @@
   width: 1%;
   padding-inline: 16px;
   white-space: nowrap;
+}
+
+.my-projects-table :is(th, td):nth-child(n + 3) {
+  text-align: center;
 }
 
 .my-projects-table td:first-child {
@@ -4075,7 +4084,8 @@ h1 {
 }
 
 .task-form .task-select-trigger,
-.activity-filters .task-select-trigger {
+.activity-filters .task-select-trigger,
+.project-progress-picker .task-select-trigger {
   display: flex;
   width: 100%;
   min-height: 44px;
@@ -4093,14 +4103,17 @@ h1 {
 }
 
 .task-form .task-select-trigger:hover,
-.activity-filters .task-select-trigger:hover {
+.activity-filters .task-select-trigger:hover,
+.project-progress-picker .task-select-trigger:hover {
   background: var(--panel-bg);
 }
 
 .task-form .task-select-trigger:focus-visible,
 .task-form .task-select-trigger[aria-expanded="true"],
 .activity-filters .task-select-trigger:focus-visible,
-.activity-filters .task-select-trigger[aria-expanded="true"] {
+.activity-filters .task-select-trigger[aria-expanded="true"],
+.project-progress-picker .task-select-trigger:focus-visible,
+.project-progress-picker .task-select-trigger[aria-expanded="true"] {
   outline: none;
   border-color: var(--accent);
   box-shadow: 0 0 0 3px rgba(47, 143, 131, 0.16);
@@ -4135,7 +4148,8 @@ h1 {
 }
 
 .task-form .task-select-option,
-.activity-filters .task-select-option {
+.activity-filters .task-select-option,
+.project-progress-picker .task-select-option {
   display: block;
   width: 100%;
   min-height: 40px;
@@ -4153,7 +4167,8 @@ h1 {
 }
 
 .task-form .task-select-option:last-child,
-.activity-filters .task-select-option:last-child {
+.activity-filters .task-select-option:last-child,
+.project-progress-picker .task-select-option:last-child {
   border-bottom: 0;
 }
 
@@ -4162,7 +4177,10 @@ h1 {
 .task-form .task-select-option[aria-selected="true"],
 .activity-filters .task-select-option:hover,
 .activity-filters .task-select-option[aria-selected="true"],
-.activity-filters .activity-filter-option-active {
+.activity-filters .activity-filter-option-active,
+.project-progress-picker .task-select-option:hover,
+.project-progress-picker .task-select-option[aria-selected="true"],
+.project-progress-picker .project-progress-option-active {
   color: var(--heading);
   background: rgba(47, 143, 131, 0.14);
 }
