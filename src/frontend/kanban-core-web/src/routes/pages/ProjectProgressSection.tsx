@@ -3,6 +3,7 @@ import { ApiError } from '../../lib/api'
 import { useRequestQuery } from '../../lib/requestState'
 import { useDebouncedValue } from '../../lib/useDebouncedValue'
 import { DashboardSectionError } from './DashboardSectionError'
+import { LoadingIndicator } from '../../components/StateComponents'
 import { getDefaultProgressProject, getProgressProjects, getProjectOutcomes, type ProgressProject, type ProjectOutcomes } from './userDashboardApi'
 import './projectProgress.css'
 
@@ -131,11 +132,11 @@ export function ProjectProgressSection() {
     <div className="project-progress-heading">
     <div className="assigned-tasks-title">
       <h2 id="project-progress" className="dashboard-section-heading" tabIndex={-1} ref={headingRef}>Project Progress</h2>
-      <span className="assigned-tasks-loading-slot">{initial.isLoading || progressBusy ? <span className="state-spinner" aria-hidden="true" /> : null}</span>
+      <LoadingIndicator active={initial.isLoading || progressBusy}
+        label={selected ? `Loading progress for ${selected.name}…` : 'Selecting your most recently updated active project…'} />
     </div>
     {selected ? <button type="button" className="secondary-button project-progress-refresh" disabled={progressBusy} onClick={() => void progress.reload()}>Refresh</button> : null}
     </div>
-    {initial.isLoading && !selected && !defaultFailure ? <p role="status">Selecting your most recently updated active project…</p> : null}
     <div className="project-progress-picker dashboard-filter-field" onBlur={event => {
       if (!event.currentTarget.contains(event.relatedTarget)) { setOpen(false); setActiveIndex(-1) }
     }}>
@@ -178,10 +179,12 @@ export function ProjectProgressSection() {
       </div>
       {open ? <div className="project-progress-popup task-select-options">
         <h3 ref={optionsHeadingRef} tabIndex={-1} className="sr-only">Project options</h3>
-        <div className="project-progress-options-status" role="status">
-          {lookupBusy ? 'Loading project options…' : null}
-          {!lookupBusy && optionsCurrent ? `${loadedProjects?.result.totalCount ?? 0} matching projects` : null}
-          {!lookupBusy && !optionsCurrent ? 'Project options unavailable.' : null}
+        <div className="project-progress-options-status">
+          <LoadingIndicator active={lookupBusy} label="Loading project options…" />
+          <span role="status">
+            {!lookupBusy && optionsCurrent ? `${loadedProjects?.result.totalCount ?? 0} matching projects` : null}
+            {!lookupBusy && !optionsCurrent ? 'Project options unavailable.' : null}
+          </span>
         </div>
         {lookupMessage ? <DashboardSectionError title="Project options unavailable" message={lookupMessage} isRetrying={lookup.isLoading} headingRef={optionsHeadingRef} onRetry={lookup.reload} /> : null}
         <div id="progress-project-options" ref={optionsRef} role="listbox" aria-label="Active projects" aria-busy={lookupBusy}
@@ -206,7 +209,6 @@ export function ProjectProgressSection() {
     <div className="project-progress-content">
       {displayedProgress ? <OutcomeChart project={displayedProgress.project} statistics={displayedProgress.statistics}
         showProjectName={displayedProgress.project.projectId !== selected?.projectId} /> : null}
-      {progressBusy ? <p role="status">Loading progress for {selected?.name}…{displayedProgress ? ' Previous project data remains displayed.' : ''}</p> : null}
       {!selected && !initial.isLoading && !defaultFailure && !notice ? <p>No eligible active projects. Join or create an active project to view progress.</p> : null}
     </div>
   </section>

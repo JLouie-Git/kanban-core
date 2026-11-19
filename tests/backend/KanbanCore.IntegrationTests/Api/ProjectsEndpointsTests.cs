@@ -170,6 +170,77 @@ namespace KanbanCore.IntegrationTests.Api
         }
 
         [Fact]
+        public async Task GetProjects_ShouldCombineSearchStatusAndOwnershipBeforePagination()
+        {
+            await using var factory = new KanbanApiFactory(ConnectionString);
+            using var client = CreateClient(factory);
+            var user = await RegisterAsync(client);
+            var other = await RegisterAsync(client);
+            Authenticate(client, user.Token);
+
+            var active = new Project("Release Alpha", "Owned active", user.UserId);
+            var inactive = new Project("Release Archived", "Owned inactive", user.UserId);
+            inactive.Deactivate();
+            var shared = new Project("Release Shared", "Shared active", other.UserId);
+            shared.AddMember(user.UserId);
+            var hidden = new Project("Release Private", "Inaccessible active", other.UserId);
+            var unrelated = new Project("Other", "Description needle", user.UserId);
+            await using (var db = CreateKanbanDbContext())
+            {
+                db.Projects.AddRange(active, inactive, shared, hidden, unrelated);
+                await db.SaveChangesAsync();
+            }
+
+            var cases = new[]
+            {
+                (Filter: "", ExpectedIds: new[] { active.Id, inactive.Id, shared.Id }),
+                (Filter: "&isActive=true", ExpectedIds: new[] { active.Id, shared.Id }),
+                (Filter: "&isActive=false", ExpectedIds: new[] { inactive.Id }),
+                (Filter: "&ownedByMe=true", ExpectedIds: new[] { active.Id, inactive.Id }),
+                (Filter: "&ownedByMe=true&isActive=true", ExpectedIds: new[] { active.Id }),
+                (Filter: "&ownedByMe=true&isActive=false", ExpectedIds: new[] { inactive.Id })
+            };
+            foreach (var testCase in cases)
+            {
+                var result = await GetJsonAsync<PagedResponse<GetMyProjectResponse>>(
+                    client, $"/api/projects?search=%20release%20{testCase.Filter}");
+                result.Items.Select(project => project.Id).Should().BeEquivalentTo(testCase.ExpectedIds);
+                result.TotalCount.Should().Be(testCase.ExpectedIds.Length);
+                var page = await GetJsonAsync<PagedResponse<GetMyProjectResponse>>(
+                    client, $"/api/projects?search=release&pageSize=1{testCase.Filter}");
+                page.Items.Should().ContainSingle();
+                page.TotalCount.Should().Be(testCase.ExpectedIds.Length);
+                page.TotalPages.Should().Be(testCase.ExpectedIds.Length);
+            }
+
+            var ownerSearch = await GetJsonAsync<PagedResponse<GetMyProjectResponse>>(
+                client, $"/api/projects?search={Uri.EscapeDataString(other.Email)}");
+            ownerSearch.Items.Should().ContainSingle(project => project.Id == shared.Id);
+            var descriptionSearch = await GetJsonAsync<PagedResponse<GetMyProjectResponse>>(
+                client, "/api/projects?search=description%20needle");
+            descriptionSearch.Items.Should().ContainSingle(project => project.Id == unrelated.Id);
+            var noMatches = await GetJsonAsync<PagedResponse<GetMyProjectResponse>>(
+                client, "/api/projects?search=missing&ownedByMe=true&isActive=false");
+            noMatches.Items.Should().BeEmpty();
+            noMatches.TotalCount.Should().Be(0);
+            noMatches.TotalPages.Should().Be(0);
+        }
+
+        [Theory]
+        [InlineData("isActive=invalid")]
+        [InlineData("search=%00")]
+        public async Task GetProjects_ShouldRejectInvalidStatusOrSearch(string query)
+        {
+            await using var factory = new KanbanApiFactory(ConnectionString);
+            using var client = CreateClient(factory);
+            var user = await RegisterAsync(client);
+            Authenticate(client, user.Token);
+
+            using var response = await client.GetAsync($"/api/projects?{query}");
+            response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        }
+
+        [Fact]
         public async Task TransferOwnerEndpoint_ShouldAllowOwnerAndUpdateOwnerPermissions()
         {
             await using var factory = new KanbanApiFactory(ConnectionString);

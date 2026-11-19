@@ -7,7 +7,7 @@
 .project-progress-popup { max-height: none; overflow: visible; }
 .project-progress-popup [role="listbox"] { max-height: 220px; overflow-y: auto; }
 .project-progress-popup .task-select-option { overflow-wrap: anywhere; }
-.project-progress-options-status { min-height: 24px; padding: 6px 12px; font-size: 0.8rem; }
+.project-progress-options-status { display: flex; align-items: center; gap: 8px; min-height: 24px; padding: 6px 12px; font-size: 0.8rem; }
 .project-progress-more-hint { margin: 0; padding: 6px 12px; font-size: 0.8rem; color: var(--text-muted); }
 .project-progress-content { min-height: 260px; }
 .project-progress-data { display: flex; align-items: center; flex-wrap: wrap; gap: 20px; padding-block: 16px; }

@@ -28,6 +28,26 @@ function getStateClassName(kind: string, className?: string) {
     .join(' ')
 }
 
+export function LoadingIndicator({ active = true, label, id }: {
+  active?: boolean
+  label: string
+  id?: string
+}) {
+  return (
+    <span
+      id={id}
+      className="loading-indicator"
+      role="status"
+      aria-label={active ? label : undefined}
+      aria-hidden={!active}
+      title={active ? label : undefined}
+    >
+      <span className="state-spinner" aria-hidden="true" />
+      <span className="sr-only">{active ? label : null}</span>
+    </span>
+  )
+}
+
 export function LoadingState({
   title,
   titleId,

@@ -1100,6 +1100,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(jsonResponse([]))
       .mockResolvedValueOnce(jsonResponse({ items: [], page: 1, totalPages: 0, totalCount: 0 }))
       .mockResolvedValueOnce(jsonResponse({ items: [], page: 1, totalPages: 0, totalCount: 0 }))
+      .mockResolvedValueOnce(jsonResponse({ range: 'CurrentYear', periods: [{ periodStart: '2026-01-01', count: 0 }] }))
     vi.stubGlobal('fetch', fetcher)
 
     renderRouteWithPathProbe('/projects')
@@ -1121,7 +1122,13 @@ describe('KanbanCore routing', () => {
     }
     expect(await within(dashboard).findByRole('link', { name: 'Total Projects 1' })).toBeInTheDocument()
     expect(await within(dashboard).findByText('No assigned tasks match this filter.')).toBeInTheDocument()
-    expect(fetcher).toHaveBeenCalledTimes(8)
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(9))
+    const timeline = within(dashboard).getByRole('region', { name: 'Task Completion Timeline' })
+    fetcher.mockResolvedValueOnce(jsonResponse({ range: 'Past5Years', periods: [{ periodStart: '2026-01-01', count: 0 }] }))
+    fireEvent.change(within(timeline).getByRole('combobox', { name: 'Date range' }), { target: { value: 'Past5Years' } })
+    expect(await within(timeline).findByText('Showing Past 5 Years (UTC)')).toBeVisible()
+    expect(fetcher).toHaveBeenCalledTimes(10)
+    expect(fetcher.mock.calls[9][0]).toBe('https://localhost:7195/api/me/dashboard/tasks/completion-history?range=Past5Years')
   })
 
   it.each([
@@ -1399,6 +1406,7 @@ describe('KanbanCore routing', () => {
       '/api/me/dashboard/projects',
       '/api/me/dashboard/tasks?outcome=unfinished',
       '/api/me/dashboard/projects/lookup?page=1&pageSize=20',
+      '/api/me/dashboard/tasks/completion-history?range=CurrentYear',
       '/api/me/dashboard/tasks?outcome=completed',
       '/api/me/dashboard/tasks?outcome=all',
     ])
@@ -1613,7 +1621,7 @@ describe('KanbanCore routing', () => {
     await act(() => initial.resolve(adminHistoryResponse()))
     expect(loadingStatus).toBeInTheDocument()
     expect(loadingStatus).toHaveAttribute('aria-hidden', 'true')
-    const dataButton = within(history).getByRole('button', { name: 'View registration data' })
+    const dataButton = within(history).getByRole('button', { name: 'View Data' })
     const plot = history.querySelector('svg')
     const drawer = openChartDataDrawer(history, dataButton)
     const monthlyTable = within(drawer).getByRole('table', { name: 'Current Year user registrations (UTC)' })
@@ -1686,7 +1694,7 @@ describe('KanbanCore routing', () => {
     const registrationCaption = await registration.findByText('Showing Current Year (UTC)')
 
     await act(() => initial.resolve(adminProjectHistoryResponse()))
-    const dataButton = history.getByRole('button', { name: 'View project creation data' })
+    const dataButton = history.getByRole('button', { name: 'View Data' })
     const drawer = openChartDataDrawer(chart, dataButton)
     const table = within(drawer).getByRole('table', { name: 'Current Year projects created (UTC)' })
     const month = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' })
@@ -1761,7 +1769,7 @@ describe('KanbanCore routing', () => {
     const chart = await screen.findByRole('region', { name: 'Project Creation History' })
     const history = within(chart)
     const select = history.getByRole('combobox', { name: 'Date range' })
-    await history.findByRole('button', { name: 'View project creation data' })
+    await history.findByRole('button', { name: 'View Data' })
     const caption = history.getByText('Showing Current Year (UTC)')
     const plot = chart.querySelector('svg')
     fireEvent.change(select, { target: { value: 'Past5Years' } })
@@ -1805,7 +1813,7 @@ describe('KanbanCore routing', () => {
 
     const history = await screen.findByRole('region', { name: 'User Registration History' })
     const select = within(history).getByRole('combobox', { name: 'Date range' })
-    await within(history).findByRole('button', { name: 'View registration data' })
+    await within(history).findByRole('button', { name: 'View Data' })
     const plot = history.querySelector('svg')
     fireEvent.change(select, { target: { value: 'Past5Years' } })
     const retryButton = await within(history).findByRole('button', { name: 'Try again' })
@@ -1852,7 +1860,7 @@ describe('KanbanCore routing', () => {
     const history = within(chart)
     const select = history.getByRole('combobox', { name: 'Date range' })
     const projectChart = within(screen.getByRole('region', { name: 'Project Creation History' }))
-    const projectViewData = await projectChart.findByRole('button', { name: 'View project creation data' })
+    const projectViewData = await projectChart.findByRole('button', { name: 'View Data' })
 
     fireEvent.change(select, { target: { value: 'Last30Days' } })
     await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(7))
@@ -1879,7 +1887,7 @@ describe('KanbanCore routing', () => {
     expect(chart.querySelector('.admin-history-skeleton')).not.toBeInTheDocument()
     expect(history.queryByRole('alert')).not.toBeInTheDocument()
     expect(select).toHaveFocus()
-    expect(projectChart.getByRole('button', { name: 'View project creation data' })).toBe(projectViewData)
+    expect(projectChart.getByRole('button', { name: 'View Data' })).toBe(projectViewData)
     expect(fetcher.mock.calls.slice(6).map(([url]) => String(url))).toEqual(
       ['Last30Days', 'CurrentYear'].map(range => `https://localhost:7195/api/admin/users/registration-history?range=${range}`),
     )
@@ -1903,7 +1911,7 @@ describe('KanbanCore routing', () => {
     renderRoute('/administration/dashboard')
 
     const history = await screen.findByRole('region', { name: 'User Registration History' })
-    const viewDataButton = await within(history).findByRole('button', { name: 'View registration data' })
+    const viewDataButton = await within(history).findByRole('button', { name: 'View Data' })
     const rangeSelect = within(history).getByRole('combobox', { name: 'Date range' })
     fireEvent.change(rangeSelect, { target: { value: 'Past5Years' } })
 
@@ -1920,7 +1928,7 @@ describe('KanbanCore routing', () => {
       expect(await screen.findByRole('heading', { name: /sign in to kanbancore/i })).toBeInTheDocument()
     } else {
       expect(await within(history).findByRole('alert')).toHaveTextContent('You do not have permission to view user registration history.')
-      expect(within(history).queryByRole('button', { name: 'View registration data' })).not.toBeInTheDocument()
+      expect(within(history).queryByRole('button', { name: 'View Data' })).not.toBeInTheDocument()
       expect(rangeSelect).toHaveFocus()
       expect(screen.getByRole('link', { name: 'Total Users 12' })).toBeInTheDocument()
     }
@@ -2470,7 +2478,8 @@ describe('KanbanCore routing', () => {
     expect(feedback.nextElementSibling).toBe(facts)
     expect(within(drawer).getByRole('button', { name: 'Close user details' })).toBe(returnAction)
     expect(within(drawer).getByRole('button', { name: 'Reactivate user' })).toBe(reactivateAction)
-    expect(within(drawer).getByRole('status')).toBeEmptyDOMElement()
+    expect(within(drawer).queryByRole('status')).not.toBeInTheDocument()
+    expect(drawer.querySelector('.loading-indicator')).toHaveAttribute('aria-hidden', 'true')
     expect(facts).toHaveAttribute('aria-busy', 'false')
   })
 
@@ -3472,10 +3481,10 @@ describe('KanbanCore routing', () => {
     expect(screen.getByText(/coordinate the launch milestones/i)).toBeInTheDocument()
     expect(screen.getByText(/5 boards/i)).toBeInTheDocument()
     expect(screen.getByText(/12 members/i)).toBeInTheDocument()
-    expect(screen.getByText(/^active$/i)).toBeInTheDocument()
+    expect(within(screen.getByRole('button', { name: /launch roadmap/i })).getByText(/^active$/i)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /archived migration/i })).toBeInTheDocument()
     expect(screen.getByText(/no description provided/i)).toBeInTheDocument()
-    expect(screen.getByText(/^inactive$/i)).toBeInTheDocument()
+    expect(within(screen.getByRole('button', { name: /archived migration/i })).getByText(/^inactive$/i)).toBeInTheDocument()
     expect(screen.getByRole('navigation', { name: /project pagination/i }))
       .toHaveTextContent(/page 1 of 1/i)
     expect(fetcher).toHaveBeenCalledWith(

@@ -8,7 +8,7 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react'
-import { EmptyState, ErrorState, LoadingState } from '../components/StateComponents'
+import { EmptyState, ErrorState, LoadingIndicator, LoadingState } from '../components/StateComponents'
 import { ApiError } from '../lib/api'
 import { useRequestQuery } from '../lib/requestState'
 import { useDebouncedValue } from '../lib/useDebouncedValue'
@@ -936,7 +936,10 @@ export const ProjectMembersSection = forwardRef<ProjectMembersSectionHandle, Pro
     <section className="project-members-section" id="project-members-section" aria-labelledby="project-members-title">
       <div className="projects-header">
         <div>
-          <h2 id="project-members-title">Members</h2>
+          <div className="loading-title-row">
+            <h2 id="project-members-title">Members</h2>
+            <LoadingIndicator active={isRefreshingMembers} label="Loading members…" />
+          </div>
           {showIntro ? (
             <p className="intro">People who currently belong to this project.</p>
           ) : null}

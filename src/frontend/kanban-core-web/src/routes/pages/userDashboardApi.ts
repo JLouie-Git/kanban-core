@@ -1,3 +1,4 @@
+import type { TimelineData, TimelineRange } from '../../lib/timeline'
 import { apiClient, ApiError } from '../../lib/api'
 import type { ProjectDetails } from '../../projects/projectsApi'
 import type { StatusOutcome } from '../../boards/statusOutcomes'
@@ -85,4 +86,9 @@ export function getPersonalStatistics() {
 export function getAssignedTaskPreview(outcome: AssignedTaskFilter) {
   const query = new URLSearchParams({ outcome })
   return apiClient.get<AssignedTaskPreview[]>(`/me/dashboard/tasks?${query}`)
+}
+
+export function getTaskCompletionTimeline(range: TimelineRange) {
+  const query = new URLSearchParams({ range })
+  return apiClient.get<TimelineData>(`/me/dashboard/tasks/completion-history?${query}`)
 }

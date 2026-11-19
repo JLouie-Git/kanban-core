@@ -4,16 +4,18 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useAuth } from '../../auth/useAuth'
 import { CreateProjectModal } from '../../components/CreateProjectModal'
-import { EmptyState, ErrorState, LoadingState } from '../../components/StateComponents'
+import { EmptyState, ErrorState, LoadingIndicator, LoadingState } from '../../components/StateComponents'
 import { ApiError } from '../../lib/api'
 import { useRequestQuery } from '../../lib/requestState'
-import { OWNED_PROJECTS_FILTER, PROJECT_OWNERSHIP_PARAM } from '../../projects/projectPaths'
+import { useDebouncedValue } from '../../lib/useDebouncedValue'
+import { OWNED_PROJECTS_FILTER, PROJECT_OWNERSHIP_PARAM, PROJECT_STATUS_PARAM } from '../../projects/projectPaths'
 import {
   getProjectDetails,
   getMyProjects,
   type ProjectDetails,
   type ProjectOverview,
   type ProjectPage,
+  type ProjectStatusFilter,
 } from '../../projects/projectsApi'
 import { DashboardSectionError } from './DashboardSectionError'
 
@@ -209,7 +211,12 @@ export function ProjectsPage() {
   const { session } = useAuth()
   const [searchParams, setSearchParams] = useSearchParams()
   const ownedByMe = searchParams.get(PROJECT_OWNERSHIP_PARAM) === OWNED_PROJECTS_FILTER
-  const [previousOwnedByMe, setPreviousOwnedByMe] = useState(ownedByMe)
+  const statusParam = searchParams.get(PROJECT_STATUS_PARAM)
+  const status: ProjectStatusFilter = statusParam === 'active' || statusParam === 'inactive' ? statusParam : 'all'
+  const search = searchParams.get('search') ?? ''
+  const debouncedSearch = useDebouncedValue(search.trim())
+  const filterKey = JSON.stringify([ownedByMe, status, search.trim()])
+  const [previousFilterKey, setPreviousFilterKey] = useState(filterKey)
   const [pageNumber, setPageNumber] = useState(1)
   const [pageSize, setPageSize] = useState(20)
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null)
@@ -221,8 +228,8 @@ export function ProjectsPage() {
   const drawerRef = useRef<HTMLElement | null>(null)
   const previouslyFocusedElementRef = useRef<HTMLElement | null>(null)
 
-  if (ownedByMe !== previousOwnedByMe) {
-    setPreviousOwnedByMe(ownedByMe)
+  if (filterKey !== previousFilterKey) {
+    setPreviousFilterKey(filterKey)
     setPageNumber(1)
     setSelectedProjectId(null)
   }
@@ -232,9 +239,9 @@ export function ProjectsPage() {
       throw new Error('Session is missing.')
     }
 
-    const page = await getMyProjects(pageNumber, pageSize, ownedByMe)
-    return { ownedByMe, pageNumber, pageSize, page }
-  }, [ownedByMe, pageNumber, pageSize, session])
+    const page = await getMyProjects(pageNumber, pageSize, ownedByMe, status, debouncedSearch)
+    return { ownedByMe, status, search: debouncedSearch, pageNumber, pageSize, page }
+  }, [ownedByMe, status, debouncedSearch, pageNumber, pageSize, session])
 
   const [failedRequest, setFailedRequest] = useState<{ load: typeof loadProjects; message: string } | null>(null)
   const handleLoadError = useCallback((error: unknown) => {
@@ -246,17 +253,18 @@ export function ProjectsPage() {
     isLoading: isRequestLoading,
     reload: reloadProjects,
   } = useRequestQuery({
-    enabled: Boolean(session),
+    enabled: Boolean(session) && search.trim() === debouncedSearch,
     load: loadProjects,
     onError: handleLoadError,
     onSuccess: clearLoadError,
   })
   const projectsPage = result?.page
-  const loadError = failedRequest?.load === loadProjects ? failedRequest.message : ''
+  const loadError = search.trim() === debouncedSearch && failedRequest?.load === loadProjects ? failedRequest.message : ''
   const isReplacingResults = result !== null && (
-    result.ownedByMe !== ownedByMe || result.pageNumber !== pageNumber || result.pageSize !== pageSize
+    result.ownedByMe !== ownedByMe || result.status !== status || result.search !== search.trim() ||
+    result.pageNumber !== pageNumber || result.pageSize !== pageSize
   )
-  const isLoading = isRequestLoading || (!loadError && isReplacingResults)
+  const isLoading = isRequestLoading || search.trim() !== debouncedSearch || (!loadError && isReplacingResults)
   const showProjectPlaceholders = isReplacingResults && !loadError
   const showProjectResults = !isReplacingResults || showProjectPlaceholders
   const canGoToPreviousPage = Boolean(projectsPage && projectsPage.pageNumber > 1 && !isLoading && !loadError)
@@ -281,6 +289,26 @@ export function ProjectsPage() {
     setPageSize(nextPageSize)
     setPageNumber(1)
     setSelectedProjectId(null)
+  }
+
+  function handleStatusChange(nextStatus: ProjectStatusFilter) {
+    const nextParams = new URLSearchParams(searchParams)
+    if (nextStatus === 'all') {
+      nextParams.delete(PROJECT_STATUS_PARAM)
+    } else {
+      nextParams.set(PROJECT_STATUS_PARAM, nextStatus)
+    }
+    setSearchParams(nextParams)
+  }
+
+  function handleSearchChange(nextSearch: string) {
+    const nextParams = new URLSearchParams(searchParams)
+    if (nextSearch) {
+      nextParams.set('search', nextSearch)
+    } else {
+      nextParams.delete('search')
+    }
+    setSearchParams(nextParams, { replace: true })
   }
 
   async function loadProjectDetails(projectId: string) {
@@ -334,6 +362,9 @@ export function ProjectsPage() {
   const hasProjectsOnCurrentPage = Boolean(projectsPage && projectsPage.items.length > 0)
   const isEmptyWorkspace = Boolean(projectsPage && projectsPage.totalCount === 0)
   const isEmptyPage = Boolean(projectsPage && projectsPage.totalCount > 0 && projectsPage.items.length === 0)
+  const hasSearchOrStatusFilter = status !== 'all' || Boolean(search.trim())
+  const emptyTitle = result?.ownedByMe ? 'No owned projects' : 'No projects yet'
+  const emptyMessage = result?.ownedByMe ? 'Projects you own will appear here.' : 'Projects you own or belong to will appear here.'
   const selectedProject = projectsPage?.items.find(project => project.id === selectedProjectId) ?? null
   const selectedProjectDetails = selectedProjectId ? projectDetailsById[selectedProjectId] : null
   const selectedProjectDetailsError = selectedProjectId ? projectDetailsErrors[selectedProjectId] : null
@@ -429,16 +460,32 @@ export function ProjectsPage() {
       <div className="projects-header">
         <div>
           <p className="eyebrow">Workspace projects</p>
-          <h1 id="projects-title" className="dashboard-section-heading" ref={headingRef} tabIndex={-1}>Projects</h1>
+          <div className="loading-title-row">
+            <h1 id="projects-title" className="dashboard-section-heading" ref={headingRef} tabIndex={-1}>Projects</h1>
+            <LoadingIndicator id="project-results-status" active={showLoadingMessage} label={loadingMessage} />
+          </div>
           <p className="intro">
             Track the project spaces connected to your account.
           </p>
         </div>
       </div>
 
-      <div className="project-ownership-toolbar">
-        <label className="pagination-page-size">
-          Project ownership
+      <div className="admin-users-toolbar projects-filter-toolbar" aria-label="Project search and filters">
+        <label className="admin-search-field" htmlFor="projects-search">
+          <span>Search projects</span>
+          <input id="projects-search" type="search" value={search} placeholder="Name, owner, or description"
+            onChange={event => handleSearchChange(event.target.value)} />
+        </label>
+        <label className="admin-filter-field">
+          <span>Status</span>
+          <select value={status} onChange={event => handleStatusChange(event.target.value as ProjectStatusFilter)}>
+            <option value="all">All projects</option>
+            <option value="active">Active</option>
+            <option value="inactive">Inactive</option>
+          </select>
+        </label>
+        <label className="admin-filter-field">
+          <span>Project ownership</span>
           <select
             value={ownedByMe ? OWNED_PROJECTS_FILTER : 'all'}
             onChange={event => handleOwnershipChange(event.target.value === OWNED_PROJECTS_FILTER)}
@@ -447,9 +494,6 @@ export function ProjectsPage() {
             <option value={OWNED_PROJECTS_FILTER}>Owned projects</option>
           </select>
         </label>
-        <span id="project-results-status" className="project-results-status" role="status">
-          {showLoadingMessage ? loadingMessage : null}
-        </span>
       </div>
 
       {!projectsPage && isLoading && !loadError ? (
@@ -468,8 +512,8 @@ export function ProjectsPage() {
         >
           {isEmptyWorkspace ? (
             <EmptyState
-              title={result?.ownedByMe ? 'No owned projects' : 'No projects yet'}
-              message={result?.ownedByMe ? 'Projects you own will appear here.' : 'Projects you own or belong to will appear here.'}
+              title={hasSearchOrStatusFilter ? 'No matching projects' : emptyTitle}
+              message={hasSearchOrStatusFilter ? 'No projects match the selected search and filters.' : emptyMessage}
             />
           ) : null}
 

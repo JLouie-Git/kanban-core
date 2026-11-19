@@ -46,9 +46,11 @@ namespace KanbanCore.Api.Controllers
             [FromServices] GetMyProjectHandler handler,
             [FromQuery] PaginationRequest pagination,
             CancellationToken ct,
-            [FromQuery] bool ownedByMe = false)
+            [FromQuery] bool ownedByMe = false,
+            [FromQuery] bool? isActive = null,
+            [FromQuery] string? search = null)
         {
-            var result = await handler.HandleAsync(pagination, ownedByMe, ct);
+            var result = await handler.HandleAsync(pagination, ownedByMe, isActive, search, ct);
             return Ok(result);
         }
 

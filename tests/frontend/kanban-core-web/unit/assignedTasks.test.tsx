@@ -44,6 +44,7 @@ function setup(options: {
 } = {}) {
   const fetcher = vi.fn<typeof fetch>(async input => {
     const url = new URL(String(input))
+    if (url.pathname.endsWith('/dashboard/tasks/completion-history')) return json({ range: 'CurrentYear', periods: [{ periodStart: '2026-01-01', count: 0 }] })
     if (url.pathname.endsWith('/dashboard/projects/lookup') || url.pathname === '/api/projects') return json({ items: [], page: 1, totalPages: 0, totalCount: 0 })
     if (url.pathname.endsWith('/dashboard/statistics')) return json({ totalProjects: 1, ownedProjects: 1, assignedTasks: 12, completedTasks: 3 })
     if (url.pathname.endsWith('/dashboard/projects')) return json([])

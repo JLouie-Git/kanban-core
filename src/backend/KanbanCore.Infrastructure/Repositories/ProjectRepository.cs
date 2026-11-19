@@ -69,6 +69,8 @@ namespace KanbanCore.Infrastructure.Repositories
             int page,
             int pageSize,
             bool ownedByMe,
+            bool? isActive,
+            string? search,
             CancellationToken ct)
         {
             var baseQuery = _kanbanDbContext.Projects.AsNoTracking();
@@ -78,6 +80,15 @@ namespace KanbanCore.Infrastructure.Repositories
             } else {
                 baseQuery = baseQuery.Where(p => p.OwnerUserId == userId ||
                     p.Members.Any(m => m.UserId == userId));
+            }
+
+            if (isActive.HasValue) {
+                baseQuery = baseQuery.Where(project => project.IsActive == isActive.Value);
+            }
+
+            var trimmedSearch = search?.Trim();
+            if (!string.IsNullOrWhiteSpace(trimmedSearch)) {
+                baseQuery = await ApplyProjectSearchAsync(baseQuery, trimmedSearch, ct);
             }
 
             var projectCount = baseQuery.GroupBy(_ => 1).Select(group => group.Count());

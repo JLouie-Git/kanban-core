@@ -4,9 +4,23 @@ import {
   EmptyState,
   ErrorState,
   LoadingState,
+  LoadingIndicator,
 } from '@app/components/StateComponents'
 
 describe('shared state components', () => {
+  it('keeps a compact loading slot mounted and announces activity without visible loading text', () => {
+    const { rerender } = render(<LoadingIndicator active={false} label="Loading projects" />)
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    const slot = screen.getByRole('status', { hidden: true })
+    rerender(<LoadingIndicator active label="Loading projects" />)
+    expect(screen.getByRole('status', { name: 'Loading projects' })).toBe(slot)
+    expect(screen.getByText('Loading projects')).toHaveClass('sr-only')
+    expect(slot.querySelector('.state-spinner')).toHaveAttribute('aria-hidden', 'true')
+    rerender(<LoadingIndicator active={false} label="Loading projects" />)
+    expect(screen.getByRole('status', { hidden: true })).toBe(slot)
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  })
+
   it('renders a reusable loading state with polite live updates', () => {
     render(
       <LoadingState
