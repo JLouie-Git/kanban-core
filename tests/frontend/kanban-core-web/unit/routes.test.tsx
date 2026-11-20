@@ -15759,7 +15759,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(jsonResponse({ error: errorMessage }, { status: 400 }))
       .mockImplementationOnce(() => new Promise<Response>(resolve => { finishVerification = resolve })))
     renderRoute('/register')
-    fireEvent.change(screen.getByLabelText(/email/i), { target: { value: 'new@example.com' } })
+    fireEvent.change(await screen.findByLabelText(/email/i), { target: { value: 'new@example.com' } })
     fireEvent.click(screen.getByRole('button', { name: /send verification code/i }))
     fireEvent.change(await screen.findByLabelText(/verification code/i), { target: { value: '000000' } })
     fireEvent.click(screen.getByRole('button', { name: /verify code/i }))
