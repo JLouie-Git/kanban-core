@@ -72,7 +72,7 @@ public sealed class DashboardAuthorizationTests : ApiEndpointTestBase
     [InlineData("project", true)]
     [InlineData("board", true)]
     [InlineData("task", true)]
-    public async Task PersonalDashboards_ShouldRecheckVisibilityAcrossEndpointsWithoutANewToken(string change, bool isAdmin)
+    public async Task PersonalDashboards_ShouldReflectDeactivationAndReactivationWithoutANewToken(string change, bool isAdmin)
     {
         await using var factory = new KanbanApiFactory(ConnectionString);
         using var client = CreateClient(factory);
@@ -116,16 +116,7 @@ public sealed class DashboardAuthorizationTests : ApiEndpointTestBase
         var historyEndpoint = $"{DashboardEndpoint}/tasks/completion-history?range=Past5Years&{forgedQuery}";
         var outcomesEndpoint = $"{DashboardEndpoint}/projects/{project.Id}/outcomes?{forgedQuery}";
 
-        (await GetJsonAsync<DashboardStatisticsDto>(client, statisticsEndpoint)).Should()
-            .Be(new DashboardStatisticsDto(1, isOwner ? 1 : 0, 1, 1));
-        (await GetJsonAsync<DashboardProjectDto[]>(client, projectsEndpoint)).Should().ContainSingle()
-            .Which.ProjectId.Should().Be(project.Id);
-        (await GetJsonAsync<PagedResponse<DashboardProjectLookupDto>>(client, lookupEndpoint)).Items.Should().ContainSingle()
-            .Which.ProjectId.Should().Be(project.Id);
-        (await GetJsonAsync<DashboardTaskDto[]>(client, tasksEndpoint)).Should().ContainSingle().Which.TaskId.Should().Be(task.Id);
-        (await GetJsonAsync<DashboardTaskCompletionHistoryDto>(client, historyEndpoint)).Periods.Sum(period => period.Count).Should().Be(1);
-        (await GetJsonAsync<DashboardProjectOutcomesDto>(client, outcomesEndpoint)).Should()
-            .Be(new DashboardProjectOutcomesDto(0, 1, 0, 0));
+        await AssertVisibleDashboardAsync();
 
         await AssertErrorAsync(client, $"{DashboardEndpoint}/projects/{privateProject.Id}/outcomes",
             HttpStatusCode.NotFound, "Project not found.");
@@ -191,6 +182,47 @@ public sealed class DashboardAuthorizationTests : ApiEndpointTestBase
         {
             (await GetJsonAsync<DashboardProjectOutcomesDto>(client, outcomesEndpoint)).Should()
                 .Be(new DashboardProjectOutcomesDto(0, 0, 0, 0));
+        }
+
+        // Restoring lifecycle state must restore visibility on the same authenticated session.
+        await using (var db = CreateKanbanDbContext())
+        {
+            var currentProject = await db.Projects.Include(item => item.Members).SingleAsync(item => item.Id == project.Id);
+            switch (change)
+            {
+                case "membership":
+                    currentProject.RejoinMember(requester.UserId);
+                    break;
+                case "project":
+                    currentProject.Activate();
+                    break;
+                case "board":
+                    (await db.Boards.SingleAsync(item => item.Id == board.Id)).Activate();
+                    break;
+                case "task":
+                    (await db.TaskItems.SingleAsync(item => item.Id == task.Id)).SetActiveState(true);
+                    break;
+            }
+            await db.SaveChangesAsync();
+        }
+
+        await AssertVisibleDashboardAsync();
+
+        async Task AssertVisibleDashboardAsync()
+        {
+            (await GetJsonAsync<DashboardStatisticsDto>(client, statisticsEndpoint)).Should()
+                .Be(new DashboardStatisticsDto(1, isOwner ? 1 : 0, 1, 1));
+            var preview = (await GetJsonAsync<DashboardProjectDto[]>(client, projectsEndpoint)).Should().ContainSingle().Which;
+            preview.ProjectId.Should().Be(project.Id);
+            preview.IsActive.Should().BeTrue();
+            preview.ActiveBoardCount.Should().Be(1);
+            preview.ActiveMemberCount.Should().Be(isOwner ? 1 : 2);
+            (await GetJsonAsync<PagedResponse<DashboardProjectLookupDto>>(client, lookupEndpoint)).Items.Should().ContainSingle()
+                .Which.ProjectId.Should().Be(project.Id);
+            (await GetJsonAsync<DashboardTaskDto[]>(client, tasksEndpoint)).Should().ContainSingle().Which.TaskId.Should().Be(task.Id);
+            (await GetJsonAsync<DashboardTaskCompletionHistoryDto>(client, historyEndpoint)).Periods.Sum(period => period.Count).Should().Be(1);
+            (await GetJsonAsync<DashboardProjectOutcomesDto>(client, outcomesEndpoint)).Should()
+                .Be(new DashboardProjectOutcomesDto(0, 1, 0, 0));
         }
     }
 
