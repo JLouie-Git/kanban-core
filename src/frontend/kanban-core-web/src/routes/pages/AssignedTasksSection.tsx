@@ -1,5 +1,6 @@
 import { useCallback, useState, type RefObject } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { LoadingIndicator } from '../../components/StateComponents'
 import { isTerminalOutcome } from '../../boards/statusOutcomes'
 import { formatScheduleDate, getDueDateState } from '../../boards/taskDates'
 import { ApiError } from '../../lib/api'
@@ -47,7 +48,10 @@ export function AssignedTasksSection({ headingRef, outcome, onOutcomeChange }: A
     onError,
     onSuccess,
   })
-  const tasks = data?.tasks.slice(0, TASK_PREVIEW_LIMIT)
+  // Results are only valid for the outcome that produced them.
+  const currentData = data?.outcome === outcome ? data : null
+  const tasks = currentData?.tasks.slice(0, TASK_PREVIEW_LIMIT)
+  const placeholderRowCount = Math.max(3, Math.min(data?.tasks.length ?? 0, TASK_PREVIEW_LIMIT))
   const failure = failedRequest?.load === loadTasks ? failedRequest.message : ''
   const showLoading = isLoading || (data?.outcome !== outcome && !failure)
 
@@ -58,10 +62,7 @@ export function AssignedTasksSection({ headingRef, outcome, onOutcomeChange }: A
           <h2 id="my-assigned-tasks" className="dashboard-section-heading" ref={headingRef} tabIndex={-1}>
             My Assigned Tasks
           </h2>
-          <span className="assigned-tasks-loading-slot" title={showLoading ? 'Loading assigned tasks' : undefined}>
-            {showLoading ? <span className="state-spinner" aria-hidden="true" /> : null}
-            {showLoading && !failure ? <span className="sr-only" role="status">Loading assigned tasks</span> : null}
-          </span>
+          <LoadingIndicator active={showLoading} announce={!failure} label="Loading assigned tasks" />
         </div>
         <label className="dashboard-filter-field">
           <span>Task outcome</span>
@@ -85,14 +86,14 @@ export function AssignedTasksSection({ headingRef, outcome, onOutcomeChange }: A
             onRetry={reload}
           />
         ) : null}
-        {!data || (tasks && tasks.length > 0) ? (
+        {!currentData || (tasks && tasks.length > 0) ? (
           <div className="assigned-tasks-table">
-            <table aria-label="Assigned task preview" aria-hidden={!data || undefined}>
+            <table aria-label="Assigned task preview" aria-hidden={!currentData || undefined}>
               <thead>
                 <tr>{taskColumns.map(column => <th key={column} scope="col">{column}</th>)}</tr>
               </thead>
               <tbody>
-                {!data ? Array.from({ length: 3 }, (_, index) => (
+                {!currentData ? Array.from({ length: placeholderRowCount }, (_, index) => (
                   <tr key={index}>
                     {taskColumns.map(column => (
                       <td key={column}><span className="assigned-tasks-placeholder" /></td>

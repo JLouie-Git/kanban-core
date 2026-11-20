@@ -217,7 +217,6 @@ export function TimelineSection({ labels, loadHistory }: {
   const history = failure?.hideHistory ? null : data
   const hasChartData = Boolean(history?.periods.length)
   const isPending = isLoading || isRangePending
-  const loading = !failure && isPending
 
   function changeRange(nextRange: TimelineRange) {
     if (nextRange === range) {
@@ -237,7 +236,11 @@ export function TimelineSection({ labels, loadHistory }: {
   return (
     <section className="state-panel admin-history-section" aria-labelledby={titleId}>
       <div className="admin-history-heading">
-        <h2 id={titleId} ref={headingRef} className="admin-dashboard-section-heading" tabIndex={-1}>{labels.title}</h2>
+        <div className="loading-title-row">
+          <h2 id={titleId} ref={headingRef} className="admin-dashboard-section-heading" tabIndex={-1}>{labels.title}</h2>
+          <LoadingIndicator active={isPending} announce={!failure}
+            label={`Loading ${rangeLabels[range].toLowerCase()} ${labels.history.toLowerCase()}`} />
+        </div>
         <div className="admin-history-data-action" aria-hidden={!hasChartData}>
           <button
             ref={viewDataButtonRef}
@@ -258,7 +261,6 @@ export function TimelineSection({ labels, loadHistory }: {
       <div className="admin-history-toolbar">
         <div className="admin-history-caption">
           <span aria-hidden={!history}>Showing {rangeLabels[history?.range ?? range]} (UTC)</span>
-          <LoadingIndicator active={loading} label={`Loading ${rangeLabels[range].toLowerCase()} ${labels.history.toLowerCase()}`} />
         </div>
         <label className="dashboard-filter-field">
           <span>Date range</span>

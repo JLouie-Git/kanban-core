@@ -61,9 +61,10 @@ it('keeps selection and statistics independent of paginated server search', asyn
   expect(await screen.findByRole('table', { name: 'Task outcomes for Beta' })).toBeVisible()
 })
 
-it('preserves the displayed chart during a delayed switch and ignores stale responses', async () => {
+it.each([false, true])('hides previous-project counts and ignores stale refresh responses (access denied: %s)', async staleFailure => {
   const old = Promise.withResolvers<typeof counts>()
-  vi.mocked(getProjectOutcomes).mockResolvedValueOnce(counts).mockImplementationOnce(() => old.promise).mockResolvedValue({ ...counts, totalTasks: 100 })
+  const replacement = Promise.withResolvers<typeof counts>()
+  vi.mocked(getProjectOutcomes).mockResolvedValueOnce(counts).mockImplementationOnce(() => old.promise).mockImplementationOnce(() => replacement.promise)
   render(<ProjectProgressSection />)
   const table = await screen.findByRole('table')
   fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
@@ -71,10 +72,18 @@ it('preserves the displayed chart during a delayed switch and ignores stale resp
   const input = screen.getByRole('combobox', { name: 'Project' })
   fireEvent.focus(input)
   fireEvent.click(screen.getByRole('option', { name: 'Beta' }))
-  expect(table).toBeInTheDocument()
+  expect(table).not.toBeInTheDocument()
+  expect(document.querySelector('.project-progress-skeleton')).toBeInTheDocument()
+  await waitFor(() => expect(getProjectOutcomes).toHaveBeenCalledTimes(3))
+  await act(async () => replacement.resolve({ ...counts, totalTasks: 100 }))
   await screen.findByRole('table', { name: 'Task outcomes for Beta' })
-  await act(async () => old.resolve(counts))
+  await act(async () => {
+    if (staleFailure) old.reject(new ApiError({ status: 403, statusText: 'Forbidden', message: 'Private server details' }))
+    else old.resolve(counts)
+  })
   expect(screen.getByText('Total eligible tasks:')).toHaveTextContent('100')
+  expect(input).toHaveValue('Beta')
+  expect(screen.queryByText(/no longer accessible/)).not.toBeInTheDocument()
 })
 
 it.each([403, 404, 409])('clears inaccessible or inactive selection on HTTP %s', async status => {
@@ -141,7 +150,7 @@ it('ignores a stale search response and retries options without reloading progre
   await waitFor(() => expect(getProgressProjects).toHaveBeenCalledWith('Old', 1))
   fireEvent.change(input, { target: { value: 'Beta' } })
   await screen.findByText('Unable to load project options. Please try again.')
-  expect(screen.getByRole('option', { name: 'Alpha' })).toHaveAttribute('aria-disabled', 'true')
+  expect(screen.queryByRole('option', { name: 'Alpha' })).not.toBeInTheDocument()
   const retry = screen.getByRole('button', { name: 'Try again' })
   failBeta = false
   retry.focus()
@@ -209,7 +218,7 @@ it('preserves loaded options and search when retrying a later page', async () =>
   fireEvent.change(input, { target: { value: 'Beta' } })
   await waitFor(() => expect(screen.queryByRole('option', { name: 'Alpha' })).not.toBeInTheDocument())
   const list = screen.getByRole('listbox', { name: 'Active projects' })
-  const firstOption = screen.getByRole('option', { name: 'Beta' })
+  const firstOption = await screen.findByRole('option', { name: 'Beta' })
   fireEvent.scroll(list)
   const button = await screen.findByRole('button', { name: 'Try again' })
   button.focus()
@@ -224,5 +233,39 @@ it('preserves loaded options and search when retrying a later page', async () =>
   expect(screen.getByRole('option', { name: 'Beta Two' })).toBeVisible()
   expect(getProgressProjects).toHaveBeenLastCalledWith('Beta', 2)
   expect(getProgressProjects).toHaveBeenCalledTimes(4)
+  expect(getProjectOutcomes).toHaveBeenCalledTimes(1)
+})
+
+it('does not reload outcomes when the current project is selected again', async () => {
+  render(<ProjectProgressSection />)
+  const table = await screen.findByRole('table', { name: 'Task outcomes for Alpha' })
+  fireEvent.focus(screen.getByRole('combobox', { name: 'Project' }))
+  fireEvent.click(await screen.findByRole('option', { name: 'Alpha' }))
+  expect(table).toBeInTheDocument()
+  expect(getProjectOutcomes).toHaveBeenCalledTimes(1)
+})
+
+it.each([false, true])('ignores a late page response after searching (failure: %s)', async staleFailure => {
+  const laterPage = Promise.withResolvers<ReturnType<typeof pageResult>>()
+  vi.mocked(getProgressProjects).mockImplementation(async (search, page) => {
+    if (!search && page === 2) return laterPage.promise
+    return pageResult(1, search ? [beta] : [alpha, beta])
+  })
+  render(<ProjectProgressSection />)
+  await screen.findByRole('table')
+  const input = screen.getByRole('combobox', { name: 'Project' })
+  fireEvent.focus(input)
+  fireEvent.scroll(screen.getByRole('listbox'))
+  await waitFor(() => expect(getProgressProjects).toHaveBeenCalledWith('', 2))
+  fireEvent.change(input, { target: { value: 'Beta' } })
+  expect(screen.queryByRole('option', { name: 'Alpha' })).not.toBeInTheDocument()
+  await screen.findByRole('option', { name: 'Beta' })
+  await act(async () => {
+    if (staleFailure) laterPage.reject(new Error('Private server details'))
+    else laterPage.resolve(pageResult(2, [{ projectId: 'stale', name: 'Stale project' }]))
+  })
+  expect(screen.queryByRole('option', { name: 'Stale project' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  expect(input).toHaveValue('Beta')
   expect(getProjectOutcomes).toHaveBeenCalledTimes(1)
 })

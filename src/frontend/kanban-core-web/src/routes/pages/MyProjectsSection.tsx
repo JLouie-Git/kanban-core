@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../auth/useAuth'
 import { CreateProjectModal } from '../../components/CreateProjectModal'
-import { EmptyState } from '../../components/StateComponents'
+import { EmptyState, LoadingIndicator } from '../../components/StateComponents'
 import { ApiError } from '../../lib/api'
 import { useRequestQuery } from '../../lib/requestState'
 import { PROJECTS_PATH } from '../../projects/projectPaths'
@@ -38,7 +38,10 @@ export function MyProjectsSection() {
   return (
     <section className="state-panel user-dashboard-section my-projects-section" aria-labelledby="my-projects">
       <div className="my-projects-heading">
-        <h2 id="my-projects" className="dashboard-section-heading" ref={headingRef} tabIndex={-1}>My Projects</h2>
+        <div className="loading-title-row">
+          <h2 id="my-projects" className="dashboard-section-heading" ref={headingRef} tabIndex={-1}>My Projects</h2>
+          <LoadingIndicator active={isLoading} announce={!failure} label="Loading your projects" />
+        </div>
         <Link className="button-link my-projects-view-all" to={PROJECTS_PATH}>View all</Link>
       </div>
       {failure ? (
@@ -53,7 +56,6 @@ export function MyProjectsSection() {
           }}
         />
       ) : null}
-      {isLoading && !failure ? <span className="sr-only" role="status">Loading your projects</span> : null}
       {(!data && (isLoading || failure)) || (projects && projects.length > 0) ? (
         <div className="my-projects-table">
           <table aria-label="Recently updated projects" aria-hidden={!data || undefined}>

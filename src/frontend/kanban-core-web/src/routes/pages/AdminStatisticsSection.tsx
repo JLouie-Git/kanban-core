@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { LoadingIndicator } from '../../components/StateComponents'
 import { ApiError } from '../../lib/api'
 import { useRequestQuery } from '../../lib/requestState'
 import { DashboardSectionError } from './DashboardSectionError'
@@ -56,7 +57,10 @@ export function AdminStatisticsSection<TCount extends string>({
 
   return (
     <section className="state-panel admin-statistics" aria-labelledby={titleId}>
-      <h2 id={titleId} ref={headingRef} className="admin-dashboard-section-heading" tabIndex={-1}>{subject} Statistics</h2>
+      <div className="loading-title-row">
+        <h2 id={titleId} ref={headingRef} className="admin-dashboard-section-heading" tabIndex={-1}>{subject} Statistics</h2>
+        <LoadingIndicator active={isLoading} announce={!failure} label={`Loading ${statisticsLabel}`} />
+      </div>
       <div className="admin-statistics-content">
         {!data && failure ? (
           <DashboardSectionError
@@ -86,7 +90,6 @@ export function AdminStatisticsSection<TCount extends string>({
               )
             }) : (
               <>
-                {!failure ? <span className="sr-only" role="status">Loading {statisticsLabel}</span> : null}
                 {cards.map(({ count, label }) => (
                   <div key={count} className="admin-statistics-card" aria-hidden="true">
                     <span>{label}</span>

@@ -39,7 +39,7 @@ it('keeps the chart spinner visible during requests and hides it after success o
   const fetcher = vi.fn().mockReturnValueOnce(initial.promise).mockReturnValueOnce(daily.promise)
   vi.stubGlobal('fetch', fetcher)
   const { container } = render(<TaskCompletionTimelineSection />)
-  const spinner = container.querySelector('.admin-history-caption .state-spinner')!
+  const spinner = container.querySelector('.admin-history-heading .state-spinner')!
   expect(getComputedStyle(spinner).visibility).toBe('visible')
   expect(spinner).toBeVisible()
   expect(screen.getByText('Showing Current Year (UTC)')).not.toBeVisible()
@@ -50,7 +50,7 @@ it('keeps the chart spinner visible during requests and hides it after success o
 
   fireEvent.change(screen.getByRole('combobox'), { target: { value: 'Last30Days' } })
   await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2))
-  expect(container.querySelector('.admin-history-caption .state-spinner')).toBe(spinner)
+  expect(container.querySelector('.admin-history-heading .state-spinner')).toBe(spinner)
   expect(getComputedStyle(spinner).visibility).toBe('visible')
   expect(screen.getByText('Showing Current Year (UTC)')).toBeVisible()
   await act(() => daily.resolve(json({}, 500)))
