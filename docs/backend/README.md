@@ -431,26 +431,10 @@ Configure these settings under `Registration` in `appsettings.json` or environme
 
 ### Personal dashboard
 
-- `GET /api/me/dashboard/statistics` uses the authenticated account.
-- `totalProjects` counts active memberships across active and inactive projects. `ownedProjects` counts the subset currently owned by the account.
-- `assignedTasks` counts current assignments to active tasks on active boards in active projects where the account has an active membership. It includes every status outcome.
-- `completedTasks` counts eligible assigned tasks whose current status outcome is `Completed`.
-- Counts are zero when there are no matching projects or tasks.
-- `GET /api/me/dashboard/projects` returns up to five projects where the authenticated account has an active membership, including inactive projects. It sorts by `updatedAt` descending, then by `projectId` ascending, and returns `[]` when none qualify.
-- Each preview includes only the project's ID, name, active status, and current owner. Active projects also include `activeBoardCount` and `activeMemberCount`. Inactive projects omit both count fields. Descriptions and timestamps are not included; ordering by the project's update time is applied on the server.
-- Changes to boards, columns, statuses, and tasks leave the project's `updatedAt` unchanged.
-- `GET /api/me/dashboard/projects/lookup` searches active projects that the authenticated account owns or has an active membership in. The optional `search` parameter matches part of the project name case-insensitively. Omit it or pass a blank value to list all eligible projects.
-- Lookup items contain only `projectId` and `name`, sorted by name and then project ID. The response uses `items`, `page`, `pageSize`, `totalCount`, and `totalPages`. Pagination defaults to page 1 with 20 items and supports page sizes from 1 to 100. No matches return an empty page with zero totals.
-- `GET /api/me/dashboard/projects/{projectId}/outcomes` returns current task counts for one active project where the authenticated account has an active membership. It includes all active tasks on active boards regardless of assignee.
-- The response contains `unfinished` (status outcome `None`), `completed`, `cancelled`, `rejected`, and `totalTasks` (the sum of the four counts). All counts are zero when there are no eligible tasks.
-- Missing and inaccessible projects return HTTP 404. An inactive project returns HTTP 409 for an active member.
-- `GET /api/me/dashboard/tasks` returns up to 10 tasks currently assigned to the authenticated account. Tasks, boards, projects, and the account's project membership must all be active.
-- The optional `outcome` query parameter accepts `Unfinished` (default, matching `None`), `Completed`, `Cancelled`, `Rejected`, or `All`, case-insensitively. Filters use the current task status. Invalid values return HTTP 400.
-- Tasks sort by required UTC `dueDate` ascending, then by `updatedAt` descending, then by `taskId` ascending.
-- Each result includes the task ID and title, the IDs and names of its project, board, and status, the current outcome, due date, and update time. The endpoint returns `[]` when none qualify.
-- `GET /api/me/dashboard/tasks/completion-history` counts active tasks currently assigned to the authenticated account with a `Completed` outcome and a terminal timestamp (`FinishedAt`). Tasks must be on active boards in active projects where the account is an active member.
-- The optional `range` uses the Admin Dashboard's UTC periods. `Last30Days` returns 30 days including today, `CurrentYear` (default) returns all 12 months of the current year, and `Past5Years` returns five calendar years including the current year. Invalid values return HTTP 400.
-- The response includes `range` and chronological `periods` with `periodStart` and `count`. Empty periods and future months in `CurrentYear` return zero. Reassignment changes whose timeline counts the task, reopening or changing to another outcome removes it, and re-completing a task uses its new timestamp.
+- `/api/me/dashboard/*` derives the account from authentication and returns current personal statistics, project/task previews, project lookup/outcomes, and a completion timeline.
+- Project statistics/previews require active membership and can include inactive projects with metadata only. Task-related data requires active tasks, boards, projects, and membership.
+- The completion timeline reports current eligible completed assignments, rather than an immutable event history.
+- See the [Dashboard guide](../dashboards.md) for definitions, response structures, parameters, date ranges, authorization, and lifecycle restrictions. The [API surface](#api-surface) also lists the endpoints.
 
 Login accepts an `Identifier`, which may be username or email depending on the service lookup.
 
@@ -961,17 +945,7 @@ Administrator routes require the application admin role.
 | `PATCH` | `/api/admin/projects/{projectId}/{userId}/ownership` | Transfer project ownership. |
 | `PATCH` | `/api/admin/projects/{projectId}/reactivate` | Reactivate a project. |
 
-Registration history and project creation history accept the optional `range` query parameter.
-
-| Range | UTC periods returned |
-|---|---|
-| `Last30Days` | 30 daily periods ending today |
-| `CurrentYear` (default) | 12 monthly periods from January through December |
-| `Past5Years` | Five yearly periods ending in the current year |
-
-Both responses include `range`, `calculatedAtUtc`, and chronological `periods` with a `periodStart` date and a `count`. Each account or project is counted under its original creation date, including after reactivation. Empty periods and future months return zero.
-
-Admin Dashboard server-side caching applies only to `GET /api/admin/users/registration-history` and `GET /api/admin/projects/creation-history`. Each API instance caches successful results for one hour by endpoint, selected range, and effective UTC query window. Cache hits retain the original `calculatedAtUtc`, and every request requires an active administrator. Both statistics endpoints calculate current counts on every request.
+Admin dashboard history endpoints accept `range` and return zero-filled UTC periods. Successful history results are cached per API instance for one hour; current statistics are calculated on each request. See [date ranges](../dashboards.md#date-ranges), [response structures](../dashboards.md#response-structures), and [caching and freshness](../dashboards.md#caching-and-freshness) in the Dashboard guide.
 
 ---
 
