@@ -3453,7 +3453,7 @@ describe('KanbanCore routing', () => {
     expect(await within(ownershipModal).findByText(/alan turing/i)).toBeInTheDocument()
   })
 
-  it.each(['/administration/projects', '/administration/dashboard'])('redirects non-admin users from %s to Projects', async path => {
+  it.each(['/administration', '/administration/users', '/administration/projects', '/administration/dashboard'])('redirects non-admin users from %s to Projects', async path => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
         jsonResponse({
@@ -3474,6 +3474,7 @@ describe('KanbanCore routing', () => {
       .not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /^admin$/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Dashboard', level: 1 })).not.toBeInTheDocument()
+    expect(fetcher.mock.calls.some(([input]) => new URL(String(input)).pathname.startsWith('/api/admin/'))).toBe(false)
   })
 
   it.each(['/dashboard', '/administration', '/administration/dashboard'])('redirects unauthenticated users from %s to login', async path => {
