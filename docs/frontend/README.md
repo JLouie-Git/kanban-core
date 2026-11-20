@@ -151,7 +151,7 @@ npm run build
 | `/administration/projects/:projectId` | Administrator | Inspect a project, its members, and transfer ownership. |
 
 - The forgot-password page offers administrator assistance when self-service recovery is unavailable. This guidance is shown to everyone without revealing account or email verification status.
-- The root route redirects authenticated users to `/profile`.
+- The root route and sign-in without a requested destination open the User Dashboard for all authenticated users. Sign-in preserves an explicitly requested route, including its query parameters and fragment.
 - The primary **Dashboard** link opens the User Dashboard for all authenticated users.
 - **Total Projects** and **Owned Projects** open the corresponding Projects list. **Assigned Tasks** and **Completed Tasks** jump to **My Assigned Tasks** and select **All** or **Completed**. The preview starts on **Unfinished**.
 - **My Projects** shows up to five active and inactive projects in a compact table, preserving the preview API's most recently updated order. Select a project row (click, Enter, or Space) to open the existing project overview; inactive rows show project metadata without board or member counts. Active counts appear only when supplied by the API. **View all** opens `/projects`; an empty preview offers authenticated users the existing **Create Project** workflow.

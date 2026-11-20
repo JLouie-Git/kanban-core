@@ -41,7 +41,7 @@ export function AppRoutes() {
           </Route>
 
           <Route element={<AuthenticatedLayout />}>
-            <Route index element={<Navigate to="/profile" replace />} />
+            <Route index element={<Navigate to={USER_DASHBOARD_PATH} replace />} />
             <Route path={USER_DASHBOARD_PATH} element={<UserDashboardPage />} />
             <Route path="/profile" element={<ProfilePage />} />
             <Route path="/verify-email" element={<VerifyEmailPage />} />

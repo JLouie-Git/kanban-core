@@ -41,9 +41,9 @@ function expectDrawerReturnAction(drawer: HTMLElement, label: string) {
   expect(drawer.querySelector('.project-drawer-header .project-drawer-close')).toBeNull()
 }
 
-function renderRoute(path: string) {
+function renderRoute(path: string, returnPath?: string) {
   return render(
-    <MemoryRouter initialEntries={[path]}>
+    <MemoryRouter initialEntries={[returnPath ? { pathname: path, state: { from: { pathname: returnPath, search: '', hash: '' } } } : path]}>
       <AuthProvider>
         <AppActions nextTheme="light" onToggleTheme={() => undefined} />
         <AppRoutes />
@@ -649,11 +649,12 @@ function mockUnauthenticatedRefresh() {
   )
 }
 
-function mockAdminDashboardNavigationRequests() {
+function mockAdminDashboardNavigationRequests({ isAdmin = true, signIn = false } = {}) {
   const fetcher = vi.fn<typeof fetch>(async input => {
     const path = new URL(String(input)).pathname
-    if (path === '/api/auth/refresh') {
-      return jsonResponse({ token: jwtWithClaims({ role: 'Admin' }), expiresAt: '2099-01-01T00:00:00Z' })
+    if (path === '/api/auth/refresh' && signIn) return jsonResponse({}, { status: 401 })
+    if (path === '/api/auth/refresh' || path === '/api/auth/login') {
+      return jsonResponse({ token: jwtWithClaims({ role: isAdmin ? 'Admin' : 'User' }), expiresAt: '2099-01-01T00:00:00Z' })
     }
     if (path === '/api/me') return profileResponse()
     if (path === '/api/me/dashboard/statistics') {
@@ -661,6 +662,8 @@ function mockAdminDashboardNavigationRequests() {
     }
     if (path === '/api/me/dashboard/tasks') return jsonResponse([])
     if (path === '/api/me/dashboard/projects') return jsonResponse([])
+    if (path === '/api/me/dashboard/projects/lookup') return jsonResponse({ items: [], page: 1, totalPages: 0, totalCount: 0 })
+    if (path === '/api/me/dashboard/tasks/completion-history') return adminHistoryResponse()
     if (path === '/api/projects') return projectsResponse()
     if (path === '/api/admin/users') return adminUsersResponse()
     if (path === '/api/admin/projects') return adminProjectsResponse()
@@ -676,6 +679,27 @@ function mockAdminDashboardNavigationRequests() {
 }
 
 describe('KanbanCore routing', () => {
+  it.each([true, false])('opens the User Dashboard from root (administrator: %s)', async isAdmin => {
+    mockAdminDashboardNavigationRequests({ isAdmin })
+    renderRouteWithPathProbe('/')
+
+    expect(await screen.findByRole('region', { name: 'User Dashboard' })).toBeVisible()
+    expect(screen.getByLabelText('Current path').textContent).toBe('/dashboard')
+    expect(screen.queryByRole('navigation', { name: 'Dashboard switcher' })).not.toBeInTheDocument()
+    if (!isAdmin) expect(screen.queryByRole('link', { name: 'Admin' })).not.toBeInTheDocument()
+  })
+
+  it.each([true, false])('opens the User Dashboard after sign-in (administrator: %s)', async isAdmin => {
+    mockAdminDashboardNavigationRequests({ isAdmin, signIn: true })
+    renderRouteWithPathProbe('/login')
+    fireEvent.change(await screen.findByLabelText(/email or username/i), { target: { value: 'kanban-user' } })
+    fireEvent.change(screen.getByLabelText(/password/i), { target: { value: 'Password123!' } })
+    fireEvent.click(screen.getByRole('button', { name: /^sign in$/i }))
+
+    expect(await screen.findByRole('region', { name: 'User Dashboard' })).toBeVisible()
+    expect(screen.getByLabelText('Current path').textContent).toBe('/dashboard')
+  })
+
   it.each([
     ['Task is inactive.', 'columns'],
     ['Column is inactive.', 'columns'],
@@ -14886,6 +14910,7 @@ describe('KanbanCore routing', () => {
       if (url.endsWith('/auth/reset-password')) return pendingReset
       if (url.endsWith('/auth/refresh'))
         return jsonResponse({ token: 'original-token', expiresAt: '2099-01-01T00:00:00.000Z' })
+      if (url.includes('/me/dashboard/')) return jsonResponse({}, { status: 503 })
       return profileResponse()
     })
     vi.stubGlobal('fetch', fetcher)
@@ -14899,7 +14924,7 @@ describe('KanbanCore routing', () => {
       'https://localhost:7195/api/auth/reset-password', expect.anything(),
     ))
     fireEvent.click(screen.getByRole('link', { name: 'Return to sign in' }))
-    await screen.findByRole('button', { name: /^change password$/i })
+    await screen.findByRole('region', { name: 'User Dashboard' })
 
     await act(async () => { completeReset(new Response(null, { status: 204 })); await pendingReset })
 
@@ -14924,7 +14949,7 @@ describe('KanbanCore routing', () => {
       return profileResponse()
     })
     vi.stubGlobal('fetch', fetcher)
-    renderRoute('/login')
+    renderRoute('/login', '/profile')
     await waitFor(() => expect(fetcher).toHaveBeenCalled())
     fireEvent.change(screen.getByLabelText('Email or username'), { target: { value: 'user@example.com' } })
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'Login123!' } })
@@ -14970,6 +14995,7 @@ describe('KanbanCore routing', () => {
       if (url.endsWith('/auth/refresh')) return jsonResponse({}, { status: 401 })
       if (url.endsWith('/auth/login'))
         return jsonResponse({ token: 'new-login-token', expiresAt: '2099-01-01T00:00:00.000Z' })
+      if (url.includes('/me/dashboard/')) return jsonResponse({}, { status: 503 })
       return profileResponse()
     })
     vi.stubGlobal('fetch', fetcher)
@@ -15152,7 +15178,7 @@ describe('KanbanCore routing', () => {
     expect(loadAuthSession()).toBeNull()
   })
 
-  it('submits login credentials, keeps token in memory, and redirects to profile', async () => {
+  it('submits login credentials, keeps token in memory, and returns to the requested profile', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
         jsonResponse(
@@ -15169,7 +15195,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(profileResponse())
     vi.stubGlobal('fetch', fetcher)
 
-    renderRoute('/login')
+    renderRoute('/login', '/profile')
 
     fireEvent.change(screen.getByLabelText(/email or username/i), {
       target: { value: 'kanban-user' },
@@ -15226,7 +15252,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(profileResponse())
     vi.stubGlobal('fetch', fetcher)
 
-    renderRoute('/login')
+    renderRoute('/login', '/profile')
 
     fireEvent.change(screen.getByLabelText(/email or username/i), {
       target: { value: 'kanban-user' },
@@ -15259,7 +15285,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(profileResponse())
     vi.stubGlobal('fetch', fetcher)
 
-    renderRoute('/login')
+    renderRoute('/login', '/profile')
 
     fireEvent.change(screen.getByLabelText(/email or username/i), {
       target: { value: 'kanban-user' },
@@ -15299,7 +15325,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(profileResponse())
     vi.stubGlobal('fetch', fetcher)
 
-    renderRoute('/login')
+    renderRoute('/login', '/profile')
 
     fireEvent.change(screen.getByLabelText(/email or username/i), {
       target: { value: 'kanban-user' },
@@ -15347,7 +15373,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(profileResponse())
     vi.stubGlobal('fetch', fetcher)
 
-    renderRoute('/login')
+    renderRoute('/login', '/profile')
 
     fireEvent.change(screen.getByLabelText(/email or username/i), {
       target: { value: 'kanban-user' },
@@ -15404,7 +15430,7 @@ describe('KanbanCore routing', () => {
       )
     vi.stubGlobal('fetch', fetcher)
 
-    renderRoute('/login')
+    renderRoute('/login', '/profile')
 
     fireEvent.change(screen.getByLabelText(/email or username/i), {
       target: { value: 'kanban-user' },
@@ -15472,7 +15498,7 @@ describe('KanbanCore routing', () => {
       .mockReturnValueOnce(nextProfilePromise)
     vi.stubGlobal('fetch', fetcher)
 
-    renderRoute('/login')
+    renderRoute('/login', '/profile')
 
     fireEvent.change(screen.getByLabelText(/email or username/i), {
       target: { value: 'alice' },
@@ -15548,7 +15574,7 @@ describe('KanbanCore routing', () => {
       )
     vi.stubGlobal('fetch', fetcher)
 
-    renderRoute('/login')
+    renderRoute('/login', '/profile')
 
     fireEvent.change(screen.getByLabelText(/email or username/i), {
       target: { value: 'kanban-user' },
@@ -15613,7 +15639,7 @@ describe('KanbanCore routing', () => {
       )
     vi.stubGlobal('fetch', fetcher)
 
-    renderRoute('/login')
+    renderRoute('/login', '/profile')
 
     fireEvent.change(screen.getByLabelText(/email or username/i), {
       target: { value: 'kanban-user' },
@@ -16044,7 +16070,7 @@ describe('KanbanCore routing', () => {
       )
     vi.stubGlobal('fetch', fetcher)
 
-    renderRoute('/login')
+    renderRoute('/login', '/profile')
 
     fireEvent.change(screen.getByLabelText(/email or username/i), {
       target: { value: 'kanban-user' },
