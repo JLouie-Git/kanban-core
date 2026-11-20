@@ -2,11 +2,28 @@
 
 The frontend is a React and TypeScript single-page application built with Vite.
 
-- Provides authenticated project collaboration and Kanban board management.
-- Supports personal profile management and administrator workflows.
-- Edit Profile changes username, display name, and phone number. The separate Change email action in the profile rail requires the current password; changed addresses start unverified and can be verified from Account Settings.
-- Uses the Kanban Core API.
-- Synchronizes committed column, status, and task workflow changes across sessions viewing the same board through SignalR notifications and REST workspace reloads. Reconnection restores the currently viewed board and reloads its metadata, columns, statuses, and tasks. REST CRUD remains available during SignalR outages. Rapid task hints share a refresh; stale events and responses cannot affect a newly viewed board. See [board real-time infrastructure](../backend/realtime.md) for the event contract, reconnect behavior, and delivery limits.
+- Lets signed-in users create projects, manage boards, and work on assigned tasks.
+- Provides profile settings, a personal dashboard, and administrator pages for managing accounts and projects.
+- Calls the KanbanCore API for data and uses SignalR to receive board-change notifications.
+
+## Find your way around
+
+- [Install dependencies and run the UI](#development-setup)
+- [Find frontend source files](#workspace-structure)
+- [Configure the API URL and cookies](#api-configuration)
+- [Page routes and access rules](#application-routes)
+- [Profile, project, board, and administration workflows](#product-workflows)
+- [Activity History](#activity-history)
+- [Markdown editing](#markdown-content)
+- [Sign-in, session renewal, and multiple tabs](#authentication-and-session-lifecycle)
+- [API calls and request state](#api-and-state-handling)
+- [Forms, drawers, and loading indicators](#ui-conventions)
+- [Run tests, lint, typecheck, and build](#scripts-and-validation)
+- [Known limitations](#known-limitations)
+- [Production hosting](#production-notes)
+- [Troubleshooting](#troubleshooting)
+
+Start the backend first using the [backend setup guide](../backend/README.md#setup-instructions). Use the [Dashboard guide](../dashboards.md) for dashboard features, chart definitions, and API responses.
 
 ## Tech Stack
 
@@ -16,32 +33,6 @@ The frontend is a React and TypeScript single-page application built with Vite.
 - Vite 8
 - Vitest and Testing Library
 - ESLint
-
-## Activity History
-
-- Project page, board drawer, and task drawer action rails open a shared Activity History modal, including for read-only users with access to the resource.
-- Project history is available to owners, including on inactive projects, and active members of active projects. Inactive members can view the project overview but do not see the history action.
-- Project history includes descendant activity; board history includes its Column, Status, and Task activity. Task history uses the task-scoped API.
-- The Account page action rail opens the signed-in user's history. System administrators can open a managed account's history from its user details drawer, including for inactive accounts. Account history uses account-only events and event filter options.
-- Account activity shows recorded Before and After values for changes such as display name. Password changes show event metadata, and account activation and deactivation show the responsible actor.
-- History loads fresh on every open, newest first. Load more retrieves older records using the API cursor while preserving visible entries. Pagination failures change the same button to Retry, retaining focus; pending requests block repeated activation.
-- Combine actor, event type, and date filters with Apply. Selections remain pending until applied; Apply and Clear restart pagination in the current resource scope. Load more retains the applied filters.
-- Type in Event type to search its options, then select a matching event. Search text narrows the dropdown only; Apply sends the selected event to the activity API.
-- Actor suggestions come from loaded history and use stable user IDs; enter another actor ID to include actors outside those suggestions, or choose `system` for system activity. Filtering and pagination run on the backend without total-count requests.
-- Date bounds use compact combined date-time fields. Each opens a date and time popup with hours `1`–`12`, separate AM/PM selection, and minutes limited to `00` and `30`. Selections convert from local time to UTC. If needed, start rounds down and end rounds up to the API's half-hour boundaries; an adjustment notice shows the effective local range. Already aligned bounds remain unchanged. Invalid dates and ranges where start is not earlier than end are rejected before rounding. Start is inclusive, end is exclusive, and an omitted end includes the latest activity.
-- Existing rows and expanded details remain visible while requests are pending or fail. Empty filtered results have a dedicated message; late responses after filter changes or closure are ignored.
-- Activities appear in an Actor / Activity / Action / Date table within a large modal; click a row to expand its details. All changed fields in that record share one Before panel and one After panel, with field names inside each panel. Panels appear side by side on larger screens and stack on smaller screens. Separate records remain separate; no operation grouping is inferred.
-- Actors and affected members use current names returned by the API, falling back from display name to username to email. Membership activity rows show the affected user's resolved name instead of their recorded ID. System and missing accounts retain System and Deleted User labels. Field values and labels retain their historical content and display as safe plain text. Timestamps use the browser's local timezone.
-- History has no live updates, polling, or background refresh.
-
-## Markdown Content
-
-- Task comments and project, board, and task descriptions share a Markdown editor with Write/Preview tabs and a formatting toolbar. Toolbar actions format selected text or insert Markdown at the cursor.
-- Block formatting applies to complete lines. The editor manages undo/redo for typing, paste, and toolbar changes through Undo/Redo buttons and Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z, or Ctrl+Y. History retains up to 100 edit steps for the active editing session and resets when an external update replaces the draft. Browser-native Undo menus may not reflect editor-managed history.
-- Supports headings, bold, italic, ordered and unordered lists, links, inline and fenced code, Unicode emojis, and symbols. Single line breaks remain visible.
-- Content is stored as text and remains editable. Markdown syntax is interpreted when displayed.
-- Raw HTML is displayed as text. Links allow HTTP, HTTPS, mailto, and relative destinations; unsafe schemes are blocked. Markdown links open in a new tab. Embedded images and interactive checklists are unavailable.
-- Compact project cards and draft conflict comparisons show source text; detail views render Markdown.
 
 ## Workspace Structure
 
@@ -161,6 +152,10 @@ npm run build
 
 ## Product Workflows
 
+### Profile And Account Settings
+
+- Edit Profile changes username, display name, and phone number. The separate Change email action in the profile rail requires the current password; changed addresses start unverified and can be verified from Account Settings.
+
 ### Projects And Membership
 
 - Users can create projects and see projects they own or have joined.
@@ -172,6 +167,7 @@ npm run build
 
 ### Board Workspace
 
+- Synchronizes committed column, status, and task workflow changes across sessions viewing the same board through SignalR notifications and REST workspace reloads. Reconnection restores the currently viewed board and reloads its metadata, columns, statuses, and tasks. Normal API reads and writes remain available while SignalR is disconnected. Several task notifications arriving together share one refresh. Responses and notifications for a previously viewed board are ignored. See [board real-time infrastructure](../backend/realtime.md) for the event contract, reconnect behavior, and delivery limits.
 - Project owners can create, edit, deactivate, and reactivate boards.
 - Owners can create, rename, reorder, activate, deactivate, and delete columns, and manage statuses.
 - Status create/edit forms let owners choose **None**, **Completed**, **Cancelled**, or **Rejected**; several statuses may share an outcome.
@@ -209,6 +205,32 @@ npm run build
 - Deactivating a user accounts for owned active projects; ownership can be transferred through the project administration workflow.
 - Project details include members and ownership-transfer controls.
 
+## Activity History
+
+- Project page, board drawer, and task drawer action rails open a shared Activity History modal, including for read-only users with access to the resource.
+- Project history is available to owners, including on inactive projects, and active members of active projects. Inactive members can view the project overview but do not see the history action.
+- Project history includes descendant activity; board history includes its Column, Status, and Task activity. Task history uses the task-scoped API.
+- The Account page action rail opens the signed-in user's history. System administrators can open a managed account's history from its user details drawer, including for inactive accounts. Account history uses account-only events and event filter options.
+- Account activity shows recorded Before and After values for changes such as display name. Password changes show event metadata, and account activation and deactivation show the responsible actor.
+- History loads fresh on every open, newest first. Load more retrieves older records using the API cursor while preserving visible entries. Pagination failures change the same button to Retry, retaining focus; pending requests block repeated activation.
+- Combine actor, event type, and date filters with Apply. Selections remain pending until applied; Apply and Clear restart pagination in the current resource scope. Load more retains the applied filters.
+- Type in Event type to search its options, then select a matching event. Search text narrows the dropdown only; Apply sends the selected event to the activity API.
+- Actor suggestions come from loaded history and use stable user IDs; enter another actor ID to include actors outside those suggestions, or choose `system` for system activity. Filtering and pagination run on the backend without total-count requests.
+- Date bounds use compact combined date-time fields. Each opens a date and time popup with hours `1`–`12`, separate AM/PM selection, and minutes limited to `00` and `30`. Selections convert from local time to UTC. If needed, start rounds down and end rounds up to the API's half-hour boundaries; an adjustment notice shows the effective local range. Already aligned bounds remain unchanged. Invalid dates and ranges where start is not earlier than end are rejected before rounding. Start is inclusive, end is exclusive, and an omitted end includes the latest activity.
+- Existing rows and expanded details remain visible while requests are pending or fail. Empty filtered results have a dedicated message; late responses after filter changes or closure are ignored.
+- Activities appear in an Actor / Activity / Action / Date table within a large modal; click a row to expand its details. All changed fields in that record share one Before panel and one After panel, with field names inside each panel. Panels appear side by side on larger screens and stack on smaller screens. Separate records remain separate; no operation grouping is inferred.
+- Actors and affected members use current names returned by the API, falling back from display name to username to email. Membership activity rows show the affected user's resolved name instead of their recorded ID. System and missing accounts retain System and Deleted User labels. Field values and labels retain their historical content and display as safe plain text. Timestamps use the browser's local timezone.
+- History has no live updates, polling, or background refresh.
+
+## Markdown Content
+
+- Task comments and project, board, and task descriptions share a Markdown editor with Write/Preview tabs and a formatting toolbar. Toolbar actions format selected text or insert Markdown at the cursor.
+- Block formatting applies to complete lines. The editor manages undo/redo for typing, paste, and toolbar changes through Undo/Redo buttons and Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z, or Ctrl+Y. History retains up to 100 edit steps for the active editing session and resets when an external update replaces the draft. Browser-native Undo menus may not reflect editor-managed history.
+- Supports headings, bold, italic, ordered and unordered lists, links, inline and fenced code, Unicode emojis, and symbols. Single line breaks remain visible.
+- Content is stored as text and remains editable. Markdown syntax is interpreted when displayed.
+- Raw HTML is displayed as text. Links allow HTTP, HTTPS, mailto, and relative destinations; unsafe schemes are blocked. Markdown links open in a new tab. Embedded images and interactive checklists are unavailable.
+- Compact project cards and draft conflict comparisons show source text; detail views render Markdown.
+
 ## Authentication And Session Lifecycle
 
 - JWT access tokens are kept in memory and attached to authenticated API requests.
@@ -245,9 +267,9 @@ This prevents the interface from displaying one user while API calls execute wit
 - A `401` response triggers the centralized unauthorized flow instead of allowing individual pages to retain stale authentication state.
 - Mutation requests send entity `version` values required by backend optimistic concurrency checks.
 - A concurrency-related `409 Conflict` indicates stale data.
-- Affected workflows block unsafe edits or reload authoritative server state.
+- Affected workflows block unsafe edits or reload the latest server values.
 - Other `409` responses indicate business conflicts, such as duplicate names or inactive resources.
-- These conflicts follow the server message and the affected workflow.
+- Display the server message for these business conflicts. Resolve the cause, such as choosing another name or selecting an active resource, before retrying.
 
 ## UI Conventions
 
@@ -288,7 +310,7 @@ Tests cover:
 - Board interactions and concurrency recovery.
 - Validation and accessible UI states.
 
-Update tests in the external frontend test workspace when behavior changes.
+When behavior changes, update the matching tests under `tests/frontend/kanban-core-web/unit`. Frontend tests are stored there rather than inside the application source folder.
 
 ## Known Limitations
 
@@ -313,7 +335,7 @@ Update tests in the external frontend test workspace when behavior changes.
 | Browser reports a CORS error | Allow the exact frontend origin and credentials in backend CORS settings. |
 | Login succeeds but session restoration fails | Check whether the browser accepts and sends the refresh cookie. Verify HTTPS, origin, and cookie path settings. |
 | A direct link to a client-side route returns 404 | Configure the host to serve `index.html` as the route fallback. |
-| An update returns a concurrency-related `409` | Reload authoritative data before retrying the change. |
+| An update returns a concurrency-related `409` | Reload the latest server values before retrying the change. |
 
 - Do not include tokens, cookies, or authorization headers in diagnostic reports.
 
