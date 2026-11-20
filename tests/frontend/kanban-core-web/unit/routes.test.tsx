@@ -1429,6 +1429,7 @@ describe('KanbanCore routing', () => {
       '/api/me/dashboard/statistics',
       '/api/me/dashboard/projects',
       '/api/me/dashboard/tasks?outcome=unfinished',
+      '/api/me/dashboard/projects/lookup?page=1&pageSize=1&recentFirst=true',
       '/api/me/dashboard/projects/lookup?page=1&pageSize=20',
       '/api/me/dashboard/tasks/completion-history?range=CurrentYear',
       '/api/me/dashboard/tasks?outcome=completed',

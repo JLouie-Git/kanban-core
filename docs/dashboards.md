@@ -104,7 +104,7 @@ These counts cover every project or task that meets the rules above. They are no
 
 - Selects the most recently updated active project where the account has an active membership. The selection can include a project outside the five-row preview.
 - Typing in the project picker searches project names on the server, ignoring letter case. Results are paginated and sorted by name, then project ID. Projects that are inactive or unavailable to the account are excluded.
-- To choose the default, the frontend reads the Projects list in update order and checks each candidate's membership. It may need more pages and detail requests when the account is a former member of newer projects.
+- To choose the default, the frontend makes one project-lookup request with `recentFirst=true` and `pageSize=1`. The database filters out inactive projects and former memberships before sorting, so no project-detail scan is needed. The picker continues to list projects by name.
 - A doughnut chart and accessible table show Unfinished, Completed, Cancelled, and Rejected counts and percentages of `totalTasks`. Counts include active tasks on active boards in the selected project, regardless of assignee.
 - If no tasks meet these rules, the chart shows an unfilled ring and zero counts. **Refresh** reloads only the selected project's counts.
 - Choosing a different project hides previous-project counts while loading. An inaccessible or inactive response clears the selection and asks the user to choose again.
@@ -150,13 +150,13 @@ Responses use camelCase JSON field names. IDs are GUID strings, timestamps are U
 | `/api/admin/projects/creation-history` | Optional `range`. | Admin history object. |
 | `/api/me/dashboard/statistics` | None | Personal statistics object. |
 | `/api/me/dashboard/projects` | None | Array of project previews; at most five. |
-| `/api/me/dashboard/projects/lookup` | Optional `search`, `page` (default 1), `pageSize` (default 20; 1–100). | Paged project lookup. |
+| `/api/me/dashboard/projects/lookup` | Optional `search`, `page` (default 1), `pageSize` (default 20; 1–100), `recentFirst` (boolean, default false). | Paged project lookup. |
 | `/api/me/dashboard/projects/{projectId}/outcomes` | Required project GUID in the route. | Project outcomes object. |
 | `/api/me/dashboard/tasks` | Optional `outcome`: `Unfinished` (default), `Completed`, `Cancelled`, `Rejected`, `All`; case-insensitive. | Array of task previews; at most 10. |
 | `/api/me/dashboard/tasks/completion-history` | Optional `range`. | Personal completion history object. |
 
-- Lookup `search` matches a literal part of the project name, case-insensitively; blank search lists all eligible projects. Items sort by name, then project ID. Pages beyond the result return empty `items` while retaining the matching totals.
-- `page` must be at least 1. Invalid pagination, a search containing a null character, or an empty/unrecognized `outcome` returns HTTP 400.
+- Lookup `search` matches a literal part of the project name, case-insensitively; blank search lists all eligible projects. By default, items sort by name, then project ID. With `recentFirst=true`, they sort by `updatedAt` descending, then project ID ascending. Search and access rules apply before sorting and pagination. Pages beyond the result return empty `items` while retaining the matching totals.
+- `page` must be at least 1. Omitting `recentFirst` or sending an empty value uses `false`. An invalid value such as `recentFirst=null` returns HTTP 400; the text `null` is not a boolean. Invalid pagination, a search containing a null character, or an empty/unrecognized `outcome` also returns HTTP 400.
 - Preview arrays return `[]` when empty; the lookup returns zero totals when no projects match.
 
 For example, this request returns the first 10 completed tasks after applying the assignment, membership, and active-state rules:

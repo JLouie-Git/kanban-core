@@ -60,10 +60,11 @@ namespace KanbanCore.Api.Controllers
         public async Task<ActionResult<PagedResponse<DashboardProjectLookupDto>>> GetDashboardProjectLookup(
             [FromQuery] PaginationRequest pagination,
             [FromQuery] string? search,
+            [FromQuery] bool? recentFirst,
             [FromServices] GetDashboardProjectLookupHandler handler,
             CancellationToken ct)
         {
-            var projects = await handler.HandleAsync(search, pagination, ct);
+            var projects = await handler.HandleAsync(search, pagination, recentFirst ?? false, ct);
             return Ok(projects);
         }
 

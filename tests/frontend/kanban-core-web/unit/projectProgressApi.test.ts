@@ -21,31 +21,23 @@ it('sends server search and pagination to the Phase 3 lookup and reads outcomes 
   expect(urls[1].pathname).toBe('/api/me/dashboard/projects/b/outcomes')
 })
 
-it('finds the newest eligible active project beyond the preview and past former memberships', async () => {
-  const requested: string[] = []
-  const fetcher = vi.fn<typeof fetch>(async input => {
-    const url = new URL(String(input))
-    requested.push(url.pathname + url.search)
-    if (url.pathname === '/api/projects') {
-      const page = Number(url.searchParams.get('page'))
-      return json({ items: [{ id: page === 1 ? 'former' : 'eligible', name: 'Project', isActive: true }], page, totalPages: 2 })
-    }
-    if (url.pathname === '/api/projects/former') return json({ isActive: true, isActiveMember: false })
-    if (url.pathname === '/api/projects/eligible') return json({ isActive: true, isActiveMember: true, name: 'Eligible' })
-    throw new Error(`Unexpected request: ${url}`)
-  })
+it('selects the newest eligible project with one lookup and no project-details requests', async () => {
+  const project = { projectId: 'eligible', name: 'Eligible' }
+  const fetcher = vi.fn<typeof fetch>().mockResolvedValue(json({
+    items: [project], page: 1, pageSize: 1, totalCount: 500, totalPages: 500,
+  }))
   vi.stubGlobal('fetch', fetcher)
-  expect(await getDefaultProgressProject()).toEqual({ projectId: 'eligible', name: 'Eligible' })
-  expect(requested).toEqual(['/api/projects?page=1&pageSize=20', '/api/projects/former', '/api/projects?page=2&pageSize=20', '/api/projects/eligible'])
+  expect(await getDefaultProgressProject()).toEqual(project)
+  expect(fetcher).toHaveBeenCalledTimes(1)
+  const url = new URL(String(fetcher.mock.calls[0][0]))
+  expect(url.pathname + url.search).toBe('/api/me/dashboard/projects/lookup?page=1&pageSize=1&recentFirst=true')
 })
 
-it('stops at inactive projects and handles projects removed during default selection', async () => {
-  const fetcher = vi.fn<typeof fetch>()
-    .mockResolvedValueOnce(json({ items: [{ id: 'gone', isActive: true }, { id: 'inactive', isActive: false }], totalPages: 1 }))
-    .mockResolvedValueOnce(json({}, 404))
+it('returns no default when the server finds no eligible projects', async () => {
+  const fetcher = vi.fn<typeof fetch>().mockResolvedValue(json({ items: [], totalCount: 0, totalPages: 0 }))
   vi.stubGlobal('fetch', fetcher)
   expect(await getDefaultProgressProject()).toBeNull()
-  expect(fetcher).toHaveBeenCalledTimes(2)
+  expect(fetcher).toHaveBeenCalledTimes(1)
 })
 
 it('does not hide a network error while choosing a default', async () => {

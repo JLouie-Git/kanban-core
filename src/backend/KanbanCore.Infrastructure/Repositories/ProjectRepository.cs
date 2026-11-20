@@ -170,7 +170,7 @@ namespace KanbanCore.Infrastructure.Repositories
         }
 
         public async Task<PagedResponse<DashboardProjectLookupDto>> GetDashboardProjectLookupAsync(
-            string userId, string? search, int page, int pageSize, CancellationToken ct)
+            string userId, string? search, int page, int pageSize, bool recentFirst, CancellationToken ct)
         {
             var projectsQuery = _kanbanDbContext.Projects
                 .AsNoTracking()
@@ -191,9 +191,13 @@ namespace KanbanCore.Infrastructure.Repositories
             if (page > totalPages)
                 return new PagedResponse<DashboardProjectLookupDto>([], page, pageSize, totalCount, totalPages);
 
-            var items = await projectsQuery
-                .OrderBy(project => project.Name)
-                .ThenBy(project => project.Id)
+            IOrderedQueryable<Project> orderedProjects;
+            if (recentFirst)
+                orderedProjects = projectsQuery.OrderByDescending(project => project.UpdatedAt).ThenBy(project => project.Id);
+            else
+                orderedProjects = projectsQuery.OrderBy(project => project.Name).ThenBy(project => project.Id);
+
+            var items = await orderedProjects
                 .Skip((page - 1) * pageSize)
                 .Take(pageSize)
                 .Select(project => new DashboardProjectLookupDto(project.Id, project.Name))

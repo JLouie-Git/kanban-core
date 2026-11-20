@@ -33,10 +33,6 @@ function success(url: URL) {
     case projectsPath:
     case tasksPath:
       return json([])
-    case '/api/projects':
-      return json({ items: [{ id: 'alpha', isActive: true }], page: 1, totalPages: 1, totalCount: 1 })
-    case '/api/projects/alpha':
-      return json({ id: 'alpha', name: 'Alpha', isActive: true, isActiveMember: true })
     case '/api/me/dashboard/projects/lookup':
       return json({ items: [{ projectId: 'alpha', name: 'Alpha' }], page: 1, totalPages: 1, totalCount: 1 })
     case progressPath:
@@ -66,7 +62,7 @@ afterEach(() => {
 it('shows independent skeletons and allows successful sections to work while the others are pending', async () => {
   const pending = new Map(sections.map(([, path]) => [path, Promise.withResolvers<Response>()]))
   const fetcher = setup(url => pending.get(url.pathname as typeof sections[number][1])?.promise)
-  await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(8))
+  await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(7))
   const stats = screen.getByRole('region', { name: 'Personal Statistics' })
   const projects = screen.getByRole('region', { name: 'My Projects' })
   const tasks = screen.getByRole('region', { name: 'My Assigned Tasks' })
@@ -100,7 +96,7 @@ it('shows independent skeletons and allows successful sections to work while the
   expect(screen.getByRole('table', { name: 'Task outcomes for Alpha' })).toBeVisible()
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   // Strict Mode and section completion must not issue duplicate requests.
-  expect(fetcher).toHaveBeenCalledTimes(8)
+  expect(fetcher).toHaveBeenCalledTimes(7)
   sections.forEach(([name], index) => {
     const heading = within(screen.getByRole('region', { name })).getByRole('heading', { name })
     expect(heading.parentElement!.querySelector('.loading-indicator')).toBe(indicators[index])
@@ -123,14 +119,14 @@ it.each(sections)('retries only %s while preserving other controls and selection
   const heading = within(section).getByRole('heading', { name })
   const indicator = heading.parentElement!.querySelector('.loading-indicator')!
   expect(indicator).not.toBeVisible()
-  await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(8))
+  await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(7))
   expect(alert).not.toHaveTextContent('Private server details')
   const filter = screen.getByRole('combobox', { name: 'Task outcome' })
   const expectedOutcome = failedPath === tasksPath ? 'unfinished' : 'completed'
   if (failedPath !== tasksPath) {
     fireEvent.change(filter, { target: { value: expectedOutcome } })
     await screen.findByText('No assigned tasks match this filter.')
-    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(9))
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(8))
   }
   const range = screen.getByRole('combobox', { name: 'Date range' })
   const expectedRange = failedPath === timelinePath ? 'CurrentYear' : 'Last30Days'
