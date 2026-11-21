@@ -181,7 +181,7 @@ dotnet user-secrets set "Seeding:DefaultAdmin:Password" "<strong-admin-password>
 | `Cors:AllowedOrigins` | Deployment-dependent | Exact frontend origins allowed to make credentialed cross-origin requests. |
 | `ForwardedHeaders:KnownProxies` | Proxy deployments | Trusted reverse-proxy IP addresses. |
 | `ForwardedHeaders:KnownNetworks` | Proxy deployments | Trusted reverse-proxy networks in CIDR notation. |
-| `Seeding:EnableTestUsers` | Development only | Enables development test-user seeding. |
+| `Seeding:EnableTestUsers` | Development only | Enables development test-user seeding when explicitly set to `true`; disabled by default. |
 | `Seeding:DefaultAdmin:Enabled` | Optional | Enables configurable administrator seeding. |
 | `Seeding:DefaultAdmin:Username` | When enabled | Seed administrator username. |
 | `Seeding:DefaultAdmin:Email` | When enabled | Seed administrator email. |
