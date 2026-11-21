@@ -118,6 +118,8 @@ docker compose up -d
 
 This starts Mailpit SMTP at `localhost:1025`, its inbox at [http://localhost:8025](http://localhost:8025), and PostgreSQL with:
 
+Published Mailpit and PostgreSQL ports bind only to `127.0.0.1` for local access.
+
 - Host: `localhost`
 - Port: `5432`
 - Database: value from `POSTGRES_DB`
