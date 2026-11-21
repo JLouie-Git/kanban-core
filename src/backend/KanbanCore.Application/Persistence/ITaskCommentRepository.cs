@@ -7,6 +7,8 @@ namespace KanbanCore.Application.Persistence;
 
 public interface ITaskCommentRepository
 {
+    Task LockWriteContextAsync(Guid projectId, Guid boardId, Guid taskId, string userId, CancellationToken ct);
+    Task<bool> RevisionExistsAsync(Guid revisionId, CancellationToken ct);
     Task<IReadOnlyList<TaskCommentRevisionResponse>> GetRevisionsAsync(Guid commentId, CancellationToken ct);
     Task<TaskCommentPageResponse> GetPageAsync(Guid taskId, Guid? parentCommentId, int pageSize, TaskCommentCursor? cursor, CancellationToken ct);
     Task<TaskCommentSnapshotResponse?> GetSnapshotAsync(Guid taskId, Guid commentId, CancellationToken ct);
