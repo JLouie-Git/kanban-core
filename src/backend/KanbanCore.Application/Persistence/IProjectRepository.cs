@@ -27,7 +27,7 @@ namespace KanbanCore.Application.Persistence
         Task<IReadOnlyList<DashboardProjectDto>> GetRecentProjectsForActiveMemberAsync(
             string userId, int limit, CancellationToken ct);
         Task<PagedResponse<DashboardProjectLookupDto>> GetDashboardProjectLookupAsync(
-            string userId, string? search, int page, int pageSize, CancellationToken ct);
+            string userId, string? search, int page, int pageSize, bool recentFirst, CancellationToken ct);
         Task<Project?> GetByIdForOwnedProjectAsync(Guid projectId, string userId, CancellationToken ct);
         Task<Project?> GetProjectOverviewForUserAsync(Guid projectId, string userId, CancellationToken ct);
         Task SaveChangesAsync(CancellationToken ct);

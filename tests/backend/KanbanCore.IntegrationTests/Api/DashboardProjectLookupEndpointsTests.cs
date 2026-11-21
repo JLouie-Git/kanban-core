@@ -5,6 +5,7 @@ using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Me.GetDashboardProjectLookup;
 using KanbanCore.Domain.Entities;
 using KanbanCore.IntegrationTests.Fixtures;
+using Microsoft.EntityFrameworkCore;
 
 namespace KanbanCore.IntegrationTests.Api;
 
@@ -15,6 +16,112 @@ public sealed class DashboardProjectLookupEndpointsTests : ApiEndpointTestBase
 
     public DashboardProjectLookupEndpointsTests(PostgresContainerFixture postgres) : base(postgres)
     {
+    }
+
+    [Fact]
+    public async Task Lookup_ShouldSelectTheNewestEligibleProjectsBeforePagingWhenRecentFirstIsRequested()
+    {
+        await using var factory = new KanbanApiFactory(ConnectionString);
+        using var client = CreateClient(factory);
+        var requester = await RegisterAsync(client);
+        var other = await RegisterAsync(client);
+        Authenticate(client, requester.Token);
+
+        var older = new Project("Alpha Release", "Older owned project", requester.UserId);
+        var owned = new Project("Zeta Release", "Recently updated owned project", requester.UserId);
+        var shared = new Project("Beta Release", "Recently updated shared project", other.UserId);
+        shared.AddMember(requester.UserId);
+        var inactive = new Project("Inactive Release", "Newer but inactive", requester.UserId);
+        inactive.Deactivate();
+        var privateProject = new Project("Private Release", "Newer but inaccessible", other.UserId);
+        var nonMatch = new Project("Roadmap", "Newer but does not match the search", requester.UserId);
+        var formerProjects = Enumerable.Range(1, 25).Select(index => {
+            var project = new Project($"Former Release {index}", "Newer but no active membership", other.UserId);
+            project.AddMember(requester.UserId);
+            project.RemoveMember(requester.UserId);
+            return project;
+        }).ToArray();
+        var latestTime = new DateTime(2026, 1, 10, 0, 0, 0, DateTimeKind.Utc);
+        await using (var db = CreateKanbanDbContext())
+        {
+            db.Projects.AddRange(older, owned, shared, inactive, privateProject, nonMatch);
+            db.Projects.AddRange(formerProjects);
+            foreach (var project in new[] { inactive, privateProject, nonMatch }.Concat(formerProjects))
+                db.Entry(project).Property(item => item.UpdatedAt).CurrentValue = latestTime;
+            db.Entry(owned).Property(item => item.UpdatedAt).CurrentValue = latestTime.AddDays(-1);
+            db.Entry(shared).Property(item => item.UpdatedAt).CurrentValue = latestTime.AddDays(-1);
+            db.Entry(older).Property(item => item.UpdatedAt).CurrentValue = latestTime.AddDays(-2);
+            await db.SaveChangesAsync();
+        }
+
+        var tiedProjects = new[] { owned, shared }.OrderBy(project => project.Id).ToArray();
+        var query = $"{Endpoint}?recentFirst=true&search=Release&pageSize=1&userId={other.UserId}";
+        for (var page = 1; page <= 3; page++)
+        {
+            var result = await GetJsonAsync<PagedResponse<JsonElement>>(client, $"{query}&page={page}");
+            result.TotalCount.Should().Be(3);
+            result.TotalPages.Should().Be(3);
+            result.PageSize.Should().Be(1);
+            var item = result.Items.Should().ContainSingle().Which;
+            item.EnumerateObject().Select(property => property.Name).Should().BeEquivalentTo("projectId", "name");
+            item.GetProperty("projectId").GetGuid().Should().Be(page <= 2 ? tiedProjects[page - 1].Id : older.Id);
+        }
+
+        var defaultSelection = await GetJsonAsync<PagedResponse<DashboardProjectLookupDto>>(
+            client, $"{Endpoint}?recentFirst=true&pageSize=1");
+        defaultSelection.TotalCount.Should().Be(4);
+        defaultSelection.Items.Should().ContainSingle().Which.ProjectId.Should().Be(nonMatch.Id);
+
+        var defaultOrder = await GetJsonAsync<PagedResponse<DashboardProjectLookupDto>>(client, $"{Endpoint}?search=Release");
+        var explicitNameOrder = await GetJsonAsync<PagedResponse<DashboardProjectLookupDto>>(
+            client, $"{Endpoint}?search=Release&recentFirst=false");
+        explicitNameOrder.Should().BeEquivalentTo(defaultOrder);
+        defaultOrder.Items.First().ProjectId.Should().Be(older.Id);
+
+        var empty = await GetJsonAsync<PagedResponse<DashboardProjectLookupDto>>(
+            client, $"{Endpoint}?recentFirst=true&search=missing");
+        empty.Items.Should().BeEmpty();
+        empty.TotalCount.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("?recentFirst=")]
+    [InlineData("?recentFirst=false")]
+    public async Task Lookup_ShouldUseNameOrderWhenRecentFirstIsNullOrFalse(string query)
+    {
+        await using var factory = new KanbanApiFactory(ConnectionString);
+        using var client = CreateClient(factory);
+        var requester = await RegisterAsync(client);
+        Authenticate(client, requester.Token);
+
+        var olderAlpha = new Project("Alpha", "Alphabetically first but older", requester.UserId);
+        var newerZeta = new Project("Zeta", "Recently updated but alphabetically last", requester.UserId);
+        var updatedAt = new DateTime(2026, 1, 10, 0, 0, 0, DateTimeKind.Utc);
+        await using (var db = CreateKanbanDbContext())
+        {
+            db.Projects.AddRange(olderAlpha, newerZeta);
+            db.Entry(olderAlpha).Property(project => project.UpdatedAt).CurrentValue = updatedAt.AddDays(-1);
+            db.Entry(newerZeta).Property(project => project.UpdatedAt).CurrentValue = updatedAt;
+            await db.SaveChangesAsync();
+        }
+
+        var result = await GetJsonAsync<PagedResponse<DashboardProjectLookupDto>>(client, Endpoint + query);
+        result.Items.Select(project => project.ProjectId).Should().Equal(olderAlpha.Id, newerZeta.Id);
+    }
+
+    [Theory]
+    [InlineData("latest")]
+    [InlineData("null")]
+    public async Task Lookup_ShouldRejectAnInvalidRecentFirstValue(string value)
+    {
+        await using var factory = new KanbanApiFactory(ConnectionString);
+        using var client = CreateClient(factory);
+        var requester = await RegisterAsync(client);
+        Authenticate(client, requester.Token);
+
+        using var response = await client.GetAsync($"{Endpoint}?recentFirst={value}");
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
     [Fact]

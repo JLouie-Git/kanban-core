@@ -18,7 +18,7 @@ namespace KanbanCore.Application.Features.Me.GetDashboardProjectLookup
         }
 
         public Task<PagedResponse<DashboardProjectLookupDto>> HandleAsync(
-            string? search, PaginationRequest pagination, CancellationToken ct)
+            string? search, PaginationRequest pagination, bool recentFirst, CancellationToken ct)
         {
             PaginationValidator.Validate(pagination);
 
@@ -26,7 +26,7 @@ namespace KanbanCore.Application.Features.Me.GetDashboardProjectLookup
                 throw new InvalidInputException("Project search cannot contain a null character.");
 
             return _projectRepository.GetDashboardProjectLookupAsync(
-                _currentUser.UserId, search, pagination.Page, pagination.PageSize, ct);
+                _currentUser.UserId, search, pagination.Page, pagination.PageSize, recentFirst, ct);
         }
     }
 }

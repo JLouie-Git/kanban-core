@@ -3,10 +3,10 @@ import {
   Link,
   Navigate,
   useLocation,
-  useNavigate,
   type Location,
 } from 'react-router-dom'
 import { useAuth } from '../../auth/useAuth'
+import { USER_DASHBOARD_PATH } from '../dashboardPaths'
 
 type LoginLocationState = {
   from?: Location
@@ -15,7 +15,6 @@ type LoginLocationState = {
 
 export function LoginPage() {
   const location = useLocation()
-  const navigate = useNavigate()
   const { login, status } = useAuth()
   const [identifier, setIdentifier] = useState('')
   const [password, setPassword] = useState('')
@@ -25,7 +24,7 @@ export function LoginPage() {
   const returnLocation = (location.state as LoginLocationState | null)?.from
   const from = returnLocation
     ? `${returnLocation.pathname}${returnLocation.search}${returnLocation.hash}`
-    : '/profile'
+    : USER_DASHBOARD_PATH
 
   if (status === 'authenticated') {
     return <Navigate to={from} replace />
@@ -38,7 +37,6 @@ export function LoginPage() {
 
     try {
       await login({ identifier, password })
-      navigate(from, { replace: true })
     } catch (error) {
       setErrorMessage(
         error instanceof Error

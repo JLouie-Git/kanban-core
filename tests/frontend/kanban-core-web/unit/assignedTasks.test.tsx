@@ -76,6 +76,7 @@ function NavigationProbe() {
   return <>
     <output aria-label="Current path">{location.pathname + location.search}</output>
     <button onClick={() => navigate(-1)}>Go back</button>
+    <button onClick={() => navigate(1)}>Go forward</button>
     <button onClick={() => navigate('/projects/project-1/boards/board-1?taskId=task-1')}>Open task link</button>
   </>
 }
@@ -262,6 +263,9 @@ it('responds to query changes and browser history without reloading the workspac
   await screen.findByRole('dialog', { name: 'Review release' })
   fireEvent.click(screen.getByRole('button', { name: 'Go back' }))
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  fireEvent.click(screen.getByRole('button', { name: 'Go forward' }))
+  expect(await screen.findByRole('dialog', { name: 'Review release' })).toBeVisible()
+  expect(screen.getByLabelText('Current path')).toHaveTextContent('?taskId=task-1')
   expect(fetcher.mock.calls.filter(([input]) => String(input).endsWith('/workspace-summary'))).toHaveLength(1)
 })
 

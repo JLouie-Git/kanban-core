@@ -1,8 +1,7 @@
 import type { TimelineData, TimelineRange } from '../../lib/timeline'
-import { apiClient, ApiError } from '../../lib/api'
+import { apiClient } from '../../lib/api'
 import type { ProjectDetails } from '../../projects/projectsApi'
 import type { StatusOutcome } from '../../boards/statusOutcomes'
-import { getMyProjects, getProjectDetails } from '../../projects/projectsApi'
 import { toPageResult, type PagedApiResponse } from '../../lib/pagination'
 
 const PROJECT_PAGE_SIZE = 20
@@ -27,20 +26,10 @@ export function getProjectOutcomes(projectId: string) {
 }
 
 export async function getDefaultProgressProject(): Promise<ProgressProject | null> {
-  // The existing list sorts active projects by UpdatedAt; lookup only supports name order.
-  for (let page = 1; ; page += 1) {
-    const projects = await getMyProjects(page, PROJECT_PAGE_SIZE)
-    for (const project of projects.items) {
-      if (!project.isActive) return null
-      try {
-        const details = await getProjectDetails(project.id)
-        if (details.isActive && details.isActiveMember) return { projectId: project.id, name: details.name }
-      } catch (error) {
-        if (!(error instanceof ApiError) || ![403, 404].includes(error.status)) throw error
-      }
-    }
-    if (page >= projects.totalPages) return null
-  }
+  const projects = await apiClient.get<PagedApiResponse<ProgressProject>>(
+    '/me/dashboard/projects/lookup?page=1&pageSize=1&recentFirst=true',
+  )
+  return toPageResult(projects).items[0] ?? null
 }
 
 export type DashboardProject = {
