@@ -1,0 +1,60 @@
+name: Dependency Audit
+
+on:
+  push:
+    branches: ["development", "main"]
+  pull_request:
+    branches: ["development", "main"]
+  schedule:
+    # Daily at 09:17 Asia/Singapore (UTC+08:00), away from the busiest hourly boundary.
+    - cron: "17 1 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  frontend:
+    name: npm vulnerability audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: src/frontend/kanban-core-web
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24.x"
+
+      - name: Audit production and development dependencies
+        # Audit the committed lockfile without installing or running package scripts.
+        run: npm audit --include=dev --audit-level=low
+
+  backend:
+    name: NuGet vulnerability audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Audit direct and transitive dependencies
+        # Package listing alone does not fail when vulnerabilities are found.
+        # Fail restore on every audit severity and on missing advisory data.
+        run: >-
+          dotnet restore src/backend/KanbanCore.slnx --force
+          -p:NuGetAudit=true -p:NuGetAuditMode=all -p:NuGetAuditLevel=low
+          -warnaserror:NU1900,NU1901,NU1902,NU1903,NU1904,NU1905

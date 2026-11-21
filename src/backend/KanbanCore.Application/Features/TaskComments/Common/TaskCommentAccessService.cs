@@ -78,5 +78,13 @@ namespace KanbanCore.Application.Features.TaskComments.Common
 
             return task;
         }
+
+        public async Task<TaskItem> GetWritableTaskAsync(Guid boardId, Guid taskId, CancellationToken ct)
+        {
+            var task = await GetAccessibleTaskAsync(boardId, taskId, ct);
+            await _comments.LockWriteContextAsync(task.Board.ProjectId, boardId, taskId, _currentUser.UserId, ct);
+            EnsureCanWriteTask(task);
+            return task;
+        }
     }
 }
