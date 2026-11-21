@@ -633,6 +633,7 @@ These checks prevent project-limit races, membership restoration after account d
 - Replies have one level: replying to a reply attaches the new comment to the original root. Cross-task parents (including cross-project parents) return `404`.
 - Comment task, author, and parent are immutable. PostgreSQL enforces same-task references and rejects nested replies stored directly.
 - Reads follow task access rules, including inactive tasks and boards; members cannot read inactive projects, while owners can. Writes require an active project, board, and task.
+- Comment writes protect project, membership, board, and task state until their transaction commits. Concurrent access or activation changes wait for an earlier comment write; when the state change comes first, the comment write retries its checks and rejects unavailable resources. Commit retries do not duplicate comments, revisions, or activity.
 - Updates require a nonzero `Version`; deletes require a nonzero `?version={version}`. Stale versions return `409` with a modified-comment message. Deleted or unavailable comments return `404`. Each comment has its own concurrency token; comment mutations do not change the task's version.
 - Deleting a comment with replies returns `409`; replies must be deleted individually by their authors first. Tasks containing comments cannot be permanently deleted.
 - Responses include author user ID, nullable parent ID, UTC creation/update timestamps, PostgreSQL `xmin` version, `replyCount`, and `isEdited`.

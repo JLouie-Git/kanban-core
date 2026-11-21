@@ -14,6 +14,7 @@ namespace KanbanCore.Application.Features.TaskComments.Create
         private readonly IUserProfileService _profiles;
         private readonly IBoardChangeNotifier _notifier;
         private readonly IActivityRecorder _activityRecorder;
+        private readonly IKanbanUnitOfWork _unitOfWork;
 
         public CreateTaskCommentHandler(
             ICurrentUser currentUser,
@@ -21,7 +22,8 @@ namespace KanbanCore.Application.Features.TaskComments.Create
             ITaskCommentRepository comments,
             IUserProfileService profiles,
             IBoardChangeNotifier notifier,
-            IActivityRecorder activityRecorder)
+            IActivityRecorder activityRecorder,
+            IKanbanUnitOfWork unitOfWork)
         {
             _currentUser = currentUser;
             _access = access;
@@ -29,6 +31,7 @@ namespace KanbanCore.Application.Features.TaskComments.Create
             _profiles = profiles;
             _notifier = notifier;
             _activityRecorder = activityRecorder;
+            _unitOfWork = unitOfWork;
         }
 
         public async Task<TaskCommentResponse> HandleAsync(
@@ -37,34 +40,50 @@ namespace KanbanCore.Application.Features.TaskComments.Create
             CreateTaskCommentRequest request,
             CancellationToken ct)
         {
-            var task = await _access.GetAccessibleTaskAsync(boardId, taskId, ct);
-            _access.EnsureCanWriteTask(task);
+            var activityId = Guid.NewGuid();
 
-            TaskComment? parent = null;
+            // Reload and protect write permissions and parent state on every attempt.
+            async Task<(Guid ProjectId, TaskCommentResponse Response)> CreateCommentAsync(CancellationToken transactionCt)
+            {
+                var task = await _access.GetWritableTaskAsync(boardId, taskId, transactionCt);
+                TaskComment? parent = null;
+                if (request.ParentCommentId is Guid parentId) {
+                    parent = await _comments.GetAsync(taskId, parentId, transactionCt);
+                    _access.EnsureParentCommentExists(parent);
+                }
 
-            if (request.ParentCommentId is Guid parentId) {
-                parent = await _comments.GetAsync(taskId, parentId, ct);
-                _access.EnsureParentCommentExists(parent);
+                var comment = new TaskComment(taskId, _currentUser.UserId, request.Content, parent);
+                var author = await _profiles.GetByIdAsync(_currentUser.UserId, transactionCt);
+                _activityRecorder.Record(TaskCommentActivity.Create(
+                    task, comment, ActivityEventType.TaskCommentCreated, ActivityEventType.TaskReplyCreated, activityId));
+                _comments.Add(comment);
+                await _comments.SaveChangesAsync(transactionCt);
+
+                var response = TaskCommentResponse.FromComment(comment) with {
+                    AuthorDisplayName = author.DisplayName,
+                    AuthorUserName = author.UserName
+                };
+
+                return (task.Board.ProjectId, response);
             }
 
-            var comment = new TaskComment(taskId, _currentUser.UserId, request.Content, parent);
-            var author = await _profiles.GetByIdAsync(_currentUser.UserId, ct);
-            _activityRecorder.Record(TaskCommentActivity.Create(
-                task, comment, ActivityEventType.TaskCommentCreated, ActivityEventType.TaskReplyCreated));
-            _comments.Add(comment);
-            await _comments.SaveChangesAsync(ct);
+            // The exact activity proves this creation after an uncertain commit.
+            Task<bool> VerifyCommentCreatedAsync(CancellationToken verificationCt)
+                => _activityRecorder.IsRecordedAsync(activityId, verificationCt);
+
+            var result = await _unitOfWork.ExecuteAsync(
+                operation: CreateCommentAsync,
+                verifySucceeded: VerifyCommentCreatedAsync,
+                ct: ct);
 
             try {
-                await _notifier.NotifyAsync(new TaskCommentsChanged(task.Board.ProjectId, boardId, taskId,
+                await _notifier.NotifyAsync(new TaskCommentsChanged(result.ProjectId, boardId, taskId,
                     TaskCommentChangeReasons.Created), CancellationToken.None);
             } catch (Exception) {
                 // A best-effort refresh hint must never invalidate a committed comment mutation.
             }
 
-            return TaskCommentResponse.FromComment(comment) with {
-                AuthorDisplayName = author.DisplayName,
-                AuthorUserName = author.UserName
-            };
+            return result.Response;
         }
     }
 }

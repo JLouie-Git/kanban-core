@@ -21,6 +21,28 @@ public sealed class TaskCommentRepository : ITaskCommentRepository
         _identity = identity;
     }
 
+    public async Task LockWriteContextAsync(Guid projectId, Guid boardId, Guid taskId, string userId, CancellationToken ct)
+    {
+        if (_db.UnitOfWorkTransaction is null ||
+            !ReferenceEquals(_db.Database.CurrentTransaction, _db.UnitOfWorkTransaction))
+            throw new InvalidOperationException("Comment write locks require a transaction owned by the Kanban unit of work.");
+
+        // Hold access and activation state through commit. Lock parents before children,
+        // including the board before the task to match task finished-state writes.
+        // Serializable isolation rejects rows changed since the access checks read them.
+        await _db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT 1 FROM \"Projects\" WHERE \"Id\" = {projectId} FOR SHARE", ct);
+        await _db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT 1 FROM \"ProjectMembers\" WHERE \"ProjectId\" = {projectId} AND \"UserId\" = {userId} FOR SHARE", ct);
+        await _db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT 1 FROM \"Boards\" WHERE \"Id\" = {boardId} AND \"ProjectId\" = {projectId} FOR SHARE", ct);
+        await _db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT 1 FROM \"Tasks\" WHERE \"Id\" = {taskId} AND \"BoardId\" = {boardId} FOR SHARE", ct);
+    }
+
+    public Task<bool> RevisionExistsAsync(Guid revisionId, CancellationToken ct)
+        => _db.TaskCommentRevisions.AsNoTracking().AnyAsync(revision => revision.Id == revisionId, ct);
+
     public async Task<IReadOnlyList<TaskCommentRevisionResponse>> GetRevisionsAsync(Guid commentId, CancellationToken ct)
     {
         var revisions = await _db.TaskCommentRevisions.AsNoTracking()
