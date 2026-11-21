@@ -12,20 +12,17 @@ namespace KanbanCore.Application.Features.TaskComments.Delete
         private readonly ITaskCommentRepository _comments;
         private readonly IBoardChangeNotifier _notifier;
         private readonly IActivityRecorder _activityRecorder;
-        private readonly IKanbanUnitOfWork _unitOfWork;
 
         public DeleteTaskCommentHandler(
             TaskCommentAccessService access,
             ITaskCommentRepository comments,
             IBoardChangeNotifier notifier,
-            IActivityRecorder activityRecorder,
-            IKanbanUnitOfWork unitOfWork)
+            IActivityRecorder activityRecorder)
         {
             _access = access;
             _comments = comments;
             _notifier = notifier;
             _activityRecorder = activityRecorder;
-            _unitOfWork = unitOfWork;
         }
 
         public async Task HandleAsync(
@@ -35,43 +32,28 @@ namespace KanbanCore.Application.Features.TaskComments.Delete
             uint version,
             CancellationToken ct)
         {
-            var activityId = Guid.NewGuid();
+            var task = await _access.GetAccessibleTaskAsync(boardId, taskId, ct);
+            _access.EnsureCanWriteTask(task);
 
-            // Keep access checks and the deletion in the same protected transaction.
-            async Task<Guid> DeleteCommentAsync(CancellationToken transactionCt)
-            {
-                var task = await _access.GetWritableTaskAsync(boardId, taskId, transactionCt);
-                var comment = await _access.GetAuthoredCommentAsync(taskId, commentId, transactionCt);
-
-                if (version == 0)
-                    throw new ArgumentException("Version is required.", nameof(version));
-                if (comment.Version != version)
-                    throw new ConcurrencyException("Comment was modified by another session. Reload before trying again.");
+            var comment = await _access.GetAuthoredCommentAsync(taskId, commentId, ct);
 
                 var hasReplies = await _comments.HasRepliesAsync(taskId, commentId, transactionCt);
                 if (hasReplies)
                     throw new ConflictException("A comment with replies cannot be deleted.");
 
-                _activityRecorder.Record(TaskCommentActivity.Create(
-                    task, comment, ActivityEventType.TaskCommentDeleted, ActivityEventType.TaskReplyDeleted, activityId));
-                
-                _comments.SetOriginalVersion(comment, version);
-                _comments.Remove(comment);
-                await _comments.SaveChangesAsync(transactionCt);
-                return task.Board.ProjectId;
-            }
+            var hasReplies = await _comments.HasRepliesAsync(taskId, commentId, ct);
+            if (hasReplies)
+                throw new ConflictException("A comment with replies cannot be deleted.");
 
-            // Preserve successful deletion when the commit acknowledgement is lost.
-            Task<bool> VerifyCommentDeletedAsync(CancellationToken verificationCt)
-                => _activityRecorder.IsRecordedAsync(activityId, verificationCt);
+            _activityRecorder.Record(TaskCommentActivity.Create(
+                task, comment, ActivityEventType.TaskCommentDeleted, ActivityEventType.TaskReplyDeleted));
+            _comments.SetOriginalVersion(comment, version);
+            _comments.Remove(comment);
 
-            var projectId = await _unitOfWork.ExecuteAsync(
-                operation: DeleteCommentAsync,
-                verifySucceeded: VerifyCommentDeletedAsync,
-                ct: ct);
+            await _comments.SaveChangesAsync(ct);
 
             try {
-                await _notifier.NotifyAsync(new TaskCommentsChanged(projectId, boardId, taskId,
+                await _notifier.NotifyAsync(new TaskCommentsChanged(task.Board.ProjectId, boardId, taskId,
                     TaskCommentChangeReasons.Deleted), CancellationToken.None);
             } catch (Exception) {
                 // A best-effort refresh hint must never invalidate a committed comment mutation.

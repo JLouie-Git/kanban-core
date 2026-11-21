@@ -28,14 +28,6 @@ KanbanCore is a project collaboration application built with ASP.NET Core, React
 - **User Dashboard:** personal statistics, recent project and assigned-task previews, project progress, and a current-state task completion timeline. Available to all authenticated users, including administrators.
 - Each dashboard section loads separately. Retrying a failed chart or list does not reload the other sections. See the [Dashboard guide](dashboards.md) for count definitions, date ranges, API responses, and access rules.
 
-## Dependency maintenance
-
-- **Dependency Audit** runs on pushes and pull requests targeting `development` or `main`, daily at **09:17 Asia/Singapore**, and manually from the Actions tab. Scheduled runs audit the latest default-branch commit; the workflow must be merged into `main` before its schedule is active.
-- npm checks the committed lockfile, including development dependencies. NuGet checks direct and transitive packages in all backend and test projects. Any reported vulnerability fails the audit, as do advisory-fetch errors. Audits do not install npm packages, run package scripts, or change package versions.
-- Dependabot checks npm, NuGet, and GitHub Actions versions weekly on Mondays at **09:30 Asia/Singapore**, opening pull requests against `development`. Minor and patch updates are grouped by ecosystem; major updates remain separate. Updates require review and the existing CI checks.
-- Enable **Dependabot alerts** and **Dependabot security updates** in the repository's security settings for advisory-driven alerts and security pull requests against the default branch. Those settings are separate from the version-update configuration. Check your GitHub Actions and Dependabot notification preferences to receive failures and alerts.
-- GitHub automatically disables scheduled workflows in public repositories after **60 days without repository activity**. Check and re-enable the schedule after a long pause; a scheduled workflow is not an indefinite inactivity alert. See [GitHub's schedule limits](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule).
-
 ## Repository Layout
 
 ```text
