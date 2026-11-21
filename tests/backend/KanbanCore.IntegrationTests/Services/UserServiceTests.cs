@@ -2,6 +2,7 @@ using KanbanCore.Infrastructure.Options;
 using Microsoft.Extensions.Options;
 using FluentAssertions;
 using KanbanCore.Application.Common.Exceptions;
+using KanbanCore.Application.Features.Admin.Users.GetStatistics;
 using KanbanCore.Domain.Entities;
 using KanbanCore.Infrastructure.Identity;
 using KanbanCore.Infrastructure.Identity.Constants;
@@ -19,6 +20,18 @@ namespace KanbanCore.IntegrationTests.Services
     public sealed class UserServiceTests : IntegrationTestBase
     {
         public UserServiceTests(PostgresContainerFixture postgres) : base(postgres) { }
+
+        [Fact]
+        public async Task GetUserAccountStatisticsAsync_ShouldReturnZerosWhenThereAreNoAccounts()
+        {
+            await using var kanbanDb = CreateKanbanDbContext();
+            await using var appDb = CreateAppDbContext();
+            var service = new UserService(kanbanDb, appDb, Options.Create(new ProjectOptions()), new CurrentUser("admin"));
+
+            var statistics = await service.GetUserAccountStatisticsAsync(CancellationToken.None);
+
+            statistics.Should().Be(new UserAccountStatisticsDto(0, 0, 0));
+        }
 
         [Fact]
         public async Task GetExistingUsersStatusAsync_ShouldFlagInactiveAndAdminUsers()
@@ -462,9 +475,19 @@ namespace KanbanCore.IntegrationTests.Services
 
         private sealed record CurrentUser(string UserId) : KanbanCore.Application.Common.Abstractions.ICurrentUser;
 
-        private sealed class CommitFailureInterceptor(bool failureAfterCommit, Func<Task>? afterCommit = null) : DbTransactionInterceptor
+        private sealed class CommitFailureInterceptor : DbTransactionInterceptor
         {
             private bool _armed = true;
+
+            private readonly bool _failureAfterCommit;
+            private readonly Func<Task>? _afterCommit;
+
+            public CommitFailureInterceptor(bool failureAfterCommit, Func<Task>? afterCommit = null)
+            {
+                _failureAfterCommit = failureAfterCommit;
+                _afterCommit = afterCommit;
+            }
+
             public int CommitAttempts { get; private set; }
             public int CompletedCommits { get; private set; }
 
@@ -473,7 +496,7 @@ namespace KanbanCore.IntegrationTests.Services
                 CancellationToken cancellationToken = default)
             {
                 CommitAttempts++;
-                if (_armed && !failureAfterCommit)
+                if (_armed && !_failureAfterCommit)
                 {
                     _armed = false;
                     throw new NpgsqlException("Simulated failure before commit.", new IOException());
@@ -486,11 +509,11 @@ namespace KanbanCore.IntegrationTests.Services
                 CancellationToken cancellationToken = default)
             {
                 CompletedCommits++;
-                if (_armed && failureAfterCommit)
+                if (_armed && _failureAfterCommit)
                 {
                     _armed = false;
-                    if (afterCommit is not null)
-                        await afterCommit();
+                    if (_afterCommit is not null)
+                        await _afterCommit();
                     throw new NpgsqlException("Simulated lost commit acknowledgement.", new IOException());
                 }
             }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Navigate, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from '../../auth/useAuth'
+import { ADMIN_DASHBOARD_PATH } from '../dashboardPaths'
 
 export function AdminLayout() {
   const location = useLocation()
@@ -54,6 +55,7 @@ export function AdminLayout() {
         )}
 
         <nav id="admin-navigation" className="admin-nav" aria-label="Admin navigation">
+          <NavLink to={ADMIN_DASHBOARD_PATH} end>Dashboard</NavLink>
           <NavLink to="/administration/users">Users</NavLink>
           <NavLink to="/administration/projects" end>Projects</NavLink>
         </nav>

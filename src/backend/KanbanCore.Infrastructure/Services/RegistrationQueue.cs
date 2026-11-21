@@ -17,15 +17,20 @@ public sealed record RegistrationResendDeliveryRequest(Guid RegistrationId, stri
     public override string ToString() => "RegistrationResendDeliveryRequest { [REDACTED] }";
 }
 
-public sealed class RegistrationQueue(IOptions<RegistrationOptions> options)
+public sealed class RegistrationQueue
 {
-    private readonly Channel<RegistrationDeliveryRequest> _requests = Channel.CreateBounded<RegistrationDeliveryRequest>(
-        new BoundedChannelOptions(options.Value.QueueCapacity) {
-            SingleReader = true,
-            SingleWriter = false,
-            FullMode = BoundedChannelFullMode.Wait,
-            AllowSynchronousContinuations = false
-        });
+    private readonly Channel<RegistrationDeliveryRequest> _requests;
+
+    public RegistrationQueue(IOptions<RegistrationOptions> options)
+    {
+        _requests = Channel.CreateBounded<RegistrationDeliveryRequest>(
+            new BoundedChannelOptions(options.Value.QueueCapacity) {
+                SingleReader = true,
+                SingleWriter = false,
+                FullMode = BoundedChannelFullMode.Wait,
+                AllowSynchronousContinuations = false
+            });
+    }
 
     // Public registration requests never wait for SMTP or queue capacity.
     public bool TryEnqueue(RegistrationDeliveryRequest request) => _requests.Writer.TryWrite(request);

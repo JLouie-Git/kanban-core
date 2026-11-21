@@ -2,8 +2,11 @@ using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Admin.Users.Deactivate;
 using KanbanCore.Application.Features.AccountActivities.GetList;
 using KanbanCore.Application.Features.Activities.Common;
+using KanbanCore.Application.Common.History;
 using KanbanCore.Application.Features.Admin.Users.GetAll;
 using KanbanCore.Application.Features.Admin.Users.GetDetails;
+using KanbanCore.Application.Features.Admin.Users.GetRegistrationHistory;
+using KanbanCore.Application.Features.Admin.Users.GetStatistics;
 using KanbanCore.Application.Features.Admin.Users.Lookup;
 using KanbanCore.Application.Features.Admin.Users.Reactivate;
 using Microsoft.AspNetCore.Authorization;
@@ -35,6 +38,27 @@ namespace KanbanCore.Api.Controllers
             CancellationToken ct)
         {
             var result = await handler.HandleAsync(request, ct);
+            return Ok(result);
+        }
+
+        [HttpGet("statistics")]
+        [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+        public async Task<ActionResult<UserAccountStatisticsDto>> GetStatistics(
+            [FromServices] GetUserAccountStatisticsHandler handler,
+            CancellationToken ct)
+        {
+            var result = await handler.HandleAsync(ct);
+            return Ok(result);
+        }
+
+        [HttpGet("registration-history")]
+        [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+        public async Task<ActionResult<UserRegistrationHistoryDto>> GetRegistrationHistory(
+            [FromQuery(Name = "")] HistoryRangeRequest request,
+            [FromServices] GetUserRegistrationHistoryHandler handler,
+            CancellationToken ct)
+        {
+            var result = await handler.HandleAsync(request.Range, ct);
             return Ok(result);
         }
 

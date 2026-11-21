@@ -4,6 +4,7 @@ import { createApiClient } from '../lib/api'
 import { env } from '../lib/env'
 import { toPageResult, type PageResult, type PagedApiResponse } from '../lib/pagination'
 import type { ProjectMember, ProjectMemberStatusFilter } from '../projects/projectMembersApi'
+import type { AdminHistory, AdminHistoryRange } from './adminHistory'
 
 export type AdminProject = {
   projectId: string
@@ -26,6 +27,12 @@ export type AdminProject = {
 }
 
 export type AdminProjectStatusFilter = 'all' | 'active' | 'inactive'
+export type AdminProjectStatistics = {
+  totalProjects: number
+  activeProjects: number
+  inactiveProjects: number
+}
+
 export type AdminProjectsPageResult = PageResult<AdminProject>
 export type AdminProjectMembersPageResult = PageResult<ProjectMember>
 
@@ -41,6 +48,15 @@ const adminApiClient = createApiClient({
   tokenProvider: () => loadAuthSession()?.token,
   onUnauthorized: handleUnauthorized,
 })
+
+export function getAdminProjectStatistics() {
+  return adminApiClient.get<AdminProjectStatistics>('/admin/projects/statistics')
+}
+
+export function getAdminProjectCreationHistory(range: AdminHistoryRange) {
+  const query = new URLSearchParams({ range })
+  return adminApiClient.get<AdminHistory>(`/admin/projects/creation-history?${query}`)
+}
 
 export async function getAdminProjects({
   page,

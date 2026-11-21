@@ -11,8 +11,12 @@ using Microsoft.EntityFrameworkCore;
 
 namespace KanbanCore.IntegrationTests.Api;
 
-public sealed class ProjectActivitiesEndpointsTests(PostgresContainerFixture postgres) : ApiEndpointTestBase(postgres)
+public sealed class ProjectActivitiesEndpointsTests : ApiEndpointTestBase
 {
+    public ProjectActivitiesEndpointsTests(PostgresContainerFixture postgres) : base(postgres)
+    {
+    }
+
     [Fact]
     public async Task History_ResolvesCurrentNamesAfterRenameAndLeaving_AndPreservesHistoricalValues()
     {

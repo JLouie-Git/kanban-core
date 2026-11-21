@@ -21,10 +21,14 @@ using Npgsql;
 namespace KanbanCore.IntegrationTests.Api;
 
 [Collection(IntegrationTestCollection.Name)]
-public sealed class AccountLockoutTests(PostgresContainerFixture postgres) : ApiEndpointTestBase(postgres)
+public sealed class AccountLockoutTests : ApiEndpointTestBase
 {
     private const string Username = "lockout-user";
     private const string Email = "lockout@example.test";
+
+    public AccountLockoutTests(PostgresContainerFixture postgres) : base(postgres)
+    {
+    }
 
     [Theory]
     [InlineData(0)]
@@ -130,8 +134,15 @@ public sealed class AccountLockoutTests(PostgresContainerFixture postgres) : Api
         persisted.LockoutEnd.Should().BeAfter(DateTimeOffset.UtcNow);
     }
 
-    private sealed class DisconnectDuringSave(CancellationTokenSource requestAborted) : SaveChangesInterceptor
+    private sealed class DisconnectDuringSave : SaveChangesInterceptor
     {
+        private readonly CancellationTokenSource _requestAborted;
+
+        public DisconnectDuringSave(CancellationTokenSource requestAborted)
+        {
+            _requestAborted = requestAborted;
+        }
+
         public bool Armed { get; set; }
 
         public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
@@ -141,7 +152,7 @@ public sealed class AccountLockoutTests(PostgresContainerFixture postgres) : Api
             if (Armed)
             {
                 Armed = false;
-                requestAborted.Cancel();
+                _requestAborted.Cancel();
                 cancellationToken.CanBeCanceled.Should().BeTrue();
                 cancellationToken.IsCancellationRequested.Should().BeFalse();
             }
@@ -234,10 +245,27 @@ public sealed class AccountLockoutTests(PostgresContainerFixture postgres) : Api
         }
     }
 
-    private sealed class FailedLoginWriteFault(
-        bool afterWrite, bool verificationFails, Func<Task> afterUpdate, bool timeout) : DbCommandInterceptor
+    private sealed class FailedLoginWriteFault : DbCommandInterceptor
     {
         private bool _failVerification;
+
+        private readonly bool _afterWrite;
+        private readonly bool _verificationFails;
+        private readonly Func<Task> _afterUpdate;
+        private readonly bool _timeout;
+
+        public FailedLoginWriteFault(
+            bool afterWrite,
+            bool verificationFails,
+            Func<Task> afterUpdate,
+            bool timeout)
+        {
+            _afterWrite = afterWrite;
+            _verificationFails = verificationFails;
+            _afterUpdate = afterUpdate;
+            _timeout = timeout;
+        }
+
         public bool Armed { get; private set; }
         public int UpdateCommands { get; private set; }
         public DateTimeOffset? PersistedLockoutEnd { get; private set; }
@@ -259,10 +287,10 @@ public sealed class AccountLockoutTests(PostgresContainerFixture postgres) : Api
             if (command.CommandText.Contains("UPDATE \"AspNetUsers\"", StringComparison.Ordinal))
             {
                 UpdateCommands++;
-                if (Armed && !afterWrite)
+                if (Armed && !_afterWrite)
                 {
                     Armed = false;
-                    if (timeout)
+                    if (_timeout)
                         await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
                     throw new NpgsqlException("Simulated connection failure before UPDATE.", new IOException());
                 }
@@ -274,14 +302,14 @@ public sealed class AccountLockoutTests(PostgresContainerFixture postgres) : Api
             DbCommand command, CommandExecutedEventData eventData, DbDataReader result,
             CancellationToken cancellationToken = default)
         {
-            if (Armed && afterWrite && command.CommandText.Contains("UPDATE \"AspNetUsers\"", StringComparison.Ordinal))
+            if (Armed && _afterWrite && command.CommandText.Contains("UPDATE \"AspNetUsers\"", StringComparison.Ordinal))
             {
                 Armed = false;
                 PersistedLockoutEnd = eventData.Context!.ChangeTracker.Entries<ApplicationUser>().Single().Entity.LockoutEnd;
                 await result.DisposeAsync();
-                await afterUpdate();
-                _failVerification = verificationFails;
-                if (timeout)
+                await _afterUpdate();
+                _failVerification = _verificationFails;
+                if (_timeout)
                     await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
                 throw new NpgsqlException("Simulated lost acknowledgement after UPDATE.", new IOException());
             }

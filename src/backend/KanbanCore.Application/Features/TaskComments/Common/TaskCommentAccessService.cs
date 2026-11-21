@@ -8,12 +8,25 @@ using KanbanCore.Application.Features.Tasks.Common;
 
 namespace KanbanCore.Application.Features.TaskComments.Common
 {
-    public sealed class TaskCommentAccessService(
-        ICurrentUser currentUser,
-        IBoardReadAccessService boardReadAccess,
-        ITaskRepository tasks,
-        ITaskCommentRepository comments)
+    public sealed class TaskCommentAccessService
     {
+        private readonly ICurrentUser _currentUser;
+        private readonly IBoardReadAccessService _boardReadAccess;
+        private readonly ITaskRepository _tasks;
+        private readonly ITaskCommentRepository _comments;
+
+        public TaskCommentAccessService(
+            ICurrentUser currentUser,
+            IBoardReadAccessService boardReadAccess,
+            ITaskRepository tasks,
+            ITaskCommentRepository comments)
+        {
+            _currentUser = currentUser;
+            _boardReadAccess = boardReadAccess;
+            _tasks = tasks;
+            _comments = comments;
+        }
+
         public void EnsureCommentExists<T>([NotNull] T? comment,
             string notFoundMessage = "Comment was deleted or does not exist.")
         {
@@ -44,10 +57,10 @@ namespace KanbanCore.Application.Features.TaskComments.Common
 
         public async Task<TaskComment> GetAuthoredCommentAsync(Guid taskId, Guid commentId, CancellationToken ct)
         {
-            var comment = await comments.GetAsync(taskId, commentId, ct);
+            var comment = await _comments.GetAsync(taskId, commentId, ct);
             EnsureCommentExists(comment);
 
-            if (comment.AuthorUserId != currentUser.UserId)
+            if (comment.AuthorUserId != _currentUser.UserId)
                 throw new ForbiddenException("Only the comment author can modify or delete this comment.");
 
             return comment;
@@ -58,9 +71,9 @@ namespace KanbanCore.Application.Features.TaskComments.Common
             if (boardId == Guid.Empty || taskId == Guid.Empty)
                 throw new ArgumentException("Board and task IDs are required.");
 
-            await boardReadAccess.EnsureCanReadBoardAsync(boardId, currentUser.UserId, "Task not found.", ct);
+            await _boardReadAccess.EnsureCanReadBoardAsync(boardId, _currentUser.UserId, "Task not found.", ct);
 
-            var task = await tasks.GetTaskForUpdateAsync(boardId, taskId, currentUser.UserId, ct);
+            var task = await _tasks.GetTaskForUpdateAsync(boardId, taskId, _currentUser.UserId, ct);
             TaskAccessChecks.EnsureTaskExists(task);
 
             return task;

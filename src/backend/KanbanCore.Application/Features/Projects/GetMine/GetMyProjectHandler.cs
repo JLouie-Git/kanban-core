@@ -1,5 +1,6 @@
 ﻿using KanbanCore.Application.Common.Abstractions;
 using KanbanCore.Application.Common.Pagination;
+using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Common.Validations;
 using KanbanCore.Application.Persistence;
 
@@ -18,14 +19,22 @@ namespace KanbanCore.Application.Features.Projects.GetMine
 
         public async Task<PagedResponse<GetMyProjectResponse>> HandleAsync(
             PaginationRequest pagination,
+            bool ownedByMe,
+            bool? isActive,
+            string? search,
             CancellationToken ct)
         {
             PaginationValidator.Validate(pagination);
+            if (search?.Contains('\0') == true)
+                throw new InvalidInputException("Project search cannot contain a null character.");
 
             var projects = await _repository.GetMyProjectOverviewsAsync(
                 _currentUser.UserId,
                 pagination.Page,
                 pagination.PageSize,
+                ownedByMe,
+                isActive,
+                search,
                 ct);
 
             var items = projects.Items

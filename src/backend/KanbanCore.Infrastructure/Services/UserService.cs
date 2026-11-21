@@ -6,6 +6,7 @@ using KanbanCore.Infrastructure.Options;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Application.Common.Pagination;
 using KanbanCore.Application.Features.Admin.Users.GetAll;
+using KanbanCore.Application.Features.Admin.Users.GetStatistics;
 using KanbanCore.Application.Features.Admin.Users.Lookup;
 using KanbanCore.Application.Features.ProjectMembers.Common;
 using KanbanCore.Application.Features.ProjectMembers.GetAvailableUsers;
@@ -190,6 +191,20 @@ namespace KanbanCore.Infrastructure.Services
                 )
                 .Distinct()
                 .CountAsync(ct);
+        }
+
+        public async Task<UserAccountStatisticsDto> GetUserAccountStatisticsAsync(CancellationToken ct)
+        {
+            var statistics = await _appDbContext.Users
+                .AsNoTracking()
+                .GroupBy(_ => 1)
+                .Select(users => new UserAccountStatisticsDto(
+                    users.LongCount(),
+                    users.LongCount(user => user.IsActive),
+                    users.LongCount(user => !user.IsActive)))
+                .SingleOrDefaultAsync(ct);
+
+            return statistics ?? new UserAccountStatisticsDto(0, 0, 0);
         }
 
         public async Task<PagedResponse<UserDetailsDto>> GetAllUsersAsync(

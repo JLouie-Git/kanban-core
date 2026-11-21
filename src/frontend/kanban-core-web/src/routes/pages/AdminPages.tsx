@@ -1,7 +1,7 @@
 import { ActivityHistoryAction } from '../../activities/ActivityHistory'
 import { DrawerDetailsLink, DrawerReturnAction } from '../../components/DrawerActions'
 import { MarkdownRenderer } from '../../components/MarkdownRenderer'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   getAdminProject,
@@ -27,7 +27,7 @@ import {
 } from '../../admin/adminUsersApi'
 import { getSessionUserId } from '../../auth/roles'
 import { useAuth } from '../../auth/useAuth'
-import { EmptyState, ErrorState, LoadingState } from '../../components/StateComponents'
+import { EmptyState, ErrorState, LoadingIndicator, LoadingState } from '../../components/StateComponents'
 import { ApiError } from '../../lib/api'
 import { useDebouncedValue } from '../../lib/useDebouncedValue'
 import { useRequestQuery } from '../../lib/requestState'
@@ -375,6 +375,33 @@ function UserStatusPill({ isActive }: { isActive: boolean }) {
   )
 }
 
+function useAdminListRetryFocus(isLoading: boolean, reload: () => Promise<unknown>) {
+  const headingRef = useRef<HTMLHeadingElement>(null)
+  const retryButtonRef = useRef<HTMLButtonElement>(null)
+  const movedFocusToHeading = useRef(false)
+
+  useLayoutEffect(() => {
+    if (isLoading || !movedFocusToHeading.current) {
+      return
+    }
+
+    movedFocusToHeading.current = false
+    if (document.activeElement === headingRef.current) {
+      retryButtonRef.current?.focus()
+    }
+  }, [isLoading])
+
+  function retry() {
+    if (document.activeElement === retryButtonRef.current) {
+      movedFocusToHeading.current = true
+      headingRef.current?.focus()
+    }
+    void reload()
+  }
+
+  return { headingRef, retryButtonRef, retry }
+}
+
 
 export function AdminUsersPage() {
   const { session } = useAuth()
@@ -396,6 +423,9 @@ export function AdminUsersPage() {
   } = userFilters
   const [selectedUserPreview, setSelectedUserPreview] = useState<AdminUser | null>(null)
   const [selectedUserFailure, setSelectedUserFailure] = useState<{ userId: string | null; message: string } | null>(null)
+  const userDetailsFeedbackRef = useRef<HTMLDivElement>(null)
+  const retryUserDetailsRef = useRef<HTMLButtonElement>(null)
+  const closeUserDetailsRef = useRef<HTMLButtonElement>(null)
   const [pendingAction, setPendingAction] = useState<{
     action: UserStatusAction
     user: AdminUser
@@ -475,7 +505,7 @@ export function AdminUsersPage() {
     return getAdminUser(selectedUserId)
   }, [selectedUserId])
 
-  // Keep failure feedback mounted during retries, scoped to the currently opened user.
+  // Scope detail failures to the currently opened user.
   const handleSelectedUserError = useCallback((error: unknown) => {
     setSelectedUserFailure({ userId: selectedUserId, message: toReadableAdminUsersError(error) })
   }, [selectedUserId])
@@ -631,12 +661,25 @@ export function AdminUsersPage() {
   const showInitialUsersLoading = isLoading && !usersPage
   const showUsersError = Boolean(loadError && !usersPage)
   const deactivateConflict = getDeactivateActiveProjectsConflict(actionError)
+  const { headingRef, retryButtonRef, retry } = useAdminListRetryFocus(isLoading, reloadUsers)
+
+  useLayoutEffect(() => {
+    if (isLoadingSelectedUser || document.activeElement !== userDetailsFeedbackRef.current) {
+      return
+    }
+
+    const focusTarget = selectedUserError ? retryUserDetailsRef.current : closeUserDetailsRef.current
+    focusTarget?.focus()
+  }, [isLoadingSelectedUser, selectedUserError])
 
   return (
     <section className="page-panel admin-page-panel">
       <div className="admin-page-header">
         <p className="eyebrow">Administrator</p>
-        <h1>Users</h1>
+        <div className="loading-title-row">
+          <h1 ref={headingRef} className="admin-list-heading" tabIndex={-1}>Users</h1>
+          <LoadingIndicator active={isLoading && Boolean(usersPage)} label="Loading users…" />
+        </div>
         <p className="intro">
           Manage account access and review user status.
         </p>
@@ -690,7 +733,7 @@ export function AdminUsersPage() {
         <ErrorState
           title="Users unavailable"
           message={loadError}
-          onRetry={() => void reloadUsers()}
+          action={<button ref={retryButtonRef} type="button" onClick={retry}>Try again</button>}
         />
       ) : null}
 
@@ -923,15 +966,24 @@ export function AdminUsersPage() {
                     <ActivityHistoryAction key={selectedUser.userId} resource={{ type: 'account', userId: selectedUser.userId }} />
                   </>
                 ) : null}
-                <DrawerReturnAction label="Close user details" onReturn={closeUserDrawer} />
+                <DrawerReturnAction ref={closeUserDetailsRef} label="Close user details" onReturn={closeUserDrawer} />
               </nav>
-              <div className="project-drawer-content" aria-busy={isLoadingSelectedUser}>
-                <div className="admin-user-drawer-feedback">
-                  <p role={selectedUserError ? 'alert' : 'status'}>
-                    {selectedUserError || (isLoadingSelectedUser ? 'Loading user details…' : '')}
-                  </p>
-                  {selectedUserError && (
-                    <button type="button" className="secondary-button" disabled={isLoadingSelectedUser} onClick={() => void reloadSelectedUser()}>
+              <div className="project-drawer-content">
+                <div ref={userDetailsFeedbackRef} className="admin-user-drawer-feedback" tabIndex={-1}>
+                  <div>
+                    <p><LoadingIndicator active={isLoadingSelectedUser} label="Loading user details…" /></p>
+                    {!isLoadingSelectedUser && selectedUserError && <p role="alert">{selectedUserError}</p>}
+                  </div>
+                  {!isLoadingSelectedUser && selectedUserError && (
+                    <button
+                      ref={retryUserDetailsRef}
+                      type="button"
+                      className="secondary-button"
+                      onClick={() => {
+                        userDetailsFeedbackRef.current?.focus()
+                        void reloadSelectedUser()
+                      }}
+                    >
                       Retry
                     </button>
                   )}
@@ -949,6 +1001,7 @@ export function AdminUsersPage() {
                       selectedUser.isActive ? 'admin-user-drawer-facts-active' : '',
                     ].filter(Boolean).join(' ')}
                     aria-label="User facts"
+                    aria-busy={isLoadingSelectedUser}
                   >
                     <div>
                       <dt>Email</dt>
@@ -1151,6 +1204,7 @@ export function AdminProjectsPage() {
   const isEmptyPage = Boolean(projectsPage && projectsPage.totalCount > 0 && projectsPage.items.length === 0)
   const showInitialProjectsLoading = isLoading && !projectsPage
   const showProjectsError = Boolean(loadError && !projectsPage)
+  const { headingRef, retryButtonRef, retry } = useAdminListRetryFocus(isLoading, reloadProjects)
 
   function closeProjectDrawer() {
     setSelectedProject(null)
@@ -1186,7 +1240,10 @@ export function AdminProjectsPage() {
     <section className="page-panel admin-page-panel">
       <div className="admin-page-header">
         <p className="eyebrow">Administrator</p>
-        <h1>Projects</h1>
+        <div className="loading-title-row">
+          <h1 ref={headingRef} className="admin-list-heading" tabIndex={-1}>Projects</h1>
+          <LoadingIndicator active={isLoading && Boolean(projectsPage)} label="Loading projects…" />
+        </div>
         <p className="intro">
           Review project ownership, membership, and lifecycle state across the workspace.
         </p>
@@ -1249,7 +1306,7 @@ export function AdminProjectsPage() {
         <ErrorState
           title="Projects unavailable"
           message={loadError}
-          onRetry={() => void reloadProjects()}
+          action={<button ref={retryButtonRef} type="button" onClick={retry}>Try again</button>}
         />
       ) : null}
 

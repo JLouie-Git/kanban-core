@@ -108,19 +108,28 @@ namespace KanbanCore.IntegrationTests.Repository
                 persisted.Version.Should().Be(competingVersion!.Value, "a no-change retry must not update the competing activation");
         }
 
-        private sealed class OwnershipCommitFailure(bool ownCommitSucceeded, Func<Task> competingTransfer) : DbTransactionInterceptor
+        private sealed class OwnershipCommitFailure : DbTransactionInterceptor
         {
+            private readonly bool _ownCommitSucceeded;
+            private readonly Func<Task> _competingTransfer;
+
+            public OwnershipCommitFailure(bool ownCommitSucceeded, Func<Task> competingTransfer)
+            {
+                _ownCommitSucceeded = ownCommitSucceeded;
+                _competingTransfer = competingTransfer;
+            }
+
             public bool FaultInjected { get; private set; }
 
             public override async ValueTask<InterceptionResult> TransactionCommittingAsync(
                 DbTransaction transaction, TransactionEventData eventData, InterceptionResult result,
                 CancellationToken cancellationToken = default)
             {
-                if (!FaultInjected && !ownCommitSucceeded)
+                if (!FaultInjected && !_ownCommitSucceeded)
                 {
                     FaultInjected = true;
                     await transaction.RollbackAsync(cancellationToken);
-                    await competingTransfer();
+                    await _competingTransfer();
                     throw new NpgsqlException("Simulated uncertain commit with a competing transfer.", new IOException());
                 }
                 return result;
@@ -129,7 +138,7 @@ namespace KanbanCore.IntegrationTests.Repository
             public override Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData eventData,
                 CancellationToken cancellationToken = default)
             {
-                if (!FaultInjected && ownCommitSucceeded)
+                if (!FaultInjected && _ownCommitSucceeded)
                 {
                     FaultInjected = true;
                     throw new NpgsqlException("Simulated lost commit acknowledgement.", new IOException());

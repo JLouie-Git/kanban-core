@@ -190,9 +190,12 @@
 .app-account-menu button:focus-visible,
 .nav-links a:focus-visible,
 .admin-nav a:focus-visible,
+.admin-statistics-card:focus-visible,
+.dashboard-statistics-card:focus-visible,
 .admin-control-toggle:focus-visible,
 .admin-search-field input:focus-visible,
 .admin-filter-field select:focus-visible,
+.dashboard-filter-field select:focus-visible,
 .admin-row-actions button:focus-visible,
 .admin-user-overview + .form-actions button:focus-visible,
 .admin-user-summary-link:focus-visible,
@@ -383,6 +386,546 @@
   max-width: 760px;
 }
 
+.admin-dashboard-header,
+.admin-dashboard-header .intro {
+  max-width: none;
+}
+
+.user-dashboard {
+  align-content: start;
+}
+
+.user-dashboard-sections {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.user-dashboard-section {
+  min-width: 0;
+  min-height: 152px;
+  align-content: start;
+}
+
+.user-dashboard-section:first-child {
+  grid-column: 1 / -1;
+  min-height: 112px;
+}
+
+.personal-statistics-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.assigned-tasks-results {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.loading-title-row,
+.assigned-tasks-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.assigned-task-row,
+.my-project-row {
+  cursor: pointer;
+}
+
+.assigned-task-row:hover,
+.my-project-row:hover {
+  background: var(--panel-bg);
+}
+
+.assigned-task-row:focus-visible,
+.my-project-row:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: -3px;
+}
+
+.assigned-task-overdue {
+  color: var(--danger);
+  font-weight: 700;
+}
+
+.assigned-tasks-table {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.assigned-tasks-table table {
+  min-width: 600px;
+}
+
+.my-projects-heading,
+.assigned-tasks-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.my-projects-heading .my-projects-view-all {
+  width: auto;
+  min-height: 28px;
+  padding: 4px 9px;
+  border-color: var(--border-strong);
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--text-muted);
+  background: transparent;
+}
+
+.my-projects-name {
+  display: block;
+  overflow: hidden;
+  color: var(--heading);
+  font-weight: 800;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.my-projects-table {
+  overflow-x: auto;
+}
+
+.my-projects-table :is(th, td):not(:first-child) {
+  width: 1%;
+  padding-inline: 16px;
+  white-space: nowrap;
+}
+
+.my-projects-table :is(th, td):nth-child(n + 3) {
+  text-align: center;
+}
+
+.my-projects-table td:first-child {
+  max-width: 0;
+}
+
+.my-projects-table td:nth-child(2) {
+  max-width: 9rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.my-projects-table :is(th, td) {
+  vertical-align: top;
+}
+
+.personal-statistics-content > * {
+  grid-area: 1 / 1;
+  align-self: start;
+}
+
+.personal-statistics-cards {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.assigned-tasks-section .dashboard-section-heading {
+  scroll-margin-top: 96px;
+}
+
+.assigned-tasks-table table,
+.my-projects-table table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.assigned-tasks-table :is(th, td),
+.my-projects-table :is(th, td) {
+  padding: 8px 6px;
+  border-bottom: 1px solid var(--border);
+}
+
+.assigned-tasks-table th,
+.my-projects-table th {
+  color: var(--heading);
+  white-space: nowrap;
+}
+
+.my-projects-table table {
+  table-layout: auto;
+}
+
+.assigned-tasks-table td:nth-child(2) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.assigned-tasks-placeholder {
+  display: block;
+  width: 75%;
+  height: 1em;
+  border-radius: 4px;
+  background: var(--border-strong);
+}
+
+@media (max-width: 820px) {
+  .user-dashboard-sections {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .personal-statistics-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.admin-dashboard-sections {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: minmax(112px, auto) minmax(224px, auto);
+  gap: 14px;
+}
+
+.admin-statistics {
+  align-content: start;
+  min-width: 0;
+}
+
+.admin-statistics .state-actions {
+  align-items: center;
+}
+
+.admin-statistics .state-actions button {
+  min-height: 34px;
+  padding-inline: 11px;
+}
+
+.admin-statistics-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* Keep the error panel's height while the placeholders are visible during a retry. */
+.admin-statistics-content > .state-panel-error,
+.admin-statistics-content > .admin-statistics-cards {
+  grid-area: 1 / 1;
+  align-self: start;
+}
+
+.admin-statistics-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
+  gap: 8px;
+}
+
+.admin-statistics-card,
+.dashboard-statistics-card {
+  display: grid;
+  align-content: space-between;
+  justify-items: start;
+  min-width: 0;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-muted);
+  background: var(--panel-bg);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+  text-decoration: none;
+}
+
+a.admin-statistics-card:hover,
+:is(a, button).dashboard-statistics-card:hover {
+  border-color: var(--accent);
+  color: var(--heading);
+}
+
+.dashboard-statistics-card {
+  font: inherit;
+  font-size: 0.875rem;
+  text-align: left;
+}
+
+button.dashboard-statistics-card {
+  cursor: pointer;
+}
+
+.admin-statistics-card strong,
+.dashboard-statistics-card strong {
+  color: var(--heading);
+  font-size: 1.5rem;
+  line-height: 1.25;
+}
+
+.admin-statistics-placeholder,
+.dashboard-statistics-placeholder {
+  display: flex;
+  align-items: center;
+  min-height: 1.875rem;
+}
+
+.admin-statistics-placeholder::before,
+.dashboard-statistics-placeholder::before {
+  width: 3ch;
+  height: 1rem;
+  border-radius: 4px;
+  background: var(--border-strong);
+  content: '';
+}
+
+.admin-history-section {
+  min-width: 0;
+  align-content: start;
+  container-type: inline-size;
+}
+
+.admin-history-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.admin-history-heading .admin-history-view-data {
+  width: auto;
+  min-height: 28px;
+  padding: 4px 9px;
+  border-color: var(--border-strong);
+  color: var(--text-muted);
+  background: transparent;
+  font-size: 0.8rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.admin-history-heading .admin-history-view-data:hover {
+  color: var(--heading);
+  background: var(--panel-bg);
+}
+
+.admin-history-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+
+.admin-history-toolbar .dashboard-filter-field {
+  margin-inline-start: auto;
+}
+
+.admin-history-caption {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  column-gap: 12px;
+  font-size: 0.875rem;
+}
+
+.admin-history-caption > [aria-hidden='true'],
+.admin-history-data-action[aria-hidden='true'] {
+  visibility: hidden;
+}
+
+.admin-history-body {
+  min-width: 0;
+}
+
+.admin-history-body-no-data {
+  display: grid;
+}
+
+.admin-history-body-no-data > .admin-history-frame,
+.admin-history-body-no-data > .state-panel-error {
+  grid-area: 1 / 1;
+}
+
+.admin-history-chart-area {
+  position: relative;
+  min-height: calc(100cqw * 176 / 436);
+}
+
+.admin-history-plot,
+.admin-history-skeleton {
+  display: block;
+  width: 100%;
+  aspect-ratio: 436 / 176;
+}
+
+.admin-history-skeleton {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: repeating-linear-gradient(
+    to bottom,
+    var(--panel-bg) 0 24%,
+    var(--border) 24% 25%
+  );
+}
+
+.admin-history-skeleton-refresh {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 4px;
+  border: 0;
+  background: repeating-linear-gradient(to right, var(--border-strong) 0 22%, var(--panel-bg) 22% 25%);
+  pointer-events: none;
+}
+
+.admin-history-plot line {
+  stroke: var(--border-strong);
+}
+
+.admin-history-plot text {
+  fill: var(--text-muted);
+  font-size: 10.5px;
+}
+
+.admin-history-plot polyline {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.admin-history-point circle {
+  fill: var(--accent);
+}
+
+.admin-history-point:hover circle {
+  r: 4.5px;
+}
+
+.admin-history-data-action {
+  flex-shrink: 0;
+}
+
+.project-details-drawer.admin-history-drawer {
+  position: fixed;
+  inset: 0 0 0 auto;
+  width: min(100%, 480px);
+  min-height: 0;
+  height: 100%;
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  grid-template-rows: auto minmax(0, 1fr);
+  overflow: visible;
+  border: 0;
+  border-inline-start: 1px solid var(--border);
+  color: var(--text);
+  font-weight: 400;
+}
+
+.admin-history-drawer:not([open]) {
+  display: none;
+}
+
+.admin-history-drawer::backdrop {
+  background: rgb(0 0 0 / 0.22);
+}
+
+.admin-history-drawer .project-drawer-header {
+  gap: 6px;
+}
+
+.admin-history-drawer .project-drawer-title-row {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.admin-history-drawer .project-drawer-header p {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+
+.admin-history-drawer .project-drawer-content {
+  overscroll-behavior: contain;
+}
+
+.admin-history-drawer table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 0.875rem;
+}
+
+.admin-history-drawer th,
+.admin-history-drawer td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.admin-history-drawer thead th {
+  color: var(--text-muted);
+  font-size: 0.9375rem;
+  font-weight: 700;
+}
+
+.admin-history-drawer tbody th {
+  font-weight: inherit;
+}
+
+.admin-history-drawer :is(th, td):last-child {
+  text-align: right;
+}
+
+.admin-history-body .state-panel-error {
+  margin-top: 8px;
+}
+
+.admin-history-body-no-data > .state-panel-error {
+  position: relative;
+  align-content: start;
+  gap: 8px;
+  padding: 10px;
+  overflow-wrap: anywhere;
+}
+
+.admin-history-body-no-data > .state-panel-error h2 {
+  font-size: 1rem;
+}
+
+.admin-history-body-no-data > .state-panel-error p {
+  margin-top: 4px;
+  font-size: 0.875rem;
+}
+
+.admin-history-body .state-actions {
+  align-items: center;
+}
+
+.dashboard-section-error-message {
+  display: grid;
+}
+
+.dashboard-section-error-message > span {
+  grid-area: 1 / 1;
+}
+
+.dashboard-section-error-retrying :is(h2, .dashboard-section-error-detail, button) {
+  visibility: hidden;
+}
+
+.dashboard-section-error-retrying.state-panel-error {
+  border-color: transparent;
+  background: transparent;
+  pointer-events: none;
+}
+
+.admin-list-heading:focus-visible,
+.admin-dashboard-section-heading:focus-visible,
+.dashboard-section-heading:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+
 .admin-page-header h1,
 .admin-page-header .intro {
   min-width: 0;
@@ -428,7 +971,8 @@
 }
 
 .admin-search-field,
-.admin-filter-field {
+.admin-filter-field,
+.dashboard-filter-field {
   display: grid;
   min-width: 0;
   gap: 7px;
@@ -437,8 +981,16 @@
   font-weight: 800;
 }
 
+.dashboard-filter-field {
+  grid-template-columns: auto minmax(0, auto);
+  align-items: center;
+  justify-self: start;
+  gap: 8px;
+}
+
 .admin-search-field input,
-.admin-filter-field select {
+.admin-filter-field select,
+.dashboard-filter-field select {
   min-height: 42px;
   width: 100%;
   min-width: 0;
@@ -447,6 +999,12 @@
   padding: 0 12px;
   color: var(--text);
   background: var(--panel-bg);
+}
+
+.dashboard-filter-field select {
+  min-height: 30px;
+  padding-inline: 7px;
+  font-size: 0.8rem;
 }
 
 .admin-users-table {
@@ -596,6 +1154,11 @@
   box-shadow: 0 20px 50px var(--shadow);
 }
 
+.page-loading-panel {
+  min-height: auto;
+  align-content: start;
+}
+
 .auth-card {
   display: grid;
   width: min(100%, 900px);
@@ -620,6 +1183,11 @@
 .projects-panel {
   align-content: start;
   min-height: auto;
+}
+
+.projects-filter-toolbar {
+  position: static;
+  grid-template-columns: minmax(220px, 1fr) repeat(2, minmax(160px, 200px));
 }
 
 .action-rail-shell,
@@ -2347,8 +2915,31 @@ h1 {
   cursor: pointer;
 }
 
-.project-summary-button:hover {
+.project-summary-button:not([aria-disabled='true']):hover {
   background: rgba(143, 199, 255, 0.06);
+}
+
+.project-summary-button[aria-disabled='true'] {
+  cursor: not-allowed;
+}
+
+.project-results[data-placeholder] :is(.project-list-item, .state-panel) {
+  position: relative;
+}
+
+/* The hidden cards still size the placeholders, including wrapped text. */
+.project-results[data-placeholder] :is(.project-summary-button, .state-panel > *),
+.project-pagination-label[data-pending] {
+  visibility: hidden;
+}
+
+.project-results[data-placeholder] :is(.project-list-item, .state-panel)::after {
+  position: absolute;
+  inset: 18px;
+  background:
+    linear-gradient(var(--border-strong), var(--border-strong)) left top / 42% 14px no-repeat,
+    linear-gradient(var(--border), var(--border)) left 26px / 65% 10px no-repeat;
+  content: '';
 }
 
 .project-summary-button-selected {
@@ -2356,7 +2947,7 @@ h1 {
   background: rgba(143, 199, 255, 0.09);
 }
 
-.project-summary-button-selected:hover {
+.project-summary-button-selected:not([aria-disabled='true']):hover {
   background: rgba(143, 199, 255, 0.12);
 }
 
@@ -2570,7 +3161,8 @@ h1 {
   font-size: 1rem;
 }
 
-.project-drawer-title-row h2 {
+.project-drawer-title-row h2,
+.admin-history-drawer .project-drawer-title-row h2 {
   min-width: 0;
   margin: 0;
   color: var(--heading);
@@ -3493,7 +4085,8 @@ h1 {
 }
 
 .task-form .task-select-trigger,
-.activity-filters .task-select-trigger {
+.activity-filters .task-select-trigger,
+.project-progress-picker .task-select-trigger {
   display: flex;
   width: 100%;
   min-height: 44px;
@@ -3511,14 +4104,17 @@ h1 {
 }
 
 .task-form .task-select-trigger:hover,
-.activity-filters .task-select-trigger:hover {
+.activity-filters .task-select-trigger:hover,
+.project-progress-picker .task-select-trigger:hover {
   background: var(--panel-bg);
 }
 
 .task-form .task-select-trigger:focus-visible,
 .task-form .task-select-trigger[aria-expanded="true"],
 .activity-filters .task-select-trigger:focus-visible,
-.activity-filters .task-select-trigger[aria-expanded="true"] {
+.activity-filters .task-select-trigger[aria-expanded="true"],
+.project-progress-picker .task-select-trigger:focus-visible,
+.project-progress-picker .task-select-trigger[aria-expanded="true"] {
   outline: none;
   border-color: var(--accent);
   box-shadow: 0 0 0 3px rgba(47, 143, 131, 0.16);
@@ -3553,7 +4149,8 @@ h1 {
 }
 
 .task-form .task-select-option,
-.activity-filters .task-select-option {
+.activity-filters .task-select-option,
+.project-progress-picker .task-select-option {
   display: block;
   width: 100%;
   min-height: 40px;
@@ -3571,7 +4168,8 @@ h1 {
 }
 
 .task-form .task-select-option:last-child,
-.activity-filters .task-select-option:last-child {
+.activity-filters .task-select-option:last-child,
+.project-progress-picker .task-select-option:last-child {
   border-bottom: 0;
 }
 
@@ -3580,7 +4178,10 @@ h1 {
 .task-form .task-select-option[aria-selected="true"],
 .activity-filters .task-select-option:hover,
 .activity-filters .task-select-option[aria-selected="true"],
-.activity-filters .activity-filter-option-active {
+.activity-filters .activity-filter-option-active,
+.project-progress-picker .task-select-option:hover,
+.project-progress-picker .task-select-option[aria-selected="true"],
+.project-progress-picker .project-progress-option-active {
   color: var(--heading);
   background: rgba(47, 143, 131, 0.14);
 }
@@ -4721,7 +5322,8 @@ h1 {
   font-weight: 800;
 }
 
-.pagination-controls button:disabled {
+.pagination-controls button:disabled,
+.project-pagination-controls button[aria-disabled='true'] {
   cursor: not-allowed;
   opacity: 0.58;
 }
@@ -5125,6 +5727,31 @@ h1 {
   border-top-color: var(--accent);
   border-radius: 50%;
   animation: state-spinner-rotate 900ms linear infinite;
+}
+
+.loading-indicator {
+  display: inline-flex;
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  vertical-align: middle;
+}
+
+.loading-indicator[aria-hidden='true'] {
+  visibility: hidden;
+}
+
+.loading-indicator .state-spinner {
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  border-width: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .state-spinner {
+    animation: none;
+  }
 }
 
 .state-panel-error {

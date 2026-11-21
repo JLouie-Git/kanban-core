@@ -8,11 +8,18 @@ using Microsoft.Extensions.Options;
 
 namespace KanbanCore.Infrastructure.Services;
 
-public sealed class SmtpEmailSender(IOptions<AuthenticationEmailOptions> options) : IEmailSender
+public sealed class SmtpEmailSender : IEmailSender
 {
+    private readonly IOptions<AuthenticationEmailOptions> _options;
+
+    public SmtpEmailSender(IOptions<AuthenticationEmailOptions> options)
+    {
+        _options = options;
+    }
+
     public async Task SendAsync(EmailMessage message, CancellationToken cancellationToken = default)
     {
-        var smtp = options.Value.Smtp;
+        var smtp = _options.Value.Smtp;
         using var client = new SmtpClient(smtp.Host, smtp.Port)
         {
             EnableSsl = smtp.EnableSsl,

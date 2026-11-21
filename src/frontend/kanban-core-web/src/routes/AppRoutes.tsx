@@ -1,11 +1,15 @@
 import { lazy, Suspense } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { LoadingState } from '../components/StateComponents'
+import { PROJECTS_PATH } from '../projects/projectPaths'
+import { ADMIN_DASHBOARD_PATH, USER_DASHBOARD_PATH } from './dashboardPaths'
 import { PageLoadBoundary } from './PageLoadBoundary'
 import { AdminLayout } from './layouts/AdminLayout'
 import { AuthenticatedLayout } from './layouts/AuthenticatedLayout'
 import { PublicLayout } from './layouts/PublicLayout'
+import { AdminDashboardPage } from './pages/AdminDashboardPage'
 import { NotFoundPage } from './pages/NotFoundPage'
+import { UserDashboardPage } from './pages/UserDashboardPage'
 // Keep token-bearing flows eager so they remove credentials from the URL immediately.
 import { PasswordRecoveryPage } from './pages/PasswordRecoveryPage'
 import { VerifyEmailPage } from './pages/VerifyEmailPage'
@@ -27,7 +31,7 @@ export function AppRoutes() {
 
   return (
     <PageLoadBoundary pathname={pathname}>
-      <Suspense fallback={<main className="page-panel"><LoadingState title="Loading page" message="Getting the page ready." /></main>}>
+      <Suspense fallback={<main className="page-panel page-loading-panel"><LoadingState title="Loading page" message="Getting the page ready." /></main>}>
         <Routes>
           <Route element={<PublicLayout />}>
             <Route path="/login" element={<LoginPage />} />
@@ -37,16 +41,18 @@ export function AppRoutes() {
           </Route>
 
           <Route element={<AuthenticatedLayout />}>
-            <Route index element={<Navigate to="/profile" replace />} />
+            <Route index element={<Navigate to={USER_DASHBOARD_PATH} replace />} />
+            <Route path={USER_DASHBOARD_PATH} element={<UserDashboardPage />} />
             <Route path="/profile" element={<ProfilePage />} />
             <Route path="/verify-email" element={<VerifyEmailPage />} />
-            <Route path="/projects" element={<ProjectsPage />} />
+            <Route path={PROJECTS_PATH} element={<ProjectsPage />} />
             <Route path="/projects/:projectId/edit" element={<ProjectEditPage />} />
             <Route path="/projects/:projectId/members" element={<ProjectMembersPage />} />
             <Route path="/projects/:projectId/boards/:boardId" element={<BoardPage />} />
             <Route path="/projects/:projectId" element={<ProjectDetailsPage />} />
             <Route path="/administration" element={<AdminLayout />}>
-              <Route index element={<Navigate to="users" replace />} />
+              <Route index element={<Navigate to="dashboard" replace />} />
+              <Route path={ADMIN_DASHBOARD_PATH} element={<AdminDashboardPage />} />
               <Route path="users" element={<AdminUsersPage />} />
               <Route path="projects" element={<AdminProjectsPage />} />
               <Route path="projects/:projectId" element={<AdminProjectDetailsPage />} />

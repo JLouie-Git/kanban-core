@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { LoadingIndicator } from '../components/StateComponents'
 import { toReadableRequestError, useRequestQuery } from '../lib/requestState'
 import {
   ACCOUNT_ACTIVITY_EVENT_TYPES,
@@ -566,7 +567,7 @@ export function ActivityHistoryModal({ path, eventTypes = ACTIVITY_EVENT_TYPES, 
         )}
         <div className="activity-footer-note">
           <small className="activity-timezone-tip">Times are shown in your local timezone.</small>
-          <p className="activity-loading-status" role="status">{isLoading ? 'Loading activity…' : ''}</p>
+          <LoadingIndicator active={isLoading} label="Loading activity…" />
         </div>
       </footer>
     </section>

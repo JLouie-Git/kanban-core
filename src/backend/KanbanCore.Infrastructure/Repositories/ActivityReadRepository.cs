@@ -9,26 +9,35 @@ using Microsoft.EntityFrameworkCore;
 
 namespace KanbanCore.Infrastructure.Repositories;
 
-public sealed class ActivityReadRepository(KanbanDbContext db, AppDbContext identity) : IActivityReadRepository
+public sealed class ActivityReadRepository : IActivityReadRepository
 {
+    private readonly KanbanDbContext _db;
+    private readonly AppDbContext _identity;
+
+    public ActivityReadRepository(KanbanDbContext db, AppDbContext identity)
+    {
+        _db = db;
+        _identity = identity;
+    }
+
     public Task<ActivityPageResponse> GetProjectPageAsync(
         Guid projectId, int pageSize, string? cursor, CancellationToken ct, ActivityFilterRequest? filters = null)
     {
-        return GetPageAsync(db.Activities.Where(activity => activity.ProjectId == projectId),
+        return GetPageAsync(_db.Activities.Where(activity => activity.ProjectId == projectId),
             pageSize, cursor, ct, filters, ActivityCursor.ProjectScope, null, projectId);
     }
 
     public Task<ActivityPageResponse> GetBoardPageAsync(
         Guid projectId, Guid boardId, int pageSize, string? cursor, CancellationToken ct, ActivityFilterRequest? filters = null)
     {
-        return GetPageAsync(db.Activities.Where(activity => activity.ProjectId == projectId && activity.BoardId == boardId),
+        return GetPageAsync(_db.Activities.Where(activity => activity.ProjectId == projectId && activity.BoardId == boardId),
             pageSize, cursor, ct, filters, ActivityCursor.BoardScope, projectId, boardId);
     }
 
     public Task<ActivityPageResponse> GetTaskPageAsync(
         Guid boardId, Guid taskId, int pageSize, string? cursor, CancellationToken ct, ActivityFilterRequest? filters = null)
     {
-        return GetPageAsync(db.Activities.Where(activity => activity.BoardId == boardId && activity.TaskId == taskId),
+        return GetPageAsync(_db.Activities.Where(activity => activity.BoardId == boardId && activity.TaskId == taskId),
             pageSize, cursor, ct, filters, ActivityCursor.TaskScope, boardId, taskId);
     }
 
@@ -111,7 +120,7 @@ public sealed class ActivityReadRepository(KanbanDbContext db, AppDbContext iden
         var users = new Dictionary<string, ActivityUserResponse>(StringComparer.Ordinal);
         if (userIds.Count > 0) {
             // Resolve the whole page in one query, independently of membership and account active state.
-            var profiles = await identity.Users.AsNoTracking().Where(user => userIds.Contains(user.Id))
+            var profiles = await _identity.Users.AsNoTracking().Where(user => userIds.Contains(user.Id))
                 .Select(user => new { user.Id, user.DisplayName, user.UserName, user.Email }).ToListAsync(ct);
             foreach (var profile in profiles) {
                 var name = profile.DisplayName;

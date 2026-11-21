@@ -41,9 +41,9 @@ function expectDrawerReturnAction(drawer: HTMLElement, label: string) {
   expect(drawer.querySelector('.project-drawer-header .project-drawer-close')).toBeNull()
 }
 
-function renderRoute(path: string) {
+function renderRoute(path: string, returnPath?: string) {
   return render(
-    <MemoryRouter initialEntries={[path]}>
+    <MemoryRouter initialEntries={[returnPath ? { pathname: path, state: { from: { pathname: returnPath, search: '', hash: '' } } } : path]}>
       <AuthProvider>
         <AppActions nextTheme="light" onToggleTheme={() => undefined} />
         <AppRoutes />
@@ -534,6 +534,36 @@ function adminUserLookupResponse(overrides: Record<string, unknown> = {}) {
   })
 }
 
+function adminProjectStatisticsResponse() {
+  return jsonResponse({ totalProjects: 8, activeProjects: 6, inactiveProjects: 2 })
+}
+
+function adminHistoryResponse(
+  range = 'CurrentYear',
+  periods = [{ periodStart: '2026-01-01', count: 5 }, { periodStart: '2026-02-01', count: 0 }],
+) {
+  return jsonResponse({ range, calculatedAtUtc: '2026-01-30T12:00:00Z', periods })
+}
+
+function adminProjectHistoryResponse() {
+  return adminHistoryResponse('CurrentYear', [{ periodStart: '2026-01-01', count: 3 }, { periodStart: '2026-02-01', count: 0 }])
+}
+
+function openChartDataDrawer(chart: HTMLElement, trigger: HTMLElement) {
+  const dialog = chart.querySelector('dialog')!
+  // JSDOM does not implement the native dialog methods.
+  Object.assign(dialog, {
+    showModal() {
+      dialog.setAttribute('open', '')
+    },
+    close() {
+      dialog.removeAttribute('open')
+    },
+  })
+  fireEvent.click(trigger)
+  return within(chart).getByRole('dialog')
+}
+
 function adminProjectsResponse(overrides: Record<string, unknown> = {}) {
   return jsonResponse({
     items: [
@@ -619,7 +649,57 @@ function mockUnauthenticatedRefresh() {
   )
 }
 
+function mockAdminDashboardNavigationRequests({ isAdmin = true, signIn = false } = {}) {
+  const fetcher = vi.fn<typeof fetch>(async input => {
+    const path = new URL(String(input)).pathname
+    if (path === '/api/auth/refresh' && signIn) return jsonResponse({}, { status: 401 })
+    if (path === '/api/auth/refresh' || path === '/api/auth/login') {
+      return jsonResponse({ token: jwtWithClaims({ role: isAdmin ? 'Admin' : 'User' }), expiresAt: '2099-01-01T00:00:00Z' })
+    }
+    if (path === '/api/me') return profileResponse()
+    if (path === '/api/me/dashboard/statistics') {
+      return jsonResponse({ totalProjects: 1, ownedProjects: 1, assignedTasks: 0, completedTasks: 0 })
+    }
+    if (path === '/api/me/dashboard/tasks') return jsonResponse([])
+    if (path === '/api/me/dashboard/projects') return jsonResponse([])
+    if (path === '/api/me/dashboard/projects/lookup') return jsonResponse({ items: [], page: 1, totalPages: 0, totalCount: 0 })
+    if (path === '/api/me/dashboard/tasks/completion-history') return adminHistoryResponse()
+    if (path === '/api/projects') return projectsResponse()
+    if (path === '/api/admin/users') return adminUsersResponse()
+    if (path === '/api/admin/projects') return adminProjectsResponse()
+    if (path === '/api/admin/users/statistics') {
+      return jsonResponse({ totalUsers: 3, activeUsers: 2, deactivatedUsers: 1 })
+    }
+    if (path === '/api/admin/projects/statistics') return adminProjectStatisticsResponse()
+    if (path === '/api/admin/users/registration-history') return adminHistoryResponse()
+    if (path === '/api/admin/projects/creation-history') return adminProjectHistoryResponse()
+    throw new Error(`Unexpected request: ${path}`)
+  })
+  vi.stubGlobal('fetch', fetcher)
+}
+
 describe('KanbanCore routing', () => {
+  it.each([true, false])('opens the User Dashboard from root (administrator: %s)', async isAdmin => {
+    mockAdminDashboardNavigationRequests({ isAdmin })
+    renderRouteWithPathProbe('/')
+
+    expect(await screen.findByRole('region', { name: 'User Dashboard' })).toBeVisible()
+    expect(screen.getByLabelText('Current path').textContent).toBe('/dashboard')
+    expect(screen.queryByRole('navigation', { name: 'Dashboard switcher' })).not.toBeInTheDocument()
+    if (!isAdmin) expect(screen.queryByRole('link', { name: 'Admin' })).not.toBeInTheDocument()
+  })
+
+  it.each([true, false])('opens the User Dashboard after sign-in (administrator: %s)', async isAdmin => {
+    mockAdminDashboardNavigationRequests({ isAdmin, signIn: true })
+    renderRouteWithPathProbe('/login')
+    fireEvent.change(await screen.findByLabelText(/email or username/i), { target: { value: 'kanban-user' } })
+    fireEvent.change(screen.getByLabelText(/password/i), { target: { value: 'Password123!' } })
+    fireEvent.click(screen.getByRole('button', { name: /^sign in$/i }))
+
+    expect(await screen.findByRole('region', { name: 'User Dashboard' })).toBeVisible()
+    expect(screen.getByLabelText('Current path').textContent).toBe('/dashboard')
+  })
+
   it.each([
     ['Task is inactive.', 'columns'],
     ['Column is inactive.', 'columns'],
@@ -1031,42 +1111,1055 @@ describe('KanbanCore routing', () => {
     )
   })
 
-  it('admin users can access the dedicated admin layout and navigation', async () => {
+  it('opens the User Dashboard from primary navigation for regular users', async () => {
     const fetcher = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(
-        jsonResponse({
-          token: jwtWithClaims({ role: 'Admin' }),
-          expiresAt: '2099-01-01T00:00:00.000Z',
-        }),
-      )
+      .mockResolvedValueOnce(jsonResponse({
+        token: jwtWithClaims({ role: 'Member' }),
+        expiresAt: '2099-01-01T00:00:00.000Z',
+      }))
       .mockResolvedValueOnce(profileResponse())
-      .mockResolvedValueOnce(adminUsersResponse())
+      .mockResolvedValueOnce(projectsResponse())
+      .mockResolvedValueOnce(jsonResponse({ totalProjects: 1, ownedProjects: 1, assignedTasks: 0, completedTasks: 0 }))
+      .mockResolvedValueOnce(jsonResponse([]))
+      .mockResolvedValueOnce(jsonResponse([]))
+      .mockResolvedValueOnce(jsonResponse({ items: [], page: 1, totalPages: 0, totalCount: 0 }))
+      .mockResolvedValueOnce(jsonResponse({ items: [], page: 1, totalPages: 0, totalCount: 0 }))
+      .mockResolvedValueOnce(jsonResponse({ range: 'CurrentYear', periods: [{ periodStart: '2026-01-01', count: 0 }] }))
     vi.stubGlobal('fetch', fetcher)
+
+    renderRouteWithPathProbe('/projects')
+
+    const primaryNav = await screen.findByRole('navigation', { name: 'Primary navigation' })
+    const dashboardLink = within(primaryNav).getByRole('link', { name: 'Dashboard' })
+    expect(dashboardLink).toHaveAttribute('href', '/dashboard')
+    expect(await screen.findByRole('button', { name: /launch roadmap/i }, { timeout: 3000 })).toBeInTheDocument()
+    fireEvent.click(dashboardLink)
+
+    const dashboard = await screen.findByRole('region', { name: 'User Dashboard' })
+    expect(screen.getByLabelText('Current path')).toHaveTextContent('/dashboard')
+    expect(dashboardLink).toHaveAttribute('aria-current', 'page')
+    expect(within(dashboard).queryByRole('link', { name: 'Admin Dashboard' })).not.toBeInTheDocument()
+    const sectionTitles = ['Personal Statistics', 'My Projects', 'My Assigned Tasks', 'Project Progress', 'Task Completion Timeline']
+    for (const title of sectionTitles) {
+      const section = within(dashboard).getByRole('region', { name: title })
+      expect(within(section).getByRole('heading', { name: title, level: 2 })).toBeInTheDocument()
+    }
+    expect(await within(dashboard).findByRole('link', { name: 'Total Projects 1' })).toBeInTheDocument()
+    expect(await within(dashboard).findByText('No assigned tasks match this filter.')).toBeInTheDocument()
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(9))
+    const timeline = within(dashboard).getByRole('region', { name: 'Task Completion Timeline' })
+    fetcher.mockResolvedValueOnce(jsonResponse({ range: 'Past5Years', periods: [{ periodStart: '2026-01-01', count: 0 }] }))
+    fireEvent.change(within(timeline).getByRole('combobox', { name: 'Date range' }), { target: { value: 'Past5Years' } })
+    expect(await within(timeline).findByText('Showing Past 5 Years (UTC)')).toBeVisible()
+    expect(fetcher).toHaveBeenCalledTimes(10)
+    expect(fetcher.mock.calls[9][0]).toBe('https://localhost:7195/api/me/dashboard/tasks/completion-history?range=Past5Years')
+  })
+
+  it.each([
+    ['Total Projects 5', '/projects', 'all', ''],
+    ['Owned Projects 0', '/projects?ownership=owned', 'owned', '&ownedByMe=true'],
+  ])('opens Projects with the correct ownership filter from %s', async (name, path, ownership, apiFilter) => {
+    const fetcher = vi.fn<typeof fetch>(async input => {
+      const url = new URL(String(input))
+      if (url.pathname === '/api/auth/refresh') {
+        return jsonResponse({ token: jwtWithClaims({ role: 'Member' }), expiresAt: '2099-01-01T00:00:00Z' })
+      }
+      if (url.pathname === '/api/me') return profileResponse()
+      if (url.pathname === '/api/me/dashboard/statistics') {
+        return jsonResponse({ totalProjects: 5, ownedProjects: 0, assignedTasks: 18, completedTasks: 7 })
+      }
+      if (url.pathname === '/api/me/dashboard/tasks') return jsonResponse([])
+      if (url.pathname === '/api/me/dashboard/projects') return jsonResponse([])
+      if (url.pathname === '/api/projects') return projectsResponse()
+      if (url.pathname === '/api/projects/11111111-1111-1111-1111-111111111111') return projectDetailsResponse()
+      throw new Error(`Unexpected request: ${url}`)
+    })
+    vi.stubGlobal('fetch', fetcher)
+    renderRouteWithPathProbe('/dashboard')
+
+    const card = await screen.findByRole('link', { name })
+    expect(card).toHaveAttribute('href', path)
+    card.focus()
+    expect(card).toHaveFocus()
+    fireEvent.click(card)
+
+    const ownershipFilter = await screen.findByRole('combobox', { name: 'Project ownership' })
+    expect(ownershipFilter).toHaveValue(ownership)
+    expect(screen.getByLabelText('Current path')).toHaveTextContent(path)
+    const project = await screen.findByRole('button', { name: /launch roadmap/i }, { timeout: 3000 })
+    expect(fetcher).toHaveBeenCalledWith(
+      `https://localhost:7195/api/projects?page=1&pageSize=20${apiFilter}`,
+      expect.objectContaining({ method: 'GET' }),
+    )
+    await act(async () => fireEvent.click(project))
+    expect(screen.getByRole('dialog', { name: 'Launch Roadmap' })).toBeInTheDocument()
+  })
+
+  it('masks previous project results and keeps controls in place while changing ownership and retrying', async () => {
+    const ownedProjects = Promise.withResolvers<Response>()
+    const ownedProjectsRetry = Promise.withResolvers<Response>()
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({
+        token: jwtWithClaims({ role: 'Member' }),
+        expiresAt: '2099-01-01T00:00:00Z',
+      }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectsResponse({ totalCount: 41, totalPages: 3 }))
+      .mockResolvedValueOnce(projectsResponse({ page: 2, totalCount: 41, totalPages: 3 }))
+      .mockReturnValueOnce(ownedProjects.promise)
+      .mockReturnValueOnce(ownedProjectsRetry.promise)
+    vi.stubGlobal('fetch', fetcher)
+    renderRouteWithPathProbe('/projects')
+
+    const project = await screen.findByRole('button', { name: /launch roadmap/i }, { timeout: 3000 })
+    const pagination = screen.getByRole('navigation', { name: 'Project pagination' })
+    const next = within(pagination).getByRole('button', { name: 'Next' })
+    next.focus()
+    fireEvent.click(next)
+    expect(next).toHaveFocus()
+    expect(await within(pagination).findByText('Page 2 of 3 - 41 projects')).toBeVisible()
+
+    const ownership = screen.getByRole('combobox', { name: 'Project ownership' })
+    ownership.focus()
+    fireEvent.change(ownership, { target: { value: 'owned' } })
+    expect(ownership).toHaveFocus()
+    expect(screen.getByLabelText('Current path')).toHaveTextContent('/projects?ownership=owned')
+    expect(screen.getByText('Loading owned projects…')).toBeVisible()
+    expect(project.closest('[data-placeholder]')).toHaveAttribute('inert')
+    expect(screen.queryByRole('button', { name: /launch roadmap/i })).not.toBeInTheDocument()
+    expect(within(pagination).getByText('Page 2 of 3 - 41 projects')).toHaveAttribute('aria-hidden', 'true')
+    expect(pagination).toBeVisible()
+    expect(next).toHaveAttribute('aria-disabled', 'true')
+    fireEvent.click(next)
+    await waitFor(() => expect(fetcher).toHaveBeenLastCalledWith(
+      'https://localhost:7195/api/projects?page=1&pageSize=20&ownedByMe=true',
+      expect.objectContaining({ method: 'GET' }),
+    ))
+
+    await act(async () => ownedProjects.resolve(jsonResponse({}, { status: 500 })))
+    expect(project).not.toBeInTheDocument()
+    const retry = within(screen.getByRole('alert')).getByRole('button', { name: 'Try again' })
+    retry.focus()
+    fireEvent.click(retry)
+    expect(screen.getByRole('heading', { name: 'Projects', level: 1 })).toHaveFocus()
+    expect(project).not.toBeInTheDocument()
+    expect(pagination).toBeVisible()
+    expect(screen.getByText('Loading owned projects…')).toBeVisible()
+
+    await act(async () => ownedProjectsRetry.resolve(projectsResponse({
+      items: [{ id: 'owned-roadmap', name: 'Owned Roadmap', description: '', isActive: true }],
+      totalCount: 1,
+    })))
+    expect(screen.getByRole('button', { name: /owned roadmap/i })).toBeVisible()
+    expect(project).not.toBeInTheDocument()
+    expect(pagination).toBeVisible()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(fetcher).toHaveBeenCalledTimes(6)
+  })
+
+  it('masks retained project cards during pagination and opens drawers on the loaded page', async () => {
+    const nextPage = Promise.withResolvers<Response>()
+    const projectDetailsUrl = 'https://localhost:7195/api/projects/11111111-1111-1111-1111-111111111111'
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({
+        token: jwtWithClaims({ role: 'Member' }),
+        expiresAt: '2099-01-01T00:00:00Z',
+      }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(projectsResponse({ totalCount: 21, totalPages: 2 }))
+      .mockReturnValueOnce(nextPage.promise)
+      .mockResolvedValueOnce(projectsResponse({ totalCount: 21, totalPages: 2 }))
+      .mockResolvedValueOnce(projectDetailsResponse())
+    vi.stubGlobal('fetch', fetcher)
+    renderRoute('/projects')
+
+    const card = await screen.findByRole('button', { name: /launch roadmap/i }, { timeout: 3000 })
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    expect(await screen.findByText('Loading all projects…')).toBeVisible()
+    expect(card.closest('[data-placeholder]')).toHaveAttribute('inert')
+    expect(screen.queryByRole('button', { name: /launch roadmap/i })).not.toBeInTheDocument()
+    fireEvent.click(card)
+    expect(screen.queryByRole('dialog', { name: 'Launch Roadmap' })).not.toBeInTheDocument()
+    expect(fetcher).not.toHaveBeenCalledWith(projectDetailsUrl, expect.anything())
+
+    await act(async () => nextPage.resolve(projectsResponse({
+      page: 2,
+      totalCount: 21,
+      totalPages: 2,
+      items: [{ id: 'page-two-project', name: 'Page Two Roadmap', description: '', isActive: true }],
+    })))
+    expect(screen.getByRole('button', { name: /page two roadmap/i })).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Previous' }))
+    const returnedCard = await screen.findByRole('button', { name: /launch roadmap/i })
+    expect(returnedCard).toBeVisible()
+    expect(screen.queryByRole('dialog', { name: 'Launch Roadmap' })).not.toBeInTheDocument()
+
+    fireEvent.click(returnedCard)
+    expect(await screen.findByRole('dialog', { name: 'Launch Roadmap' })).toBeVisible()
+    expect(fetcher).toHaveBeenLastCalledWith(projectDetailsUrl, expect.objectContaining({ method: 'GET' }))
+  })
+
+  it.each([true, false])('opens the existing overview from an isActive=%s dashboard project', async isActive => {
+    const requests: string[] = []
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async input => {
+      const path = new URL(String(input)).pathname
+      requests.push(path)
+      if (path === '/api/auth/refresh') return jsonResponse({ token: jwtWithClaims({ role: 'Member' }), expiresAt: '2099-01-01T00:00:00Z' })
+      if (path === '/api/me') return profileResponse()
+      if (path === '/api/me/dashboard/statistics') return jsonResponse({ totalProjects: 1, ownedProjects: 0, assignedTasks: 0, completedTasks: 0 })
+      if (path === '/api/me/dashboard/tasks') return jsonResponse([])
+      if (path === '/api/me/dashboard/projects') return jsonResponse([{
+        projectId: 'preview-project', name: 'Launch Roadmap', isActive,
+        owner: { userId: 'owner-user', displayName: 'Ada Owner', userName: 'ada', email: 'ada@example.com' },
+      }])
+      if (path === '/api/projects/preview-project') return projectDetailsResponse({ isActive })
+      if (path === '/api/projects/preview-project/boards/project-list') return projectBoardsResponse()
+      if (path === '/api/projects/preview-project/members') return projectMembersResponse()
+      throw new Error(`Unexpected request: ${path}`)
+    }))
+    renderRouteWithPathProbe('/dashboard')
+    const section = await screen.findByRole('region', { name: 'My Projects' })
+    const card = await within(section).findByRole('row', { name: `Open project Launch Roadmap, ${isActive ? 'Active' : 'Inactive'}` })
+    expect(requests.some(path => path.startsWith('/api/projects/'))).toBe(false)
+    fireEvent.click(card)
+    expect(await screen.findByRole('heading', { name: 'Launch Roadmap', level: 1 })).toBeVisible()
+    expect(screen.getByLabelText('Current path')).toHaveTextContent(/^\/projects\/preview-project$/)
+    if (isActive) {
+      expect(await screen.findByRole('button', { name: /Delivery Board/ })).toBeVisible()
+    } else {
+      expect(screen.queryByText('Delivery Board')).not.toBeInTheDocument()
+      expect(requests).not.toContain('/api/projects/preview-project/boards/project-list')
+      expect(requests).not.toContain('/api/projects/preview-project/members')
+    }
+  })
+
+  it('creates a project from the dashboard empty state using the existing workflow', async () => {
+    const fetcher = vi.fn<typeof fetch>(async (input, init) => {
+      const path = new URL(String(input)).pathname
+      if (path === '/api/auth/refresh') return jsonResponse({ token: jwtWithClaims({ role: 'Member' }), expiresAt: '2099-01-01T00:00:00Z' })
+      if (path === '/api/me') return profileResponse()
+      if (path === '/api/me/dashboard/statistics') return jsonResponse({ totalProjects: 0, ownedProjects: 0, assignedTasks: 0, completedTasks: 0 })
+      if (path === '/api/me/dashboard/tasks' || path === '/api/me/dashboard/projects') return jsonResponse([])
+      if (path === '/api/projects' && init?.method === 'POST') return jsonResponse({ id: 'created-project', name: 'New Project', description: 'New description' }, { status: 201 })
+      if (path === '/api/projects/created-project') return projectDetailsResponse({ name: 'New Project', isOwner: true })
+      if (path === '/api/projects/created-project/boards/project-list') return projectBoardsResponse({ items: [], totalCount: 0 })
+      if (path === '/api/projects/created-project/members') return projectMembersResponse()
+      throw new Error(`Unexpected request: ${path}`)
+    })
+    vi.stubGlobal('fetch', fetcher)
+    renderRouteWithPathProbe('/dashboard')
+    fireEvent.click(await screen.findByRole('button', { name: 'Create Project' }))
+    const modal = screen.getByRole('dialog', { name: 'Create project' })
+    fireEvent.change(within(modal).getByLabelText('Project name'), { target: { value: 'New Project' } })
+    fireEvent.change(within(modal).getByLabelText('Project description'), { target: { value: 'New description' } })
+    fireEvent.click(within(modal).getByRole('button', { name: 'Create project' }))
+    expect(await screen.findByRole('heading', { name: 'New Project', level: 1 })).toBeVisible()
+    expect(screen.getByLabelText('Current path')).toHaveTextContent(/^\/projects\/created-project$/)
+    expect(fetcher).toHaveBeenCalledWith('https://localhost:7195/api/projects', expect.objectContaining({
+      method: 'POST', body: JSON.stringify({ name: 'New Project', description: 'New description', startDate: null, endDate: null }),
+    }))
+  })
+
+  it('loads the selected task preview from either card without leaving the dashboard', async () => {
+    const completedTasks = Promise.withResolvers<Response>()
+    const requests: string[] = []
+    const fetcher = vi.fn<typeof fetch>(async input => {
+      const url = new URL(String(input))
+      requests.push(url.pathname + url.search)
+      if (url.pathname === '/api/projects' || url.pathname === '/api/me/dashboard/projects/lookup') return jsonResponse({ items: [], page: 1, totalPages: 0, totalCount: 0 })
+      if (url.pathname === '/api/me/dashboard/projects') return jsonResponse([])
+      if (url.pathname === '/api/auth/refresh') {
+        return jsonResponse({ token: jwtWithClaims({ role: 'Member' }), expiresAt: '2099-01-01T00:00:00Z' })
+      }
+      if (url.pathname === '/api/me') return profileResponse()
+      if (url.pathname === '/api/me/dashboard/statistics') {
+        return jsonResponse({ totalProjects: 0, ownedProjects: 0, assignedTasks: 15, completedTasks: 4 })
+      }
+      if (url.pathname === '/api/me/dashboard/tasks') {
+        const outcome = url.searchParams.get('outcome')
+        if (outcome === 'completed') return completedTasks.promise
+        const size = outcome === 'all' ? 10 : 1
+        return jsonResponse(Array.from({ length: size }, (_, index) => ({
+          taskId: `task-${index}`,
+          projectId: 'project-roadmap',
+          boardId: 'board-planning',
+          statusId: 'status-in-progress',
+          title: `${outcome} task ${index + 1}`,
+          projectName: 'Launch Roadmap',
+          boardName: 'Planning',
+          statusName: 'In Progress',
+          outcome: 'None',
+          dueDate: '2026-12-15T00:00:00Z',
+          updatedAt: '2026-11-18T00:00:00Z',
+        })))
+      }
+      throw new Error(`Unexpected request: ${url}`)
+    })
+    vi.stubGlobal('fetch', fetcher)
+    renderRouteWithPathProbe('/dashboard')
+
+    const tasks = await screen.findByRole('region', { name: 'My Assigned Tasks' })
+    const heading = within(tasks).getByRole('heading', { name: 'My Assigned Tasks' })
+    const scrollIntoView = vi.fn()
+    Object.defineProperty(heading, 'scrollIntoView', { value: scrollIntoView })
+    const filter = within(tasks).getByRole('combobox', { name: 'Task outcome' })
+    expect(filter).toHaveValue('unfinished')
+    expect(await within(tasks).findByText('unfinished task 1')).toBeVisible()
+
+    const completed = await screen.findByRole('button', { name: /^Completed Tasks 4/ })
+    completed.focus()
+    expect(completed).toHaveFocus()
+    fireEvent.click(completed)
+    expect(filter).toHaveValue('completed')
+    expect(heading).toHaveFocus()
+    expect(scrollIntoView).toHaveBeenCalledTimes(1)
+    expect(within(tasks).queryByText('unfinished task 1')).not.toBeInTheDocument()
+    expect(within(tasks).getByRole('status')).toHaveTextContent('Loading assigned tasks')
+    await waitFor(() => expect(requests).toContain('/api/me/dashboard/tasks?outcome=completed'))
+
+    fireEvent.click(screen.getByRole('button', { name: /^Assigned Tasks 15/ }))
+    expect(filter).toHaveValue('all')
+    expect(scrollIntoView).toHaveBeenCalledTimes(2)
+    const table = await within(tasks).findByRole('table', { name: 'Assigned task preview' })
+    await waitFor(() => expect(within(table).getAllByRole('row')).toHaveLength(11))
+    await act(async () => completedTasks.resolve(jsonResponse([])))
+    expect(within(table).getByText('all task 10')).toBeVisible()
+    expect(screen.getByLabelText('Current path')).toHaveTextContent(/^\/dashboard$/)
+    expect(requests.filter(request => request.startsWith('/api/me/dashboard/'))).toEqual([
+      '/api/me/dashboard/statistics',
+      '/api/me/dashboard/projects',
+      '/api/me/dashboard/tasks?outcome=unfinished',
+      '/api/me/dashboard/projects/lookup?page=1&pageSize=1&recentFirst=true',
+      '/api/me/dashboard/projects/lookup?page=1&pageSize=20',
+      '/api/me/dashboard/tasks/completion-history?range=CurrentYear',
+      '/api/me/dashboard/tasks?outcome=completed',
+      '/api/me/dashboard/tasks?outcome=all',
+    ])
+  })
+
+  it('retries each dashboard section independently while preserving the selected task filter', async () => {
+    const statisticsRetry = Promise.withResolvers<Response>()
+    const tasksRetry = Promise.withResolvers<Response>()
+    const reselectedTasks = Promise.withResolvers<Response>()
+    let statisticsRequests = 0
+    const taskFilters: string[] = []
+    const fetcher = vi.fn<typeof fetch>(async input => {
+      const url = new URL(String(input))
+      if (url.pathname === '/api/me/dashboard/projects') return jsonResponse([])
+      if (url.pathname === '/api/auth/refresh') {
+        return jsonResponse({ token: jwtWithClaims({ role: 'Member' }), expiresAt: '2099-01-01T00:00:00Z' })
+      }
+      if (url.pathname === '/api/me') return profileResponse()
+      if (url.pathname === '/api/me/dashboard/statistics') {
+        statisticsRequests += 1
+        return statisticsRequests === 1
+          ? jsonResponse({ message: 'Internal service details' }, { status: 500 })
+          : statisticsRetry.promise
+      }
+      if (url.pathname === '/api/me/dashboard/tasks') {
+        const outcome = url.searchParams.get('outcome')!
+        taskFilters.push(outcome)
+        if (outcome === 'unfinished' || outcome === 'all') return jsonResponse([])
+        if (taskFilters.length === 2) return jsonResponse({}, { status: 500 })
+        return taskFilters.length === 3 ? tasksRetry.promise : reselectedTasks.promise
+      }
+      throw new Error(`Unexpected request: ${url}`)
+    })
+    vi.stubGlobal('fetch', fetcher)
+    renderRoute('/dashboard')
+
+    const statistics = await screen.findByRole('region', { name: 'Personal Statistics' })
+    const tasks = screen.getByRole('region', { name: 'My Assigned Tasks' })
+    const filter = within(tasks).getByRole('combobox', { name: 'Task outcome' })
+    expect(await within(tasks).findByText('No assigned tasks match this filter.')).toBeVisible()
+    const retryStatistics = await within(statistics).findByRole('button', { name: 'Try again' })
+    expect(within(statistics).getByRole('alert')).not.toHaveTextContent('Internal service details')
+    retryStatistics.focus()
+    fireEvent.click(retryStatistics)
+    expect(within(statistics).getByRole('heading', { name: 'Personal Statistics' })).toHaveFocus()
+    expect(within(statistics).getByRole('status')).toHaveTextContent('Retrying')
+    expect(taskFilters).toEqual(['unfinished'])
+
+    fireEvent.change(filter, { target: { value: 'rejected' } })
+    const retryTasks = await within(tasks).findByRole('button', { name: 'Try again' })
+    await act(async () => statisticsRetry.resolve(jsonResponse({
+      totalProjects: 0, ownedProjects: 0, assignedTasks: 0, completedTasks: 0,
+    })))
+    const card = within(statistics).getByRole('link', { name: 'Total Projects 0' })
+    fireEvent.click(retryTasks)
+    expect(within(tasks).getByRole('status')).toHaveTextContent('Retrying')
+    expect(within(tasks).getByRole('combobox', { name: 'Task outcome' })).toBe(filter)
+    expect(filter).toHaveValue('rejected')
+    expect(card).toBeVisible()
+    await act(async () => tasksRetry.resolve(jsonResponse([])))
+    expect(within(tasks).getByText('No assigned tasks match this filter.')).toBeVisible()
+    expect(statisticsRequests).toBe(2)
+    expect(taskFilters).toEqual(['unfinished', 'rejected', 'rejected'])
+
+    fireEvent.change(filter, { target: { value: 'all' } })
+    await within(tasks).findByText('No assigned tasks match this filter.')
+    fireEvent.change(filter, { target: { value: 'rejected' } })
+    await waitFor(() => expect(taskFilters).toEqual(['unfinished', 'rejected', 'rejected', 'all', 'rejected']))
+    expect(within(tasks).getByRole('status')).toHaveTextContent('Loading assigned tasks')
+    expect(within(tasks).queryByRole('alert')).not.toBeInTheDocument()
+    await act(async () => reselectedTasks.resolve(jsonResponse([])))
+  })
+
+  it('lets administrators switch dashboards using the primary Dashboard and Admin links', async () => {
+    mockAdminDashboardNavigationRequests()
+
+    renderRouteWithPathProbe('/projects')
+
+    const primaryNav = await screen.findByRole('navigation', { name: 'Primary navigation' })
+    const dashboardLink = within(primaryNav).getByRole('link', { name: 'Dashboard' })
+    const adminLink = within(primaryNav).getByRole('link', { name: 'Admin' })
+    expect(dashboardLink).toHaveAttribute('href', '/dashboard')
+    expect(adminLink).toHaveAttribute('href', '/administration/dashboard')
+    expect(await screen.findByRole('button', { name: /launch roadmap/i }, { timeout: 3000 })).toBeInTheDocument()
+    fireEvent.click(dashboardLink)
+
+    const userDashboard = await screen.findByRole('region', { name: 'User Dashboard' })
+    expect(screen.getByLabelText('Current path')).toHaveTextContent(/^\/dashboard$/)
+    expect(dashboardLink).toHaveAttribute('aria-current', 'page')
+    expect(within(userDashboard).queryByRole('link', { name: 'Admin Dashboard' })).not.toBeInTheDocument()
+    fireEvent.click(adminLink)
+
+    const adminDashboard = await screen.findByRole('region', { name: 'Dashboard' })
+    expect(await within(adminDashboard).findByRole('link', { name: 'Total Users 3' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Current path')).toHaveTextContent('/administration/dashboard')
+    expect(dashboardLink).not.toHaveAttribute('aria-current')
+    expect(adminLink).toHaveAttribute('aria-current', 'page')
+    expect(within(adminDashboard).queryByRole('link', { name: 'User Dashboard' })).not.toBeInTheDocument()
+    fireEvent.click(dashboardLink)
+
+    expect(await screen.findByRole('region', { name: 'User Dashboard' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Current path')).toHaveTextContent(/^\/dashboard$/)
+  })
+
+  it('admin users can navigate from Users through Dashboard to Projects', async () => {
+    mockAdminDashboardNavigationRequests()
 
     const { container } = renderRoute('/administration/users')
 
     expect(
-      await screen.findByRole('heading', { name: /^users$/i }),
+      await screen.findByRole('heading', { name: /^users$/i }, { timeout: 3000 }),
     ).toBeInTheDocument()
     expect(container.querySelector('.admin-layout')).toBeInTheDocument()
     expect(
       screen.getByRole('navigation', { name: /admin navigation/i }),
     ).toBeInTheDocument()
     const primaryNav = screen.getByRole('navigation', { name: /primary navigation/i })
-    expect(screen.getByRole('link', { name: /^admin$/i })).toHaveAttribute(
-      'href',
-      '/administration/users',
-    )
+    const adminLink = within(primaryNav).getByRole('link', { name: 'Admin' })
+    expect(adminLink).toHaveClass('active')
+    expect(adminLink).toHaveAttribute('aria-current', 'location')
     const adminNav = screen.getByRole('navigation', { name: /admin navigation/i })
-    expect(within(adminNav).queryByRole('link', { name: /^overview$/i }))
-      .not.toBeInTheDocument()
+    const dashboardLink = within(adminNav).getByRole('link', { name: 'Dashboard' })
+    expect(dashboardLink).toHaveAttribute('href', '/administration/dashboard')
     expect(within(primaryNav).getByRole('link', { name: /^projects$/i })).toHaveAttribute(
       'href',
       '/projects',
     )
+
+    fireEvent.click(dashboardLink)
+    expect(await screen.findByRole('heading', { name: 'Dashboard', level: 1 })).toBeInTheDocument()
+    expect(dashboardLink).toHaveAttribute('aria-current', 'page')
+
+    fireEvent.click(within(adminNav).getByRole('link', { name: 'Projects' }))
+    expect(await screen.findByRole('heading', { name: 'Projects' })).toBeInTheDocument()
+    expect(adminLink).toHaveClass('active')
+    expect(adminLink).toHaveAttribute('aria-current', 'location')
   })
 
-  it('redirects the admin root away from the placeholder dashboard', async () => {
+  it('loads user and project statistics when rendering the four dashboard sections', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({
+        token: jwtWithClaims({ role: 'Admin' }),
+        expiresAt: '2099-01-01T00:00:00.000Z',
+      }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(jsonResponse({ totalUsers: 12, activeUsers: 9, deactivatedUsers: 3 }))
+      .mockResolvedValueOnce(adminProjectStatisticsResponse())
+      .mockResolvedValueOnce(adminHistoryResponse())
+      .mockResolvedValueOnce(adminProjectHistoryResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRouteWithPathProbe('/administration/dashboard')
+
+    const dashboard = await screen.findByRole('region', { name: 'Dashboard' })
+    expect(within(dashboard).getByText('Administrator')).toBeInTheDocument()
+    expect(within(dashboard).getByText('Review user and project counts, registration trends, and project creation over time.')).toBeInTheDocument()
+    for (const title of ['User Statistics', 'Project Statistics', 'User Registration History', 'Project Creation History']) {
+      expect(within(dashboard).getByRole('heading', { name: title, level: 2 })).toBeInTheDocument()
+    }
+    const statistics = within(dashboard).getByRole('region', { name: 'User Statistics' })
+    expect(await within(statistics).findByRole('link', { name: 'Total Users 12' })).toBeInTheDocument()
+    expect(within(statistics).getByRole('link', { name: 'Active Users 9' })).toBeInTheDocument()
+    expect(within(statistics).getByRole('link', { name: 'Deactivated Users 3' })).toBeInTheDocument()
+    const projectStatistics = within(dashboard).getByRole('region', { name: 'Project Statistics' })
+    expect(await within(projectStatistics).findByRole('link', { name: 'Total Projects 8' })).toBeInTheDocument()
+    expect(within(projectStatistics).getByRole('link', { name: 'Active Projects 6' })).toBeInTheDocument()
+    expect(within(projectStatistics).getByRole('link', { name: 'Inactive Projects 2' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Current path')).toHaveTextContent('/administration/dashboard')
+    expect(fetcher.mock.calls.map(([url]) => new URL(String(url)).pathname))
+      .toEqual([
+        '/api/auth/refresh', '/api/me', '/api/admin/users/statistics',
+        '/api/admin/projects/statistics', '/api/admin/users/registration-history', '/api/admin/projects/creation-history',
+      ])
+  })
+
+  it('charts UTC registration counts and keeps the displayed range labeled until the latest request completes', async () => {
+    const monthlyFormat = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' })
+    const january = monthlyFormat.format(new Date('2026-01-01T00:00:00Z'))
+    const february = monthlyFormat.format(new Date('2026-02-01T00:00:00Z'))
+    const year = new Intl.DateTimeFormat(undefined, { year: 'numeric', timeZone: 'UTC' })
+      .format(new Date('2025-01-01T00:00:00Z'))
+    const day = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
+      .format(new Date('2026-01-30T00:00:00Z'))
+    const initial = Promise.withResolvers<Response>()
+    const daily = Promise.withResolvers<Response>()
+    const yearly = Promise.withResolvers<Response>()
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({
+        token: jwtWithClaims({ role: 'Admin' }),
+        expiresAt: '2099-01-01T00:00:00.000Z',
+      }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(jsonResponse({ totalUsers: 12, activeUsers: 9, deactivatedUsers: 3 }))
+      .mockResolvedValueOnce(adminProjectStatisticsResponse())
+      .mockReturnValueOnce(initial.promise)
+      .mockResolvedValueOnce(adminProjectHistoryResponse())
+      .mockReturnValueOnce(daily.promise)
+      .mockReturnValueOnce(yearly.promise)
+      .mockResolvedValueOnce(adminHistoryResponse('Last30Days', [{ periodStart: '2026-01-30', count: 1 }]))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/administration/dashboard')
+
+    const history = await screen.findByRole('region', { name: 'User Registration History' })
+    const select = within(history).getByRole('combobox', { name: 'Date range' })
+    const userCard = await screen.findByRole('link', { name: 'Total Users 12' })
+    const projectCard = screen.getByRole('link', { name: 'Total Projects 8' })
+    expect(select).toHaveValue('CurrentYear')
+    const loadingStatus = within(history).getByRole('status', { name: 'Loading current year registration history' })
+    expect(within(history).getByRole('heading', { name: 'User Registration History' }).parentElement).toContainElement(loadingStatus)
+    expect(loadingStatus).toBeVisible()
+    expect(history.querySelector('.admin-history-caption .loading-indicator')).not.toBeInTheDocument()
+    expect(history.querySelector('.admin-history-skeleton')).toBeInTheDocument()
+
+    await act(() => initial.resolve(adminHistoryResponse()))
+    expect(loadingStatus).toBeInTheDocument()
+    expect(loadingStatus).toHaveAttribute('aria-hidden', 'true')
+    const dataButton = within(history).getByRole('button', { name: 'View Data' })
+    const plot = history.querySelector('svg')
+    const drawer = openChartDataDrawer(history, dataButton)
+    const monthlyTable = within(drawer).getByRole('table', { name: 'Current Year user registrations (UTC)' })
+    expect(within(monthlyTable).getByRole('row', { name: `${january} ${(5).toLocaleString()}` })).toBeInTheDocument()
+    expect(within(monthlyTable).getByRole('row', { name: `${february} ${(0).toLocaleString()}` })).toBeInTheDocument()
+    expect(history.querySelector('svg polyline')).toBeInTheDocument()
+    expect(history.querySelector('svg rect title')?.textContent).toBe(`${january} · ${(5).toLocaleString()} registrations`)
+    expect(history.querySelectorAll('svg rect title')[1]?.textContent).toBe(`${february} · ${(0).toLocaleString()} registrations`)
+
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Close chart data' }))
+    select.focus()
+    fireEvent.change(select, { target: { value: 'Last30Days' } })
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(7))
+    expect(within(history).getByRole('status', { name: 'Loading last 30 days registration history' })).toBe(loadingStatus)
+    expect(select).toHaveFocus()
+    expect(within(history).getByText('Showing Current Year (UTC)')).toBeInTheDocument()
+    expect(history.querySelector('.admin-history-skeleton-refresh')).toBeVisible()
+    expect(history.querySelector('svg')).toBe(plot)
+    expect(dataButton).toBeEnabled()
+    fireEvent.change(select, { target: { value: 'Past5Years' } })
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(8))
+
+    await act(() => yearly.resolve(adminHistoryResponse('Past5Years', [{ periodStart: '2025-01-01', count: 7 }])))
+    fireEvent.click(dataButton)
+    expect(within(drawer).getByRole('row', { name: `${year} ${(7).toLocaleString()}` })).toBeInTheDocument()
+    expect(history.querySelector('svg rect title')?.textContent).toBe(`${year} · ${(7).toLocaleString()} registrations`)
+    await act(() => daily.resolve(adminHistoryResponse('Last30Days', [{ periodStart: '2026-01-30', count: 99 }])))
+    expect(within(drawer).getByRole('table', { name: 'Past 5 Years user registrations (UTC)' })).toBe(monthlyTable)
+    expect(within(drawer).queryByText((99).toLocaleString())).not.toBeInTheDocument()
+
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Close chart data' }))
+    fireEvent.change(select, { target: { value: 'Last30Days' } })
+    fireEvent.click(dataButton)
+    expect(await within(drawer).findByRole('row', { name: `${day} ${(1).toLocaleString()}` })).toBeInTheDocument()
+    expect(history.querySelector('svg rect title')?.textContent).toBe(`${day} · ${(1).toLocaleString()} registration`)
+    expect(screen.getByRole('link', { name: 'Total Users 12' })).toBe(userCard)
+    expect(screen.getByRole('link', { name: 'Total Projects 8' })).toBe(projectCard)
+    expect(fetcher.mock.calls.slice(6).map(([url]) => new URL(String(url)).pathname + new URL(String(url)).search))
+      .toEqual(['Last30Days', 'Past5Years', 'Last30Days']
+        .map(range => `/api/admin/users/registration-history?range=${range}`))
+  })
+
+  it('charts project creation counts independently and ignores an older range response', async () => {
+    const initial = Promise.withResolvers<Response>()
+    const staleDaily = Promise.withResolvers<Response>()
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({
+        token: jwtWithClaims({ role: 'Admin' }),
+        expiresAt: '2099-01-01T00:00:00.000Z',
+      }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(jsonResponse({ totalUsers: 12, activeUsers: 9, deactivatedUsers: 3 }))
+      .mockResolvedValueOnce(adminProjectStatisticsResponse())
+      .mockResolvedValueOnce(adminHistoryResponse())
+      .mockReturnValueOnce(initial.promise)
+      .mockReturnValueOnce(staleDaily.promise)
+      .mockResolvedValueOnce(adminHistoryResponse('Past5Years', [{ periodStart: '2025-01-01', count: 7 }]))
+      .mockResolvedValueOnce(adminHistoryResponse('Last30Days', [{ periodStart: '2026-01-30', count: 1 }]))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/administration/dashboard')
+
+    const chart = await screen.findByRole('region', { name: 'Project Creation History' })
+    const history = within(chart)
+    const registration = within(screen.getByRole('region', { name: 'User Registration History' }))
+    const select = history.getByRole('combobox', { name: 'Date range' })
+    expect(select).toHaveValue('CurrentYear')
+    expect(history.getByRole('status', { name: 'Loading current year project creation history' })).toBeInTheDocument()
+    const projectHistoryIndicator = history.getByRole('status', { name: 'Loading current year project creation history' })
+    expect(history.getByRole('heading', { name: 'Project Creation History' }).parentElement).toContainElement(projectHistoryIndicator)
+    expect(projectHistoryIndicator).toBeVisible()
+    expect(chart.querySelector('.admin-history-caption .loading-indicator')).not.toBeInTheDocument()
+    expect(chart.querySelector('.admin-history-skeleton')).toBeInTheDocument()
+    const registrationCaption = await registration.findByText('Showing Current Year (UTC)')
+
+    await act(() => initial.resolve(adminProjectHistoryResponse()))
+    const dataButton = history.getByRole('button', { name: 'View Data' })
+    const drawer = openChartDataDrawer(chart, dataButton)
+    const table = within(drawer).getByRole('table', { name: 'Current Year projects created (UTC)' })
+    const month = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' })
+    const january = month.format(new Date('2026-01-01T00:00:00Z'))
+    const february = month.format(new Date('2026-02-01T00:00:00Z'))
+    expect(within(table).getByRole('row', { name: `${january} 3` })).toBeInTheDocument()
+    expect(within(table).getByRole('row', { name: `${february} 0` })).toBeInTheDocument()
+    expect(chart.querySelector('svg polyline')).toBeInTheDocument()
+    expect(Array.from(chart.querySelectorAll('svg rect title'), tooltip => tooltip.textContent)).toEqual([
+      `${january} · 3 projects created`,
+      `${february} · 0 projects created`,
+    ])
+    expect(chart.querySelectorAll('svg circle')[1]).toHaveAttribute('cy', chart.querySelector('svg line')!.getAttribute('y1'))
+
+    expectDrawerReturnAction(drawer, 'Close chart data')
+    const close = within(drawer).getByRole('button', { name: 'Close chart data' })
+    fireEvent.click(close)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    select.focus()
+    fireEvent.change(select, { target: { value: 'Last30Days' } })
+    expect(select).toHaveFocus()
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(7))
+    expect(history.getByText('Showing Current Year (UTC)')).toBeInTheDocument()
+    fireEvent.click(dataButton)
+    expect(within(drawer).getByRole('table', { name: 'Current Year projects created (UTC)' })).toBe(table)
+    fireEvent.click(close)
+
+    fireEvent.change(select, { target: { value: 'Past5Years' } })
+    const year = new Intl.DateTimeFormat(undefined, { year: 'numeric', timeZone: 'UTC' })
+      .format(new Date('2025-01-01T00:00:00Z'))
+    fireEvent.click(dataButton)
+    expect(await within(drawer).findByRole('row', { name: `${year} 7` })).toBeInTheDocument()
+    expect(chart.querySelector('svg rect title')).toHaveTextContent(`${year} · 7 projects created`)
+    await act(() => staleDaily.resolve(adminHistoryResponse('Last30Days', [{ periodStart: '2026-01-30', count: 99 }])))
+    expect(within(drawer).getByRole('table', { name: 'Past 5 Years projects created (UTC)' })).toBe(table)
+    expect(within(drawer).queryByText('99')).not.toBeInTheDocument()
+
+    fireEvent.click(close)
+    fireEvent.change(select, { target: { value: 'Last30Days' } })
+    const day = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
+      .format(new Date('2026-01-30T00:00:00Z'))
+    fireEvent.click(dataButton)
+    expect(await within(drawer).findByRole('row', { name: `${day} 1` })).toBeInTheDocument()
+    expect(chart.querySelector('svg rect title')).toHaveTextContent(`${day} · 1 project created`)
+    expect(registration.getByRole('combobox', { name: 'Date range' })).toHaveValue('CurrentYear')
+    expect(registration.getByText('Showing Current Year (UTC)')).toBe(registrationCaption)
+    expect(fetcher.mock.calls.slice(5).map(([url]) => String(url))).toEqual(
+      ['CurrentYear', 'Last30Days', 'Past5Years', 'Last30Days']
+        .map(range => `https://localhost:7195/api/admin/projects/creation-history?range=${range}`),
+    )
+  })
+
+  it('keeps project history visible through a failed range change and retries only that range', async () => {
+    const retry = Promise.withResolvers<Response>()
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({
+        token: jwtWithClaims({ role: 'Admin' }),
+        expiresAt: '2099-01-01T00:00:00.000Z',
+      }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(jsonResponse({ totalUsers: 12, activeUsers: 9, deactivatedUsers: 3 }))
+      .mockResolvedValueOnce(adminProjectStatisticsResponse())
+      .mockResolvedValueOnce(adminHistoryResponse())
+      .mockResolvedValueOnce(adminProjectHistoryResponse())
+      .mockResolvedValueOnce(jsonResponse({ message: 'Internal error' }, { status: 500 }))
+      .mockReturnValueOnce(retry.promise)
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/administration/dashboard')
+
+    const chart = await screen.findByRole('region', { name: 'Project Creation History' })
+    const history = within(chart)
+    const select = history.getByRole('combobox', { name: 'Date range' })
+    await history.findByRole('button', { name: 'View Data' })
+    const caption = history.getByText('Showing Current Year (UTC)')
+    const plot = chart.querySelector('svg')
+    fireEvent.change(select, { target: { value: 'Past5Years' } })
+    const retryButton = await history.findByRole('button', { name: 'Try again' })
+    expect(history.getByRole('alert')).toHaveTextContent('Unable to load project creation history for Past 5 Years')
+    retryButton.focus()
+    fireEvent.click(retryButton)
+    fireEvent.click(retryButton)
+    expect(history.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
+    expect(history.getByRole('heading', { name: 'Project Creation History' })).toHaveFocus()
+    expect(history.getByRole('status')).toHaveTextContent('Retrying')
+    expect(history.getByText('Showing Current Year (UTC)')).toBe(caption)
+    expect(chart.querySelector('svg')).toBe(plot)
+
+    await act(() => retry.resolve(adminHistoryResponse('Past5Years', [])))
+    expect(history.getByText('No project creation history is available for this range.')).toBeInTheDocument()
+    expect(history.queryByRole('alert')).not.toBeInTheDocument()
+    expect(select).toHaveFocus()
+    expect(fetcher.mock.calls.slice(6).map(([url]) => String(url))).toEqual(
+      Array(2).fill('https://localhost:7195/api/admin/projects/creation-history?range=Past5Years'),
+    )
+  })
+
+  it('keeps the chart and retry control stable through a failed range change and a delayed retry', async () => {
+    const retry = Promise.withResolvers<Response>()
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({
+        token: jwtWithClaims({ role: 'Admin' }),
+        expiresAt: '2099-01-01T00:00:00.000Z',
+      }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(jsonResponse({ totalUsers: 12, activeUsers: 9, deactivatedUsers: 3 }))
+      .mockResolvedValueOnce(adminProjectStatisticsResponse())
+      .mockResolvedValueOnce(adminHistoryResponse())
+      .mockResolvedValueOnce(adminProjectHistoryResponse())
+      .mockResolvedValueOnce(jsonResponse({ message: 'Internal error' }, { status: 500 }))
+      .mockReturnValueOnce(retry.promise)
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/administration/dashboard')
+
+    const history = await screen.findByRole('region', { name: 'User Registration History' })
+    const select = within(history).getByRole('combobox', { name: 'Date range' })
+    await within(history).findByRole('button', { name: 'View Data' })
+    const plot = history.querySelector('svg')
+    fireEvent.change(select, { target: { value: 'Past5Years' } })
+    const retryButton = await within(history).findByRole('button', { name: 'Try again' })
+    expect(within(history).getByRole('alert')).toHaveTextContent('Unable to load registration history for Past 5 Years')
+    retryButton.focus()
+    fireEvent.click(retryButton)
+    fireEvent.click(retryButton)
+
+    expect(within(history).queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
+    expect(within(history).getByRole('status')).toHaveTextContent('Retrying')
+    expect(history.querySelector('.admin-history-skeleton-refresh')).toBeVisible()
+    expect(history.querySelector('svg')).toBe(plot)
+    expect(screen.getByRole('link', { name: 'Total Projects 8' })).toBeInTheDocument()
+
+    await act(() => retry.resolve(adminHistoryResponse('Past5Years', [])))
+    expect(within(history).getByText('No registration history is available for this range.')).toBeInTheDocument()
+    expect(within(history).queryByRole('alert')).not.toBeInTheDocument()
+    expect(select).toHaveFocus()
+    expect(fetcher).toHaveBeenCalledTimes(8)
+    expect(fetcher.mock.calls[7]?.[0]).toBe(fetcher.mock.calls[6]?.[0])
+  })
+
+  it('reuses a pending range request and ignores a failure from a superseded range', async () => {
+    const initial = Promise.withResolvers<Response>()
+    const daily = Promise.withResolvers<Response>()
+    const retry = Promise.withResolvers<Response>()
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({
+        token: jwtWithClaims({ role: 'Admin' }),
+        expiresAt: '2099-01-01T00:00:00.000Z',
+      }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(jsonResponse({ totalUsers: 12, activeUsers: 9, deactivatedUsers: 3 }))
+      .mockResolvedValueOnce(adminProjectStatisticsResponse())
+      .mockReturnValueOnce(initial.promise)
+      .mockResolvedValueOnce(adminProjectHistoryResponse())
+      .mockReturnValueOnce(daily.promise)
+      .mockReturnValueOnce(retry.promise)
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/administration/dashboard')
+
+    const chart = await screen.findByRole('region', { name: 'User Registration History' })
+    const history = within(chart)
+    const select = history.getByRole('combobox', { name: 'Date range' })
+    const projectChart = within(screen.getByRole('region', { name: 'Project Creation History' }))
+    const projectViewData = await projectChart.findByRole('button', { name: 'View Data' })
+
+    fireEvent.change(select, { target: { value: 'Last30Days' } })
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(7))
+    fireEvent.change(select, { target: { value: 'CurrentYear' } })
+    await act(() => daily.resolve(jsonResponse({ message: 'Superseded failure' }, { status: 500 })))
+    expect(history.queryByRole('alert')).not.toBeInTheDocument()
+    expect(history.getByRole('status', { name: 'Loading current year registration history' })).toBeInTheDocument()
+    expect(chart.querySelector('.admin-history-skeleton')).toBeVisible()
+    expect(fetcher).toHaveBeenCalledTimes(7)
+
+    await act(() => initial.resolve(jsonResponse({ message: 'Internal error' }, { status: 500 })))
+    expect(history.getByRole('alert')).toHaveTextContent('Unable to load registration history for Current Year')
+    const retryButton = history.getByRole('button', { name: 'Try again' })
+    retryButton.focus()
+    fireEvent.click(retryButton)
+    fireEvent.click(retryButton)
+    expect(history.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
+    expect(chart.querySelector('.admin-history-skeleton:not(.admin-history-skeleton-refresh)')).toBeVisible()
+    expect(history.getByRole('status')).toHaveTextContent('Retrying')
+
+    await act(() => retry.resolve(adminHistoryResponse('CurrentYear', [{ periodStart: '2026-01-01', count: 0 }])))
+    expect(history.getByText('Showing Current Year (UTC)')).toBeVisible()
+    expect(chart.querySelector('svg rect title')).toHaveTextContent('0 registrations')
+    expect(chart.querySelector('.admin-history-skeleton')).not.toBeInTheDocument()
+    expect(history.queryByRole('alert')).not.toBeInTheDocument()
+    expect(select).toHaveFocus()
+    expect(projectChart.getByRole('button', { name: 'View Data' })).toBe(projectViewData)
+    expect(fetcher.mock.calls.slice(6).map(([url]) => String(url))).toEqual(
+      ['Last30Days', 'CurrentYear'].map(range => `https://localhost:7195/api/admin/users/registration-history?range=${range}`),
+    )
+  })
+
+  it.each([401, 403])('applies the existing authorization behavior when registration history returns %s', async status => {
+    const rangeResponse = Promise.withResolvers<Response>()
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({
+        token: jwtWithClaims({ role: 'Admin' }),
+        expiresAt: '2099-01-01T00:00:00.000Z',
+      }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(jsonResponse({ totalUsers: 12, activeUsers: 9, deactivatedUsers: 3 }))
+      .mockResolvedValueOnce(adminProjectStatisticsResponse())
+      .mockResolvedValueOnce(adminHistoryResponse())
+      .mockResolvedValueOnce(adminProjectHistoryResponse())
+      .mockReturnValueOnce(rangeResponse.promise)
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/administration/dashboard')
+
+    const history = await screen.findByRole('region', { name: 'User Registration History' })
+    const viewDataButton = await within(history).findByRole('button', { name: 'View Data' })
+    const rangeSelect = within(history).getByRole('combobox', { name: 'Date range' })
+    fireEvent.change(rangeSelect, { target: { value: 'Past5Years' } })
+
+    if (status === 403) {
+      const drawer = openChartDataDrawer(history, viewDataButton)
+      fireEvent.click(within(drawer).getByRole('button', { name: 'Close chart data' }))
+      // Closing a native dialog returns focus to its trigger.
+      viewDataButton.focus()
+    }
+
+    await act(() => rangeResponse.resolve(jsonResponse({ message: 'Restricted history' }, { status })))
+
+    if (status === 401) {
+      expect(await screen.findByRole('heading', { name: /sign in to kanbancore/i })).toBeInTheDocument()
+    } else {
+      expect(await within(history).findByRole('alert')).toHaveTextContent('You do not have permission to view user registration history.')
+      expect(within(history).queryByRole('button', { name: 'View Data' })).not.toBeInTheDocument()
+      expect(rangeSelect).toHaveFocus()
+      expect(screen.getByRole('link', { name: 'Total Users 12' })).toBeInTheDocument()
+    }
+  })
+
+  it.each([
+    ['Total Users 12', '/administration/users', 'all', 'users'],
+    ['Active Users 9', '/administration/users?status=active', 'active', 'users'],
+    ['Deactivated Users 3', '/administration/users?status=inactive', 'inactive', 'users'],
+    ['Total Projects 8', '/administration/projects', 'all', 'projects'],
+    ['Active Projects 6', '/administration/projects?status=active', 'active', 'projects'],
+    ['Inactive Projects 2', '/administration/projects?status=inactive', 'inactive', 'projects'],
+  ])('opens the management view from the %s card', async (name, path, status, resource) => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({
+        token: jwtWithClaims({ role: 'Admin' }),
+        expiresAt: '2099-01-01T00:00:00.000Z',
+      }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(jsonResponse({ totalUsers: 12, activeUsers: 9, deactivatedUsers: 3 }))
+      .mockResolvedValueOnce(adminProjectStatisticsResponse())
+      .mockResolvedValueOnce(adminHistoryResponse())
+      .mockResolvedValueOnce(adminProjectHistoryResponse())
+      .mockResolvedValueOnce(resource === 'users' ? adminUsersResponse() : adminProjectsResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRouteWithPathProbe('/administration/dashboard')
+
+    const card = await screen.findByRole('link', { name })
+    expect(card).toHaveAttribute('href', path)
+    expect(card.tabIndex).toBe(0)
+    card.focus()
+    expect(card).toHaveFocus()
+    fireEvent.click(card)
+
+    expect(await screen.findByRole('combobox', { name: 'Status' }, { timeout: 3000 })).toHaveValue(status)
+    expect(screen.getByLabelText('Current path').textContent).toBe(path)
+    await waitFor(() => expect(fetcher).toHaveBeenCalledWith(
+      `https://localhost:7195/api/admin/${resource}?page=1&pageSize=20&status=${status}`,
+      expect.objectContaining({ method: 'GET' }),
+    ))
+  })
+
+  it.each([
+    { moveFocus: false, expectedFocus: 'Total Users' },
+    { moveFocus: true, expectedFocus: 'Projects' },
+  ])('keeps dashboard sections stable and leaves focus on $expectedFocus after retry', async ({ moveFocus }) => {
+    const initial = Promise.withResolvers<Response>()
+    const retry = Promise.withResolvers<Response>()
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({
+        token: jwtWithClaims({ role: 'Admin' }),
+        expiresAt: '2099-01-01T00:00:00.000Z',
+      }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockReturnValueOnce(initial.promise)
+      .mockResolvedValueOnce(adminProjectStatisticsResponse())
+      .mockResolvedValueOnce(adminHistoryResponse())
+      .mockResolvedValueOnce(adminProjectHistoryResponse())
+      .mockReturnValueOnce(retry.promise)
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/administration/dashboard')
+
+    const statistics = await screen.findByRole('region', { name: 'User Statistics' })
+    const projectStatistics = screen.getByRole('heading', { name: 'Project Statistics' })
+    expect(within(statistics).getByRole('status')).toHaveTextContent('Loading user statistics')
+    const indicator = within(statistics).getByRole('heading', { name: 'User Statistics' }).parentElement!.querySelector('.loading-indicator')!
+    expect(indicator).toBeVisible()
+    expect(statistics.querySelectorAll('.admin-statistics-placeholder')).toHaveLength(3)
+    expect(within(statistics).queryByRole('link')).not.toBeInTheDocument()
+
+    initial.resolve(jsonResponse({ message: 'Internal error' }, { status: 500 }))
+    const retryButton = await within(statistics).findByRole('button', { name: 'Try again' })
+    retryButton.focus()
+    fireEvent.click(retryButton)
+
+    expect(within(statistics).getByRole('status')).toHaveTextContent('Retrying')
+    expect(indicator).toBeVisible()
+    expect(within(statistics).getByRole('heading', { name: 'User Statistics' })).toHaveFocus()
+    expect(statistics.querySelectorAll('.admin-statistics-placeholder')).toHaveLength(3)
+    expect(within(statistics).queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
+    fireEvent.click(retryButton)
+
+    const projectsLink = within(screen.getByRole('navigation', { name: 'Admin navigation' }))
+      .getByRole('link', { name: 'Projects' })
+    if (moveFocus) {
+      projectsLink.focus()
+    }
+
+    retry.resolve(jsonResponse({ totalUsers: 0, activeUsers: 0, deactivatedUsers: 0 }))
+    const totalUsersLink = await within(statistics).findByRole('link', { name: 'Total Users 0' })
+    expect(indicator).not.toBeVisible()
+    expect(moveFocus ? projectsLink : totalUsersLink).toHaveFocus()
+    expect(within(statistics).getByRole('link', { name: 'Active Users 0' })).toBeInTheDocument()
+    expect(within(statistics).getByRole('link', { name: 'Deactivated Users 0' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Project Statistics' })).toBe(projectStatistics)
+    expect(fetcher.mock.calls.map(([url]) => new URL(String(url)).pathname))
+      .toEqual([
+        '/api/auth/refresh', '/api/me', '/api/admin/users/statistics',
+        '/api/admin/projects/statistics', '/api/admin/users/registration-history', '/api/admin/projects/creation-history', '/api/admin/users/statistics',
+      ])
+  })
+
+  it('keeps the project retry control focused through a delayed failure and shows zero counts after recovery', async () => {
+    const initial = Promise.withResolvers<Response>()
+    const failedRetry = Promise.withResolvers<Response>()
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({
+        token: jwtWithClaims({ role: 'Admin' }),
+        expiresAt: '2099-01-01T00:00:00.000Z',
+      }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(jsonResponse({ totalUsers: 12, activeUsers: 9, deactivatedUsers: 3 }))
+      .mockReturnValueOnce(initial.promise)
+      .mockResolvedValueOnce(adminHistoryResponse())
+      .mockResolvedValueOnce(adminProjectHistoryResponse())
+      .mockReturnValueOnce(failedRetry.promise)
+      .mockResolvedValueOnce(jsonResponse({ totalProjects: 0, activeProjects: 0, inactiveProjects: 0 }))
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/administration/dashboard')
+
+    const statistics = await screen.findByRole('region', { name: 'Project Statistics' })
+    const userCard = await screen.findByRole('link', { name: 'Total Users 12' })
+    expect(within(statistics).getByRole('status')).toHaveTextContent('Loading project statistics')
+    const indicator = within(statistics).getByRole('heading', { name: 'Project Statistics' }).parentElement!.querySelector('.loading-indicator')!
+    expect(indicator).toBeVisible()
+    expect(statistics.querySelectorAll('.admin-statistics-placeholder')).toHaveLength(3)
+    expect(within(statistics).queryByRole('link')).not.toBeInTheDocument()
+
+    initial.resolve(jsonResponse({ message: 'Internal error' }, { status: 500 }))
+    const retryButton = await within(statistics).findByRole('button', { name: 'Try again' })
+    const retryStatus = within(statistics).getByRole('status')
+    const errorMessage = within(statistics).getByText(/unable to load project statistics/i)
+    expect(retryStatus).toBeEmptyDOMElement()
+    retryButton.focus()
+    fireEvent.click(retryButton)
+    expect(errorMessage).toHaveAttribute('aria-hidden', 'true')
+    expect(within(statistics).getByRole('status')).toBe(retryStatus)
+    expect(retryStatus).toHaveTextContent('Retrying')
+    expect(indicator).toBeVisible()
+    expect(statistics.querySelectorAll('.admin-statistics-placeholder')).toHaveLength(3)
+    expect(within(statistics).queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
+
+    failedRetry.resolve(jsonResponse({ message: 'Internal error' }, { status: 500 }))
+    expect(await within(statistics).findByRole('button', { name: 'Try again' })).toBe(retryButton)
+    expect(statistics.querySelector('.admin-statistics-placeholder')).not.toBeInTheDocument()
+    expect(retryButton).toHaveFocus()
+    expect(within(statistics).getByRole('status')).toBe(retryStatus)
+    expect(retryStatus).toBeEmptyDOMElement()
+    expect(errorMessage).toHaveAttribute('aria-hidden', 'false')
+    expect(indicator).not.toBeVisible()
+    fireEvent.click(retryButton)
+
+    expect(await within(statistics).findByRole('link', { name: 'Total Projects 0' })).toHaveFocus()
+    expect(within(statistics).getByRole('link', { name: 'Active Projects 0' })).toBeInTheDocument()
+    expect(within(statistics).getByRole('link', { name: 'Inactive Projects 0' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Total Users 12' })).toBe(userCard)
+  })
+
+  it.each([
+    { status: 401, resource: 'users', section: 'User Statistics', label: 'user statistics' },
+    { status: 403, resource: 'users', section: 'User Statistics', label: 'user statistics' },
+    { status: 401, resource: 'projects', section: 'Project Statistics', label: 'project statistics' },
+    { status: 403, resource: 'projects', section: 'Project Statistics', label: 'project statistics' },
+  ])('hides $label when the API returns $status', async ({ status, resource, section, label }) => {
+    const deniedResponse = jsonResponse({
+      message: 'Restricted statistics: 42',
+      totalUsers: 42,
+      totalProjects: 42,
+    }, { status })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({
+        token: jwtWithClaims({ role: 'Admin' }),
+        expiresAt: '2099-01-01T00:00:00.000Z',
+      }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(resource === 'users'
+        ? deniedResponse
+        : jsonResponse({ totalUsers: 12, activeUsers: 9, deactivatedUsers: 3 }))
+      .mockResolvedValueOnce(resource === 'projects' ? deniedResponse : adminProjectStatisticsResponse())
+      .mockResolvedValueOnce(adminHistoryResponse())
+      .mockResolvedValueOnce(adminProjectHistoryResponse())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute('/administration/dashboard')
+
+    if (status === 401) {
+      expect(await screen.findByRole('heading', { name: /sign in to kanbancore/i })).toBeInTheDocument()
+    } else {
+      const statistics = await screen.findByRole('region', { name: section })
+      expect(await within(statistics).findByRole('alert')).toHaveTextContent(`You do not have permission to view ${label}.`)
+      expect(within(statistics).queryByRole('link')).not.toBeInTheDocument()
+    }
+    expect(screen.queryByText(/restricted statistics|42/)).not.toBeInTheDocument()
+  })
+
+  it('redirects the admin root to Dashboard', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
         jsonResponse({
@@ -1075,16 +2168,18 @@ describe('KanbanCore routing', () => {
         }),
       )
       .mockResolvedValueOnce(profileResponse())
-      .mockResolvedValueOnce(adminUsersResponse())
+      .mockResolvedValueOnce(jsonResponse({ totalUsers: 3, activeUsers: 2, deactivatedUsers: 1 }))
+      .mockResolvedValueOnce(adminProjectStatisticsResponse())
+      .mockResolvedValueOnce(adminHistoryResponse())
+      .mockResolvedValueOnce(adminProjectHistoryResponse())
     vi.stubGlobal('fetch', fetcher)
 
     renderRouteWithPathProbe('/administration')
 
-    expect(await screen.findByRole('heading', { name: /^users$/i }))
+    expect(await screen.findByRole('heading', { name: 'Dashboard', level: 1 }))
       .toBeInTheDocument()
     expect(screen.getByLabelText(/current path/i))
-      .toHaveTextContent('/administration/users')
-    expect(screen.queryByText(/mock dashboard data/i)).not.toBeInTheDocument()
+      .toHaveTextContent('/administration/dashboard')
   })
 
   it('/administration/users lists, searches, and filters users', async () => {
@@ -1330,6 +2425,39 @@ describe('KanbanCore routing', () => {
       .not.toBeInTheDocument()
   })
 
+  it.each([
+    { resource: 'users', response: adminUsersResponse },
+    { resource: 'projects', response: adminProjectsResponse },
+  ])('/administration/$resource restores the list loading state during retry', async ({ resource, response }) => {
+    const retry = Promise.withResolvers<Response>()
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ token: jwtWithClaims({ role: 'Admin' }), expiresAt: '2099-01-01T00:00:00.000Z' }))
+      .mockResolvedValueOnce(profileResponse())
+      .mockResolvedValueOnce(jsonResponse({ message: 'Temporary list failure' }, { status: 503 }))
+      .mockReturnValueOnce(retry.promise)
+      .mockResolvedValueOnce(response())
+    vi.stubGlobal('fetch', fetcher)
+
+    renderRoute(`/administration/${resource}`)
+
+    const retryButton = await screen.findByRole('button', { name: 'Try again' }, { timeout: 3000 })
+    const heading = screen.getByRole('heading', { name: new RegExp(`^${resource}$`, 'i'), level: 1 })
+    retryButton.focus()
+    fireEvent.click(retryButton)
+    expect(heading).toHaveFocus()
+    expect(screen.getByRole('heading', { name: `Loading ${resource}` })).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
+
+    await act(() => retry.resolve(jsonResponse({ message: 'List retry failed' }, { status: 503 })))
+    const restoredRetry = screen.getByRole('button', { name: 'Try again' })
+    expect(restoredRetry).toHaveFocus()
+    fireEvent.click(restoredRetry)
+    expect(await screen.findByRole('list', { name: new RegExp(`^${resource}$`, 'i') })).toBeInTheDocument()
+    expect(heading).toHaveFocus()
+    expect(fetcher.mock.calls[3]?.[0]).toBe(fetcher.mock.calls[2]?.[0])
+  })
+
   it.each([false, true])('/administration/users keeps drawer content stable through a delayed detail request (retry: %s)', async failFirst => {
     const user = (await adminUsersResponse().json()).items[1]
     let resolveDetails!: (value: Response) => void
@@ -1341,7 +2469,7 @@ describe('KanbanCore routing', () => {
       .mockReturnValueOnce(details)
     vi.stubGlobal('fetch', fetcher)
     renderRoute('/administration/users')
-    const list = await screen.findByRole('list', { name: /^users$/i })
+    const list = await screen.findByRole('list', { name: /^users$/i }, { timeout: 3000 })
     fireEvent.click(within(list).getAllByRole('button', { name: /alan turing/i })[0])
     const drawer = await screen.findByRole('dialog', { name: /alan turing/i })
     const facts = drawer.querySelector('dl[aria-label="User facts"]')!
@@ -1364,12 +2492,23 @@ describe('KanbanCore routing', () => {
       const retry = within(drawer).getByRole('button', { name: 'Retry' })
       retry.focus()
       fireEvent.click(retry)
-      expect(retry).toBeDisabled()
-      expect(retry).toHaveFocus()
-      expect(within(drawer).getByRole('alert')).toHaveTextContent('Temporary user lookup failure.')
+      expect(within(drawer).queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
+      expect(feedback).toHaveFocus()
+      expect(within(drawer).queryByRole('alert')).not.toBeInTheDocument()
+      const loadingStatus = within(drawer).getByRole('status')
+      expect(loadingStatus).toHaveTextContent('Loading user details')
+      expect(loadingStatus.closest('[aria-busy="true"]')).toBeNull()
+      expect(facts).toHaveAttribute('aria-busy', 'true')
       expect(feedback.nextElementSibling).toBe(facts)
       expect(within(drawer).getByText('alan@example.com')).toBeInTheDocument()
-      await act(async () => resolveRetry(jsonResponse(user)))
+      await act(async () => resolveRetry(jsonResponse({ error: 'User lookup failed again.' }, { status: 503 })))
+      expect(within(drawer).getByRole('alert')).toHaveTextContent('User lookup failed again.')
+      const restoredRetry = within(drawer).getByRole('button', { name: 'Retry' })
+      expect(restoredRetry).toHaveFocus()
+
+      fetcher.mockResolvedValueOnce(jsonResponse(user))
+      fireEvent.click(restoredRetry)
+      await waitFor(() => expect(returnAction).toHaveFocus())
       expect(within(drawer).queryByRole('alert')).not.toBeInTheDocument()
     } else {
       expect(returnAction).toHaveFocus()
@@ -1379,7 +2518,9 @@ describe('KanbanCore routing', () => {
     expect(feedback.nextElementSibling).toBe(facts)
     expect(within(drawer).getByRole('button', { name: 'Close user details' })).toBe(returnAction)
     expect(within(drawer).getByRole('button', { name: 'Reactivate user' })).toBe(reactivateAction)
-    expect(within(drawer).getByRole('status')).toBeEmptyDOMElement()
+    expect(within(drawer).queryByRole('status')).not.toBeInTheDocument()
+    expect(drawer.querySelector('.loading-indicator')).toHaveAttribute('aria-hidden', 'true')
+    expect(facts).toHaveAttribute('aria-busy', 'false')
   })
 
   it('/administration/users opens inactive account history and reactivates after confirmation', async () => {
@@ -2313,7 +3454,7 @@ describe('KanbanCore routing', () => {
     expect(await within(ownershipModal).findByText(/alan turing/i)).toBeInTheDocument()
   })
 
-  it('non-admin users are redirected away from admin pages', async () => {
+  it.each(['/administration', '/administration/users', '/administration/projects', '/administration/dashboard'])('redirects non-admin users from %s to Projects', async path => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
         jsonResponse({
@@ -2325,7 +3466,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(projectsResponse())
     vi.stubGlobal('fetch', fetcher)
 
-    renderRouteWithPathProbe('/administration/projects')
+    renderRouteWithPathProbe(path)
 
     expect(await screen.findByRole('button', { name: /launch roadmap/i }))
       .toBeInTheDocument()
@@ -2333,36 +3474,33 @@ describe('KanbanCore routing', () => {
     expect(screen.queryByRole('navigation', { name: /admin navigation/i }))
       .not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /^admin$/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Dashboard', level: 1 })).not.toBeInTheDocument()
+    expect(fetcher.mock.calls.some(([input]) => new URL(String(input)).pathname.startsWith('/api/admin/'))).toBe(false)
   })
 
-  it('unauthenticated users are redirected from admin pages to login', async () => {
-    renderRoute('/administration')
+  it.each(['/dashboard', '/administration', '/administration/dashboard'])('redirects unauthenticated users from %s to login', async path => {
+    renderRoute(path)
 
     expect(
       await screen.findByRole('heading', { name: /sign in to kanbancore/i }),
     ).toBeInTheDocument()
   })
 
-  it('admin users can still access normal user pages', async () => {
-    const fetcher = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(
-        jsonResponse({
-          token: jwtWithClaims({ role: 'Admin' }),
-          expiresAt: '2099-01-01T00:00:00.000Z',
-        }),
-      )
-      .mockResolvedValueOnce(profileResponse())
-      .mockResolvedValueOnce(projectsResponse())
-    vi.stubGlobal('fetch', fetcher)
+  it('opens Dashboard from the primary Admin link on Projects', async () => {
+    mockAdminDashboardNavigationRequests()
 
     renderRoute('/projects')
 
     expect(await screen.findByRole('button', { name: /launch roadmap/i }))
       .toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /^admin$/i })).toHaveAttribute(
-      'href',
-      '/administration/users',
-    )
+    const adminLink = within(screen.getByRole('navigation', { name: 'Primary navigation' }))
+      .getByRole('link', { name: 'Admin' })
+    expect(adminLink).not.toHaveClass('active')
+    expect(adminLink).not.toHaveAttribute('aria-current')
+    fireEvent.click(adminLink)
+    expect(await screen.findByRole('heading', { name: 'Dashboard', level: 1 })).toBeInTheDocument()
+    expect(adminLink).toHaveClass('active')
+    expect(adminLink).toHaveAttribute('aria-current', 'page')
   })
 
   it('/projects loads and displays authenticated project overviews', async () => {
@@ -2384,10 +3522,10 @@ describe('KanbanCore routing', () => {
     expect(screen.getByText(/coordinate the launch milestones/i)).toBeInTheDocument()
     expect(screen.getByText(/5 boards/i)).toBeInTheDocument()
     expect(screen.getByText(/12 members/i)).toBeInTheDocument()
-    expect(screen.getByText(/^active$/i)).toBeInTheDocument()
+    expect(within(screen.getByRole('button', { name: /launch roadmap/i })).getByText(/^active$/i)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /archived migration/i })).toBeInTheDocument()
     expect(screen.getByText(/no description provided/i)).toBeInTheDocument()
-    expect(screen.getByText(/^inactive$/i)).toBeInTheDocument()
+    expect(within(screen.getByRole('button', { name: /archived migration/i })).getByText(/^inactive$/i)).toBeInTheDocument()
     expect(screen.getByRole('navigation', { name: /project pagination/i }))
       .toHaveTextContent(/page 1 of 1/i)
     expect(fetcher).toHaveBeenCalledWith(
@@ -13774,6 +14912,7 @@ describe('KanbanCore routing', () => {
       if (url.endsWith('/auth/reset-password')) return pendingReset
       if (url.endsWith('/auth/refresh'))
         return jsonResponse({ token: 'original-token', expiresAt: '2099-01-01T00:00:00.000Z' })
+      if (url.includes('/me/dashboard/')) return jsonResponse({}, { status: 503 })
       return profileResponse()
     })
     vi.stubGlobal('fetch', fetcher)
@@ -13787,7 +14926,7 @@ describe('KanbanCore routing', () => {
       'https://localhost:7195/api/auth/reset-password', expect.anything(),
     ))
     fireEvent.click(screen.getByRole('link', { name: 'Return to sign in' }))
-    await screen.findByRole('button', { name: /^change password$/i })
+    await screen.findByRole('region', { name: 'User Dashboard' })
 
     await act(async () => { completeReset(new Response(null, { status: 204 })); await pendingReset })
 
@@ -13812,7 +14951,7 @@ describe('KanbanCore routing', () => {
       return profileResponse()
     })
     vi.stubGlobal('fetch', fetcher)
-    renderRoute('/login')
+    renderRoute('/login', '/profile')
     await waitFor(() => expect(fetcher).toHaveBeenCalled())
     fireEvent.change(screen.getByLabelText('Email or username'), { target: { value: 'user@example.com' } })
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'Login123!' } })
@@ -13858,6 +14997,7 @@ describe('KanbanCore routing', () => {
       if (url.endsWith('/auth/refresh')) return jsonResponse({}, { status: 401 })
       if (url.endsWith('/auth/login'))
         return jsonResponse({ token: 'new-login-token', expiresAt: '2099-01-01T00:00:00.000Z' })
+      if (url.includes('/me/dashboard/')) return jsonResponse({}, { status: 503 })
       return profileResponse()
     })
     vi.stubGlobal('fetch', fetcher)
@@ -14040,7 +15180,7 @@ describe('KanbanCore routing', () => {
     expect(loadAuthSession()).toBeNull()
   })
 
-  it('submits login credentials, keeps token in memory, and redirects to profile', async () => {
+  it('submits login credentials, keeps token in memory, and returns to the requested profile', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(
         jsonResponse(
@@ -14057,7 +15197,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(profileResponse())
     vi.stubGlobal('fetch', fetcher)
 
-    renderRoute('/login')
+    renderRoute('/login', '/profile')
 
     fireEvent.change(screen.getByLabelText(/email or username/i), {
       target: { value: 'kanban-user' },
@@ -14114,7 +15254,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(profileResponse())
     vi.stubGlobal('fetch', fetcher)
 
-    renderRoute('/login')
+    renderRoute('/login', '/profile')
 
     fireEvent.change(screen.getByLabelText(/email or username/i), {
       target: { value: 'kanban-user' },
@@ -14147,7 +15287,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(profileResponse())
     vi.stubGlobal('fetch', fetcher)
 
-    renderRoute('/login')
+    renderRoute('/login', '/profile')
 
     fireEvent.change(screen.getByLabelText(/email or username/i), {
       target: { value: 'kanban-user' },
@@ -14187,7 +15327,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(profileResponse())
     vi.stubGlobal('fetch', fetcher)
 
-    renderRoute('/login')
+    renderRoute('/login', '/profile')
 
     fireEvent.change(screen.getByLabelText(/email or username/i), {
       target: { value: 'kanban-user' },
@@ -14235,7 +15375,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(profileResponse())
     vi.stubGlobal('fetch', fetcher)
 
-    renderRoute('/login')
+    renderRoute('/login', '/profile')
 
     fireEvent.change(screen.getByLabelText(/email or username/i), {
       target: { value: 'kanban-user' },
@@ -14292,7 +15432,7 @@ describe('KanbanCore routing', () => {
       )
     vi.stubGlobal('fetch', fetcher)
 
-    renderRoute('/login')
+    renderRoute('/login', '/profile')
 
     fireEvent.change(screen.getByLabelText(/email or username/i), {
       target: { value: 'kanban-user' },
@@ -14360,7 +15500,7 @@ describe('KanbanCore routing', () => {
       .mockReturnValueOnce(nextProfilePromise)
     vi.stubGlobal('fetch', fetcher)
 
-    renderRoute('/login')
+    renderRoute('/login', '/profile')
 
     fireEvent.change(screen.getByLabelText(/email or username/i), {
       target: { value: 'alice' },
@@ -14436,7 +15576,7 @@ describe('KanbanCore routing', () => {
       )
     vi.stubGlobal('fetch', fetcher)
 
-    renderRoute('/login')
+    renderRoute('/login', '/profile')
 
     fireEvent.change(screen.getByLabelText(/email or username/i), {
       target: { value: 'kanban-user' },
@@ -14501,7 +15641,7 @@ describe('KanbanCore routing', () => {
       )
     vi.stubGlobal('fetch', fetcher)
 
-    renderRoute('/login')
+    renderRoute('/login', '/profile')
 
     fireEvent.change(screen.getByLabelText(/email or username/i), {
       target: { value: 'kanban-user' },
@@ -14647,7 +15787,7 @@ describe('KanbanCore routing', () => {
       .mockResolvedValueOnce(jsonResponse({ error: errorMessage }, { status: 400 }))
       .mockImplementationOnce(() => new Promise<Response>(resolve => { finishVerification = resolve })))
     renderRoute('/register')
-    fireEvent.change(screen.getByLabelText(/email/i), { target: { value: 'new@example.com' } })
+    fireEvent.change(await screen.findByLabelText(/email/i), { target: { value: 'new@example.com' } })
     fireEvent.click(screen.getByRole('button', { name: /send verification code/i }))
     fireEvent.change(await screen.findByLabelText(/verification code/i), { target: { value: '000000' } })
     fireEvent.click(screen.getByRole('button', { name: /verify code/i }))
@@ -14932,7 +16072,7 @@ describe('KanbanCore routing', () => {
       )
     vi.stubGlobal('fetch', fetcher)
 
-    renderRoute('/login')
+    renderRoute('/login', '/profile')
 
     fireEvent.change(screen.getByLabelText(/email or username/i), {
       target: { value: 'kanban-user' },

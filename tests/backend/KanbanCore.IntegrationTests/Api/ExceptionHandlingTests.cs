@@ -71,7 +71,12 @@ public class ExceptionHandlingTests
 
     private sealed record LogEntry(string Category, LogLevel Level, EventId EventId, Exception? Exception);
 
-    private sealed class UnmappedExpectedException() : ExpectedApplicationException("Unmapped rejection.");
+    private sealed class UnmappedExpectedException : ExpectedApplicationException
+    {
+        public UnmappedExpectedException() : base("Unmapped rejection.")
+        {
+        }
+    }
 
     private sealed class RecordingLoggerProvider : ILoggerProvider
     {
@@ -80,11 +85,20 @@ public class ExceptionHandlingTests
         public void Dispose() { }
     }
 
-    private sealed class RecordingLogger(string category, ConcurrentQueue<LogEntry> entries) : ILogger
+    private sealed class RecordingLogger : ILogger
     {
+        private readonly string _category;
+        private readonly ConcurrentQueue<LogEntry> _entries;
+
+        public RecordingLogger(string category, ConcurrentQueue<LogEntry> entries)
+        {
+            _category = category;
+            _entries = entries;
+        }
+
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
         public bool IsEnabled(LogLevel logLevel) => true;
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
-            Func<TState, Exception?, string> formatter) => entries.Enqueue(new(category, logLevel, eventId, exception));
+            Func<TState, Exception?, string> formatter) => _entries.Enqueue(new(_category, logLevel, eventId, exception));
     }
 }

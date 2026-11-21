@@ -19,8 +19,12 @@ using Npgsql;
 
 namespace KanbanCore.IntegrationTests.Repository;
 
-public sealed class TaskCompletionCommitRecoveryTests(PostgresContainerFixture postgres) : IntegrationTestBase(postgres)
+public sealed class TaskCompletionCommitRecoveryTests : IntegrationTestBase
 {
+    public TaskCompletionCommitRecoveryTests(PostgresContainerFixture postgres) : base(postgres)
+    {
+    }
+
     [Theory]
     [InlineData(false, true)]
     [InlineData(true, true)]
@@ -165,19 +169,28 @@ public sealed class TaskCompletionCommitRecoveryTests(PostgresContainerFixture p
             => throw new NotSupportedException();
     }
 
-    private sealed class UncertainCommit(bool ownCommitSucceeded, Func<Task> competingWrite) : DbTransactionInterceptor
+    private sealed class UncertainCommit : DbTransactionInterceptor
     {
+        private readonly bool _ownCommitSucceeded;
+        private readonly Func<Task> _competingWrite;
+
+        public UncertainCommit(bool ownCommitSucceeded, Func<Task> competingWrite)
+        {
+            _ownCommitSucceeded = ownCommitSucceeded;
+            _competingWrite = competingWrite;
+        }
+
         public bool FaultInjected { get; private set; }
 
         public override async ValueTask<InterceptionResult> TransactionCommittingAsync(
             DbTransaction transaction, TransactionEventData eventData, InterceptionResult result,
             CancellationToken cancellationToken = default)
         {
-            if (!FaultInjected && !ownCommitSucceeded)
+            if (!FaultInjected && !_ownCommitSucceeded)
             {
                 FaultInjected = true;
                 await transaction.RollbackAsync(cancellationToken);
-                await competingWrite();
+                await _competingWrite();
                 throw new NpgsqlException("Simulated failed commit with a competing write.", new IOException());
             }
             return result;
@@ -186,7 +199,7 @@ public sealed class TaskCompletionCommitRecoveryTests(PostgresContainerFixture p
         public override Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData eventData,
             CancellationToken cancellationToken = default)
         {
-            if (!FaultInjected && ownCommitSucceeded)
+            if (!FaultInjected && _ownCommitSucceeded)
             {
                 FaultInjected = true;
                 throw new NpgsqlException("Simulated lost commit acknowledgement.", new IOException());

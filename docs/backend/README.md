@@ -1,6 +1,6 @@
-# Kanban Core
+# KanbanCore Backend
 
-Kanban Core is an ASP.NET Core Web API for project-based Kanban boards.
+The backend is an ASP.NET Core API that manages accounts, project membership, Kanban boards, and dashboard data. The React frontend calls this API to read and change data.
 
 - Supports authentication, project membership, and Kanban workflows.
 - Manages boards, columns, statuses, tasks, ordering, and movement.
@@ -11,6 +11,23 @@ See [authentication email delivery](authentication-email.md) for provider config
 See [board real-time infrastructure](realtime.md) for the authenticated SignalR hub, notifications after committed column changes, and delivery limitations.
 
 ---
+
+## Find your way around
+
+- [Set up the database and API configuration](#setup-instructions)
+- [Run the API and backend tests](#how-to-run-the-api)
+- [Understand the architecture and DbContexts](#architecture-overview)
+- [Authentication, registration, and sessions](#auth-flow)
+- [Handle concurrent updates](#concurrency)
+- [Project roles and membership](#project-and-membership-rules)
+- [Board, task, and activity-history rules](#kanban-workflow-rules)
+- [API endpoint index](#api-surface)
+- [Response formats and HTTP errors](#responses-pagination-and-errors)
+- [Deployment and reverse proxies](#deployment-and-reverse-proxies)
+- [What the tests cover](#testing-strategy)
+- [Troubleshooting](#troubleshooting)
+
+Start with setup and running the API. Use the remaining sections as references while working on a feature. For dashboard behavior and response fields, use the [Dashboard guide](../dashboards.md).
 
 ## Tech Stack
 
@@ -32,6 +49,8 @@ See [board real-time infrastructure](realtime.md) for the authenticated SignalR 
 - Infrastructure implements persistence, Identity, JWT, and email delivery.
 - The diagram shows project references. Arrows point from a project to its dependency.
 
+A **handler** implements one operation, such as creating a task or reading dashboard statistics. A **repository** contains database queries and save operations. A **DTO** is a request or response record that carries data between the API and its caller. Controllers call handlers; handlers use domain entities and repository/service interfaces.
+
 ```mermaid
 graph LR
     API[API] --> APP[Application]
@@ -44,25 +63,20 @@ graph LR
 ### Projects
 
 - Backend solution: `src/backend/KanbanCore.slnx`
-- `KanbanCore.Api`: controllers, authentication middleware wiring, Swagger, global exception handling, startup seeding.
+- `KanbanCore.Api`: controllers, authentication setup, Swagger, shared error handling, and initial account creation during startup.
 - `KanbanCore.Api/HostedServices`: background workers for registration delivery and cleanup, refresh-token cleanup, password recovery, and board notifications.
 - `KanbanCore.Application`: use-case handlers, DTOs, repository abstractions, validation flow, application exceptions.
 - `KanbanCore.Domain`: entities, constants, domain guards, normalized naming, core state changes.
-- `KanbanCore.Infrastructure`: EF Core DbContexts, entity mappings, migrations, repositories, Identity, JWT, user services.
+- `KanbanCore.Infrastructure`: database access, table mappings, repositories, account management, token creation, and user services.
 - `KanbanCore.Tests`: unit tests for API, application, domain, and infrastructure behavior.
 - `KanbanCore.IntegrationTests`: PostgreSQL-backed API and repository workflow tests using Testcontainers and Respawn.
 
 ### DbContexts
 
-The app uses two EF Core contexts against the same PostgreSQL database:
+A DbContext is the EF Core class used to read and save a group of database tables. KanbanCore uses two contexts in the same PostgreSQL database:
 
 - `AppDbContext`: ASP.NET Identity users, roles, claims, tokens.
 - `KanbanDbContext`: projects, memberships, boards, columns, statuses, tasks, comments.
-
-Each context has its own migration history table:
-
-- `__EFMigrationHistory_Identity`
-- `__EFMigrationHistory_Kanban`
 
 ---
 
@@ -73,8 +87,8 @@ Run commands from the repository root. Follow these steps in order:
 1. Install the prerequisites.
 2. Start PostgreSQL and Mailpit with Docker.
 3. Configure development secrets.
-4. Apply migrations for both DbContexts.
-5. Start the API using the instructions below.
+4. [Prepare the database tables](#prepare-database-tables).
+5. [Start the API](#how-to-run-the-api).
 
 ### Prerequisites
 
@@ -177,87 +191,21 @@ dotnet user-secrets set "Seeding:DefaultAdmin:Password" "<strong-admin-password>
 - Keep SMTP credentials outside committed settings.
 - See [authentication email delivery](authentication-email.md) for the complete configuration table.
 
-### Apply Database Migrations
+### Prepare Database Tables
 
-1. Apply Identity migrations:
+Run both commands from the repository root. The first prepares account tables; the second prepares project and Kanban tables. Both use the API connection string configured above.
+
+1. Prepare the account tables:
 
    ```powershell
    dotnet ef database update --context AppDbContext --project src\backend\KanbanCore.Infrastructure --startup-project src\backend\KanbanCore.Api
    ```
 
-2. Apply Kanban migrations:
+2. Prepare the project and Kanban tables:
 
    ```powershell
    dotnet ef database update --context KanbanDbContext --project src\backend\KanbanCore.Infrastructure --startup-project src\backend\KanbanCore.Api
    ```
-
-### Production Hosts And HTTPS
-
-#### Hosts and TLS
-
-- Set `ASPNETCORE_ENVIRONMENT=Production`.
-- Set `AllowedHosts` to the deployment's actual hostnames, separated by semicolons.
-- Example: `AllowedHosts=api.example.com;kanban.example.com`.
-- Production rejects the shared `*` default, wildcard IP addresses, URLs, and ports.
-- Development, Staging, and custom environments allow the shared host default.
-- HTTP redirects to HTTPS before CORS or authentication.
-- The public HTTPS port defaults to 443; override it with `HttpsRedirection__HttpsPort`.
-- Configure a certificate and HTTPS listener in Kestrel, or terminate TLS at a trusted proxy.
-- The redirect-port setting does not create a TLS listener.
-
-#### HSTS
-
-- The application owns HSTS by default, with a 30-day lifetime (`max-age=2592000`).
-- Subdomain inclusion and preload are disabled.
-- Emit the header from only one owner: the application or the public proxy.
-- For proxy-owned HSTS, set `Hsts__ManagedByProxy=true`.
-- Configure that proxy to emit HSTS on public HTTPS responses, including errors.
-- The application cannot verify the proxy's HSTS policy.
-- Non-Production environments do not emit application HSTS.
-
-#### Public proxy
-
-- Accept only configured public hostnames.
-- Redirect or reject HTTP before forwarding requests.
-- Restrict backend network access to the trusted proxy.
-- Preserve the public `Host` header.
-- Overwrite `X-Forwarded-Host` and `X-Forwarded-Proto` with validated public values.
-- Both the incoming and effective forwarded host must be allowed; unknown hosts return 400.
-- Configure trusted proxy addresses below to avoid HTTPS redirect loops.
-- Do not enable blanket forwarded-header trust.
-
-#### Deployment checks
-
-1. Confirm allowed HTTPS requests succeed with exactly one HSTS header.
-2. Confirm HTTP redirects or is rejected.
-3. Confirm unknown hosts fail.
-4. Confirm spoofed forwarded headers from untrusted sources cannot bypass HTTPS.
-5. Configure health probes with an allowed hostname and HTTPS, directly or through the trusted proxy.
-
-See Microsoft's [HTTPS and HSTS guidance](https://learn.microsoft.com/en-us/aspnet/core/security/enforcing-ssl?view=aspnetcore-10.0) and [trusted proxy configuration](https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/proxy-load-balancer?view=aspnetcore-10.0).
-
-### Trusted Proxy Addresses
-
-When HTTPS terminates at a reverse proxy, configure the proxy address or network so ASP.NET Core can safely use the forwarded public scheme and host:
-
-```json
-"ForwardedHeaders": {
-  "KnownProxies": ["192.0.2.10"],
-  "KnownNetworks": ["198.51.100.0/24"]
-}
-```
-
-- Replace these documentation addresses with the deployment's actual trusted proxy values.
-- Forwarded headers are processed before CORS, HTTPS redirection, and authentication.
-- Headers from untrusted addresses are ignored.
-- `KnownNetworks` entries use CIDR notation.
-- Forwarded processing is limited to one proxy hop.
-
-- For a frontend API URL such as `https://example.test/kanban/api`, forward `/kanban/api/*` to the API's `/api/*` routes.
-- When stripping `/kanban`, the trusted proxy must supply `X-Forwarded-Prefix: /kanban`. ASP.NET Core uses it to set `Request.PathBase`, which determines the refresh-cookie path.
-- Configure the proxy to overwrite forwarded headers from clients. A hosting integration that already sets `Request.PathBase` also supports prefixed cookies.
-
----
 
 ## How To Run The API
 
@@ -429,6 +377,13 @@ Configure these settings under `Registration` in `appsettings.json` or environme
 - Concurrent password/profile changes reject the email write with HTTP 409. Reload the profile before retrying.
 - Email changes share the per-user password-change rate limit (`RateLimiting:Auth:ChangePassword`).
 
+### Personal dashboard
+
+- `/api/me/dashboard/*` derives the account from authentication and returns current personal statistics, project/task previews, project lookup/outcomes, and a completion timeline.
+- Project statistics/previews require active membership and can include inactive projects with metadata only. Task-related data requires active tasks, boards, projects, and membership.
+- The completion timeline reports current eligible completed assignments, rather than an immutable event history.
+- See the [Dashboard guide](../dashboards.md) for definitions, response structures, parameters, date ranges, authorization, and lifecycle restrictions. The [API surface](#api-surface) also lists the endpoints.
+
 Login accepts an `Identifier`, which may be username or email depending on the service lookup.
 
 Authenticated requests use:
@@ -568,6 +523,8 @@ This prevents lost updates without locking rows for the whole user workflow.
 ## Project And Membership Rules
 
 Projects are owned by one user. The owner is automatically added as a project member with the `Owner` project role.
+
+- `GET /api/projects` accepts optional `isActive=true|false`, `ownedByMe=true|false`, and `search` filters. Omitting `isActive` includes both activation states. Search matches project names, descriptions, and owners using the existing project-search conventions. Visibility, ownership, status, and search filters apply before pagination and its total count. The ownership filter requires current ownership and active membership; other visibility rules remain the same.
 
 ### Roles
 
@@ -718,7 +675,6 @@ These checks prevent project-limit races, membership restoration after account d
 - `GET /api/admin/users/{userId}/activities` requires an active system administrator, checked against current account status before target lookup. Project ownership and project roles grant no access. Administrators can retrieve deactivated accounts; nonexistent targets return `404` only after authorization.
 - Both endpoints return `items`, `hasMore`, and `nextCursor`, ordered by UTC timestamp then ID descending. They share the activity filters below (`eventType`, `startAt`, `endAt`, `actorUserId`, `systemOnly`) and pagination rules (default 20, range 1–100). Account cursors are bound to the account, account scope, and filters; they cannot be reused across accounts or project history.
 - Account responses include the affected user ID, event/action, timestamp, approved historical field changes, and current actor ID, display name, and nullable email. Actor names use display name → username → email → `No Display Name`. Null and missing actors use `System` and `Deleted User`. Inactive actors still resolve. Actor emails come from current profiles in both personal and administrator history. Name resolution preserves historical display-name changes. Account and project retrieval query separate tables.
-- Apply both Identity and Kanban migrations before running the application.
 
 ### Project Activity History
 
@@ -828,6 +784,12 @@ The database backs important invariants with unique indexes:
 | `POST` | `/api/auth/logout` | Revoke the presented refresh token and clear its cookie. |
 | `POST` | `/api/auth/confirm-email` | Confirm a valid email token for the signed-in account. |
 | `GET` | `/api/me` | Get the current user's profile. |
+| `GET` | `/api/me/dashboard/statistics` | Get the current user's project and task counts. |
+| `GET` | `/api/me/dashboard/projects` | Preview up to five recently updated projects with an active membership. |
+| `GET` | `/api/me/dashboard/projects/lookup` | Search and page through accessible active projects by name. |
+| `GET` | `/api/me/dashboard/projects/{projectId}/outcomes` | Count current task outcomes in one active project with an active membership. |
+| `GET` | `/api/me/dashboard/tasks` | Preview up to 10 assigned tasks by deadline and outcome. |
+| `GET` | `/api/me/dashboard/tasks/completion-history` | Get UTC completion counts for the current user's eligible assignments. |
 | `PUT` | `/api/me` | Update username, display name, and phone number; email is excluded. |
 | `POST` | `/api/auth/forgot-password` | Request recovery for an active account with verified email; generic response. |
 | `POST` | `/api/auth/reset-password` | Reset using an Identity token; invalidate existing refresh sessions. |
@@ -840,7 +802,7 @@ The database backs important invariants with unique indexes:
 | Method | Route | Purpose |
 |---|---|---|
 | `POST` | `/api/projects` | Create a project owned by the current user. |
-| `GET` | `/api/projects` | Get the current user's paginated projects. |
+| `GET` | `/api/projects` | Get the current user's paginated projects. Set `ownedByMe=true` to include only currently owned projects with an active membership, including inactive projects. |
 | `GET` | `/api/projects/{projectId}` | Get accessible project details. |
 | `PUT` | `/api/projects/{projectId}` | Update an owned project. |
 | `DELETE` | `/api/projects/{projectId}?version={version}` | Deactivate an owned project. |
@@ -915,16 +877,22 @@ Administrator routes require the application admin role.
 | Method | Route | Purpose |
 |---|---|---|
 | `GET` | `/api/admin/users` | Search, filter, and paginate users. |
+| `GET` | `/api/admin/users/statistics` | Get current platform-wide `totalUsers`, `activeUsers`, and `deactivatedUsers` counts, including administrator accounts. Requires an active administrator. Responses are not cached. |
+| `GET` | `/api/admin/users/registration-history` | Get UTC registration counts for all existing accounts, including administrators and deactivated accounts. Requires an active administrator and sends `Cache-Control: no-store`. |
 | `GET` | `/api/admin/users/lookup` | Get compact active-user selection results. |
 | `GET` | `/api/admin/users/{userId}` | Get user details. |
 | `DELETE` | `/api/admin/users/{userId}` | Deactivate a user and revoke active sessions. |
 | `PATCH` | `/api/admin/users/{userId}/reactivate` | Reactivate a user. |
 | `GET` | `/api/admin/projects` | Search, filter, and paginate projects. |
+| `GET` | `/api/admin/projects/statistics` | Get current `totalProjects`, `activeProjects`, and `inactiveProjects` counts across all owners and memberships. Requires an active administrator and sends `Cache-Control: no-store`. |
+| `GET` | `/api/admin/projects/creation-history` | Get UTC creation counts for all existing projects across owners and activation states. Requires an active administrator and sends `Cache-Control: no-store`. |
 | `GET` | `/api/admin/projects/lookup` | Get compact active-project selection results. |
 | `GET` | `/api/admin/projects/{projectId}` | Get project details as an administrator. |
 | `GET` | `/api/admin/projects/{projectId}/members` | Get project members as an administrator. |
 | `PATCH` | `/api/admin/projects/{projectId}/{userId}/ownership` | Transfer project ownership. |
 | `PATCH` | `/api/admin/projects/{projectId}/reactivate` | Reactivate a project. |
+
+Admin dashboard history endpoints accept `range` and return zero-filled UTC periods. Successful history results are cached per API instance for one hour; current statistics are calculated on each request. See [date ranges](../dashboards.md#date-ranges), [response structures](../dashboards.md#response-structures), and [caching and freshness](../dashboards.md#caching-and-freshness) in the Dashboard guide.
 
 ---
 
@@ -962,15 +930,83 @@ Administrator routes require the application admin role.
 
 ---
 
+## Deployment And Reverse Proxies
+
+### Hosts and TLS
+
+- Set `ASPNETCORE_ENVIRONMENT=Production`.
+- Set `AllowedHosts` to the deployment's actual hostnames, separated by semicolons.
+- Example: `AllowedHosts=api.example.com;kanban.example.com`.
+- Production rejects the shared `*` default, wildcard IP addresses, URLs, and ports.
+- Development, Staging, and custom environments allow the shared host default.
+- HTTP redirects to HTTPS before CORS or authentication.
+- The public HTTPS port defaults to 443; override it with `HttpsRedirection__HttpsPort`.
+- Configure a certificate and HTTPS listener in Kestrel, or terminate TLS at a trusted proxy.
+- The redirect-port setting does not create a TLS listener.
+
+### HSTS
+
+- The application owns HSTS by default, with a 30-day lifetime (`max-age=2592000`).
+- Subdomain inclusion and preload are disabled.
+- Emit the header from only one owner: the application or the public proxy.
+- For proxy-owned HSTS, set `Hsts__ManagedByProxy=true`.
+- Configure that proxy to emit HSTS on public HTTPS responses, including errors.
+- The application cannot verify the proxy's HSTS policy.
+- Non-Production environments do not emit application HSTS.
+
+### Public proxy
+
+- Accept only configured public hostnames.
+- Redirect or reject HTTP before forwarding requests.
+- Restrict backend network access to the trusted proxy.
+- Preserve the public `Host` header.
+- Overwrite `X-Forwarded-Host` and `X-Forwarded-Proto` with validated public values.
+- Both the incoming and effective forwarded host must be allowed; unknown hosts return 400.
+- Configure trusted proxy addresses below to avoid HTTPS redirect loops.
+- Do not enable blanket forwarded-header trust.
+
+### Deployment checks
+
+1. Confirm allowed HTTPS requests succeed with exactly one HSTS header.
+2. Confirm HTTP redirects or is rejected.
+3. Confirm unknown hosts fail.
+4. Confirm spoofed forwarded headers from untrusted sources cannot bypass HTTPS.
+5. Configure health probes with an allowed hostname and HTTPS, directly or through the trusted proxy.
+
+See Microsoft's [HTTPS and HSTS guidance](https://learn.microsoft.com/en-us/aspnet/core/security/enforcing-ssl?view=aspnetcore-10.0) and [trusted proxy configuration](https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/proxy-load-balancer?view=aspnetcore-10.0).
+
+### Trusted Proxy Addresses
+
+When HTTPS terminates at a reverse proxy, configure the proxy address or network so ASP.NET Core can safely use the forwarded public scheme and host:
+
+```json
+"ForwardedHeaders": {
+  "KnownProxies": ["192.0.2.10"],
+  "KnownNetworks": ["198.51.100.0/24"]
+}
+```
+
+- Replace these documentation addresses with the deployment's actual trusted proxy values.
+- Forwarded headers are processed before CORS, HTTPS redirection, and authentication.
+- Headers from untrusted addresses are ignored.
+- `KnownNetworks` entries use CIDR notation.
+- Forwarded processing is limited to one proxy hop.
+
+- For a frontend API URL such as `https://example.test/kanban/api`, forward `/kanban/api/*` to the API's `/api/*` routes.
+- When stripping `/kanban`, the trusted proxy must supply `X-Forwarded-Prefix: /kanban`. ASP.NET Core uses it to set `Request.PathBase`, which determines the refresh-cookie path.
+- Configure the proxy to overwrite forwarded headers from clients. A hosting integration that already sets `Request.PathBase` also supports prefixed cookies.
+
+---
+
 ## Testing Strategy
 
-- Domain tests cover entity invariants and state transitions.
-- Application tests cover handler behavior, authorization, and validation orchestration.
+- Domain tests check business rules and changes such as completing, reopening, or deactivating an entity.
+- Application tests check use-case handlers, permission checks, and input validation.
 - API tests cover routing, status codes, authentication, origin validation, and response contracts.
 - Infrastructure tests cover Identity, refresh-token behavior, and repository outcomes.
-- PostgreSQL integration tests cover migrations, constraints, concurrency, retryable transactions, ambiguous-commit verification, and cross-context membership workflows.
+- PostgreSQL integration tests cover database constraints, concurrent updates, transaction retries, recovery when a commit result is unknown, and membership changes that use both DbContexts.
 
-Prefer behavior-level integration coverage for workflows that depend on PostgreSQL locking, execution strategies, or both DbContexts.
+Use integration tests when a workflow depends on PostgreSQL locks, automatic transaction retries, or changes saved through both DbContexts. These tests verify the result against a real database.
 
 ## Troubleshooting
 
@@ -979,7 +1015,7 @@ Prefer behavior-level integration coverage for workflows that depend on PostgreS
 | API fails with missing connection string or JWT settings | Configure the keys in the configuration reference. User secrets are loaded in Development. |
 | Startup rejects authentication email settings | Check link URLs and the selected provider's settings. Built-in delivery requires `Smtp` outside Development. See the [email guide](authentication-email.md). |
 | PostgreSQL connection fails | Start Docker and run `docker compose up -d`. Match the API connection string to the database credentials. |
-| Database tables or columns are missing | Apply migrations for both `AppDbContext` and `KanbanDbContext`. |
+| Database tables or columns are missing | Check the connection string, then run both commands in [Prepare Database Tables](#prepare-database-tables) against that database. |
 | Integration tests cannot start their container | Start Docker Desktop and confirm `docker info` succeeds. |
 | Production rejects requests with an unknown host | Set `AllowedHosts` to the actual public hostnames and use an allowed host for probes. |
 | HTTPS redirect loops behind a proxy | Configure the trusted proxy address and have it overwrite `X-Forwarded-Proto`. |

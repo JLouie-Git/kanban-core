@@ -8,8 +8,12 @@ using Npgsql;
 
 namespace KanbanCore.IntegrationTests.Repository;
 
-public sealed class TaskCommentConstraintsTests(PostgresContainerFixture postgres) : IntegrationTestBase(postgres)
+public sealed class TaskCommentConstraintsTests : IntegrationTestBase
 {
+    public TaskCommentConstraintsTests(PostgresContainerFixture postgres) : base(postgres)
+    {
+    }
+
     [Fact]
     public async Task ConcurrentCommentDeletes_OnlyOneSucceeds_AndHistoryIsRemovedAtomically()
     {

@@ -1,5 +1,6 @@
 import { MarkdownRenderer } from '../components/MarkdownRenderer'
 import { MarkdownEditor } from '../components/MarkdownEditor'
+import { LoadingIndicator } from '../components/StateComponents'
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { toReadableRequestError, useRequestQuery } from '../lib/requestState'
@@ -216,7 +217,7 @@ function CommentHistory({ boardId, taskId, commentId, onClose }: TaskScope & { c
   const { data, error, isLoading, reload } = useRequestQuery({ load })
   let content
   if (isLoading) {
-    content = <p role="status">Loading revision history...</p>
+    content = <p><LoadingIndicator label="Loading revision history..." /></p>
   } else if (error) {
     content = <div role="alert">{error} <button type="button" onClick={() => void reload()}>Retry history</button></div>
   } else if (data?.length) {
@@ -597,7 +598,7 @@ function CommentList({
   for (const comment of data?.items ?? []) loadedIds.add(comment.id)
   const remainingPosts = postedComments.filter(comment => !loadedIds.has(comment.id))
   if (isLoading && !data && !remainingPosts.length && !error) {
-    return onInitialLoad ? null : <p role="status">Loading comments...</p>
+    return onInitialLoad ? null : <p><LoadingIndicator label="Loading comments..." /></p>
   }
   let nextPage = null
   if (data?.nextCursor) {

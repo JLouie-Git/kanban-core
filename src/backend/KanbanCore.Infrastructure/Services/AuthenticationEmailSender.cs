@@ -6,16 +6,23 @@ using Microsoft.Extensions.Options;
 
 namespace KanbanCore.Infrastructure.Services;
 
-public sealed class AuthenticationEmailSender(
-    IEmailSender emailSender,
-    IOptions<AuthenticationEmailOptions> options) : IAuthenticationEmailSender
+public sealed class AuthenticationEmailSender : IAuthenticationEmailSender
 {
+    private readonly IEmailSender _emailSender;
+    private readonly IOptions<AuthenticationEmailOptions> _options;
+
+    public AuthenticationEmailSender(IEmailSender emailSender, IOptions<AuthenticationEmailOptions> options)
+    {
+        _emailSender = emailSender;
+        _options = options;
+    }
+
     public Task SendEmailVerificationAsync(
         string email,
         string userId,
         string token,
         CancellationToken cancellationToken = default) =>
-        SendAsync(email, userId, token, options.Value.VerificationUrl,
+        SendAsync(email, userId, token, _options.Value.VerificationUrl,
             "Verify your KanbanCore email", "Verify your email address", cancellationToken);
 
     public Task SendPasswordRecoveryAsync(
@@ -23,7 +30,7 @@ public sealed class AuthenticationEmailSender(
         string userId,
         string token,
         CancellationToken cancellationToken = default) =>
-        SendAsync(email, userId, token, options.Value.PasswordRecoveryUrl,
+        SendAsync(email, userId, token, _options.Value.PasswordRecoveryUrl,
             "Reset your KanbanCore password", "Reset your password", cancellationToken);
 
     private Task SendAsync(
@@ -72,6 +79,6 @@ public sealed class AuthenticationEmailSender(
             subject,
             $"{instruction} using this link:\n{link}\n\nIf you did not request this email, you can ignore it.",
             htmlBody);
-        return emailSender.SendAsync(message, cancellationToken);
+        return _emailSender.SendAsync(message, cancellationToken);
     }
 }

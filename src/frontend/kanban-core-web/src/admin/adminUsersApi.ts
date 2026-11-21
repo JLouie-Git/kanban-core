@@ -3,8 +3,15 @@ import { handleUnauthorized } from '../auth/authUnauthorized'
 import { createApiClient } from '../lib/api'
 import { env } from '../lib/env'
 import { toPageResult, type PageResult, type PagedApiResponse } from '../lib/pagination'
+import type { AdminHistory, AdminHistoryRange } from './adminHistory'
 
 export type AdminUserStatusFilter = 'all' | 'active' | 'inactive'
+
+export type AdminUserStatistics = {
+  totalUsers: number
+  activeUsers: number
+  deactivatedUsers: number
+}
 
 export type AdminUser = {
   userId: string
@@ -38,6 +45,15 @@ const adminApiClient = createApiClient({
   tokenProvider: () => loadAuthSession()?.token,
   onUnauthorized: handleUnauthorized,
 })
+
+export function getAdminUserStatistics() {
+  return adminApiClient.get<AdminUserStatistics>('/admin/users/statistics')
+}
+
+export function getAdminUserRegistrationHistory(range: AdminHistoryRange) {
+  const query = new URLSearchParams({ range })
+  return adminApiClient.get<AdminHistory>(`/admin/users/registration-history?${query}`)
+}
 
 export async function getAdminUsers({
   page,

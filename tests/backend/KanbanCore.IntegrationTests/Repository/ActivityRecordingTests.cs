@@ -10,8 +10,12 @@ using Npgsql;
 
 namespace KanbanCore.IntegrationTests.Repository;
 
-public sealed class ActivityRecordingTests(PostgresContainerFixture postgres) : IntegrationTestBase(postgres)
+public sealed class ActivityRecordingTests : IntegrationTestBase
 {
+    public ActivityRecordingTests(PostgresContainerFixture postgres) : base(postgres)
+    {
+    }
+
     [Fact]
     public async Task Record_StagesIndividualActivitiesUntilCallerSavesBusinessChanges()
     {

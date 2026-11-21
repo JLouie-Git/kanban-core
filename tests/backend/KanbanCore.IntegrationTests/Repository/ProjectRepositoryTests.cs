@@ -1,9 +1,12 @@
-﻿using FluentAssertions;
+﻿using System.Data.Common;
+using FluentAssertions;
 using KanbanCore.Application.Common.Exceptions;
 using KanbanCore.Domain.Entities;
 using KanbanCore.Infrastructure.Persistence;
 using KanbanCore.Infrastructure.Repositories;
 using KanbanCore.IntegrationTests.Fixtures;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace KanbanCore.IntegrationTests.Repository
 {
@@ -124,7 +127,7 @@ namespace KanbanCore.IntegrationTests.Repository
             {
                 var repository = CreateRepository(verifyDb);
 
-                var projectList = await repository.GetMyProjectOverviewsAsync(_userId, 1, 20, CancellationToken.None);
+                var projectList = await repository.GetMyProjectOverviewsAsync(_userId, 1, 20, false, null, null, CancellationToken.None);
 
                 projectList.Should().NotBeNull();
                 projectList.Items.Should().HaveCount(2);
@@ -154,11 +157,47 @@ namespace KanbanCore.IntegrationTests.Repository
             {
                 var repository = CreateRepository(verifyDb);
 
-                var projectList = await repository.GetMyProjectOverviewsAsync("Former-User", 1, 20, CancellationToken.None);
+                var projectList = await repository.GetMyProjectOverviewsAsync("Former-User", 1, 20, false, null, null, CancellationToken.None);
 
                 projectList.Items.Should().ContainSingle(x => x.Id == projectId);
                 projectList.TotalCount.Should().Be(1);
             }
+        }
+
+        [Fact]
+        public async Task GetMyProjectOverviewsAsync_ShouldKeepCountAndItemsConsistentDuringOwnershipTransfer()
+        {
+            const string newOwnerId = "New-Owner";
+            var project = new Project(_projectName, _projectDescription, _userId);
+            project.AddMember(newOwnerId);
+
+            await using var writer = CreateKanbanDbContext();
+            writer.Projects.Add(project);
+            await writer.SaveChangesAsync();
+
+            var interceptor = new AfterFirstRead(async ct =>
+            {
+                project.TransferOwnership(newOwnerId);
+                await writer.SaveChangesAsync(ct);
+            });
+            var options = new DbContextOptionsBuilder<KanbanDbContext>()
+                .UseNpgsql(ConnectionString)
+                .AddInterceptors(interceptor)
+                .Options;
+            await using var reader = new KanbanDbContext(options);
+            var repository = CreateRepository(reader);
+
+            var beforeTransfer = await repository.GetMyProjectOverviewsAsync(
+                _userId, 1, 1, ownedByMe: true, null, null, CancellationToken.None);
+            beforeTransfer.TotalCount.Should().Be(1);
+            beforeTransfer.TotalPages.Should().Be(1);
+            beforeTransfer.Items.Should().ContainSingle(item => item.Id == project.Id);
+
+            var afterTransfer = await repository.GetMyProjectOverviewsAsync(
+                _userId, 1, 1, ownedByMe: true, null, null, CancellationToken.None);
+            afterTransfer.TotalCount.Should().Be(0);
+            afterTransfer.TotalPages.Should().Be(0);
+            afterTransfer.Items.Should().BeEmpty();
         }
 
         [Fact]
@@ -379,6 +418,26 @@ namespace KanbanCore.IntegrationTests.Repository
 
             await act.Should().ThrowAsync<ConcurrencyException>()
                 .WithMessage("*modified by another user*");
+        }
+
+        private sealed class AfterFirstRead(Func<CancellationToken, Task> onRead) : DbCommandInterceptor
+        {
+            private bool _hasRun;
+
+            public override async ValueTask<DbDataReader> ReaderExecutedAsync(
+                DbCommand command,
+                CommandExecutedEventData eventData,
+                DbDataReader result,
+                CancellationToken cancellationToken = default)
+            {
+                if (!_hasRun)
+                {
+                    _hasRun = true;
+                    await onRead(cancellationToken);
+                }
+
+                return result;
+            }
         }
     }
 }

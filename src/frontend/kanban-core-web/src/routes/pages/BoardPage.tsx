@@ -3,8 +3,9 @@ import { ActivityHistoryAction } from '../../activities/ActivityHistory'
 import { MarkdownRenderer } from '../../components/MarkdownRenderer'
 import { MarkdownEditor } from '../../components/MarkdownEditor'
 import { isTerminalOutcome, getOutcomeLabel, type StatusOutcome } from '../../boards/statusOutcomes'
-import { type DragEvent, type FormEvent, type KeyboardEvent, type PointerEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
-import { Link, useBlocker, useParams } from 'react-router-dom'
+import { formatScheduleDate, getDueDateState } from '../../boards/taskDates'
+import { type DragEvent, type FormEvent, type KeyboardEvent, type PointerEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Link, useBlocker, useParams, useSearchParams } from 'react-router-dom'
 import { subscribeToSignOutRequest } from '../../auth/authSessionEvents'
 import { useBoardRealtime } from '../../realtime/useBoardRealtime'
 import {
@@ -53,7 +54,7 @@ import {
 import { compareTaskDraft, mergeTaskDraft, taskServerFields, toTaskDraft, type TaskDraft } from '../../boards/taskDraft'
 import { getTaskMutationRecovery } from '../../boards/boardTaskRecovery'
 import { TaskComments } from '../../boards/TaskComments'
-import { EmptyState, ErrorState, LoadingState } from '../../components/StateComponents'
+import { EmptyState, ErrorState, LoadingIndicator, LoadingState } from '../../components/StateComponents'
 import { ApiError } from '../../lib/api'
 import { getApiValidationMessages, useRequestQuery } from '../../lib/requestState'
 import { useDebouncedValue } from '../../lib/useDebouncedValue'
@@ -242,6 +243,10 @@ function toReadableTaskMutationError(error: unknown, fallback: string) {
 
 function toReadableTaskDetailsError(error: unknown) {
   if (error instanceof ApiError) {
+    if (error.status === 400) {
+      return 'This task link is invalid.'
+    }
+
     if (error.status === 403) {
       return 'You do not have permission to view this task.'
     }
@@ -322,10 +327,6 @@ function formatBoardStatus(value: string | null | undefined) {
     .replace(/[_-]+/g, ' ')
 }
 
-function formatScheduleDate(value: string | null | undefined) {
-  return value ? new Date(value).toLocaleDateString(undefined, { timeZone: 'UTC' }) : 'Not set'
-}
-
 function getTaskStatusName(task: BoardTask, statuses: BoardStatus[]) {
   return statuses.find(status => status.id === task.statusId)?.name ?? 'Status not set'
 }
@@ -340,15 +341,6 @@ function getTaskAssigneeLabel(task: BoardTask) {
     task.assigneeUserName?.trim() ||
     'Assigned user'
   )
-}
-
-function getDueDateState(value: string) {
-  const dueDate = new Date(value)
-  const today = new Date()
-  const dueDateUtc = Date.UTC(dueDate.getUTCFullYear(), dueDate.getUTCMonth(), dueDate.getUTCDate())
-  const todayUtc = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate())
-
-  return dueDateUtc < todayUtc ? 'Overdue' : 'On track'
 }
 
 function getProjectMemberLabel(member: ProjectMember) {
@@ -1491,7 +1483,7 @@ function TaskFormModal({
             />
             {isAssigneeListOpen ? (
               <div id="task-assignee-options" className="task-assignee-options" role="listbox" aria-label="Active project members">
-                {isLoadingAssignees ? <p className="task-assignee-option-note">Loading members...</p>
+                {isLoadingAssignees ? <p className="task-assignee-option-note"><LoadingIndicator label="Loading members..." /></p>
                   : assigneeLoadError ? <p id="task-assignee-error" className="task-assignee-option-note task-assignee-option-error">{assigneeLoadError}</p>
                     : assigneeOptions.length > 0 ? assigneeOptions.map(member => (
                       <button key={member.userId} type="button" className="task-assignee-option" role="option" onMouseDown={(event) => event.preventDefault()} onClick={() => selectAssignee(member)}>
@@ -2522,10 +2514,25 @@ export function BoardPage() {
     else navigationBlocker.reset()
   }, [confirmDiscardPendingWork, navigationBlocker])
   const [taskWorkspaceUnavailable, setTaskWorkspaceUnavailable] = useState(false)
+  const [isTaskDrawerPreserved, setIsTaskDrawerPreserved] = useState(false)
   const handleTaskDraftDirtyChange = useCallback((dirty: boolean) => { taskDraftDirty.current = dirty }, [])
   const handleCommentWorkChange = useCallback((hasPendingWork: boolean) => { commentWorkPending.current = hasPendingWork }, [])
   const [commentRefreshRevision, setCommentRefreshRevision] = useState(0)
-  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null)
+  const [searchParams, setSearchParams] = useSearchParams()
+  const selectedTaskId = searchParams.get('taskId') || null
+  const taskSelectionUrl = useRef({ searchParams, setSearchParams })
+  useLayoutEffect(() => {
+    taskSelectionUrl.current = { searchParams, setSearchParams }
+  }, [searchParams, setSearchParams])
+  // Keep workspace error callbacks stable so selecting a task does not reload the board.
+  const setSelectedTaskId = useCallback((taskId: string | null) => {
+    const current = taskSelectionUrl.current
+    if ((current.searchParams.get('taskId') || null) === taskId) return
+    const nextParams = new URLSearchParams(current.searchParams)
+    if (taskId) nextParams.set('taskId', taskId)
+    else nextParams.delete('taskId')
+    current.setSearchParams(nextParams, { replace: true, preventScrollReset: true })
+  }, [])
   const [isSavingTask, setIsSavingTask] = useState(false)
   const [draggingTaskId, setDraggingTaskId] = useState<string | null>(null)
   const [taskDropColumnId, setTaskDropColumnId] = useState<string | null>(null)
@@ -2655,8 +2662,15 @@ export function BoardPage() {
         : nextWorkspace.statuses,
     }
   }, [boardId, projectId, replaceColumnRefresh, workspaceRouteKey])
-  const closeBoardEditors = useCallback((preserveCommentWork: boolean) => {
-    if (!taskDraftDirty.current && !(preserveCommentWork && commentWorkPending.current)) setSelectedTaskId(null)
+  const closeBoardEditors = useCallback((isTransientFailure: boolean) => {
+    const preserveTaskDrawer = taskDraftDirty.current || (isTransientFailure && commentWorkPending.current)
+    setIsTaskDrawerPreserved(preserveTaskDrawer)
+    if (!preserveTaskDrawer) {
+      // Workspace access loss must close the drawer without a navigation prompt.
+      commentWorkPending.current = false
+      // Keep the requested task in the URL so a successful retry can restore it.
+      if (!isTransientFailure) setSelectedTaskId(null)
+    }
     setColumnFormMode(null)
     setEditingColumn(null)
     setTaskFormColumnId(null)
@@ -2664,7 +2678,7 @@ export function BoardPage() {
     setDeletingColumn(null)
     setDeletingStatus(null)
     setIsStatusManagementOpen(false)
-  }, [])
+  }, [setSelectedTaskId])
   const handleWorkspaceUnavailable = useCallback((error?: unknown) => {
     setTaskWorkspaceUnavailable(true)
     workspaceNeedsReload.current = true
@@ -4528,6 +4542,10 @@ export function BoardPage() {
         ) : null}
       </header>
 
+      {searchParams.has('taskId') && !selectedTaskId ? (
+        <p className="form-error" role="alert">This task link is invalid.</p>
+      ) : null}
+
       {columnActionMessage ? (
         <p className="toast-notification board-column-notification" role="status">
           {columnActionMessage}
@@ -4757,7 +4775,7 @@ export function BoardPage() {
         />
       ) : null}
 
-      {selectedTaskId && boardId ? (
+      {selectedTaskId && boardId && (!taskWorkspaceUnavailable || isTaskDrawerPreserved) ? (
         <TaskDetailsDrawer
           commentRefreshRevision={commentRefreshRevision}
           key={`${boardId}:${selectedTaskId}`}
@@ -4770,7 +4788,12 @@ export function BoardPage() {
           isColumnRefreshRequired={isColumnRefreshRequired}
           isRefreshingColumns={isRefreshingColumns}
           isSaving={isSavingTask}
-          onClose={() => setSelectedTaskId(null)}
+          onClose={() => {
+            // The drawer has already confirmed discarding any pending work.
+            taskDraftDirty.current = false
+            commentWorkPending.current = false
+            setSelectedTaskId(null)
+          }}
           onEditStart={() => {
             if (!isColumnRefreshRequired) {
               setColumnActionError('')

@@ -10,21 +10,8 @@ using System.Data.Common;
 
 namespace KanbanCore.Infrastructure.Identity;
 
-public sealed class ApplicationUserManager(
-    IUserStore<ApplicationUser> store,
-    IOptions<IdentityOptions> options,
-    IPasswordHasher<ApplicationUser> passwordHasher,
-    IEnumerable<IUserValidator<ApplicationUser>> userValidators,
-    IEnumerable<IPasswordValidator<ApplicationUser>> passwordValidators,
-    ILookupNormalizer normalizer,
-    IdentityErrorDescriber errors,
-    IServiceProvider services,
-    ILogger<UserManager<ApplicationUser>> logger,
-    AppDbContext context,
-    IHttpContextAccessor httpContextAccessor,
-    ISecurityEventWriter securityEvents)
-    : UserManager<ApplicationUser>(store, options, passwordHasher, userValidators,
-        passwordValidators, normalizer, errors, services, logger)
+public sealed class ApplicationUserManager
+    : UserManager<ApplicationUser>
 {
     // Bound database work during sustained contention, including non-HTTP callers.
     private const int MaximumFailedAttemptSaveAttempts = 5;
@@ -32,8 +19,33 @@ public sealed class ApplicationUserManager(
     private static readonly TimeSpan LockoutConfirmationTimeout = TimeSpan.FromSeconds(10);
     private CancellationToken? _failedAttemptSaveToken;
 
+    private readonly AppDbContext _context;
+    private readonly IHttpContextAccessor _httpContextAccessor;
+    private readonly ISecurityEventWriter _securityEvents;
+
+    public ApplicationUserManager(
+        IUserStore<ApplicationUser> store,
+        IOptions<IdentityOptions> options,
+        IPasswordHasher<ApplicationUser> passwordHasher,
+        IEnumerable<IUserValidator<ApplicationUser>> userValidators,
+        IEnumerable<IPasswordValidator<ApplicationUser>> passwordValidators,
+        ILookupNormalizer normalizer,
+        IdentityErrorDescriber errors,
+        IServiceProvider services,
+        ILogger<UserManager<ApplicationUser>> logger,
+        AppDbContext context,
+        IHttpContextAccessor httpContextAccessor,
+        ISecurityEventWriter securityEvents)
+        : base(store, options, passwordHasher, userValidators,
+        passwordValidators, normalizer, errors, services, logger)
+    {
+        _context = context;
+        _httpContextAccessor = httpContextAccessor;
+        _securityEvents = securityEvents;
+    }
+
     protected override CancellationToken CancellationToken =>
-        _failedAttemptSaveToken ?? httpContextAccessor.HttpContext?.RequestAborted ?? CancellationToken.None;
+        _failedAttemptSaveToken ?? _httpContextAccessor.HttpContext?.RequestAborted ?? CancellationToken.None;
 
     public override async Task<IdentityResult> AccessFailedAsync(ApplicationUser user)
     {
@@ -45,7 +57,7 @@ public sealed class ApplicationUserManager(
             return await SaveFailedAttemptAsync(user);
         } catch (OperationCanceledException) {
             // A timed-out write may have committed. Never replay its local changes.
-            context.Entry(user).State = EntityState.Detached;
+            _context.Entry(user).State = EntityState.Detached;
             throw;
         } finally {
             _failedAttemptSaveToken = null;
@@ -56,7 +68,7 @@ public sealed class ApplicationUserManager(
     {
         var securityStamp = user.SecurityStamp;
         var concurrencyErrorCode = ErrorDescriber.ConcurrencyFailure().Code;
-        var writeStrategy = new FailedLoginWriteExecutionStrategy(context);
+        var writeStrategy = new FailedLoginWriteExecutionStrategy(_context);
 
         for (var attempt = 1; attempt <= MaximumFailedAttemptSaveAttempts; attempt++) {
             CancellationToken.ThrowIfCancellationRequested();
@@ -78,7 +90,7 @@ public sealed class ApplicationUserManager(
                 if (result.Succeeded && reachesLockoutThreshold &&
                     user.AccessFailedCount == 0 && user.LockoutEnd is not null)
                 {
-                    securityEvents.Write(new(SecurityAction.AccountLockedOut, SecurityOutcome.Succeeded,
+                    _securityEvents.Write(new(SecurityAction.AccountLockedOut, SecurityOutcome.Succeeded,
                         user.Id, FailedAttemptCount: Options.Lockout.MaxFailedAccessAttempts,
                         LockoutEnd: user.LockoutEnd));
                 }
@@ -86,7 +98,7 @@ public sealed class ApplicationUserManager(
                 // The lockout may have saved before the timeout.
                 // Match this update's stamp before logging it.
                 // Use a new token with its own timeout because the original token is cancelled.
-                context.Entry(user).State = EntityState.Detached;
+                _context.Entry(user).State = EntityState.Detached;
                 if (HasAttemptedLockoutUpdate(user, reachesLockoutThreshold, previousConcurrencyStamp)) {
                     using var confirmationTimeout = new CancellationTokenSource(LockoutConfirmationTimeout);
                     await RecordConfirmedLockoutAsync(user, writeStrategy, confirmationTimeout.Token);
@@ -98,7 +110,7 @@ public sealed class ApplicationUserManager(
             {
                 // The write may already be committed. Do not increment again or
                 // leave uncertain local changes available for a later SaveChanges.
-                context.Entry(user).State = EntityState.Detached;
+                _context.Entry(user).State = EntityState.Detached;
                 if (HasAttemptedLockoutUpdate(user, reachesLockoutThreshold, previousConcurrencyStamp))
                     await RecordConfirmedLockoutAsync(user, writeStrategy, CancellationToken);
                 Logger.LogWarning(exception,
@@ -113,8 +125,8 @@ public sealed class ApplicationUserManager(
             // With database replay disabled, a concurrency failure means this UPDATE did not save.
             // Discard its local count/expiry/level before retrying against current state.
             // Do not retry ambiguous database/network failures here.
-            await context.Entry(user).ReloadAsync(CancellationToken);
-            if (context.Entry(user).State == EntityState.Detached ||
+            await _context.Entry(user).ReloadAsync(CancellationToken);
+            if (_context.Entry(user).State == EntityState.Detached ||
                 !user.IsActive || !user.LockoutEnabled ||
                 !string.Equals(user.SecurityStamp, securityStamp, StringComparison.Ordinal))
                 return result;
@@ -138,7 +150,7 @@ public sealed class ApplicationUserManager(
         try {
             // Identity assigns a new concurrency stamp before the UPDATE.
             // Matching it confirms this attempt persisted, rather than a different request's lockout.
-            var persistedLockoutEnd = await strategy.ExecuteAsync(() => context.Users
+            var persistedLockoutEnd = await strategy.ExecuteAsync(() => _context.Users
                 .AsNoTracking()
                 .Where(user => user.Id == attemptedUser.Id &&
                     user.ConcurrencyStamp == attemptedUser.ConcurrencyStamp &&
@@ -147,7 +159,7 @@ public sealed class ApplicationUserManager(
                 .SingleOrDefaultAsync(confirmationToken));
 
             if (persistedLockoutEnd is not null)
-                securityEvents.Write(new(SecurityAction.AccountLockedOut, SecurityOutcome.Succeeded,
+                _securityEvents.Write(new(SecurityAction.AccountLockedOut, SecurityOutcome.Succeeded,
                     attemptedUser.Id, FailedAttemptCount: Options.Lockout.MaxFailedAccessAttempts,
                     LockoutEnd: persistedLockoutEnd));
         } catch (Exception exception)
@@ -170,9 +182,14 @@ public sealed class ApplicationUserManager(
             user.ConcurrencyStamp != previousConcurrencyStamp;
     }
 
-    private sealed class FailedLoginWriteExecutionStrategy(AppDbContext context)
-        : ExecutionStrategy(context, maxRetryCount: 0, maxRetryDelay: TimeSpan.Zero)
+    private sealed class FailedLoginWriteExecutionStrategy
+        : ExecutionStrategy
     {
+        public FailedLoginWriteExecutionStrategy(AppDbContext context)
+            : base(context, maxRetryCount: 0, maxRetryDelay: TimeSpan.Zero)
+        {
+        }
+
         protected override bool ShouldRetryOn(Exception exception) => false;
     }
 }

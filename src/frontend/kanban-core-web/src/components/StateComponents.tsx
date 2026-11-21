@@ -15,7 +15,8 @@ type EmptyStateProps = StateComponentProps & {
   action?: ReactNode
 }
 
-type ErrorStateProps = StateComponentProps & {
+type ErrorStateProps = Omit<StateComponentProps, 'message'> & {
+  message?: ReactNode
   retryLabel?: string
   onRetry?: () => void
   action?: ReactNode
@@ -25,6 +26,27 @@ function getStateClassName(kind: string, className?: string) {
   return ['state-panel', `state-panel-${kind}`, className]
     .filter(Boolean)
     .join(' ')
+}
+
+export function LoadingIndicator({ active = true, announce = true, label, id }: {
+  active?: boolean
+  announce?: boolean
+  label: string
+  id?: string
+}) {
+  return (
+    <span
+      id={id}
+      className="loading-indicator"
+      role={announce ? 'status' : undefined}
+      aria-label={active && announce ? label : undefined}
+      aria-hidden={!active}
+      title={active ? label : undefined}
+    >
+      <span className="state-spinner" aria-hidden="true" />
+      <span className="sr-only">{active && announce ? label : null}</span>
+    </span>
+  )
 }
 
 export function LoadingState({

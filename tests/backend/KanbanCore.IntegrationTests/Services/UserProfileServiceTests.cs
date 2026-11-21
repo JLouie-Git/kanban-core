@@ -737,19 +737,27 @@ namespace KanbanCore.IntegrationTests.Services
                 .WithMessage("*not found*");
         }
 
-        private sealed class PasswordCheckedUserManager(AppDbContext db, Func<Task> afterPasswordChecked)
-            : UserManager<ApplicationUser>(
+        private sealed class PasswordCheckedUserManager
+            : UserManager<ApplicationUser>
+        {
+            private readonly Func<Task> _afterPasswordChecked;
+
+            public PasswordCheckedUserManager(AppDbContext db, Func<Task> afterPasswordChecked)
+                : base(
                 new UserStore<ApplicationUser, IdentityRole, AppDbContext>(db),
                 Microsoft.Extensions.Options.Options.Create(new IdentityOptions()), new PasswordHasher<ApplicationUser>(),
                 [new UserValidator<ApplicationUser>()], [new PasswordValidator<ApplicationUser>()],
                 new UpperInvariantLookupNormalizer(), new IdentityErrorDescriber(),
                 new ServiceCollection().BuildServiceProvider(),
                 Microsoft.Extensions.Logging.Abstractions.NullLogger<UserManager<ApplicationUser>>.Instance)
-        {
+            {
+                _afterPasswordChecked = afterPasswordChecked;
+            }
+
             public override async Task<bool> CheckPasswordAsync(ApplicationUser user, string password)
             {
                 var correct = await base.CheckPasswordAsync(user, password);
-                await afterPasswordChecked();
+                await _afterPasswordChecked();
                 return correct;
             }
         }

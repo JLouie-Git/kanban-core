@@ -18,8 +18,12 @@ using Npgsql;
 
 namespace KanbanCore.IntegrationTests.Repository;
 
-public sealed class StatusReorderRecoveryTests(PostgresContainerFixture postgres) : IntegrationTestBase(postgres)
+public sealed class StatusReorderRecoveryTests : IntegrationTestBase
 {
+    public StatusReorderRecoveryTests(PostgresContainerFixture postgres) : base(postgres)
+    {
+    }
+
     [Fact]
     public async Task DeletedBeforeLock_RejectsReorderWithoutChangingOtherPositionsOrPublishing()
     {
@@ -127,8 +131,15 @@ public sealed class StatusReorderRecoveryTests(PostgresContainerFixture postgres
         public Task NotifyAsync(BoardTasksChanged notification, CancellationToken ct = default) => throw new NotSupportedException();
     }
 
-    private sealed class DeleteBeforeLock(Func<Task> deleteStatus) : DbCommandInterceptor
+    private sealed class DeleteBeforeLock : DbCommandInterceptor
     {
+        private readonly Func<Task> _deleteStatus;
+
+        public DeleteBeforeLock(Func<Task> deleteStatus)
+        {
+            _deleteStatus = deleteStatus;
+        }
+
         public bool FaultInjected { get; private set; }
 
         public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
@@ -140,24 +151,33 @@ public sealed class StatusReorderRecoveryTests(PostgresContainerFixture postgres
                 command.CommandText.Contains("FOR UPDATE"))
             {
                 FaultInjected = true;
-                await deleteStatus();
+                await _deleteStatus();
             }
             return result;
         }
     }
 
-    private sealed class UncertainCommit(bool ownCommitSucceeded, Func<Task> competingWrite) : DbTransactionInterceptor
+    private sealed class UncertainCommit : DbTransactionInterceptor
     {
+        private readonly bool _ownCommitSucceeded;
+        private readonly Func<Task> _competingWrite;
+
+        public UncertainCommit(bool ownCommitSucceeded, Func<Task> competingWrite)
+        {
+            _ownCommitSucceeded = ownCommitSucceeded;
+            _competingWrite = competingWrite;
+        }
+
         public bool FaultInjected { get; private set; }
 
         public override async ValueTask<InterceptionResult> TransactionCommittingAsync(
             DbTransaction transaction, TransactionEventData eventData, InterceptionResult result,
             CancellationToken cancellationToken = default)
         {
-            if (!FaultInjected && !ownCommitSucceeded) {
+            if (!FaultInjected && !_ownCommitSucceeded) {
                 FaultInjected = true;
                 await transaction.RollbackAsync(cancellationToken);
-                await competingWrite();
+                await _competingWrite();
                 throw new NpgsqlException("Simulated failed commit with a competing reorder.", new IOException());
             }
             return result;
@@ -166,7 +186,7 @@ public sealed class StatusReorderRecoveryTests(PostgresContainerFixture postgres
         public override Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData eventData,
             CancellationToken cancellationToken = default)
         {
-            if (!FaultInjected && ownCommitSucceeded) {
+            if (!FaultInjected && _ownCommitSucceeded) {
                 FaultInjected = true;
                 throw new NpgsqlException("Simulated lost commit acknowledgement.", new IOException());
             }

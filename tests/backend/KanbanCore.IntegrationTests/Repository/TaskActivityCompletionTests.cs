@@ -9,8 +9,12 @@ using Microsoft.EntityFrameworkCore.Migrations;
 
 namespace KanbanCore.IntegrationTests.Repository;
 
-public sealed class TaskActivityCompletionTests(PostgresContainerFixture postgres) : IntegrationTestBase(postgres)
+public sealed class TaskActivityCompletionTests : IntegrationTestBase
 {
+    public TaskActivityCompletionTests(PostgresContainerFixture postgres) : base(postgres)
+    {
+    }
+
     [Fact]
     public async Task UpgradeAndReactivation_ShouldReconcileMissingLegacyTimestampWithoutChangingExistingTimestamps()
     {

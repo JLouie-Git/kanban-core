@@ -9,8 +9,12 @@ using Microsoft.EntityFrameworkCore;
 
 namespace KanbanCore.IntegrationTests.Repository;
 
-public sealed class StatusOutcomeTransitionTests(PostgresContainerFixture postgres) : IntegrationTestBase(postgres)
+public sealed class StatusOutcomeTransitionTests : IntegrationTestBase
 {
+    public StatusOutcomeTransitionTests(PostgresContainerFixture postgres) : base(postgres)
+    {
+    }
+
     public static IEnumerable<object[]> Transitions =>
         from previous in Enum.GetValues<StatusOutcome>()
         from next in Enum.GetValues<StatusOutcome>()

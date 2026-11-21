@@ -131,7 +131,9 @@ namespace KanbanCore.Infrastructure
             services.AddScoped<IActivityRepository, ActivityRepository>();
             services.AddScoped<IActivityReadRepository, ActivityReadRepository>();
             services.AddScoped<IAccountActivityReadRepository, AccountActivityReadRepository>();
+            services.AddScoped<IUserRegistrationHistoryRepository, UserRegistrationHistoryRepository>();
             services.AddScoped<IProjectRepository, ProjectRepository>();
+            services.AddScoped<IDashboardStatisticsRepository, DashboardStatisticsRepository>();
             services.AddScoped<IProjectMemberRepository, ProjectMemberRepository>();
             services.AddScoped<IBoardRepository, BoardRepository>();
             services.AddScoped<IColumnRepository, ColumnRepository>();

@@ -17,8 +17,12 @@ using KanbanCore.IntegrationTests.Fixtures;
 namespace KanbanCore.IntegrationTests.Api;
 
 [Collection(IntegrationTestCollection.Name)]
-public sealed class StatusOutcomeEndpointsTests(PostgresContainerFixture postgres) : ApiEndpointTestBase(postgres)
+public sealed class StatusOutcomeEndpointsTests : ApiEndpointTestBase
 {
+    public StatusOutcomeEndpointsTests(PostgresContainerFixture postgres) : base(postgres)
+    {
+    }
+
     [Fact]
     public async Task Outcomes_ShouldExposeDistinctTerminalResultsAndFinalizeMixedBoards()
     {

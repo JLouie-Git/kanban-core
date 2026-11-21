@@ -1,6 +1,9 @@
+using KanbanCore.Application.Common.History;
+using KanbanCore.Application.Features.Me.GetDashboardTasks;
 using KanbanCore.Application.Features.Tasks.GetDetails;
 using KanbanCore.Application.Features.Tasks.GetList;
 using KanbanCore.Domain.Entities;
+using KanbanCore.Domain.Enums;
 using KanbanCore.Application.Features.Tasks.Common;
 using KanbanCore.Application.Features.Tasks.Delete;
 using KanbanCore.Application.Features.Tasks.Update;
@@ -11,6 +14,15 @@ namespace KanbanCore.Application.Persistence
 {
     public interface ITaskRepository
     {
+        Task<IReadOnlyList<DashboardTaskDto>> GetAssignedTaskPreviewAsync(
+            string userId,
+            StatusOutcome? outcome,
+            int limit,
+            CancellationToken ct);
+
+        Task<Dictionary<DateOnly, long>> CountAssignedTaskCompletionsByPeriodAsync(
+            string userId, DateTime startUtc, DateTime endUtc, HistoryDateRange range, CancellationToken ct);
+
         Task<Board?> GetBoardForTaskCreateAsync(
             Guid boardId,
             Guid columnId,

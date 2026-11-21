@@ -20,8 +20,12 @@ using Microsoft.AspNetCore.WebUtilities;
 namespace KanbanCore.IntegrationTests.Api;
 
 [Collection(IntegrationTestCollection.Name)]
-public sealed class SecurityEventTests(PostgresContainerFixture postgres) : ApiEndpointTestBase(postgres)
+public sealed class SecurityEventTests : ApiEndpointTestBase
 {
+    public SecurityEventTests(PostgresContainerFixture postgres) : base(postgres)
+    {
+    }
+
     [Fact]
     public async Task VerificationAndRecovery_AllLoggingCategoriesExcludeSecrets_IncludingProviderFailures()
     {
@@ -126,14 +130,23 @@ public sealed class SecurityEventTests(PostgresContainerFixture postgres) : ApiE
         return QueryHelpers.ParseQuery(link.Fragment[1..])["token"].ToString();
     }
 
-    private sealed class FailingEmailSender(string username, string password) : IEmailSender
+    private sealed class FailingEmailSender : IEmailSender
     {
+        private readonly string _username;
+        private readonly string _password;
+
+        public FailingEmailSender(string username, string password)
+        {
+            _username = username;
+            _password = password;
+        }
+
         public ConcurrentQueue<EmailMessage> Messages { get; } = new();
 
         public Task SendAsync(EmailMessage message, CancellationToken cancellationToken = default)
         {
             Messages.Enqueue(message);
-            throw new InvalidOperationException($"SMTP failed: {username} {password} {message.Body}");
+            throw new InvalidOperationException($"SMTP failed: {_username} {_password} {message.Body}");
         }
     }
 
@@ -168,20 +181,29 @@ public sealed class SecurityEventTests(PostgresContainerFixture postgres) : ApiE
             _ => state?.ToString() ?? string.Empty
         };
 
-        private sealed class CaptureLogger(AllCategoryLogs owner, string category) : ILogger
+        private sealed class CaptureLogger : ILogger
         {
-            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => owner._scopes.Push(state);
+            private readonly AllCategoryLogs _owner;
+            private readonly string _category;
+
+            public CaptureLogger(AllCategoryLogs owner, string category)
+            {
+                _owner = owner;
+                _category = category;
+            }
+
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => _owner._scopes.Push(state);
             public bool IsEnabled(LogLevel logLevel) => true;
             public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
                 Func<TState, Exception?, string> formatter)
             {
                 var scopes = new List<string>();
-                owner._scopes.ForEachScope((scope, captured) => captured.Add(FormatState(scope)), scopes);
+                _owner._scopes.ForEachScope((scope, captured) => captured.Add(FormatState(scope)), scopes);
                 var message = formatter(state, exception);
-                owner._entries.Enqueue((category,
+                _owner._entries.Enqueue((_category,
                     $"{eventId.Name}|{message}|{FormatState(state)}|{string.Join("|", scopes)}|{exception}"));
-                if (category == typeof(PasswordRecoveryService).FullName && message == "Password recovery delivery failed.")
-                    owner.RecoveryDeliveryFailed.TrySetResult();
+                if (_category == typeof(PasswordRecoveryService).FullName && message == "Password recovery delivery failed.")
+                    _owner.RecoveryDeliveryFailed.TrySetResult();
             }
         }
     }
@@ -354,10 +376,16 @@ public sealed class SecurityEventTests(PostgresContainerFixture postgres) : ApiE
 
     private sealed record Entry(EventId Id, LogLevel Level, Dictionary<string, object?> Fields, string Message, Exception? Exception);
 
-    private sealed class SecurityLogs(bool providerFails) : ILoggerProvider
+    private sealed class SecurityLogs : ILoggerProvider
     {
-        private readonly bool _providerFails = providerFails;
+        private readonly bool _providerFails;
         private readonly ConcurrentQueue<Entry> _entries = new();
+
+        public SecurityLogs(bool providerFails)
+        {
+            _providerFails = providerFails;
+        }
+
         public ILogger CreateLogger(string categoryName) => new CaptureLogger(this, categoryName);
         public void Dispose() { }
         public IEnumerable<Entry> For(SecurityAction action) => _entries.Where(e => e.Id.Id == (int)action);
@@ -393,17 +421,26 @@ public sealed class SecurityEventTests(PostgresContainerFixture postgres) : ApiE
                     text.Should().NotContain(secret);
             }
         }
-        private sealed class CaptureLogger(SecurityLogs owner, string category) : ILogger
+        private sealed class CaptureLogger : ILogger
         {
+            private readonly SecurityLogs _owner;
+            private readonly string _category;
+
+            public CaptureLogger(SecurityLogs owner, string category)
+            {
+                _owner = owner;
+                _category = category;
+            }
+
             public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
             public bool IsEnabled(LogLevel logLevel) => true;
             public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
             {
-                if (category == SecurityEventLogger.CategoryName)
+                if (_category == SecurityEventLogger.CategoryName)
                 {
-                    owner._entries.Enqueue(new(eventId, logLevel,
+                    _owner._entries.Enqueue(new(eventId, logLevel,
                         ((IEnumerable<KeyValuePair<string, object?>>)state!).ToDictionary(p => p.Key, p => p.Value), formatter(state, exception), exception));
-                    if (owner._providerFails)
+                    if (_owner._providerFails)
                         throw new InvalidOperationException("Simulated security logging provider failure");
                 }
             }

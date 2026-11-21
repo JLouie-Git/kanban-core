@@ -8,8 +8,12 @@ using Microsoft.Extensions.Options;
 namespace KanbanCore.IntegrationTests.Api;
 
 [Collection(IntegrationTestCollection.Name)]
-public sealed class HostConfigurationTests(PostgresContainerFixture postgres) : ApiEndpointTestBase(postgres)
+public sealed class HostConfigurationTests : ApiEndpointTestBase
 {
+    public HostConfigurationTests(PostgresContainerFixture postgres) : base(postgres)
+    {
+    }
+
     [Theory]
     [InlineData("Development")]
     [InlineData("Staging")]

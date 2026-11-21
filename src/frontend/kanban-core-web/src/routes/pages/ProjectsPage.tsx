@@ -1,18 +1,23 @@
 import { DrawerDetailsLink, DrawerReturnAction } from '../../components/DrawerActions'
 import { MarkdownRenderer } from '../../components/MarkdownRenderer'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useAuth } from '../../auth/useAuth'
 import { CreateProjectModal } from '../../components/CreateProjectModal'
-import { EmptyState, ErrorState, LoadingState } from '../../components/StateComponents'
+import { EmptyState, ErrorState, LoadingIndicator, LoadingState } from '../../components/StateComponents'
 import { ApiError } from '../../lib/api'
 import { useRequestQuery } from '../../lib/requestState'
+import { useDebouncedValue } from '../../lib/useDebouncedValue'
+import { OWNED_PROJECTS_FILTER, PROJECT_OWNERSHIP_PARAM, PROJECT_STATUS_PARAM } from '../../projects/projectPaths'
 import {
   getProjectDetails,
   getMyProjects,
   type ProjectDetails,
   type ProjectOverview,
   type ProjectPage,
+  type ProjectStatusFilter,
 } from '../../projects/projectsApi'
+import { DashboardSectionError } from './DashboardSectionError'
 
 const PROJECTS_PAGE_SIZE_OPTIONS = [10, 20, 50, 100] as const
 
@@ -204,6 +209,14 @@ function CreateProjectIcon() {
 
 export function ProjectsPage() {
   const { session } = useAuth()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const ownedByMe = searchParams.get(PROJECT_OWNERSHIP_PARAM) === OWNED_PROJECTS_FILTER
+  const statusParam = searchParams.get(PROJECT_STATUS_PARAM)
+  const status: ProjectStatusFilter = statusParam === 'active' || statusParam === 'inactive' ? statusParam : 'all'
+  const search = searchParams.get('search') ?? ''
+  const debouncedSearch = useDebouncedValue(search.trim())
+  const filterKey = JSON.stringify([ownedByMe, status, search.trim()])
+  const [previousFilterKey, setPreviousFilterKey] = useState(filterKey)
   const [pageNumber, setPageNumber] = useState(1)
   const [pageSize, setPageSize] = useState(20)
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null)
@@ -211,33 +224,91 @@ export function ProjectsPage() {
   const [projectDetailsErrors, setProjectDetailsErrors] = useState<Record<string, string>>({})
   const [loadingProjectDetailsId, setLoadingProjectDetailsId] = useState<string | null>(null)
   const [isCreateProjectOpen, setIsCreateProjectOpen] = useState(false)
+  const headingRef = useRef<HTMLHeadingElement>(null)
   const drawerRef = useRef<HTMLElement | null>(null)
   const previouslyFocusedElementRef = useRef<HTMLElement | null>(null)
+
+  if (filterKey !== previousFilterKey) {
+    setPreviousFilterKey(filterKey)
+    setPageNumber(1)
+    setSelectedProjectId(null)
+  }
 
   const loadProjects = useCallback(async () => {
     if (!session) {
       throw new Error('Session is missing.')
     }
 
-    return getMyProjects(pageNumber, pageSize)
-  }, [pageNumber, pageSize, session])
+    const page = await getMyProjects(pageNumber, pageSize, ownedByMe, status, debouncedSearch)
+    return { ownedByMe, status, search: debouncedSearch, pageNumber, pageSize, page }
+  }, [ownedByMe, status, debouncedSearch, pageNumber, pageSize, session])
 
+  const [failedRequest, setFailedRequest] = useState<{ load: typeof loadProjects; message: string } | null>(null)
+  const handleLoadError = useCallback((error: unknown) => {
+    setFailedRequest({ load: loadProjects, message: toReadableProjectsError(error) })
+  }, [loadProjects])
+  const clearLoadError = useCallback(() => setFailedRequest(null), [])
   const {
-    data: projectsPage,
-    error: loadError,
-    isLoading,
+    data: result,
+    isLoading: isRequestLoading,
     reload: reloadProjects,
-  } = useRequestQuery<ProjectPage>({
-    clearDataOnLoad: true,
-    enabled: Boolean(session),
-    getErrorMessage: toReadableProjectsError,
+  } = useRequestQuery({
+    enabled: Boolean(session) && search.trim() === debouncedSearch,
     load: loadProjects,
+    onError: handleLoadError,
+    onSuccess: clearLoadError,
   })
+  const projectsPage = result?.page
+  const loadError = search.trim() === debouncedSearch && failedRequest?.load === loadProjects ? failedRequest.message : ''
+  const isReplacingResults = result !== null && (
+    result.ownedByMe !== ownedByMe || result.status !== status || result.search !== search.trim() ||
+    result.pageNumber !== pageNumber || result.pageSize !== pageSize
+  )
+  const isLoading = isRequestLoading || search.trim() !== debouncedSearch || (!loadError && isReplacingResults)
+  const showProjectPlaceholders = isReplacingResults && !loadError
+  const showProjectResults = !isReplacingResults || showProjectPlaceholders
+  const canGoToPreviousPage = Boolean(projectsPage && projectsPage.pageNumber > 1 && !isLoading && !loadError)
+  const canGoToNextPage = Boolean(
+    projectsPage && projectsPage.pageNumber < projectsPage.totalPages && !isLoading && !loadError,
+  )
+
+  const loadingMessage = ownedByMe ? 'Loading owned projects…' : 'Loading all projects…'
+  const showLoadingMessage = isLoading && Boolean(projectsPage || loadError)
+
+  function handleOwnershipChange(nextOwnedByMe: boolean) {
+    const nextParams = new URLSearchParams(searchParams)
+    if (nextOwnedByMe) {
+      nextParams.set(PROJECT_OWNERSHIP_PARAM, OWNED_PROJECTS_FILTER)
+    } else {
+      nextParams.delete(PROJECT_OWNERSHIP_PARAM)
+    }
+    setSearchParams(nextParams)
+  }
 
   function handlePageSizeChange(nextPageSize: number) {
     setPageSize(nextPageSize)
     setPageNumber(1)
     setSelectedProjectId(null)
+  }
+
+  function handleStatusChange(nextStatus: ProjectStatusFilter) {
+    const nextParams = new URLSearchParams(searchParams)
+    if (nextStatus === 'all') {
+      nextParams.delete(PROJECT_STATUS_PARAM)
+    } else {
+      nextParams.set(PROJECT_STATUS_PARAM, nextStatus)
+    }
+    setSearchParams(nextParams)
+  }
+
+  function handleSearchChange(nextSearch: string) {
+    const nextParams = new URLSearchParams(searchParams)
+    if (nextSearch) {
+      nextParams.set('search', nextSearch)
+    } else {
+      nextParams.delete('search')
+    }
+    setSearchParams(nextParams, { replace: true })
   }
 
   async function loadProjectDetails(projectId: string) {
@@ -272,6 +343,10 @@ export function ProjectsPage() {
   }
 
   async function selectProject(projectId: string, triggerElement?: HTMLElement) {
+    if (isLoading) {
+      return
+    }
+
     previouslyFocusedElementRef.current =
       triggerElement ??
       (document.activeElement instanceof HTMLElement ? document.activeElement : null)
@@ -287,6 +362,9 @@ export function ProjectsPage() {
   const hasProjectsOnCurrentPage = Boolean(projectsPage && projectsPage.items.length > 0)
   const isEmptyWorkspace = Boolean(projectsPage && projectsPage.totalCount === 0)
   const isEmptyPage = Boolean(projectsPage && projectsPage.totalCount > 0 && projectsPage.items.length === 0)
+  const hasSearchOrStatusFilter = status !== 'all' || Boolean(search.trim())
+  const emptyTitle = result?.ownedByMe ? 'No owned projects' : 'No projects yet'
+  const emptyMessage = result?.ownedByMe ? 'Projects you own will appear here.' : 'Projects you own or belong to will appear here.'
   const selectedProject = projectsPage?.items.find(project => project.id === selectedProjectId) ?? null
   const selectedProjectDetails = selectedProjectId ? projectDetailsById[selectedProjectId] : null
   const selectedProjectDetailsError = selectedProjectId ? projectDetailsErrors[selectedProjectId] : null
@@ -382,99 +460,129 @@ export function ProjectsPage() {
       <div className="projects-header">
         <div>
           <p className="eyebrow">Workspace projects</p>
-          <h1 id="projects-title">Projects</h1>
+          <div className="loading-title-row">
+            <h1 id="projects-title" className="dashboard-section-heading" ref={headingRef} tabIndex={-1}>Projects</h1>
+            <LoadingIndicator id="project-results-status" active={showLoadingMessage} label={loadingMessage} />
+          </div>
           <p className="intro">
             Track the project spaces connected to your account.
           </p>
         </div>
       </div>
 
-      {isLoading ? (
+      <div className="admin-users-toolbar projects-filter-toolbar" aria-label="Project search and filters">
+        <label className="admin-search-field" htmlFor="projects-search">
+          <span>Search projects</span>
+          <input id="projects-search" type="search" value={search} placeholder="Name, owner, or description"
+            onChange={event => handleSearchChange(event.target.value)} />
+        </label>
+        <label className="admin-filter-field">
+          <span>Status</span>
+          <select value={status} onChange={event => handleStatusChange(event.target.value as ProjectStatusFilter)}>
+            <option value="all">All projects</option>
+            <option value="active">Active</option>
+            <option value="inactive">Inactive</option>
+          </select>
+        </label>
+        <label className="admin-filter-field">
+          <span>Project ownership</span>
+          <select
+            value={ownedByMe ? OWNED_PROJECTS_FILTER : 'all'}
+            onChange={event => handleOwnershipChange(event.target.value === OWNED_PROJECTS_FILTER)}
+          >
+            <option value="all">All projects</option>
+            <option value={OWNED_PROJECTS_FILTER}>Owned projects</option>
+          </select>
+        </label>
+      </div>
+
+      {!projectsPage && isLoading && !loadError ? (
         <LoadingState
           title="Loading projects"
           message="Getting the projects you can access."
         />
       ) : null}
 
-      {!isLoading && loadError ? (
-        <ErrorState
-          title="Projects unavailable"
-          message={loadError}
-          onRetry={() => void reloadProjects()}
-        />
-      ) : null}
+      {projectsPage && showProjectResults ? (
+        <div
+          className="project-results"
+          data-placeholder={showProjectPlaceholders || undefined}
+          aria-hidden={showProjectPlaceholders || undefined}
+          inert={showProjectPlaceholders}
+        >
+          {isEmptyWorkspace ? (
+            <EmptyState
+              title={hasSearchOrStatusFilter ? 'No matching projects' : emptyTitle}
+              message={hasSearchOrStatusFilter ? 'No projects match the selected search and filters.' : emptyMessage}
+            />
+          ) : null}
 
-      {!isLoading && !loadError && isEmptyWorkspace ? (
-        <EmptyState
-          title="No projects yet"
-          message="Projects you own or belong to will appear here."
-        />
-      ) : null}
+          {isEmptyPage ? (
+            <EmptyState
+              title="No projects on this page"
+              message="This page is empty. Use pagination to return to a page with projects."
+            />
+          ) : null}
 
-      {!isLoading && !loadError && isEmptyPage ? (
-        <EmptyState
-          title="No projects on this page"
-          message="This page is empty. Use pagination to return to a page with projects."
-        />
-      ) : null}
+          {hasProjectsOnCurrentPage ? (
+            <div className="project-list" role="list" aria-label="Your projects" aria-describedby="project-results-status">
+              {projectsPage.items.map(project => {
+                const isSelected = selectedProjectId === project.id
+                const metadata = getProjectMetadata(project)
 
-      {!isLoading && !loadError && projectsPage && hasProjectsOnCurrentPage ? (
-        <div className="project-list" role="list" aria-label="Your projects">
-          {projectsPage.items.map(project => {
-            const isSelected = selectedProjectId === project.id
-            const metadata = getProjectMetadata(project)
-
-            return (
-              <div key={project.id} className="project-list-item" role="listitem">
-                <button
-                  type="button"
-                  className={[
-                    'project-summary-button',
-                    isSelected ? 'project-summary-button-selected' : '',
-                  ].filter(Boolean).join(' ')}
-                  aria-pressed={isSelected}
-                  onClick={(event) => void selectProject(project.id, event.currentTarget)}
-                >
-                  <span className="project-card-main">
-                    <span className="project-icon-placeholder" aria-hidden="true">
-                      {getProjectIconText(project.name)}
-                    </span>
-                    <span className="project-card-title-shell">
-                      <span className="project-card-title">{project.name}</span>
-                    </span>
-                    <span className={project.isActive ? 'status-pill active' : 'status-pill'}>
-                      {project.isActive ? 'Active' : 'Inactive'}
-                    </span>
-                  </span>
-                  <span className="project-card-description-preview">
-                    {getProjectDescription(project)}
-                  </span>
-                  {metadata.length > 0 ? (
-                    <span className="project-card-meta">
-                      {metadata.map((item) => (
-                        <span key={item.icon} className="project-card-meta-item-shell">
-                          <span className="project-card-meta-item">
-                            <ProjectMetadataIcon icon={item.icon} />
-                            <span>{item.label}</span>
-                          </span>
+                return (
+                  <div key={project.id} className="project-list-item" role="listitem">
+                    <button
+                      type="button"
+                      className={[
+                        'project-summary-button',
+                        isSelected ? 'project-summary-button-selected' : '',
+                      ].filter(Boolean).join(' ')}
+                      aria-pressed={isSelected}
+                      aria-disabled={isLoading || undefined}
+                      onClick={(event) => void selectProject(project.id, event.currentTarget)}
+                    >
+                      <span className="project-card-main">
+                        <span className="project-icon-placeholder" aria-hidden="true">
+                          {getProjectIconText(project.name)}
                         </span>
-                      ))}
-                    </span>
-                  ) : null}
-                </button>
-              </div>
-            )
-          })}
+                        <span className="project-card-title-shell">
+                          <span className="project-card-title">{project.name}</span>
+                        </span>
+                        <span className={project.isActive ? 'status-pill active' : 'status-pill'}>
+                          {project.isActive ? 'Active' : 'Inactive'}
+                        </span>
+                      </span>
+                      <span className="project-card-description-preview">
+                        {getProjectDescription(project)}
+                      </span>
+                      {metadata.length > 0 ? (
+                        <span className="project-card-meta">
+                          {metadata.map((item) => (
+                            <span key={item.icon} className="project-card-meta-item-shell">
+                              <span className="project-card-meta-item">
+                                <ProjectMetadataIcon icon={item.icon} />
+                                <span>{item.label}</span>
+                              </span>
+                            </span>
+                          ))}
+                        </span>
+                      ) : null}
+                    </button>
+                  </div>
+                )
+              })}
+            </div>
+          ) : null}
         </div>
       ) : null}
 
-      {!isLoading && !loadError && projectsPage && hasProjects ? (
+      {projectsPage && hasProjects ? (
         <nav className="pagination-controls project-pagination-controls" aria-label="Project pagination">
           <label className="pagination-page-size">
             Items per page
             <select
               value={pageSize}
-              disabled={isLoading}
               onChange={(event) => handlePageSizeChange(Number(event.target.value))}
             >
               {PROJECTS_PAGE_SIZE_OPTIONS.map(option => (
@@ -487,21 +595,42 @@ export function ProjectsPage() {
           <div className="pagination-page-controls">
             <button
               type="button"
-              disabled={projectsPage.pageNumber <= 1 || isLoading}
-              onClick={() => setPageNumber(currentPage => Math.max(1, currentPage - 1))}
+              aria-disabled={!canGoToPreviousPage}
+              onClick={() => {
+                if (canGoToPreviousPage) setPageNumber(projectsPage.pageNumber - 1)
+              }}
             >
               Previous
             </button>
-            <span aria-live="polite">{getPaginationLabel(projectsPage)}</span>
+            <span
+              className="project-pagination-label"
+              data-pending={isReplacingResults || undefined}
+              aria-hidden={isReplacingResults || undefined}
+              aria-live="polite"
+            >
+              {getPaginationLabel(projectsPage)}
+            </span>
             <button
               type="button"
-              disabled={projectsPage.pageNumber >= projectsPage.totalPages || isLoading}
-              onClick={() => setPageNumber(currentPage => currentPage + 1)}
+              aria-disabled={!canGoToNextPage}
+              onClick={() => {
+                if (canGoToNextPage) setPageNumber(projectsPage.pageNumber + 1)
+              }}
             >
               Next
             </button>
           </div>
         </nav>
+      ) : null}
+
+      {loadError ? (
+        <DashboardSectionError
+          title="Projects unavailable"
+          message={loadError}
+          headingRef={headingRef}
+          isRetrying={isLoading}
+          onRetry={reloadProjects}
+        />
       ) : null}
 
       {selectedProject ? (

@@ -26,6 +26,12 @@ using KanbanCore.Application.Features.Columns.Update;
 using KanbanCore.Application.Features.Auth.EmailVerification;
 using KanbanCore.Application.Features.Me.ChangePassword;
 using KanbanCore.Application.Features.Me.GetMyProfile;
+using KanbanCore.Application.Features.Me.GetDashboardProjectLookup;
+using KanbanCore.Application.Features.Me.GetDashboardProjectOutcomes;
+using KanbanCore.Application.Features.Me.GetDashboardProjects;
+using KanbanCore.Application.Features.Me.GetDashboardStatistics;
+using KanbanCore.Application.Features.Me.GetDashboardTaskCompletionHistory;
+using KanbanCore.Application.Features.Me.GetDashboardTasks;
 using KanbanCore.Application.Features.Me.Update;
 using KanbanCore.Application.Features.Me.ChangeEmail;
 using KanbanCore.Application.Features.ProjectMembers.AddMember;
@@ -46,10 +52,14 @@ using KanbanCore.Application.Features.Statuses.Delete;
 using KanbanCore.Application.Features.Statuses.Reorder;
 using Microsoft.Extensions.DependencyInjection;
 using KanbanCore.Application.Features.Admin.Projects.GetAll;
+using KanbanCore.Application.Features.Admin.Projects.GetStatistics;
+using KanbanCore.Application.Features.Admin.Projects.GetCreationHistory;
 using KanbanCore.Application.Features.Admin.Projects.GetDetails;
 using KanbanCore.Application.Features.Admin.Projects.Lookup;
 using KanbanCore.Application.Features.Admin.Users.GetAll;
 using KanbanCore.Application.Features.Admin.Users.GetDetails;
+using KanbanCore.Application.Features.Admin.Users.GetRegistrationHistory;
+using KanbanCore.Application.Features.Admin.Users.GetStatistics;
 using KanbanCore.Application.Features.Admin.Users.Lookup;
 using KanbanCore.Application.Features.Admin.Users.Reactivate;
 using KanbanCore.Application.Features.Admin.Users.Deactivate;
@@ -144,6 +154,12 @@ namespace KanbanCore.Application
 
             // User
             services.AddScoped<GetMyProfileHandler>();
+            services.AddScoped<GetDashboardStatisticsHandler>();
+            services.AddScoped<GetDashboardTaskCompletionHistoryHandler>();
+            services.AddScoped<GetDashboardProjectsHandler>();
+            services.AddScoped<GetDashboardProjectLookupHandler>();
+            services.AddScoped<GetDashboardProjectOutcomesHandler>();
+            services.AddScoped<GetDashboardTasksHandler>();
             services.AddScoped<UpdateMyProfileHandler>();
             services.AddScoped<ChangeMyPasswordHandler>();
             services.AddScoped<ChangeMyEmailHandler>();
@@ -166,6 +182,8 @@ namespace KanbanCore.Application
 
             // Admin-Users
             services.AddScoped<GetAllUsersHandler>();
+            services.AddScoped<GetUserAccountStatisticsHandler>();
+            services.AddScoped<GetUserRegistrationHistoryHandler>();
             services.AddScoped<GetUserLookupHandler>();
             services.AddScoped<GetUserDetailsHandler>();
             services.AddScoped<DeactivateUserHandler>();
@@ -173,6 +191,8 @@ namespace KanbanCore.Application
 
             // Admin-Projects
             services.AddScoped<GetAllProjectsHandler>();
+            services.AddScoped<GetProjectStatisticsHandler>();
+            services.AddScoped<GetProjectCreationHistoryHandler>();
             services.AddScoped<GetProjectLookupHandler>();
             services.AddScoped<GetProjectDetailsAsAdminHandler>();
             services.AddScoped<GetProjectMembersAsAdminHandler>();

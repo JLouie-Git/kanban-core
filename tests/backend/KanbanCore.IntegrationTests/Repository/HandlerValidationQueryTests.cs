@@ -16,8 +16,12 @@ using Microsoft.Extensions.Options;
 
 namespace KanbanCore.IntegrationTests.Repository;
 
-public sealed class HandlerValidationQueryTests(PostgresContainerFixture postgres) : IntegrationTestBase(postgres)
+public sealed class HandlerValidationQueryTests : IntegrationTestBase
 {
+    public HandlerValidationQueryTests(PostgresContainerFixture postgres) : base(postgres)
+    {
+    }
+
     [Theory]
     [InlineData("task update")]
     [InlineData("task position")]

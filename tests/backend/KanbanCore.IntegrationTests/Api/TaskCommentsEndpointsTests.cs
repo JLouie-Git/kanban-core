@@ -32,8 +32,12 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace KanbanCore.IntegrationTests.Api;
 
-public sealed class TaskCommentsEndpointsTests(PostgresContainerFixture postgres) : ApiEndpointTestBase(postgres)
+public sealed class TaskCommentsEndpointsTests : ApiEndpointTestBase
 {
+    public TaskCommentsEndpointsTests(PostgresContainerFixture postgres) : base(postgres)
+    {
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -187,19 +191,28 @@ public sealed class TaskCommentsEndpointsTests(PostgresContainerFixture postgres
         public Guid? ActivityId { get; set; }
     }
 
-    private sealed class DuplicateCommentActivityRecorder(IActivityRecorder inner, DuplicateCommentActivity fault) : IActivityRecorder
+    private sealed class DuplicateCommentActivityRecorder : IActivityRecorder
     {
+        private readonly IActivityRecorder _inner;
+        private readonly DuplicateCommentActivity _fault;
+
+        public DuplicateCommentActivityRecorder(IActivityRecorder inner, DuplicateCommentActivity fault)
+        {
+            _inner = inner;
+            _fault = fault;
+        }
+
         public void Record(RecordActivityRequest request)
         {
-            if (fault.ActivityId.HasValue && request.EventType is ActivityEventType.TaskCommentCreated or
+            if (_fault.ActivityId.HasValue && request.EventType is ActivityEventType.TaskCommentCreated or
                 ActivityEventType.TaskCommentUpdated or ActivityEventType.TaskCommentDeleted or
                 ActivityEventType.TaskReplyCreated or ActivityEventType.TaskReplyUpdated or ActivityEventType.TaskReplyDeleted)
-                request = request with { ActivityId = fault.ActivityId };
-            inner.Record(request);
+                request = request with { ActivityId = _fault.ActivityId };
+            _inner.Record(request);
         }
 
         public Task<bool> IsRecordedAsync(Guid activityId, CancellationToken ct)
-            => inner.IsRecordedAsync(activityId, ct);
+            => _inner.IsRecordedAsync(activityId, ct);
     }
 
     [Fact]

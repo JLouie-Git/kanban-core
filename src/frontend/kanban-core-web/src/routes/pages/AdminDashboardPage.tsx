@@ -1,0 +1,40 @@
+import { getAdminProjectCreationHistory } from '../../admin/adminProjectsApi'
+import { getAdminUserRegistrationHistory } from '../../admin/adminUsersApi'
+import { AdminHistorySection } from './AdminHistorySection'
+import { AdminProjectStatisticsSection } from './AdminProjectStatisticsSection'
+import { AdminUserStatisticsSection } from './AdminUserStatisticsSection'
+
+const registrationHistoryLabels = {
+  title: 'User Registration History',
+  history: 'Registration history',
+  table: 'user registrations',
+  singularCount: 'registration',
+  countColumn: 'Registrations',
+}
+
+const projectHistoryLabels = {
+  title: 'Project Creation History',
+  history: 'Project creation history',
+  table: 'projects created',
+  singularCount: 'project created',
+  countColumn: 'Projects created',
+}
+
+export function AdminDashboardPage() {
+  return (
+    <section className="page-panel admin-page-panel" aria-labelledby="admin-dashboard-title">
+      <header className="admin-page-header admin-dashboard-header">
+        <p className="eyebrow">Administrator</p>
+        <h1 id="admin-dashboard-title">Dashboard</h1>
+        <p className="intro">Review user and project counts, registration trends, and project creation over time.</p>
+      </header>
+
+      <div className="admin-dashboard-sections">
+        <AdminUserStatisticsSection />
+        <AdminProjectStatisticsSection />
+        <AdminHistorySection labels={registrationHistoryLabels} loadHistory={getAdminUserRegistrationHistory} />
+        <AdminHistorySection labels={projectHistoryLabels} loadHistory={getAdminProjectCreationHistory} />
+      </div>
+    </section>
+  )
+}

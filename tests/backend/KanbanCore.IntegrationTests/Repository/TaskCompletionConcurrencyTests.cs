@@ -11,8 +11,12 @@ using Npgsql;
 
 namespace KanbanCore.IntegrationTests.Repository;
 
-public sealed class TaskCompletionConcurrencyTests(PostgresContainerFixture postgres) : IntegrationTestBase(postgres)
+public sealed class TaskCompletionConcurrencyTests : IntegrationTestBase
 {
+    public TaskCompletionConcurrencyTests(PostgresContainerFixture postgres) : base(postgres)
+    {
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

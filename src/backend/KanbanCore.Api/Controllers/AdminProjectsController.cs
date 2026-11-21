@@ -1,6 +1,9 @@
 using KanbanCore.Application.Common.Pagination;
+using KanbanCore.Application.Common.History;
 using KanbanCore.Application.Features.Admin.Projects.GetAll;
+using KanbanCore.Application.Features.Admin.Projects.GetCreationHistory;
 using KanbanCore.Application.Features.Admin.Projects.GetDetails;
+using KanbanCore.Application.Features.Admin.Projects.GetStatistics;
 using KanbanCore.Application.Features.Admin.Projects.Lookup;
 using KanbanCore.Application.Features.Admin.Projects.GetMembers;
 using KanbanCore.Application.Features.Admin.Projects.Reactivate;
@@ -23,6 +26,27 @@ namespace KanbanCore.Api.Controllers
             CancellationToken ct)
         {
             var result = await handler.HandleAsync(request, ct);
+            return Ok(result);
+        }
+
+        [HttpGet("statistics")]
+        [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+        public async Task<ActionResult<ProjectStatisticsDto>> GetStatistics(
+            [FromServices] GetProjectStatisticsHandler handler,
+            CancellationToken ct)
+        {
+            var result = await handler.HandleAsync(ct);
+            return Ok(result);
+        }
+
+        [HttpGet("creation-history")]
+        [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+        public async Task<ActionResult<ProjectCreationHistoryDto>> GetCreationHistory(
+            [FromQuery(Name = "")] HistoryRangeRequest request,
+            [FromServices] GetProjectCreationHistoryHandler handler,
+            CancellationToken ct)
+        {
+            var result = await handler.HandleAsync(request.Range, ct);
             return Ok(result);
         }
 

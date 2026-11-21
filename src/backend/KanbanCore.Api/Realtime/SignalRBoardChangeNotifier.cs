@@ -12,12 +12,7 @@ using Microsoft.AspNetCore.SignalR;
 
 namespace KanbanCore.Api.Realtime;
 
-public sealed class SignalRBoardChangeNotifier(
-    IHubContext<KanbanHub> hub,
-    BoardSubscriptions subscriptions,
-    IBoardReadAccessService boardAccess,
-    ActiveUserTokenValidator validator,
-    ILogger<SignalRBoardChangeNotifier> logger) : IBoardChangeNotifier,
+public sealed class SignalRBoardChangeNotifier : IBoardChangeNotifier,
     IBoardNotificationDelivery<TaskCommentsChanged>,
     IBoardNotificationDelivery<BoardTasksChanged>,
     IBoardNotificationDelivery<BoardColumnsChanged>,
@@ -27,6 +22,26 @@ public sealed class SignalRBoardChangeNotifier(
     private const int MaxConcurrentDeliveries = 10;
     private static readonly TimeSpan RecipientDeliveryTimeout = TimeSpan.FromSeconds(10);
     private readonly SemaphoreSlim _authorizationGate = new(1, 1);
+
+    private readonly IHubContext<KanbanHub> _hub;
+    private readonly BoardSubscriptions _subscriptions;
+    private readonly IBoardReadAccessService _boardAccess;
+    private readonly ActiveUserTokenValidator _validator;
+    private readonly ILogger<SignalRBoardChangeNotifier> _logger;
+
+    public SignalRBoardChangeNotifier(
+        IHubContext<KanbanHub> hub,
+        BoardSubscriptions subscriptions,
+        IBoardReadAccessService boardAccess,
+        ActiveUserTokenValidator validator,
+        ILogger<SignalRBoardChangeNotifier> logger)
+    {
+        _hub = hub;
+        _subscriptions = subscriptions;
+        _boardAccess = boardAccess;
+        _validator = validator;
+        _logger = logger;
+    }
 
     public Task NotifyAsync(BoardResourceChanged notification, CancellationToken ct = default)
         => NotifyCoreAsync(notification, KanbanHub.ChangedEvent, notification, ct);
@@ -77,7 +92,7 @@ public sealed class SignalRBoardChangeNotifier(
             using var deliverySlots = new SemaphoreSlim(MaxConcurrentDeliveries, MaxConcurrentDeliveries);
             var deliveries = new List<Task>();
             try {
-                foreach (var subscription in subscriptions.ForBoard(notification.BoardId)) {
+                foreach (var subscription in _subscriptions.ForBoard(notification.BoardId)) {
                     ct.ThrowIfCancellationRequested();
                     // Start delivery without waiting for this client's transport to finish.
                     deliveries.Add(DeliverToSubscriptionAsync(
@@ -91,7 +106,7 @@ public sealed class SignalRBoardChangeNotifier(
             throw;
         } catch (Exception exception) {
             // Best-effort delivery must not turn a committed REST mutation into an apparent failure.
-            logger.LogError("Kanban notification failed {BoardId} {EventId} {ErrorType}",
+            _logger.LogError("Kanban notification failed {BoardId} {EventId} {ErrorType}",
                 notification.BoardId, notification.EventId, exception.GetType().Name);
         }
     }
@@ -110,7 +125,7 @@ public sealed class SignalRBoardChangeNotifier(
                 using var deliveryDeadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 deliveryDeadline.CancelAfter(RecipientDeliveryTimeout);
                 try {
-                    if (subscriptions.Get(subscription.ConnectionId) != subscription)
+                    if (_subscriptions.Get(subscription.ConnectionId) != subscription)
                         return;
 
                     var canReadBoard = await CanReadBoardAsync(subscription, deliveryDeadline.Token);
@@ -123,7 +138,7 @@ public sealed class SignalRBoardChangeNotifier(
                 } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
                     throw;
                 } catch (OperationCanceledException) when (deliveryDeadline.IsCancellationRequested) {
-                    logger.LogWarning("Kanban notification recipient timed out {BoardId} {EventId} {ConnectionId}",
+                    _logger.LogWarning("Kanban notification recipient timed out {BoardId} {EventId} {ConnectionId}",
                         notification.BoardId, notification.EventId, subscription.ConnectionId);
                 }
             } finally {
@@ -143,9 +158,9 @@ public sealed class SignalRBoardChangeNotifier(
         // Concurrent publications on this notifier share a DbContext as well as this gate.
         await _authorizationGate.WaitAsync(ct);
         try {
-            await validator.ValidateAsync(subscription.Principal);
+            await _validator.ValidateAsync(subscription.Principal);
             ct.ThrowIfCancellationRequested();
-            await boardAccess.EnsureCanReadBoardAsync(
+            await _boardAccess.EnsureCanReadBoardAsync(
                 subscription.BoardId,
                 subscription.Principal.FindFirstValue(ClaimTypes.NameIdentifier)!,
                 "Board subscription unavailable.",
@@ -164,29 +179,29 @@ public sealed class SignalRBoardChangeNotifier(
         object payload,
         CancellationToken ct)
     {
-        await subscriptions.ExecuteAsync(
+        await _subscriptions.ExecuteAsync(
             connectionId: subscription.ConnectionId,
             operation: async () =>
             {
-                if (subscriptions.Get(subscription.ConnectionId) != subscription) return;
-                await hub.Clients.Client(subscription.ConnectionId).SendAsync(eventName, payload, ct);
+                if (_subscriptions.Get(subscription.ConnectionId) != subscription) return;
+                await _hub.Clients.Client(subscription.ConnectionId).SendAsync(eventName, payload, ct);
             },
             ct: ct);
     }
 
     private async Task RevokeSubscriptionAsync(BoardSubscription subscription, CancellationToken ct)
     {
-        await subscriptions.ExecuteAsync(
+        await _subscriptions.ExecuteAsync(
             connectionId: subscription.ConnectionId,
             operation: async () =>
             {
-                if (subscriptions.Get(subscription.ConnectionId) != subscription) return;
-                await hub.Groups.RemoveFromGroupAsync(
+                if (_subscriptions.Get(subscription.ConnectionId) != subscription) return;
+                await _hub.Groups.RemoveFromGroupAsync(
                     subscription.ConnectionId, KanbanHub.BoardGroup(subscription.BoardId), ct);
-                subscriptions.Remove(subscription);
-                await hub.Clients.Client(subscription.ConnectionId)
+                _subscriptions.Remove(subscription);
+                await _hub.Clients.Client(subscription.ConnectionId)
                     .SendAsync(KanbanHub.SubscriptionRevokedEvent, subscription.BoardId, ct);
-                logger.LogInformation("Kanban board subscription revoked {BoardId} {ConnectionId}",
+                _logger.LogInformation("Kanban board subscription revoked {BoardId} {ConnectionId}",
                     subscription.BoardId, subscription.ConnectionId);
             },
             ct: ct);
@@ -197,7 +212,7 @@ public sealed class SignalRBoardChangeNotifier(
         BoardSubscription subscription,
         Exception exception)
     {
-        logger.LogError("Kanban notification recipient failed {BoardId} {EventId} {ConnectionId} {ErrorType}",
+        _logger.LogError("Kanban notification recipient failed {BoardId} {EventId} {ConnectionId} {ErrorType}",
             notification.BoardId, notification.EventId, subscription.ConnectionId, exception.GetType().Name);
     }
 }
