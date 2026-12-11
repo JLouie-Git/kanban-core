@@ -92,7 +92,7 @@ Run commands from the repository root. Follow these steps in order:
 
 ### Prerequisites
 
-- .NET 10 SDK
+- .NET 10 SDK with the latest .NET 10 servicing updates (ASP.NET Core and .NET runtime 10.0.16 or later)
 - Docker Desktop
 - EF Core CLI tools
 
@@ -306,7 +306,7 @@ sequenceDiagram
     API-->>C: Verified completion window
     C->>API: Submit username and password
     API->>ID: Create confirmed account and delete email's pending attempts
-    API-->>C: Registration complete; sign in
+    API-->>C: Registration complete. Sign in
 
     C->>API: POST auth login
     API->>ID: Verify credentials
