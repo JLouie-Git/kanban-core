@@ -306,7 +306,7 @@ sequenceDiagram
     API-->>C: Verified completion window
     C->>API: Submit username and password
     API->>ID: Create confirmed account and delete email's pending attempts
-    API-->>C: Registration complete; sign in
+    API-->>C: Registration complete. Sign in
 
     C->>API: POST auth login
     API->>ID: Verify credentials
