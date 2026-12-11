@@ -92,7 +92,7 @@ Run commands from the repository root. Follow these steps in order:
 
 ### Prerequisites
 
-- .NET 10 SDK
+- .NET 10 SDK with the latest .NET 10 servicing updates (ASP.NET Core and .NET runtime 10.0.16 or later)
 - Docker Desktop
 - EF Core CLI tools
 
