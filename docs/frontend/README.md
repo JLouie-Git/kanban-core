@@ -59,7 +59,7 @@ tests/frontend/kanban-core-web/
 
 ### Prerequisites
 
-- Node.js compatible with the versions required by Vite 8
+- Node.js 24.x (the version used by CI; compatible with Vite 8 and Vitest 5)
 - npm
 - .NET SDK to export the local HTTPS development certificate
 - The Kanban Core API running locally
