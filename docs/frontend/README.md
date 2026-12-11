@@ -28,11 +28,13 @@ Start the backend first using the [backend setup guide](../backend/README.md#set
 ## Tech Stack
 
 - React 19
-- TypeScript 6
+- TypeScript 7 for application typechecking and builds; TypeScript 6 compiler API for ESLint
 - React Router 7
 - Vite 8
 - Vitest and Testing Library
 - ESLint
+
+The `typescript-compiler` npm alias installs TypeScript 7. `npm run typecheck` and `npm run build` invoke it explicitly. The separate `typescript` package stays on TypeScript 6 because the current ESLint parser requires its compiler API; direct `npx tsc` uses that tooling version.
 
 ## Workspace Structure
 
